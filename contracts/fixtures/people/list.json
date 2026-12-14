@@ -7,7 +7,7 @@
       "operator": true,
       "approver": true,
       "admin": true,
-      "pending_approver": null,
+      "pending_roles": [],
       "signed_in": true,
       "n8n_access": false,
       "n8n_account": "none",
@@ -21,7 +21,7 @@
       "operator": false,
       "approver": true,
       "admin": true,
-      "pending_approver": null,
+      "pending_roles": [],
       "signed_in": true,
       "n8n_access": false,
       "n8n_account": "none",
@@ -35,7 +35,15 @@
       "operator": true,
       "approver": false,
       "admin": false,
-      "pending_approver": null,
+      "pending_roles": [
+        {
+          "role": "admin",
+          "on": true,
+          "confirmation_id": "cfm_01JC4R0L",
+          "asked_by": "bob",
+          "asked_at": "2026-11-09T03:41:00Z"
+        }
+      ],
       "signed_in": true,
       "n8n_access": false,
       "n8n_account": "none",
@@ -49,11 +57,15 @@
       "operator": true,
       "approver": false,
       "admin": false,
-      "pending_approver": {
-        "confirmation_id": "cfm_01JD4VE",
-        "asked_by": "alice",
-        "asked_at": "2026-11-09T03:41:00Z"
-      },
+      "pending_roles": [
+        {
+          "role": "approver",
+          "on": true,
+          "confirmation_id": "cfm_01JD4VE",
+          "asked_by": "alice",
+          "asked_at": "2026-11-09T03:41:00Z"
+        }
+      ],
       "signed_in": false,
       "n8n_access": false,
       "n8n_account": "none",

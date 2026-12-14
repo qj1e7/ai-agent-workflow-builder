@@ -85,7 +85,10 @@ class ConfirmationItem(WireModel):
     confirmation_id: str
     kind: ConfirmationKind
     summary: str
-    about_name: str | None = Field(description="The person a new Approver role is about.")
+    about_name: str | None = Field(description="The person a role change is about.")
+    on: bool = Field(
+        description="False when the request ends a role or turns approval off, else true."
+    )
     asked_by_name: str
     asked_at: datetime
 
@@ -450,9 +453,9 @@ class HomeOut(WireModel):
         "rows the Software page lists under Needs attention."
     )
     connections: list[ConnectionItem] = Field(
-        description="For an Operator, the connections that do not work and the keys that run "
-        "out soon, as the last check left them, and the AI model while none is set up, as its "
-        "settings say now. Home never starts a check."
+        description="For an Admin, who fixes them in Settings (ADR 0069), the connections that "
+        "do not work and the keys that run out soon, as the last check left them, and the AI "
+        "model while none is set up, as its settings say now. Home never starts a check."
     )
 
 
@@ -594,6 +597,7 @@ def _confirmation(row: ConfirmationRow) -> ConfirmationItem:
         kind=c.kind,
         summary=confirmation_summary(c, row.about),
         about_name=row.about.display if row.about is not None else None,
+        on=c.gives,
         asked_by_name=row.asked_by_name,
         asked_at=c.asked_at,
     )
@@ -833,7 +837,9 @@ class Home:
         waiting = _waiting_page(runs, None)
         drafts = (await self._builder.list_drafts(viewer)).drafts if operator else []
         following = await self._requests.following_up(viewer, None)
-        connections = await self._connections.needing_attention() if operator else []
+        # Only an Admin can fix a connection in Settings (ADR 0069), so only an Admin is asked to.
+        admin = Role.ADMIN in viewer.roles
+        connections = await self._connections.needing_attention() if admin else []
         addresses = await self._addresses.needing_attention() if operator else []
         replied = await self._requests.replied(viewer)
         # Workflows shows drafted rows to an Operator only (I12).

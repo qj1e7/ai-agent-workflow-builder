@@ -1114,7 +1114,7 @@ async def test_a_model_whose_calls_fail_says_what_settings_says_and_who_can_fix_
 ):
     """#476: every call answered 400, and the Planner said it "couldn’t read your task just
     now". It says what Settings, AI model says, word for word (principle 7): its fix to an
-    Operator, and to anyone else, who can't change Settings, to ask an Operator."""
+    Admin, and to anyone else, who can't change Settings, to ask an Admin (ADR 0069)."""
     model = await failing_calls(front, db, monkeypatch, 400, calls=2)
     (settings,) = await model.connections.view()
     assert (settings.state, settings.problem, settings.fix) == (
@@ -1135,9 +1135,16 @@ async def test_a_model_whose_calls_fail_says_what_settings_says_and_who_can_fix_
     assert (bob["answer"], bob["why"]) == ("offline", "model_failing")
     assert bob["message"] == (
         "I can’t answer questions just now. Anthropic answered 400 to the last call. "
-        "Ask an Operator to fix the AI model in Settings."
+        "Connect again under Settings, AI model, and save to test it."
     )
-    for said in (alice, bob):
+    r = await front.client.post(ANSWER, json={"text": FRIDAY}, headers=CAROL)
+    carol = cast(dict[str, object], r.json())
+    assert (carol["answer"], carol["why"]) == ("offline", "model_failing")
+    assert carol["message"] == (
+        "The Planner can’t read your task. Anthropic answered 400 to the last call. "
+        "Ask an Admin to fix the AI model in Settings."
+    )
+    for said in (alice, bob, carol):
         assert KEY not in str(said) and "invalid" not in str(said)
 
 

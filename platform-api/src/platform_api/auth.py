@@ -184,9 +184,7 @@ def dev_users(people: Iterable[Principal]) -> DevUsers:
 DEV_USERS = dev_users(Principal(p.id, p.roles, p.display) for p in DEV_PEOPLE)
 
 DEV_USER_HEADER = "X-Dev-User"
-NOT_ON_THE_LIST = (
-    "You are signed in, but you are not on the People list. Ask an Operator to add you."
-)
+NOT_ON_THE_LIST = "You are signed in, but you are not on the People list. Ask an Admin to add you."
 
 
 def _unknown_dev_user() -> HTTPException:
@@ -398,7 +396,7 @@ SIGNED_IN: Responses = {
         f"Not signed in: no valid access token, or in local mode no known {DEV_USER_HEADER}"
     ),
     403: error_response(
-        "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+        "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
     ),
     503: error_response(
         "Sign-in could not be checked because the identity provider's keys are unavailable"
@@ -413,16 +411,17 @@ OPERATORS_ONLY: Responses = {
 SETTINGS_EDITORS_ONLY: Responses = {
     **SIGNED_IN,
     403: error_response(
-        "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+        "Only an Admin can change Settings, the person is not on the People list, or Act as was "
+        "refused"
     ),
 }
+ONLY_ADMINS_CHANGE_SETTINGS = "Only an Admin can change Settings."
+"""What a refused Settings change says (ADR 0069, Consequences)."""
 
 
 def require_settings_editor(principal: CurrentPrincipal) -> Principal:
     if not may_change_settings(principal.roles):
-        raise HTTPException(
-            status_code=403, detail="Only an Operator can do this. Ask an Operator on the team."
-        )
+        raise HTTPException(status_code=403, detail=ONLY_ADMINS_CHANGE_SETTINGS)
     return principal
 
 
@@ -436,9 +435,16 @@ def _without_default(schema: dict[str, Any]) -> None:
 
 
 class ApprovalSwitchChange(WireModel):
-    by: UserId
+    by: UserId = Field(description="Who turned it on, or who asked to turn it off.")
     by_name: str
     at: datetime
+    confirmed_by: UserId | None = Field(
+        default=None,
+        json_schema_extra=_without_default,
+        description="The second Admin who confirmed turning it off (ADR 0069, section 4). Null "
+        "for turning it on, and for a switch an Approver turned off alone before then.",
+    )
+    confirmed_by_name: str | None = Field(default=None, json_schema_extra=_without_default)
 
 
 class TurnedOff(Protocol):
@@ -448,6 +454,10 @@ class TurnedOff(Protocol):
     def by_name(self) -> str: ...
     @property
     def at(self) -> datetime: ...
+    @property
+    def confirmed_by(self) -> UserId | None: ...
+    @property
+    def confirmed_by_name(self) -> str | None: ...
 
 
 class ApprovalNow(Protocol):
@@ -466,12 +476,12 @@ class Me(WireModel):
     on_list: bool = Field(
         default=True,
         json_schema_extra=_without_default,
-        description="False when the sign-in is good but no Operator has added this person yet.",
+        description="False when the sign-in is good but no Admin has added this person yet.",
     )
     n8n_access: bool = Field(
         default=False,
         json_schema_extra=_without_default,
-        description="Whether this person may edit in n8n here: an Operator gave them n8n access, "
+        description="Whether this person may edit in n8n here: an Admin gave them n8n access, "
         "and the platform has an n8n for people to edit in, the sandbox n8n where one is linked "
         "(ADR 0058). False where it has none. GET /api/v1/me/n8n says whether it can be opened "
         "now.",
@@ -485,8 +495,8 @@ class Me(WireModel):
     approval_off: ApprovalSwitchChange | None = Field(
         default=None,
         json_schema_extra=_without_default,
-        description="Who turned the approval switch off and when, while it is off, so every "
-        "screen can say so. Null while it is on.",
+        description="Who asked to turn the approval switch off, the second Admin who confirmed "
+        "it, and when, while it is off, so every screen can say so. Null while it is on.",
     )
     real_person: RealPerson | None = Field(
         default=None,
@@ -545,7 +555,13 @@ async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
         time_zone=zone,
         approval_off=None
         if off is None
-        else ApprovalSwitchChange(by=off.by, by_name=off.by_name, at=off.at),
+        else ApprovalSwitchChange(
+            by=off.by,
+            by_name=off.by_name,
+            at=off.at,
+            confirmed_by=off.confirmed_by,
+            confirmed_by_name=off.confirmed_by_name,
+        ),
         real_person=None if real is None else RealPerson(id=real.user_id, display=real.display),
         can_act_as=act_as_on(request) and may_act_as((real or principal).roles),
     )

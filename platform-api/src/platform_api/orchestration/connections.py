@@ -254,8 +254,7 @@ def fix_for(
             return "Add an AI model under Settings, AI model."
         case "teams", "not_answering":
             return (
-                "An Operator can check the flow, or paste its address again under Settings, "
-                "Systems."
+                "An Admin can check the flow, or paste its address again under Settings, Systems."
             )
         case _, "needs_attention":
             return f"Ask whoever set up {entry.name} for a new key."

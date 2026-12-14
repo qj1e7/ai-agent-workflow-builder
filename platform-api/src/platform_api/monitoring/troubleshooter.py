@@ -151,7 +151,7 @@ MODEL_REFUSED = Advice(
     likely_cause="The AI model’s provider refused the key or the account, for example because "
     "its credit is used up. It refuses every call until someone fixes it there.",
     suggested_action="retry",
-    suggestion="Ask an Operator to check Settings, AI model.",
+    suggestion="Ask an Admin to check Settings, AI model.",
 )
 
 
@@ -160,21 +160,20 @@ KNOWN_AGENT_STOPS: Mapping[str, Advice] = {
         explanation="No AI model is connected, so the agents couldn’t start.",
         likely_cause="Agents need an AI model, and none is connected in Settings.",
         suggested_action="ask_maintainer",
-        suggestion="Ask an Operator to connect an AI model in Settings, then start a new run.",
+        suggestion="Ask an Admin to connect an AI model in Settings, then start a new run.",
     ),
     "JiraNotConnected": Advice(
         explanation="Jira is not connected, so an agent couldn’t read it.",
         likely_cause="An agent needs Jira, and none is connected in Settings.",
         suggested_action="ask_maintainer",
-        suggestion="Ask an Operator to connect Jira in Settings, then start a new run.",
+        suggestion="Ask an Admin to connect Jira in Settings, then start a new run.",
     ),
     "JiraRefused": Advice(
         explanation="Jira refused an agent’s request, so it couldn’t read Jira.",
         likely_cause="The Jira connection in Settings may be wrong, or it may lack the right "
         "to read that project. Trying again is refused the same way.",
         suggested_action="ask_maintainer",
-        suggestion="Ask an Operator to check the Jira connection in Settings, then start a "
-        "new run.",
+        suggestion="Ask an Admin to check the Jira connection in Settings, then start a new run.",
     ),
     "AgentTooSlow": Advice(
         explanation="An agent ran out of time before it finished.",

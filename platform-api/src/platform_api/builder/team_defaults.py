@@ -4,8 +4,8 @@ step (DG15).
 
 A default is copied into a draft's plan when the draft is made, as a guess the card shows with
 Change, and nothing reads it at run time. So changing a default changes no live workflow until a
-version made after it is deployed. A run time is never filled from a default. Operators change
-the defaults, with no approval, and each change is kept with who made it.
+version made after it is deployed. A run time is never filled from a default. Admins change the
+defaults (ADR 0069), with no approval, and each change is kept with who made it.
 
 The Teams channel and the time zone are shown beside them but can't be changed here yet: Tell
 posts to the one channel its flow names, and the checker holds every version to the platform's
@@ -35,7 +35,7 @@ LABELS: Final[Mapping[DefaultKey, str]] = {
     "jira_project": "Jira project",
     "approvers": "Who approves",
 }
-ONLY_OPERATORS: Final = "Only an Operator can change the team’s defaults."
+ONLY_ADMINS: Final = "Only an Admin can change Settings."
 NOT_A_CHOICE: Final = "Pick one of the choices, or Ask each time."
 SHOWN: Final = 20
 """The newest changes the tab shows."""
@@ -58,7 +58,7 @@ class DefaultsNow:
 
 @dataclass(frozen=True)
 class NotAnOperator:
-    words: str = ONLY_OPERATORS
+    words: str = ONLY_ADMINS
 
 
 @dataclass(frozen=True)

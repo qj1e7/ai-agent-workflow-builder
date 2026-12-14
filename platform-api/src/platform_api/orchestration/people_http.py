@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from platform_api.auth import SETTINGS_EDITORS_ONLY, SIGNED_IN, CurrentPrincipal, SettingsEditor
+from platform_api.orchestration.approval_switch import ApprovalSwitch, NothingWaiting
 from platform_api.orchestration.confirmations import (
     HISTORY_SHOWN,
     Confirmation,
@@ -17,7 +18,8 @@ from platform_api.orchestration.confirmations import (
 )
 from platform_api.orchestration.model_settings import (
     AddressDecided,
-    NotAnApprover,
+    AskerGone,
+    NotAnAdmin,
     NothingPending,
     OwnAddress,
     PendingChanged,
@@ -31,6 +33,7 @@ from platform_api.orchestration.people import (
     Refused,
 )
 from platform_api.orchestration.people_store import (
+    ApprovalOff,
     ConfirmationRow,
     Decided,
     HistoryLine,
@@ -40,8 +43,8 @@ from platform_api.orchestration.people_store import (
     PersonRow,
 )
 from platform_api.orchestration.sandbox_staff import AccountState, SandboxStaff
-from platform_api.orchestration.settings_http import CurrentModelSettings
-from platform_api.shared import Principal, UserId
+from platform_api.orchestration.settings_http import CurrentApprovalSwitch, CurrentModelSettings
+from platform_api.shared import Principal, Role, UserId
 from platform_api.wire import ErrorBody, WireIn, WireModel, error_response
 
 router = APIRouter()
@@ -50,7 +53,9 @@ type SettingsArea = Literal["people", "model", "approval", "systems"]
 type N8nAccountState = Literal["none", "invited", "ready"]
 
 
-class PendingApproverOut(WireModel):
+class PendingRoleOut(WireModel):
+    role: Role
+    on: bool = Field(description="True when it gives the role, false when it ends it.")
     confirmation_id: str
     asked_by: UserId
     asked_at: datetime
@@ -63,11 +68,12 @@ class PersonOut(WireModel):
     operator: bool
     approver: bool
     admin: bool = Field(
-        description="Whether this person holds the Admin role (ADR 0069). For now it changes "
-        "nothing they may do: Operators still change Settings."
+        description="Whether this person holds the Admin role, which owns Settings (ADR 0069)."
     )
-    pending_approver: PendingApproverOut | None = Field(
-        description="Set while another Approver has still to confirm this person as an Approver."
+    pending_roles: list[PendingRoleOut] = Field(
+        description="Each change to this person's roles that waits for a second Admin: giving "
+        "the Approver or Admin role, or any change someone asked for their own roles (ADR 0069, "
+        "section 3). Until it is confirmed, the person's roles stay as they are."
     )
     signed_in: bool = Field(description="Whether this person has signed in at least once.")
     n8n_access: bool = Field(
@@ -93,8 +99,9 @@ class AddPersonIn(WireIn):
     display: str = Field(min_length=1, max_length=MAX_DISPLAY_CHARS)
     operator: bool = False
     approver: bool = Field(
-        default=False, description="Asks for the role. Another Approver confirms it."
+        default=False, description="Asks for the role. Another Admin confirms it."
     )
+    admin: bool = Field(default=False, description="Asks for the role. Another Admin confirms it.")
 
 
 class OperatorIn(WireIn):
@@ -120,7 +127,15 @@ class ConfirmationOut(WireModel):
     confirmation_id: str
     kind: ConfirmationKind
     summary: str
-    about: AboutPersonOut | None = Field(description="The person a new Approver role is about.")
+    about: AboutPersonOut | None = Field(description="The person a role change is about.")
+    role: Role | None = Field(description="The role a role change gives or ends. Null otherwise.")
+    on: bool | None = Field(
+        description="For a role change, true when it gives the role and false when it ends it. "
+        "Null otherwise."
+    )
+    ends_at: datetime | None = Field(
+        description="When a request to turn approval off ends unconfirmed. Null otherwise."
+    )
     digest: str = Field(description="Quote it in the decision, so it applies to this entry only.")
     asked_by: UserId
     asked_by_name: str
@@ -149,6 +164,9 @@ class ConfirmationDecidedOut(WireModel):
 class DecideRefusalOut(WireModel):
     refusal: DecideRefusal
     message: str
+    rule: PeopleRefusal | None = Field(
+        default=None, description="For breaks_a_rule, the rule about people and roles it breaks."
+    )
 
 
 class SettingsChangeOut(WireModel):
@@ -158,7 +176,7 @@ class SettingsChangeOut(WireModel):
     by_name: str | None = Field(
         description='Their name, or "Alice, acting as Carol" while someone acted as them.'
     )
-    confirmed_by: UserId | None = Field(description="The Approver who decided it, if any.")
+    confirmed_by: UserId | None = Field(description="The Admin who decided it, if any.")
     confirmed_by_name: str | None = Field(
         description='Their name, or "Alice, acting as Carol" while someone acted as them.'
     )
@@ -181,7 +199,7 @@ class SettingsHistoryOut(WireModel):
 
 
 class MyN8nOut(WireModel):
-    access: bool = Field(description="Whether an Operator gave you n8n access.")
+    access: bool = Field(description="Whether an Admin gave you n8n access.")
     account: N8nAccountState
     set_password_url: str | None = Field(
         description="Your one link to set your n8n password, until you have used it, at the "
@@ -234,15 +252,17 @@ def person_out(row: PersonRow, account: N8nAccountState) -> PersonOut:
         operator=p.is_operator,
         approver=p.is_approver,
         admin=p.is_admin,
-        pending_approver=(
-            PendingApproverOut(
-                confirmation_id=row.pending.id,
-                asked_by=row.pending.asked_by,
-                asked_at=row.pending.asked_at,
+        pending_roles=[
+            PendingRoleOut(
+                role=role,
+                on=c.gives,
+                confirmation_id=c.id,
+                asked_by=c.asked_by,
+                asked_at=c.asked_at,
             )
-            if row.pending is not None
-            else None
-        ),
+            for c in row.waiting
+            if (role := c.role) is not None
+        ],
         signed_in=p.bound_at is not None,
         n8n_access=p.n8n_access,
         n8n_account=account,
@@ -262,6 +282,9 @@ def confirmation_out(row: ConfirmationRow) -> ConfirmationOut:
             if row.about is not None
             else None
         ),
+        role=c.role,
+        on=None if c.role is None else c.gives,
+        ends_at=c.ends_at,
         digest=c.digest,
         asked_by=c.asked_by,
         asked_by_name=row.asked_by_name,
@@ -295,7 +318,7 @@ def _refusal(outcome: Refused | NotFound) -> JSONResponse:
     match outcome:
         case NotFound():
             raise HTTPException(status_code=404, detail="No such person on the list")
-        case Refused(reason=PeopleRefusal.NOT_AN_OPERATOR):
+        case Refused(reason=PeopleRefusal.NOT_AN_ADMIN):
             raise HTTPException(status_code=403, detail=outcome.message)
         case Refused():
             body = PeopleRefusalOut(refusal=outcome.reason, message=outcome.message)
@@ -309,16 +332,11 @@ async def _accounts(
 
 
 async def _answer(
-    outcome: Person | PersonRow | Refused | NotFound, staff: SandboxStaff | None
+    outcome: PersonRow | Refused | NotFound, staff: SandboxStaff | None
 ) -> PersonOut | JSONResponse:
-    match outcome:
-        case Person():
-            row = PersonRow(outcome, None)
-        case PersonRow():
-            row = outcome
-        case _:
-            return _refusal(outcome)
-    return person_out(row, (await _accounts(staff)).get(row.person.id, "none"))
+    if not isinstance(outcome, PersonRow):
+        return _refusal(outcome)
+    return person_out(outcome, (await _accounts(staff)).get(outcome.person.id, "none"))
 
 
 @router.get(
@@ -366,20 +384,25 @@ async def list_people(
     status_code=201,
     tags=["people"],
     response_model=PersonOut,
+    description="An Admin adds a person and picks their roles. The Operator role starts at once. "
+    "The Approver and Admin roles each wait until a second Admin confirms them.",
     responses={**SETTINGS_EDITORS_ONLY, 409: RULE_REFUSED},
 )
 async def add_person(
     body: AddPersonIn, principal: SettingsEditor, people: CurrentPeople, staff: CurrentStaff
 ) -> PersonOut | JSONResponse:
-    return await _answer(
-        await people.add(principal, body.email, body.display, body.operator, body.approver), staff
+    added = await people.add(
+        principal, body.email, body.display, body.operator, body.approver, body.admin
     )
+    return await _answer(added, staff)
 
 
 @router.put(
     "/api/v1/people/{person_id}/operator",
     tags=["people"],
     response_model=PersonOut,
+    description="Gives or ends someone else's Operator role at once. A change to your own waits "
+    "until a second Admin confirms it, and pending_roles shows it (ADR 0069, section 3).",
     responses={**SETTINGS_EDITORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def set_operator(
@@ -416,7 +439,7 @@ async def set_n8n_access(
     status_code=202,
     tags=["people"],
     response_model=PersonOut,
-    description="Asks to make this person an Approver. Another Approver confirms it.",
+    description="Asks to make this person an Approver. A second Admin confirms it.",
     responses={**SETTINGS_EDITORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def ask_approver(
@@ -429,12 +452,43 @@ async def ask_approver(
     "/api/v1/people/{person_id}/approver",
     tags=["people"],
     response_model=PersonOut,
+    description="Ends someone else's Approver role at once. Ending your own waits until a "
+    "second Admin confirms it. At least two Approvers stay.",
     responses={**SETTINGS_EDITORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def remove_approver(
     person_id: UserId, principal: SettingsEditor, people: CurrentPeople, staff: CurrentStaff
 ) -> PersonOut | JSONResponse:
     return await _answer(await people.remove_approver(principal, person_id), staff)
+
+
+@router.post(
+    "/api/v1/people/{person_id}/admin",
+    status_code=202,
+    tags=["people"],
+    response_model=PersonOut,
+    description="Asks to make this person an Admin. A second Admin confirms it (ADR 0069).",
+    responses={**SETTINGS_EDITORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
+)
+async def ask_admin(
+    person_id: UserId, principal: SettingsEditor, people: CurrentPeople, staff: CurrentStaff
+) -> PersonOut | JSONResponse:
+    return await _answer(await people.ask_admin(principal, person_id), staff)
+
+
+@router.delete(
+    "/api/v1/people/{person_id}/admin",
+    tags=["people"],
+    response_model=PersonOut,
+    description="Ends someone else's Admin role at once, and closes what they asked for that "
+    "still waits. Ending your own waits until a second Admin confirms it. At least two Admins "
+    "stay.",
+    responses={**SETTINGS_EDITORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
+)
+async def remove_admin(
+    person_id: UserId, principal: SettingsEditor, people: CurrentPeople, staff: CurrentStaff
+) -> PersonOut | JSONResponse:
+    return await _answer(await people.remove_admin(principal, person_id), staff)
 
 
 @router.delete(
@@ -456,7 +510,8 @@ async def remove_person(
 @router.get(
     "/api/v1/confirmations",
     tags=["people"],
-    description="The setup changes waiting for a second person, and whether you may decide each.",
+    description="The setup changes waiting for a second Admin, and whether you may decide each. "
+    "A request to turn approval off that ended after 24 hours is left out.",
     responses=SIGNED_IN,
 )
 async def list_confirmations(
@@ -468,8 +523,13 @@ async def list_confirmations(
 
 
 def _decide_refused(refused: DecideRefused) -> JSONResponse:
-    conflict = refused.reason in (DecideRefusal.ALREADY_DECIDED, DecideRefusal.DIGEST_CHANGED)
-    body = DecideRefusalOut(refusal=refused.reason, message=refused.message)
+    conflict = refused.reason in (
+        DecideRefusal.ALREADY_DECIDED,
+        DecideRefusal.DIGEST_CHANGED,
+        DecideRefusal.ENDED,
+        DecideRefusal.BREAKS_A_RULE,
+    )
+    body = DecideRefusalOut(refusal=refused.reason, message=refused.message, rule=refused.rule)
     return JSONResponse(status_code=409 if conflict else 403, content=body.model_dump(mode="json"))
 
 
@@ -478,6 +538,8 @@ def _decide_refused(refused: DecideRefused) -> JSONResponse:
     status_code=201,
     tags=["people"],
     response_model=ConfirmationDecidedOut,
+    description="A second Admin confirms a setup change, or says not now: a role change, a new "
+    "AI model address, or turning approval off (ADR 0069). The Admin who asked may not.",
     responses={
         **SIGNED_IN,
         403: {
@@ -495,6 +557,7 @@ async def decide_confirmation(
     principal: CurrentPrincipal,
     people: CurrentPeople,
     model_settings: CurrentModelSettings,
+    switch: CurrentApprovalSwitch,
 ) -> ConfirmationDecidedOut | JSONResponse:
     decision = (
         ConfirmationDecision.CONFIRMED
@@ -513,6 +576,27 @@ async def decide_confirmation(
             return await _decide_address(
                 confirmation, principal, decision, body.digest, people, model_settings
             )
+        case ApprovalOff(confirmation):
+            return await _decide_off(confirmation, principal, decision, body.digest, switch)
+
+
+async def _decide_off(
+    confirmation: Confirmation,
+    principal: Principal,
+    decision: ConfirmationDecision,
+    digest: str,
+    switch: ApprovalSwitch,
+) -> ConfirmationDecidedOut | JSONResponse:
+    result = await switch.decide(
+        principal, confirmation.id, decision is ConfirmationDecision.CONFIRMED, digest
+    )
+    match result:
+        case DecideRefused():
+            return _decide_refused(result)
+        case NothingWaiting():
+            raise HTTPException(status_code=404, detail="No such confirmation")
+        case decided:
+            return decided_out(decided)
 
 
 async def _decide_address(
@@ -531,8 +615,10 @@ async def _decide_address(
             decided = await people.confirmation(confirmation.id)
             assert decided is not None
             return decided_out(decided)
-        case NotAnApprover():
-            return _decide_refused(DecideRefused(DecideRefusal.NOT_AN_APPROVER))
+        case NotAnAdmin():
+            return _decide_refused(DecideRefused(DecideRefusal.NOT_AN_ADMIN))
+        case AskerGone():
+            return _decide_refused(DecideRefused(DecideRefusal.ASKER_GONE))
         case OwnAddress():
             return _decide_refused(DecideRefused(DecideRefusal.YOU_ASKED))
         case PendingChanged():

@@ -8,8 +8,10 @@ import psycopg
 
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration import people as rules
+from platform_api.orchestration.approval_switch import close_off_asked_by
 from platform_api.orchestration.confirmations import (
     LOCK_PEOPLE,
+    ROLE_KINDS,
     Confirmation,
     ConfirmationDecision,
     ConfirmationId,
@@ -20,10 +22,11 @@ from platform_api.orchestration.confirmations import (
     SettingsChange,
     decide,
     digest_of,
+    role_change_words,
     why_not,
 )
 from platform_api.orchestration.model_settings import close_address_asked_by
-from platform_api.orchestration.people import Changed, Person, Refused
+from platform_api.orchestration.people import ROLE_NAMES, Asked, Changed, Person, Refused, a_role
 from platform_api.settings import FirstPeople
 from platform_api.shared import (
     DevIdentity,
@@ -200,9 +203,17 @@ class ModelAddress:
 
 
 @dataclass(frozen=True)
+class ApprovalOff:
+    """The confirmation is a request to turn approval off, which ApprovalSwitch decides."""
+
+    confirmation: Confirmation
+
+
+@dataclass(frozen=True)
 class PersonRow:
     person: Person
-    pending: Confirmation | None
+    waiting: tuple[Confirmation, ...] = ()
+    """The changes to this person's roles that wait for a second Admin."""
 
 
 @dataclass(frozen=True)
@@ -226,15 +237,14 @@ class HistoryLine:
     confirmed_by_name: str | None
 
 
-type ChangeResult = Person | Refused | NotFound
-type Rule = Callable[
-    [Person, Sequence[Person], Person, frozenset[UserId], datetime], Changed | Refused
-]
-type DecideResult = Decided | DecideRefused | ModelAddress | NotFound
+type Pending = frozenset[tuple[Role, UserId]]
+type ChangeResult = PersonRow | Refused | NotFound
+type Rule = Callable[[Person, Sequence[Person], Person, Pending], Changed | Asked | Refused]
+type DecideResult = Decided | DecideRefused | ModelAddress | ApprovalOff | NotFound
 
 
 class People:
-    """The People list: who may sign in, and who holds which role (ADR 0029)."""
+    """The People list: who may sign in, and who holds which role (ADR 0029, ADR 0069)."""
 
     def __init__(self, db: Database, changed: Callable[[], None] | None = None) -> None:
         self._db = db
@@ -359,22 +369,26 @@ class People:
     async def list_people(self) -> list[PersonRow]:
         async with self._db.transaction("orchestration") as uow:
             people = rules.on_list(await self._store.all(uow))
-            pending = {
-                c.about: c
-                for c in await self._confirmations.open_ones(uow)
-                if c.kind is ConfirmationKind.APPROVER
-            }
-        return [PersonRow(p, pending.get(p.id)) for p in people]
+            waiting = await self._waiting(uow)
+        return [PersonRow(p, waiting.get(p.id, ())) for p in people]
 
     async def add(
-        self, actor: Principal, email: str, display: str, operator: bool, approver: bool
+        self,
+        actor: Principal,
+        email: str,
+        display: str,
+        operator: bool,
+        approver: bool,
+        admin: bool = False,
     ) -> PersonRow | Refused:
+        """The Operator role starts at once. The Approver and Admin roles each wait for a second
+        Admin, with a line of their own in the settings history."""
         async with self._db.transaction("orchestration") as uow:
             await self._store.lock(uow)
             people = await self._store.all(uow)
             me = _actor(people, actor)
             outcome = rules.add_person(
-                me, people, email, display, operator, approver, uow.now, new_person_id
+                me, people, email, display, operator, approver, uow.now, new_person_id, admin
             )
             if isinstance(outcome, Refused):
                 return outcome
@@ -383,59 +397,32 @@ class People:
                 await self._store.save(uow, person)
             else:
                 await self._store.insert(uow, person)
-            confirmation = None
-            if outcome.ask_approver:
-                confirmation = await self._ask(uow, me, person)
             await self._confirmations.record_change(
-                uow,
-                "people",
-                me.id,
-                outcome.summary,
-                confirmation_id=confirmation.id if confirmation else None,
-                changed_by_real=real_of(actor),
+                uow, "people", me.id, outcome.summary, changed_by_real=real_of(actor)
             )
-            return PersonRow(person, confirmation)
+            for role in outcome.ask:
+                asked = Asked(person, role, True, rules.asked_words(me, person, role, True))
+                await self._record_ask(uow, me, actor, asked)
+            return PersonRow(person, (await self._waiting(uow)).get(person.id, ()))
 
     async def set_operator(self, actor: Principal, person_id: str, on: bool) -> ChangeResult:
         return await self._change(
             actor,
             person_id,
-            lambda me, people, person, _, __: rules.set_operator(me, people, person, on),
+            lambda me, people, person, pending: rules.set_operator(me, people, person, on, pending),
         )
 
-    async def ask_approver(
-        self, actor: Principal, person_id: str
-    ) -> PersonRow | Refused | NotFound:
-        async with self._db.transaction("orchestration") as uow:
-            await self._store.lock(uow)
-            people = await self._store.all(uow)
-            me = _actor(people, actor)
-            person = _target(people, person_id)
-            if person is None:
-                return NotFound()
-            outcome = rules.ask_approver(me, people, person, await self._pending(uow))
-            if isinstance(outcome, Refused):
-                return outcome
-            confirmation = await self._ask(uow, me, person)
-            assert outcome.summary is not None
-            await self._confirmations.record_change(
-                uow,
-                "people",
-                me.id,
-                outcome.summary,
-                confirmation_id=confirmation.id,
-                changed_by_real=real_of(actor),
-            )
-            return PersonRow(person, confirmation)
+    async def ask_approver(self, actor: Principal, person_id: str) -> ChangeResult:
+        return await self._change(actor, person_id, rules.ask_approver)
 
     async def remove_approver(self, actor: Principal, person_id: str) -> ChangeResult:
-        return await self._change(
-            actor,
-            person_id,
-            lambda me, people, person, pending, _: rules.remove_approver(
-                me, people, person, pending
-            ),
-        )
+        return await self._change(actor, person_id, rules.remove_approver)
+
+    async def ask_admin(self, actor: Principal, person_id: str) -> ChangeResult:
+        return await self._change(actor, person_id, rules.ask_admin)
+
+    async def remove_admin(self, actor: Principal, person_id: str) -> ChangeResult:
+        return await self._change(actor, person_id, rules.remove_admin)
 
     async def set_n8n_access(self, actor: Principal, person_id: str, on: bool) -> ChangeResult:
         """The sandbox n8n account itself is made or ended by SandboxStaff, which follows this
@@ -443,15 +430,15 @@ class People:
         return await self._change(
             actor,
             person_id,
-            lambda me, _, person, __, ___: rules.set_n8n_access(me, person, on),
+            lambda me, _, person, __: rules.set_n8n_access(me, person, on),
         )
 
-    async def remove(self, actor: Principal, person_id: str) -> ChangeResult:
+    async def remove(self, actor: Principal, person_id: str) -> Person | Refused | NotFound:
         removed = await self._remove(actor, person_id)
         self.changed()
         return removed
 
-    async def _remove(self, actor: Principal, person_id: str) -> ChangeResult:
+    async def _remove(self, actor: Principal, person_id: str) -> Person | Refused | NotFound:
         async with self._db.transaction("orchestration") as uow:
             await self._store.lock(uow)
             people = await self._store.all(uow)
@@ -483,18 +470,22 @@ class People:
             person = _target(people, person_id)
             if person is None:
                 return NotFound()
-            outcome = rule(me, people, person, await self._pending(uow), uow.now)
-            if isinstance(outcome, Refused):
-                return outcome
-            if outcome.summary is None:
-                return outcome.person
-            await self._store.save(uow, outcome.person)
-            if person.is_operator and not outcome.person.is_operator:
-                await self._close_stale(uow, me, real_of(actor), people, person, removed=False)
-            await self._confirmations.record_change(
-                uow, "people", me.id, outcome.summary, changed_by_real=real_of(actor)
-            )
-            return outcome.person
+            outcome = rule(me, people, person, await self._pending(uow))
+            match outcome:
+                case Refused():
+                    return outcome
+                case Asked():
+                    await self._record_ask(uow, me, actor, outcome)
+                case Changed(changed, summary):
+                    if summary is not None:
+                        await self._store.save(uow, changed)
+                        if person.is_admin and not changed.is_admin:
+                            await self._close_stale(uow, me, real_of(actor), people, person, False)
+                        await self._confirmations.record_change(
+                            uow, "people", me.id, summary, changed_by_real=real_of(actor)
+                        )
+                        person = changed
+            return PersonRow(person, (await self._waiting(uow)).get(person.id, ()))
 
     async def _close_stale(
         self,
@@ -505,22 +496,27 @@ class People:
         left: Person,
         removed: bool,
     ) -> None:
-        """me_real is the person really signed in while they act as me (ADR 0069)."""
-        why = "left the list" if removed else "is no longer an Operator"
+        """Closes what the person who left the list, or stopped being an Admin, asked for, and
+        every role change about someone who left: nobody then confirms a change whose asker can
+        no longer ask (ADR 0069, sections 3 and 4). me_real is the person really signed in while
+        they act as me."""
+        why = "left the list" if removed else "is no longer an Admin"
         for c in await self._confirmations.open_ones(uow):
-            if c.kind is not ConfirmationKind.APPROVER or c.about is None:
+            role = c.role
+            if role is None or c.about is None:
                 continue
             about = _target(people, c.about)
+            about_name = about.display if about is not None else "someone"
             if removed and c.about == left.id:
                 summary = (
-                    f"The request to make {left.display} an Approver was closed, because "
-                    f"{left.display} left the list."
+                    f"The request to {_lower(role_change_words(role, c.gives, left.display))} "
+                    f"was closed, because {left.display} left the list."
                 )
             elif c.asked_by == left.id:
-                about_name = about.display if about is not None else "someone"
                 summary = (
-                    f"{left.display}’s request to make {about_name} an Approver was closed, "
-                    f"because {left.display} {why}."
+                    f"{left.display}’s request to "
+                    f"{_lower(role_change_words(role, c.gives, about_name))} was closed, because "
+                    f"{left.display} {why}."
                 )
             else:
                 continue
@@ -531,6 +527,7 @@ class People:
             if about is not None and about.id != left.id:
                 await self._drop_if_roleless(uow, me.id, me_real, about)
         await close_address_asked_by(uow, left.id, left.display, me.id, me_real, why)
+        await close_off_asked_by(uow, left.id, left.display, me.id, me_real, why)
 
     async def _drop_if_roleless(
         self, uow: UnitOfWork, by: UserId, by_real: UserId | None, person: Person
@@ -544,48 +541,77 @@ class People:
             uow, "people", by, dropped.summary, changed_by_real=by_real
         )
 
-    async def _pending(self, uow: UnitOfWork) -> frozenset[UserId]:
+    async def _pending(self, uow: UnitOfWork) -> Pending:
+        """Each role change that waits, as the rules read it: the role, and whose it is."""
         return frozenset(
-            c.about
+            (role, c.about)
             for c in await self._confirmations.open_ones(uow)
-            if c.kind is ConfirmationKind.APPROVER and c.about is not None
+            if (role := c.role) is not None and c.about is not None
         )
 
-    async def _ask(self, uow: UnitOfWork, asker: Person, about: Person) -> Confirmation:
+    async def _waiting(self, uow: UnitOfWork) -> dict[UserId, tuple[Confirmation, ...]]:
+        waiting: dict[UserId, tuple[Confirmation, ...]] = {}
+        for c in await self._confirmations.open_ones(uow):
+            if c.role is not None and c.about is not None:
+                waiting[c.about] = (*waiting.get(c.about, ()), c)
+        return waiting
+
+    async def _record_ask(
+        self, uow: UnitOfWork, asker: Person, actor: Principal, asked: Asked
+    ) -> Confirmation:
+        """Opens the confirmation and writes its line, which names who asked."""
+        about = asked.person
+        kind = ROLE_KINDS[asked.role]
         change = {
             "person_id": about.id,
             "email": about.email,
             "display": about.display,
-            "role": "approver",
+            "role": asked.role.value,
+            "on": asked.on,
             "added_at": about.added_at.isoformat(),
         }
-        return await self._confirmations.ask(
+        confirmation = await self._confirmations.ask(
             uow,
             Confirmation(
                 id=ConfirmationId(new_id("cfm")),
-                kind=ConfirmationKind.APPROVER,
+                kind=kind,
                 about=about.id,
                 change=change,
-                digest=digest_of(ConfirmationKind.APPROVER, about.id, asker.id, uow.now, change),
+                digest=digest_of(kind, about.id, asker.id, uow.now, change),
                 asked_by=asker.id,
                 asked_at=uow.now,
             ),
         )
+        await self._confirmations.record_change(
+            uow,
+            "people",
+            asker.id,
+            asked.summary,
+            confirmation_id=confirmation.id,
+            changed_by_real=real_of(actor),
+        )
+        return confirmation
 
     async def confirmations(self, viewer: Principal) -> list[ConfirmationRow]:
+        """Every setup change waiting for a second Admin, and why the viewer may not decide each.
+        A request to turn approval off that ended after 24 hours is left out."""
         async with self._db.transaction("orchestration") as uow:
             people = {p.id: p for p in await self._store.all(uow)}
             open_ones = await self._confirmations.open_ones(uow)
+            now = uow.now
         rows: list[ConfirmationRow] = []
         for c in open_ones:
+            if c.ended(now):
+                continue
             about = people.get(c.about) if c.about is not None else None
             if c.about is not None and (about is None or not about.on_list):
                 continue
             reason = why_not(
                 c,
                 viewer,
+                now,
                 about_added_at=about.added_at if about is not None else None,
-                asker_is_operator=_asker_is_operator(people, c),
+                asker_is_admin=_asker_is_admin(people, c),
             )
             rows.append(ConfirmationRow(c, _name(people, c.asked_by), about, reason))
         return rows
@@ -619,6 +645,10 @@ class People:
                 return NotFound()
             if confirmation.kind is ConfirmationKind.MODEL_ADDRESS:
                 return ModelAddress(confirmation)
+            if confirmation.kind is ConfirmationKind.APPROVAL_OFF:
+                return ApprovalOff(confirmation)
+            role = confirmation.role
+            assert role is not None
             people = await self._store.all(uow)
             me = _target(people, decider.user_id)
             fresh = (
@@ -635,25 +665,48 @@ class People:
                 uow.now,
                 about_on_list=about is not None and about.on_list,
                 about_added_at=about.added_at if about is not None else None,
-                asker_is_operator=_asker_is_operator({p.id: p for p in people}, confirmation),
+                asker_is_admin=_asker_is_admin({p.id: p for p in people}, confirmation),
             )
             if isinstance(outcome, DecideRefused):
                 return outcome
-            assert about is not None
+            assert about is not None and me is not None
+            confirm = decision is ConfirmationDecision.CONFIRMED
+            gives = confirmation.gives
+            if confirm and not gives and role in about.roles:
+                # The minimums are read again now, as other changes may have landed meanwhile.
+                broken = rules.ending_refused(people, about, role)
+                if broken is not None:
+                    return DecideRefused(DecideRefusal.BREAKS_A_RULE, broken.reason)
             if not await self._confirmations.record_decision(uow, outcome):
                 return DecideRefused(DecideRefusal.ALREADY_DECIDED)
-            asked_by = _name(dict((p.id, p) for p in people), confirmation.asked_by)
-            if decision is ConfirmationDecision.CONFIRMED:
-                about, ended = rules.grant_approver(about)
-                await self._store.save(uow, about)
+            asked_by = _name({p.id: p for p in people}, confirmation.asked_by)
+            if confirm:
+                was = about
+                ended = ""
+                if (role in about.roles) != gives:
+                    about, ended = rules.with_role(about, role, gives)
+                    await self._store.save(uow, about)
+                if was.is_admin and not about.is_admin:
+                    await self._close_stale(uow, me, real_of(decider), people, was, False)
+                if gives:
+                    summary = (
+                        f"{fresh.display} confirmed {about.display} as {a_role(role)}, "
+                        f"as {asked_by} asked.{ended}"
+                    )
+                else:
+                    summary = (
+                        f"{fresh.display} confirmed the end of {about.display}’s "
+                        f"{ROLE_NAMES[role]} role, as {asked_by} asked.{ended}"
+                    )
+            elif gives:
                 summary = (
-                    f"{fresh.display} confirmed {about.display} as an Approver, "
-                    f"as {asked_by} asked.{ended}"
+                    f"{fresh.display} said not now to making {about.display} {a_role(role)}, "
+                    f"as {asked_by} asked."
                 )
             else:
                 summary = (
-                    f"{fresh.display} said not now to making {about.display} an Approver, "
-                    f"as {asked_by} asked."
+                    f"{fresh.display} said not now to ending {about.display}’s "
+                    f"{ROLE_NAMES[role]} role, as {asked_by} asked."
                 )
             await self._confirmations.record_change(
                 uow,
@@ -691,6 +744,11 @@ class People:
         ]
 
 
+def _lower(words: str) -> str:
+    """A request's words in the middle of a sentence: "make Dave an Approver"."""
+    return words[:1].lower() + words[1:]
+
+
 def _actor(people: Sequence[Person], actor: Principal) -> Person:
     """The actor's row as it is now, so a role lost a moment ago counts. Someone no longer on the
     list is treated as having no role."""
@@ -712,11 +770,10 @@ def _target(people: Sequence[Person], person_id: str) -> Person | None:
     return next((p for p in people if p.id == person_id and p.on_list), None)
 
 
-def _asker_is_operator(people: Mapping[UserId, Person], confirmation: Confirmation) -> bool:
-    if confirmation.kind is not ConfirmationKind.APPROVER:
-        return True
+def _asker_is_admin(people: Mapping[UserId, Person], confirmation: Confirmation) -> bool:
+    """The asker must still be an Admin when a second Admin confirms (ADR 0069, section 3)."""
     asker = people.get(confirmation.asked_by)
-    return asker is not None and asker.on_list and asker.is_operator
+    return asker is not None and asker.on_list and asker.is_admin
 
 
 def _name(people: Mapping[UserId, Person], person_id: UserId) -> str:

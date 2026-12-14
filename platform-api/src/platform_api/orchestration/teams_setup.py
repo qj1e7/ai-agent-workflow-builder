@@ -38,7 +38,7 @@ from platform_api.orchestration.teams_flows import (
     mark_of,
     read_flow,
 )
-from platform_api.shared import Principal, Role, UserId, may_change_settings, real_of
+from platform_api.shared import Principal, UserId, may_change_settings, real_of
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ LABELS: Final[Mapping[PostsKind, str]] = {
     "requests": "team requests",
 }
 
-ONLY_OPERATORS: Final = "Only an Operator can change Teams posts."
+ONLY_ADMINS: Final = "Only an Admin can change Settings."
 CANT_KEEP: Final = (
     "Teams posts can’t be saved until SETTINGS_ENCRYPTION_KEY is set for platform-api."
 )
@@ -214,9 +214,9 @@ class TeamsGiven:
     confirm: bool = False
 
 
-type RefusedWhy = Literal["not_operator", "cant_keep", "no_hosts", "refused", "too_soon"]
+type RefusedWhy = Literal["not_admin", "cant_keep", "no_hosts", "refused", "too_soon"]
 type RefusedCode = Literal[
-    "not_operator",
+    "not_admin",
     "cant_keep",
     "no_hosts",
     "not_a_flow",
@@ -523,7 +523,7 @@ class TeamsSetup:
 
     async def _save(self, kind: PostsKind, given: TeamsGiven, person: Principal) -> Saving:
         if not await self.may_change_settings_now(person):
-            return Refused(ONLY_OPERATORS, "not_operator", "not_operator")
+            return Refused(ONLY_ADMINS, "not_admin", "not_admin")
         if self._vault is None:
             return Refused(CANT_KEEP, "cant_keep", "cant_keep")
         if not self._hosts:
@@ -665,8 +665,8 @@ class TeamsSetup:
                 "LOCK TABLE orchestration.teams_posts IN SHARE ROW EXCLUSIVE MODE"
             )
             roles = await self._people.roles_now(uow, person.user_id)
-            if roles is None or Role.OPERATOR not in roles:
-                return Refused(ONLY_OPERATORS, "not_operator", "not_operator")
+            if roles is None or not may_change_settings(roles):
+                return Refused(ONLY_ADMINS, "not_admin", "not_admin")
             row = await (await uow.conn.execute(_ROW + " WHERE t.kind = %s", (kind,))).fetchone()
             was = self._posting(kind, row)
             same = isinstance(was, Connected) and was.flow == flow
@@ -733,13 +733,13 @@ class TeamsSetup:
                 "LOCK TABLE orchestration.teams_posts IN SHARE ROW EXCLUSIVE MODE"
             )
             roles = await self._people.roles_now(uow, person.user_id)
-            if roles is None or Role.OPERATOR not in roles:
+            if roles is None or not may_change_settings(roles):
                 log.warning(
-                    "%s's Disconnect of %s was refused: why=not_operator",
+                    "%s's Disconnect of %s was refused: why=not_admin",
                     person.user_id,
                     LABELS[kind],
                 )
-                return Refused(ONLY_OPERATORS, "not_operator", "not_operator")
+                return Refused(ONLY_ADMINS, "not_admin", "not_admin")
             row = await (await uow.conn.execute(_ROW + " WHERE t.kind = %s", (kind,))).fetchone()
             was = self._posting(kind, row)
             await uow.conn.execute(

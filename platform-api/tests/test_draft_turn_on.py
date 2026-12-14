@@ -38,7 +38,7 @@ from platform_api.shared import N8nExecutionId, RunId
 from tests import test_builder_lifecycle
 from tests.fake_n8n import FakeN8n
 from tests.held_connections import tracked
-from tests.support import BOB, NOW
+from tests.support import NOW, approval_off
 from tests.test_builder_lifecycle import (
     ALICE_ID,
     VALUES,
@@ -445,7 +445,7 @@ async def test_with_approval_on_bob_approves_and_it_moves_tests_and_goes_on(plan
 
 
 async def test_with_approval_off_one_press_takes_it_to_on(planner: Planner):
-    await planner.switch.turn_off(BOB, confirmed=True)
+    await approval_off(planner.switch)
     use_case_id = await set_up_in(planner)
     assert (await planner.read(use_case_id))["approval_off"] is True
 
@@ -467,7 +467,7 @@ async def test_with_approval_off_one_press_takes_it_to_on(planner: Planner):
 
 
 async def test_pause_and_resume_of_a_deployed_layout_need_no_new_deploy(planner: Planner):
-    await planner.switch.turn_off(BOB, confirmed=True)
+    await approval_off(planner.switch)
     use_case_id = await set_up_in(planner)
     await planner.press(use_case_id)
     await planner.work()
@@ -501,7 +501,7 @@ async def test_a_layout_laid_out_in_n8n_before_dg5_is_adopted_and_goes_on(planne
             "UPDATE builder.use_case_versions SET n8n_version_id = %s WHERE use_case_id = %s",
             (saved.version_id, use_case_id),
         )
-    await planner.switch.turn_off(BOB, confirmed=True)
+    await approval_off(planner.switch)
 
     await planner.press(use_case_id)
     await planner.work()
@@ -514,7 +514,7 @@ async def test_a_layout_laid_out_in_n8n_before_dg5_is_adopted_and_goes_on(planne
 
 
 async def test_a_try_cut_off_after_n8n_made_the_workflow_takes_it_on_the_next_try(planner: Planner):
-    await planner.switch.turn_off(BOB, confirmed=True)
+    await approval_off(planner.switch)
     use_case_id = await set_up_in(planner)
     await planner.press(use_case_id)
     deploy = await planner.deploys.latest(use_case_id)
@@ -753,7 +753,7 @@ async def test_a_press_with_approval_off_while_a_layout_waits_runs_its_write_lin
     pressed = await planner.press(use_case_id)
     assert pressed.status_code == 200, pressed.text
     asked = unfit(places)
-    await planner.switch.turn_off(BOB, confirmed=True)
+    await approval_off(planner.switch)
 
     with tracked():
         view = await planner.read(use_case_id)

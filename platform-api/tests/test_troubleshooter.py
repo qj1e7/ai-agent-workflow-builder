@@ -512,7 +512,7 @@ def test_a_model_that_refused_the_call_is_named_and_a_retry_is_never_promised():
     stop = failure("AgentError", True, message=message)
     advice = explain_failure(stop)
     assert advice.explanation == "The AI model refused the call, so the agents couldn’t finish."
-    assert advice.suggestion == "Ask an Operator to check Settings, AI model."
+    assert advice.suggestion == "Ask an Admin to check Settings, AI model."
     said = answers(stop)
     assert said.what_happened == advice.explanation
     assert said.safe_to_retry.startswith(

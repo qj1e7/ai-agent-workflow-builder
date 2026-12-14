@@ -294,7 +294,7 @@ CANT_READ_TASK: Final = "The Planner can’t read your task."
 CANT_ANSWER_QUESTIONS: Final = "I can’t answer questions just now."
 """The lead for someone who isn't an Operator, who asks questions only, as the Portal's own
 offline lines say it."""
-ASK_AN_OPERATOR: Final = "Ask an Operator to fix the AI model in Settings."
+ASK_AN_ADMIN: Final = "Ask an Admin to fix the AI model in Settings."
 FALLBACK_WORDS: Final[Mapping[FixedFallback, str]] = {
     "no_model": "No AI model is connected, so the Planner can’t read your task yet. Connect a "
     "model in Settings, or start from the Software watchlist.",

@@ -29,6 +29,7 @@
       "kind": "approver",
       "summary": "Make Dave an Approver",
       "about_name": "Dave",
+      "on": true,
       "asked_by_name": "Alice",
       "asked_at": "2026-11-09T03:41:00Z"
     },
@@ -37,6 +38,7 @@
       "kind": "model_address",
       "summary": "Use ncs-llm-small at ai-gateway.ncs.example",
       "about_name": null,
+      "on": true,
       "asked_by_name": "Alice",
       "asked_at": "2026-11-09T03:41:00Z"
     }

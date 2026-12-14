@@ -39,7 +39,8 @@ class KnownProvider:
     base_url: str
 
 
-# Reviewed in PRs, so a model at one of these hosts needs no Approver to confirm it (ADR 0022).
+# Reviewed in PRs, so a model at one of these hosts needs no second Admin to confirm it (ADR 0022,
+# ADR 0069).
 KNOWN_PROVIDERS: tuple[KnownProvider, ...] = (
     KnownProvider("aisg", "AI Singapore gateway", "https://llm-gateway.aisg.sg"),
     KnownProvider("openai", "OpenAI", "https://api.openai.com/v1"),
@@ -94,7 +95,7 @@ class StoredModel:
 
     @property
     def digest(self) -> str:
-        """Names exactly this entry. An Approver's decision quotes it, as with ADR 0008's digest."""
+        """Names exactly this entry. An Admin's decision quotes it, as with ADR 0008's digest."""
         seen = "|".join((self.style, self.base_url, self.model, self.key_hint, self.at.isoformat()))
         return "sha256:" + hashlib.sha256(seen.encode()).hexdigest()
 
@@ -146,7 +147,7 @@ class NothingPending:
 
 @dataclass(frozen=True)
 class OwnAddress:
-    message: str = "You entered this address, so another Approver must confirm it."
+    message: str = "You entered this address, so another Admin must confirm it."
 
 
 @dataclass(frozen=True)
@@ -155,15 +156,18 @@ class PendingChanged:
 
 
 @dataclass(frozen=True)
-class NotAnApprover:
-    message: str = "Only an Approver can confirm an address. Ask an Approver."
+class NotAnAdmin:
+    message: str = "Only an Admin can confirm an address. Ask an Admin."
 
 
 @dataclass(frozen=True)
-class NoLongerAnOperator:
-    message: str = (
-        "You are no longer an Operator, so the new address was not saved. Ask an Operator."
-    )
+class AskerGone:
+    message: str = confirmations.DECIDE_MESSAGES[confirmations.DecideRefusal.ASKER_GONE]
+
+
+@dataclass(frozen=True)
+class NoLongerAnAdmin:
+    message: str = "You are no longer an Admin, so the new address was not saved. Ask an Admin."
 
 
 @dataclass(frozen=True)
@@ -173,7 +177,13 @@ class AddressDecided:
 
 type ChecksAnswer[T] = T | AgentUnavailable | AgentRejected
 type AddressAnswer = (
-    AddressDecided | NothingPending | OwnAddress | PendingChanged | NotAnApprover | SettingsOff
+    AddressDecided
+    | NothingPending
+    | OwnAddress
+    | PendingChanged
+    | NotAnAdmin
+    | AskerGone
+    | SettingsOff
 )
 
 
@@ -282,8 +292,8 @@ async def close_address_asked_by(
     why: str,
 ) -> None:
     """Closes the waiting address if the asker saved it, and deletes its key, when the asker
-    leaves the list or stops being an Operator. Nobody then confirms a change whose author is
-    gone (#59), as with an Approver request (ADR 0029)."""
+    leaves the list or stops being an Admin. Nobody then confirms a change whose author is gone
+    (#59), as with a role request (ADR 0069, section 3)."""
     store = ModelStore()
     waiting, _ = await _lock_waiting(uow, store)
     if waiting is None or waiting.asked_by != asker:
@@ -313,7 +323,7 @@ def _address_change(stored: StoredModel) -> dict[str, str]:
 
 
 class ModelSettings:
-    """The AI model Operators set in the Portal, and the one each run's task carries (ADR 0022)."""
+    """The AI model Admins set in the Portal, and the one each run's task carries (ADR 0022)."""
 
     def __init__(
         self,
@@ -403,7 +413,7 @@ class ModelSettings:
         model: str,
         api_key: str | None,
         use_saved_key: bool,
-    ) -> Saved | ModelProblem | SettingsOff | KeyNeeded | RuntimeDown | NoLongerAnOperator:
+    ) -> Saved | ModelProblem | SettingsOff | KeyNeeded | RuntimeDown | NoLongerAnAdmin:
         box = self._box
         if box is None:
             return SettingsOff()
@@ -440,7 +450,7 @@ class ModelSettings:
                 if self._people is not None:
                     roles = await self._people.roles_now(uow, principal.user_id)
                     if roles is None or not may_change_settings(roles):
-                        return NoLongerAnOperator()
+                        return NoLongerAnAdmin()
                 await self._lock_confirmation_then_pending(uow)
                 await self._store.put(uow, "pending", stored)
                 asked = await _history.ask(
@@ -460,7 +470,7 @@ class ModelSettings:
                     "model",
                     principal.user_id,
                     f"{principal.display} asked to use {model} at {host}. "
-                    "An Approver must confirm the new address.",
+                    "Another Admin must confirm the new address.",
                     confirmation_id=asked.id,
                     changed_by_real=real_of(principal),
                 )
@@ -507,18 +517,25 @@ class ModelSettings:
                 return NothingPending()
             if confirmation_id is not None and waiting.id != confirmation_id:
                 return NothingPending()
+            asker_is_admin = True
             if self._people is not None:
                 roles = await self._people.roles_now(uow, principal.user_id)
                 principal = replace(principal, roles=roles or frozenset())
+                asker = await self._people.roles_now(uow, waiting.asked_by)
+                asker_is_admin = asker is not None and may_change_settings(asker)
             decision = (
                 confirmations.ConfirmationDecision.CONFIRMED
                 if confirm
                 else confirmations.ConfirmationDecision.NOT_NOW
             )
-            decided = confirmations.decide(waiting, principal, decision, digest, uow.now)
+            decided = confirmations.decide(
+                waiting, principal, decision, digest, uow.now, asker_is_admin=asker_is_admin
+            )
             match decided:
-                case confirmations.DecideRefused(confirmations.DecideRefusal.NOT_AN_APPROVER):
-                    return NotAnApprover()
+                case confirmations.DecideRefused(confirmations.DecideRefusal.NOT_AN_ADMIN):
+                    return NotAnAdmin()
+                case confirmations.DecideRefused(confirmations.DecideRefusal.ASKER_GONE):
+                    return AskerGone()
                 case confirmations.DecideRefused(confirmations.DecideRefusal.DIGEST_CHANGED):
                     return PendingChanged()
                 case confirmations.DecideRefused(confirmations.DecideRefusal.ALREADY_DECIDED):

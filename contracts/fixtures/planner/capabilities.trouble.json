@@ -384,7 +384,7 @@
     },
     {
       "id": "approval.switch",
-      "plain": "Only an Approver turns approval for Deploy to live off or on, in Settings, Approval",
+      "plain": "Only an Admin turns approval for Deploy to live off or on, in Settings, Approval",
       "kind": "none",
       "system": null,
       "state": "ready",

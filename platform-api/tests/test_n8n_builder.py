@@ -71,6 +71,7 @@ from tests.support import (
     BOB,
     PRESSES_AT_ONCE,
     TEAM_ZONE,
+    approval_off,
     deploy_requests,
     deploys_of,
     pressed_at_once,
@@ -192,7 +193,7 @@ class Planner:
 
     async def approval_off(self) -> None:
         if not isinstance(await self.switch.state(), ApprovalOff):
-            await self.switch.turn_off(BOB, confirmed=True)
+            await approval_off(self.switch)
 
     async def deployed(self, use_case_id: str, passes: bool = True) -> None:
         """Deployed with approval off, as far as the move while the test run runs, else to on."""

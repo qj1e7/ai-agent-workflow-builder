@@ -38,7 +38,7 @@ from platform_api.builder.models import (
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.names import free_name
 from platform_api.builder.planning import (
-    ASK_AN_OPERATOR,
+    ASK_AN_ADMIN,
     CANT_ANSWER_QUESTIONS,
     CANT_READ_TASK,
     FALLBACK_WORDS,
@@ -104,7 +104,7 @@ from platform_api.orchestration import (
     calls_failing,
     no_access_words,
 )
-from platform_api.shared import Principal, Role
+from platform_api.shared import Principal, Role, may_change_settings
 from platform_api.wire import WireIn, WireModel
 
 log = logging.getLogger(__name__)
@@ -921,12 +921,13 @@ def offline(why: FixedFallback) -> OfflineReply:
     return OfflineReply(why=why, message=FALLBACK_WORDS[why], starters=list(STARTERS))
 
 
-def model_failing(model: ConnectionCheck, operator: bool) -> OfflineReply:
+def model_failing(model: ConnectionCheck, operator: bool, admin: bool = False) -> OfflineReply:
     """The fallback while the provider fails the saved model's calls (#476), in what Settings, AI
     model says of them, word for word, so the two never disagree (principle 7). That says only
-    the provider's status, never its own words. Its fix goes to an Operator, and to anyone when
-    it changes nothing, as for a 5xx. Anyone else can't change Settings, so asks an Operator."""
-    fix = model.fix if operator or model.state == "not_answering" else ASK_AN_OPERATOR
+    the provider's status, never its own words. Its fix goes to an Admin, who changes Settings
+    (ADR 0069), and to anyone when it changes nothing, as for a 5xx. Anyone else asks an
+    Admin."""
+    fix = model.fix if admin or model.state == "not_answering" else ASK_AN_ADMIN
     lead = CANT_READ_TASK if operator else CANT_ANSWER_QUESTIONS
     message = " ".join(words for words in (lead, model.problem, fix) if words)
     return OfflineReply(why="model_failing", message=message, starters=list(STARTERS))
@@ -1283,7 +1284,15 @@ class PlannerFront:
                 log.warning("The Planner's answer fell back to the starters: %s", reason)
                 failing = await self._model_failing() if reason == "failed" else None
                 if failing is not None:
-                    return model_failing(failing, Role.OPERATOR in viewer.roles), False, []
+                    return (
+                        model_failing(
+                            failing,
+                            Role.OPERATOR in viewer.roles,
+                            may_change_settings(viewer.roles),
+                        ),
+                        False,
+                        [],
+                    )
                 why: FixedFallback = (
                     "model_refused"
                     if reason in REFUSED_REASONS

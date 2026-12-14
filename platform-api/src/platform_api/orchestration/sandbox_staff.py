@@ -40,7 +40,7 @@ OTHERS_WAIT: Final = timedelta(seconds=2)
 """How long the People list waits for the gateway to answer for other people's accounts."""
 SETTLE_EVERY: Final = timedelta(seconds=15)
 
-NO_ACCESS: Final = "Only people with n8n access can open n8n. An admin can add it in Settings."
+NO_ACCESS: Final = "Only people with n8n access can open n8n. An Admin can add it in Settings."
 APPROVERS_NO_ACCESS: Final = (
     "Approvers can’t have n8n access. An Operator with n8n access can open it."
 )

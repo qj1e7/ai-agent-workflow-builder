@@ -127,6 +127,7 @@ from platform_api.orchestration.systems_http import (
 )
 from platform_api.orchestration.write_actions import DenyReason
 from platform_api.practice_jira.http import MockJiraTicket, MockJiraTickets
+from platform_api.shared import Role
 from platform_api.wire import FailureReason as WireFailureReason
 from platform_api.wire import FailureStage, RunOutcome
 from platform_api.wire import Leg as WireLeg
@@ -356,17 +357,19 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/approval.on.carol.json": TypeAdapter(ApprovalSwitchView),
     "settings/approval.off.bob.json": TypeAdapter(ApprovalSwitchView),
     "settings/approval.off.carol.json": TypeAdapter(ApprovalSwitchView),
+    "settings/approval.waiting.alice.json": TypeAdapter(ApprovalSwitchView),
+    "settings/approval.waiting.bob.json": TypeAdapter(ApprovalSwitchView),
     "settings/approval.off.in.json": TypeAdapter(ApprovalSwitchIn),
     "settings/approval.on.in.json": TypeAdapter(ApprovalSwitchIn),
     "settings/history.approval.json": TypeAdapter(SettingsHistoryOut),
     "settings/me.approval_off.json": TypeAdapter(Me),
     "settings/me.acting.json": TypeAdapter(Me),
     "settings/team-defaults.alice.json": TypeAdapter(TeamDefaultsOut),
-    "settings/team-defaults.bob.json": TypeAdapter(TeamDefaultsOut),
+    "settings/team-defaults.carol.json": TypeAdapter(TeamDefaultsOut),
     "settings/team-default.in.json": TypeAdapter(TeamDefaultIn),
     "settings/team-default.ask.in.json": TypeAdapter(TeamDefaultIn),
     "settings/systems.alice.json": TypeAdapter(SystemsView),
-    "settings/systems.bob.json": TypeAdapter(SystemsView),
+    "settings/systems.carol.json": TypeAdapter(SystemsView),
     "settings/system.form.zendesk.json": TypeAdapter(SystemFormOut),
     "settings/system.form.postgres.json": TypeAdapter(SystemFormOut),
     "settings/system.form.pagerduty.json": TypeAdapter(SystemFormOut),
@@ -391,12 +394,13 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "people/person.pending.json": TypeAdapter(PersonOut),
     "people/person.approver.json": TypeAdapter(PersonOut),
     "people/refusal.two_approvers.json": TypeAdapter(PeopleRefusalOut),
-    "people/refusal.own_operator_role.json": TypeAdapter(PeopleRefusalOut),
+    "people/refusal.two_admins.json": TypeAdapter(PeopleRefusalOut),
     "people/confirmations.alice.json": TypeAdapter(ConfirmationsOut),
     "people/confirmations.bob.json": TypeAdapter(ConfirmationsOut),
     "people/decision.in.json": TypeAdapter(ConfirmationDecisionIn),
     "people/decision.confirmed.json": TypeAdapter(ConfirmationDecidedOut),
     "people/decide-refusal.you_asked.json": TypeAdapter(DecideRefusalOut),
+    "people/decide-refusal.breaks_a_rule.json": TypeAdapter(DecideRefusalOut),
     "settings/history.json": TypeAdapter(SettingsHistoryOut),
     "people/person.n8n-access.json": TypeAdapter(PersonOut),
     "people/refusal.n8n_operators_only.json": TypeAdapter(PeopleRefusalOut),
@@ -781,16 +785,23 @@ def test_the_card_use_case_draws_agents_then_the_gate_then_the_write():
 def test_the_people_fixtures_follow_the_second_person_rule():
     alice = ConfirmationsOut.model_validate(load("people/confirmations.alice.json"))
     bob = ConfirmationsOut.model_validate(load("people/confirmations.bob.json"))
-    assert [(c.you_can_decide, c.why_not) for c in alice.confirmations] == [
-        (False, DecideRefusal.YOU_ASKED),
-        (False, DecideRefusal.YOU_ASKED),
+    assert [(c.kind.value, c.you_can_decide, c.why_not) for c in alice.confirmations] == [
+        ("approver", False, DecideRefusal.YOU_ASKED),
+        ("admin", True, None),
+        ("model_address", False, DecideRefusal.YOU_ASKED),
     ]
-    assert all(c.you_can_decide for c in bob.confirmations)
-    assert [c.kind.value for c in bob.confirmations] == ["approver", "model_address"]
+    assert [(c.kind.value, c.you_can_decide, c.why_not) for c in bob.confirmations] == [
+        ("approver", True, None),
+        ("admin", False, DecideRefusal.YOU_ASKED),
+        ("model_address", True, None),
+    ]
     people = PeopleOut.model_validate(load("people/list.json"))
     dave = next(p for p in people.people if p.display == "Dave")
-    assert dave.approver is False and dave.pending_approver is not None
-    assert dave.pending_approver.confirmation_id == bob.confirmations[0].confirmation_id
+    assert dave.approver is False
+    assert [w.confirmation_id for w in dave.pending_roles] == [bob.confirmations[0].confirmation_id]
+    carol = next(p for p in people.people if p.display == "Carol")
+    assert carol.admin is False
+    assert [(w.role, w.on) for w in carol.pending_roles] == [(Role.ADMIN, True)]
     history = SettingsHistoryOut.model_validate(load("settings/history.json"))
     assert (history.changes[0].by, history.changes[0].confirmed_by) == ("alice", "bob")
 

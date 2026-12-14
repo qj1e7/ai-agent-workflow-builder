@@ -25,7 +25,7 @@
     "at": "2026-11-09T03:40:00Z",
     "digest": "sha256:a8270cbe4c8982a210a50bff14069966ac68dc8c750044210ede0c8ba6c56240",
     "you_can_decide": false,
-    "why_not": "You entered this address, so another Approver must confirm it."
+    "why_not": "You entered this address, so another Admin must confirm it."
   },
   "providers": [
     {
@@ -54,7 +54,7 @@
       "at": "2026-11-09T03:40:00Z",
       "by": "alice",
       "confirmed_by": null,
-      "summary": "Alice asked to use ncs-llm-small at ai-gateway.ncs.example. An Approver must confirm the new address.",
+      "summary": "Alice asked to use ncs-llm-small at ai-gateway.ncs.example. Another Admin must confirm the new address.",
       "by_real": null,
       "confirmed_by_real": null
     },

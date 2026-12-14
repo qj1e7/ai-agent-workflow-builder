@@ -1,5 +1,5 @@
 """Team defaults (DG14): copied into a draft's plan when it is made, as guesses the card shows,
-and read by nothing at run time. Operators change them with no approval, and each change is kept
+and read by nothing at run time. Admins change them with no approval, and each change is kept
 with who made it. A run time is never filled from a default."""
 
 from typing import Any
@@ -73,8 +73,8 @@ async def change(lab: PlacesLab, user: str, key: str, value: str | None) -> Any:
     )
 
 
-async def test_an_operator_changes_a_default_and_it_is_kept_with_who(places_lab: PlacesLab):
-    read = await places_lab.lab.call("bob", "GET", "/api/v1/settings/team-defaults")
+async def test_an_admin_changes_a_default_and_it_is_kept_with_who(places_lab: PlacesLab):
+    read = await places_lab.lab.call("carol", "GET", "/api/v1/settings/team-defaults")
     assert read.status_code == 200, read.text
     rows = {row["key"]: row for row in read.json()["rows"]}
     assert rows["jira_project"]["value"] == "MOCK"
@@ -87,8 +87,8 @@ async def test_an_operator_changes_a_default_and_it_is_kept_with_who(places_lab:
 
     assert changed.status_code == 200, changed.text
     assert changed.json()["changes"][0]["summary"] == "Alice set the Jira project to SUP."
-    asked = await change(places_lab, "carol", "jira_project", None)
-    assert asked.json()["changes"][0]["summary"] == "Carol set the Jira project to Ask each time."
+    asked = await change(places_lab, "bob", "jira_project", None)
+    assert asked.json()["changes"][0]["summary"] == "Bob set the Jira project to Ask each time."
 
 
 async def test_picking_the_value_a_default_already_has_logs_no_change(places_lab: PlacesLab):
@@ -102,8 +102,8 @@ async def test_picking_the_value_a_default_already_has_logs_no_change(places_lab
     assert still.json()["changes"] == asked.json()["changes"]
 
 
-async def test_an_approver_only_reads_and_a_value_must_be_a_choice(places_lab: PlacesLab):
-    assert (await change(places_lab, "bob", "approvers", ANY_APPROVER)).status_code == 403
+async def test_an_operator_only_reads_and_a_value_must_be_a_choice(places_lab: PlacesLab):
+    assert (await change(places_lab, "carol", "approvers", ANY_APPROVER)).status_code == 403
     refused = await change(places_lab, "alice", "jira_project", "NOPE")
     assert (refused.status_code, refused.json()["detail"]) == (
         409,
@@ -203,7 +203,7 @@ def test_a_step_a_person_lowered_in_n8n_stays_lowered_and_the_card_asks_again():
     assert as_read_back(asking_two(release_check()), two) == two
 
 
-async def test_two_approvers_is_a_default_an_operator_sets_and_it_is_kept_with_who(
+async def test_two_approvers_is_a_default_an_admin_sets_and_it_is_kept_with_who(
     places_lab: PlacesLab,
 ):
     read = await places_lab.lab.call("alice", "GET", "/api/v1/settings/team-defaults")

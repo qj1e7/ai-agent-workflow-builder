@@ -23,6 +23,8 @@ from platform_api.orchestration import (
     WatchedSoftware,
     WatchlistTask,
 )
+from platform_api.orchestration.approval_switch import ApprovalSwitch, SwitchNow
+from platform_api.orchestration.confirmations import Confirmation
 from platform_api.orchestration.people_store import People
 from platform_api.shared import Principal, Role, SeedPerson, SoftwareId, UseCaseId, UserId
 
@@ -61,9 +63,25 @@ MOCK_OIDC_CONFIG = Path(
 COMPOSE = Path(os.environ.get("DEPLOY_COMPOSE") or REPO / "deploy" / "compose.yaml")
 """The test image has no deploy/ folder either, so CI mounts compose.yaml and names it here."""
 
-ALICE = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER}), "Alice")
-BOB = Principal(UserId("bob"), frozenset({Role.APPROVER}), "Bob")
+ALICE = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER, Role.ADMIN}), "Alice")
+BOB = Principal(UserId("bob"), frozenset({Role.APPROVER, Role.ADMIN}), "Bob")
 CAROL = Principal(UserId("carol"), frozenset({Role.OPERATOR}), "Carol")
+"""The dev seed's people: Alice and Bob are its two Admins (ADR 0069)."""
+
+
+async def approval_off(
+    switch: ApprovalSwitch, asker: Principal = BOB, confirmer: Principal = ALICE
+) -> None:
+    """Approval off as ADR 0069, section 4, has it: one Admin asks, a second Admin confirms."""
+    asked = await switch.turn_off(asker, confirmed=True)
+    assert isinstance(asked, SwitchNow), asked
+    if asked.waiting is None:
+        return
+    waiting = asked.waiting.confirmation
+    decided = await switch.decide(confirmer, waiting.id, True, waiting.digest)
+    assert isinstance(decided, Confirmation), decided
+
+
 NOW = datetime(2026, 11, 3, 2, 14, tzinfo=UTC)
 TEAM_ZONE = "Asia/Singapore"
 """The team time zone the tests run in, unless one names another."""

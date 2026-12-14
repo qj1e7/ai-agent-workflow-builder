@@ -66,6 +66,7 @@ DAVE_CHANGE = {
     "email": DAVE.email,
     "display": DAVE.display,
     "role": "approver",
+    "on": True,
     "added_at": ADDED.isoformat(),
 }
 DAVE_ASKED = Confirmation(
@@ -80,6 +81,24 @@ DAVE_ASKED = Confirmation(
 DAVE_CONFIRMED = replace(
     DAVE_ASKED, decided_by=BOB.id, decision=ConfirmationDecision.CONFIRMED, decided_at=CONFIRMED
 )
+CAROL_CHANGE = {
+    "person_id": CAROL.id,
+    "email": CAROL.email,
+    "display": CAROL.display,
+    "role": "admin",
+    "on": True,
+    "added_at": SEEDED.isoformat(),
+}
+CAROL_ASKED = Confirmation(
+    id=ConfirmationId("cfm_01JC4R0L"),
+    kind=ConfirmationKind.ADMIN,
+    about=CAROL.id,
+    change=CAROL_CHANGE,
+    digest=digest_of(ConfirmationKind.ADMIN, CAROL.id, BOB.id, ASKED, CAROL_CHANGE),
+    asked_by=BOB.id,
+    asked_at=ASKED,
+)
+"""Bob asked to make Carol an Admin. Alice, a second Admin, may confirm it."""
 ADDRESS_CHANGE = {
     "host": "ai-gateway.ncs.example",
     "base_url": "https://ai-gateway.ncs.example/v1",
@@ -99,9 +118,12 @@ ADDRESS_ASKED = Confirmation(
 
 
 def _row(
-    confirmation: Confirmation, about: Person | None, why_not: DecideRefusal | None
+    confirmation: Confirmation,
+    about: Person | None,
+    why_not: DecideRefusal | None,
+    asked_by_name: str = "Alice",
 ) -> ConfirmationRow:
-    return ConfirmationRow(confirmation, "Alice", about, why_not)
+    return ConfirmationRow(confirmation, asked_by_name, about, why_not)
 
 
 HISTORY = [
@@ -124,7 +146,7 @@ HISTORY = [
             ALICE.id,
             None,
             DAVE_ASKED.id,
-            "Alice asked to make Dave an Approver. Another Approver must confirm.",
+            "Alice asked to make Dave an Approver. Another Admin must confirm.",
         ),
         "Alice",
         None,
@@ -162,36 +184,37 @@ def people_fixtures() -> dict[str, WireModel]:
     return {
         "people/list.json": PeopleOut(
             people=[
-                person_out(PersonRow(ALICE, None), "none"),
-                person_out(PersonRow(BOB, None), "none"),
-                person_out(PersonRow(CAROL, None), "none"),
-                person_out(PersonRow(DAVE, DAVE_ASKED), "none"),
+                person_out(PersonRow(ALICE), "none"),
+                person_out(PersonRow(BOB), "none"),
+                person_out(PersonRow(CAROL, (CAROL_ASKED,)), "none"),
+                person_out(PersonRow(DAVE, (DAVE_ASKED,)), "none"),
             ]
         ),
         "people/add.in.json": AddPersonIn(
             email="dave@example.test", display="Dave", operator=True, approver=True
         ),
-        "people/person.pending.json": person_out(PersonRow(DAVE, DAVE_ASKED), "none"),
+        "people/person.pending.json": person_out(PersonRow(DAVE, (DAVE_ASKED,)), "none"),
         "people/person.approver.json": person_out(
-            PersonRow(replace(DAVE, is_approver=True), None), "none"
+            PersonRow(replace(DAVE, is_approver=True)), "none"
         ),
         "people/refusal.two_approvers.json": PeopleRefusalOut(
             refusal=PeopleRefusal.TWO_APPROVERS,
             message="At least two people must stay Approvers, so nobody approves their own work.",
         ),
-        "people/refusal.own_operator_role.json": PeopleRefusalOut(
-            refusal=PeopleRefusal.OWN_OPERATOR_ROLE,
-            message="You cannot remove your own Operator role.",
+        "people/refusal.two_admins.json": PeopleRefusalOut(
+            refusal=PeopleRefusal.TWO_ADMINS, message="At least two people must stay Admins."
         ),
         "people/confirmations.alice.json": ConfirmationsOut(
             confirmations=[
                 confirmation_out(_row(DAVE_ASKED, DAVE, DecideRefusal.YOU_ASKED)),
+                confirmation_out(_row(CAROL_ASKED, CAROL, None, "Bob")),
                 confirmation_out(_row(ADDRESS_ASKED, None, DecideRefusal.YOU_ASKED)),
             ]
         ),
         "people/confirmations.bob.json": ConfirmationsOut(
             confirmations=[
                 confirmation_out(_row(DAVE_ASKED, DAVE, None)),
+                confirmation_out(_row(CAROL_ASKED, CAROL, DecideRefusal.YOU_ASKED, "Bob")),
                 confirmation_out(_row(ADDRESS_ASKED, None, None)),
             ]
         ),
@@ -201,7 +224,12 @@ def people_fixtures() -> dict[str, WireModel]:
         "people/decision.confirmed.json": decided_out(DAVE_CONFIRMED),
         "people/decide-refusal.you_asked.json": DecideRefusalOut(
             refusal=DecideRefusal.YOU_ASKED,
-            message="You asked for this change, so another Approver must confirm it.",
+            message="You asked for this change, so another Admin must confirm it.",
+        ),
+        "people/decide-refusal.breaks_a_rule.json": DecideRefusalOut(
+            refusal=DecideRefusal.BREAKS_A_RULE,
+            message="At least two people must stay Admins.",
+            rule=PeopleRefusal.TWO_ADMINS,
         ),
         "settings/history.json": history_out(HISTORY),
     }

@@ -467,9 +467,15 @@
       "AddPersonIn": {
         "additionalProperties": false,
         "properties": {
+          "admin": {
+            "default": false,
+            "description": "Asks for the role. Another Admin confirms it.",
+            "title": "Admin",
+            "type": "boolean"
+          },
           "approver": {
             "default": false,
-            "description": "Asks for the role. Another Approver confirms it.",
+            "description": "Asks for the role. Another Admin confirms it.",
             "title": "Approver",
             "type": "boolean"
           },
@@ -586,7 +592,7 @@
         "additionalProperties": false,
         "properties": {
           "digest": {
-            "description": "The digest of the waiting entry the Approver looked at.",
+            "description": "The digest of the waiting entry the Admin looked at.",
             "title": "Digest",
             "type": "string"
           },
@@ -2032,6 +2038,66 @@
         "title": "ApprovalItem",
         "type": "object"
       },
+      "ApprovalOffAskOut": {
+        "additionalProperties": false,
+        "properties": {
+          "asked_at": {
+            "format": "date-time",
+            "title": "Asked At",
+            "type": "string"
+          },
+          "asked_by": {
+            "title": "Asked By",
+            "type": "string"
+          },
+          "asked_by_name": {
+            "title": "Asked By Name",
+            "type": "string"
+          },
+          "confirmation_id": {
+            "title": "Confirmation Id",
+            "type": "string"
+          },
+          "digest": {
+            "description": "Quote it in the decision, so it applies to this request only.",
+            "title": "Digest",
+            "type": "string"
+          },
+          "ends_at": {
+            "description": "When the request ends, if no second Admin has confirmed it by then: 24 hours after it was asked.",
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecideRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why you may not decide it, such as you_asked. Null when you may."
+          },
+          "you_can_decide": {
+            "title": "You Can Decide",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "confirmation_id",
+          "digest",
+          "asked_by",
+          "asked_by_name",
+          "asked_at",
+          "ends_at",
+          "you_can_decide",
+          "why_not"
+        ],
+        "title": "ApprovalOffAskOut",
+        "type": "object"
+      },
       "ApprovalOutcomeNotPosted": {
         "additionalProperties": false,
         "properties": {
@@ -2216,12 +2282,36 @@
             "type": "string"
           },
           "by": {
+            "description": "Who turned it on, or who asked to turn it off.",
             "title": "By",
             "type": "string"
           },
           "by_name": {
             "title": "By Name",
             "type": "string"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The second Admin who confirmed turning it off (ADR 0069, section 4). Null for turning it on, and for a switch an Approver turned off alone before then.",
+            "title": "Confirmed By"
+          },
+          "confirmed_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By Name"
           }
         },
         "required": [
@@ -2237,7 +2327,7 @@
         "properties": {
           "confirmed": {
             "default": false,
-            "description": "Turning approval off needs true, sent once the person confirmed. Turning it on needs nothing.",
+            "description": "Asking to turn approval off needs true, sent once the person confirmed. Turning it on needs nothing.",
             "title": "Confirmed",
             "type": "boolean"
           },
@@ -2264,15 +2354,26 @@
                 "type": "null"
               }
             ],
-            "description": "Who last turned it off or on, and when. Null while it is on as the platform was set up."
+            "description": "Who last turned it off or on, and when. While it is off, also the Admin who confirmed it. Null while it is on as the platform was set up."
           },
           "on": {
             "description": "Whether Deploy to live waits for an Approver.",
             "title": "On",
             "type": "boolean"
           },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalOffAskOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A request to turn approval off, while it waits for a second Admin. Approval stays on until one confirms it (ADR 0069, section 4)."
+          },
           "you_can_change": {
-            "description": "True for an Approver.",
+            "description": "True for an Admin.",
             "title": "You Can Change",
             "type": "boolean"
           }
@@ -4431,7 +4532,7 @@
                 "type": "null"
               }
             ],
-            "description": "The person a new Approver role is about.",
+            "description": "The person a role change is about.",
             "title": "About Name"
           },
           "asked_at": {
@@ -4450,6 +4551,11 @@
           "kind": {
             "$ref": "#/components/schemas/ConfirmationKind"
           },
+          "on": {
+            "description": "False when the request ends a role or turns approval off, else true.",
+            "title": "On",
+            "type": "boolean"
+          },
           "summary": {
             "title": "Summary",
             "type": "string"
@@ -4460,6 +4566,7 @@
           "kind",
           "summary",
           "about_name",
+          "on",
           "asked_by_name",
           "asked_at"
         ],
@@ -4469,7 +4576,10 @@
       "ConfirmationKind": {
         "enum": [
           "approver",
-          "model_address"
+          "admin",
+          "operator",
+          "model_address",
+          "approval_off"
         ],
         "title": "ConfirmationKind",
         "type": "string"
@@ -4486,7 +4596,7 @@
                 "type": "null"
               }
             ],
-            "description": "The person a new Approver role is about."
+            "description": "The person a role change is about."
           },
           "asked_at": {
             "format": "date-time",
@@ -4510,8 +4620,44 @@
             "title": "Digest",
             "type": "string"
           },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a request to turn approval off ends unconfirmed. Null otherwise.",
+            "title": "Ends At"
+          },
           "kind": {
             "$ref": "#/components/schemas/ConfirmationKind"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a role change, true when it gives the role and false when it ends it. Null otherwise.",
+            "title": "On"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The role a role change gives or ends. Null otherwise."
           },
           "summary": {
             "title": "Summary",
@@ -4537,6 +4683,9 @@
           "kind",
           "summary",
           "about",
+          "role",
+          "on",
+          "ends_at",
           "digest",
           "asked_by",
           "asked_by_name",
@@ -4926,7 +5075,7 @@
             "description": "Where every Tell goes, as Settings, Teams posts holds it now (ADR 0063)."
           },
           "you_can_check": {
-            "description": "True for an Operator.",
+            "description": "True for an Admin.",
             "title": "You Can Check",
             "type": "boolean"
           }
@@ -5070,13 +5219,14 @@
       },
       "DecideRefusal": {
         "enum": [
-          "not_an_approver",
+          "not_an_admin",
           "you_asked",
-          "about_you",
           "already_decided",
           "digest_changed",
           "person_removed",
-          "asker_gone"
+          "asker_gone",
+          "ended",
+          "breaks_a_rule"
         ],
         "title": "DecideRefusal",
         "type": "string"
@@ -5090,6 +5240,17 @@
           },
           "refusal": {
             "$ref": "#/components/schemas/DecideRefusal"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeopleRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For breaks_a_rule, the rule about people and roles it breaks."
           }
         },
         "required": [
@@ -11004,7 +11165,7 @@
             "type": "array"
           },
           "connections": {
-            "description": "For an Operator, the connections that do not work and the keys that run out soon, as the last check left them, and the AI model while none is set up, as its settings say now. Home never starts a check.",
+            "description": "For an Admin, who fixes them in Settings (ADR 0069), the connections that do not work and the keys that run out soon, as the last check left them, and the AI model while none is set up, as its settings say now. Home never starts a check.",
             "items": {
               "$ref": "#/components/schemas/ConnectionItem"
             },
@@ -11846,7 +12007,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who turned the approval switch off and when, while it is off, so every screen can say so. Null while it is on."
+            "description": "Who asked to turn the approval switch off, the second Admin who confirmed it, and when, while it is off, so every screen can say so. Null while it is on."
           },
           "can_act_as": {
             "description": "Whether the person really signed in may act as someone here: Act as is on on this platform and they hold the Admin role now. It stays true while they act as someone who isn't an Admin.",
@@ -11862,12 +12023,12 @@
             "type": "string"
           },
           "n8n_access": {
-            "description": "Whether this person may edit in n8n here: an Operator gave them n8n access, and the platform has an n8n for people to edit in, the sandbox n8n where one is linked (ADR 0058). False where it has none. GET /api/v1/me/n8n says whether it can be opened now.",
+            "description": "Whether this person may edit in n8n here: an Admin gave them n8n access, and the platform has an n8n for people to edit in, the sandbox n8n where one is linked (ADR 0058). False where it has none. GET /api/v1/me/n8n says whether it can be opened now.",
             "title": "N8N Access",
             "type": "boolean"
           },
           "on_list": {
-            "description": "False when the sign-in is good but no Operator has added this person yet.",
+            "description": "False when the sign-in is good but no Admin has added this person yet.",
             "title": "On List",
             "type": "boolean"
           },
@@ -12049,7 +12210,7 @@
                 "type": "null"
               }
             ],
-            "description": "The Approver who decided it, when a second person was needed.",
+            "description": "The Admin who decided it, when a second Admin was needed.",
             "title": "Confirmed By"
           },
           "confirmed_by_real": {
@@ -12322,7 +12483,7 @@
         "additionalProperties": false,
         "properties": {
           "access": {
-            "description": "Whether an Operator gave you n8n access.",
+            "description": "Whether an Admin gave you n8n access.",
             "title": "Access",
             "type": "boolean"
           },
@@ -13615,31 +13776,6 @@
         "title": "PauseReply",
         "type": "object"
       },
-      "PendingApproverOut": {
-        "additionalProperties": false,
-        "properties": {
-          "asked_at": {
-            "format": "date-time",
-            "title": "Asked At",
-            "type": "string"
-          },
-          "asked_by": {
-            "title": "Asked By",
-            "type": "string"
-          },
-          "confirmation_id": {
-            "title": "Confirmation Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "confirmation_id",
-          "asked_by",
-          "asked_at"
-        ],
-        "title": "PendingApproverOut",
-        "type": "object"
-      },
       "PendingModelOut": {
         "additionalProperties": false,
         "properties": {
@@ -13717,6 +13853,41 @@
           "why_not"
         ],
         "title": "PendingModelOut",
+        "type": "object"
+      },
+      "PendingRoleOut": {
+        "additionalProperties": false,
+        "properties": {
+          "asked_at": {
+            "format": "date-time",
+            "title": "Asked At",
+            "type": "string"
+          },
+          "asked_by": {
+            "title": "Asked By",
+            "type": "string"
+          },
+          "confirmation_id": {
+            "title": "Confirmation Id",
+            "type": "string"
+          },
+          "on": {
+            "description": "True when it gives the role, false when it ends it.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "role",
+          "on",
+          "confirmation_id",
+          "asked_by",
+          "asked_at"
+        ],
+        "title": "PendingRoleOut",
         "type": "object"
       },
       "PendingView": {
@@ -13810,15 +13981,15 @@
       },
       "PeopleRefusal": {
         "enum": [
-          "not_an_operator",
+          "not_an_admin",
           "bad_email",
           "already_on_the_list",
           "no_role",
-          "own_operator_role",
           "last_operator",
           "two_approvers",
           "two_admins",
           "already_an_approver",
+          "already_an_admin",
           "already_asked",
           "confirmation_waiting",
           "yourself",
@@ -13858,7 +14029,7 @@
             "type": "string"
           },
           "admin": {
-            "description": "Whether this person holds the Admin role (ADR 0069). For now it changes nothing they may do: Operators still change Settings.",
+            "description": "Whether this person holds the Admin role, which owns Settings (ADR 0069).",
             "title": "Admin",
             "type": "boolean"
           },
@@ -13891,16 +14062,13 @@
             "title": "Operator",
             "type": "boolean"
           },
-          "pending_approver": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PendingApproverOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Set while another Approver has still to confirm this person as an Approver."
+          "pending_roles": {
+            "description": "Each change to this person's roles that waits for a second Admin: giving the Approver or Admin role, or any change someone asked for their own roles (ADR 0069, section 3). Until it is confirmed, the person's roles stay as they are.",
+            "items": {
+              "$ref": "#/components/schemas/PendingRoleOut"
+            },
+            "title": "Pending Roles",
+            "type": "array"
           },
           "signed_in": {
             "description": "Whether this person has signed in at least once.",
@@ -13915,7 +14083,7 @@
           "operator",
           "approver",
           "admin",
-          "pending_approver",
+          "pending_roles",
           "signed_in",
           "n8n_access",
           "n8n_account",
@@ -17865,7 +18033,7 @@
                 "type": "null"
               }
             ],
-            "description": "The Approver who decided it, if any.",
+            "description": "The Admin who decided it, if any.",
             "title": "Confirmed By"
           },
           "confirmed_by_name": {
@@ -23106,7 +23274,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -23259,7 +23427,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -23342,7 +23510,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -23630,7 +23798,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -24213,7 +24381,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -24287,7 +24455,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -24859,7 +25027,7 @@
     },
     "/api/v1/confirmations": {
       "get": {
-        "description": "The setup changes waiting for a second person, and whether you may decide each.",
+        "description": "The setup changes waiting for a second Admin, and whether you may decide each. A request to turn approval off that ended after 24 hours is left out.",
         "operationId": "list_confirmations_api_v1_confirmations_get",
         "responses": {
           "200": {
@@ -24890,7 +25058,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -24922,6 +25090,7 @@
     },
     "/api/v1/confirmations/{confirmation_id}/decisions": {
       "post": {
+        "description": "A second Admin confirms a setup change, or says not now: a role change, a new AI model address, or turning approval off (ADR 0069). The Admin who asked may not.",
         "operationId": "decide_confirmation_api_v1_confirmations__confirmation_id__decisions_post",
         "parameters": [
           {
@@ -25096,7 +25265,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -25192,7 +25361,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -25430,7 +25599,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -25718,7 +25887,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -26975,7 +27144,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -27380,7 +27549,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -27463,7 +27632,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -27556,7 +27725,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -27649,7 +27818,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -27785,7 +27954,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -27847,7 +28016,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -28094,7 +28263,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -28124,6 +28293,7 @@
         ]
       },
       "post": {
+        "description": "An Admin adds a person and picks their roles. The Operator role starts at once. The Approver and Admin roles each wait until a second Admin confirms them.",
         "operationId": "add_person_api_v1_people_post",
         "requestBody": {
           "content": {
@@ -28164,7 +28334,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -28250,7 +28420,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -28310,8 +28480,215 @@
         ]
       }
     },
+    "/api/v1/people/{person_id}/admin": {
+      "delete": {
+        "description": "Ends someone else's Admin role at once, and closes what they asked for that still waits. Ending your own waits until a second Admin confirms it. At least two Admins stay.",
+        "operationId": "remove_admin_api_v1_people__person_id__admin_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such person on the list"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleRefusalOut"
+                }
+              }
+            },
+            "description": "A rule about people and roles refused it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Remove Admin",
+        "tags": [
+          "people"
+        ]
+      },
+      "post": {
+        "description": "Asks to make this person an Admin. A second Admin confirms it (ADR 0069).",
+        "operationId": "ask_admin_api_v1_people__person_id__admin_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such person on the list"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleRefusalOut"
+                }
+              }
+            },
+            "description": "A rule about people and roles refused it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Ask Admin",
+        "tags": [
+          "people"
+        ]
+      }
+    },
     "/api/v1/people/{person_id}/approver": {
       "delete": {
+        "description": "Ends someone else's Approver role at once. Ending your own waits until a second Admin confirms it. At least two Approvers stay.",
         "operationId": "remove_approver_api_v1_people__person_id__approver_delete",
         "parameters": [
           {
@@ -28353,7 +28730,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -28413,7 +28790,7 @@
         ]
       },
       "post": {
-        "description": "Asks to make this person an Approver. Another Approver confirms it.",
+        "description": "Asks to make this person an Approver. A second Admin confirms it.",
         "operationId": "ask_approver_api_v1_people__person_id__approver_post",
         "parameters": [
           {
@@ -28455,7 +28832,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -28569,7 +28946,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -28631,6 +29008,7 @@
     },
     "/api/v1/people/{person_id}/operator": {
       "put": {
+        "description": "Gives or ends someone else's Operator role at once. A change to your own waits until a second Admin confirms it, and pending_roles shows it (ADR 0069, section 3).",
         "operationId": "set_operator_api_v1_people__person_id__operator_put",
         "parameters": [
           {
@@ -28682,7 +29060,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -28873,7 +29251,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -29048,7 +29426,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -29121,7 +29499,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -29215,7 +29593,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -29352,7 +29730,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -29540,7 +29918,7 @@
                 }
               }
             },
-            "description": "Only people with n8n access can open n8n. An admin can add it in Settings."
+            "description": "Only people with n8n access can open n8n. An Admin can add it in Settings."
           },
           "404": {
             "content": {
@@ -29749,7 +30127,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -29811,7 +30189,7 @@
     },
     "/api/v1/settings/approval": {
       "get": {
-        "description": "The approval switch (ADR 0061): whether Deploy to live waits for an Approver.",
+        "description": "The approval switch (ADR 0061, ADR 0069): whether Deploy to live waits for an Approver, and a request to turn it off while one waits for a second Admin.",
         "operationId": "get_approval_api_v1_settings_approval_get",
         "responses": {
           "200": {
@@ -29842,7 +30220,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -29872,7 +30250,7 @@
         ]
       },
       "put": {
-        "description": "Turns the approval switch off or on. Only an Approver may, alone. Turning it off needs `confirmed`. Each flip is in the settings history with who made it, and a repeat changes nothing.",
+        "description": "An Admin turns approval on, at once, or asks to turn it off, which waits until a second Admin confirms it with POST /api/v1/confirmations/{confirmation_id}/decisions (ADR 0069, section 4). Asking needs `confirmed`. Turning approval on also ends a request to turn it off. Each change is in the settings history, and a repeat changes nothing.",
         "operationId": "set_approval_api_v1_settings_approval_put",
         "requestBody": {
           "content": {
@@ -29913,7 +30291,7 @@
                 }
               }
             },
-            "description": "Not an Approver, or not on the People list"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -29923,7 +30301,7 @@
                 }
               }
             },
-            "description": "Turning approval off without the confirm"
+            "description": "Asking to turn approval off without the confirm, or another Admin already asked"
           },
           "422": {
             "content": {
@@ -29995,7 +30373,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -30069,7 +30447,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -30152,7 +30530,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -30207,7 +30585,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "503": {
             "content": {
@@ -30267,7 +30645,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -30337,7 +30715,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -30347,7 +30725,7 @@
                 }
               }
             },
-            "description": "The saved key belongs to another address or no longer opens, or the person saving is no longer an Operator"
+            "description": "The saved key belongs to another address or no longer opens, or the person saving is no longer an Admin"
           },
           "422": {
             "content": {
@@ -30399,6 +30777,7 @@
     },
     "/api/v1/settings/model/address-decision": {
       "post": {
+        "description": "A second Admin confirms or declines a new AI model address (ADR 0069, section 3). The Admin who entered it may not, and the asker must still be an Admin: either answers 403 with the reason in `detail`.",
         "operationId": "decide_address_api_v1_settings_model_address_decision_post",
         "requestBody": {
           "content": {
@@ -30439,7 +30818,7 @@
                 }
               }
             },
-            "description": "Not an Approver, or the person who entered the address"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -30541,7 +30920,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -30634,7 +31013,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -30718,7 +31097,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -30812,7 +31191,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -30906,7 +31285,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -30999,7 +31378,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -31087,7 +31466,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -31170,7 +31549,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -31249,7 +31628,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "422": {
             "content": {
@@ -31346,7 +31725,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -31439,7 +31818,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -31533,7 +31912,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -31617,7 +31996,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -31721,7 +32100,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -31907,7 +32286,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -31969,7 +32348,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -32031,7 +32410,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -32093,7 +32472,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -32245,7 +32624,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -32430,7 +32809,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -32524,7 +32903,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -32722,7 +33101,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -32928,7 +33307,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -33124,7 +33503,7 @@
                 }
               }
             },
-            "description": "Only people with n8n access can open n8n. An admin can add it in Settings."
+            "description": "Only people with n8n access can open n8n. An Admin can add it in Settings."
           },
           "404": {
             "content": {
@@ -33883,7 +34262,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -34193,7 +34572,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -34526,7 +34905,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
           },
           "503": {
             "content": {

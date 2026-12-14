@@ -72,7 +72,7 @@ PRIVATE_ADDRESS: Final = (
     "{host} is on a private network, which n8n reaches for a database only once the team names "
     "the host in the platform’s settings, PRIVATE_SYSTEM_HOSTS."
 )
-ONLY_OPERATORS: Final = "Only an Operator can add, update or fix a system."
+ONLY_ADMINS: Final = "Only an Admin can change Settings."
 NOT_DESCRIBED: Final = "n8n doesn’t describe {name}, so it can’t be added here."
 N8N_DOWN: Final = "The platform can’t read what n8n asks for now. Try again in a minute."
 CANT_KEEP: Final = "Systems can’t be saved until SETTINGS_ENCRYPTION_KEY is set for platform-api."
@@ -141,7 +141,7 @@ class Saved:
 
 @dataclass(frozen=True)
 class NotAnOperator:
-    words: str = ONLY_OPERATORS
+    words: str = ONLY_ADMINS
 
 
 @dataclass(frozen=True)

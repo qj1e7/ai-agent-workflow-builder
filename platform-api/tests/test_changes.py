@@ -86,6 +86,7 @@ from tests.support import (
     PRESSES_AT_ONCE,
     RESENT,
     TEAM_ZONE,
+    approval_off,
     deploy_requests,
     deploys_of,
     pressed_at_once,
@@ -1698,7 +1699,7 @@ async def test_with_approval_off_one_press_puts_the_change_live_in_the_presser_s
     c: ChangeLab,
 ):
     use_case_id, workflow_id = await c.live()
-    await c.switch.turn_off(BOB, confirmed=True)
+    await approval_off(c.switch)
     change = await c.open(use_case_id)
     c.edit(change, at_seven_thirty)
     done = await c.done(change)
@@ -1878,7 +1879,7 @@ async def test_a_press_with_approval_off_while_a_change_waits_runs_its_write_lin
     fitting(places)
     _, _, sent = await c.sent()
     asked = unfit(places)
-    await c.switch.turn_off(BOB, confirmed=True)
+    await approval_off(c.switch)
 
     with tracked():
         shown = await c.change(sent["change_id"])

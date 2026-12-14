@@ -29,7 +29,7 @@ from platform_api.shared import ApprovalId
 from tests.conftest import PostgresUrls, truncate_all
 from tests.held_connections import AskedFree, tracked
 from tests.practice import BASE, SIGNING_KEY, PracticeKit, no_wait
-from tests.support import BOB
+from tests.support import approval_off
 from tests.test_checks_before_deploy import PlacesLab, places_lab, places_lab_on, ready
 from tests.test_deploys import given_up
 from tests.test_live_checks import FAST, Through
@@ -154,7 +154,7 @@ async def test_a_press_with_approval_off_while_a_request_waits_runs_the_write_li
     approval_id = pressed.json()["approval"]["approval_id"]
     kit.store.require_field("MOCK", "Task", "components")
     assert lab.switch is not None
-    await lab.switch.turn_off(BOB, confirmed=True)
+    await approval_off(lab.switch)
 
     with tracked():
         waiting = await lab.mine(view["drafted_id"])
@@ -185,7 +185,7 @@ async def test_a_press_that_tries_a_stuck_deploy_again_runs_the_write_lines(
     kit = PracticeKit(lab.db)
     asked_of(places_lab, kit, limits=replace(FAST, reuse=timedelta(0)))
     assert lab.switch is not None
-    await lab.switch.turn_off(BOB, confirmed=True)
+    await approval_off(lab.switch)
     view = await ready(lab)
     lab.n8n.down = True
     pressed = await lab.deploy(view["drafted_id"], view["revision"])
