@@ -108,8 +108,8 @@ ADVICE: Mapping[FailureReason, Advice] = {
         "run. Retrying would run the same edited workflow.",
     ),
     "LiveCheck": Advice(
-        explanation="The live check stopped the run before any of its steps ran, so nothing was "
-        "read or changed.",
+        explanation="The live check stopped this try before any step ran, so it read and "
+        "changed nothing.",
         likely_cause="A system the workflow writes to no longer takes what the workflow sends, "
         "refused the key, or didn’t answer. The stop says which.",
         suggested_action="retry",

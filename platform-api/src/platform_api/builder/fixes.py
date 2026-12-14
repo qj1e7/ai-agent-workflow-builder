@@ -180,7 +180,7 @@ NOT_ITS_KIND: Final = (
     "A fix can’t change this kind of block. Change it through a sandbox copy instead."
 )
 STOPPED_BEFORE_ANY_STEP: Final = (
-    "The live check stopped this run before any step ran, so a fix can’t help. The stop says "
+    "The live check stopped this try before any step ran, so a fix can’t help. The stop says "
     "who can fix it."
 )
 """ADR 0067, section 8: a fix needs a block that failed, and no block ran."""

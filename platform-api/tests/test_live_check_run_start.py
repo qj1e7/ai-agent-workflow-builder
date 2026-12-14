@@ -580,7 +580,9 @@ def test_the_troubleshooter_says_nothing_ran_and_to_retry_once_fixed():
     )
     advice = explain_failure(stop)
     assert advice.suggested_action == "retry"
-    assert "nothing was read or changed" in advice.explanation
+    assert advice.explanation == (
+        "The live check stopped this try before any step ran, so it read and changed nothing."
+    )
 
 
 def test_the_stop_s_lines_say_what_was_asked_once_for_each_attempt():
