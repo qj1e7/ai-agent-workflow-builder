@@ -41,6 +41,7 @@ CALLBACK_SIGNING_KEY=$(secret)
 SETTINGS_ENCRYPTION_KEY=$(secret)
 FIRST_OPERATOR=
 FIRST_APPROVERS=
+FIRST_ADMINS=
 GITHUB_TOKEN=
 TEAMS_TELL_WEBHOOK_URL=
 TELL_EMAIL_TO=
@@ -86,7 +87,8 @@ DRAFTER_KNOWLEDGE_URL=
 ENV
 chmod 600 "$tmp"
 
-# Blank on purpose, each for a reason: FIRST_OPERATOR and FIRST_APPROVERS name people; GITHUB_TOKEN,
+# Blank on purpose, each for a reason: FIRST_OPERATOR, FIRST_APPROVERS and FIRST_ADMINS name
+# people, and dev mode seeds its own; GITHUB_TOKEN,
 # TEAMS_*, TELL_*, CONFLUENCE_*, N8N_KEY_* and AGENT_MODEL_* are external accounts and keys;
 # TEAM_TIME_ZONE is never guessed; LANGFUSE_BASE_URL turns on a 2.6 GB profile; and
 # DRAFTER_KNOWLEDGE_URL needs the knowledge profile running. scripts/local-up.sh asks for them.
