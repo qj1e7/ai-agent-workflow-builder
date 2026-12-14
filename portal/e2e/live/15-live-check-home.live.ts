@@ -7,13 +7,15 @@ import { devContext, OUT, shot } from './support/ui'
 
 // ADR 0067, PR 7: Home and the workflow page show the live check. The workflow writes a new ticket in Jira project MOCK with our own
 // block, so only a Jira admin can fix a write that stops fitting (ADR 0066, 13 Dec amendment): no button, and the line says who. The
-// practice Jira makes Component required, a run starts and is stopped before anything runs, and Home has one row for it.
+// practice Jira makes Component required, a run starts and is stopped before anything runs, and Home has one row for it. Home's row is
+// a tile, one link to the workflow's page, with the title first and the line under it.
 
 const AGENTS = [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }]
 const FIELDS = '/api/v1/dev/practice-jira/fields'
 // Runs the daily check of one workflow now and confirms it, so a doesn't-fit reading is a row at once (it only reads).
 const checkTheRow = (useCaseId: string) => `/api/v1/dev/live-check/${useCaseId}/now`
-const NOW_NEEDS = /^Jira project MOCK now needs .+ on new tickets\./
+// Not anchored: the row's text starts with its title, and the page's line with "Last run stopped before anything ran.".
+const NOW_NEEDS = /Jira project MOCK now needs .+ on new tickets\./
 
 test.describe('a write that no longer fits shows on Home and on the workflow page', () => {
   const name = `Live check ${randomUUID().slice(0, 6)}`
@@ -25,6 +27,7 @@ test.describe('a write that no longer fits shows on Home and on the workflow pag
 
   test.afterAll(async ({ backend }) => {
     await backend.send('POST', 'alice', FIELDS, { change: 'reset' })
+    if (useCaseId === '') return
     await backend.declineWaitingChecks(useCaseId)
     await backend.delete('alice', `/api/v1/use-cases/${useCaseId}`, [200, 404])
   })
@@ -47,7 +50,8 @@ test.describe('a write that no longer fits shows on Home and on the workflow pag
     await expect(row).toContainText(NOW_NEEDS)
     await expect(row).toContainText('A Jira admin can')
     await expect(row.getByRole('button'), 'our block has no button on the row').toHaveCount(0)
-    await expect(row.getByRole('link'), 'our block has no button on the row').toHaveCount(0)
+    await expect(row.getByRole('link'), 'the row is one link, to the workflow’s page').toHaveCount(1)
+    await expect(row.getByRole('link')).toHaveAttribute('href', `/workflows/${useCaseId}`)
     await expect(page.locator(`li[data-home-item="stopped:${runId}"]`), 'the stopped run is part of the row, not a second item').toHaveCount(0)
     await shot(page, info, 'live-check-home')
 
@@ -65,7 +69,7 @@ test.describe('a write that no longer fits shows on Home and on the workflow pag
     await context.close()
   })
 
-  test('once the field is put back, a new run is checked again and the row goes', async ({ backend, browser }) => {
+  test('once the field is put back, the daily check reads again and the row and the page line go', async ({ backend, browser }) => {
     const reset = await backend.send('POST', 'alice', FIELDS, { change: 'reset' })
     expect(reset.status).toBe(204)
     const read = await backend.send('POST', 'alice', checkTheRow(useCaseId))

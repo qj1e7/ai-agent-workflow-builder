@@ -8,7 +8,7 @@ import { newIdempotencyKey } from '../../api/idempotency'
 import { RetriedFirst, useMe, useModelOff, useRetry, useStartRun, type RetryAfter } from '../../api/queries'
 import { useDisplayName } from '../../api/people'
 import { useWorkflowChange } from '../../api/changeQueries'
-import type { DraftItem, Me, WaitingItem } from '../../api/types'
+import type { DraftItem, LiveCheckItem, Me, WaitingItem } from '../../api/types'
 import { AgentFace } from '../../ui/AgentFace'
 import { Button, ButtonLink } from '../../ui/Button'
 import { cx } from '../../ui/cx'
@@ -17,7 +17,7 @@ import { OpenButton, OpenLink } from '../../ui/OpenItem'
 import { useAfterPanelAction, useShownInPanel } from '../../ui/sidePanel'
 import { useRunPlace } from '../run/place'
 import { pressTestAgain } from '../run/testAgain'
-import { mayOpenInN8n } from '../liveCheckWords'
+import { liveCheckLine, mayOpenInN8n } from '../liveCheckWords'
 import { useOpenSandbox } from '../workflows/Change'
 import { sandboxOf } from '../workflows/sandboxChange'
 import { WithN8nLogin } from '../workflows/N8nLoginHint'
@@ -191,6 +191,15 @@ export function useMayOpenInN8n(useCaseId: string | null, me: Me | undefined): b
   return mayOpenInN8n({ n8nAccess, operator, canChange: sandbox.kind === 'offered' && sandbox.offer.can_change })
 }
 
+/**
+ * Under a live check's tile, what no longer fits and who can fix it (ADR 0067), the sentence the workflow's page and the row in a list
+ * say, by the same rule for who may open the copy in n8n. The tile is a link to the workflow's page, where its button is.
+ */
+function LiveCheckNext({ item }: { item: LiveCheckItem }) {
+  const mayOpenN8n = useMayOpenInN8n(item.live_check.fix_by === 'n8n_copy' ? item.use_case_id : null, useMe().data)
+  return <span className={styles['needNext']}>{liveCheckLine(item.live_check, mayOpenN8n)}</span>
+}
+
 export function NeedItem({ need, card, quiet = false, connectAbove = false, now, motion }: NeedProps) {
   const titleId = useId()
   const modelOff = useModelOff()
@@ -290,6 +299,7 @@ export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; ti
             <MovedStep need={need} />
           </span>
         ) : null}
+        {tile && need.kind === 'live_check' ? <LiveCheckNext item={need.item} /> : null}
       </span>
       <IconChevronRight size={16} aria-hidden="true" />
     </>
