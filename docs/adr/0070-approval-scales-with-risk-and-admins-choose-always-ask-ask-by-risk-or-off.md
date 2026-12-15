@@ -32,20 +32,27 @@ Code sets the level from the version that would go live, the whole version and n
 **Only reads and reports.** Every block in the version must be on this list:
 
 - a block or operation the class file (`node_classes.json`) labels as a read, with its rules on addresses and switches met (ADR 0059)
-- an HTTP Request whose method is GET, whose address is written out in full, and which takes nothing from the run's data
 - a Tell, which goes only to the team channel and the email list on Teams posts. Only an Admin changes those (ADRs 0063 and 0069)
 - our own blocks that change nothing, and n8n's triggers and data blocks that the class file labels as reads.
 
-A workflow that posts or emails anywhere else is Normal, even when the address is fixed. A report can carry the team's data outside, and one person typed that address.
+Two more things must hold. The Tell flow is already connected. And nobody who is a party to the version connected that flow, or a system the version uses. Otherwise one person who is both Admin and Operator could point a report at a place of their own and put it live alone. A version that misses either one is Normal.
+
+A workflow that posts or emails anywhere else is Normal, even when the address is fixed. A report can carry the team's data outside, and one person typed that address. An HTTP Request is never on this list, a GET included. A GET can start an automation or change something in a system, and ADR 0059 leaves a narrower rule for it to an ADR of its own.
 
 **High risk.** Code sees at least one of these in the version, on any path:
 
-- a delete: an operation labelled as one, or an HTTP Request whose method is DELETE
+- a delete: an operation labelled as one, or an HTTP Request whose method is DELETE, read from the field that version of the block uses
 - a change to who has access: an operation labelled as one, such as adding someone to a project, sharing a file or removing an account.
 
-**Normal.** Everything else. That includes what code can't judge: a Code block, an HTTP Request that sends something, an operation nobody has labelled, a Webhook, and a method or an operation picked by an expression. These get one Approver, as they do today, and a risk note that says what code can't tell.
+**Normal.** Everything else. That includes what code can't judge: a Code block, any other HTTP Request, an operation nobody has labelled, a Webhook, and a method or an operation picked by an expression. These get one Approver, as they do today, and a risk note that says what code can't tell.
 
-**New labels.** The class file can't say any of this yet. Of the 303 operations it names on n8n's blocks for outside systems, 46 are reads, 4 are notices, and the other 253 say only that the checker can't describe them. It gains three labels for those: change, delete and access change. A person adds each one after reading what the operation does. A label never lets a block run in a test run. Only a block known to only read runs there, as today.
+**New labels.** The class file can't say any of this yet. Of the 303 operations it names on n8n's blocks for outside systems, 46 are reads, 4 are notices, and the other 253 say only that the checker can't describe them. It gains three labels: change, delete and access change. A person adds each one after reading what the operation does.
+
+Those 303 operations belong to only ten blocks. GitLab, which Settings offers, has no entry, and neither do the blocks for Microsoft Entra ID and Okta. The sponsor's access review would remove access through blocks like these, and unlabelled they would need one Approver. So:
+
+- Before high risk needs two Approvers, every delete and every access change is labelled, on every block n8n loads.
+- The check that keeps the class file true to n8n's image fails when an operation has not been reviewed, so a new n8n version can't add one unseen.
+- A label never lets a block run in a test run. Only a block known to only read runs there, as today.
 
 ### 3. Two Approvers at Deploy to live
 
@@ -58,19 +65,23 @@ A workflow that posts or emails anywhere else is Normal, even when the address i
 
 - The draft shows its level, and the reason, before anyone presses. With no Approver needed, the button says Deploy to live and the line beside it says why: "Only reads and reports, so it goes live without an Approver." Otherwise it says Send for approval (ADR 0066).
 - Platform-api works the level out again at the press. If it is now higher than the page showed, nothing goes live, and the page shows the new level.
-- It works it out once more after the last approval, before anything moves. If more Approvers are needed by then, the request asks for one more. If fewer are, the request keeps the number it was sent with, and its author may withdraw it and press again.
+- It works it out once more right before any version moves to the platform's n8n, whether or not anyone had to approve it, and holds it against the choice as it is then. If more Approvers are needed by then, nothing moves, and the request asks for them. So a press made just before a move to Always ask doesn't slip through. If fewer are needed, the request keeps the number it was sent with.
+- A withdrawal or a new version ends a request that one Approver has already approved, and that approval doesn't carry over.
 - Everything else about Deploy to live stays: the stops of ADR 0061, section 5, the practice cases, the checks before deploy, the live check, the read-back and the real test run. No Approver doesn't mean no checks.
-- The level covers every path ADR 0061, section 1, sends through Deploy to live: a draft, a Planner layout, a change, a fix, and Deploy to live again. The paths that put back a deployed version, or change no step, still need no approval.
+- The level covers every path ADR 0061, section 1, sends through Deploy to live: a draft, a Planner layout, a change, a fix, and Deploy to live again.
+- **Deploy to live again** always needs at least one Approver while approval is on, even for a version that only reads and reports. It comes after a system or the Tell flow moved, so someone other than the person who moved it looks at the new place.
+- **Roll back and Undo** still need no approval, with one exception. While approval is on, going back to a high-risk version that two people never approved goes through Deploy to live. It may have gone live while approval was off, or before this ADR. The other paths that put back the version in use, or change no step, stay as they are.
 
 ### 5. Many records: asked during the run
 
 At deploy, nobody knows how many records a run will change. A rule on a limit written in the workflow would be easy to dodge, because taking the limit out would hide the number. So the number of records never sets the level. The run checks it, when the number is known.
 
-- **A condition on Ask an Approver.** The step may ask only when it holds more than a set number of records, such as "only if more than 20". Our API counts them, never n8n. At or under the number, the run goes on, and the run's log says nobody was asked and why.
-- **The write gateway.** For a write that comes after such a step, the gateway takes either an approved request, or our API's own record that this run was at or under the number (ADR 0026). The number is part of the version, so changing it is a new version that goes through Deploy to live.
-- **The usual number.** Admins set it under Team defaults. It starts at 20. The Planner and the workflow drafter offer the step with that number before a write with no limit. The Operator decides, as for any Ask an Approver step.
+- **A condition on Ask an Approver.** The step may ask only when it holds more than a set number of records, such as "only if more than 20". Our API counts them, never n8n, and adds up every such step in the run. At or under the number, the run goes on, and the run's log says nobody was asked and why.
+- **When the count can't be trusted, it asks.** Items aren't always records. One item can hold a list of 500, and a block after the step can split it up again. In either case the step asks, whatever the count says.
+- **The write gateway.** For a write that comes after such a step, the gateway takes either an approved request, or our API's own record that the step was at or under the number (ADR 0026). That record is bound to the digest of what the step saw, as an approval is, so a change proposed after the step is refused, as today. The number is part of the version, so changing it is a new version that goes through Deploy to live.
+- **The usual number.** Admins set it under Team defaults. It starts at 20. The Planner and the workflow drafter offer the step with that number before a write with no limit by one of n8n's own blocks. The Operator decides, as for any Ask an Approver step. The step the Planner lays out before our own writes keeps asking on every run (ADR 0061, section 6).
 - **Until the condition is built,** a write with no limit gets a risk note at deploy: "No limit on how many records one run can change."
-- **What stays.** The agents in one run can't propose more than 10 changes.
+- **What stays.** Each Agent block can propose at most 10 changes.
 
 The step itself never changes the level. A workflow that removes access after an Ask an Approver step still needs two Approvers at deploy. The deploy approves the design, and the step approves each run. The control never turns the step off.
 
@@ -88,24 +99,27 @@ The step itself never changes the level. A workflow that removes access after an
 - **Treat any fixed address as a report.** The class file does that today for Gmail, Outlook, Slack and Teams messages, under the Tell rule. One Operator could then send the team's data outside and nobody would look.
 - **One Approver at deploy when a step with two guards the delete.** It saves one approval. But code would have to prove that the step stands before the delete on every path, and the rule would be harder to explain.
 - **Let a model set the level.** A model can be talked out of a warning by the words in a workflow. Principle 6 keeps the AI as help, never the check.
+- **Count a GET to a fixed address as a read.** Workflows that read a public web address would go live without waiting. But a fixed GET can also start something, and code can't tell which. It can come later, with its own ADR.
 - **Let Operators or Admins set the level of one workflow.** People would learn to lower it. An Admin who trusts the team more changes the choice for everyone, with a second Admin.
 
 ## Consequences
 
 - **Once accepted, these change:**
-  - ADR 0061: section 1's "the only approval gate" stays, but a version that only reads and reports may pass it without an Approver under Ask by risk. Section 2's "One Approver decides" becomes one or two, by level. Answer 2 is reversed.
+  - ADR 0061: section 1's "the only approval gate" stays, but a version that only reads and reports may pass it without an Approver under Ask by risk, and some roll backs go through it. Section 2's "One Approver decides" becomes one or two, by level. Section 3's approval page shows the level and who approved first. Section 4's rule for a write after an Ask an Approver step adds the condition. Section 5's class file sets the level, as well as explaining. Answer 2 is reversed.
+  - ADR 0058, point 4: Roll back and Undo to a high-risk version that two people never approved need Deploy to live.
   - ADR 0069, section 4: the switch becomes the control. Its rules on who may change it stay.
   - ADR 0066, point 2: the button's words follow the level as well as the choice.
   - ADR 0055: under Ask by risk, a fix to a workflow that only reads and reports goes back on without an Approver.
-  - ADR 0026: the gateway also takes our record that a run was at or under the step's number.
-  - `AGENTS.md`, Product safety rules: the first rule names the three choices and the levels. "A run waits for Approvers only at an Ask an Approver step" adds the condition. Principle 6, there and in `docs/design/ai-native-principles.md`, changes to match.
+  - ADR 0026: the gateway also takes our record that a step was at or under its number.
+  - ADR 0063, section 5: its reasons stand. Deploy to live again after a Tell flow moved still needs an Approver.
+  - `AGENTS.md`, Product safety rules: the first rule names the three choices and the levels. "A run waits for Approvers only at an Ask an Approver step" adds the condition, and so does the write gateway's rule. "Log every deploy with who approved it, or that approval was off" adds "or that it needed none, and why". Principle 6, there and in `docs/design/ai-native-principles.md`, changes to match.
   - `GLOSSARY.md`: Approval switch becomes Approval control. Risk level is new. Deploy approval says one or two Approvers.
 - **Until this is accepted,** the rules in `AGENTS.md` stand, and the switch works as it does now.
 - **Teams need enough Approvers.** ADR 0069 keeps at least two. If one of them makes a workflow that deletes, only one is left to approve it, so that team needs a third.
 - **The default gets stricter.** On a platform that never touches the control, a workflow that deletes or changes access needs two Approvers from the day this ships. One that is already live keeps running, and needs two at its next deploy.
 - **Screens.** The control, the level on a draft, and the page for the first and the second Approver are drawn in the chat-first sketch before they are built.
 - **Building order:**
-  1. The new labels, and the level as pure functions with tests. Nothing on screen changes.
+  1. The new labels on every block n8n loads, and the level as pure functions with tests. Nothing on screen changes.
   2. Two Approvers at Deploy to live for high risk.
   3. The three-choice control, and going live with no Approver under Ask by risk.
   4. The condition on Ask an Approver, and the usual number.
@@ -114,6 +128,6 @@ The step itself never changes the level. A workflow that removes access after an
 ## Risks
 
 - **A wrong label.** An operation labelled as a read that really changes something would go live with no Approver under Ask by risk. So a label counts only for the block versions it names, the checks that keep the class file true to n8n's image still run, and tests list every operation that can lead to no Approver. Correcting a label doesn't recheck workflows that are already live.
-- **A delete code can't see.** A Code block or an HTTP Request that posts can delete. It gets one Approver and a risk note, as today.
+- **A delete code can't see.** A Code block or an HTTP Request can delete without saying so. It gets one Approver and a risk note, as today.
 - **A report can hold private data.** A workflow that only reads can still post what it read to the team's own channel with no Approver. The key on Settings, Systems decides what it can read, so Admins should add keys that see only what the whole team may see.
 - **The count is per run.** A workflow that changes 20 records every five minutes never goes over 20. The approval page shows when it runs, beside what it changes.
