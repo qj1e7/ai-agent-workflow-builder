@@ -315,7 +315,7 @@
       },
       {
         "rule": "test_runs_not_kept",
-        "words": "n8n keeps its test runs."
+        "words": "n8n keeps its checks."
       },
       {
         "rule": "progress_not_saved",

@@ -373,7 +373,7 @@ def test_a_repository_s_placeholder_moved_to_where_a_channel_goes_is_refused():
     assert isinstance(read, NotReadBack), read
     assert read.words == (
         "The “repository” setting moved to a place that takes a Slack channel, in “Tell support”. "
-        "Put it back, or type the Slack channel in the sandbox, then press Done in the sandbox "
+        "Put it back, or type the Slack channel in n8n, then press Done in n8n "
         "again."
     )
 
@@ -451,7 +451,7 @@ def test_two_blocks_sharing_one_id_are_refused_with_words():
     assert isinstance(read, NotReadBack), read
     assert read.words == (
         "“Tell support” and “Tell copy” in n8n share one id, which n8n’s editor never makes. "
-        "Delete one of them in the sandbox, then press Done in the sandbox again."
+        "Delete one of them in n8n, then press Done in n8n again."
     )
 
 

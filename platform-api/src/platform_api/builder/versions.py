@@ -464,7 +464,7 @@ def schedule_words(day: Day, at: str) -> str:
 SETTING_WORDS: Mapping[str, str] = {
     "errorWorkflow": "the error workflow",
     "timezone": "the time zone",
-    "saveManualExecutions": "keeping its test runs",
+    "saveManualExecutions": "keeping its checks",
     "saveExecutionProgress": "saving its progress",
     "callerPolicy": "who may call it",
     "executionTimeout": "its time limit",

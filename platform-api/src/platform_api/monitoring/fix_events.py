@@ -111,7 +111,7 @@ class FixStartedData(WireModel):
     )
     change_id: Annotated[str, StringConstraints(pattern=r"^chg_[0-9A-Za-z]{1,40}$")] | None = Field(
         default=None,
-        description="The change whose deploy's test run the fix starts from, when it fixes one "
+        description="The change whose deploy's check the fix starts from, when it fixes one "
         "(ADR 0055, amended 6 Dec 2026). None for a fix of a version that ran live.",
     )
 
@@ -272,7 +272,7 @@ HANDED_BACK: Final[Mapping[FixHandBack, str]] = {
     "cost_limit": "I reached the cost limit for one fix.",
     "time_limit": "I reached the time limit for one fix.",
     "gave_up": "I found no change that works.",
-    "not_replayed": "The practice systems couldn’t replay the stop, so no fix could be proven.",
+    "not_replayed": "The practice copies couldn’t replay the stop, so no fix could be proven.",
 }
 
 
@@ -411,11 +411,11 @@ class FixTriedData(WireModel):
 type FixOutcomeData = FixDecidedData | FixTriedData
 
 TRIED: Final[Mapping[FixTriedResult, str]] = {
-    "turned_on": "The fix passed its test run, so the workflow is back on with it.",
-    "kept_paused": "The fix passed its test run and is saved. The workflow stays paused.",
-    "test_failed": "The fix’s test run stopped, so the workflow stays as it was.",
+    "turned_on": "The fix passed its check, so the workflow is back on with it.",
+    "kept_paused": "The fix passed its check and is saved. The workflow stays paused.",
+    "test_failed": "The fix’s check stopped, so the workflow stays as it was.",
     "not_put_live": (
-        "The fix passed its test run, but the platform couldn’t put it live. The workflow stays "
+        "The fix passed its check, but the platform couldn’t put it live. The workflow stays "
         "as it was."
     ),
 }

@@ -368,8 +368,7 @@ async def test_a_read_its_source_refused_fails_the_run_with_no_retry(postgres: P
         assert check.next == "change"
         said = answers(failed_data(failure.stage, failure.failure), check=check)
         assert said.safe_to_retry == (
-            "No. This kind of stop can’t be retried. Change the query or setting through a "
-            "sandbox copy."
+            "No. This kind of stop can’t be retried. Change the query or setting with Open in n8n."
         )
         assert (said.retry.possible, said.next) == (False, "change"), "Change it, never Retry"
 
@@ -419,8 +418,8 @@ async def test_a_report_without_a_link_fails_the_pending_run_its_start_was_for(r
 @pytest.mark.parametrize(
     ("node", "message"),
     [
-        ("Ask an Approver", "Test run passed up to the approval step."),
-        ("Make the approved changes", "Test run passed. It would make 1 change."),
+        ("Ask an Approver", "Check passed up to the approval step."),
+        ("Make the approved changes", "Check passed. It would make 1 change."),
     ],
 )
 async def test_a_report_for_a_run_that_passed_its_test_up_to_the_yes_changes_nothing(

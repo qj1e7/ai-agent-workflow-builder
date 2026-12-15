@@ -1148,7 +1148,7 @@ def test_a_draft_n8n_does_not_keep_as_sent_is_refused_with_findings(gw: Gateway)
     answer = make_draft(gw)
     assert answer.status_code == 422
     assert answer.json()["findings"] == [
-        "The sandbox n8n did not keep the draft as it was sent: it changed its name."
+        "n8n did not keep the draft as it was sent: it changed its name."
     ]
     assert gw.sandbox.workflows == {}
 
@@ -1385,7 +1385,7 @@ async def test_platform_api_reads_the_sandboxs_practice_hosts_once_from_its_mock
     assert await client.practice_hosts() == frozenset({"mock-github"})
     path = "/simulation/v1/practice-hosts"
     assert signed_call(gateway, "POST", path, {}, START_SECRET).json() == {"hosts": ["mock-github"]}
-    assert signed_call(gateway, "POST", path, {}).status_code == 401, "the sandbox routes' secret"
+    assert signed_call(gateway, "POST", path, {}).status_code == 401, "n8n routes' secret"
     down = httpx.MockTransport(lambda _: httpx.Response(503))
     gone = SimulationClient(
         "http://gateway:8600",
@@ -1435,7 +1435,7 @@ async def test_platform_apis_client_signs_each_sandbox_call_as_the_gateway_check
     gateway.sandbox.keeps = lambda document: {**document, "connections": {}}
     refused = await client.make_draft_copy(OWNER, DIGEST, DRAFTED)
     assert refused == SandboxRefused(
-        ("The sandbox n8n did not keep the draft as it was sent: it changed its connections.",)
+        ("n8n did not keep the draft as it was sent: it changed its connections.",)
     )
     await client.close()
 
