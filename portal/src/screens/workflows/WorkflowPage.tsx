@@ -60,7 +60,7 @@ import {
   pageOf,
   placeOf,
   CHANGE_WAITS,
-  approvedByWords,
+  wentLiveShort,
   nextRunLine,
   PLACES_IN_PAGE_ORDER,
   pressChange,
@@ -246,7 +246,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const banner = outside && !again.isError ? movedBanner(base, again.data ?? null, useCase.changed_outside ?? [], viewer) : base
   const ask = askStepOf(useCase)
   const wentLive = isDraft ? null : wentLiveWords(useCase, now, nameOf)
-  const approvedBy = isDraft ? null : approvedByWords(useCase, nameOf)
+  const howLive = isDraft ? null : wentLiveShort(useCase, nameOf)
   const draft = useDraft(useCase, viewer)
   // A draft that waits for an Approver says so, and an Approver who may decide it gets the way to its approval page (walk, 12 Dec 2026).
   const waitsForMe = isDraft && useCase.deploy_waiting === true && useCase.drafted_id != null && !viewer.operator
@@ -367,6 +367,9 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const message: ToastMessage | null = said ? { id: said.id, text: said.text } : null
   // A draft keeps the banner it had. Any other workflow's one sentence is the page's line, with the banner's notes under it.
   const draftBanner = isDraft && !bannerRepeatsThePage(banner, useCase)
+  const changeBanner = offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} say={say} /> : null
+  // A change that is only open is one of the short notes under the sentence. Any other change leads the page.
+  const openChange = offer?.change?.state === 'open'
   return (
     <>
       <BackToList />
@@ -396,7 +399,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
           {items.length > 0 ? <ActionMenu label="More" items={items} buttonRef={moreButton} busy={runNow.pending} place={placeOf('delete')} /> : null}
         </div>
       </div>
-      {offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} say={say} /> : null}
+      {openChange ? null : changeBanner}
       {withdrawing && waiting ? <WithdrawChange useCaseId={id} change={waiting} say={say} onClose={() => setWithdrawing(false)} /> : null}
       {/* A waiting change's banner already says it waits, with See what changed, so the status line doesn't say that twice (principle 7). A reason that blocks the workflow still shows (ADR 0066, amended 13 Dec 2026, point 4). */}
       {isDraft || page.calm || (waiting && page.line === CHANGE_WAITS) ? null : (
@@ -413,6 +416,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
           <b>{key.system}</b> {key.words}
         </Note>
       ))}
+      {openChange ? changeBanner : null}
       {viewer.operator ? null : (
         <p className={styles['opsNote']}>
           <OperatorsNote what="this workflow" />
@@ -453,7 +457,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       <details className={styles['fold']} ref={history}>
         <summary>
           History
-          {approvedBy ? <span className={styles['foldNote']}> · {approvedBy}</span> : null}
+          {howLive ? <span className={styles['foldNote']}> · {howLive}</span> : null}
         </summary>
         {wentLive ? <p>{wentLive}</p> : null}
         <div className={useCase.version >= 2 ? styles['duo'] : undefined}>

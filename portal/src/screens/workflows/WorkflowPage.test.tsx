@@ -245,7 +245,7 @@ describe('a workflow page', () => {
     const offHtml = mainOf(render({ useCase: liveApprovalOff as UseCaseView }))
     const off = text(offHtml)
     expect(off).toContain('Deployed to live with approval off. Bob turned it off today, 10:30.')
-    expect(offHtml).toContain('<summary>History</summary>')
+    expect(offHtml).toMatch(/<summary>History<span[^>]*> · deployed with approval off<\/span><\/summary>/)
     expect(off).not.toContain('Approved by')
     expect(text(mainOf(render())), 'a workflow with no record of its deploy says nothing of it').not.toMatch(/deployed to live|Deployed to live/)
   })

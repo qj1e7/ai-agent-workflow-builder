@@ -884,10 +884,11 @@ export function wentLiveWords(useCase: Pick<UseCaseView, 'went_live'>, now: Date
   return `Deployed to live with approval off. ${nameOf(live.by)} turned it off${when}.`
 }
 
-/** Who approved the version in use, for the History fold's summary. Null when nobody had to, or the deploy record doesn't say. */
-export function approvedByWords(useCase: Pick<UseCaseView, 'went_live'>, nameOf: NameOf): string | null {
+/** How the version in use went live, in a few words for the History fold's summary. Approval being off shows without opening the fold. Null when no record says. */
+export function wentLiveShort(useCase: Pick<UseCaseView, 'went_live'>, nameOf: NameOf): string | null {
   const live = useCase.went_live
-  return live?.approval === 'approved' ? `approved by ${nameOf(live.by)}` : null
+  if (!live) return null
+  return live.approval === 'approved' ? `approved by ${nameOf(live.by)}` : 'deployed with approval off'
 }
 
 /**

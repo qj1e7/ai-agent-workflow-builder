@@ -697,6 +697,10 @@ details.rule > p {
   font-size: var(--fs-small);
 }
 
+.noteLine:not(:has(+ .noteLine)) {
+  margin-bottom: 20px;
+}
+
 .noteLine > svg {
   flex: none;
   color: var(--muted);
@@ -952,11 +956,11 @@ details.rule > p {
   border-top: 1px solid var(--rule);
 }
 
+/* A list item keeps the browser's own open and closed mark. */
 .fold > summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: list-item;
   min-height: 44px;
+  padding-block: 10px;
   font-weight: var(--fw-semi);
   cursor: pointer;
 }
