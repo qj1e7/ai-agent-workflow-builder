@@ -8,7 +8,7 @@ import { connectMockModel } from './support/settings'
 import { SettingsApi } from './support/settings'
 import { REDIS, type Backend } from './support/stack'
 import { expect, test } from './support/test'
-import { devContext, openFold, OUT, showEvery, shot } from './support/ui'
+import { actAs, backToMe, devContext, openFold, OUT, showEvery, shot } from './support/ui'
 import { askAndWait, editCard, newestAnswer, rereadOf, scheduledWorkflow, shown, tag, versionsOf } from './support/edit'
 
 /** The sketch's question, Alice's Home heading; her greeting is the line above it. */
@@ -1328,12 +1328,11 @@ test.describe('the chat after the first message', () => {
     // Words the rules lay out whole: a request with a part they can't lay out goes to the drafter, which keeps its own draft (ADR 0057).
     await ask(page, SUMMARY)
     await expect(thread(page).locator('[data-card]')).toBeVisible()
-    await page.getByRole('button', { name: /Test controls/ }).click()
-    await page.getByRole('button', { name: 'Bob', exact: true }).click()
+    await actAs(page, 'Bob')
     await expect(main(page).getByText(/^Good (morning|afternoon|evening), Bob$/)).toBeVisible()
     await page.waitForTimeout(1_000)
     expect(saves, 'no draft is saved as bob').not.toContain('bob')
-    await page.getByRole('button', { name: 'Alice', exact: true }).click()
+    await backToMe(page)
     await expect(thread(page).locator('[data-card]'), 'her card is there when she comes back').toBeVisible()
     await context.close()
   })
@@ -1362,12 +1361,11 @@ test.describe('the chat after the first message', () => {
     await page.goto('/')
     await ask(page, 'Check my workflows')
     await expect(thread(page)).toContainText('Check my workflows')
-    await page.getByRole('button', { name: /Test controls/ }).click()
-    await page.getByRole('button', { name: 'Bob', exact: true }).click()
+    await actAs(page, 'Bob')
     await expect(main(page).getByText(/^Good (morning|afternoon|evening), Bob$/)).toBeVisible()
     await expect(thread(page)).toHaveCount(0)
     await expect(main(page)).not.toContainText('Check my workflows')
-    await page.getByRole('button', { name: 'Alice', exact: true }).click()
+    await backToMe(page)
     await expect(thread(page)).toContainText('Check my workflows')
     await context.close()
   })

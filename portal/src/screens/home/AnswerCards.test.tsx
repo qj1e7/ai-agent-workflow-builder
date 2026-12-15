@@ -732,7 +732,6 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
     const scope = session.cacheScope()
     const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
     client.setQueryData(['me', scope], BOB)
-    client.setQueryData(['dev-users'], [BOB])
     client.setQueryData(['home', scope], seed.home ?? HOME)
     for (const request of (seed.home ?? HOME).approvals) {
       client.setQueryData(['approval', scope, request.approval_id], { ...(bobApproval as ApprovalView), approval_id: request.approval_id, run_id: request.run_id })
@@ -1039,7 +1038,6 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
       const scope = session.cacheScope()
       const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
       client.setQueryData(['me', scope], ALICE)
-      client.setQueryData(['dev-users'], [ALICE])
       client.setQueryData(['home', scope], { ...(bobHome as HomeOut), stopped: [] })
       client.setQueryData(['people', scope], people.people)
       client.setQueryData(['use-cases', scope], [])

@@ -44,7 +44,9 @@ __all__ = ["w"]
 
 NOT_TAKEN = f"{NEEDS.removesuffix('.')}, so your yes wasn’t taken."
 NO_ANSWER = "Jira didn’t answer, so your yes wasn’t taken. Try again in a minute."
-KEY_REFUSED = "Jira refused the key, so your yes wasn’t taken. Check it on Settings, Systems."
+KEY_REFUSED = (
+    "Jira refused the key, so your yes wasn’t taken. An Admin checks it on Settings, Systems."
+)
 COULDNT_FINISH = "The live check couldn’t finish, so your yes wasn’t taken. Try again in a minute."
 A_MINUTE = timedelta(minutes=1)
 """Between two presses of Approve. A reading made as a check begins answers that check, so the

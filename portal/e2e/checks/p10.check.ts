@@ -16,6 +16,7 @@ import {
   signedInAs,
   type Person,
 } from '../live/support/settings'
+import { actAs } from '../live/support/ui'
 import { assertClean, watchPage } from '../support/test'
 
 const EVID = process.env['EVID'] ?? '/tmp/swarm-p10'
@@ -833,9 +834,7 @@ test('@review-video alice connects a model and asks for a new Approver, and bob 
     await roleBox(page, 'Approver', 'Mei Ling').click()
     await expect(page.locator('#people-notice')).toContainText('A second Admin must confirm Mei Ling as an Approver.')
     await page.waitForTimeout(4_000)
-    await page.getByRole('button', { name: 'Test controls' }).click()
-    await page.getByRole('region', { name: 'Test controls' }).getByRole('button', { name: 'Bob' }).click()
-    await page.getByRole('button', { name: 'Hide test controls' }).click()
+    await actAs(page, 'Bob')
     await expect(personRow(page, 'mei.ling@example.test').getByRole('button', { name: 'Confirm Mei Ling as an Approver' })).toBeVisible()
     await page.waitForTimeout(3_500)
     await personRow(page, 'mei.ling@example.test').getByRole('button', { name: 'Confirm Mei Ling as an Approver' }).click()

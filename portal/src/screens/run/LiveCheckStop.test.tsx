@@ -32,7 +32,7 @@ const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '
 
 describe('the stop panel', () => {
   const doesntFit = { result: 'doesnt_fit', words: 'Jira project MOCK now needs Component/s on new tickets.' } as const
-  const refused = { result: 'key_refused', words: 'Jira refused the key. Check it on Settings, Systems.' } as const
+  const refused = { result: 'key_refused', words: 'Jira refused the key. An Admin checks it on Settings, Systems.' } as const
   const silent = { result: 'no_answer', words: 'Jira didn’t answer, so nothing ran.' } as const
 
   it('leads with "Stopped before anything ran." only where a field is missing, and says the other two as they are', () => {
@@ -61,7 +61,7 @@ describe('the stop panel', () => {
 
 describe('who can fix a missing field, and Open in n8n', () => {
   const doesntFit = { result: 'doesnt_fit', words: 'Jira project MOCK now needs Component/s on new tickets.' } as const
-  const refused = { result: 'key_refused', words: 'Jira refused the key. Check it on Settings, Systems.' } as const
+  const refused = { result: 'key_refused', words: 'Jira refused the key. An Admin checks it on Settings, Systems.' } as const
   const check = { words: doesntFit.words, fields: ['Component/s'], fix_by: 'jira_admin', first_seen_at: '2026-12-14T01:00:00Z', confirmed_at: null, checked_at: '2026-12-14T01:05:00Z', stopped_run_id: 'run_1' } as unknown as LiveCheckView
   const draw = (stop: typeof doesntFit | typeof refused, over: Partial<LiveCheckView>, may = false) =>
     text(inPortal(<LiveCheckStop runId="run_1" useCaseId="uc_1" stop={stop} check={{ ...check, ...over }} mayOpenN8n={may} retryable={true} operator={true} />))

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { Backend, setMockGithubMode, type WaitingRun } from '../live/support/stack'
-import { devContext, openContext } from '../live/support/ui'
+import { actAs, devContext, openContext } from '../live/support/ui'
 import { assertClean, watchPage } from '../support/test'
 
 const EVID = process.env['EVID'] ?? '/tmp/swarm-p11'
@@ -475,9 +475,7 @@ test('@review-video bob decides from Home, then alice sees her stopped run with 
   await mainMenu(page).getByRole('link', { name: 'Chat' }).click()
   await expect(approvalItem(page, waiting.approvalId)).toHaveCount(0)
   await page.waitForTimeout(4_000)
-  await page.getByRole('button', { name: 'Test controls' }).click()
-  await page.getByRole('region', { name: 'Test controls' }).getByRole('button', { name: 'Alice' }).click()
-  await page.getByRole('button', { name: 'Test controls' }).click()
+  await actAs(page, 'Alice')
   await expect(h1(page)).toContainText('Alice')
   await page.waitForTimeout(2_000)
   const stopped = page.locator('li[data-home-item^="stopped:"]').first()

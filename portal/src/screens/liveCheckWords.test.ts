@@ -36,7 +36,7 @@ describe('the live check’s lines', () => {
 
   it('leads a stopped run with Stopped before anything ran only where a write no longer fits', () => {
     expect(stopLead({ result: 'doesnt_fit', words: 'Jira project SUP now needs Component on new tickets.' })).toBe('Stopped before anything ran. Jira project SUP now needs Component on new tickets.')
-    expect(stopLead({ result: 'key_refused', words: 'Jira refused the key. Check it on Settings, Systems.' })).toBe('Jira refused the key. Check it on Settings, Systems.')
+    expect(stopLead({ result: 'key_refused', words: 'Jira refused the key. An Admin checks it on Settings, Systems.' })).toBe('Jira refused the key. An Admin checks it on Settings, Systems.')
     expect(stopLead({ result: 'no_answer', words: 'Jira didn’t answer, so nothing ran.' })).toBe('Jira didn’t answer, so nothing ran.')
     expect(stopLead({ result: 'doesnt_fit', words: 'Jira refused the key. Odd words, still a field.' }), 'the result decides, never the words').toMatch(/^Stopped before anything ran\. /)
   })

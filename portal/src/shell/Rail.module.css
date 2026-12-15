@@ -120,13 +120,6 @@
   margin-top: auto;
 }
 
-/* The test controls' toggle sits at the bottom of the rail's column, so the person stays clear of it. */
-@media (min-width: 861px) {
-  :global(#root):has([data-test-controls]) .foot {
-    padding-bottom: 52px;
-  }
-}
-
 /* A short window scrolls the rail, so its foot stays in reach. */
 @media (min-width: 861px) and (max-height: 40rem) {
   .rail {

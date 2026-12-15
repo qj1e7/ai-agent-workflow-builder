@@ -1503,7 +1503,7 @@ async def test_a_stop_outside_the_workflow_is_offered_no_fix_and_a_start_is_refu
     "message",
     [
         "Jira project MOCK now needs Component/s on new tickets.",
-        "Jira refused the key. Check it on Settings, Systems.",
+        "Jira refused the key. An Admin checks it on Settings, Systems.",
         "Jira didn’t answer, so nothing ran.",
     ],
 )

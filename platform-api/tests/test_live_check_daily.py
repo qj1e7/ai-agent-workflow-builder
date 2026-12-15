@@ -192,7 +192,7 @@ def test_the_row_says_what_a_run_the_check_stops_would_say():
     late = NoAnswer("Jira didn’t answer, so nothing ran.")
     needs = DoesntFit(NEEDS, ("Component/s",))
     assert found_by(check((N8N_JIRA, late), (OURS, needs))) == problem()
-    refused = KeyRefused("Jira refused the key. Check it on Settings, Systems.")
+    refused = KeyRefused("Jira refused the key. An Admin checks it on Settings, Systems.")
     assert found_by(check((OURS, refused))) == "no_answer"
     assert found_by(check((OURS, late))) == "no_answer"
     unchecked = NotCheckedLine(("Comment",), "Jira", "Not checked.")
@@ -621,7 +621,7 @@ def test_home_s_stopped_item_carries_the_check_s_words_for_a_run_the_check_stopp
     from platform_api.orchestration.person_runs import RunFacts, Stopped
     from platform_api.shared import RunId, UseCaseId, UserId
 
-    said = "Jira refused the key. Check it on Settings, Systems."
+    said = "Jira refused the key. An Admin checks it on Settings, Systems."
     facts = RunFacts(RunId("run_1"), UseCaseId("uc_1"), "React", UserId("alice"), "manual", AT)  # pyright: ignore[reportArgumentType]
 
     def item(reason: str, message: str):

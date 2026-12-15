@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { expectAccessible } from '../support/axe'
-import { CONTROL_KINDS, coverProblems, describeProblems, fitProblems, measure, seedControl, toggleProblems } from './support/fit'
+import { CONTROL_KINDS, coverProblems, describeProblems, fitProblems, measure, seedControl } from './support/fit'
 import { holdRunAtWork, runLinks } from './support/runLine'
 import { connectMockModel } from './support/settings'
 import { setMockGithubMode, type Backend } from './support/stack'
@@ -438,13 +438,13 @@ test('the side panel draws the same run line, small and without faces, at work, 
   expect(found, found.join('\n')).toEqual([])
 })
 
-test('the check can fail: a seeded overflow, a clipped label, an overlap, two unequal buttons, a part-covered button and a toggle on the product are all caught', async ({ browser }) => {
+test('the check can fail: a seeded overflow, a clipped label, an overlap, two unequal buttons and a part-covered button are all caught', async ({ browser }) => {
   const context = await devContext(browser, 'alice', { reducedMotion: true })
   const page = await context.newPage()
   await page.goto('/workflows')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await page.evaluate(seedControl)
-  const kinds = new Set([...(await page.evaluate(measure)), ...(await page.evaluate(coverProblems)), ...(await page.evaluate(toggleProblems))].map((p) => p.kind))
+  const kinds = new Set([...(await page.evaluate(measure)), ...(await page.evaluate(coverProblems))].map((p) => p.kind))
   expect([...kinds].sort(), 'the check names each seeded problem').toEqual(expect.arrayContaining([...CONTROL_KINDS].sort()))
   await context.close()
 })

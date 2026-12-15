@@ -59,17 +59,6 @@ export const SettingsIcon = drawn(
   </>,
 )
 
-/** The test controls' toggle: sliders, so it never reads as Settings. */
-export const SlidersIcon = drawn(
-  'SlidersIcon',
-  <>
-    <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
-    <circle cx="16" cy="7" r="2" />
-    <circle cx="10" cy="17" r="2" />
-  </>,
-  2.2,
-)
-
 export function Mark({ height = 22 }: { height?: number }) {
   return (
     <svg width={Math.round((height * 228) / 144)} height={height} viewBox="4 0 228 144" aria-hidden="true" focusable="false">

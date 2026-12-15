@@ -4,7 +4,7 @@ import { expectAccessible } from '../support/axe'
 import { outOfVisualOrder, walkTabs, withoutVisibleFocus } from '../support/keyboard'
 import { connectMockModel } from './support/settings'
 import { expect, test } from './support/test'
-import { openContext, OUT, shot } from './support/ui'
+import { openContext, OUT, personMenuButton, shot } from './support/ui'
 
 /** The small line above Home's heading, as in the chat-first sketch. */
 const GREETING = (name: string) => new RegExp(`^Good (morning|afternoon|evening), ${name}$`)
@@ -170,14 +170,13 @@ test('Teams pressed before the signed-in person is known still puts focus on Clo
   await expect(dialog.getByRole('button', { name: 'Close Teams' })).toBeFocused()
 })
 
-test('Test controls act as Bob, and Bob can open Settings', async ({ page }, info) => {
+test('Alice acts as Bob from the person menu, and Bob can open Settings', async ({ page }, info) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Test controls' }).click()
-  const panel = page.getByRole('region', { name: 'Test controls' })
-  await expect(panel).toContainText('Only on a practice stack. Real sign-in hides this.')
-  await expect(panel.getByRole('button', { name: 'Alice' })).toHaveAttribute('aria-pressed', 'true')
-  await panel.getByRole('button', { name: 'Bob' }).click()
-  await expect(panel.getByRole('button', { name: 'Bob' })).toHaveAttribute('aria-pressed', 'true')
+  await personMenuButton(page).click()
+  const menu = page.getByRole('menu', { name: 'You' })
+  await expect(menu.getByRole('group', { name: 'Act as' })).toBeVisible()
+  await menu.getByRole('menuitem', { name: /^Bob\b/ }).click()
+  await expect(page.getByRole('button', { name: /acting as Bob/ })).toBeVisible()
   const rail = mainMenu(page)
   await expect(rail).toContainText('Bob')
   await expect(rail).toContainText('Approver')
@@ -200,7 +199,7 @@ test('Tab reaches every rail control with a visible focus ring, and the skip lin
   const walk = await walkTabs(page)
   const labels = walk.stops.map((stop) => stop.label)
   expect(labels[0], `the skip link is the first stop; stops: ${labels.join(', ')}`).toBe('Skip to main content')
-  for (const name of ['Home', 'Workflows', 'Teams, practice copy', 'Settings', 'Test controls']) {
+  for (const name of ['Home', 'Workflows', 'Teams, practice copy', 'Settings', 'Alice']) {
     expect(labels.filter((label) => label.includes(name)).length, `Tab reaches ${name}; stops: ${labels.join(', ')}`).toBeGreaterThan(0)
   }
   expect(walk.unreached, 'controls Tab never reached').toEqual([])
@@ -232,10 +231,10 @@ for (const [size, options] of [
       await expectAccessible(page, path.join(OUT, 'axe'), `${item.label.toLowerCase().replaceAll(' ', '-')}-${size}`)
     }
     await page.goto('/')
-    await page.getByRole('button', { name: 'Test controls' }).click()
-    await expect(page.getByRole('region', { name: 'Test controls' })).toBeVisible()
+    await personMenuButton(page).click()
+    await expect(page.getByRole('menu', { name: 'You' })).toBeVisible()
     await settled(page)
-    await expectAccessible(page, path.join(OUT, 'axe'), `home-test-controls-${size}`)
+    await expectAccessible(page, path.join(OUT, 'axe'), `home-person-menu-${size}`)
     await page.getByRole('button', { name: /^Teams, practice copy/ }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await settled(page)
