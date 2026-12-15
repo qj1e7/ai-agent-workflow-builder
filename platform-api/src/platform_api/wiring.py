@@ -698,9 +698,9 @@ class WithTell:
     async def connectors(self) -> Mapping[str, frozenset[UserId]]:
         connectors = dict(await self.systems.connectors())
         tell = await self._tell()
-        if tell is not None and tell.connected_by is not None:
+        if tell is not None and tell.chosen_by:
             for said in TELL_SYSTEMS:
-                connectors[said] = frozenset({tell.connected_by})
+                connectors[said] = tell.chosen_by
         return connectors
 
 

@@ -613,7 +613,8 @@ async def test_a_refused_disconnect_logs_only_who_which_row_and_a_fixed_reason(
 
 def test_no_teams_address_can_reach_n8n():
     """Test 1, n8n's part (ADR 0063, section 1): the addresses live only in
-    orchestration.teams_posts. Only TeamsSetup reads that table, and it takes nothing from the n8n
+    orchestration.teams_posts. Only TeamsSetup reads that table (0050 adds a column of people's ids
+    and reads nothing), and it takes nothing from the n8n
     key code but the vault port, so no path makes an n8n credential of an address."""
     src = Path(platform_api.__file__).parent
     readers = sorted(
@@ -623,6 +624,7 @@ def test_no_teams_address_can_reach_n8n():
     )
     assert readers == [
         "migrations/orchestration/versions/0044_teams_posts.py",
+        "migrations/orchestration/versions/0050_approval_control.py",
         "orchestration/teams_setup.py",
     ]
     setup = (src / "orchestration" / "teams_setup.py").read_text()

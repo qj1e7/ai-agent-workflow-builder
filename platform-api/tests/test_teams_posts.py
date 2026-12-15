@@ -56,6 +56,7 @@ from platform_api.orchestration.teams_setup import (
     AskFirst,
     Connected,
     DeployTeams,
+    Disconnected,
     FlowPoster,
     PostsKind,
     Saved,
@@ -66,10 +67,10 @@ from platform_api.orchestration.teams_setup import (
 from platform_api.orchestration.tell import Told
 from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.settings import settings_from_env
-from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, N8nExecutionId
+from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, N8nExecutionId, UserId
 from platform_api.wiring import TELL_NOT_SET_UP, TellReachOf, WithTell, connections_for
 from tests.conftest import PostgresUrls
-from tests.support import ALICE, BOB, LOCAL_ENV, SPEC
+from tests.support import ALICE, BOB, CAROL, LOCAL_ENV, SPEC
 from tests.test_connections import NOTICE as NOTICE_CARD
 from tests.test_connections import FakeJira, FakeModels, FakeSystemGitHub, FakeSystemJira
 from tests.test_deploy_approvals import ASK, DIGEST, SetUps
@@ -133,7 +134,7 @@ class Posts:
                 "UPDATE orchestration.teams_test_posts SET at = at - interval '61 seconds'"
             )
         given = TeamsGiven(address, more.get("channel"), more.get("email_to"), True)
-        saved = await self.setup.save(kind, given, ALICE)
+        saved = await self.setup.save(kind, given, more.get("by", ALICE))
         assert isinstance(saved, Saved), saved
 
 
@@ -449,6 +450,47 @@ async def test_a_tell_to_both_with_an_empty_list_posts_the_card_and_says_no_emai
 
 
 # Test 8, for the Systems port: a Tell's places are the flow connected now.
+
+
+async def test_whoever_chose_where_a_tell_goes_counts_as_connecting_it(
+    p: Posts, postgres: PostgresUrls
+):
+    """ADR 0070, section 2: the email list is part of where a report goes, so whoever changed it
+    counts as well as who connected the flow, and a later save by someone else hides neither."""
+    ana, ben = ["ana@example.test"], ["ben@example.test"]
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("UPDATE orchestration.people SET is_admin = true WHERE id = 'carol'")
+    systems = WithTell(HeldNow(dict(HELD)), p.setup)
+
+    async def chose() -> frozenset[UserId]:
+        return (await systems.connectors())["Teams"]
+
+    await p.connect("tell", flow(A), email_to=ana, by=ALICE)
+    assert await chose() == {"alice"}
+    await p.connect("tell", flow(A), email_to=ben, by=CAROL)
+    assert await chose() == {"alice", "carol"}
+    await p.connect("tell", flow(A, sig="other-sig"), email_to=ben, by=BOB)
+    assert await chose() == {"alice", "bob", "carol"}
+
+    assert isinstance(await p.setup.disconnect("tell", BOB), Disconnected)
+    assert "Teams" not in await systems.connectors()
+    await p.connect("tell", flow(B), email_to=ben, by=BOB)
+    assert await chose() == {"alice", "bob", "carol"}, "the list is still the one Carol set"
+    await p.connect("tell", flow(A), email_to=ana, by=BOB)
+    assert await chose() == {"bob"}, "a new flow and a new list, both Bob's"
+
+
+async def test_a_tell_saved_before_that_was_kept_names_everyone_it_still_knows(
+    p: Posts, postgres: PostgresUrls
+):
+    systems = WithTell(HeldNow(dict(HELD)), p.setup)
+    await p.connect("tell", flow(A), email_to=["ana@example.test"], by=ALICE)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE orchestration.teams_posts SET chosen_by = NULL, changed_by = 'carol',"
+            " renewed_by = 'bob', renewed_at = now()"
+        )
+    assert (await systems.connectors())["Teams"] == {"alice", "bob", "carol"}
 
 
 async def test_the_systems_port_reads_the_tell_flow_now_and_its_connector_is_a_party(p: Posts):

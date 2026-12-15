@@ -34,12 +34,16 @@ def upgrade() -> None:
     # had chosen the place it points at (ADR 0070, section 2). NULL for a key not saved since: who
     # added it and who saved it last both count then.
     op.execute("ALTER TABLE orchestration.system_keys ADD COLUMN connected_by text[]")
+    # The same for Teams posts: everyone who saved one since its flow or its email list last
+    # changed. NULL for one not saved since: who connected, renewed and changed it last count then.
+    op.execute("ALTER TABLE orchestration.teams_posts ADD COLUMN chosen_by text[]")
 
 
 def downgrade() -> None:
     # Ask by risk goes back to on, the safe side, and a request for it goes, with its lines of the
     # settings history.
     op.execute("""
+        ALTER TABLE orchestration.teams_posts DROP COLUMN chosen_by;
         ALTER TABLE orchestration.system_keys DROP COLUMN connected_by;
 
         DELETE FROM orchestration.settings_changes WHERE confirmation_id IN (

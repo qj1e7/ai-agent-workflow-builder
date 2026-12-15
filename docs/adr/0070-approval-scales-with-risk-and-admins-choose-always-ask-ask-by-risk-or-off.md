@@ -43,7 +43,7 @@ Code sets the level from the version that would go live, the whole version and n
 
 Two more things must hold. The Tell flow is already connected, when the version has a Tell. And nobody who is a party to the version connected that flow, or a system the version uses. Otherwise one person who is both Admin and Operator could point a report at a place of their own and put it live alone. A version that misses either one is Normal.
 
-Everyone who saved a system's key since its address or account last changed counts as connecting it. Until 16 Dec 2026 the platform kept only who saved the key last, so a colleague's renewal hid who had chosen the place. For a key saved before then, who added it and who saved it last both count.
+Everyone who saved a system's key since its address or account last changed counts as connecting it. For Teams posts it is everyone who saved the Tell since its flow or its email list last changed, as the list is part of where a report goes. Until 16 Dec 2026 the platform kept only who saved the key last, so a colleague's renewal hid who had chosen the place. For a key or a flow saved before then, everyone the platform still knows counts: who added or connected it, and who saved it last.
 
 A workflow that posts or emails anywhere else is Normal, even when the address is fixed. A report can carry the team's data outside, and one person typed that address. An HTTP Request is never on this list, a GET included. A GET can start an automation or change something in a system, and ADR 0059 leaves a narrower rule for it to an ADR of its own.
 
