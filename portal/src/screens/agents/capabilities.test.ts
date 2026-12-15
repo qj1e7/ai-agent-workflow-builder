@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import capabilitiesFixture from '../../../../contracts/fixtures/planner/capabilities.json'
 import connectionsFixture from '../../../../contracts/fixtures/settings/connections.json'
 import type { CapabilitiesView, CapabilityView, ConnectionOut } from '../../api/types'
-import { capabilityNote, settingsPathFor } from './capabilities'
+import { boxOf, capabilityNote, settingsPathFor } from './capabilities'
 
 const LINES = (capabilitiesFixture as unknown as CapabilitiesView).capabilities
 const line = (connection: CapabilityView['connection'], needsModel: boolean): CapabilityView => ({ ...LINES[0]!, connection, needs_model: needsModel })
@@ -22,13 +22,31 @@ describe('the Settings tab that holds a line’s fix', () => {
   })
 })
 
-describe('Explain any workflow in the guide', () => {
+describe('the box a line is drawn in', () => {
   const explain = LINES.find((entry) => entry.id === 'workflows.explain')
+  const drafter = LINES.find((entry) => entry.id === 'workflows.draft')
 
-  it('is in the registry as ready, and the guide says the platform does it for every workflow', () => {
+  it('puts a ready duty of the platform in Every workflow can, and says nothing more on its line', () => {
     expect(explain?.plain).toBe('Explain any workflow')
     expect(explain?.state).toBe('ready')
-    expect(capabilityNote(explain!, undefined, new Date('2026-11-16T09:00:00+08:00'))).toBe('The platform does this for every workflow.')
+    expect(boxOf(explain!)).toBe('workflow')
+    expect(capabilityNote(explain!, undefined, new Date('2026-11-16T09:00:00+08:00'))).toBe('')
+  })
+
+  it('puts the drafter, which drafts only what the Planner’s blocks can’t lay out, with what agents can do', () => {
+    expect(drafter?.platform).toBe(true)
+    expect(boxOf(drafter!)).toBe('agents')
+  })
+
+  it('puts a ready line that uses a tool in Agents can', () => {
+    expect(boxOf({ ...LINES[0]!, state: 'ready', platform: false })).toBe('agents')
+  })
+
+  it('never puts a line that is not ready in a box of what can be done', () => {
+    expect(boxOf({ ...explain!, state: 'needs_setup' })).toBe('setup')
+    expect(boxOf({ ...explain!, state: 'down' })).toBe('down')
+    expect(boxOf({ ...explain!, state: 'planned' })).toBeNull()
+    expect(boxOf({ ...explain!, state: 'unsupported' })).toBeNull()
   })
 })
 

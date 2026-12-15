@@ -31,13 +31,14 @@ function memoryStorage(initial: Record<string, string> = {}): ActAsStorage & { r
 }
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'admin'], on_list: true, can_act_as: true }
+const CAROL_ME: Me = { id: 'carol', display: 'Carol', roles: ['operator'], on_list: true }
 const ACTING: Me = meActing as Me
 const BOB = { id: 'bob', display: 'Bob', operator: false, approver: true, admin: false }
 const CAROL = { id: 'carol', display: 'Carol', operator: true, approver: false, admin: false }
 const ALICE_ROW = { id: 'alice', display: 'Alice', operator: true, approver: false, admin: true }
 
-const menu = (person: Me, people: readonly (typeof BOB)[] | null = [ALICE_ROW, BOB, CAROL], onSignOut: (() => void) | null = () => undefined) =>
-  renderToStaticMarkup(<PersonMenu id="m" person={person} people={people} failed={false} onActAs={() => undefined} onSignOut={onSignOut} />)
+const menu = (person: Me, people: readonly (typeof BOB)[] | null = [ALICE_ROW, BOB, CAROL], onSignOut: (() => void) | null = () => undefined, onWhatItCanDo: (() => void) | null = null) =>
+  renderToStaticMarkup(<PersonMenu id="m" person={person} people={people} failed={false} onActAs={() => undefined} onWhatItCanDo={onWhatItCanDo} onSignOut={onSignOut} />)
 
 describe('Act as in the tab', () => {
   it('keeps the chosen person in the tab’s storage and drops it on Back to me', () => {
@@ -192,6 +193,19 @@ describe('the person menu', () => {
     const html = menu(ALICE)
     expect(html).not.toContain('My notifications')
     expect(html).not.toContain('Help and tour')
+  })
+
+  it('offers What it can do as a menu item before Act as and Sign out, when the person may open it', () => {
+    const html = menu(ALICE, undefined, undefined, () => undefined)
+    expect(text(html)).toContain('Operator and Admin What it can do Act as Bob, Approver Carol, Operator Sign out')
+    expect(html.match(/role="menuitem"/g)).toHaveLength(4)
+    expect(text(menu(ALICE))).not.toContain('What it can do')
+  })
+
+  it('offers What it can do on its own, with no Act as and no real sign-in', () => {
+    const html = menu(CAROL_ME, null, null, () => undefined)
+    expect(html.match(/role="menuitem"/g)).toHaveLength(1)
+    expect(text(html)).toMatch(/What it can do$/)
   })
 
   it('has no Sign out with the dev sign-in', () => {

@@ -35,7 +35,7 @@ interface Screen {
   readonly heading: string | RegExp
   /** The line under the title that comes from the page's data, measured once it is there. */
   readonly lead?: RegExp
-  /** How it works is for Operators only. */
+  /** What it can do is for Operators only. */
   readonly operatorOnly?: true
   /** A section that must be on the screen before it is measured. */
   readonly shows?: string
@@ -49,10 +49,10 @@ const SCREENS: readonly Screen[] = [
   { name: 'Settings, Connections', path: '/settings', heading: 'Settings' },
   { name: 'Settings, People', path: '/settings?tab=people', heading: 'Settings' },
   { name: 'Settings, Advanced', path: '/settings?tab=advanced', heading: 'Settings' },
-  { name: 'Settings, How it works', path: '/settings?tab=how', heading: 'Settings', operatorOnly: true },
-  { name: 'Settings, How it works, Agents', path: '/settings?tab=how&show=agents', heading: 'Settings', operatorOnly: true },
-  { name: 'Settings, How it works, Tools', path: '/settings?tab=how&show=tools', heading: 'Settings', operatorOnly: true },
-  { name: 'Settings, How it works, an agent open', path: '/settings?tab=how&show=agents&agent=planner', heading: 'Settings', operatorOnly: true },
+  { name: 'What it can do', path: '/what-it-can-do', heading: 'What it can do', operatorOnly: true },
+  { name: 'What it can do, Agents', path: '/what-it-can-do?show=agents', heading: 'Agents', operatorOnly: true },
+  { name: 'What it can do, Tools', path: '/what-it-can-do?show=tools', heading: 'Tools', operatorOnly: true },
+  { name: 'What it can do, an agent open', path: '/what-it-can-do?show=agents&agent=planner', heading: 'Agents', operatorOnly: true },
 ]
 
 const USERS = [
