@@ -15,7 +15,7 @@ import { PageHead, PageNote } from '../../shell/PageHead'
 import { Button, ButtonLink } from '../../ui/Button'
 import { useFocusWhenReady } from '../../ui/focus'
 import { FROM_LIST } from '../../ui/fromList'
-import { IconSearch, IconX } from '../../ui/icons'
+import { IconPlus, IconSearch, IconX } from '../../ui/icons'
 import { OpenLink } from '../../ui/OpenItem'
 import { Toast, UNDO_ID, type ToastMessage } from '../../ui/Toast'
 import { draftedPath, draftedPill, draftedRowWords, type PillWords } from '../drafted/drafted'
@@ -60,7 +60,7 @@ interface RowProps {
 /** The list's class. */
 export const listClass = (_rows: readonly Row[], extra = ''): string => [styles['list'], extra].filter(Boolean).join(' ')
 
-const COLUMNS = ['State', 'Workflow', 'Last run', 'When', 'Next run'] as const
+const COLUMNS = ['State', 'Workflow', 'Runs', 'Last run', 'Next run'] as const
 
 /** The column names. Each row's link already names its facts, so the head is for the eye only. On a narrow screen each fact carries its own name instead. */
 function TableHead() {
@@ -78,11 +78,23 @@ const Label = ({ children }: { children: string }) => (
   <span className={styles['cellLabel']}>{children}</span>
 )
 
-/** Said under When on a row the platform turned off, since its Paused pill no longer says it (ADR 0066, point 3). */
+/** A fact the row has none of: a dash to the eye, and the words to a screen reader. */
+const Dash = ({ words }: { words: string }) => (
+  <>
+    <span className={styles['dash']} aria-hidden="true">
+      –
+    </span>
+    <span className="visually-hidden">{words}</span>
+  </>
+)
+
+/** Said under Runs on a row the platform turned off, since its Paused pill no longer says it (ADR 0066, point 3). */
 const TURNED_OFF_NOTE = 'Turned off by the platform'
 
+const NOT_SCHEDULED = 'Not scheduled'
+
 /**
- * One workflow, as the sketch's table draws it: its state, its name, its last run, when it runs and its next run. The whole row is one
+ * One workflow, as the sketch's table draws it: its state, its name, when it runs, its last run and its next run. The whole row is one
  * link of 44 px or more. In the chat the same workflow is a row of its own, which opens it in the side panel.
  */
 export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
@@ -90,8 +102,9 @@ export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
   const path = workflowPath(useCase)
   const item = { kind: 'workflow', id: useCase.use_case_id } as const
   const ids = useId()
-  const link = { 'aria-labelledby': `${ids}-name`, 'aria-describedby': `${ids}-pill ${ids}-last ${ids}-when ${ids}-next` }
+  const link = { 'aria-labelledby': `${ids}-name`, 'aria-describedby': `${ids}-pill ${ids}-when ${ids}-last ${ids}-next` }
   const last = lastRunParts(useCase, now, nameOf)
+  const next = runsOnlyByHand(useCase) ? NOT_SCHEDULED : nextRunWords(useCase, now)
   const notes = [useCase.move_refused ? 'Not running' : null, useCase.state === 'changed_outside' ? TURNED_OFF_NOTE : null].filter(Boolean)
   return (
     <li
@@ -107,32 +120,29 @@ export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
         <span className={styles['cName']}>
           <b id={`${ids}-name`}>{useCase.name}</b>
         </span>
-        <span id={`${ids}-last`} className={styles['cFact']} data-tone={last?.stopped ? 'bad' : undefined}>
-          <Label>Last run</Label>
-          {last ? (
-            <>
-              <b>{last.when}</b>
-              <span className={styles['sub']}>
-                {last.stopped ? <IconX size={12} /> : null}
-                {last.what}
-              </span>
-            </>
-          ) : (
-            <span className={styles['sub']}>{NO_RUNS}</span>
-          )}
-        </span>
         <span id={`${ids}-when`} className={styles['cFact']}>
-          <Label>When</Label>
-          <b>{useCase.schedule ? scheduleShort(useCase.schedule) : 'No schedule'}</b>
+          <Label>Runs</Label>
+          {useCase.schedule ? <b>{scheduleShort(useCase.schedule)}</b> : <Dash words="No schedule" />}
           {notes.map((note) => (
             <span key={note} className={styles['sub']}>
               {note}
             </span>
           ))}
         </span>
+        <span id={`${ids}-last`} className={styles['cFact']} data-tone={last?.stopped ? 'bad' : undefined}>
+          <Label>Last run</Label>
+          {last ? (
+            <span className={styles['lastRun']}>
+              {last.stopped ? <IconX size={12} /> : null}
+              {last.line}
+            </span>
+          ) : (
+            <Dash words={NO_RUNS} />
+          )}
+        </span>
         <span id={`${ids}-next`} className={styles['cFact']}>
           <Label>Next run</Label>
-          <b>{runsOnlyByHand(useCase) ? 'Not scheduled' : nextRunWords(useCase, now)}</b>
+          {next === NOT_SCHEDULED ? <Dash words={NOT_SCHEDULED} /> : <b>{next}</b>}
         </span>
       </OpenLink>
     </li>
@@ -201,11 +211,20 @@ function DraftRow({ to, words, index, arrive, mark, pill }: DraftRowProps) {
         <span id={`${ids}-pill`} className={`${styles['pills']} ${styles['cState']}`}>
           <Pill tone={pill.tone}>{pill.label}</Pill>
         </span>
-        <span className={`${styles['cName']} ${styles['cDraft']}`}>
+        <span className={styles['cName']}>
           <b id={`${ids}-name`}>{words.name}</b>
           <span id={`${ids}-sub`} className={styles['sub']}>
             {words.sub}
           </span>
+        </span>
+        <span className={styles['cNone']} aria-hidden="true">
+          –
+        </span>
+        <span className={styles['cNone']} aria-hidden="true">
+          –
+        </span>
+        <span className={styles['cNone']} aria-hidden="true">
+          –
         </span>
       </Link>
     </li>
@@ -285,15 +304,7 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
           {problem}
         </p>
       ) : null}
-      <section className={styles['block']} aria-labelledby="all-workflows-h">
-        <div className={styles['listHead']}>
-          <h2 id="all-workflows-h">All workflows</h2>
-          {viewer.operator ? (
-            <ButtonLink to="/">
-              New workflow
-            </ButtonLink>
-          ) : null}
-        </div>
+      <section className={styles['block']} aria-label="All workflows">
         {searchable ? <FindBar query={query} filter={filter} onQuery={setQuery} onFilter={setFilter} /> : null}
         {listed === 0 ? <Empty operator={viewer.operator} /> : null}
         {listed > 0 && shown === 0 && searching ? (
@@ -343,12 +354,21 @@ function ReadOnlyNote() {
   ) : null
 }
 
+function NewWorkflow() {
+  const me = useMe().data
+  return me && isOperator(me) ? (
+    <ButtonLink to="/" icon={IconPlus}>
+      New workflow
+    </ButtonLink>
+  ) : null
+}
+
 export function WorkflowsPage({ heading, now }: { heading: string; now: Date }) {
   const handedOver = useDeletedHandedOverOnce()
   const requestId = useSearchParams()[0].get(REQUEST_PARAM)
   return (
     <>
-      <PageHead heading={heading} lead="" movesFocus={handedOver !== null}>
+      <PageHead heading={heading} lead="" movesFocus={handedOver !== null} action={requestId === null ? <NewWorkflow /> : null}>
         {requestId === null ? <ReadOnlyNote /> : null}
       </PageHead>
       {requestId !== null ? <RequestView key={requestId} requestId={requestId} now={now} /> : <WorkflowsBody handedOver={handedOver} now={now} />}

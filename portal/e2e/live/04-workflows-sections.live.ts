@@ -194,7 +194,7 @@ test('alice sees the run she started as Live, waiting for an Approver’s yes, o
   await page.goto('/workflows')
   const row = page.locator('li[data-workflow-id]').filter({ hasText: 'Software watchlist' })
   await expect(row.locator('span[data-life]')).toHaveText('Live')
-  await expect(row).toContainText(/Last run\s*Today \d+:\d\d\s*Waiting for approval/)
+  await expect(row).toContainText(/Last run\s*Today \d+:\d\d\s*·\s*Waiting for approval/)
   await expect(page.getByRole('region', { name: 'Waiting on others' })).toHaveCount(0)
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
@@ -320,7 +320,7 @@ for (const phone of [false, true]) {
   })
 }
 
-const LAST_RUN = /Last run\s*(?:No runs yet|(?:Today|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2})[^]*?)When/s
+const LAST_RUN = /Last run\s*(?:–No runs yet|(?:Today|Stopped|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2})[^]*?)Next run/s
 
 /** Every second line is whole: none is cut with an ellipsis or runs past its row. It may wrap, as the sketch's rows do. */
 async function lineFits(lines: Locator): Promise<{ rows: number; broken: string[] }> {
@@ -347,7 +347,7 @@ for (const user of ['alice', 'bob']) {
       await page.setViewportSize({ width, height: 900 })
       await page.goto('/workflows')
       await expect(watchlist).toBeVisible()
-      await expect(watchlist, 'a waiting check says it waits for approval, and is not a test run').toContainText(/Last run\s*Today \d+:\d\d\s*Waiting for approval/)
+      await expect(watchlist, 'a waiting check says it waits for approval, and is not a test run').toContainText(/Last run\s*Today \d+:\d\d\s*·\s*Waiting for approval/)
       await expect(watchlist.locator('span[data-life]'), 'the state stays Live whoever may decide; the last-run line says it waits').toHaveText('Live')
       await expect(watchlist.getByText('Test run', { exact: true }), 'Check now is not a test run').toHaveCount(0)
       const fit = await lineFits(link(rows))
