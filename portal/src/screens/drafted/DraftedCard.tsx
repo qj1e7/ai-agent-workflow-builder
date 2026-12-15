@@ -41,6 +41,7 @@ import {
   notConnectedWords,
   revisionWords,
   riskNotes,
+  highRiskWords,
   riskyWords,
   sandboxLine,
   sandboxTryAgain,
@@ -454,7 +455,8 @@ function RiskNotes({ view }: { view: DraftedWorkflowView }) {
   const report = view.report
   const notes = report ? riskNotes(report.flags) : []
   const warning = report ? notConnectedWords(report.touches) : null
-  if (view.risky === 0) return report ? <p className={styles['said']}>{riskyWords(0)}</p> : null
+  // Its deploy line says what makes it high risk, so it never reads that nothing looks risky (ADR 0070).
+  if (view.risky === 0) return report && highRiskWords(view.needs) === null ? <p className={styles['said']}>{riskyWords(0)}</p> : null
   if (notes.length === 0 && warning === null) return <p className={styles['said']}>{riskyWords(view.risky)}</p>
   return (
     <CardFold summary={`${riskyWords(view.risky)} ${view.risky === 1 ? 'See it' : 'See them'}`}>

@@ -11,6 +11,8 @@
     "sent_by": "Carol",
     "sent_at": "2026-11-19T01:23:00Z",
     "expires_at": "2026-11-21T01:03:00Z",
+    "approvers": 1,
+    "approved_by": [],
     "decided_by": null,
     "decided_at": null,
     "reason": null,
@@ -443,6 +445,7 @@
     "approval": "None needed. An Operator with n8n access set it up.",
     "needs_an_answer": 0
   },
+  "needs": null,
   "you_can_decide": true,
   "why_not": null,
   "decline_reasons": [

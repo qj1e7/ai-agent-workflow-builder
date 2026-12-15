@@ -164,8 +164,8 @@ class DeployedBy:
     unasked: bool
     """The record says some path reaches this write with no Ask an Approver step before it, so
     it may write with no request on this run."""
-    approved_by: UserId | None = None
-    """The Approver who approved the deploy, who approved such a write once for every run."""
+    approvers: tuple[UserId, ...] = ()
+    """Each Approver who approved the deploy, who approved such a write once for every run."""
 
 
 @dataclass(frozen=True)
@@ -269,9 +269,8 @@ def check(
     approvers: tuple[UserId, ...] = ()
     if request is None:
         match run.standing:
-            case DeployedBy(by=by, unasked=True, approved_by=approved_by):
-                deployed_by = by
-                approvers = () if approved_by is None else (approved_by,)
+            case DeployedBy(by=by, unasked=True, approvers=of_the_deploy):
+                deployed_by, approvers = by, of_the_deploy
             case _:
                 return Deny(DenyReason.NOT_APPROVED)
     else:

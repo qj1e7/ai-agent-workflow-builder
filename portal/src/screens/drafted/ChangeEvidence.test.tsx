@@ -82,7 +82,7 @@ describe('the approval page for a change to a live workflow', () => {
   })
 
   it('no longer says what Deploy to live will do once the Approver decided (12 Dec walk)', () => {
-    const approved = { ...CHANGE, approval: { ...CHANGE.approval, status: 'approved' as const, decided_by: 'Bob' }, you_can_decide: false, set_up: null, after_yes: { state: 'live' as const, words: 'Version 2 is live.' } }
+    const approved = { ...CHANGE, approval: { ...CHANGE.approval, status: 'approved' as const, approved_by: ['Bob'], decided_by: 'Bob' }, you_can_decide: false, set_up: null, after_yes: { state: 'live' as const, words: 'Version 2 is live.' } }
     const words = text(draw(approved))
     expect(words).toContain('Checked on practice copies: 1 of 6 cases failed, 1 not tried')
     expect(words).not.toContain('Deploy to live tests it once more first.')
@@ -103,7 +103,7 @@ describe('the approval page for a change to a live workflow', () => {
   })
 
   it('says where the change stands after the yes in the words its workflow’s page shows, and never that it is being set up (E-11)', () => {
-    const approved = { ...CHANGE, approval: { ...CHANGE.approval, status: 'approved' as const, decided_by: 'Bob' }, you_can_decide: false, set_up: null }
+    const approved = { ...CHANGE, approval: { ...CHANGE.approval, status: 'approved' as const, approved_by: ['Bob'], decided_by: 'Bob' }, you_can_decide: false, set_up: null }
     const failed = draw({ ...approved, after_yes: { state: 'test_failed', words: 'The test run stopped, so the change didn’t go live. Version 1 keeps running.' } })
     expect(text(failed)).toContain('Approved by Bob. The test run stopped, so the change didn’t go live. Version 1 keeps running.')
     expect(text(failed)).not.toContain('Setting it up')

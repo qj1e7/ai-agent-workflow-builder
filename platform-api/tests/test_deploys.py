@@ -59,7 +59,7 @@ from platform_api.orchestration import (
     WorkflowPlan,
 )
 from platform_api.orchestration.approval_switch import ApprovalSwitch
-from platform_api.orchestration.deploy_approvals import STEPS as ONE_STEP
+from platform_api.orchestration.deploy_approvals import STEPS as ASK_STEPS
 from platform_api.orchestration.people_store import People
 from platform_api.settings import GITHUB_API, settings_from_env
 from platform_api.shared import ApprovalId, UserId
@@ -336,7 +336,7 @@ async def test_a_workflow_says_from_its_record_who_approved_its_version(lab: Lab
     """Walk 4, minor 12: the workflow's page said nothing of how its version went live."""
     deployed = await lab.deployed(await lab.start(user="alice"), user="carol")
 
-    assert await went(lab, deployed) == HowLive("approved", UserId("bob"), None)
+    assert await went(lab, deployed) == HowLive("approved", UserId("bob"), None, (UserId("bob"),))
 
 
 async def test_a_workflow_says_from_its_record_that_approval_was_off_and_who_turned_it_off(
@@ -1129,7 +1129,7 @@ async def test_a_set_up_request_waiting_before_the_migration_is_sent_again_as_a_
         ended.request.revision,
         ended.request.digest,
     )
-    assert new.request.policy == ApprovalPolicy(ONE_STEP)
+    assert new.request.policy == ApprovalPolicy(ASK_STEPS[1])
     assert "replaced" in [o.verdict for o in lab.channel.updated], "its Teams card says so"
     with psycopg.connect(postgres.owner) as conn:
         first = conn.execute(

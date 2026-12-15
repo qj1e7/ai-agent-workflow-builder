@@ -46,8 +46,20 @@ from platform_api.builder.deploys import (
     moved_places,
     tell_words,
 )
-from platform_api.builder.drafted_views import AgainEvidenceView, DeployView, MovedSystemView
-from platform_api.builder.drafted_workflows import NotFound, Refused, SideApproval, deploy_view
+from platform_api.builder.drafted_views import (
+    AgainEvidenceView,
+    DeployNeedsView,
+    DeployView,
+    MovedSystemView,
+)
+from platform_api.builder.drafted_workflows import (
+    NotFound,
+    Refused,
+    SideApproval,
+    as_presser,
+    deploy_view,
+    needs_view,
+)
 from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.held_before import held_before
 from platform_api.builder.lifecycle import ChangedOutside, Lifecycle, lifecycle_of
@@ -126,6 +138,11 @@ class DeployAgainView(WireModel):
     )
     approval_off: bool = Field(
         description="The approval switch is off, so a press goes live with no Approver."
+    )
+    needs: DeployNeedsView | None = Field(
+        default=None,
+        description="How many Approvers a press asks now, and why when it is two. Null when there "
+        "is no version to deploy.",
     )
     changed_in_n8n: bool = Field(
         description="n8n holds another version of it than the one in use, so it can't go live "
@@ -218,7 +235,10 @@ class Redeploys:
         deploys.serve(self, turns_on, tests_marked=True)
 
     async def view(
-        self, use_case_id: str, writes: WritesRead | None = None
+        self,
+        use_case_id: str,
+        writes: WritesRead | None = None,
+        viewer: Principal | None = None,
     ) -> DeployAgainView | None:
         """None for a workflow the platform's n8n doesn't carry, or one that is deleted. `writes`
         is what a caller that holds a lock read of its version's writes before it took it. With
@@ -229,7 +249,7 @@ class Redeploys:
             in_use = await _in_use(conn, use_case_id)
             if in_use is None:
                 return None
-            return await self._viewed(conn, in_use, writes)
+            return await self._viewed(conn, in_use, writes, viewer)
 
     async def writes_before(self, use_case_id: str) -> WritesRead:
         """The writes of the version in use, asked about before any connection is taken."""
@@ -260,14 +280,14 @@ class Redeploys:
             in_use = await _in_use(uow.conn, use_case_id)
             if in_use is None:
                 return NotFound()
-            view = await self._viewed(uow.conn, in_use, writes)
+            view = await self._viewed(uow.conn, in_use, writes, person)
             if not view.can_deploy:
                 return Refused(view.why_not_deploy or DEPLOYING)
             going = await self._deploys.going(use_case_id)
             if going is not None and await self._out_of_date(going):
                 await self._approvals.withdraw_waiting(again_of(use_case_id))
                 await self._deploys.withdraw(going, person.user_id)
-            await self._deploys.press(
+            pressed = await self._deploys.press(
                 Pressing(
                     use_case_id=use_case_id,
                     subject_id=again_of(use_case_id),
@@ -278,7 +298,9 @@ class Redeploys:
                 ),
                 person,
             )
-        found = await self.view(use_case_id)
+            if isinstance(pressed, Stop):
+                return Refused(pressed.words)
+        found = await self.view(use_case_id, viewer=person)
         assert found is not None
         return found
 
@@ -298,7 +320,9 @@ class Redeploys:
             moved_places(deploy.described, await self._systems.held())
         )
 
-    async def _viewed(self, conn: Connection, in_use: InUse, writes: WritesRead) -> DeployAgainView:
+    async def _viewed(
+        self, conn: Connection, in_use: InUse, writes: WritesRead, viewer: Principal | None
+    ) -> DeployAgainView:
         subject = again_of(in_use.use_case_id)
         latest = await self._deploys.of_subject(subject)
         going = await self._deploys.going(in_use.use_case_id)
@@ -332,12 +356,22 @@ class Redeploys:
             checks = await version_checks(self._places, in_use.document, report, writes=writes)
             why_not = refused_again(checks)
             through_sandbox = why_not is not None and as_it_is(checks)
+
+        async def parties() -> frozenset[UserId]:
+            savers = await self._savers([m.system for m in moved])
+            return in_use.authors | savers | as_presser(viewer)
+
+        needs = None
+        if marked:
+            needs = await self._deploys.needs(in_use.document, parties if why_not is None else None)
+            why_not = why_not or needs.too_few
         waiting = going if going is not None and going.state == "waiting" else None
         return DeployAgainView(
             use_case_id=in_use.use_case_id,
             can_deploy=marked and why_not is None,
             why_not_deploy=why_not if marked else None,
             approval_off=off,
+            needs=None if needs is None else needs_view(needs),
             changed_in_n8n=changed_in_n8n,
             through_sandbox=through_sandbox,
             moved=moved,
@@ -361,15 +395,19 @@ class Redeploys:
         async with self._db.connection("builder") as conn:
             return not await _the_version_in_use(conn, in_use, workflow.version_id)
 
-    async def _ask(self, in_use: InUse, by: UserId, moved: list[str]) -> DeployAsk:
+    async def _savers(self, moved: list[str]) -> frozenset[UserId]:
+        """Whoever last saved the key of each system that moved."""
         savers = await self._systems.key_savers()
+        return frozenset(savers[s] for s in moved if s in savers)
+
+    async def _ask(self, in_use: InUse, by: UserId, moved: list[str]) -> DeployAsk:
         return DeployAsk(
             drafted_id=again_of(in_use.use_case_id),
             revision=in_use.version,
             digest=Digest(in_use.digest),
             name=in_use.name,
             in_short=f"{what_moved(moved)} {SAME_VERSION}" if moved else SAME_VERSION,
-            parties=in_use.authors | {by} | {savers[s] for s in moved if s in savers},
+            parties=in_use.authors | {by} | await self._savers(moved),
             sent_by=by,
         )
 

@@ -104,7 +104,7 @@ interface BuildingProps {
 /** The fourth row, from where Deploy to live stands. Left out until the platform has answered, since the approval switch isn't known before. */
 function approvesPart(planner: PlannerDeployView | undefined): Part[] {
   if (!planner) return []
-  return [{ key: APPROVES, mark: 'ok', label: APPROVES, body: <span>{approvesLine(planner.approval_off, planner.approval_steps)}</span> }]
+  return [{ key: APPROVES, mark: 'ok', label: APPROVES, body: <span>{approvesLine(planner.approval_off, planner.approval_steps, planner.needs?.approvers)}</span> }]
 }
 
 /** The four rows, one line each: When, Does, Changes, then Approves, before any part the Planner couldn't do. */

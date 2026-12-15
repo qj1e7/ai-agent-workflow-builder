@@ -75,7 +75,7 @@ async def ask_for_a_fix(run_id: RunId, principal: FixAsker, fixes: CurrentFixes)
     responses={**SIGNED_IN, 404: error_response(NO_SUCH_FIX), 503: error_response(NOT_HERE)},
 )
 async def read_a_fix(fix_id: str, principal: CurrentPrincipal, fixes: CurrentFixes) -> FixView:
-    return _answered(await _here(fixes).view(fix_id))
+    return _answered(await _here(fixes).view(fix_id, principal))
 
 
 @router.post(

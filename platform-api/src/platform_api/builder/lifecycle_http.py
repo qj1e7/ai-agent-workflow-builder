@@ -288,7 +288,7 @@ NO_SUCH_IN_N8N = "No such workflow in the platform’s n8n"
 async def get_deploy_again(
     use_case_id: str, principal: CurrentPrincipal, redeploys: CurrentRedeploys
 ) -> DeployAgainView:
-    view = await redeploys.view(use_case_id)
+    view = await redeploys.view(use_case_id, viewer=principal)
     if view is None:
         raise HTTPException(404, NO_SUCH_IN_N8N)
     return view

@@ -4141,6 +4141,17 @@
             "title": "Name",
             "type": "string"
           },
+          "needs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployNeedsView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many Approvers a press asks now, and why when it is two. Null when there is no version to deploy."
+          },
           "opened_at": {
             "format": "date-time",
             "title": "Opened At",
@@ -5676,6 +5687,17 @@
             "title": "Moved",
             "type": "array"
           },
+          "needs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployNeedsView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many Approvers a press asks now, and why when it is two. Null when there is no version to deploy."
+          },
           "through_sandbox": {
             "description": "The one way back is a change with Open in n8n, deployed to live, which why_not_deploy says: n8n holds another version of it (changed_in_n8n), or a check refuses the version as it is, for a place it names that isn't found or a practice address it calls. False while Deploy to live again may be pressed, while one is on its way, and while a fix elsewhere, as a system that isn't working, lets it go.",
             "title": "Through Sandbox",
@@ -5899,6 +5921,17 @@
             "title": "Name",
             "type": "string"
           },
+          "needs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployNeedsView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many Approvers it asks, and why when it is two. Null for a request with no deploy record."
+          },
           "report": {
             "$ref": "#/components/schemas/WorkflowExplained"
           },
@@ -6020,6 +6053,37 @@
         ],
         "type": "string"
       },
+      "DeployNeedsView": {
+        "additionalProperties": false,
+        "description": "How many Approvers Deploy to live asks for a version (ADR 0070, section 3).",
+        "properties": {
+          "approvers": {
+            "description": "How many different Approvers must say yes, one after the other. 0 while approval is off.",
+            "title": "Approvers",
+            "type": "integer"
+          },
+          "high_risk": {
+            "description": "Each block that deletes something or changes who has access, which is why it needs two. Empty when it is not high risk.",
+            "items": {
+              "$ref": "#/components/schemas/HighRiskView"
+            },
+            "title": "High Risk",
+            "type": "array"
+          },
+          "too_few": {
+            "default": false,
+            "description": "Fewer than two people could approve it, so it can't be sent, and why_not_deploy says who could.",
+            "title": "Too Few",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approvers",
+          "high_risk"
+        ],
+        "title": "DeployNeedsView",
+        "type": "object"
+      },
       "DeploySystemView": {
         "additionalProperties": false,
         "properties": {
@@ -6138,7 +6202,7 @@
                 "type": "null"
               }
             ],
-            "description": "The Approver's name, once approved.",
+            "description": "The Approver's name, once approved, or both names when it needed two.",
             "title": "Approved By"
           },
           "deploy_id": {
@@ -6904,6 +6968,19 @@
             "title": "Approval Id",
             "type": "string"
           },
+          "approved_by": {
+            "description": "Who approved it so far, by name, in order. With two Approvers, the first is here while it still waits.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Approved By",
+            "type": "array"
+          },
+          "approvers": {
+            "description": "How many different Approvers must approve it, one after the other.",
+            "title": "Approvers",
+            "type": "integer"
+          },
           "decided_at": {
             "anyOf": [
               {
@@ -6925,6 +7002,7 @@
                 "type": "null"
               }
             ],
+            "description": "Who gave the last word, once it is approved or declined.",
             "title": "Decided By"
           },
           "expires_at": {
@@ -6997,6 +7075,8 @@
           "sent_by",
           "sent_at",
           "expires_at",
+          "approvers",
+          "approved_by",
           "decided_by",
           "decided_at",
           "reason",
@@ -7354,6 +7434,17 @@
             "description": "The settings still needed, write keys included.",
             "title": "Needed",
             "type": "integer"
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployNeedsView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many Approvers a press asks now, and why when it is two. Null when there is no version to deploy."
           },
           "notes": {
             "description": "What came back from n8n with this revision that didn't count, such as a channel typed there that the platform can't post in, in words to show on the card.",
@@ -10520,6 +10611,17 @@
             "title": "Name",
             "type": "string"
           },
+          "needs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployNeedsView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many Approvers a press asks now, and why when it is two. Null when there is no version to deploy."
+          },
           "question": {
             "anyOf": [
               {
@@ -11128,6 +11230,36 @@
           }
         },
         "title": "Health",
+        "type": "object"
+      },
+      "HighRiskView": {
+        "additionalProperties": false,
+        "description": "One block that makes a version high risk (ADR 0070, section 2).",
+        "properties": {
+          "block": {
+            "title": "Block",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "delete",
+              "access"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "words": {
+            "description": "What it does, to show after the block's name.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block",
+          "kind",
+          "words"
+        ],
+        "title": "HighRiskView",
         "type": "object"
       },
       "HomeOut": {
@@ -14551,6 +14683,17 @@
               }
             ],
             "description": "Its newest deploy, or null before the first."
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployNeedsView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many Approvers a press asks now, and why when it is two. Null when there is no version to deploy."
           },
           "use_case_id": {
             "title": "Use Case Id",
@@ -22389,8 +22532,16 @@
             "title": "Approval",
             "type": "string"
           },
+          "approvers": {
+            "description": "approved: each Approver, in the order they said yes.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Approvers",
+            "type": "array"
+          },
           "by": {
-            "description": "approved: the Approver. off: who had turned approval off.",
+            "description": "approved: the Approver, or the last of two. off: who had turned approval off.",
             "title": "By",
             "type": "string"
           },

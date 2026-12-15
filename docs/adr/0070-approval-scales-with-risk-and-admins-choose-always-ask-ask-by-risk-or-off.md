@@ -134,7 +134,7 @@ The step itself never changes the level. A workflow that removes access after an
   - ADR 0063, section 5: its reasons stand. Deploy to live again after a Tell flow moved still needs an Approver.
   - `AGENTS.md`, Product safety rules: the first rule names the three choices and the levels. "A run waits for Approvers only at an Ask an Approver step" adds the condition, and so does the write gateway's rule. "Log every deploy with who approved it, or that approval was off" adds "or that it needed none, and why". Principle 6, there and in `docs/design/ai-native-principles.md`, changes to match.
   - `GLOSSARY.md`: Approval switch becomes Approval control. Risk level is new. Deploy approval says one or two Approvers.
-- **Until issue #515 builds it,** the app keeps the switch. On asks one Approver for every version, and Off asks none.
+- **Until issue #515 builds it all,** the app keeps the switch. On asks two Approvers for a version that deletes or changes access and one for any other, and Off asks none. Going back to a high-risk version through Roll back still asks nobody.
 - **Teams need enough Approvers.** ADR 0069 keeps at least two. If one of them makes a workflow that deletes, only one is left to approve it, so that team needs a third.
 - **The default gets stricter.** On a platform that never touches the control, a workflow that deletes or changes access needs two Approvers from the day this ships. One that is already live keeps running, and needs two at its next deploy.
 - **Screens.** The control, the level on a draft, and the page for the first and the second Approver are drawn in the chat-first sketch before they are built.

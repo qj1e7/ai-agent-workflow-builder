@@ -1,11 +1,12 @@
-"""Deploy approvals (ADR 0061, section 2): an Approver's yes to put one version live, bound to
-that version's digest, while the approval switch is on.
+"""Deploy approvals (ADR 0061, section 2): the yes that puts one version live, bound to that
+version's digest, while the approval switch is on.
 
 The gate is the one every run's request goes through (approvals.py): any Approver on the team who
 is not a party decides, a party is refused as own work, and a decision on another digest is
-refused. One Approver decides: two come only through an Ask an Approver step inside a workflow
-(the team lead's answer 2). A request waits two working days, as ADR 0024 says, and a new revision
-replaces one that still waits.
+refused. One Approver decides, or two different ones, one after the other, for a version that
+deletes or changes who has access (ADR 0070, section 3). Either may go first. The builder says how
+many, from the version's risk. A request waits two working days in all, as ADR 0024 says, and a
+new revision replaces one that still waits, also one the first of two has approved.
 
 After the person's own step the platform posts the request in Teams, shows its outcome there,
 and, once approved, tells the use case builder, whose deploy goes on from there. Each is a job
@@ -97,7 +98,14 @@ STORED_AS: Final[Mapping[Ended, SetUpEnded]] = {
 ENDED_AS: Final[Mapping[str, Ended]] = {stored: ended for ended, stored in STORED_AS.items()}
 
 type JobKind = Literal["announce", "outcome", "set_up"]
-STEPS: Final[tuple[ApprovalStep, ...]] = (ApprovalStep("Any Approver", AnyApprover()),)
+STEPS: Final[Mapping[int, tuple[ApprovalStep, ...]]] = {
+    1: (ApprovalStep("Any Approver", AnyApprover()),),
+    2: (
+        ApprovalStep("First Approver", AnyApprover()),
+        ApprovalStep("Second Approver", AnyApprover()),
+    ),
+}
+"""The steps of a request, by how many Approvers it asks."""
 
 
 def deploy_link(approval_id: ApprovalId) -> str:
@@ -133,6 +141,8 @@ class DeployAsk:
     in_short: str
     parties: frozenset[UserId]
     sent_by: UserId
+    approvers: int = 1
+    """How many different Approvers must say yes, one after the other."""
 
 
 @dataclass(frozen=True)
@@ -149,6 +159,11 @@ class SetUpRequest:
     created_at: datetime
     expires_at: datetime | None
     ended: Ended | None
+
+    @property
+    def approvers(self) -> int:
+        """How many Approvers it asks."""
+        return len(self.policy.steps)
 
 
 @dataclass(frozen=True)
@@ -260,7 +275,7 @@ class DeployApprovals:
                 if sent.id == approval_id:
                     return sent
             for waiting in requests:
-                if waiting.ended is None and not await _decisions(uow, waiting.id):
+                if await _waits(uow, waiting):
                     await self._end(uow, waiting, Ended.CANCELLED)
             request = SetUpRequest(
                 id=approval_id,
@@ -269,7 +284,7 @@ class DeployApprovals:
                 digest=ask.digest,
                 name=ask.name,
                 in_short=ask.in_short,
-                policy=ApprovalPolicy(STEPS),
+                policy=ApprovalPolicy(STEPS[ask.approvers]),
                 parties=ask.parties,
                 sent_by=ask.sent_by,
                 created_at=uow.now,
@@ -287,7 +302,7 @@ class DeployApprovals:
                     request.digest,
                     request.name,
                     request.in_short,
-                    json([{"label": s.label} for s in request.policy.steps]),
+                    _policy_json(request.policy),
                     json(sorted(request.parties)),
                     request.sent_by,
                     request.created_at,
@@ -310,9 +325,52 @@ class DeployApprovals:
     async def _end_waiting(self, drafted_id: str, ended: Ended) -> None:
         async with self._db.transaction("orchestration") as uow:
             for request in await _requests_of(uow, drafted_id, lock=True):
-                if request.ended is None and not await _decisions(uow, request.id):
+                if await _waits(uow, request):
                     await self._end(uow, request, ended)
         self.nudge()
+
+    async def ask_more(self, approval_id: ApprovalId, approvers: int) -> None:
+        """The version needs more Approvers than it was sent to, as worked out again right
+        before it moves (ADR 0070, section 4). The request keeps the yes it has and asks for the
+        rest, with two working days again and a new Teams card. It never asks for fewer, and a
+        request that was declined or ended stays as it is."""
+        async with self._db.transaction("orchestration") as uow:
+            request = await _request(uow, approval_id, lock=True)
+            if request is None or request.approvers >= approvers:
+                return
+            status = approval_status(request, await _decisions(uow, approval_id))
+            if not isinstance(status, Open | Approved):
+                return
+            await uow.conn.execute(
+                "UPDATE orchestration.setup_requests SET policy = %s, expires_at = %s"
+                " WHERE approval_id = %s",
+                (
+                    _policy_json(ApprovalPolicy(STEPS[approvers])),
+                    after_working_time(uow.now, EXPIRES_AFTER, self._zone),
+                    approval_id,
+                ),
+            )
+            # What the first yes queued is put aside, done or not. The last yes queues it again.
+            await uow.conn.execute(
+                "UPDATE orchestration.setup_jobs SET done_at = %s, attempt = 0, error = NULL"
+                " WHERE approval_id = %s AND kind <> 'announce'",
+                (uow.now, approval_id),
+            )
+            await _queue(uow, approval_id, "announce", uow.now)
+        log.info("%s now asks %d Approvers", approval_id, approvers)
+        self.nudge()
+
+    async def could_approve(self, parties: Iterable[UserId]) -> tuple[str, ...]:
+        """The name of each Approver on the People list now who is not one of these parties."""
+        async with self._db.transaction("orchestration") as uow:
+            rows = await (
+                await uow.conn.execute(
+                    "SELECT display FROM orchestration.people"
+                    " WHERE is_approver AND NOT (id = ANY(%s)) ORDER BY display, id",
+                    (list(parties),),
+                )
+            ).fetchall()
+        return tuple(str(row["display"]) for row in rows)
 
     async def latest(self, drafted_id: str) -> SetUpState | None:
         """The newest request for the drafted workflow, read once, so its words never disagree."""
@@ -438,12 +496,7 @@ class DeployApprovals:
                 case Open():
                     await self._end(uow, request, Ended.DEPLOY_ENDED)
                 case Approved():
-                    await uow.conn.execute(
-                        "UPDATE orchestration.setup_jobs SET done_at = NULL, gave_up_at = NULL,"
-                        " attempt = 0, next_at = %s, error = NULL"
-                        " WHERE approval_id = %s AND kind = 'outcome'",
-                        (uow.now, approval_id),
-                    )
+                    await _queue(uow, approval_id, "outcome", uow.now)
                 case _:
                     return
         self.nudge()
@@ -519,6 +572,8 @@ class DeployApprovals:
                     link=deploy_link(request.id),
                     open_url=f"{self._public_base_url}{deploy_link(request.id)}",
                     not_deciding=tuple(sorted({names[p] for p in request.parties})),
+                    approvers=request.approvers,
+                    approved_first=tuple(state.names[d.by] for d in state.decisions),
                 )
                 ref = await self._channel.announce_set_up(notice)
                 async with self._db.transaction("orchestration") as uow:
@@ -600,20 +655,18 @@ class DeployApprovals:
             rows = await (
                 await uow.conn.execute(
                     "SELECT approval_id FROM orchestration.setup_requests r"
-                    " WHERE r.ended IS NULL AND r.expires_at <= %s AND NOT EXISTS"
-                    " (SELECT 1 FROM orchestration.setup_decisions d"
-                    "  WHERE d.approval_id = r.approval_id)",
-                    (now,),
+                    " WHERE r.ended IS NULL AND r.expires_at <= %s"
+                    " AND (SELECT count(*) FROM orchestration.setup_decisions d"
+                    "  WHERE d.approval_id = r.approval_id) < jsonb_array_length(r.policy)"
+                    " AND NOT EXISTS (SELECT 1 FROM orchestration.setup_decisions d"
+                    "  WHERE d.approval_id = r.approval_id AND d.verdict = %s)",
+                    (now, Verdict.DECLINE.value),
                 )
             ).fetchall()
         for row in rows:
             async with self._db.transaction("orchestration") as uow:
                 request = await _request(uow, ApprovalId(row["approval_id"]), lock=True)
-                if (
-                    request is not None
-                    and request.ended is None
-                    and not await _decisions(uow, request.id)
-                ):
+                if request is not None and await _waits(uow, request):
                     await self._end(uow, request, Ended.EXPIRED)
 
     async def _end(self, uow: UnitOfWork, request: SetUpRequest, ended: Ended) -> None:
@@ -671,19 +724,23 @@ class DeployApprovals:
         """`why`: what its deploy's line says, beside who approved it or after that it ended."""
         verdict: OutcomeVerdict
         by: tuple[str, ...] = ()
+        first: tuple[str, ...] = ()
         reason = None
         match state.status:
             case Approved(approvers):
                 verdict, by = "approved", tuple(state.names[a] for a in approvers)
             case Declined(decider, _):
                 verdict, by = "declined", (state.names[decider],)
+                first = tuple(state.names[d.by] for d in state.decisions if d.by != decider)
                 reason = next((d.reason for d in state.decisions if d.by == decider), None)
             case _:
                 assert request.ended is not None
                 verdict = set_up_ended(request.ended)
+                first = tuple(state.names[d.by] for d in state.decisions)
         return ApprovalOutcome(
             verdict=verdict,
             by=by,
+            approved_first=first,
             use_case_name=request.name,
             open_url=f"{self._public_base_url}{deploy_link(request.id)}",
             reason=reason,
@@ -711,15 +768,26 @@ def _job_state(row: Mapping[str, Any] | None) -> Literal["waiting", "done", "fai
     return "done" if row["done_at"] is not None else "failed"
 
 
+async def _waits(uow: UnitOfWork, request: SetUpRequest) -> bool:
+    """Whether it still waits for an Approver, the first or the second."""
+    return isinstance(approval_status(request, await _decisions(uow, request.id)), Open)
+
+
+def _policy_json(policy: ApprovalPolicy) -> object:
+    return json([{"label": step.label} for step in policy.steps])
+
+
 def _next_step(request: SetUpRequest, decisions: Sequence[Decision]) -> int:
     status = approval_status(request, decisions)
     return status.next_step if isinstance(status, Open) else len(decisions)
 
 
 async def _queue(uow: UnitOfWork, approval_id: ApprovalId, kind: JobKind, at: datetime) -> None:
+    """Asks for a job, or for it again when it was done or given up before."""
     await uow.conn.execute(
         "INSERT INTO orchestration.setup_jobs (approval_id, kind, next_at) VALUES (%s, %s, %s)"
-        " ON CONFLICT (approval_id, kind) DO NOTHING",
+        " ON CONFLICT (approval_id, kind) DO UPDATE SET next_at = EXCLUDED.next_at,"
+        " attempt = 0, done_at = NULL, gave_up_at = NULL, error = NULL",
         (approval_id, kind, at),
     )
 

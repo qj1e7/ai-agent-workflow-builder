@@ -3,6 +3,7 @@
   "can_deploy": false,
   "why_not_deploy": null,
   "approval_off": false,
+  "needs": null,
   "changed_in_n8n": false,
   "through_sandbox": false,
   "moved": [],

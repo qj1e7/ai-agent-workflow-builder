@@ -2,15 +2,14 @@
 builder's set-up once approved, each job keyed by our own request id."""
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
 import psycopg
 import pytest
 
-from platform_api.db import Database, json
+from platform_api.db import Database
 from platform_api.orchestration.approvals import (
-    ApprovalPolicy,
     Approved,
     Closed,
     Declined,
@@ -20,13 +19,13 @@ from platform_api.orchestration.approvals import (
     Verdict,
 )
 from platform_api.orchestration.deploy_approvals import (
-    STEPS,
     ApprovedSetUp,
     Decided,
     DecisionRefused,
     DeployApprovals,
     DeployAsk,
     SetUpFinished,
+    SetUpRequest,
     TryAgain,
 )
 from platform_api.orchestration.dispatch import (
@@ -39,7 +38,15 @@ from platform_api.orchestration.dispatch import (
     SetUpNotice,
 )
 from platform_api.orchestration.people_store import People
-from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, Digest, Principal, SeedPerson
+from platform_api.shared import (
+    TEAM_TIME_ZONE,
+    ApprovalId,
+    Digest,
+    Principal,
+    Role,
+    SeedPerson,
+    UserId,
+)
 from tests.conftest import PostgresUrls
 from tests.support import ALICE, BOB, CAROL
 
@@ -114,7 +121,7 @@ class Lab:
 async def lab(db: Database) -> Lab:
     seed = [
         SeedPerson(p.user_id, f"{p.user_id}@example.test", p.display, p.roles)
-        for p in (ALICE, BOB, CAROL)
+        for p in (ALICE, BOB, CAROL, DAN)
     ]
     people = People(db)
     assert await people.seed_dev(seed)
@@ -161,23 +168,142 @@ async def test_the_outcome_is_never_posted_to_a_channel_other_than_the_one_that_
     assert len(lab.setups.asked) == 1
 
 
-async def test_a_waiting_request_for_two_approvers_is_replaced_by_one_for_one(
+TWO = replace(ASK, approvers=2)
+"""A version that deletes or changes access asks two different Approvers (ADR 0070)."""
+DAN = Principal(UserId("usr_dan"), frozenset({Role.APPROVER}), "Dan")
+
+
+async def test_two_different_approvers_decide_it_one_after_the_other(lab: Lab):
+    request = await lab.approvals.send(TWO, PRESS)
+    assert [s.request.id for s in await lab.approvals.waiting_for(DAN)] == [request.id]
+
+    first = await lab.approvals.decide(request.id, DAN, Verdict.APPROVE, DIGEST, None)
+    await lab.approvals.work_once()
+
+    assert isinstance(first, Decided) and first.status == Open(1)
+    assert lab.setups.asked == [], "one of two puts nothing live"
+    assert lab.channel.updated == []
+    assert lab.channel.posted[0].approvers == 2
+    assert await lab.approvals.waiting_for(DAN) == []
+    assert [s.request.id for s in await lab.approvals.waiting_for(BOB)] == [request.id]
+    again = await lab.approvals.decide(request.id, DAN, Verdict.APPROVE, DIGEST, None)
+    assert isinstance(again, Decided) and again.repeated and again.status == Open(1)
+    no = await lab.approvals.decide(request.id, DAN, Verdict.DECLINE, DIGEST, "Not needed")
+    assert no == DecisionRefused(Refusal.DECIDED_EARLIER_STEP)
+    own = await lab.approvals.decide(request.id, ALICE, Verdict.APPROVE, DIGEST, None)
+    assert own == DecisionRefused(Refusal.OWN_WORK), "nor is a party the second"
+    other = await lab.approvals.decide(request.id, BOB, Verdict.APPROVE, Digest("x"), None)
+    assert other == DecisionRefused(Refusal.STALE_DIGEST), "both approve the same version"
+
+    second = await lab.approvals.decide(request.id, BOB, Verdict.APPROVE, DIGEST, None)
+    await lab.approvals.work_once()
+
+    assert isinstance(second, Decided)
+    assert second.status == Approved((DAN.user_id, BOB.user_id))
+    assert [a.approvers for a in lab.setups.asked] == [(DAN.user_id, BOB.user_id)]
+    assert [(o.verdict, o.by) for o in lab.channel.updated] == [("approved", ("Dan", "Bob"))]
+
+
+@pytest.mark.parametrize("by_first", [True, False])
+async def test_either_of_two_approvers_ends_it_with_a_no(lab: Lab, by_first: bool):
+    request = await lab.approvals.send(TWO, PRESS)
+    if not by_first:
+        await lab.approvals.decide(request.id, DAN, Verdict.APPROVE, DIGEST, None)
+    await lab.approvals.decide(request.id, BOB, Verdict.DECLINE, DIGEST, "Not needed")
+    await lab.approvals.work_once()
+
+    assert lab.setups.asked == []
+    [outcome] = lab.channel.updated
+    assert (outcome.verdict, outcome.by) == ("declined", ("Bob",))
+    assert outcome.approved_first == (() if by_first else ("Dan",))
+    assert await lab.approvals.waiting_for(DAN) == []
+
+
+async def test_one_yes_of_two_doesn_t_keep_a_request_from_ending(lab: Lab):
+    """Each way a request ends while it waits for the second Approver. Its one yes counts for
+    nothing after."""
+
+    async def half(drafted_id: str) -> SetUpRequest:
+        ask = replace(TWO, drafted_id=drafted_id)
+        sent = await lab.approvals.send(ask, f"dep_{drafted_id}")
+        await lab.approvals.decide(sent.id, DAN, Verdict.APPROVE, DIGEST, None)
+        return sent
+
+    replaced, pressed, discarded, ended, late = [
+        await half(f"dw_{n}") for n in ("replaced", "pressed", "discarded", "ended", "late")
+    ]
+    await lab.approvals.replace_waiting("dw_replaced")
+    await lab.approvals.send(replace(TWO, drafted_id="dw_pressed"), "dep_again")
+    await lab.approvals.withdraw_waiting("dw_discarded")
+    await lab.approvals.deploy_ended(ended.id)
+    assert late.expires_at is not None
+    await lab.approvals.work_once()
+    await lab.approvals.work_once(late.expires_at + timedelta(seconds=1))
+
+    for request, how in (
+        (replaced, Ended.CANCELLED),
+        (pressed, Ended.CANCELLED),
+        (discarded, Ended.WITHDRAWN),
+        (ended, Ended.DEPLOY_ENDED),
+        (late, Ended.EXPIRED),
+    ):
+        state = await lab.approvals.get(request.id)
+        assert state is not None and state.status == Closed(how)
+        second = await lab.approvals.decide(request.id, BOB, Verdict.APPROVE, DIGEST, None)
+        assert second == DecisionRefused(Refusal.NOT_OPEN)
+    assert lab.setups.asked == []
+
+
+async def test_the_card_of_a_request_that_ended_half_approved_says_who_approved_it(lab: Lab):
+    request = await lab.approvals.send(TWO, PRESS)
+    await lab.approvals.work_once()
+    await lab.approvals.decide(request.id, DAN, Verdict.APPROVE, DIGEST, None)
+    await lab.approvals.work_once()
+    assert request.expires_at is not None
+    late = request.expires_at + timedelta(seconds=1)
+    await lab.approvals.work_once(late)
+    await lab.approvals.work_once(late)
+
+    outcome = lab.channel.updated[-1]
+    assert (outcome.verdict, outcome.by, outcome.approved_first) == ("expired", (), ("Dan",))
+
+
+async def test_a_request_that_came_to_need_a_second_approver_keeps_the_yes_it_has(
     lab: Lab, db: Database
 ):
-    """A request sent before 3 Dec 2026 for two Approvers, one after the other, never answers a
-    new send: one Approver decides a deploy (ADR 0061, the team lead's answer 2)."""
-    old = await lab.approvals.send(ASK, PRESS)
-    async with db.transaction("orchestration") as uow:
-        await uow.conn.execute(
-            "UPDATE orchestration.setup_requests SET policy = %s WHERE approval_id = %s",
-            (json([{"label": "First Approver"}, {"label": "Second Approver"}]), old.id),
-        )
+    """The risk is worked out again right before the version moves (ADR 0070, section 4)."""
+    request = await lab.approvals.send(ASK, PRESS)
+    await lab.approvals.work_once()
+    await lab.approvals.decide(request.id, DAN, Verdict.APPROVE, DIGEST, None)
+    await lab.approvals.work_once()
 
-    new = await lab.approvals.send(ASK, "dep_2")
+    await lab.approvals.ask_more(request.id, 2)
+    await lab.approvals.ask_more(request.id, 2)
+    await lab.approvals.ask_more(request.id, 1)
+    await lab.approvals.work_once()
 
-    assert new.id != old.id and new.policy == ApprovalPolicy(STEPS)
-    gone = await lab.approvals.get(old.id)
-    assert gone is not None and gone.request.ended is Ended.CANCELLED
+    state = await lab.approvals.get(request.id)
+    assert state is not None and state.status == Open(1)
+    assert [(n.approvers, n.approved_first) for n in lab.channel.posted] == [(1, ()), (2, ("Dan",))]
+    assert [s.request.id for s in await lab.approvals.waiting_for(BOB)] == [request.id]
+    await lab.approvals.decide(request.id, BOB, Verdict.APPROVE, DIGEST, None)
+    await lab.approvals.work_once()
+    assert [a.approvers for a in lab.setups.asked] == [(DAN.user_id,), (DAN.user_id, BOB.user_id)]
+
+
+async def test_a_request_that_ended_asks_nobody_more(lab: Lab):
+    request = await lab.approvals.send(ASK, PRESS)
+    await lab.approvals.decide(request.id, BOB, Verdict.DECLINE, DIGEST, "Not needed")
+
+    await lab.approvals.ask_more(request.id, 2)
+
+    state = await lab.approvals.get(request.id)
+    assert state is not None and state.status == Declined(BOB.user_id, 0)
+
+
+async def test_who_could_approve_leaves_out_its_parties_and_everyone_else(lab: Lab):
+    assert await lab.approvals.could_approve([ALICE.user_id]) == ("Bob", "Dan")
+    assert await lab.approvals.could_approve([ALICE.user_id, BOB.user_id]) == ("Dan",)
 
 
 async def test_only_an_approver_who_may_decide_it_sees_it_waiting_for_them(lab: Lab):

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useErrorWords } from '../../api/context'
 import { useAnswerFix, useDiscardFix, useFix, useStartedFix, useStartFix, useDeployFix } from '../../api/fixQueries'
 import { pressOnce, useLatch } from '../../api/latch'
-import { APPROVAL_OFF_WORDS, DEPLOY_TO_LIVE } from '../drafted/drafted'
+import { APPROVAL_OFF_WORDS, DEPLOY_TO_LIVE, needsWords } from '../drafted/drafted'
 import { ChangeIt } from './ChangeIt'
 import type { FixOffer, FixQuestionView, FixView } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
@@ -79,10 +79,12 @@ function DeployToLive({ view }: { view: FixView }) {
   const words = useErrorWords()
   const [problem, setProblem] = useState<string | null>(null)
   const checks = <CheckLines checks={view.checks ?? []} />
+  const needs = needsWords(view.needs)
   if (!view.can_deploy)
     return (
       <>
         {checks}
+        {needs && view.needs?.too_few ? <p className={styles['hint']}>{needs}</p> : null}
         {view.why_not_deploy ? <p className={styles['hint']}>{view.why_not_deploy}</p> : null}
       </>
     )
@@ -99,6 +101,7 @@ function DeployToLive({ view }: { view: FixView }) {
         </Button>
       </div>
       {view.approval_off ? <p className={styles['hint']}>{APPROVAL_OFF_WORDS}</p> : null}
+      {needs ? <p className={styles['hint']}>{needs}</p> : null}
       {problem ? (
         <p className={styles['problem']} role="alert">
           {problem}

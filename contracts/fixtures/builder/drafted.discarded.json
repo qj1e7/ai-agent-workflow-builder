@@ -661,6 +661,8 @@
     "sent_by": "Carol",
     "sent_at": "2026-11-17T01:03:00Z",
     "expires_at": "2026-11-19T01:03:00Z",
+    "approvers": 1,
+    "approved_by": [],
     "decided_by": null,
     "decided_at": null,
     "reason": null,
@@ -678,6 +680,11 @@
     "stuck": false
   },
   "approval_off": false,
+  "needs": {
+    "approvers": 1,
+    "high_risk": [],
+    "too_few": false
+  },
   "simulation": {
     "state": "unavailable",
     "started_at": null,

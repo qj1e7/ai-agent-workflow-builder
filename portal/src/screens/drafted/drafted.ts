@@ -1,7 +1,7 @@
-import type { ExplainTouch, DeployAgainView, DraftedApprovalView, DraftedItemView, DeployView, ExplainFlag, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
+import type { ExplainTouch, DeployAgainView, DeployApprovalView, DeployNeedsView, DraftedApprovalView, DraftedItemView, DeployView, ExplainFlag, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
 import { runWhen } from '../workflows/times'
 import { BLOCK_ICON, type Station } from '../run/runModel'
-import type { StageTone } from '../run/words'
+import { andList, type StageTone } from '../run/words'
 import { WAITING } from '../run/approvalWords'
 import { STATE_LABEL } from '../workflows/stateWords'
 
@@ -290,6 +290,8 @@ export const GONE_WORDS = {
 
 export const DEPLOY_TO_LIVE = 'Deploy to live'
 export const APPROVE_AND_DEPLOY = 'Approve and deploy'
+/** The first of two Approvers' button: their yes asks the second, and puts nothing live (ADR 0070, section 3). */
+export const APPROVE_THEN_ANOTHER = 'Approve and ask a second'
 export const WHO_APPROVES_EACH_RUN = 'Who approves each run'
 export const WHO_APPROVES_A_PROPOSAL = 'Who approves changes'
 /** What an Ask an Approver step after a proposal does, said once for the workflow page and the Approver's page (principle 7). */
@@ -344,8 +346,46 @@ export interface DeployLine {
   readonly useCaseId?: string | null
 }
 
+type Needs = DeployNeedsView | null | undefined
+
+/** Why a version is high risk, by block: “Remove the old page” deletes something. Null when it isn't. */
+function riskOf(needs: Needs): string | null {
+  const said = (needs?.high_risk ?? []).map((one) => `“${one.block}” ${one.words}`)
+  if (said.length === 0) return null
+  const rest = said.length - 3
+  return rest > 0 ? `${said.slice(0, 3).join(', ')}, and ${rest} more` : andList(said)
+}
+
+/**
+ * How many Approvers a version needs and why, when it deletes something or changes who has access (ADR 0070, section 3). Null for any
+ * other version, which needs one, as every draft did. With too few people who could approve it, the platform's reason says how many,
+ * so this says only what makes it high risk.
+ */
+export function needsWords(needs: Needs): string | null {
+  const why = riskOf(needs)
+  if (why === null) return null
+  if (needs?.too_few) return `${why}.`
+  return needs?.approvers === 0 ? highRiskWords(needs) : `It needs two Approvers, because ${why}.`
+}
+
+/** What makes a version high risk, as the approval page leads its risks with. Null when nothing does. */
+export function highRiskWords(needs: Needs): string | null {
+  const why = riskOf(needs)
+  return why === null ? null : `High risk: ${why}.`
+}
+
+/** The line above the Approver's buttons, for a version two people approve: that it needs two, or who approved it first. */
+export function decideLine({ approval }: Pick<DeployApprovalView, 'approval'>): string | null {
+  const [first] = approval.approved_by
+  return first ? `${first} approved it first.` : approval.approvers > 1 ? 'It needs two Approvers.' : null
+}
+
+/** What the Approver's button says: the first of two asks the second, and the last puts it live. */
+export const approveWords = ({ approval }: Pick<DeployApprovalView, 'approval'>): string =>
+  approval.approvers - approval.approved_by.length > 1 ? APPROVE_THEN_ANOTHER : APPROVE_AND_DEPLOY
+
 /** What a deploy's lines need, which a drafted workflow, a deploy approval page and a Planner layout all have. A Planner layout has no approval of its own to name. */
-type Facts = Pick<DraftedWorkflowView, 'deploy' | 'approval_off' | 'can_deploy' | 'why_not_deploy'> & { readonly approval?: DraftedWorkflowView['approval'] }
+type Facts = Pick<DraftedWorkflowView, 'deploy' | 'approval_off' | 'can_deploy' | 'why_not_deploy'> & { readonly approval?: DraftedWorkflowView['approval']; readonly needs?: Needs }
 
 /** What each stage of a deploy says, as a function of the deploy and the card. Every stage of the deploy has a line, so a new one fails to compile. */
 const BY_DEPLOY_STATE: Readonly<Record<DeployView['state'], (deploy: DeployView, view: Facts) => DeployLine>> = {
@@ -375,7 +415,7 @@ const BY_DEPLOY_STATE: Readonly<Record<DeployView['state'], (deploy: DeployView,
 
 /**
  * Where a deploy stands, in the words the card uses: nothing before the first press, the stage's line after it, and beside Deploy to
- * live the approval-off line while the switch is off. A deploy n8n didn't take says why, and the button tries it again.
+ * live the approval-off line while the switch is off, and how many Approvers a high-risk version needs. A deploy n8n didn't take says why, and the button tries it again.
  */
 export function deployLines(view: Facts): DeployLine[] {
   const { deploy } = view
@@ -384,6 +424,9 @@ export function deployLines(view: Facts): DeployLine[] {
     lines.push(deploy.stuck ? { tone: 'said', words: deploy.words ?? NOT_TAKEN } : BY_DEPLOY_STATE[deploy.state](deploy, view))
   }
   if (view.approval_off && view.can_deploy) lines.push({ tone: 'note', words: APPROVAL_OFF_WORDS })
+  // Said before anyone presses. A deploy whose check stopped is checked again with the yes it has.
+  const needs = (view.can_deploy || view.needs?.too_few) && deploy?.state !== 'test_failed' ? needsWords(view.needs) : null
+  if (needs !== null) lines.push({ tone: 'note', words: needs })
   return lines.map((line) => ({ ...line, words: curly(line.words) }))
 }
 
@@ -406,7 +449,7 @@ export const movedLine = (moved: Moved): string => `${moved.system}: ${placeWord
  * Where Deploy to live again stands, in the card's own words: the stage's line, and for an Operator the platform's reason it can't be
  * pressed in its place. An Approver who isn't an Operator reads that it waits for their approval, and nothing about a press they can't make.
  */
-export function againLines(view: Pick<DeployAgainView, 'deploy' | 'approval_off' | 'can_deploy' | 'why_not_deploy'>, operator: boolean): DeployLine[] {
+export function againLines(view: Pick<DeployAgainView, 'deploy' | 'approval_off' | 'can_deploy' | 'why_not_deploy'> & { readonly needs?: Needs }, operator: boolean): DeployLine[] {
   const { deploy } = view
   const asked = deploy?.state === 'waiting' && !operator ? `${deploy.pressed_by} asked to deploy it to live again. It waits for your approval.` : null
   // These lines sit in the banner of a workflow turned off, so an earlier deploy that went on says nothing of where it stands now.

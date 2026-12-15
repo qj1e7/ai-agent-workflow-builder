@@ -620,9 +620,9 @@ class Deployed:
     it, each with the blocks whose proposals it may make with no approved request: those on its
     paths that feed no write an Approver is asked for. Any other write needs a request, a write
     the record doesn't name included, and a proposal from any other block is never made here."""
-    approved_by: UserId | None = None
-    """The Approver who approved that deploy. None when approval was off, or for a version that
-    went live before Deploy to live."""
+    approvers: tuple[UserId, ...] = ()
+    """Each Approver who approved that deploy. Empty when approval was off, or for a version
+    that went live before Deploy to live."""
     systems: tuple[str, ...] = ()
     """The systems the record names, as the workflow report names them."""
     pressed_at: datetime | None = None

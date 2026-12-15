@@ -146,7 +146,7 @@ def _deployed(record: Deploy, pressed: Deploy) -> Deployed:
         record.deploy_id,
         pressed.pressed_by,
         unasked,
-        pressed.approved_by,
+        pressed.approvers,
         tuple(place.system for place in systems),
         pressed.pressed_at,
         record.asks,

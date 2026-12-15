@@ -3,6 +3,7 @@
   "can_deploy": false,
   "why_not_deploy": "n8n holds another version of it now, so it can\u2019t go live again as it was. Change it with Open in n8n, then deploy the change to live.",
   "approval_off": false,
+  "needs": null,
   "changed_in_n8n": true,
   "through_sandbox": true,
   "moved": [

@@ -328,7 +328,13 @@ class WentLiveView(WireModel):
         description="approved: an Approver approved its deploy. off: approval was off when "
         "Deploy to live was pressed, so no Approver was asked."
     )
-    by: UserId = Field(description="approved: the Approver. off: who had turned approval off.")
+    by: UserId = Field(
+        description="approved: the Approver, or the last of two. off: who had turned approval off."
+    )
+    approvers: list[UserId] = Field(
+        default_factory=list[UserId],
+        description="approved: each Approver, in the order they said yes.",
+    )
     off_since: AwareDatetime | None = Field(
         description="off: when approval was turned off. Null when approved."
     )

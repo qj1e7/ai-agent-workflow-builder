@@ -13,9 +13,10 @@ import { IconAlert, IconCheck, IconChevronLeft, IconClock, IconFork, IconInfo, I
 import { Checks, Flag, NamesAsText, Settings, Touches, Words } from '../explain/Report'
 import { approvalPill, YOUR_YES } from '../run/approvalWords'
 import { DraftPill } from '../home/Building'
+import { andList } from '../run/words'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { StatusPills } from '../workflows/Status'
-import { deployOfAFix, AGAIN_TITLE, APPROVE_AND_DEPLOY, askWho, proposalRule, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NOT_CONNECTED_RISK, notConnectedWords, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
+import { deployOfAFix, AGAIN_TITLE, approveWords, askWho, decideLine, proposalRule, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, highRiskWords, deployLines, declinedWords, GONE_WORDS, movedLine, NOT_CONNECTED_RISK, notConnectedWords, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
 import { deployOfAChange, ChangeChecks, ChangeWhat } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
 import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
@@ -142,7 +143,7 @@ function Outcome({ view }: { view: DeployApprovalView }) {
     <>
       {view.after_yes ? (
         <>
-          <p className={styles['ok']}>{view.approval.decided_by ? `Approved by ${view.approval.decided_by}.` : 'Approved.'}</p>
+          <p className={styles['ok']}>{view.approval.approved_by.length > 0 ? `Approved by ${andList(view.approval.approved_by)}.` : 'Approved.'}</p>
           <AfterYes view={view} after={view.after_yes} />
         </>
       ) : (
@@ -159,9 +160,15 @@ function Decide({ view }: { view: DeployApprovalView }) {
   const [declining, setDeclining] = useState(false)
   const [reason, setReason] = useState<DeployDeclineReason | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const line = decideLine(view)
   const send = (body: DeployDecisionIn) => pressOnce(latch, (outcome) => decide.mutate(body, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })
   return (
     <div className={styles['decide']}>
+      {line ? (
+        <p className={styles['said']} data-needs>
+          {line}
+        </p>
+      ) : null}
       {declining ? (
         <>
           <p className={styles['said']}>
@@ -197,7 +204,7 @@ function Decide({ view }: { view: DeployApprovalView }) {
       ) : (
         <div className={styles['actions']}>
           <Button variant="approve" loading={decide.isPending} onClick={() => send({ verdict: 'approve', digest: view.digest })}>
-            {APPROVE_AND_DEPLOY}
+            {approveWords(view)}
           </Button>
           <Button onClick={() => setDeclining(true)}>Decline</Button>
         </div>
@@ -330,6 +337,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
   const waiting = view.approval.status === 'waiting'
   const warning = notConnectedWords(report.touches)
   const risky = report.risky
+  const high = highRiskWords(view.needs)
   const gone = new Set(report.touches.filter((touch) => touch.not_connected && touch.system !== null).map((touch) => touch.system ?? ''))
   // A change's practice run leads with the draft's, above the buttons, so a failed case is read before the yes (12 Dec walk).
   const practice = view.simulation ?? view.change?.simulation ?? null
@@ -380,6 +388,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
             <section className={styles['box']} aria-label="Checks">
               <h2 className={styles['section']}>Checks</h2>
               <section className={styles['more']} aria-label="What looks risky">
+                {high === null ? null : <p data-high-risk>{high}</p>}
                 {risky > 0 ? (
                   <>
                     <p>{riskyWords(risky)}</p>
@@ -394,12 +403,12 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
                       ))}
                     </ul>
                   </>
-                ) : (
+                ) : high === null ? (
                   <p className={styles['tick']}>
                     <IconCheck aria-hidden="true" />
                     <span>{riskyWords(0)}</span>
                   </p>
-                )}
+                ) : null}
               </section>
               {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'approval' : 'none'} decides={view.you_can_decide} line /> : null}
               <div className={styles['foot']}>

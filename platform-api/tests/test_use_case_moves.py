@@ -321,7 +321,7 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
             record.deploy_id,
             ALICE.user_id,
             {},
-            None,
+            (),
             ("GitHub", "Jira", APPROVED_JIRA),
             record.pressed_at,
             {"Ask an Approver": AskStep(1, (CREATE_TICKET_STEP,), after_a_proposal=True)},

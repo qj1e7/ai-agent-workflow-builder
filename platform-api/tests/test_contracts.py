@@ -474,6 +474,9 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "checks",
             "check-not-found",
             "check-writes",
+            "two-approvers",
+            "two-approvers-off",
+            "too-few-approvers",
         )
     },
     "builder/drafted.answer.link.json": TypeAdapter(DraftAnswerIn),
@@ -505,6 +508,9 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
         )
     },
     "builder/deploy-approval.carol.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.first-of-two.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.second-of-two.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.you-were-first.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.withdrawn.json": TypeAdapter(DeployApprovalView),
     **{
         f"builder/explain-wording.{path.stem}.json": TypeAdapter(CodeWording)

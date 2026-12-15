@@ -122,6 +122,8 @@ def _approval(status: str) -> DraftedApprovalView:
             "sent_by": "Carol",
             "sent_at": OPENED + timedelta(minutes=20),
             "expires_at": OPENED + timedelta(days=2),
+            "approvers": 1,
+            "approved_by": ["Bob"] if status == "approved" else [],
             "decided_by": "Bob" if decided else None,
             "decided_at": OPENED + timedelta(minutes=31) if decided else None,
             "reason": "Not needed" if status == "declined" else None,

@@ -5,8 +5,8 @@ Every version starts at Normal. It is high risk when any block in it deletes som
 who has access, and it only reads and reports when code can show that of every block. A block turned
 off counts too, as it does in a deploy record.
 
-Pure. Nothing asks for the level yet: issue #515's next step makes a high-risk version need two
-Approvers.
+Pure. Deploy to live asks only whether a version is high risk, which needs two Approvers. Nothing
+asks for the other two levels yet: issue #515's third step does, with Ask by risk.
 """
 
 from collections.abc import Collection, Mapping
@@ -53,14 +53,21 @@ def risk_of(
     a party to the version connected. One person could otherwise point a report at a place of
     their own and put it live alone. Raises Unreadable for a document that is not an n8n
     workflow's shape, which the checker stops."""
+    if high := high_risk(document):
+        return Risk("high", high)
     blocks = list(read_flow(document).blocks.values())
-    if high := [Reason(r, b.name) for b in blocks if (r := _high(b)) is not None]:
-        return Risk("high", tuple(high))
     reasons = [Reason(r, b.name) for b in blocks if (r := _not_a_read(b)) is not None]
     if not tell_connected and any(_kind(b) == "tell" for b in blocks):
         reasons.append(Reason("tell_not_connected"))
     reasons += [Reason("connected_by_a_party", what) for what in connected_by_a_party]
     return Risk("normal", tuple(reasons)) if reasons else Risk("reads_and_reports")
+
+
+def high_risk(document: Mapping[str, Any]) -> tuple[Reason, ...]:
+    """Each block that deletes something or changes who has access. None when the version isn't
+    high risk. Raises Unreadable as `risk_of` does."""
+    blocks = read_flow(document).blocks.values()
+    return tuple(Reason(r, b.name) for b in blocks if (r := _high(b)) is not None)
 
 
 def _high(block: Block) -> HighRisk | None:

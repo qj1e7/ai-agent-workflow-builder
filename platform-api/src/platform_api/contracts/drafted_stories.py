@@ -6,10 +6,11 @@ refused after n8n's words went back to the drafter once, or unavailable where th
 n8n, which hides Edit in n8n. Built from the same layout, settings and report code the routes
 use."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from platform_api.builder.checks_before_deploy import fix_first
-from platform_api.builder.deploys import ASKED_WORDS, TEST_FAILED, never_live
+from platform_api.builder.deploys import ASKED_WORDS, TEST_FAILED, never_live, too_few
 from platform_api.builder.drafted_sandbox import sent_back_words
 from platform_api.builder.drafted_settings import (
     ANY_APPROVER,
@@ -23,6 +24,7 @@ from platform_api.builder.drafted_settings import (
 )
 from platform_api.builder.drafted_views import (
     CheckView,
+    DeployNeedsView,
     DeploySystemView,
     DeployView,
     DeployWriteView,
@@ -31,6 +33,7 @@ from platform_api.builder.drafted_views import (
     DraftedItemView,
     DraftedListView,
     DraftedSandboxView,
+    HighRiskView,
     PlaceChoicesOut,
 )
 from platform_api.builder.drafted_workflows import (
@@ -38,6 +41,7 @@ from platform_api.builder.drafted_workflows import (
     IN_N8N_NOW,
     READ_BACK,
     STILL_DRAFTING,
+    WHY_NOT,
     DeployApprovalView,
     DraftedApprovalView,
     DraftedInN8nView,
@@ -61,6 +65,7 @@ from platform_api.orchestration import (
     DECLINE_REASONS,
     DrafterFacts,
     KnownOptions,
+    Refusal,
     WorkflowPlan,
     attach_keys,
     deploy_link,
@@ -344,13 +349,16 @@ def _view(
         approval=None,
         deploy=None,
         approval_off=False,
+        needs=NEEDS_ONE,
         simulation=simulation("waiting") if needed else simulation("unavailable"),
         sandbox=_sandbox(state="built", workflow_id=SANDBOX_COPY),
     )
     return view.model_copy(update=changes)
 
 
-def _approval(status: str, posted: str = "sent") -> DraftedApprovalView:
+def _approval(
+    status: str, posted: str = "sent", approvers: int = 1, approved_by: Sequence[str] = ()
+) -> DraftedApprovalView:
     decided = status in ("approved", "declined")
     return DraftedApprovalView.model_validate(
         {
@@ -360,6 +368,8 @@ def _approval(status: str, posted: str = "sent") -> DraftedApprovalView:
             "sent_by": "Carol",
             "sent_at": SENT,
             "expires_at": SENT + timedelta(days=2),
+            "approvers": approvers,
+            "approved_by": ["Bob"] if status == "approved" else list(approved_by),
             "decided_by": "Bob" if decided else None,
             "decided_at": SENT + timedelta(minutes=9) if decided else None,
             "reason": "Not needed" if status == "declined" else None,
@@ -388,6 +398,13 @@ def _deploy(state: str, approval: str = "asked", words: str | None = None) -> De
 
 
 DEPLOY_ID = "dep_01JDRAFTRELEASE"
+
+# ADR 0070: a version that deletes or changes access needs two different Approvers.
+NEEDS_ONE = DeployNeedsView(approvers=1, high_risk=[])
+DELETES = [HighRiskView(block="Delete the old ticket", kind="delete", words="deletes something")]
+NEEDS_TWO = DeployNeedsView(approvers=2, high_risk=DELETES)
+NEEDS_NONE = DeployNeedsView(approvers=0, high_risk=DELETES)
+TWO_TOO_FEW = DeployNeedsView(approvers=2, high_risk=DELETES, too_few=True)
 
 
 def drafted_fixtures() -> dict[str, WireModel]:
@@ -692,6 +709,36 @@ def drafted_fixtures() -> dict[str, WireModel]:
             update={
                 "approval": _approval("declined"),
                 "deploy": _deploy("declined", words="Not needed"),
+            }
+        ),
+        # ADR 0070: before the press, with too few people who could approve it, and with approval
+        # off, then the Approver's page before and after the first yes.
+        "builder/drafted.two-approvers.json": ready.model_copy(update={"needs": NEEDS_TWO}),
+        "builder/drafted.too-few-approvers.json": ready.model_copy(
+            update={
+                "needs": TWO_TOO_FEW,
+                "can_deploy": False,
+                "why_not_deploy": too_few(["Bob"]),
+            }
+        ),
+        "builder/drafted.two-approvers-off.json": ready.model_copy(
+            update={"needs": NEEDS_NONE, "approval_off": True}
+        ),
+        "builder/deploy-approval.first-of-two.json": page.model_copy(
+            update={"needs": NEEDS_TWO, "approval": _approval("waiting", approvers=2)}
+        ),
+        "builder/deploy-approval.second-of-two.json": page.model_copy(
+            update={
+                "needs": NEEDS_TWO,
+                "approval": _approval("waiting", approvers=2, approved_by=["Dan"]),
+            }
+        ),
+        "builder/deploy-approval.you-were-first.json": page.model_copy(
+            update={
+                "needs": NEEDS_TWO,
+                "approval": _approval("waiting", approvers=2, approved_by=["Bob"]),
+                "you_can_decide": False,
+                "why_not": WHY_NOT[Refusal.DECIDED_EARLIER_STEP],
             }
         ),
         "builder/deploy-approval.bob.json": page,

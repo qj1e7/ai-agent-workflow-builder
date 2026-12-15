@@ -14,7 +14,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final, Literal, Protocol, cast
 
-from platform_api.builder.deploys import Deploy, Deploys, Live, Moved, Stop, ended_beside
+from platform_api.builder.deploys import (
+    NOT_AS_PRESSED,
+    Deploy,
+    Deploys,
+    Live,
+    Moved,
+    Stop,
+    ended_beside,
+)
 from platform_api.builder.lifecycle import is_paused, lifecycle_of
 from platform_api.builder.versions import run_digest
 from platform_api.db import Database
@@ -23,7 +31,6 @@ from platform_api.shared import Principal, UserId
 
 NEWER_CAME_FIRST: Final = "The workflow has a newer version since, so this one didn’t go live."
 NOT_TRIED: Final = "n8n didn’t take it, so it wasn’t tried. Press Deploy to live to try again."
-NOT_AS_PRESSED: Final = "It changed after Deploy to live was pressed, so it wasn’t tried."
 
 
 @dataclass(frozen=True)

@@ -667,6 +667,11 @@
     "stuck": false
   },
   "approval_off": true,
+  "needs": {
+    "approvers": 1,
+    "high_risk": [],
+    "too_few": false
+  },
   "simulation": {
     "state": "unavailable",
     "started_at": null,

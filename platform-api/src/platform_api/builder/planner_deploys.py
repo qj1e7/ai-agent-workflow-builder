@@ -40,14 +40,22 @@ from platform_api.builder.deploys import (
     Rules,
     Stop,
 )
-from platform_api.builder.drafted_views import CheckView, DeployView, check_views
+from platform_api.builder.drafted_views import (
+    CheckView,
+    DeployNeedsView,
+    DeployView,
+    check_views,
+)
 from platform_api.builder.drafted_workflows import (
     AN_APPROVER,
     BEFORE_THE_MOVE,
     NotFound,
     Refused,
     SideApproval,
+    approved_first,
+    as_presser,
     deploy_view,
+    needs_view,
     waiting_words,
 )
 from platform_api.builder.explain import WorkflowExplained, view_of
@@ -106,6 +114,11 @@ class PlannerDeployView(WireModel):
     )
     approval_off: bool = Field(
         description="The approval switch is off, so a press goes live with no Approver."
+    )
+    needs: DeployNeedsView | None = Field(
+        default=None,
+        description="How many Approvers a press asks now, and why when it is two. Null when there "
+        "is no version to deploy.",
     )
     deploy: DeployView | None = Field(description="Its newest deploy, or null before the first.")
     approval_link: str | None = Field(
@@ -256,7 +269,7 @@ class PlannerDeploys:
                 return Refused(view.why_not_deploy or DEPLOYING)
             if drawn is not None and drawn != workflow_digest(layout.document):
                 return Refused(NOT_AS_DRAWN)
-            await self._deploys.press(
+            pressed = await self._deploys.press(
                 Pressing(
                     use_case_id=use_case_id,
                     subject_id=use_case_id,
@@ -267,6 +280,8 @@ class PlannerDeploys:
                 ),
                 person,
             )
+            if isinstance(pressed, Stop):
+                return Refused(pressed.words)
         found = await self.view(use_case_id, person)
         assert found is not None
         return found
@@ -293,6 +308,14 @@ class PlannerDeploys:
         if layout.draft and why_not is None:
             checks = await self._checks(layout, writes)
             why_not = checks_wait(checks)
+
+        async def parties() -> frozenset[UserId]:
+            return frozenset({layout.owner, *layout.authors}) | as_presser(viewer)
+
+        needs = None
+        if layout.draft:
+            needs = await self._deploys.needs(layout.document, parties if why_not is None else None)
+            why_not = why_not or needs.too_few
         waiting = going if going is not None and going.state == "waiting" else None
         if latest is not None and _of_what_it_no_longer_is(latest, layout):
             latest = None
@@ -301,6 +324,7 @@ class PlannerDeploys:
             can_deploy=layout.draft and why_not is None,
             why_not_deploy=why_not if layout.draft else None,
             approval_off=off,
+            needs=None if needs is None else needs_view(needs),
             deploy=None if latest is None else await deploy_view(self._approvals, latest),
             approval_link=None
             if waiting is None or waiting.approval_id is None
@@ -322,6 +346,7 @@ class PlannerDeploys:
             await self._approvals.why_not(state, viewer),
             made=viewer.user_id == layout.owner,
             sent=viewer.user_id == going.pressed_by,
+            first=approved_first(state),
         )
 
     async def _checks(self, layout: Layout, writes: Writes) -> tuple[Check, ...]:
