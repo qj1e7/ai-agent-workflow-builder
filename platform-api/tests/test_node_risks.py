@@ -202,7 +202,8 @@ def test_every_labelled_setting_and_value_is_one_n8n_has():
                         else [o["value"] for o in choices(p)]
                     )
                 }
-                assert label.keys() <= values, (name, path)
+                assert label.keys() == (values - {"false"}), (name, path)
+                assert {"delete", "access"} & set(label.values()), (name, path)
 
 
 def test_no_label_calls_what_the_class_file_reads_or_posts_high_risk():
@@ -533,6 +534,8 @@ def test_a_setting_that_sounds_high_risk_is_unless_a_person_said_why_not():
         # Keap's file resource and BambooHR's delete when no operation is written.
         ("keap", 1, {"resource": "file"}, "delete"),
         ("bambooHr", 1, {"resource": "file"}, "delete"),
+        ("keap", 1, {"resource": "={{ 'file' }}"}, "delete"),
+        ("bambooHr", 1, {"resource": "={{ 'file' }}"}, "delete"),
         # Postgres has no resource in version 1, and a hidden one later.
         ("postgres", 2.6, {"operation": "deleteTable"}, "delete"),
         ("postgres", 2.6, {"resource": "database", "operation": "deleteTable"}, "delete"),
@@ -643,6 +646,21 @@ ASANA = {"resource": "project", "operation": "update"}
                 "resource": "feed",
                 "operation": "create",
                 "additionalFields": {"distribution": 3.0},
+            },
+            "access",
+        ),
+        # S3 takes the name AWS gives it too, so a value n8n doesn't offer is the strictest.
+        (
+            BASE + "awsS3",
+            {"operation": "upload", "additionalFields": {"acl": "public-read"}},
+            "access",
+        ),
+        (
+            BASE + "googleCalendar",
+            {
+                "resource": "event",
+                "operation": "update",
+                "updateFields": {"visibility": "default"},
             },
             "access",
         ),

@@ -54,10 +54,12 @@ NOT_OURS: dict[str, set[str]] = {
     "practice_jira/createmeta_samples/cloud/fields-task.200.json": {"Summary"},
     "practice_jira/createmeta_samples/datacenter/fields-task.200.json": {"Summary"},
     "orchestration/live_check_words.py": {"Summary"},
+    "orchestration/node_risks.json": {"Summary"},
 }
 """Words a module says because another system does. The practice Jira copies Jira's REST answers,
 and "Summary" is the name of Jira's own field there, in the error it gives for a long one and in
-the recorded create metadata. The live check names that same Jira field the way Jira does. The
+the recorded create metadata. The live check names that same Jira field the way Jira does. The risk
+labels name n8n's operations by its own values, such as Salesforce's getSummary. The
 Portal's tab called Summary is what ADR 0066 retired."""
 
 STILL_HERE: dict[str, set[str]] = {}

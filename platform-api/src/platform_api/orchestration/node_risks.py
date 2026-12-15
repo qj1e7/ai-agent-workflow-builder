@@ -21,7 +21,9 @@ the versions that read it. A trigger isn't listed, as it only starts runs.
 
 `fields` names the settings beside an operation that delete or change access. One with a label
 counts whenever it is set, such as who may see a project that exists. One with labels by value
-counts at those values only, such as Clear Namespace when it is on. On something new, a setting
+counts as its value says, such as Clear Namespace when it is on. It names every value n8n offers,
+and any other counts as the strictest of them, since some blocks take one written another way, such
+as S3's `public-read` for `publicRead`. On something new, a setting
 counts only when it opens it to the outside or shares it, since nobody had access before.
 
 tests/test_node_risks.py holds the file to contracts/n8n/catalogue.json, which pack smoke holds to
@@ -80,11 +82,11 @@ class Labelled(BaseModel):
     by: str | dict[str, tuple[float, ...]] = "operation"
     default: str | tuple[str, ...] = ""
     picks: dict[str, Picks] = Field(default_factory=dict[str, Picks])
-    fields: dict[str, dict[str, HighRisk | dict[str, HighRisk]]] = Field(
-        default_factory=dict[str, dict[str, HighRisk | dict[str, HighRisk]]]
+    fields: dict[str, dict[str, HighRisk | dict[str, Label]]] = Field(
+        default_factory=dict[str, dict[str, HighRisk | dict[str, Label]]]
     )
     """By resource and operation, as `project.update`: each setting, by its dotted path, with its
-    label, or a label for each value that has one."""
+    label, or a label for each value. A switch names only `true`."""
 
     @model_validator(mode="after")
     def _whole(self) -> Labelled:
@@ -139,15 +141,19 @@ def _by_operation(
     """The label of what the block is set to do, and of each setting beside it. Some blocks, such
     as AWS Transcribe, name a resource and list their operations under none. An operation the
     resource doesn't offer, or beside one an expression picks, counts as any resource's that does,
-    so nothing written in `resource` hides a delete."""
+    and so does a default, so nothing written in `resource` hides a delete."""
     found: list[Label] = []
     for resource in _picked(parameters, "resource", entry.default) or [""]:
         own = [r for r in (resource, "") if r in entry.picks]
-        default = entry.picks[own[0]].default if own else ()
+        default = (
+            entry.picks[own[0]].default
+            if own
+            else tuple(d for picks in entry.picks.values() for d in _listed(picks.default))
+        )
         for by in entry.reads(version):
             for operation in _picked(parameters, by, default):
                 offered = _offered(entry, own, operation)[:1]
-                if not offered and parameters.get(by) is not None:
+                if not offered and (not own or parameters.get(by) is not None):
                     offered = _offered(entry, entry.picks, operation)
                 for pick, label in offered:
                     found.append(label)
@@ -178,16 +184,16 @@ def _by_fields(entry: Labelled, pick: str, parameters: Mapping[str, object]) -> 
             found.append(label)
         elif expression(value) is not None:
             found.append("other")
-        elif (named := label.get(_written(value, label))) is not None:
-            found.append(named)
+        elif "true" in label:
+            if value:
+                found.append(label["true"])
+        else:
+            found.append(label.get(_written(value)) or _worst(label.values()))
     return found
 
 
-def _written(value: object, labels: Mapping[str, HighRisk]) -> str:
-    """A setting's value as the file writes it. n8n takes a switch as on for anything but off, and
-    1.0 as 1."""
-    if "true" in labels:
-        return "true" if value else "false"
+def _written(value: object) -> str:
+    """A setting's value as the file writes it. n8n takes 1.0 as 1."""
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value).casefold()

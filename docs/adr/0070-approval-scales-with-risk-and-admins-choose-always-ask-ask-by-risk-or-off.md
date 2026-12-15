@@ -62,6 +62,12 @@ The labels live in a file beside the class file (`node_risks.json`), not in it. 
 
 On something the workflow makes new, a setting counts only when it opens it to the outside or shares it with someone, such as a public video. Nobody had access to it before, so choosing who inside the system sees it is part of making it.
 
+**Three calls the team lead made** on 15 Dec 2026:
+
+- Archiving is a change, so it needs one Approver, except where it is how the system deletes.
+- Creating or editing an account of a system is an access change, as removing one is, so it needs two.
+- RSS Read at a public address typed in full only reads, though it sends a GET as an HTTP Request does. All it opens is an address its author already has.
+
 Those 303 operations belong to only ten blocks. GitLab, which Settings offers, has no entry, and neither do the blocks for Microsoft Entra ID and Okta. The sponsor's access review would remove access through blocks like these, and unlabelled they would need one Approver. So:
 
 - Before high risk needs two Approvers, every delete and every access change is labelled, on every block n8n loads.
