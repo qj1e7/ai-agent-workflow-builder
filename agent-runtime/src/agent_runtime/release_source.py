@@ -195,9 +195,14 @@ def read_releases(
     raise AssertionError("the retry loop always returns")
 
 
-def candidates(releases: list[Release], tag_pattern: str) -> list[str]:
+def main_releases(releases: list[Release], tag_pattern: str) -> list[Release]:
+    """The stable releases the tag rule counts, which leaves out a repository's other packages."""
     pattern = re.compile(tag_pattern)
-    return [r.tag for r in releases if not (r.draft or r.prerelease) and pattern.search(r.tag)]
+    return [r for r in releases if not (r.draft or r.prerelease) and pattern.search(r.tag)]
+
+
+def candidates(releases: list[Release], tag_pattern: str) -> list[str]:
+    return [r.tag for r in main_releases(releases, tag_pattern)]
 
 
 def word(number: int) -> str:
