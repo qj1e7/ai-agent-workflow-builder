@@ -399,7 +399,7 @@ test.describe('with the AI model on', () => {
     const page = await context.newPage()
     const watch = watchPage(page)
     await page.goto(`/workflows/${made.use_case_id}`)
-    await expect(main(page)).toContainText('A draft. It is checked before it goes live, and the check writes nothing.')
+    await expect(main(page).locator('div[class*="head"] span[data-life]'), 'the pill says it is a draft').toHaveText('Draft')
     await expect(main(page).getByRole('button', { name: 'Pause' }), 'pausing a draft would change nothing').toHaveCount(0)
     await expect(main(page).getByRole('button', { name: 'Turn it on' }), 'Turn it on is refused for a draft, so it is never offered').toHaveCount(0)
     await expect(main(page).getByRole('button', { name: 'Test run', exact: true }), 'a draft has no Test run (ADR 0066)').toHaveCount(0)
