@@ -128,7 +128,7 @@ async def done_with_a_change(
 @router.post(
     "/changes/{change_id}/deploy",
     description="Deploy to live (ADR 0061), once its scenarios ran and it passes the safety check. "
-    "With the approval switch on, one Approver who isn't a party approves it: the person who made "
+    "While approval is on, one Approver who isn't a party approves it: the person who made "
     "it and the person who pressed are parties. With it off, it goes at once. Either way the "
     "change goes in beside the live version, its check tries it, which writes nothing, and it "
     "goes live once that passed. The live version keeps running until then. Pressing again while "

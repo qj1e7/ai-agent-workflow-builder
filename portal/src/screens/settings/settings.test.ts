@@ -171,13 +171,13 @@ describe('a waiting role change', () => {
     expect(daveGrant && pendingDecisionFor(gone, daveGrant, BOB, 'Alice')).toEqual({ can: 'not_now_only', words: decideRefusalWords.asker_gone })
   })
 
-  it('marks the People tab only for someone who can decide one, a request to turn approval off included', () => {
+  it('marks the People tab only for someone who can decide one, a request for Ask by risk or Off included', () => {
     expect(needsYou(FOR_BOB, PEOPLE_TAB_KINDS)).toBe(true)
     expect(needsYou(FOR_ALICE, PEOPLE_TAB_KINDS)).toBe(true)
     expect(needsYou(FOR_ALICE.filter((c) => c.kind === 'approver'), PEOPLE_TAB_KINDS)).toBe(false)
     expect(needsYou([], PEOPLE_TAB_KINDS)).toBe(false)
-    const off = FOR_BOB.map((c) => ({ ...c, kind: 'approval_off' as const }))
-    expect(needsYou(off, PEOPLE_TAB_KINDS)).toBe(true)
+    const approval = FOR_BOB.map((c) => ({ ...c, kind: 'approval' as const }))
+    expect(needsYou(approval, PEOPLE_TAB_KINDS)).toBe(true)
     expect(needsYou(FOR_BOB.filter((c) => c.kind === 'model_address'), PEOPLE_TAB_KINDS)).toBe(false)
   })
 

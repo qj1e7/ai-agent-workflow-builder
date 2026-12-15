@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import created from '../../../../contracts/fixtures/builder/agent-use-case.off.created.json'
 import draftUseCase from '../../../../contracts/fixtures/builder/use-case.draft.json'
 import approvalOff from '../../../../contracts/fixtures/builder/planner-deploy.approval-off.json'
+import readsOnly from '../../../../contracts/fixtures/builder/planner-deploy.reads-only.json'
 import declined from '../../../../contracts/fixtures/builder/planner-deploy.declined.json'
 import deploying from '../../../../contracts/fixtures/builder/planner-deploy.deploying.json'
 import deployedApprovalOff from '../../../../contracts/fixtures/builder/planner-deploy.on-approval-off.json'
@@ -684,7 +685,14 @@ describe('the set-up card after Set up', () => {
     expect(approvesRow(building({ setUp: { ...HELD, at: Date.now() + 60_000 } }))).toBe('')
   })
 
-  it('says the approval is off beside Deploy to live while the switch is off, and the one button is Deploy to live', () => {
+  it('says once, in the Approves row, why nobody has to approve one that only reads, and the one button is Deploy to live', () => {
+    const html = building({ planner: view(readsOnly) })
+    expect(approvesRow(html)).toBe('Approves Nobody. It only reads and reports.')
+    expect(text(html)).not.toContain('so it goes live without an Approver')
+    expect(buttons(html)).toEqual(['Deploy to live'])
+  })
+
+  it('says the approval is off beside Deploy to live while approval is off, and the one button is Deploy to live', () => {
     const html = building({ planner: view(approvalOff) })
     expect(approvesRow(html)).toMatch(/^Approves Nobody\b.*Approval is off\./)
     expect(text(html)).toContain('Approval is off, so it goes live as soon as you deploy it.')

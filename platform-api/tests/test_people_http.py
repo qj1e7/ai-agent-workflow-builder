@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.db import Database
-from platform_api.orchestration.approval_switch import ApprovalSwitch
+from platform_api.orchestration.approval_control import ApprovalControl
 from platform_api.orchestration.approvals import Refusal, Verdict
 from platform_api.orchestration.confirmations import ConfirmationDecision
 from platform_api.orchestration.model_settings import (
@@ -56,7 +56,7 @@ def app(db: Database, people: People) -> FastAPI:
     application = create_app(LOCAL_ENV)
     application.state.people = people
     application.state.model_settings = model_settings_for(db, people)
-    application.state.approval_switch = ApprovalSwitch(db, people)
+    application.state.approval_control = ApprovalControl(db, people)
     return application
 
 

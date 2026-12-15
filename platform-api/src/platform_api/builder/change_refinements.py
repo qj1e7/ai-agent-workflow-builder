@@ -13,7 +13,7 @@ The refined version is kept only while the refinement runs, with no setting chan
 inside the blocks where a case failed, a simulation platform-api ran that every case passed, and
 the safety checker's grade of safe. It then replaces the change's candidate, which is graded and
 tried on practice systems again as any read-back is. It goes live only as any change does:
-through Deploy to live, with the approval switch's one Approver who isn't a party. Who asked for
+through Deploy to live, with the Approvers it needs, none of them a party. Who asked for
 the refinement is a party. Each candidate is refined once."""
 
 import logging

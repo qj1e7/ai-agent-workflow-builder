@@ -17,8 +17,8 @@ from platform_api.orchestration.node_classes import NODE_CLASSES, OURS, Runs
 from platform_api.orchestration.node_risks import NODE_RISKS, HighRisk, at
 from platform_api.orchestration.workflow_check import Block, public_address, read_flow
 
-type Level = Literal["reads_and_reports", "normal", "high"]
-type Because = Literal[
+type RiskLevel = Literal["reads_and_reports", "normal", "high"]
+type RiskBecause = Literal[
     "delete",
     "access",
     "change",
@@ -33,14 +33,14 @@ which can take the team's data anywhere, and `cant_tell` a block code can't judg
 
 @dataclass(frozen=True)
 class Reason:
-    because: Because
+    because: RiskBecause
     about: str | None = None
     """The block, or what a party connected."""
 
 
 @dataclass(frozen=True)
 class Risk:
-    level: Level
+    level: RiskLevel
     reasons: tuple[Reason, ...] = ()
     """What put it there, in the version's order. None when it only reads and reports."""
 
@@ -75,7 +75,7 @@ def _high(block: Block) -> HighRisk | None:
     return label if label in ("delete", "access") else None
 
 
-def _not_a_read(block: Block) -> Because | None:
+def _not_a_read(block: Block) -> RiskBecause | None:
     """Why a block isn't on ADR 0070's list of what only reads and reports, or None when it is.
     The class file decides, never a risk label."""
     if block.type.startswith(OURS):

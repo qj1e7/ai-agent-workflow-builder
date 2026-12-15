@@ -116,8 +116,8 @@ from platform_api.orchestration.people_http import (
 )
 from platform_api.orchestration.runs import FailureReason, Leg, Outcome, Stage, StepName
 from platform_api.orchestration.settings_http import (
-    ApprovalSwitchIn,
-    ApprovalSwitchView,
+    ApprovalChoiceIn,
+    ApprovalControlView,
     ConnectionOut,
     ConnectionsView,
     ModelSettingsView,
@@ -252,7 +252,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "planner/answer.watchlist.own_time.json": TypeAdapter(PlannerReply),
     "planner/answer.which_software.json": TypeAdapter(PlannerReply),
     "planner/answer.refused.json": TypeAdapter(PlannerReply),
-    "planner/answer.refused.switch.json": TypeAdapter(PlannerReply),
+    "planner/answer.refused.control.json": TypeAdapter(PlannerReply),
     "planner/answer.setup_card.no_step.json": TypeAdapter(PlannerReply),
     "planner/answer.abilities.json": TypeAdapter(PlannerReply),
     "planner/answer.abilities.how_to_start.json": TypeAdapter(PlannerReply),
@@ -362,13 +362,16 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/save.saved.json": TypeAdapter(SaveOut),
     "settings/save.awaiting_confirmation.json": TypeAdapter(SaveOut),
     "settings/save.too_slow.json": TypeAdapter(SaveOut),
-    "settings/approval.on.carol.json": TypeAdapter(ApprovalSwitchView),
-    "settings/approval.off.bob.json": TypeAdapter(ApprovalSwitchView),
-    "settings/approval.off.carol.json": TypeAdapter(ApprovalSwitchView),
-    "settings/approval.waiting.alice.json": TypeAdapter(ApprovalSwitchView),
-    "settings/approval.waiting.bob.json": TypeAdapter(ApprovalSwitchView),
-    "settings/approval.off.in.json": TypeAdapter(ApprovalSwitchIn),
-    "settings/approval.on.in.json": TypeAdapter(ApprovalSwitchIn),
+    "settings/approval.always.carol.json": TypeAdapter(ApprovalControlView),
+    "settings/approval.by-risk.alice.json": TypeAdapter(ApprovalControlView),
+    "settings/approval.waiting-by-risk.alice.json": TypeAdapter(ApprovalControlView),
+    "settings/approval.off.bob.json": TypeAdapter(ApprovalControlView),
+    "settings/approval.off.carol.json": TypeAdapter(ApprovalControlView),
+    "settings/approval.waiting.alice.json": TypeAdapter(ApprovalControlView),
+    "settings/approval.waiting.bob.json": TypeAdapter(ApprovalControlView),
+    "settings/approval.off.in.json": TypeAdapter(ApprovalChoiceIn),
+    "settings/approval.always.in.json": TypeAdapter(ApprovalChoiceIn),
+    "settings/approval.by-risk.in.json": TypeAdapter(ApprovalChoiceIn),
     "settings/history.approval.json": TypeAdapter(SettingsHistoryOut),
     "settings/me.approval_off.json": TypeAdapter(Me),
     "settings/me.acting.json": TypeAdapter(Me),
@@ -536,7 +539,7 @@ def test_fixture_parses(relative: str):
     ("story", "answered"),
     [
         ("planner/answer.refused.json", "agent/planner-answered-refused.json"),
-        ("planner/answer.refused.switch.json", "agent/planner-answered-refused-switch.json"),
+        ("planner/answer.refused.control.json", "agent/planner-answered-refused-switch.json"),
     ],
 )
 def test_the_planner_stories_say_the_runtimes_notes(story: str, answered: str):

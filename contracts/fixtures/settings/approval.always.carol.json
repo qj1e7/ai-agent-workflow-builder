@@ -1,5 +1,5 @@
 {
-  "on": true,
+  "choice": "always_ask",
   "last_change": null,
   "you_can_change": false,
   "waiting": null

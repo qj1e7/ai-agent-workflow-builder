@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0070
 ---
 
 # Operators connect Teams on Settings, and only a different Tell flow pauses the workflows that tell
+
+> Amended by ADR 0070 (15 Dec 2026): Deploy to live again after a Tell flow moved still needs an Approver while approval is on, also for a workflow that only reads and reports.
 
 **Accepted on 11 Dec 2026 by the team lead,** once it was built on the drafter branch.
 

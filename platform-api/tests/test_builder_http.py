@@ -952,8 +952,8 @@ async def test_the_other_kinds_come_back_as_they_were_read(front: Front):
         "said": "I'll approve it",
         "rest": "close every ticket",
     }
-    switch = RefusedAnswer(reason="approval_switch", said="turn approval off", rest="")
-    front.answers.result = answered(switch)
+    control = RefusedAnswer(reason="approval_switch", said="turn approval off", rest="")
+    front.answers.result = answered(control)
     assert (await say(front))["reason"] == "approval_switch"
     front.answers.result = answered(AbilitiesAnswer())
     assert await say(front) == {

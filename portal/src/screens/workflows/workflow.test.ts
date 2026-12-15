@@ -1110,7 +1110,7 @@ describe('a workflow changed outside the platform (ADR 0058, decision 5)', () =>
   })
 
   it('says the deployed version, in each of its words, for a version deployed while approval was off', () => {
-    const off = { ...DRIFTED, deployed_with_approval_off: true }
+    const off = { ...DRIFTED, deployed_without_approver: true }
     const outside = `${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask an Approver”.`
     expect(bannerOf({ useCase: off, viewer: OPERATOR, ...facts, sandbox: true })).toEqual({
       tone: 'bad',
@@ -1119,7 +1119,7 @@ describe('a workflow changed outside the platform (ADR 0058, decision 5)', () =>
     })
     expect(bannerOf({ useCase: off, viewer: OPERATOR, ...facts, sandbox: false }).text.endsWith('Put back the deployed version to undo the change.')).toBe(true)
     expect(bannerOf({ useCase: off, viewer: APPROVER, ...facts, sandbox: true }).text.endsWith('An Operator can put back the deployed version.')).toBe(true)
-    expect(bannerOf({ useCase: { ...DRIFTED, deployed_with_approval_off: false }, viewer: OPERATOR, ...facts, sandbox: true }).action).toEqual({ kind: 'putback', of: 'approved' })
+    expect(bannerOf({ useCase: { ...DRIFTED, deployed_without_approver: false }, viewer: OPERATOR, ...facts, sandbox: true }).action).toEqual({ kind: 'putback', of: 'approved' })
   })
 
   it('offers Put back where there is no sandbox, and never claims one', () => {

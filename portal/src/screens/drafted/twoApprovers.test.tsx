@@ -7,15 +7,20 @@ import first from '../../../../contracts/fixtures/builder/deploy-approval.first-
 import second from '../../../../contracts/fixtures/builder/deploy-approval.second-of-two.json'
 import wasFirst from '../../../../contracts/fixtures/builder/deploy-approval.you-were-first.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
+import byRisk from '../../../../contracts/fixtures/builder/drafted.by-risk.json'
+import deployedReads from '../../../../contracts/fixtures/builder/drafted.deployed-reads.json'
+import readsOnly from '../../../../contracts/fixtures/builder/drafted.reads-only.json'
 import tooFew from '../../../../contracts/fixtures/builder/drafted.too-few-approvers.json'
 import two from '../../../../contracts/fixtures/builder/drafted.two-approvers.json'
 import twoOff from '../../../../contracts/fixtures/builder/drafted.two-approvers-off.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
-import type { DeployApprovalView, DraftedWorkflowView } from '../../api/types'
+import type { DeployApprovalView, DeployNeedsView, DraftedWorkflowView } from '../../api/types'
 import { approvesLine } from '../home/approves'
 import { DeployApproval } from './DeployApprovalPage'
-import { APPROVAL_OFF_WORDS, APPROVE_AND_DEPLOY, APPROVE_THEN_ANOTHER, deployLines, deployWords, needsWords, riskyWords } from './drafted'
+import { APPROVAL_OFF_WORDS, APPROVE_AND_DEPLOY, APPROVE_THEN_ANOTHER, deployLines, deployWords, goesAtOnce, LIVE_UNASKED, needsWords, READS_ONLY_WORDS, riskyWords } from './drafted'
+
+type RiskReason = DeployNeedsView['reasons'][number]
 
 /** ADR 0070, section 3: a version that deletes something or changes who has access needs two different Approvers. */
 const DELETES = '“Delete the old ticket” deletes something'
@@ -59,18 +64,53 @@ describe('a draft, before anyone presses', () => {
   })
 
   it('names three blocks, then counts the rest', () => {
-    const block = (name: string) => ({ block: name, kind: 'access' as const, words: 'changes who has access' })
-    const said = (names: string[]) => needsWords({ approvers: 2, high_risk: names.map(block), too_few: false })
+    const block = (about: string) => ({ about, because: 'access' as const, words: 'changes who has access' })
+    const said = (names: string[]) => needsWords({ approvers: 2, choice: 'always_ask', level: 'high', reasons: names.map(block), too_few: false })
     expect(said(['A', 'B'])).toBe('It needs two Approvers, because “A” changes who has access and “B” changes who has access.')
     expect(said(['A', 'B', 'C', 'D', 'E'])).toContain('“C” changes who has access, and 2 more.')
   })
 })
 
+describe('a draft under Ask by risk', () => {
+  const because = (reason: RiskReason) => needsWords({ approvers: 1, choice: 'ask_by_risk', level: 'normal', reasons: [reason], too_few: false })
+
+  it('says why one that only reads goes live without an Approver, and its button deploys it', () => {
+    expect(deployLines(draft(readsOnly)).map((line) => line.words)).toEqual([READS_ONLY_WORDS])
+    expect(goesAtOnce(draft(readsOnly))).toBe(true)
+  })
+
+  it('says why any other waits, with the first thing that isn’t a read', () => {
+    expect(deployLines(draft(byRisk)).map((line) => line.words)).toEqual(['It needs an Approver, because “Create ticket” changes something.'])
+    expect(goesAtOnce(draft(byRisk))).toBe(false)
+  })
+
+  it('names a system without quotes, and Teams posts by its own words', () => {
+    expect(because({ about: 'GitHub', because: 'connected_by_a_party', words: 'was connected by someone who worked on this' })).toBe(
+      'It needs an Approver, because GitHub was connected by someone who worked on this.',
+    )
+    expect(because({ about: null, because: 'tell_not_connected', words: 'Teams posts isn’t set up yet' })).toBe('It needs an Approver, because Teams posts isn’t set up yet.')
+  })
+
+  it('explains nothing under Always ask, where every version needs one', () => {
+    expect(needsWords({ ...draft(byRisk).needs!, choice: 'always_ask' })).toBeNull()
+  })
+
+  it('says it went live without an Approver, and why, once it is on', () => {
+    expect(deployWords(draft(deployedReads))).toContain(`${LIVE_UNASKED} The check passed, so it’s live.`)
+  })
+})
+
 describe('the Approves row', () => {
   it('says two Approvers when the version needs them', () => {
-    expect(approvesLine(false, [], 2)).toBe('Two Approvers, one after the other, before it goes live. Its runs ask nobody.')
-    expect(approvesLine(false, [], 1)).toBe('An Approver, once, before it goes live. Its runs ask nobody.')
-    expect(approvesLine(false, [])).toBe('An Approver, once, before it goes live. Its runs ask nobody.')
+    expect(approvesLine(draft(two), [])).toBe('Two Approvers, one after the other, before it goes live. Its runs ask nobody.')
+    expect(approvesLine(draft(ready), [])).toBe('An Approver, once, before it goes live. Its runs ask nobody.')
+    expect(approvesLine({ approval_off: false }, [])).toBe('An Approver, once, before it goes live. Its runs ask nobody.')
+  })
+
+  it('says nobody, and why, when nobody has to', () => {
+    expect(approvesLine(draft(readsOnly), [])).toBe('Nobody. It only reads and reports.')
+    expect(approvesLine({ approval_off: true, needs: draft(readsOnly).needs ?? null }, [])).toBe('Nobody. Approval is off.')
+    expect(approvesLine({ approval_off: true }, [{ kept: true }])).toBe('Nobody before it goes live. Approval is off. Then any Approver except you, on each run.')
   })
 })
 

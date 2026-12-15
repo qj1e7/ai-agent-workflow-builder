@@ -14,7 +14,7 @@ const NEVER_TRIED: SimulationView = { ...CLEAR, state: 'not_started', cases: [],
 const RUNNING: SimulationView = { ...CLEAR, state: 'running', cases: [], tried: 0, passed: 0 }
 
 describe('the words of the one button', () => {
-  it('is Send for approval while the switch is on, and Deploy to live while it is off', () => {
+  it('is Send for approval when an Approver has to approve it, and Deploy to live when nobody does', () => {
     expect(sendWord(false)).toBe('Send for approval')
     expect(sendWord(true)).toBe('Deploy to live')
     expect(anywayWord(false)).toBe('Send anyway')
@@ -55,18 +55,18 @@ describe('what practice showed', () => {
 describe('the line once it was sent', () => {
   const ok = checkOf(CLEAR)
   it('says where it went, after what practice showed', () => {
-    expect(sentLine(ok, { approvalOff: false, anyway: false })).toBe('Worked on practice copies. Sent to Approvers.')
-    expect(sentLine(checkOf(NEVER_RAN), { approvalOff: false, anyway: false })).toBe('Not every step was tried: “Send to the HR API” never ran. Sent to Approvers.')
-    expect(sentLine(checkOf(NONE), { approvalOff: false, anyway: false })).toBe('Practice copies aren’t set up here, so nothing was tried. Sent to Approvers.')
+    expect(sentLine(ok, { atOnce: false, anyway: false })).toBe('Worked on practice copies. Sent to Approvers.')
+    expect(sentLine(checkOf(NEVER_RAN), { atOnce: false, anyway: false })).toBe('Not every step was tried: “Send to the HR API” never ran. Sent to Approvers.')
+    expect(sentLine(checkOf(NONE), { atOnce: false, anyway: false })).toBe('Practice copies aren’t set up here, so nothing was tried. Sent to Approvers.')
   })
 
   it('says it was sent anyway after a failed check', () => {
-    expect(sentLine(checkOf(FAILED), { approvalOff: false, anyway: true })).toMatch(/^Check failed at .+\. Sent to Approvers anyway\.$/)
+    expect(sentLine(checkOf(FAILED), { atOnce: false, anyway: true })).toMatch(/^Check failed at .+\. Sent to Approvers anyway\.$/)
   })
 
   it('says it is live only once the platform says so, with approval off', () => {
-    expect(sentLine(ok, { approvalOff: true, anyway: false, live: true })).toBe('Worked on practice copies. It is live now.')
-    expect(sentLine(ok, { approvalOff: true, anyway: false })).toBe('Worked on practice copies. It goes live once its check passes.')
+    expect(sentLine(ok, { atOnce: true, anyway: false, live: true })).toBe('Worked on practice copies. It is live now.')
+    expect(sentLine(ok, { atOnce: true, anyway: false })).toBe('Worked on practice copies. It goes live once its check passes.')
   })
 })
 
@@ -113,6 +113,14 @@ describe('one press', () => {
     expect(d.start).toHaveBeenCalledOnce()
     expect(read.mock.calls.length).toBeGreaterThanOrEqual(3)
     expect(result).toMatchObject({ sent: true, check: { kind: 'ok' } })
+  })
+
+  it('says whether anyone was asked from the platform’s answer, which can differ from the page', async () => {
+    const answered = (approval?: string) => trySend(deps({ deploy: vi.fn().mockResolvedValue(approval === undefined ? {} : { deploy: { state: 'waiting', approval } }) }))
+    expect((await answered('asked')).atOnce).toBe(false)
+    expect((await answered('not_needed')).atOnce).toBe(true)
+    expect((await answered('off')).atOnce).toBe(true)
+    expect((await answered()).atOnce).toBeNull()
   })
 
   it('waits for a try already going, without starting a second', async () => {

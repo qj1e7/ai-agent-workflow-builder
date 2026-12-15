@@ -639,13 +639,13 @@ ASKED = Confirmation(
     asked_by=ALICE.id,
     asked_at=NOW,
 )
-OFF_CHANGE = {"on": False}
+OFF_CHANGE = {"choice": "off"}
 OFF_ASKED = Confirmation(
     id=ConfirmationId("cfm_2"),
-    kind=ConfirmationKind.APPROVAL_OFF,
+    kind=ConfirmationKind.APPROVAL,
     about=None,
     change=OFF_CHANGE,
-    digest=digest_of(ConfirmationKind.APPROVAL_OFF, None, BOB.id, NOW, OFF_CHANGE),
+    digest=digest_of(ConfirmationKind.APPROVAL, None, BOB.id, NOW, OFF_CHANGE),
     asked_by=BOB.id,
     asked_at=NOW,
 )

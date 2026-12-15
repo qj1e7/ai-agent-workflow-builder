@@ -4,15 +4,15 @@ import { KIND_WORDS } from './simulation'
 
 /**
  * Send for approval (ADR 0066, point 2): a draft's one button. A press tries the version on practice copies first, when it hasn't
- * been tried, then asks the Approvers, or deploys while approval is off. The line it leaves claims only what practice showed.
+ * been tried, then asks the Approvers, or deploys when nobody has to approve it. The line it leaves claims only what practice showed.
  */
 
 export const SEND_FOR_APPROVAL = 'Send for approval'
 export const DEPLOY_TO_LIVE_NOW = 'Deploy to live'
-/** The one button's word: the approval switch decides it. */
-export const sendWord = (approvalOff: boolean): string => (approvalOff ? DEPLOY_TO_LIVE_NOW : SEND_FOR_APPROVAL)
+/** The one button's word: whether anyone has to approve this version decides it (ADR 0070, section 4). */
+export const sendWord = (atOnce: boolean): string => (atOnce ? DEPLOY_TO_LIVE_NOW : SEND_FOR_APPROVAL)
 /** Sits in More, so a practice result never blocks a deploy (ADR 0054, decision 1). */
-export const anywayWord = (approvalOff: boolean): string => (approvalOff ? 'Deploy anyway' : 'Send anyway')
+export const anywayWord = (atOnce: boolean): string => (atOnce ? 'Deploy anyway' : 'Send anyway')
 export const CHECKING = 'Checking...'
 export const FIX_IT = 'Fix it'
 export const CHANGE = 'Change'
@@ -61,10 +61,10 @@ export function checkOf(simulation: SimulationView | null | undefined): Check | 
 }
 
 /** The line once a press sent it: what practice showed, then where it went. */
-export function sentLine(check: Check | null, { approvalOff, anyway, live = false }: { approvalOff: boolean; anyway: boolean; live?: boolean }): string {
+export function sentLine(check: Check | null, { atOnce, anyway, live = false }: { atOnce: boolean; anyway: boolean; live?: boolean }): string {
   const lead = check === null ? '' : `${check.line} `
   // Live only once the platform says so. Until then the deploy's own check on the real systems still decides.
-  if (approvalOff) return `${lead}${live ? 'It is live now.' : 'It goes live once its check passes.'}`.trim()
+  if (atOnce) return `${lead}${live ? 'It is live now.' : 'It goes live once its check passes.'}`.trim()
   return `${lead}${anyway ? 'Sent to Approvers anyway.' : 'Sent to Approvers.'}`.trim()
 }
 
@@ -88,7 +88,7 @@ export interface SendDeps {
   readonly start: (() => Promise<unknown>) | null
   /** Reads the newest practice result from the platform. */
   readonly read: () => Promise<SimulationView | null | undefined>
-  /** Asks for the deploy approval, or deploys with approval off, as Deploy to live does today. */
+  /** Asks for the deploy approval, or deploys at once when nobody has to approve it. */
   readonly deploy: () => Promise<unknown>
   readonly wait?: (ms: number) => Promise<void>
   /** A press of Send anyway: it deploys whatever practice showed. */
@@ -101,10 +101,20 @@ export interface Sent {
   readonly sent: boolean
   /** The platform's answer to the deploy says it is live. */
   readonly live: boolean
+  /** The platform's answer says nobody was asked. It works that out again at the press, so it can differ from what the page showed. Null when the answer doesn't say. */
+  readonly atOnce: boolean | null
 }
 
+const deployOf = (answer: unknown) => (answer as { deploy?: { state?: string; approval?: string } | null } | null | undefined)?.deploy
+
 /** Whether a deploy's answer, a drafted workflow's or a Planner layout's, says the workflow is on. */
-const isLive = (answer: unknown): boolean => (answer as { deploy?: { state?: string } | null } | null | undefined)?.deploy?.state === 'on'
+const isLive = (answer: unknown): boolean => deployOf(answer)?.state === 'on'
+
+/** Whether a deploy's answer says nobody was asked, which the platform decides at the press. */
+function wentAtOnce(answer: unknown): boolean | null {
+  const approval = deployOf(answer)?.approval
+  return approval === undefined ? null : approval === 'off' || approval === 'not_needed'
+}
 
 const POLL_MS = 2000
 /** A case may take up to 2 minutes, so a try of six cases is long past by then. */
@@ -124,7 +134,7 @@ async function settle(deps: SendDeps, first: SimulationView | null | undefined):
 
 /**
  * One press. Tries the version on practice copies when it needs it, and stops there when a case failed or nothing was tried. Otherwise
- * it deploys, which asks the Approvers, or goes live with approval off, and the test run of the deploy itself is the platform's.
+ * it deploys, which asks the Approvers, or goes live when nobody has to approve it, and the test run of the deploy itself is the platform's.
  */
 export async function trySend(deps: SendDeps): Promise<Sent> {
   let simulation = deps.simulation
@@ -134,9 +144,9 @@ export async function trySend(deps: SendDeps): Promise<Sent> {
     simulation = await settle(deps, await deps.read())
   }
   const check = checkOf(simulation)
-  if (deps.anyway !== true && check?.stops) return { check, sent: false, live: false }
+  if (deps.anyway !== true && check?.stops) return { check, sent: false, live: false, atOnce: null }
   const answer = await deps.deploy()
-  return { check, sent: true, live: isLive(answer) }
+  return { check, sent: true, live: isLive(answer), atOnce: wentAtOnce(answer) }
 }
 
 /** What a failed check says when nothing here can fix it: a Planner layout of our blocks is the platform team's to fix (ADR 0054), and a draft this person can't open in n8n is for someone who can. */

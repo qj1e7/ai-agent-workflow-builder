@@ -3,7 +3,7 @@ import { Navigate, useSearchParams } from 'react-router'
 import { isOperator } from '../../api/me'
 import { useMe, useModelSettings } from '../../api/queries'
 import { useSystems } from '../../api/capabilityQueries'
-import { useApprovalSwitchReady, useConfirmations } from '../../api/settingsQueries'
+import { useApprovalControlReady, useConfirmations } from '../../api/settingsQueries'
 import { whatItCanDoPath } from '../agents/agents'
 import { ApprovalTab } from './ApprovalTab'
 import { ModelTab } from './ModelTab'
@@ -30,7 +30,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
   const [params, setParams] = useSearchParams()
   const me = useMe().data
   const operator = isOperator(me)
-  const approvalReady = useApprovalSwitchReady()
+  const approvalReady = useApprovalControlReady()
   const tab = tabFrom(params.get('tab'))
   const section = sectionFrom(params.get('tab'))
   const attention = useNeedsAttention()

@@ -456,12 +456,14 @@ async def test_the_systems_port_reads_the_tell_flow_now_and_its_connector_is_a_p
     held = await systems.held()
     assert {held[said].address for said in TELL_SYSTEMS} == {TELL_NOT_SET_UP}
     assert "Teams" not in await systems.key_savers()
+    assert "Teams" not in await systems.connectors()
 
     await p.connect("tell", flow(A), email_to=["ana@example.test"])
     held = await systems.held()
     assert {held[said].address for said in TELL_SYSTEMS} == {mark_of(flow(A)).mark}
     assert held["Teams"].end == A[-4:]
     assert (await systems.key_savers())["Teams"] == "alice", "a party of each deploy it causes"
+    assert (await systems.connectors())["Teams"] == {"alice"}, "ADR 0070, section 2"
     assert "Teams" not in await systems.renewals()
     for part in (*SECRETS, HOST):
         assert part not in repr(held)

@@ -29,7 +29,7 @@ from platform_api.builder.watchlist import Watchlist
 from platform_api.db import Database
 from platform_api.monitoring import ActivityLog
 from platform_api.monitoring.events import ActivityEvent
-from platform_api.orchestration.approval_switch import ApprovalSwitch
+from platform_api.orchestration.approval_control import ApprovalControl
 from platform_api.orchestration.confirmations import Area
 from platform_api.orchestration.ended_tests import TestExecutionStep
 from platform_api.orchestration.people_store import People
@@ -280,8 +280,8 @@ async def deploy_declined_by_bob(lab: DraftedLab) -> str:
 
 
 async def deployed_by_alice_with_approval_off(lab: DraftedLab) -> str:
-    assert lab.switch is not None
-    await approval_off(lab.switch)
+    assert lab.control is not None
+    await approval_off(lab.control)
     await pressed(lab, "alice")
     await lab.work()
     return "alice"
@@ -289,8 +289,8 @@ async def deployed_by_alice_with_approval_off(lab: DraftedLab) -> str:
 
 async def deploy_withdrawn_by_carol_s_second_press(lab: DraftedLab) -> str:
     first = await pressed(lab)
-    assert lab.switch is not None
-    await approval_off(lab.switch)
+    assert lab.control is not None
+    await approval_off(lab.control)
     again = await lab.deploy(first["drafted_id"], first["revision"], user="carol")
     assert again.status_code == 200, again.text
     return "carol"
@@ -519,7 +519,7 @@ async def settings(db: Database) -> AsyncIterator[Lab]:
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.model_settings = model_settings_for(db, people)
-    app.state.approval_switch = ApprovalSwitch(db, people)
+    app.state.approval_control = ApprovalControl(db, people)
     app.state.system_keys, _, _ = system_keys_lab(db, people)
     app.state.team_defaults = TeamDefaults(db, None, ["MOCK"], "Asia/Singapore")
     transport = httpx.ASGITransport(app=app)

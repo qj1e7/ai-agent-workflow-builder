@@ -76,6 +76,7 @@ class DeployView(WireModel):
         "waiting",
         "approved",
         "approval_off",
+        "approval_not_needed",
         "moved",
         "tested",
         "on",
@@ -86,13 +87,15 @@ class DeployView(WireModel):
         "expired",
     ] = Field(
         description="pressed until its approval is sent; waiting for an Approver; approved, or "
-        "approval_off when the switch was off at the press; moved into the platform's n8n; tested "
+        "approval_off when approval was off at the press, or approval_not_needed when it only "
+        "reads and reports and the choice was Ask by risk; moved into the platform's n8n; tested "
         "once the real check passed; on once it is live. It ends test_failed when the check "
         "didn't pass, failed when n8n or today's check refused it, declined, withdrawn or expired. "
         "Nothing went live in any of those."
     )
-    approval: Literal["asked", "off", "before_adr_0061"] = Field(
+    approval: Literal["asked", "off", "not_needed", "before_adr_0061"] = Field(
         description="asked: an Approver decides or decided. off: approval was off at the press. "
+        "not_needed: it only reads and reports, and the choice was Ask by risk. "
         "before_adr_0061: it went live before Deploy to live, with no Approver on record."
     )
     pressed_by: str = Field(description="The name of the person who pressed Deploy to live.")
@@ -430,9 +433,7 @@ class DraftedWorkflowView(WireModel):
         description="This revision's deploy approval, once sent."
     )
     deploy: DeployView | None = Field(description="This revision's newest Deploy to live.")
-    approval_off: bool = Field(
-        description="The approval switch is off, so Deploy to live goes live at once."
-    )
+    approval_off: bool = Field(description="Approval is off, so Deploy to live goes live at once.")
     needs: DeployNeedsView | None = Field(
         default=None,
         description="How many Approvers a press asks now, and why when it is two. Null when there "

@@ -1565,6 +1565,7 @@ def test_orchestration_migration_0034_adds_the_approval_switch_on_and_its_histor
             with pytest.raises(psycopg.errors.CheckViolation):
                 conn.execute(change, (NOW,))
             upgrade("orchestration", postgres.owner)
+            downgrade("orchestration", postgres.owner, "0049")
             assert conn.execute(
                 "SELECT is_on, changed_by FROM orchestration.approval_switch"
             ).fetchall() == [(True, None)]
@@ -1633,7 +1634,7 @@ def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
             assert "fix_rel_c1" in said and "fix_rel_d1" in said
             assert "fix_rel_c2" not in said and "fix_rel_d2" not in said
             assert conn.execute("SELECT version_num FROM builder.alembic_version").fetchone() == (
-                "0067",
+                "0068",
             )
             assert conn.execute(
                 "SELECT count(*) FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'"
@@ -1775,7 +1776,7 @@ def test_orchestration_migration_0049_closes_every_waiting_confirmation_once(
 ):
     """The switch-over (ADR 0069, section 6): Admins confirm from now on, so each confirmation
     still waiting, asked by an Operator and meant for an Approver, is closed by the deploy."""
-    tables = ("settings_changes", "confirmations", "model_setting", "approval_switch", "people")
+    tables = ("settings_changes", "confirmations", "model_setting", "approval_control", "people")
 
     def clear(conn: psycopg.Connection[tuple[object, ...]]) -> None:
         for table in tables:
@@ -1874,12 +1875,12 @@ def test_orchestration_migration_0049_closes_every_waiting_confirmation_once(
                 "SELECT id FROM orchestration.people WHERE removed_at IS NOT NULL"
             ).fetchall() == [("dave",)]
             assert conn.execute(
-                "SELECT is_on, changed_by, confirmed_by FROM orchestration.approval_switch"
-            ).fetchall() == [(True, None, None)], "a switch one Approver turned off is on again"
+                "SELECT choice, changed_by, confirmed_by FROM orchestration.approval_control"
+            ).fetchall() == [("always_ask", None, None)], "one an Approver turned off alone is on"
             with pytest.raises(psycopg.errors.CheckViolation):
                 conn.execute(
-                    "UPDATE orchestration.approval_switch SET changed_by = NULL, "
-                    "confirmed_by = 'alice', is_on = true"
+                    "UPDATE orchestration.approval_control SET changed_by = NULL, "
+                    "confirmed_by = 'alice', choice = 'always_ask'"
                 )
 
             downgrade("orchestration", postgres.owner, "0048")
@@ -1891,3 +1892,118 @@ def test_orchestration_migration_0049_closes_every_waiting_confirmation_once(
         finally:
             upgrade("orchestration", postgres.owner)
             clear(conn)
+
+
+def test_orchestration_migration_0050_keeps_on_and_off_and_a_waiting_request(
+    postgres: PostgresUrls,
+):
+    """ADR 0070, section 1: On becomes Always ask, and Off stays Off with the two Admins it took.
+    A request to turn approval off keeps waiting, under the digest its second Admin was shown."""
+    read = "SELECT {} FROM orchestration.{}"
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute("DELETE FROM orchestration.approval_control")
+            conn.execute("DELETE FROM orchestration.confirmations")
+            downgrade("orchestration", postgres.owner, "0049")
+            for is_on, names, choice in (
+                (True, (None, None, None), "always_ask"),
+                (False, ("bob", NOW, "alice"), "off"),
+            ):
+                conn.execute("DELETE FROM orchestration.approval_switch")
+                conn.execute(
+                    "INSERT INTO orchestration.approval_switch (is_on, changed_by, changed_at,"
+                    " confirmed_by) VALUES (%s, %s, %s, %s)",
+                    (is_on, *names),
+                )
+                conn.execute("DELETE FROM orchestration.confirmations")
+                conn.execute(
+                    "INSERT INTO orchestration.confirmations (id, kind, change, digest, asked_by,"
+                    " asked_at) VALUES ('cfm_off', 'approval_off', '{\"on\": false}',"
+                    " 'sha256:seen', 'bob', %s)",
+                    (NOW,),
+                )
+                upgrade("orchestration", postgres.owner)
+                assert conn.execute(
+                    read.format("choice, changed_by, confirmed_by", "approval_control")
+                ).fetchall() == [(choice, names[0], names[2])]
+                assert conn.execute(
+                    read.format("kind, change, digest, decided_at", "confirmations")
+                ).fetchall() == [("approval", {"choice": "off"}, "sha256:seen", None)]
+                downgrade("orchestration", postgres.owner, "0049")
+                assert conn.execute(read.format("is_on", "approval_switch")).fetchall() == [
+                    (is_on,)
+                ]
+                assert conn.execute(read.format("kind, change", "confirmations")).fetchall() == [
+                    ("approval_off", {"on": False})
+                ]
+            upgrade("orchestration", postgres.owner)
+            conn.execute("UPDATE orchestration.approval_control SET choice = 'ask_by_risk'")
+            downgrade("orchestration", postgres.owner, "0049")
+            assert conn.execute(read.format("is_on", "approval_switch")).fetchall() == [(True,)], (
+                "Ask by risk goes back to on, the safe side"
+            )
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.approval_control")
+            conn.execute("DELETE FROM orchestration.confirmations")
+
+
+def test_builder_migration_0068_gives_a_level_to_what_was_high_and_lets_only_reads_go_unasked(
+    postgres: PostgresUrls,
+):
+    deletes = [{"because": "delete", "about": "Remove the old page"}]
+    press = (
+        "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+        " approval, {}) VALUES (%s, %s, %s, 'carol', now(), %s, {})"
+    )
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("builder", postgres.owner, "0067")
+            for deploy_id, risky in (("dep_high", deletes), ("dep_normal", []), ("dep_old", None)):
+                conn.execute(
+                    press.format("high_risk", "%s"),
+                    (
+                        deploy_id,
+                        f"uc_{deploy_id}",
+                        "withdrawn",
+                        "asked",
+                        None if risky is None else json.dumps(risky),
+                    ),
+                )
+            upgrade("builder", postgres.owner)
+            assert conn.execute(
+                "SELECT deploy_id, level, reasons, choice FROM builder.deploys ORDER BY deploy_id"
+            ).fetchall() == [
+                ("dep_high", "high", deletes, None),
+                ("dep_normal", None, [], None),
+                ("dep_old", None, None, None),
+            ]
+            columns, values = "choice, level, reasons", "%s, %s, '[]'"
+            unasked = ("approval_not_needed", "not_needed")
+            for choice, level in (
+                ("ask_by_risk", "normal"),
+                ("ask_by_risk", "high"),
+                ("always_ask", "reads_and_reports"),
+                (None, None),
+            ):
+                with pytest.raises(psycopg.errors.CheckViolation):
+                    conn.execute(
+                        press.format(columns, values), ("dep_x", "uc_x", *unasked, choice, level)
+                    )
+            conn.execute(
+                press.format(columns, values),
+                ("dep_reads", "uc_reads", *unasked, "ask_by_risk", "reads_and_reports"),
+            )
+            with pytest.raises(psycopg.errors.UniqueViolation):
+                conn.execute(
+                    press.format(columns, values),
+                    ("dep_two", "uc_reads", *unasked, "ask_by_risk", "reads_and_reports"),
+                )
+            downgrade("builder", postgres.owner, "0067")
+            assert conn.execute(
+                "SELECT state, approval, high_risk FROM builder.deploys"
+                " WHERE deploy_id = 'dep_reads'"
+            ).fetchall() == [("withdrawn", "before_adr_0061", [])]
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE FROM builder.deploys WHERE deploy_id LIKE 'dep_%'")

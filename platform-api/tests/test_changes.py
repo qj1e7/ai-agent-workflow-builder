@@ -71,7 +71,7 @@ from platform_api.orchestration import (
     unpinned_for_tests,
     workflow_digest,
 )
-from platform_api.orchestration.approval_switch import ApprovalSwitch
+from platform_api.orchestration.approval_control import ApprovalControl
 from platform_api.orchestration.deploy_approvals import DeployApprovals, DeployAsk, SetUpRequest
 from platform_api.orchestration.n8n import N8nError, N8nWorkflow
 from platform_api.orchestration.n8n_calls import Recorded
@@ -151,7 +151,7 @@ class ChangeLab:
     channel: Channel
     simulations: Simulations
     deploys: Deploys
-    switch: ApprovalSwitch
+    control: ApprovalControl
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> Any:
         return await self.v.call(user, method, path, body)
@@ -160,7 +160,7 @@ class ChangeLab:
         """A workflow on in the platform's n8n, which the lab deploys with approval off, and
         approval back on."""
         made_on = await made(self.v.own, on=True)
-        await self.switch.turn_on(BOB)
+        await self.control.always_ask(BOB)
         return made_on
 
     async def open(self, use_case_id: str, user: str = "alice") -> dict[str, Any]:
@@ -258,9 +258,9 @@ def lab_of(
         sandbox=sandbox,
     )
     approvals.serve(drafted)
-    switch = ApprovalSwitch(db, people)
+    control = ApprovalControl(db, people)
     trials = Trials(lab.builder, lab.h.orchestrator)
-    deploys = Deploys(db, approvals, switch, people, trials, lab.builder, HeldNow(HELD))
+    deploys = Deploys(db, approvals, control, people, trials, lab.builder, HeldNow(HELD))
     drafted.serve_deploys(deploys)
     lab.builder.serve_going_back(deploys)
     simulations = Simulations(db, driver)
@@ -280,9 +280,9 @@ def lab_of(
     BesideDeploys(db, changes, BuilderTries(lab.builder), deploys)
     lab.app.state.drafted = drafted
     lab.app.state.changes = changes
-    lab.app.state.approval_switch = switch
+    lab.app.state.approval_control = control
     return ChangeLab(
-        v, changes, approvals, sandbox or Sandbox(), trials, channel, simulations, deploys, switch
+        v, changes, approvals, sandbox or Sandbox(), trials, channel, simulations, deploys, control
     )
 
 
@@ -1700,7 +1700,7 @@ async def test_with_approval_off_one_press_puts_the_change_live_in_the_presser_s
     c: ChangeLab,
 ):
     use_case_id, workflow_id = await c.live()
-    await approval_off(c.switch)
+    await approval_off(c.control)
     change = await c.open(use_case_id)
     c.edit(change, at_seven_thirty)
     done = await c.done(change)
@@ -1880,7 +1880,7 @@ async def test_a_press_with_approval_off_while_a_change_waits_runs_its_write_lin
     fitting(places)
     _, _, sent = await c.sent()
     asked = unfit(places)
-    await approval_off(c.switch)
+    await approval_off(c.control)
 
     with tracked():
         shown = await c.change(sent["change_id"])

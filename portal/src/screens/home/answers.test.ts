@@ -329,7 +329,7 @@ describe('Check my workflows about the one workflow they have', () => {
       `“${PLANTED}” is turned off. It was changed outside the platform. In n8n: Deleted “Ask an Approver”. Put back the approved version to undo the change. It hasn’t run yet.`,
     )
     expect(oneWorkflowSay(changed, NOW, nameOf, 'approver')).toContain('An Operator can put back the approved version.')
-    expect(oneWorkflowSay({ ...changed, deployed_with_approval_off: true }, NOW, nameOf)).toContain('Put back the deployed version')
+    expect(oneWorkflowSay({ ...changed, deployed_without_approver: true }, NOW, nameOf)).toContain('Put back the deployed version')
   })
 
   it('names no next run while it is paused, and says how its last run went', () => {

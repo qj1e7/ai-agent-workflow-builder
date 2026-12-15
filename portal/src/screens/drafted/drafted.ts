@@ -309,6 +309,8 @@ export const APPROVAL_OFF_WORDS = 'Approval is off, so it goes live as soon as y
 const DRAFTING_NOW = 'It’s being drafted now.'
 const OPEN_FOR_EDITING = 'Open for editing in n8n.'
 export const DEPLOYING = 'It’s being deployed to live now.'
+/** How a version nobody had to approve went live, on its card and its workflow's page (ADR 0070, section 6). */
+export const LIVE_UNASKED = 'Deployed to live without an Approver, as it only reads and reports.'
 const TEST_PASSED = 'The check passed, so it’s live.'
 const DID_NOT_FINISH = 'It didn’t finish going live.'
 const NOT_TAKEN = 'n8n didn’t take it.'
@@ -348,29 +350,47 @@ export interface DeployLine {
 
 type Needs = DeployNeedsView | null | undefined
 
-/** Why a version is high risk, by block: “Remove the old page” deletes something. Null when it isn't. */
-function riskOf(needs: Needs): string | null {
-  const said = (needs?.high_risk ?? []).map((one) => `“${one.block}” ${one.words}`)
+type RiskReason = DeployNeedsView['reasons'][number]
+
+/** One reason in words: “Remove the old page” deletes something. A system has no quotes, and Teams posts names no block. */
+const reasonWords = ({ about, because, words }: RiskReason): string => (about === null ? words : because === 'connected_by_a_party' ? `${about} ${words}` : `“${about}” ${words}`)
+
+/** Why a version is high risk, by block, up to three. Null when it isn't. */
+function highRiskOf(needs: Needs): string | null {
+  if (needs?.level !== 'high') return null
+  const said = needs.reasons.map(reasonWords)
   if (said.length === 0) return null
   const rest = said.length - 3
   return rest > 0 ? `${said.slice(0, 3).join(', ')}, and ${rest} more` : andList(said)
 }
 
+/** Beside Deploy to live, when nobody has to approve it because it only reads and reports (ADR 0070, section 4). */
+export const READS_ONLY_WORDS = 'It only reads and reports, so it goes live without an Approver.'
+
+/** Whether Deploy to live asks nobody: approval is off, or the version needs no Approver. */
+export const goesAtOnce = (view: { readonly approval_off: boolean; readonly needs?: Needs }): boolean => view.approval_off || view.needs?.approvers === 0
+
 /**
- * How many Approvers a version needs and why, when it deletes something or changes who has access (ADR 0070, section 3). Null for any
- * other version, which needs one, as every draft did. With too few people who could approve it, the platform's reason says how many,
- * so this says only what makes it high risk.
+ * How many Approvers a version needs and why (ADR 0070, section 4): two when it deletes something or changes who has access, and under
+ * Ask by risk also one, with the first thing that isn't a read, or none. Null where every version needs one, as there is nothing to
+ * explain. With too few people who could approve it, the platform's reason says how many, so this says only why.
  */
 export function needsWords(needs: Needs): string | null {
-  const why = riskOf(needs)
-  if (why === null) return null
-  if (needs?.too_few) return `${why}.`
-  return needs?.approvers === 0 ? highRiskWords(needs) : `It needs two Approvers, because ${why}.`
+  const why = highRiskOf(needs)
+  if (why !== null) {
+    if (needs?.too_few) return `${why}.`
+    return needs?.approvers === 0 ? highRiskWords(needs) : `It needs two Approvers, because ${why}.`
+  }
+  if (needs?.choice !== 'ask_by_risk') return null
+  if (needs.approvers === 0) return READS_ONLY_WORDS
+  const [first] = needs.reasons
+  if (first === undefined) return null
+  return needs.too_few ? `${reasonWords(first)}.` : `It needs an Approver, because ${reasonWords(first)}.`
 }
 
 /** What makes a version high risk, as the approval page leads its risks with. Null when nothing does. */
 export function highRiskWords(needs: Needs): string | null {
-  const why = riskOf(needs)
+  const why = highRiskOf(needs)
   return why === null ? null : `High risk: ${why}.`
 }
 
@@ -392,6 +412,7 @@ const BY_DEPLOY_STATE: Readonly<Record<DeployView['state'], (deploy: DeployView,
   pressed: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
   approved: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
   approval_off: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
+  approval_not_needed: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
   moved: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
   tested: (_deploy, view) => ({ tone: 'said', words: view.why_not_deploy ?? DEPLOYING }),
   // Why the person reading can't decide it, as the gate answers them (walk, 12 Dec 2026).
@@ -402,6 +423,8 @@ const BY_DEPLOY_STATE: Readonly<Record<DeployView['state'], (deploy: DeployView,
     words:
       deploy.approval === 'off'
         ? `Deployed to live with approval off. ${TEST_PASSED}`
+        : deploy.approval === 'not_needed'
+          ? `${LIVE_UNASKED} ${TEST_PASSED}`
         : deploy.approved_by
           ? `Approved by ${deploy.approved_by}, and deployed to live. ${TEST_PASSED}`
           : `Deployed to live. ${TEST_PASSED}`,
@@ -415,7 +438,7 @@ const BY_DEPLOY_STATE: Readonly<Record<DeployView['state'], (deploy: DeployView,
 
 /**
  * Where a deploy stands, in the words the card uses: nothing before the first press, the stage's line after it, and beside Deploy to
- * live the approval-off line while the switch is off, and how many Approvers a high-risk version needs. A deploy n8n didn't take says why, and the button tries it again.
+ * live the approval-off line while approval is off, and how many Approvers the version needs and why. A deploy n8n didn't take says why, and the button tries it again.
  */
 export function deployLines(view: Facts): DeployLine[] {
   const { deploy } = view

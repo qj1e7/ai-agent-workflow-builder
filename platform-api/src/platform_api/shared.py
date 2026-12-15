@@ -123,7 +123,7 @@ class Role(Enum):
     APPROVER = "approver"
     ADMIN = "admin"
     """Owns Settings (ADR 0069, section 2): people and roles, systems and their keys, the AI
-    model, Teams posts, team defaults and the approval switch. Where Act as is on, an Admin may
+    model, Teams posts, team defaults and the approval control. Where Act as is on, an Admin may
     act as someone."""
 
 

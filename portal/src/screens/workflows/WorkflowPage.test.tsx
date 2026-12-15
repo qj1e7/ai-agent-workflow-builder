@@ -38,6 +38,7 @@ import changedOutside from '../../../../contracts/fixtures/builder/use-case.chan
 import freeInN8n from '../../../../contracts/fixtures/builder/use-case.n8n.json'
 import turnedOn from '../../../../contracts/fixtures/builder/use-case.turned-on.json'
 import liveApprovalOff from '../../../../contracts/fixtures/builder/use-case.live-approval-off.json'
+import liveReadsOnly from '../../../../contracts/fixtures/builder/use-case.live-reads-only.json'
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
 import draftedTestFailed from '../../../../contracts/fixtures/builder/drafted.test-failed.json'
 import { App } from '../../App'
@@ -95,7 +96,7 @@ interface Setup {
   readonly card?: DraftedWorkflowView
 }
 
-function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n, drafted, again = againNothingMoved, card }: Setup = {}): string {
+function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n, drafted, again = againNothingMoved as DeployAgainView, card }: Setup = {}): string {
   const useCase = last && !(given instanceof Error) ? { ...given, last_run: { ...STOPPED, ...last } } : given
   const session = createDevSession(null)
   const scope = session.cacheScope()
@@ -247,6 +248,9 @@ describe('a workflow page', () => {
     expect(off).toContain('Deployed to live with approval off. Bob turned it off today, 10:30.')
     expect(offHtml).toMatch(/<summary>History<span[^>]*> · deployed with approval off<\/span><\/summary>/)
     expect(off).not.toContain('Approved by')
+    const readsHtml = mainOf(render({ useCase: liveReadsOnly as UseCaseView }))
+    expect(text(readsHtml)).toContain('Deployed to live without an Approver, as it only reads and reports. Alice deployed it.')
+    expect(readsHtml).toMatch(/<summary>History<span[^>]*> · deployed without an Approver<\/span><\/summary>/)
     expect(text(mainOf(render())), 'a workflow with no record of its deploy says nothing of it').not.toMatch(/deployed to live|Deployed to live/)
   })
 
@@ -1152,11 +1156,11 @@ describe('a workflow changed outside the platform', () => {
   })
 
   it('says the deployed version for a workflow deployed while approval was off', () => {
-    const html = render({ me: withN8n, useCase: { ...DRIFTED, deployed_with_approval_off: true }, change: OFFER })
+    const html = render({ me: withN8n, useCase: { ...DRIFTED, deployed_without_approver: true }, change: OFFER })
     expect(text(mainOf(html))).toContain('Put back the deployed version, or change it through a sandbox copy.')
     expect(named(html).filter((name) => name === 'Put back the deployed version')).toHaveLength(1)
     expect(named(html)).not.toContain(PUT_BACK)
-    expect(text(mainOf(render({ me: BOB, useCase: { ...DRIFTED, deployed_with_approval_off: true }, change: OFFER })))).toContain('An Operator can put back the deployed version.')
+    expect(text(mainOf(render({ me: BOB, useCase: { ...DRIFTED, deployed_without_approver: true }, change: OFFER })))).toContain('An Operator can put back the deployed version.')
   })
 
   it('offers Put back where there is no sandbox, and no way into n8n', () => {
@@ -1187,7 +1191,7 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
   const links = (html: string) => [...mainOf(html).matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], text(m[2] ?? '')])
 
   it('says what moved on one line for each system, and leads an Operator with Deploy to live again, never Put back', () => {
-    const html = render({ me: ALICE, useCase: MOVED, again: againReady })
+    const html = render({ me: ALICE, useCase: MOVED, again: againReady as DeployAgainView })
     const words = text(mainOf(html))
     expect(words).toContain('Jira’s address or account changed. Deploy to live again to turn it back on.')
     expect(words).toContain(LINE)
@@ -1198,7 +1202,7 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
   })
 
   it('shows an Approver who is not an Operator the banner and the line, and no button', () => {
-    const html = render({ me: BOB, useCase: MOVED, again: againReady })
+    const html = render({ me: BOB, useCase: MOVED, again: againReady as DeployAgainView })
     expect(text(mainOf(html))).toContain(LINE)
     expect(named(html)).not.toContain('Deploy to live again')
     expect(named(html)).not.toContain(PUT_BACK)
@@ -1227,7 +1231,7 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
   })
 
   it('keeps Put back for a change made in n8n, where no system moved', () => {
-    const html = render({ me: ALICE, useCase: { ...MOVED, changed_outside: ['Now runs every day at 7:30.'] }, again: againNothingMoved })
+    const html = render({ me: ALICE, useCase: { ...MOVED, changed_outside: ['Now runs every day at 7:30.'] }, again: againNothingMoved as DeployAgainView })
     expect(named(html)).toContain(PUT_BACK)
     expect(named(html)).not.toContain('Deploy to live again')
     expect(text(mainOf(html))).toContain(CHANGED_OUTSIDE)

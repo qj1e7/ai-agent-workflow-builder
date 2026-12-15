@@ -1,0 +1,16 @@
+{
+  "choice": "always_ask",
+  "last_change": null,
+  "you_can_change": true,
+  "waiting": {
+    "to": "ask_by_risk",
+    "confirmation_id": "cfm_01JBYRISK",
+    "digest": "sha256:17b7c654e3d7d7b313ae08d7a93da975c759f6c70707fffe52c1bcb6053641a1",
+    "asked_by": "bob",
+    "asked_by_name": "Bob",
+    "asked_at": "2026-12-03T01:50:00Z",
+    "ends_at": "2026-12-04T01:50:00Z",
+    "you_can_decide": true,
+    "why_not": null
+  }
+}

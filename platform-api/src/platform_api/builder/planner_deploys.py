@@ -113,7 +113,7 @@ class PlannerDeployView(WireModel):
         "live, when the deploy says how."
     )
     approval_off: bool = Field(
-        description="The approval switch is off, so a press goes live with no Approver."
+        description="Approval is off, so a press goes live with no Approver."
     )
     needs: DeployNeedsView | None = Field(
         default=None,
@@ -291,31 +291,29 @@ class PlannerDeploys:
     ) -> PlannerDeployView:
         latest = await self._deploys.latest(layout.use_case_id)
         going = await self._deploys.going(layout.use_case_id)
-        off = await self._deploys.approval_off() is not None
+        off = await self._deploys.approval_off()
+        parties = frozenset({layout.owner, *layout.authors}) | as_presser(viewer)
+        needs = await self._deploys.needs(layout.document, parties) if layout.draft else None
+        at_once = needs is not None and needs.approvers == 0
         why_not: str | None = None
         if not layout.in_n8n:
             why_not = NO_N8N
         elif held is not None:
             why_not = held
-        elif going is not None and going.state == "waiting" and not off:
+        elif going is not None and going.state == "waiting" and not at_once:
             why_not = await self._waiting(going, layout, viewer)
         elif going is not None and going.state != "waiting" and not going.gave_up:
             why_not = DEPLOYING
         checks: tuple[Check, ...] = ()
-        # Whatever is left goes at a press: nothing on its way, one waiting for an Approver once
-        # approval is off, which the press withdraws (`ends_at_a_press`), or one that gave up,
+        # Whatever is left goes at a press: nothing on its way, one waiting for an Approver it
+        # no longer needs, which the press withdraws (`ends_at_a_press`), or one that gave up,
         # which it tries again. So each runs the checks.
         if layout.draft and why_not is None:
             checks = await self._checks(layout, writes)
             why_not = checks_wait(checks)
-
-        async def parties() -> frozenset[UserId]:
-            return frozenset({layout.owner, *layout.authors}) | as_presser(viewer)
-
-        needs = None
-        if layout.draft:
-            needs = await self._deploys.needs(layout.document, parties if why_not is None else None)
-            why_not = why_not or needs.too_few
+        if needs is not None and why_not is None:
+            needs = await self._deploys.enough(needs, parties)
+            why_not = needs.too_few
         waiting = going if going is not None and going.state == "waiting" else None
         if latest is not None and _of_what_it_no_longer_is(latest, layout):
             latest = None

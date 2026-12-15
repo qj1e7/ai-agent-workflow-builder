@@ -23,7 +23,7 @@ from platform_api.orchestration import (
     WatchedSoftware,
     WatchlistTask,
 )
-from platform_api.orchestration.approval_switch import ApprovalSwitch, SwitchNow
+from platform_api.orchestration.approval_control import ApprovalControl, ControlNow, Lower
 from platform_api.orchestration.confirmations import Confirmation
 from platform_api.orchestration.people_store import People
 from platform_api.shared import Principal, Role, SeedPerson, SoftwareId, UseCaseId, UserId
@@ -70,15 +70,27 @@ CAROL = Principal(UserId("carol"), frozenset({Role.OPERATOR}), "Carol")
 
 
 async def approval_off(
-    switch: ApprovalSwitch, asker: Principal = BOB, confirmer: Principal = ALICE
+    control: ApprovalControl, asker: Principal = BOB, confirmer: Principal = ALICE
 ) -> None:
-    """Approval off as ADR 0069, section 4, has it: one Admin asks, a second Admin confirms."""
-    asked = await switch.turn_off(asker, confirmed=True)
-    assert isinstance(asked, SwitchNow), asked
+    """Approval off as ADR 0070, section 1, has it: one Admin asks, a second Admin confirms."""
+    await lower_choice(control, "off", asker, confirmer)
+
+
+async def ask_by_risk(
+    control: ApprovalControl, asker: Principal = BOB, confirmer: Principal = ALICE
+) -> None:
+    await lower_choice(control, "ask_by_risk", asker, confirmer)
+
+
+async def lower_choice(
+    control: ApprovalControl, to: Lower, asker: Principal, confirmer: Principal
+) -> None:
+    asked = await control.ask_for(asker, to, confirmed=True)
+    assert isinstance(asked, ControlNow), asked
     if asked.waiting is None:
         return
     waiting = asked.waiting.confirmation
-    decided = await switch.decide(confirmer, waiting.id, True, waiting.digest)
+    decided = await control.decide(confirmer, waiting.id, True, waiting.digest)
     assert isinstance(decided, Confirmation), decided
 
 

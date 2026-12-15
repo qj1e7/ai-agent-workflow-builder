@@ -110,7 +110,7 @@ describe('the Settings tabs', () => {
     expect(render({ tab: 'advanced' })).not.toMatch(/How it works|What it can do/)
   })
 
-  it('keep the AI model and the team defaults on Advanced, and the approval switch with the people', () => {
+  it('keep the AI model and the team defaults on Advanced, and the approval control with the people', () => {
     const advanced = render({ tab: 'advanced' })
     expect(advanced).toMatch(/id="model-heading".*id="defaults-heading"/s)
     expect(advanced).not.toContain('id="people-heading"')

@@ -81,7 +81,7 @@ async def read_a_fix(fix_id: str, principal: CurrentPrincipal, fixes: CurrentFix
 @router.post(
     "/fixes/{fix_id}/deploy",
     status_code=202,
-    description="Deploy to live (ADR 0061), once the fix is ready. With the approval switch on, "
+    description="Deploy to live (ADR 0061), once the fix is ready. While approval is on, "
     "one Approver who isn't a party approves it first: whoever asked for the fix, answered its "
     "question or wrote the stopped version, and the person who pressed. A fix approved before "
     "Deploy to live needs no new approval. With the switch off, it goes at once. Either way the "

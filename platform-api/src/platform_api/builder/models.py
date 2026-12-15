@@ -18,11 +18,14 @@ from platform_api.builder.templates import VERSION_PATTERN
 from platform_api.orchestration import (
     AT_PATTERN,
     PACKAGE_VERSION_PATTERN,
+    ApprovalChoice,
     CardToolId,
     Day,
     Grade,
     InputKind,
     LiveCheckFixBy,
+    RiskBecause,
+    RiskLevel,
     RowKind,
     RowState,
     ScheduleHold,
@@ -324,12 +327,14 @@ class KeyRenewedView(WireModel):
 class WentLiveView(WireModel):
     """How a workflow's version in use went live, from its deploy record (ADR 0061)."""
 
-    approval: Literal["approved", "off"] = Field(
+    approval: Literal["approved", "off", "not_needed"] = Field(
         description="approved: an Approver approved its deploy. off: approval was off when "
-        "Deploy to live was pressed, so no Approver was asked."
+        "Deploy to live was pressed, so no Approver was asked. not_needed: it only reads and "
+        "reports, and the team chose Ask by risk, so it went live without one."
     )
     by: UserId = Field(
-        description="approved: the Approver, or the last of two. off: who had turned approval off."
+        description="approved: the Approver, or the last of two. off: who had turned approval off. "
+        "not_needed: who pressed Deploy to live."
     )
     approvers: list[UserId] = Field(
         default_factory=list[UserId],
@@ -534,16 +539,17 @@ class UseCaseView(WireModel):
         "again or a change with Open in n8n; or changed_in_n8n, someone changed it in n8n, "
         "so Put back does. Either way it needs an Operator (needs_you). Null otherwise.",
     )
-    deployed_with_approval_off: bool = Field(
+    deployed_without_approver: bool = Field(
         default=False,
-        description="While state is changed_outside: the version Put back writes went live by "
-        "Deploy to live while approval was off, so no Approver approved it (ADR 0061). False "
+        description="While state is changed_outside: no Approver approved the version Put back "
+        "writes, as approval was off or it only reads and reports (ADR 0061, ADR 0070). False "
         "otherwise.",
     )
     went_live: WentLiveView | None = Field(
         default=None,
         description="How its version in use went live, from its deploy record: approved by an "
-        "Approver, or with approval off and who had turned it off. Null for a draft, for one the "
+        "Approver, with approval off and who had turned it off, or with nobody asked as it only "
+        "reads and reports. Null for a draft, for one the "
         "platform turned off (changed_outside), and for a version no record counts for or with "
         "no Approver on record.",
     )
@@ -919,12 +925,17 @@ type VersionMade = Literal[
 ]
 
 
-class HighRiskView(WireModel):
-    """One block that makes a version high risk (ADR 0070, section 2)."""
+class RiskReasonView(WireModel):
+    """Why a version is more than one that only reads and reports (ADR 0070, section 2)."""
 
-    block: str
-    kind: Literal["delete", "access"]
-    words: str = Field(description="What it does, to show after the block's name.")
+    about: str | None = Field(
+        description="The block it is about, or the system for connected_by_a_party. Null for "
+        "tell_not_connected, which is about the Teams posts flow."
+    )
+    because: RiskBecause
+    words: str = Field(
+        description="What it does, to show after the quoted name, or alone when about is null."
+    )
 
 
 class DeployNeedsView(WireModel):
@@ -932,11 +943,19 @@ class DeployNeedsView(WireModel):
 
     approvers: int = Field(
         description="How many different Approvers must say yes, one after the other. 0 while "
-        "approval is off."
+        "approval is off, and under ask_by_risk for a version that only reads and reports."
     )
-    high_risk: list[HighRiskView] = Field(
-        description="Each block that deletes something or changes who has access, which is why it "
-        "needs two. Empty when it is not high risk."
+    choice: ApprovalChoice | None = Field(
+        description="What the approval control says now, or for a request already sent, what it "
+        "said at the press. Null for a request from before it had three choices."
+    )
+    level: RiskLevel | None = Field(
+        description="The version's risk level, which code works out and no model does. Null for a "
+        "request from before every press kept it."
+    )
+    reasons: list[RiskReasonView] = Field(
+        description="Why it has that level: each block that deletes something or changes who has "
+        "access for high, and whatever isn't a read for normal. Empty for reads_and_reports."
     )
     too_few: bool = Field(
         default=False,

@@ -58,7 +58,7 @@ from platform_api.orchestration import (
     TryAgain,
     WorkflowPlan,
 )
-from platform_api.orchestration.approval_switch import ApprovalSwitch
+from platform_api.orchestration.approval_control import ApprovalControl
 from platform_api.orchestration.deploy_approvals import STEPS as ASK_STEPS
 from platform_api.orchestration.people_store import People
 from platform_api.settings import GITHUB_API, settings_from_env
@@ -77,8 +77,8 @@ __all__ = ["lab"]
 
 
 async def turned_off(lab: Lab) -> None:
-    assert lab.switch is not None
-    await approval_off(lab.switch)
+    assert lab.control is not None
+    await approval_off(lab.control)
 
 
 async def record(lab: Lab, drafted_id: str) -> Any:
@@ -263,16 +263,19 @@ class Renewed:
     async def key_savers(self) -> Mapping[str, UserId]:
         return {}
 
+    async def connectors(self) -> Mapping[str, frozenset[UserId]]:
+        return {}
+
 
 async def test_the_deploy_card_says_who_renewed_a_system_s_key_last_and_when(lab: Lab):
     """ADR 0061, section 4, as the lead kept it on 4 Dec: a renewal pauses nothing, so the
     Approver reads under each system who renewed its key last, and when."""
-    assert lab.switch is not None
+    assert lab.control is not None
     renewed_at = NOW - timedelta(hours=3)
     deploys = Deploys(
         lab.db,
         lab.approvals,
-        lab.switch,
+        lab.control,
         People(lab.db),
         lab.trials,
         Rules(),
@@ -345,8 +348,8 @@ async def test_a_workflow_says_from_its_record_that_approval_was_off_and_who_tur
     """Walk 4, minor 12: the page never said approval was off at the deploy, or who turned it
     off."""
     await turned_off(lab)
-    assert lab.switch is not None
-    flipped = (await lab.switch.state()).last
+    assert lab.control is not None
+    flipped = (await lab.control.state()).last
     assert flipped is not None
 
     deployed = await lab.deployed(await lab.start(user="alice"), user="alice")
@@ -589,8 +592,8 @@ async def test_a_press_after_approval_is_turned_back_on_asks_for_a_deploy_that_g
     await given_up(lab, db)
     stuck = await record(lab, view["drafted_id"])
     assert (stuck.state, stuck.gave_up) == (stuck_at, True)
-    assert lab.switch is not None
-    await lab.switch.turn_on(BOB)
+    assert lab.control is not None
+    await lab.control.always_ask(BOB)
     lab.n8n.down, lab.trials.turned = False, None
 
     again = await lab.deploy(view["drafted_id"], view["revision"], user="alice")
@@ -723,7 +726,7 @@ async def test_a_turn_on_n8n_didn_t_finish_is_tried_again(lab: Lab):
 def restarted(lab: Lab, db: Database) -> Deploys:
     people = People(db)
     fresh = Deploys(
-        db, lab.approvals, ApprovalSwitch(db, people), people, lab.trials, Rules(), HeldNow(HELD)
+        db, lab.approvals, ApprovalControl(db, people), people, lab.trials, Rules(), HeldNow(HELD)
     )
     lab.drafted.serve_deploys(fresh)
     lab.deploys = fresh

@@ -13,7 +13,7 @@ export const plannerDeployKey = (user: string, useCaseId: string) => ['planner-d
 export const deployAgainKey = (user: string, useCaseId: string) => ['deploy-again', user, useCaseId] as const
 export const deployApprovalKey = (user: string, approvalId: string) => ['deploy-approval', user, approvalId] as const
 
-const DEPLOY_ON_ITS_WAY: ReadonlySet<NonNullable<DraftedWorkflowView['deploy']>['state']> = new Set(['pressed', 'approved', 'approval_off', 'moved', 'tested'])
+const DEPLOY_ON_ITS_WAY: ReadonlySet<NonNullable<DraftedWorkflowView['deploy']>['state']> = new Set(['pressed', 'approved', 'approval_off', 'approval_not_needed', 'moved', 'tested'])
 
 /** True while the platform moves a drafted workflow on its own: the drafter works, it is tried on practice systems, a yes is awaited, or it is being deployed to live. */
 export function stillMoving(view: (Pick<DraftedWorkflowView, 'state'> & Partial<Pick<DraftedWorkflowView, 'simulation' | 'refinement' | 'sandbox' | 'deploy'>>) | undefined): boolean {
@@ -206,7 +206,7 @@ export function useRefine(draftedId: string) {
 
 const AFTER_YES_MOVES: ReadonlySet<AfterYesView['state']> = new Set(['approved', 'testing'])
 
-const DEPLOY_MOVES: ReadonlySet<NonNullable<DeployApprovalView['deploy']>['state']> = new Set(['pressed', 'approved', 'approval_off', 'moved', 'tested'])
+const DEPLOY_MOVES: ReadonlySet<NonNullable<DeployApprovalView['deploy']>['state']> = new Set(['pressed', 'approved', 'approval_off', 'approval_not_needed', 'moved', 'tested'])
 
 /**
  * True while the approval page can change without a press: the approval still waits, so another Approver may decide or its draft be
@@ -240,7 +240,7 @@ export function useDecideDeploy(approvalId: string) {
   })
 }
 
-const PLANNER_MOVES: ReadonlySet<NonNullable<PlannerDeployView['deploy']>['state']> = new Set(['pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested'])
+const PLANNER_MOVES: ReadonlySet<NonNullable<PlannerDeployView['deploy']>['state']> = new Set(['pressed', 'waiting', 'approved', 'approval_off', 'approval_not_needed', 'moved', 'tested'])
 
 /** True while a Planner layout's deploy still moves without a press: it waits for an Approver, or it is being moved, tested and turned on. A deploy n8n didn't take stands still. */
 export function plannerMoving(view: Pick<PlannerDeployView, 'deploy'> | undefined): boolean {

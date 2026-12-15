@@ -3,7 +3,19 @@
   "can_deploy": false,
   "why_not_deploy": "No system it uses has changed since it was deployed, so put back the approved version instead.",
   "approval_off": false,
-  "needs": null,
+  "needs": {
+    "approvers": 1,
+    "choice": "always_ask",
+    "level": "normal",
+    "reasons": [
+      {
+        "about": "Create ticket",
+        "because": "change",
+        "words": "changes something"
+      }
+    ],
+    "too_few": false
+  },
   "changed_in_n8n": false,
   "through_sandbox": false,
   "moved": [],

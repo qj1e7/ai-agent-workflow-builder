@@ -52,7 +52,7 @@ async def test_neither_who_set_the_time_nor_who_moved_it_approves_a_scheduled_ru
     created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
     assert created.status_code == 201, created.text
     use_case_id = created.json()["use_case_id"]
-    await c.switch.turn_on(BOB)
+    await c.control.always_ask(BOB)
     assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
     await edit(c, use_case_id, "carol")
     assert (await c.v.view(use_case_id))["schedule"]["owner_name"] == "Carol"
@@ -74,7 +74,7 @@ async def test_neither_who_set_the_time_nor_whose_change_moved_it_approves_a_sch
     await planner.approval_off()
     assert (await planner.press(use_case_id, "carol")).status_code == 200
     await planner.work()
-    await c.switch.turn_on(BOB)
+    await c.control.always_ask(BOB)
     assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
     assert (await c.v.view(use_case_id))["schedule"]["owner_name"] == "Alice"
     change = await c.open(use_case_id, "carol")
@@ -176,7 +176,7 @@ async def test_who_took_a_draft_s_time_over_or_moved_it_approves_no_scheduled_ru
     created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
     assert created.status_code == 201, created.text
     use_case_id = created.json()["use_case_id"]
-    await c.switch.turn_on(BOB)
+    await c.control.always_ask(BOB)
     assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
     await dave_takes_it_over(c, use_case_id, 1)
     await edit(c, use_case_id, "carol")
@@ -198,7 +198,7 @@ async def test_who_took_a_draft_s_time_over_stays_a_party_when_done_is_lost_afte
     created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
     assert created.status_code == 201, created.text
     use_case_id = created.json()["use_case_id"]
-    await c.switch.turn_on(BOB)
+    await c.control.always_ask(BOB)
     assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
     await dave_takes_it_over(c, use_case_id, 1)
     change = await c.open(use_case_id, "carol")
@@ -281,7 +281,7 @@ async def live_with_the_time_dave_took_over(c: ChangeLab, body: dict[str, Any] =
     await planner.approval_off()
     assert (await planner.press(use_case_id, "carol")).status_code == 200
     await planner.work()
-    await c.switch.turn_on(BOB)
+    await c.control.always_ask(BOB)
     assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
     await dave_takes_it_over(c, use_case_id, 2)
     return str(use_case_id)

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import approvalOff from '../../../../contracts/fixtures/builder/planner-deploy.approval-off.json'
+import readsOnly from '../../../../contracts/fixtures/builder/planner-deploy.reads-only.json'
 import draft from '../../../../contracts/fixtures/builder/use-case.draft.json'
 import ready from '../../../../contracts/fixtures/builder/planner-deploy.ready.json'
 import testFailed from '../../../../contracts/fixtures/builder/planner-deploy.test-failed.json'
@@ -132,7 +133,12 @@ describe('a draft on its page and in the panel', () => {
     expect(text(html)).not.toContain('didn’t pass')
   })
 
-  it('says the approval is off while the switch is off, and the one button deploys', () => {
+  it('says why one that only reads goes live without an Approver, and the one button deploys', () => {
+    expect(text(draw(DRAFT, ALICE, readsOnly))).toContain('It only reads and reports, so it goes live without an Approver.')
+    expect(buttons(draw(DRAFT, ALICE, readsOnly))).toEqual(['Deploy to live'])
+  })
+
+  it('says the approval is off while it is off, and the one button deploys', () => {
     expect(text(draw(DRAFT, ALICE, approvalOff))).toContain('Approval is off, so it goes live as soon as you deploy it.')
     expect(buttons(draw(DRAFT, ALICE, approvalOff))).toEqual(['Deploy to live'])
   })

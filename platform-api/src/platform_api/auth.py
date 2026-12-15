@@ -434,15 +434,15 @@ def _without_default(schema: dict[str, Any]) -> None:
     schema.pop("default", None)
 
 
-class ApprovalSwitchChange(WireModel):
-    by: UserId = Field(description="Who turned it on, or who asked to turn it off.")
+class ApprovalChange(WireModel):
+    by: UserId = Field(description="Who moved to it, or who asked for it when it took two Admins.")
     by_name: str
     at: datetime
     confirmed_by: UserId | None = Field(
         default=None,
         json_schema_extra=_without_default,
-        description="The second Admin who confirmed turning it off (ADR 0069, section 4). Null "
-        "for turning it on, and for a switch an Approver turned off alone before then.",
+        description="The second Admin who confirmed it (ADR 0070, section 1). Null for moving to "
+        "Always ask, which one Admin does at once.",
     )
     confirmed_by_name: str | None = Field(default=None, json_schema_extra=_without_default)
 
@@ -492,11 +492,11 @@ class Me(WireModel):
         description="The team time zone, such as Asia/Singapore, from the TEAM_TIME_ZONE "
         "setting. Every time the Portal shows without naming a zone is in it.",
     )
-    approval_off: ApprovalSwitchChange | None = Field(
+    approval_off: ApprovalChange | None = Field(
         default=None,
         json_schema_extra=_without_default,
-        description="Who asked to turn the approval switch off, the second Admin who confirmed "
-        "it, and when, while it is off, so every screen can say so. Null while it is on.",
+        description="Who asked to turn approval off, the second Admin who confirmed it, and when, "
+        "while it is off, so every screen can say so. Null while it is on.",
     )
     real_person: RealPerson | None = Field(
         default=None,
@@ -541,11 +541,11 @@ async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
         )
     principal = signed_in.person
     # Set once the platform's services are wired. Before that, nobody edits in n8n here, and the
-    # approval switch is on, as the platform is set up.
+    # approval is on, as the platform is set up.
     editing = getattr(request.app.state, "n8n_editing", None)
     offered = bool(editing is not None and editing.offered)
-    switch: ApprovalNow | None = getattr(request.app.state, "approval_switch", None)
-    off = None if switch is None else await switch.turned_off()
+    control: ApprovalNow | None = getattr(request.app.state, "approval_control", None)
+    off = None if control is None else await control.turned_off()
     real = principal.real
     return Me(
         id=principal.user_id,
@@ -555,7 +555,7 @@ async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
         time_zone=zone,
         approval_off=None
         if off is None
-        else ApprovalSwitchChange(
+        else ApprovalChange(
             by=off.by,
             by_name=off.by_name,
             at=off.at,

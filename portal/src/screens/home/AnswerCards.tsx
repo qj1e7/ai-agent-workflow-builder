@@ -295,7 +295,7 @@ export function RefusedCard({ reply, typed, page, used, onUse }: { reply: Extrac
   const { rest } = operator ? refusalNext(reply) : { rest: null }
   const newest = useMainButton()
   const main = operator ? newest : 'secondary'
-  // The crossed part above says who changes the approval switch and where, so no card says it again.
+  // The crossed part above says who changes the approval control and where, so no card says it again.
   if (reply.reason === 'approval_switch') return null
   return (
     <Card

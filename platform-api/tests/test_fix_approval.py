@@ -506,7 +506,7 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
             places=places,
         )
         approvals.serve(drafted)
-        deploys, trials, switch = deploys_for(timed, approvals, drafted, people)
+        deploys, trials, control = deploys_for(timed, approvals, drafted, people)
         log = ActivityLog(timed)
         layouts = FixLayouts(Facts(), n8n, "https://portal.example", TEAM_TIME_ZONE.key)
         runtime, records, models, tries = Runtime(), Records(), Models(), Tries(db=timed)
@@ -530,7 +530,7 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
         app.state.fixes = fixes
         app.state.activity_log = log
         app.state.fix_parts = FixParts(layouts, None, None, fixes, fixes)
-        app.state.approval_switch = switch
+        app.state.approval_control = control
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             lab = Lab(
@@ -543,7 +543,7 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
                 client,
                 deploys=deploys,
                 trials=trials,
-                switch=switch,
+                control=control,
             )
             yield FixLab(
                 lab,
@@ -1952,8 +1952,8 @@ async def test_a_press_with_approval_off_while_a_fix_waits_runs_its_write_lines(
     fitting(fix_lab.places)
     waiting = await fix_lab.pressed()
     asked = unfit(fix_lab.places)
-    assert fix_lab.lab.switch is not None
-    await approval_off(fix_lab.lab.switch)
+    assert fix_lab.lab.control is not None
+    await approval_off(fix_lab.lab.control)
 
     with tracked():
         shown = await fix_lab.view(waiting["fix_id"])

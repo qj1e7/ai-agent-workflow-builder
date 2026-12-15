@@ -46,7 +46,7 @@ from platform_api.builder.redeploys import DEPLOYING as DEPLOYING_AGAIN
 from platform_api.builder.redeploys import WAITING as WAITS_FOR_AN_APPROVER_AGAIN
 from platform_api.contracts.cards_stories import INSTRUCTION, USE_CASE_NAME, VALUES
 from platform_api.contracts.cards_stories import USE_CASE as AGENT_USE_CASE
-from platform_api.contracts.drafted_stories import NEEDS_TWO
+from platform_api.contracts.drafted_stories import NEEDS_ONE, NEEDS_TWO, NORMAL_OFF, READS_ONLY
 from platform_api.contracts.stories import (
     ALICE,
     BOB,
@@ -315,13 +315,15 @@ READY_TO_DEPLOY = PlannerDeployView(
     can_deploy=True,
     why_not_deploy=None,
     approval_off=False,
+    needs=NEEDS_ONE,
     deploy=None,
     approval_link=None,
     approval_steps=STEPS,
 )
 PLANNER_DEPLOYS: dict[str, PlannerDeployView] = {
     "ready": READY_TO_DEPLOY,
-    "approval-off": READY_TO_DEPLOY.model_copy(update={"approval_off": True}),
+    "approval-off": READY_TO_DEPLOY.model_copy(update={"approval_off": True, "needs": NORMAL_OFF}),
+    "reads-only": READY_TO_DEPLOY.model_copy(update={"needs": READS_ONLY, "approval_steps": []}),
     "waiting": READY_TO_DEPLOY.model_copy(
         update={
             "can_deploy": False,
@@ -335,7 +337,12 @@ PLANNER_DEPLOYS: dict[str, PlannerDeployView] = {
     ),
     "on": READY_TO_DEPLOY.model_copy(update={"can_deploy": False, "deploy": _deploy("on")}),
     "on-approval-off": READY_TO_DEPLOY.model_copy(
-        update={"can_deploy": False, "approval_off": True, "deploy": _deploy("on", "off")}
+        update={
+            "can_deploy": False,
+            "approval_off": True,
+            "needs": NORMAL_OFF,
+            "deploy": _deploy("on", "off"),
+        }
     ),
     "test-failed": READY_TO_DEPLOY.model_copy(
         update={"deploy": _deploy("test_failed", words=never_live(TEST_FAILED))}
@@ -380,6 +387,7 @@ READY_AGAIN = DeployAgainView(
     can_deploy=True,
     why_not_deploy=None,
     approval_off=False,
+    needs=NEEDS_ONE,
     changed_in_n8n=False,
     through_sandbox=False,
     moved=[JIRA_MOVED],
@@ -388,7 +396,7 @@ READY_AGAIN = DeployAgainView(
 )
 DEPLOY_AGAIN: dict[str, DeployAgainView] = {
     "ready": READY_AGAIN,
-    "approval-off": READY_AGAIN.model_copy(update={"approval_off": True}),
+    "approval-off": READY_AGAIN.model_copy(update={"approval_off": True, "needs": NORMAL_OFF}),
     "waiting": READY_AGAIN.model_copy(
         update={
             "can_deploy": False,
@@ -445,6 +453,10 @@ LIVE_WITH_APPROVAL_OFF = TURNED_ON.model_copy(
     }
 )
 """Deployed to live while Bob had turned approval off (walk 4 of 4 Dec 2026, minor 12)."""
+LIVE_READS_ONLY = TURNED_ON.model_copy(
+    update={"went_live": WentLiveView(approval="not_needed", by=UserId("alice"), off_since=None)}
+)
+"""Deployed to live by Alice under Ask by risk: it only reads and reports (ADR 0070)."""
 
 
 def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
@@ -452,7 +464,7 @@ def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
         "builder/use-case.paused.json": PAUSED,
         "builder/use-case.changed-outside.json": CHANGED_OUTSIDE,
         "builder/use-case.changed-outside.approval-off.json": CHANGED_OUTSIDE.model_copy(
-            update={"deployed_with_approval_off": True}
+            update={"deployed_without_approver": True}
         ),
         "builder/use-case.put-back.json": PUT_BACK,
         "builder/use-case.held.json": HELD,
@@ -481,6 +493,7 @@ def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
         "builder/use-case.draft.json": DRAFT_USE_CASE,
         "builder/use-case.turned-on.json": TURNED_ON,
         "builder/use-case.live-approval-off.json": LIVE_WITH_APPROVAL_OFF,
+        "builder/use-case.live-reads-only.json": LIVE_READS_ONLY,
         **{f"builder/planner-deploy.{name}.json": view for name, view in PLANNER_DEPLOYS.items()},
         **{f"builder/deploy-again.{name}.json": view for name, view in DEPLOY_AGAIN.items()},
     }

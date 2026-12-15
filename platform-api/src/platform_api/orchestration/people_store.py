@@ -8,7 +8,7 @@ import psycopg
 
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration import people as rules
-from platform_api.orchestration.approval_switch import close_off_asked_by
+from platform_api.orchestration.approval_control import close_choice_asked_by
 from platform_api.orchestration.confirmations import (
     LOCK_PEOPLE,
     ROLE_KINDS,
@@ -203,8 +203,9 @@ class ModelAddress:
 
 
 @dataclass(frozen=True)
-class ApprovalOff:
-    """The confirmation is a request to turn approval off, which ApprovalSwitch decides."""
+class ChoiceAsked:
+    """The confirmation asks for a lower choice of the approval control, which ApprovalControl
+    decides."""
 
     confirmation: Confirmation
 
@@ -240,7 +241,7 @@ class HistoryLine:
 type Pending = frozenset[tuple[Role, UserId]]
 type ChangeResult = PersonRow | Refused | NotFound
 type Rule = Callable[[Person, Sequence[Person], Person, Pending], Changed | Asked | Refused]
-type DecideResult = Decided | DecideRefused | ModelAddress | ApprovalOff | NotFound
+type DecideResult = Decided | DecideRefused | ModelAddress | ChoiceAsked | NotFound
 
 
 class People:
@@ -527,7 +528,7 @@ class People:
             if about is not None and about.id != left.id:
                 await self._drop_if_roleless(uow, me.id, me_real, about)
         await close_address_asked_by(uow, left.id, left.display, me.id, me_real, why)
-        await close_off_asked_by(uow, left.id, left.display, me.id, me_real, why)
+        await close_choice_asked_by(uow, left.id, left.display, me.id, me_real, why)
 
     async def _drop_if_roleless(
         self, uow: UnitOfWork, by: UserId, by_real: UserId | None, person: Person
@@ -594,7 +595,7 @@ class People:
 
     async def confirmations(self, viewer: Principal) -> list[ConfirmationRow]:
         """Every setup change waiting for a second Admin, and why the viewer may not decide each.
-        A request to turn approval off that ended after 24 hours is left out."""
+        A request for Ask by risk or Off that ended after 24 hours is left out."""
         async with self._db.transaction("orchestration") as uow:
             people = {p.id: p for p in await self._store.all(uow)}
             open_ones = await self._confirmations.open_ones(uow)
@@ -645,8 +646,8 @@ class People:
                 return NotFound()
             if confirmation.kind is ConfirmationKind.MODEL_ADDRESS:
                 return ModelAddress(confirmation)
-            if confirmation.kind is ConfirmationKind.APPROVAL_OFF:
-                return ApprovalOff(confirmation)
+            if confirmation.kind is ConfirmationKind.APPROVAL:
+                return ChoiceAsked(confirmation)
             role = confirmation.role
             assert role is not None
             people = await self._store.all(uow)

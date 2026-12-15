@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from platform_api.auth import SETTINGS_EDITORS_ONLY, SIGNED_IN, CurrentPrincipal, SettingsEditor
-from platform_api.orchestration.approval_switch import ApprovalSwitch, NothingWaiting
+from platform_api.orchestration.approval_control import ApprovalControl, NothingWaiting
 from platform_api.orchestration.confirmations import (
     HISTORY_SHOWN,
     Confirmation,
@@ -33,7 +33,7 @@ from platform_api.orchestration.people import (
     Refused,
 )
 from platform_api.orchestration.people_store import (
-    ApprovalOff,
+    ChoiceAsked,
     ConfirmationRow,
     Decided,
     HistoryLine,
@@ -43,7 +43,7 @@ from platform_api.orchestration.people_store import (
     PersonRow,
 )
 from platform_api.orchestration.sandbox_staff import AccountState, SandboxStaff
-from platform_api.orchestration.settings_http import CurrentApprovalSwitch, CurrentModelSettings
+from platform_api.orchestration.settings_http import CurrentApprovalControl, CurrentModelSettings
 from platform_api.shared import Principal, Role, UserId
 from platform_api.wire import ErrorBody, WireIn, WireModel, error_response
 
@@ -134,7 +134,7 @@ class ConfirmationOut(WireModel):
         "Null otherwise."
     )
     ends_at: datetime | None = Field(
-        description="When a request to turn approval off ends unconfirmed. Null otherwise."
+        description="When a request for Ask by risk or Off ends unconfirmed. Null otherwise."
     )
     digest: str = Field(description="Quote it in the decision, so it applies to this entry only.")
     asked_by: UserId
@@ -511,7 +511,7 @@ async def remove_person(
     "/api/v1/confirmations",
     tags=["people"],
     description="The setup changes waiting for a second Admin, and whether you may decide each. "
-    "A request to turn approval off that ended after 24 hours is left out.",
+    "A request for Ask by risk or Off that ended after 24 hours is left out.",
     responses=SIGNED_IN,
 )
 async def list_confirmations(
@@ -557,7 +557,7 @@ async def decide_confirmation(
     principal: CurrentPrincipal,
     people: CurrentPeople,
     model_settings: CurrentModelSettings,
-    switch: CurrentApprovalSwitch,
+    control: CurrentApprovalControl,
 ) -> ConfirmationDecidedOut | JSONResponse:
     decision = (
         ConfirmationDecision.CONFIRMED
@@ -576,18 +576,18 @@ async def decide_confirmation(
             return await _decide_address(
                 confirmation, principal, decision, body.digest, people, model_settings
             )
-        case ApprovalOff(confirmation):
-            return await _decide_off(confirmation, principal, decision, body.digest, switch)
+        case ChoiceAsked(confirmation):
+            return await _decide_choice(confirmation, principal, decision, body.digest, control)
 
 
-async def _decide_off(
+async def _decide_choice(
     confirmation: Confirmation,
     principal: Principal,
     decision: ConfirmationDecision,
     digest: str,
-    switch: ApprovalSwitch,
+    control: ApprovalControl,
 ) -> ConfirmationDecidedOut | JSONResponse:
-    result = await switch.decide(
+    result = await control.decide(
         principal, confirmation.id, decision is ConfirmationDecision.CONFIRMED, digest
     )
     match result:
@@ -645,7 +645,7 @@ def decided_out(confirmation: Confirmation) -> ConfirmationDecidedOut:
 @router.get(
     "/api/v1/settings/history",
     tags=["settings"],
-    description="Every change to people, roles, the AI model and the approval switch: who asked, "
+    description="Every change to people, roles, the AI model and the approval control: who asked, "
     "and who confirmed.",
     responses=SIGNED_IN,
 )

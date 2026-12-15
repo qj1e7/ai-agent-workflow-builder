@@ -623,7 +623,7 @@ describe('a refusal', () => {
     expect(html).toContain('<p>You can’t approve your own work. You wrote <q>approve it myself</q>.</p>')
   })
 
-  it('sends the person to Settings for the approval switch once, with no button (walk 5, B4-02)', () => {
+  it('sends the person to Settings for the approval control once, with no button (walk 5, B4-02)', () => {
     const reply = refusedSwitch as PlannerReply
     const said = `${text(draw(reply, { leftovers: true }))} ${text(draw(reply))}`
     expect(said.split('Only an Admin can change this in Settings, Approval.'), 'the crossed part says it, so the card does not again').toHaveLength(2)

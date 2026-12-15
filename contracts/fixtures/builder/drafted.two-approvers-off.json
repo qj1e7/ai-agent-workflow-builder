@@ -659,10 +659,12 @@
   "approval_off": true,
   "needs": {
     "approvers": 0,
-    "high_risk": [
+    "choice": "off",
+    "level": "high",
+    "reasons": [
       {
-        "block": "Delete the old ticket",
-        "kind": "delete",
+        "about": "Delete the old ticket",
+        "because": "delete",
         "words": "deletes something"
       }
     ],

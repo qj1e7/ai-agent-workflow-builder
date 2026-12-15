@@ -7,11 +7,11 @@ import { anywayWord, CHANGE, checkOf, CHECKING, FIX_IT, sendWord, sentLine, stop
 
 export interface SendWay {
   readonly simulation: SimulationView | null | undefined
-  /** The approval switch: while it is off the one button deploys, and the line says it went live. */
-  readonly approvalOff: boolean
+  /** Nobody has to approve this version, so the one button deploys, and the line says it went live (ADR 0070, section 4). */
+  readonly atOnce: boolean
   readonly start: (() => Promise<unknown>) | null
   readonly read: () => Promise<SimulationView | null | undefined>
-  /** Asks for the deploy approval, or deploys with approval off, by the calls Deploy to live makes. */
+  /** Asks for the deploy approval, or deploys when nobody has to approve it, by the calls Deploy to live makes. */
   readonly deploy: () => Promise<unknown>
   /** A fix this draft is offered, or null: Fix it for me on a change, Refine it on a drafted workflow. Null shows Change instead. */
   readonly fix: (() => Promise<unknown>) | null
@@ -45,7 +45,7 @@ export interface Send {
 }
 
 /**
- * A draft's one button and its one line (ADR 0066, point 2). Send for approval, or Deploy to live with approval off, tries the
+ * A draft's one button and its one line (ADR 0066, point 2). Send for approval, or Deploy to live when nobody has to approve it, tries the
  * version on practice copies first when it hasn't been tried. A failed case, or practice that gave no answer, sends nothing: the
  * button is then Fix it where a fix is offered, Try again when nothing was tried, else Change, and Send anyway sits in More.
  */
@@ -75,7 +75,7 @@ export function useSend(way: SendWay): Send {
       ? undefined
       : run(async () => {
           const result = await trySend({ simulation: way.simulation, start: way.start, read: way.read, deploy: way.deploy, anyway, onChecking: () => setPhase('checking') })
-          setSent(result.sent ? sentLine(result.check, { approvalOff: way.approvalOff, anyway, live: result.live }) : null)
+          setSent(result.sent ? sentLine(result.check, { atOnce: result.atOnce ?? way.atOnce, anyway, live: result.live }) : null)
         }, 'sending')
 
   const stopped = check?.stops === true && sent === null
@@ -110,7 +110,7 @@ export function useSend(way: SendWay): Send {
     } else {
       button = (
         <Button {...common} loading={phase !== 'idle'} disabled={way.disabled === true} onClick={() => press(false)}>
-          {sendWord(way.approvalOff)}
+          {sendWord(way.atOnce)}
         </Button>
       )
     }
@@ -122,7 +122,7 @@ export function useSend(way: SendWay): Send {
     working: phase !== 'idle',
     sent: sent !== null,
     button,
-    anyway: stopped ? { key: 'anyway', label: anywayWord(way.approvalOff), onSelect: () => press(true) } : null,
+    anyway: stopped ? { key: 'anyway', label: anywayWord(way.atOnce), onSelect: () => press(true) } : null,
     problem,
     changeIsButton: kind === 'change' && way.change !== null,
     fixIsButton: kind === 'fix',

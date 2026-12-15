@@ -8,7 +8,7 @@ import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stage
 import { faceId } from '../agents/agents'
 import { renewedWords } from '../settings/systems'
 import { heldWords, repeatWords, upgradeTicketWords } from '../software/software'
-import { againLines, curly, movedLine, proposalRule, type DeployLine } from '../drafted/drafted'
+import { againLines, curly, LIVE_UNASKED, movedLine, proposalRule, type DeployLine } from '../drafted/drafted'
 import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, UNKNOWN_PUBLISHER } from './n8nChange'
 import { livePageLine, opensInN8n } from '../liveCheckWords'
 import { STATE_LABEL, type WorkflowState } from './stateWords'
@@ -605,7 +605,7 @@ export interface Banner {
 
 interface BannerFacts {
   readonly useCase: Pick<UseCaseView, 'use_case_id' | 'template' | 'state' | 'next_run_at' | 'schedule' | 'last_run'> &
-    Partial<Pick<UseCaseView, 'grade' | 'findings' | 'blocks' | 'deleted_in_n8n_at' | 'version' | 'move_refused' | 'made_in_n8n_by' | 'start_refused' | 'not_deployed' | 'changed_outside' | 'deployed_with_approval_off'>>
+    Partial<Pick<UseCaseView, 'grade' | 'findings' | 'blocks' | 'deleted_in_n8n_at' | 'version' | 'move_refused' | 'made_in_n8n_by' | 'start_refused' | 'not_deployed' | 'changed_outside' | 'deployed_without_approver'>>
   readonly viewer: Viewer
   readonly now: Date
   readonly nameOf: NameOf
@@ -643,7 +643,7 @@ const PUT_BACK_WORDS: Readonly<Record<PutBackOf, PutBackWords>> = {
   },
 }
 
-export const putBackOf = (useCase: { readonly deployed_with_approval_off?: boolean | undefined }): PutBackOf => (useCase.deployed_with_approval_off === true ? 'deployed' : 'approved')
+export const putBackOf = (useCase: { readonly deployed_without_approver?: boolean | undefined }): PutBackOf => (useCase.deployed_without_approver === true ? 'deployed' : 'approved')
 export const putBackButton = (of: PutBackOf): string => PUT_BACK_WORDS[of].button
 
 /** The drift mark's banner, as the sketch says it: what happened, what n8n runs now that differs, and the next step for this person. */
@@ -692,7 +692,7 @@ const whatMoved = (changes: readonly string[]): string => curly(changes.join(' '
  * `movedStep`, or what changed in n8n and Put back. The chat's answer about it says these, so the two never offer different steps.
  * The sandbox the page may also offer for a change made in n8n is left out, as the answer can't tell whether one is linked.
  */
-export function turnedOffWhy(useCase: Pick<UseCaseView, 'turned_off' | 'changed_outside'> & Partial<Pick<UseCaseView, 'deployed_with_approval_off'>>, operator: boolean, step: string | null): string {
+export function turnedOffWhy(useCase: Pick<UseCaseView, 'turned_off' | 'changed_outside'> & Partial<Pick<UseCaseView, 'deployed_without_approver'>>, operator: boolean, step: string | null): string {
   const changes = useCase.changed_outside ?? []
   if (useCase.turned_off !== 'system_moved') return `It was changed outside the platform. ${changedOutsideNext(changes, false, operator, putBackOf(useCase))}`
   return [whatMoved(changes) || 'A system it uses changed.', step].filter((part) => part !== null).join(' ')
@@ -874,20 +874,23 @@ export function pageOf({ banner, viewer, state, mayChange, changeWaits, liveChec
 
 /**
  * How the version in use went live, from its deploy record, in the sketch's deploy line: "Approved by Bob, and deployed to live.", or
- * "Deployed to live with approval off." with who turned approval off and when, as the banner says it. Null when no record says.
+ * "Deployed to live with approval off." with who turned approval off and when, as the banner says it, or that it only reads and reports with
+ * who deployed it (ADR 0070, section 6). Null when no record says.
  */
 export function wentLiveWords(useCase: Pick<UseCaseView, 'went_live'>, now: Date, nameOf: NameOf): string | null {
   const live = useCase.went_live
   if (!live) return null
   if (live.approval === 'approved') return `Approved by ${andList((live.approvers?.length ? live.approvers : [live.by]).map(nameOf))}, and deployed to live.`
+  if (live.approval === 'not_needed') return `${LIVE_UNASKED} ${nameOf(live.by)} deployed it.`
   const when = live.off_since ? ` ${runWhen(live.off_since, now).replace(/^Today/, 'today')}` : ''
   return `Deployed to live with approval off. ${nameOf(live.by)} turned it off${when}.`
 }
 
-/** How the version in use went live, in a few words for the History fold's summary. Approval being off shows without opening the fold. Null when no record says. */
+/** How the version in use went live, in a few words for the History fold's summary. That nobody approved it shows without opening the fold. Null when no record says. */
 export function wentLiveShort(useCase: Pick<UseCaseView, 'went_live'>, nameOf: NameOf): string | null {
   const live = useCase.went_live
   if (!live) return null
+  if (live.approval === 'not_needed') return 'deployed without an Approver'
   return live.approval === 'approved' ? `approved by ${nameOf(live.by)}` : 'deployed with approval off'
 }
 

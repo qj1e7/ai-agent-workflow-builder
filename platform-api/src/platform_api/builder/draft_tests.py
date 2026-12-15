@@ -19,10 +19,10 @@ from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol
 
 from platform_api.builder.deploys import (
+    Control,
     Deploy,
     Passed,
     Stop,
-    Switch,
     Systems,
     newest_and_going,
     reached_at,
@@ -32,7 +32,7 @@ from platform_api.builder.deploys import (
 from platform_api.builder.lifecycle import Draft, lifecycle_of
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.legacy_words import DRAFT_CHECK_PASSED_BEFORE
-from platform_api.orchestration import ApprovalOff, SettingsCheck
+from platform_api.orchestration import ApprovalOff, AskByRisk, SettingsCheck
 from platform_api.shared import UserId, new_id
 
 log = logging.getLogger(__name__)
@@ -51,6 +51,7 @@ CHANGED_SINCE: Final = "It changed since its last test."
 SYSTEM_MOVED: Final = "A system it uses changed since."
 APPROVAL_ON: Final = "Approval is on now."
 APPROVAL_TURNED_ON: Final = "Approval was turned on since."
+CHOICE_CHANGED: Final = "An Admin changed how approval works since."
 TOO_OLD: Final = "Its last test was over 7 days ago."
 TEST_GOING: Final = "A check is already going."
 DEPLOY_TESTING: Final = "Deploy to live is testing it now."
@@ -103,11 +104,11 @@ class NewestOf(Protocol):
 
 class DraftTests:
     def __init__(
-        self, db: Database, deploys: NewestOf, switch: Switch, systems: Systems, runs: RunEnds
+        self, db: Database, deploys: NewestOf, control: Control, systems: Systems, runs: RunEnds
     ) -> None:
         self._db = db
         self._deploys = deploys
-        self._switch = switch
+        self._control = control
         self._systems = systems
         self._runs = runs
 
@@ -309,7 +310,7 @@ class DraftTests:
             newest is None
             or newest.state != "test_failed"
             or newest.test_run_id is None
-            or newest.approval not in ("asked", "off")
+            or newest.approval not in ("asked", "off", "not_needed")
             or newest.n8n_workflow_id is None
             or newest.n8n_workflow_id != use_case["n8n_workflow_id"]
             or newest.n8n_version_id is None
@@ -338,11 +339,17 @@ class DraftTests:
         if newest.approval == "off":
             # Off at the deploy's press, so no Approver saw it. Any flip since means an Approver
             # turned it on, even if it is off again now.
-            state = await self._switch.state()
+            state = await self._control.state()
             if not isinstance(state, ApprovalOff):
                 return Refused(no_longer(APPROVAL_ON))
             if state.last.at != newest.approval_off_at:
                 return Refused(no_longer(APPROVAL_TURNED_ON))
+        if newest.approval == "not_needed":
+            # Nobody saw it, as it only reads and reports. Any other choice since means an Admin
+            # wanted another look, or none at all, even if it is Ask by risk again now.
+            state = await self._control.state()
+            if not isinstance(state, AskByRisk) or state.last.at > newest.pressed_at:
+                return Refused(no_longer(CHOICE_CHANGED))
         failed_at = await reached_at(conn, newest.deploy_id, "test_failed")
         if failed_at is None or self._db.clock() - failed_at > WINDOW:
             return Refused(no_longer(TOO_OLD))

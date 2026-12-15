@@ -67,7 +67,7 @@ function pollEvery(options: QueryOptions | undefined): number | false {
   return options?.poll ? POLL_MS : false
 }
 
-/** How often the shell reads who is signed in again, so a fact on it that another person changes (the approval switch) shows without a reload. */
+/** How often the shell reads who is signed in again, so a fact on it that another person changes (the approval control) shows without a reload. */
 export const ME_REFRESH_MS = 15_000
 
 export function useMe(enabled = true, refreshMs?: number) {

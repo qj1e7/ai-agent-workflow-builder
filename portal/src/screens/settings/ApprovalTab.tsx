@@ -1,167 +1,209 @@
 import { useState } from 'react'
-import { useApprovalSwitch, useDecideConfirmation, useSetApproval } from '../../api/settingsQueries'
-import type { ApprovalSwitchIn, ApprovalSwitchView } from '../../api/types'
+import { useApprovalControl, useDecideConfirmation, useSetApproval } from '../../api/settingsQueries'
+import type { ApprovalChoice, ApprovalChoiceIn, ApprovalControlView } from '../../api/types'
 import { Button } from '../../ui/Button'
-import { ConfirmLine } from '../../ui/ConfirmLine'
 import { Pill } from '../../ui/Pill'
 import { whenWords } from './settings'
 import { FieldError, History, useFocusOnNextRender, useSettingsWords } from './SettingsParts'
 import tab from './ApprovalTab.module.css'
 import styles from './Settings.module.css'
 
-export const SWITCH_NAME = 'Approve each deploy to live'
-export const SWITCH_ID = 'approval-switch'
-export const APPROVAL_WHAT =
-  'While it is on, an Approver who didn’t make a workflow checks what it reads, what it changes and what looks risky, then approves it before it goes live. While it is off, a workflow goes live as soon as an Operator deploys it.'
-export const ASK_NAME = 'Ask to turn approval off?'
-export const ASK_WORDS =
-  'A second Admin must confirm it within 24 hours. Then workflows go live as soon as an Operator deploys them, and nobody else looks first. The log keeps both names, and everyone sees a banner while it is off.'
-export const APPROVAL_NOTE = 'Runs don’t wait for anyone, unless a workflow has its own approval step. This switch never turns those steps off.'
-/** Said to everyone, the Admin who can change it and anyone who can't, in the same words (ADR 0069, section 4). */
-export const ADMIN_ONLY_WORDS = 'Only an Admin can change this. Turning it off needs a second Admin to confirm.'
+/** The three choices in the order a person reads them, from the most asked to the least (ADR 0070, section 1). */
+export const CHOICES: readonly { readonly id: ApprovalChoice; readonly name: string; readonly does: string }[] = [
+  { id: 'always_ask', name: 'Always ask', does: 'An Approver checks every workflow before it goes live.' },
+  { id: 'ask_by_risk', name: 'Ask by risk', does: 'A workflow that only reads and reports goes live without an Approver. Any other waits for one.' },
+  { id: 'off', name: 'Off', does: 'Workflows go live as soon as an Operator deploys them, and nobody else looks first.' },
+]
+export const CONTROL_NAME = 'Approval before a workflow goes live'
+export const IN_USE = 'In use'
+/** Said to everyone, the Admin who can change it and anyone who can't, in the same words. */
+export const APPROVAL_NOTES = [
+  'While approval is on, a workflow that deletes something or changes who has access needs two Approvers.',
+  'Only an Admin can change this. Ask by risk and Off need a second Admin to confirm.',
+  'This is about going live. A workflow’s own approval step still asks on each run.',
+] as const
 export const APPROVAL_HISTORY_TITLE = 'Changes to this setting'
-export const WAITING_PILL = 'Off: waiting for a second Admin'
 
-type OffRequest = NonNullable<ApprovalSwitchView['waiting']>
-
-/** The request to turn approval off while it waits. Approval stays on until a second Admin confirms it. */
-export function offRequestWords(waiting: OffRequest, myId: string | undefined): string {
-  const who = waiting.asked_by === myId ? 'You' : waiting.asked_by_name
-  return `${who} asked to turn approval off. It stays on until a second Admin confirms. The request ends ${whenWords(waiting.ends_at)}.`
+/** What each choice asks before anything is sent. Always ask needs no second Admin, so it says only what changes. */
+export const ASKS: Readonly<Record<ApprovalChoice, { readonly name: string; readonly words: string; readonly yes: string }>> = {
+  always_ask: { name: 'Use Always ask?', words: 'Every workflow then waits for an Approver before it goes live. This happens at once.', yes: 'Use Always ask' },
+  ask_by_risk: { name: 'Ask to move to Ask by risk?', words: 'A second Admin must confirm it within 24 hours. The log keeps both names.', yes: 'Ask a second Admin' },
+  off: {
+    name: 'Ask to turn approval off?',
+    words: 'A second Admin must confirm it within 24 hours. The log keeps both names, and everyone sees a banner while it is off.',
+    yes: 'Ask a second Admin',
+  },
 }
 
-export type SwitchEvent = 'press' | 'keep' | 'yes' | 'keep_on' | 'confirm_off' | 'not_now'
+const STAYS: Readonly<Record<ApprovalChoice, string>> = { always_ask: 'Approval stays at Always ask', ask_by_risk: 'Approval stays at Ask by risk', off: 'Approval stays off' }
+
+type Ask = NonNullable<ApprovalControlView['waiting']>
+
+export const waitsName = (to: Ask['to']): string => `${to === 'off' ? 'Off' : 'Ask by risk'} waits for a second Admin.`
+
+/** A request for Ask by risk or Off while it waits. The choice in use stays until a second Admin confirms it. */
+export function askedWords(waiting: Ask, now: ApprovalChoice, myId: string | undefined): string {
+  const who = waiting.asked_by === myId ? 'You' : waiting.asked_by_name
+  return `${who} asked for it. ${STAYS[now]} until a second Admin confirms. The request ends ${whenWords(waiting.ends_at)}.`
+}
+
+export type ControlEvent = { readonly kind: 'pick'; readonly choice: ApprovalChoice } | { readonly kind: 'cancel' | 'yes' | 'always_ask' }
 
 /**
- * What a press on the switch, "Keep it on" or "Yes, turn it off" does. Turning off asks first and sends nothing until the yes.
- * Turning on needs no question. The yes counts only while the question is open on a switch that is on.
+ * What picking a choice, Cancel, or the yes does. A pick sends nothing: it opens the question. Only the yes sends it, with the confirm a
+ * request for Ask by risk or Off needs. Always ask, beside a request that waits, needs no question, as it only adds the check back.
  */
-export function stepSwitch(on: boolean, asking: boolean, event: SwitchEvent): { asking: boolean; send: ApprovalSwitchIn | null } {
-  if (event === 'keep_on') return { asking: false, send: { on: true, confirmed: false } }
-  if (event === 'keep' || event === 'confirm_off' || event === 'not_now') return { asking: false, send: null }
-  if (event === 'press') return on ? { asking: true, send: null } : { asking: false, send: { on: true, confirmed: false } }
-  return on && asking ? { asking: true, send: { on: false, confirmed: true } } : { asking, send: null }
+export function stepControl(now: ApprovalChoice, picked: ApprovalChoice | null, event: ControlEvent): { picked: ApprovalChoice | null; send: ApprovalChoiceIn | null } {
+  switch (event.kind) {
+    case 'pick':
+      return { picked: event.choice === now ? null : event.choice, send: null }
+    case 'cancel':
+      return { picked: null, send: null }
+    case 'always_ask':
+      return { picked: null, send: { choice: 'always_ask', confirmed: false } }
+    case 'yes':
+      return { picked, send: picked === null || picked === now ? null : { choice: picked, confirmed: picked !== 'always_ask' } }
+  }
 }
+
+export const choiceId = (choice: ApprovalChoice): string => `approval-${choice}`
 
 interface PanelProps {
-  readonly view: ApprovalSwitchView
+  readonly view: ApprovalControlView
   readonly myId?: string | undefined
-  readonly asking: boolean
+  readonly picked: ApprovalChoice | null
   readonly busy: boolean
   readonly problem: string | undefined
-  readonly onEvent: (event: SwitchEvent) => void
+  readonly onEvent: (event: ControlEvent) => void
+  readonly onDecide: (verdict: 'confirm' | 'not_now') => void
 }
 
-export function ApprovalPanel({ view, myId, asking, busy, problem, onEvent }: PanelProps) {
-  const canChange = view.you_can_change
-  const state = view.on ? 'On' : 'Off'
-  const waiting = view.on ? view.waiting : null
+export function ApprovalPanel({ view, myId, picked, busy, problem, onEvent, onDecide }: PanelProps) {
+  const { choice: now, waiting } = view
+  const canPick = view.you_can_change && !waiting
+  const asking = canPick && picked !== null && picked !== now ? picked : null
+  const inUse = <Pill tone={now === 'off' ? 'off' : 'on'}>{IN_USE}</Pill>
   return (
     <div className={tab['set']}>
-      <div className={tab['row']}>
-        <div>
-          <h3>{SWITCH_NAME}</h3>
-          <p className={styles['small']}>{APPROVAL_WHAT}</p>
-          <p className={styles['small']}>{ADMIN_ONLY_WORDS}</p>
-        </div>
-        {canChange && !waiting ? (
-          <button
-            type="button"
-            id={SWITCH_ID}
-            role="switch"
-            aria-checked={view.on}
-            aria-label={SWITCH_NAME}
-            aria-disabled={busy || undefined}
-            className={tab['switch']}
-            onClick={() => (busy ? undefined : onEvent('press'))}
-          >
-            <i aria-hidden="true" />
-            {state}
-          </button>
-        ) : (
-          <Pill tone={view.on ? 'on' : 'off'}>{state}</Pill>
-        )}
-      </div>
-      {waiting ? (
-        <div className={tab['ask']}>
-          <Pill tone="wait">{WAITING_PILL}</Pill>
-          <p className={styles['small']}>{offRequestWords(waiting, myId)}</p>
-          {waiting.you_can_decide ? (
+      <fieldset className={tab['choices']}>
+        <legend>{CONTROL_NAME}</legend>
+        {CHOICES.filter((choice) => canPick || choice.id === now).map((choice) => {
+          const words = (
+            <span className={tab['words']}>
+              <b>{choice.name}</b>
+              <span className={styles['small']}>{choice.does}</span>
+            </span>
+          )
+          return canPick ? (
+            <label key={choice.id} className={tab['choice']}>
+              <input
+                type="radio"
+                name="approval"
+                id={choiceId(choice.id)}
+                value={choice.id}
+                checked={(picked ?? now) === choice.id}
+                disabled={busy}
+                onChange={() => onEvent({ kind: 'pick', choice: choice.id })}
+              />
+              {words}
+              {choice.id === now ? inUse : null}
+            </label>
+          ) : (
+            <div key={choice.id} id={choiceId(choice.id)} tabIndex={-1} className={tab['choice']}>
+              {words}
+              {inUse}
+            </div>
+          )
+        })}
+      </fieldset>
+      {/* The focus stays on the choices, so the arrow keys can move past one. The words are read out as they appear. */}
+      <div aria-live="polite">
+        {asking !== null ? (
+          <div className={tab['ask']} role="group" aria-label={ASKS[asking].name}>
+            <p>
+              <b>{ASKS[asking].name}</b> {ASKS[asking].words}
+            </p>
             <span className={styles['buttons']}>
-              <Button loading={busy} onClick={() => onEvent('not_now')}>
-                Not now
-              </Button>
-              <Button variant="approve" loading={busy} onClick={() => onEvent('confirm_off')}>
-                Confirm, turn approval off
+              <Button onClick={() => onEvent({ kind: 'cancel' })}>Cancel</Button>
+              <Button variant="primary" loading={busy} onClick={() => onEvent({ kind: 'yes' })}>
+                {ASKS[asking].yes}
               </Button>
             </span>
-          ) : canChange ? (
+          </div>
+        ) : null}
+      </div>
+      {waiting ? (
+        <div className={tab['ask']} role="group" aria-label="Waiting for a second Admin">
+          <p>
+            <b>{waitsName(waiting.to)}</b> {askedWords(waiting, now, myId)}
+          </p>
+          {view.you_can_change ? (
             <span className={styles['buttons']}>
-              <Button loading={busy} onClick={() => onEvent('keep_on')}>
-                Keep approval on
-              </Button>
+              {waiting.you_can_decide ? (
+                <>
+                  <Button loading={busy} onClick={() => onDecide('not_now')}>
+                    Not now
+                  </Button>
+                  <Button variant="approve" loading={busy} onClick={() => onDecide('confirm')}>
+                    {waiting.to === 'off' ? 'Confirm, turn approval off' : 'Confirm, use Ask by risk'}
+                  </Button>
+                </>
+              ) : (
+                <Button loading={busy} onClick={() => onEvent({ kind: 'always_ask' })}>
+                  {now === 'always_ask' ? 'Keep Always ask' : 'Use Always ask now'}
+                </Button>
+              )}
             </span>
           ) : null}
         </div>
       ) : null}
-      {canChange && view.on && !waiting && asking ? (
-        <div className={tab['ask']}>
-          <ConfirmLine
-            groupName={ASK_NAME}
-            question={
-              <>
-                <b>{ASK_NAME}</b> {ASK_WORDS}
-              </>
-            }
-            keep="Keep it on"
-            yes="Yes, ask"
-            busy={busy}
-            onKeep={() => onEvent('keep')}
-            onYes={() => onEvent('yes')}
-          />
-        </div>
-      ) : null}
       <FieldError id="approval-problem" words={problem} />
-      <p className={styles['small']}>{APPROVAL_NOTE}</p>
+      <ul className={`${tab['notes'] ?? ''} ${styles['small'] ?? ''}`}>
+        {APPROVAL_NOTES.map((note) => (
+          <li key={note}>{note}</li>
+        ))}
+      </ul>
       <History area="approval" title={APPROVAL_HISTORY_TITLE} />
     </div>
   )
 }
 
 export function ApprovalTab({ myId }: { myId?: string | undefined } = {}) {
-  const view = useApprovalSwitch()
+  const view = useApprovalControl()
   const set = useSetApproval()
   const decide = useDecideConfirmation()
   const words = useSettingsWords()
   const focusLater = useFocusOnNextRender()
-  const [asking, setAsking] = useState(false)
+  const [picked, setPicked] = useState<ApprovalChoice | null>(null)
   const [problem, setProblem] = useState<string | undefined>()
-  const done = {
-    onSuccess: () => {
-      setAsking(false)
-      focusLater(SWITCH_ID)
-    },
+  // The button pressed goes with its question, so the focus lands on the choice then in use.
+  const back = (inUse: ApprovalChoice) => {
+    setPicked(null)
+    focusLater(choiceId(inUse))
+  }
+  const doneOn = (before: ApprovalChoice, after: ApprovalChoice) => ({
+    onSuccess: () => back(after),
     onError: (error: unknown) => {
-      setAsking(false)
+      back(before)
       setProblem(words(error, 'confirmation'))
-      focusLater(SWITCH_ID)
     },
+  })
+
+  function onEvent(event: ControlEvent) {
+    if (!view.data) return
+    const now = view.data.choice
+    const step = stepControl(now, picked, event)
+    setProblem(undefined)
+    if (event.kind === 'cancel') back(now)
+    else setPicked(step.picked)
+    if (step.send) set.mutate(step.send, doneOn(now, step.send.choice === 'always_ask' ? 'always_ask' : now))
   }
 
-  function onEvent(event: SwitchEvent) {
-    if (!view.data) return
-    const waiting = view.data.waiting
-    if ((event === 'confirm_off' || event === 'not_now') && waiting) {
-      setProblem(undefined)
-      decide.mutate({ confirmationId: waiting.confirmation_id, verdict: event === 'confirm_off' ? 'confirm' : 'not_now', digest: waiting.digest }, done)
-      return
-    }
-    const step = stepSwitch(view.data.on, asking, event)
-    setAsking(step.asking)
-    if (event === 'keep') focusLater(SWITCH_ID)
-    if (!step.send) return
+  function onDecide(verdict: 'confirm' | 'not_now') {
+    if (!view.data?.waiting) return
+    const { choice: now, waiting } = view.data
     setProblem(undefined)
-    set.mutate(step.send, done)
+    decide.mutate({ confirmationId: waiting.confirmation_id, verdict, digest: waiting.digest }, doneOn(now, verdict === 'confirm' ? waiting.to : now))
   }
 
   return (
@@ -181,7 +223,7 @@ export function ApprovalTab({ myId }: { myId?: string | undefined } = {}) {
           </div>
         </>
       ) : (
-        <ApprovalPanel view={view.data} myId={myId} asking={asking} busy={set.isPending || decide.isPending} problem={problem} onEvent={onEvent} />
+        <ApprovalPanel view={view.data} myId={myId} picked={picked} busy={set.isPending || decide.isPending} problem={problem} onEvent={onEvent} onDecide={onDecide} />
       )}
     </section>
   )

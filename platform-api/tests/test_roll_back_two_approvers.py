@@ -61,7 +61,7 @@ async def three_versions(c: ChangeLab, postgres: PostgresUrls) -> tuple[str, str
     with psycopg.connect(postgres.owner) as conn:
         conn.execute(ADD_DAN)
     use_case_id, workflow_id = await c.live()
-    await approval_off(c.switch)
+    await approval_off(c.control)
     c.trials.answer = Passed()
     for number, how in ((2, removes), (3, keeps)):
         change = await c.open(use_case_id)
@@ -69,7 +69,7 @@ async def three_versions(c: ChangeLab, postgres: PostgresUrls) -> tuple[str, str
         await c.deploy(await c.done(change))
         await c.work()
         assert (await c.change(change["change_id"]))["live_version"] == number
-    await c.switch.turn_on(BOB)
+    await c.control.always_ask(BOB)
     return use_case_id, workflow_id
 
 
@@ -101,7 +101,7 @@ async def test_roll_back_to_a_version_that_deletes_waits_for_two_approvers(
     live = c.v.n8n.workflows[workflow_id]["activeVersionId"]
     listed = await versions(c, use_case_id)
     assert listed[2]["needs"]["approvers"] == 2
-    assert [r["block"] for r in listed[2]["needs"]["high_risk"]] == [REMOVES]
+    assert [r["about"] for r in listed[2]["needs"]["reasons"]] == [REMOVES]
     assert (listed[1]["needs"], listed[3]["needs"]) == (None, None)
 
     at_once = await c.v.rollback("alice", use_case_id, 2, in_use=3)
@@ -150,7 +150,7 @@ async def test_once_two_people_approved_it_roll_back_is_one_press_again(
 
 async def test_with_approval_off_roll_back_is_one_press(c: ChangeLab, postgres: PostgresUrls):
     use_case_id, _ = await three_versions(c, postgres)
-    await approval_off(c.switch)
+    await approval_off(c.control)
 
     assert (await versions(c, use_case_id))[2]["needs"] is None
     rolled = await c.v.rollback("alice", use_case_id, 2, in_use=3)
@@ -224,7 +224,7 @@ async def test_whoever_rolled_back_to_make_that_version_cannot_approve_going_bac
     change that goes back to it in n8n, which makes it an ordinary change. Rolled back to while the
     workflow was paused, version 4 names Alice, who resumed it, as its publisher."""
     use_case_id, _ = await three_versions(c, postgres)
-    await approval_off(c.switch)
+    await approval_off(c.control)
     if paused:
         await c.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/pause")
     rolled = await c.v.rollback("carol", use_case_id, 2, in_use=3)
@@ -236,7 +236,7 @@ async def test_whoever_rolled_back_to_make_that_version_cannot_approve_going_bac
     await c.deploy(await c.done(change))
     await c.work()
     assert (await c.change(change["change_id"]))["live_version"] == 5
-    await c.switch.turn_on(BOB)
+    await c.control.always_ask(BOB)
 
     going = (await go_back(c, use_case_id, 4)).json()
     if opened_in_n8n:

@@ -3,15 +3,17 @@ test-run it again (ADR 0061, amended 6 Dec 2026, which replaces W16c's refusal).
 one record bound to its run. While a deploy tests the draft, only that deploy's own test run
 starts, and an Operator's press says why not."""
 
+from datetime import timedelta
 from typing import Any
 
 import pytest
 
 from platform_api.builder import versions
 from platform_api.builder.deploys import TEST_FAILED
-from platform_api.builder.draft_tests import DEPLOY_TESTING, TEST_GOING
+from platform_api.builder.draft_tests import CHOICE_CHANGED, DEPLOY_TESTING, TEST_GOING, no_longer
 from platform_api.orchestration import RunStarted
 from platform_api.shared import Principal, Role, UseCaseId, UserId
+from tests.support import BOB, ask_by_risk
 from tests.test_n8n_builder import BODY, N8nLab, lab, n8n_lab
 
 pytestmark = pytest.mark.anyio
@@ -74,6 +76,35 @@ async def test_a_draft_whose_deploy_test_failed_starts_a_test_run_bound_to_its_r
     }
     again = (await n8n_lab.lab.call("carol", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
     assert again["test_run_refused"] == TEST_GOING, "the page offers no second press meanwhile"
+
+
+async def test_one_nobody_had_to_approve_is_tried_again_only_while_ask_by_risk_stays(
+    n8n_lab: N8nLab,
+):
+    """ADR 0070: it went with nobody asked as it only reads and reports. Any other choice since
+    means an Admin wanted another look, even if it is Ask by risk again."""
+    use_case_id = await deploy_whose_test_fails(n8n_lab)
+    control = n8n_lab.planner.control
+    await control.always_ask(BOB)
+    await ask_by_risk(control)
+    async with n8n_lab.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET approval = 'not_needed', choice = 'ask_by_risk',"
+            " level = 'reads_and_reports', reasons = '[]', approval_off_by = NULL,"
+            " approval_off_at = NULL, pressed_at = %s WHERE use_case_id = %s",
+            (uow.now, use_case_id),
+        )
+
+    async def refused() -> str | None:
+        shown = await n8n_lab.lab.call("carol", "GET", f"/api/v1/use-cases/{use_case_id}")
+        return shown.json()["test_run_refused"]
+
+    assert await refused() is None
+    n8n_lab.lab.h.advance(timedelta(minutes=5))
+    await control.always_ask(BOB)
+    assert await refused() == no_longer(CHOICE_CHANGED)
+    await ask_by_risk(control)
+    assert await refused() == no_longer(CHOICE_CHANGED)
 
 
 async def test_the_deploy_s_own_test_run_starts_while_it_tests_the_version(n8n_lab: N8nLab):

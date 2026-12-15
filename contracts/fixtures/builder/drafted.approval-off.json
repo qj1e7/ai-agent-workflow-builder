@@ -658,8 +658,16 @@
   "deploy": null,
   "approval_off": true,
   "needs": {
-    "approvers": 1,
-    "high_risk": [],
+    "approvers": 0,
+    "choice": "off",
+    "level": "normal",
+    "reasons": [
+      {
+        "about": "Create ticket",
+        "because": "change",
+        "words": "changes something"
+      }
+    ],
     "too_few": false
   },
   "simulation": {

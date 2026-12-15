@@ -306,15 +306,24 @@ class PlatformKeys:
                 await uow.conn.execute(
                     "INSERT INTO orchestration.system_keys (id, system, kind, fingerprint,"
                     " n8n_created_at, n8n_updated_at, refused, checked_at, source, sealed,"
-                    " address, account, added_by, added_at, state, state_words, tested_at, bound)"
+                    " address, account, added_by, connected_by, added_at, state, state_words,"
+                    " tested_at, bound)"
                     " VALUES (%s, %s, %s, %s, NULL, NULL, NULL, %s, 'operator', %s, %s, %s, %s, %s,"
-                    " %s, %s, %s, %s)"
+                    " %s, %s, %s, %s, %s)"
                     " ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, bound = EXCLUDED.bound,"
                     " fingerprint = EXCLUDED.fingerprint, n8n_created_at = EXCLUDED.n8n_created_at,"
                     " n8n_updated_at = EXCLUDED.n8n_updated_at, refused = NULL,"
                     " checked_at = EXCLUDED.checked_at, source = 'operator',"
                     " sealed = EXCLUDED.sealed, address = EXCLUDED.address,"
                     " account = EXCLUDED.account, updated_by = EXCLUDED.added_by,"
+                    # A new place starts the list again. At the same one, whoever saves the key
+                    # joins those before: the platform can't always see whose account a key is.
+                    " connected_by = CASE WHEN (system_keys.address, system_keys.account)"
+                    " IS DISTINCT FROM (EXCLUDED.address, EXCLUDED.account)"
+                    " THEN EXCLUDED.connected_by"
+                    " ELSE coalesce(system_keys.connected_by, array_remove("
+                    "ARRAY[system_keys.added_by, system_keys.updated_by], NULL))"
+                    " || EXCLUDED.connected_by END,"
                     " updated_at = EXCLUDED.added_at, state = EXCLUDED.state,"
                     " state_words = EXCLUDED.state_words, tested_at = EXCLUDED.tested_at",
                     (
@@ -327,6 +336,7 @@ class PlatformKeys:
                         putting.address,
                         putting.account,
                         putting.by,
+                        [putting.by],
                         uow.now,
                         state,
                         words,

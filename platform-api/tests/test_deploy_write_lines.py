@@ -156,8 +156,8 @@ async def test_a_press_with_approval_off_while_a_request_waits_runs_the_write_li
     assert pressed.status_code == 200, pressed.text
     approval_id = pressed.json()["approval"]["approval_id"]
     kit.store.require_field("MOCK", "Task", "components")
-    assert lab.switch is not None
-    await approval_off(lab.switch)
+    assert lab.control is not None
+    await approval_off(lab.control)
 
     with tracked():
         waiting = await lab.mine(view["drafted_id"])
@@ -187,8 +187,8 @@ async def test_a_press_that_tries_a_stuck_deploy_again_runs_the_write_lines(
     lab = places_lab.lab
     kit = PracticeKit(lab.db)
     asked_of(places_lab, kit, limits=replace(FAST, reuse=timedelta(0)))
-    assert lab.switch is not None
-    await approval_off(lab.switch)
+    assert lab.control is not None
+    await approval_off(lab.control)
     view = await ready(lab)
     lab.n8n.down = True
     pressed = await lab.deploy(view["drafted_id"], view["revision"])

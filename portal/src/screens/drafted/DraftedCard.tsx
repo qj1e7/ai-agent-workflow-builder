@@ -41,6 +41,7 @@ import {
   notConnectedWords,
   revisionWords,
   riskNotes,
+  goesAtOnce,
   highRiskWords,
   riskyWords,
   sandboxLine,
@@ -267,7 +268,7 @@ function Foot({ view, send, onProblem }: { view: DraftedWorkflowView; send: Send
       }
       if (view.can_edit_in_n8n) actions.push(<EditInN8n key="edit" view={view} onProblem={onProblem} />)
     }
-    // One press. It tries the version on practice copies first when it hasn't been tried, then asks an Approver, or deploys with approval off. The platform says why it can't, with the sandbox's hold after every other reason (ADR 0058, ADR 0061, ADR 0066).
+    // One press. It tries the version on practice copies first when it hasn't been tried, then asks an Approver, or deploys when nobody has to approve it. The platform says why it can't, with the sandbox's hold after every other reason (ADR 0058, ADR 0061, ADR 0066).
     actions.push(
       view.can_deploy ? (
         <Fragment key="send">{send.button}</Fragment>
@@ -313,7 +314,7 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
   const offered = view.refinement?.state === 'offered' && view.refinement.can_start
   const send = useSend({
     simulation: view.simulation,
-    approvalOff: view.approval_off,
+    atOnce: goesAtOnce(view),
     start: view.simulation?.can_try_again ? () => simulate.mutateAsync(view.revision) : null,
     read: () => query.refetch().then((read) => read.data?.simulation),
     deploy: () => deploy.mutateAsync({ revision: view.revision }),

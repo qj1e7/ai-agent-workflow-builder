@@ -1,0 +1,17 @@
+{
+  "use_case_id": "uc_01JD0",
+  "can_deploy": true,
+  "why_not_deploy": null,
+  "approval_off": false,
+  "needs": {
+    "approvers": 0,
+    "choice": "ask_by_risk",
+    "level": "reads_and_reports",
+    "reasons": [],
+    "too_few": false
+  },
+  "deploy": null,
+  "approval_link": null,
+  "approval_steps": [],
+  "checks": []
+}

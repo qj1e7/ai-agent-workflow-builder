@@ -70,7 +70,7 @@
   "repositories_moved": [],
   "live_check": null,
   "turned_off": "changed_in_n8n",
-  "deployed_with_approval_off": true,
+  "deployed_without_approver": true,
   "went_live": null,
   "keys_renewed": [],
   "not_deployed": null,

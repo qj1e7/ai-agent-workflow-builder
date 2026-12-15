@@ -1,7 +1,7 @@
 """Deploy to live (ADR 0061, section 1): one press takes a version from the sandbox to on.
 
 Each press is one deploy, a state machine kept in builder.deploys and logged step by step in
-builder.deploy_steps. With the approval switch on, the press sends a deploy approval and waits;
+builder.deploy_steps. While approval is on, the press sends a deploy approval and waits;
 with it off, it records that approval was off and goes. Then the target moves the version into the
 platform's n8n, the real test run tries it, which writes nothing, and the version goes live in the
 name of the person who pressed. A test that fails leaves the workflow off with the reason.
@@ -44,10 +44,12 @@ from platform_api.db import Connection, Database, UnitOfWork, json
 from platform_api.orchestration import (
     RETRY_POLICY,
     TYPE_OF,
+    ApprovalChoice,
     ApprovalOff,
     Approved,
     AskStep,
     Closed,
+    ControlState,
     Declined,
     DeployApprovals,
     DeployAsk,
@@ -58,11 +60,13 @@ from platform_api.orchestration import (
     Reason,
     RepositoryPins,
     RetryPolicy,
+    Risk,
+    RiskLevel,
     RolesNow,
     SettingsCheck,
-    SwitchState,
     TryAgain,
     asked_before_writes,
+    choice_of,
     fed_by,
     high_risk,
     live_check_state,
@@ -71,6 +75,7 @@ from platform_api.orchestration import (
     pins_of,
     press_of,
     request_of,
+    risk_of,
     workflow_digest,
 )
 from platform_api.shared import ApprovalId, Principal, Role, UserId, new_id
@@ -82,6 +87,7 @@ type DeployState = Literal[
     "waiting",
     "approved",
     "approval_off",
+    "approval_not_needed",
     "moved",
     "tested",
     "on",
@@ -92,7 +98,10 @@ type DeployState = Literal[
     "withdrawn",
     "expired",
 ]
-type Approval = Literal["asked", "off", "before_adr_0061"]
+type Approval = Literal["asked", "off", "not_needed", "before_adr_0061"]
+"""asked: an Approver decides, or decided. off: approval was off at the press. not_needed: the
+choice was Ask by risk, and the version only reads and reports (ADR 0070). before_adr_0061: a
+version that went live before Deploy to live, with no Approver on record."""
 type CarryPath = Literal["save_schedule", "engine_move"]
 """save_schedule: Save schedule, the workflow's and the Software watchlist's, which change only
 when a run starts. engine_move: a workflow moved off the shared run workflow onto its own n8n
@@ -100,8 +109,6 @@ workflow, laid out by code from its version in use."""
 type KeptPath = CarryPath | Literal["add_the_yes_back"]
 """A carried record's path as the record keeps it: add_the_yes_back is Add the yes back's, which
 put Ask an Approver back before each write until DG10. Such a record still counts."""
-"""asked: an Approver decides, or decided. off: the switch was off at the press. before_adr_0061:
-a version that went live before Deploy to live, with no Approver on record."""
 
 ORDER: Final[tuple[DeployState, ...]] = cast(
     tuple[DeployState, ...], get_args(DeployState.__value__)
@@ -110,18 +117,21 @@ ORDER: Final[tuple[DeployState, ...]] = cast(
 COUNTS: Final[tuple[DeployState, ...]] = ("on", "carried")
 """A record in one of these makes the version it names deployed ("Hold one meaning of deployed
 version", DEPLOY-GATE-PLAN). Deploy to live takes a press to on. A carry path writes carried."""
+AT_ONCE: Final[frozenset[DeployState]] = frozenset({"approval_off", "approval_not_needed"})
+"""A press nobody had to approve, on its way to the move."""
 GOING: Final[frozenset[DeployState]] = frozenset(
-    {"pressed", "waiting", "approved", "approval_off", "moved", "tested"}
+    {"pressed", "waiting", "approved", *AT_ONCE, "moved", "tested"}
 )
 """A deploy still on its way. A workflow has one at most."""
-WORKED: Final[frozenset[DeployState]] = frozenset({"approved", "approval_off", "moved", "tested"})
+WORKED: Final[frozenset[DeployState]] = frozenset({"approved", *AT_ONCE, "moved", "tested"})
 """The states whose next step the worker takes on its own."""
 AFTER_THE_MOVE: Final[frozenset[DeployState]] = frozenset({"moved", "tested"})
 NEXT: Final[Mapping[DeployState, frozenset[DeployState]]] = {
-    "pressed": frozenset({"waiting", "approval_off", "withdrawn", "failed"}),
+    "pressed": frozenset({"waiting", *AT_ONCE, "withdrawn", "failed"}),
     "waiting": frozenset({"approved", "declined", "withdrawn", "expired"}),
     "approved": frozenset({"moved", "waiting", "failed", "withdrawn"}),
     "approval_off": frozenset({"moved", "pressed", "failed", "withdrawn"}),
+    "approval_not_needed": frozenset({"moved", "pressed", "failed", "withdrawn"}),
     "moved": frozenset({"tested", "test_failed", "failed", "withdrawn"}),
     "tested": frozenset({"on", "failed", "withdrawn"}),
 }
@@ -135,9 +145,9 @@ NEVER_LIVE: Final[frozenset[DeployState]] = frozenset(
 )
 """The ends of a deploy that put nothing live. One that asked an Approver tells its request
 (`_end_its_request`)."""
-BY_THE_PRESSER: Final[frozenset[DeployState]] = frozenset({"pressed", "approval_off", "on"})
-"""The steps logged in the name of the person who pressed: the press, the press with approval
-off, and the turn on, which publishes the version as theirs."""
+BY_THE_PRESSER: Final[frozenset[DeployState]] = frozenset({"pressed", *AT_ONCE, "on"})
+"""The steps logged in the name of the person who pressed: the press, the press nobody had to
+approve, and the turn on, which publishes the version as theirs."""
 LEASE: Final = timedelta(minutes=5)
 """Long enough for a step to move a workflow into n8n and read it back."""
 POLL: Final = timedelta(seconds=2)
@@ -341,10 +351,14 @@ class Deploy:
     approvers: tuple[UserId, ...] = ()
     """Each Approver who said yes to it, in order. `approved_by` is the last of them."""
     needs: int | None = None
-    """How many different Approvers it was sent to, or 0 with approval off. None for a record
-    from before ADR 0070 was built."""
-    high_risk: tuple[Reason, ...] | None = None
-    """What in it deletes something or changes who has access. None for a record from before."""
+    """How many different Approvers it was sent to, or 0 when nobody had to approve it. None for a
+    record from before ADR 0070 was built."""
+    choice: ApprovalChoice | None = None
+    """What the approval control said at the press, or when it later needed more Approvers. None
+    for a record from before the control had three choices."""
+    risk: Risk | None = None
+    """The version's level and why, as code worked it out then (ADR 0070, section 6). A record
+    from before the three choices has one only when it was high. None for any other."""
 
 
 @dataclass(frozen=True)
@@ -352,9 +366,19 @@ class Needs:
     """How many Approvers a version needs now (ADR 0070)."""
 
     approvers: int
-    high_risk: tuple[Reason, ...]
+    choice: ApprovalChoice
+    risk: Risk
+    off: ApprovalOffFlip | None = None
+    """Who turned approval off and when, while it is off."""
     too_few: str | None = None
     """Why it can't be sent: fewer people could approve it than it needs."""
+
+    @property
+    def approval(self) -> Approval:
+        """What the record of a press says about its approval."""
+        if self.approvers > 0:
+            return "asked"
+        return "not_needed" if self.off is None else "off"
 
 
 @dataclass(frozen=True)
@@ -458,6 +482,11 @@ class Systems(Protocol):
         """Each system whose key a person saved, by the same name, with who saved it last."""
         ...
 
+    async def connectors(self) -> Mapping[str, frozenset[UserId]]:
+        """Each system a person connected, by the same name, with everyone who saved its key
+        since its address or account last changed (ADR 0070, section 2)."""
+        ...
+
 
 @dataclass(frozen=True)
 class HeldNow:
@@ -476,6 +505,9 @@ class HeldNow:
     async def key_savers(self) -> Mapping[str, UserId]:
         return self.savers
 
+    async def connectors(self) -> Mapping[str, frozenset[UserId]]:
+        return {system: frozenset({by}) for system, by in self.savers.items()}
+
 
 class RepositoryIds(Protocol):
     async def pins(self, names: Sequence[str], pressed_at: datetime) -> RepositoryPins | None:
@@ -483,8 +515,8 @@ class RepositoryIds(Protocol):
         ...
 
 
-class Switch(Protocol):
-    async def state(self) -> SwitchState: ...
+class Control(Protocol):
+    async def state(self) -> ControlState: ...
 
 
 @dataclass(frozen=True)
@@ -519,7 +551,7 @@ class Deploys:
         self,
         db: Database,
         approvals: DeployApprovals,
-        switch: Switch,
+        control: Control,
         people: RolesNow,
         trials: Trials,
         rules: Rules,
@@ -530,7 +562,7 @@ class Deploys:
     ) -> None:
         self._db = db
         self._approvals = approvals
-        self._switch = switch
+        self._control = control
         self._people = people
         self._trials = trials
         self._rules = rules
@@ -568,74 +600,119 @@ class Deploys:
         return None if served is None else await served.target.newest(deploy)
 
     async def needs(
+        self, document: Mapping[str, Any], parties: Collection[UserId], *, again: bool = False
+    ) -> Needs:
+        """How many Approvers the version needs as things are now, and why (ADR 0070). `parties`
+        are its parties once it is pressed. `again` is Deploy to live again, which somebody other
+        than them always looks at while approval is on."""
+        return await self._needs(document, parties, again, None)
+
+    async def _needs(
         self,
         document: Mapping[str, Any],
-        parties: Callable[[], Awaitable[Collection[UserId]]] | None = None,
+        parties: Collection[UserId],
+        again: bool,
+        described: Described | None,
     ) -> Needs:
-        """How many Approvers the version needs as the switch is now: two when it deletes
-        something or changes who has access, one for any other, and none with approval off. With
-        `parties`, who would be a party once it is pressed, also whether enough others could
-        approve it."""
-        off = await self._off()
-        if parties is None or off is not None or not (risky := high_risk(document)):
-            return Needs(*_asks(document, off))
-        could = await self._approvals.could_approve(await parties())
-        return Needs(TWO, risky, None if len(could) >= TWO else too_few(could))
+        state = await self._control.state()
+        choice = choice_of(state)
+        risk = await self._risk(document, parties, described)
+        off = (
+            ApprovalOffFlip(state.last.by, state.last.at)
+            if isinstance(state, ApprovalOff)
+            else None
+        )
+        return Needs(approvers_for(choice, risk.level, again), choice, risk, off)
+
+    async def _risk(
+        self,
+        document: Mapping[str, Any],
+        parties: Collection[UserId],
+        described: Described | None,
+    ) -> Risk:
+        """The version's level, with who connected what it uses held against its parties. The
+        Tell flow is connected only when every place it posts to names one."""
+        if risky := high_risk(document):
+            return Risk("high", risky)
+        described = described or await self._describe(document)
+        connectors = await self._systems.connectors()
+        tells = [p for p in described.systems if p.system in TELL_SYSTEMS]
+        return risk_of(
+            document,
+            tell_connected=bool(tells) and all(flow_of(p) is not None for p in tells),
+            connected_by_a_party=[
+                p.system
+                for p in described.systems
+                if not connectors.get(p.system, frozenset[UserId]()).isdisjoint(parties)
+            ],
+        )
+
+    async def enough(self, needs: Needs, parties: Collection[UserId]) -> Needs:
+        """The same, saying why it can't be sent when fewer people could approve it than it
+        needs. Asked only of a version that needs two, as ADR 0069 keeps at least two Approvers."""
+        if needs.approvers < TWO:
+            return needs
+        could = await self._approvals.could_approve(parties)
+        return needs if len(could) >= TWO else replace(needs, too_few=too_few(could))
 
     async def to_go_back(self, document: Mapping[str, Any], record: Deploy | None) -> Needs | None:
         """What going back to an earlier version needs, when Roll back can't put it back at once:
         approval is on, it deletes something or changes who has access, and two people never
         approved it, as when it went live with approval off or before ADR 0070 (section 4).
         `record` is the newest that counts for it."""
-        approvers, risky = _asks(document, await self._off())
-        if approvers < TWO or (record is not None and len(record.approvers) >= TWO):
+        risky = high_risk(document)
+        choice = choice_of(await self._control.state())
+        if not risky or choice == "off" or (record is not None and len(record.approvers) >= TWO):
             return None
-        return Needs(approvers, risky)
+        return Needs(TWO, choice, Risk("high", risky))
 
     async def press(self, pressing: Pressing, person: Principal) -> Deploy | Stop:
-        """Deploy to live. With the switch on it asks an Approver, or two for a version that
-        deletes or changes access; off, it goes at once. A version too few people could approve
-        isn't sent, and the answer says so. The
-        switch is read under the workflow's deploy lock, so the press and its record name the
-        same switch. Pressing again while a deploy is on its way answers that deploy, and tries a
-        step that gave up again, unless the switch says that deploy must end and this press start
-        afresh (`ends_at_a_press`)."""
+        """Deploy to live. The version goes at once when it needs no Approver, else it asks one,
+        or two for a version that deletes or changes access (ADR 0070). A version too few people
+        could approve isn't sent, and the answer says so. The choice and the level are read under
+        the workflow's deploy lock, so the press and its record name the same ones, whatever the
+        page showed. Pressing again while a deploy is on its way answers that deploy, and tries a
+        step that gave up again, unless that deploy must end and this press start afresh
+        (`ends_at_a_press`)."""
         deploy_id = new_id("dep")
         async with self._db.holding("builder", f"deploy:{pressing.use_case_id}") as uow:
-            off = await self._off()
             going = await _going(uow.conn, pressing.use_case_id)
-            approvers, risky = _asks(pressing.document, off)
-            if approvers == TWO and (going is None or ends_at_a_press(going, off)):
-                could = await self._approvals.could_approve(pressing.ask.parties)
-                if len(could) < TWO:
-                    return Stop(too_few(could))
-            if going is not None and ends_at_a_press(going, off):
+            described = await self._describe(pressing.document)
+            parties = pressing.ask.parties
+            needs = await self._needs(
+                pressing.document, parties, is_again(pressing.subject_id), described
+            )
+            at_once = needs.approvers == 0
+            if going is None or ends_at_a_press(going, at_once):
+                needs = await self.enough(needs, parties)
+                if needs.too_few is not None:
+                    return Stop(needs.too_few)
+            if going is not None and ends_at_a_press(going, at_once):
                 if going.state == "waiting" and going.subject_id is not None:
                     await self._approvals.withdraw_waiting(going.subject_id)
                 await self._reach(going, Reached("withdrawn", {}, person.user_id))
                 going = None
             if going is None:
-                described = await self._describe(pressing.document)
                 lines = (
                     None if self._writes is None else self._writes.write_lines(pressing.document)
                 )
-                await _insert(
-                    uow, deploy_id, pressing, person, off, described, lines, approvers, risky
-                )
+                await _insert(uow, deploy_id, pressing, person, described, lines, needs)
             elif going.gave_up or going.held_for_a_press:
                 await _again(uow.conn, going, person.user_id, uow.now)
         self.nudge()
         if going is not None:
             return going
         log.info(
-            "%s pressed Deploy to live on %s, approval %s",
+            "%s pressed Deploy to live on %s, %s, level %s, approval %s",
             person.user_id,
             pressing.use_case_id,
-            "off" if off else f"asked of {approvers}",
+            needs.choice,
+            needs.risk.level,
+            needs.approval if at_once else f"asked of {needs.approvers}",
         )
         deploy = await self.get(deploy_id)
         assert deploy is not None
-        if off is None:
+        if not at_once:
             deploy = await self._send(deploy, pressing.ask)
         return deploy
 
@@ -827,7 +904,7 @@ class Deploys:
         if presser is None:
             return Reached("failed", {"words": NO_LONGER_AN_OPERATOR})
         match deploy.state:
-            case "approved" | "approval_off":
+            case "approved" | "approval_off" | "approval_not_needed":
                 return await self._move(deploy, presser)
             case "moved":
                 return await self._test(deploy, presser)
@@ -843,18 +920,28 @@ class Deploys:
         if document is None:
             # It can't be counted, so it never moves.
             return Reached("failed", {"words": NOT_AS_PRESSED})
-        approvers, risky = _asks(document, await self._off())
-        if len(deploy.approvers) >= approvers:
+        parties: frozenset[UserId] = frozenset()
+        if not deploy.approvers:
+            # With one yes, only a high-risk version can need more, whoever its parties are.
+            match await self._target(deploy).ask(deploy):
+                case Stop(words):
+                    return Reached("failed", {"words": words})
+                case ask:
+                    parties = frozenset(ask.parties)
+        needs = await self.needs(document, parties, again=is_again(deploy.subject_id))
+        if len(deploy.approvers) >= needs.approvers:
             return None
         fields: dict[str, object] = {
-            "needs": approvers,
-            "high_risk": json(reasons_json(risky)),
+            "needs": needs.approvers,
+            "choice": needs.choice,
+            "level": needs.risk.level,
+            "reasons": json(reasons_json(needs.risk.reasons)),
         }
-        log.info("deploy %s now needs %d Approvers", deploy.deploy_id, approvers)
+        log.info("deploy %s now needs %d Approvers", deploy.deploy_id, needs.approvers)
         if deploy.approval_id is None:
             asked = {"approval": "asked", "approval_off_by": None, "approval_off_at": None}
             return Reached("pressed", {**fields, **asked})
-        await self._approvals.ask_more(deploy.approval_id, approvers)
+        await self._approvals.ask_more(deploy.approval_id, needs.approvers)
         return Reached("waiting", fields)
 
     async def _a_party_now(self, deploy: Deploy) -> Step | None:
@@ -1166,17 +1253,9 @@ class Deploys:
             tuple(repositories),
         )
 
-    async def approval_off(self) -> ApprovalOffFlip | None:
-        """Who turned the approval switch off and when, while it is off."""
-        return await self._off()
-
-    async def _off(self) -> ApprovalOffFlip | None:
-        state = await self._switch.state()
-        return (
-            ApprovalOffFlip(state.last.by, state.last.at)
-            if isinstance(state, ApprovalOff)
-            else None
-        )
+    async def approval_off(self) -> bool:
+        """Whether approval is off now."""
+        return isinstance(await self._control.state(), ApprovalOff)
 
     async def _presser(self, deploy: Deploy) -> Principal | None:
         """The person who pressed, with the roles they hold now, read as each step runs: a step
@@ -1448,9 +1527,10 @@ _LIVE: Final = """
 class HowLive:
     """How a workflow's version in use went live, from the press its record was made by."""
 
-    approval: Literal["approved", "off"]
+    approval: Literal["approved", "off", "not_needed"]
     by: UserId
-    """approved: the Approver, or the last of two. off: who had turned approval off."""
+    """approved: the Approver, or the last of two. off: who had turned approval off. not_needed:
+    who pressed Deploy to live."""
     off_since: datetime | None
     """off: when approval was turned off. None when approved."""
     approvers: tuple[UserId, ...] = ()
@@ -1552,9 +1632,9 @@ async def live_check_of_use_case(
 
 async def how_live(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, HowLive]:
     """For each workflow whose version in use a record counts for, how that version went live,
-    from the press the record was made by (`pressed_for`): approved by an Approver, or with
-    approval off and who had turned it off. A version from before Deploy to live has no
-    Approver on record, so it is left out."""
+    from the press the record was made by (`pressed_for`): approved by an Approver, with approval
+    off and who had turned it off, or with nobody needed as it only reads and reports. A version
+    from before Deploy to live has no Approver on record, so it is left out."""
     found: dict[str, HowLive] = {}
     for row in await (await conn.execute(_IN_USE, (list(use_case_ids),))).fetchall():
         press = await pressed_for(conn, _deploy(row))
@@ -1564,6 +1644,8 @@ async def how_live(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, H
             )
         elif press.approval == "off" and press.approval_off_by is not None:
             found[row["use_case_id"]] = HowLive("off", press.approval_off_by, press.approval_off_at)
+        elif press.approval == "not_needed":
+            found[row["use_case_id"]] = HowLive("not_needed", press.pressed_by, None)
     return found
 
 
@@ -1624,7 +1706,8 @@ async def test_starting(conn: Connection, n8n_workflow_id: str) -> bool:
         await conn.execute(
             "SELECT 1 FROM builder.deploys d JOIN builder.use_cases u"
             " ON u.use_case_id = d.use_case_id WHERE u.n8n_workflow_id = %s"
-            " AND d.state IN ('approved', 'approval_off', 'moved') AND d.test_run_id IS NULL",
+            " AND d.state IN ('approved', 'approval_off', 'approval_not_needed', 'moved')"
+            " AND d.test_run_id IS NULL",
             (n8n_workflow_id,),
         )
     ).fetchone()
@@ -1765,13 +1848,18 @@ async def carry(
         raise CarryRefused(carrying.path, carrying.use_case_id)
     deploy_id = new_id("dep")
     writes = _asked_writes(carrying.document)
+    # What it may change never changes its level, so it keeps its source's, and a record from
+    # before one was kept still says when it is high.
+    risky = high_risk(carrying.document)
+    risk = Risk("high", risky) if risky else None if source is None else source.risk
     await uow.conn.execute(
         "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
         " approval, approval_id, approved_by, approval_off_by, approval_off_at, version,"
         " n8n_workflow_id, n8n_version_id, settings, run_digest, systems, writes, asks,"
-        " carried_path, carried_from, repositories, needs, high_risk, approvers)"
+        " carried_path, carried_from, repositories, needs, choice, level,"
+        " reasons, approvers)"
         " VALUES (%s, %s, 'carried', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-        " %s, %s, %s, %s, %s, %s, %s)",
+        " %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (
             deploy_id,
             carrying.use_case_id,
@@ -1798,7 +1886,9 @@ async def carry(
             if source is None or source.repositories is None
             else json(pins_json(source.repositories)),
             None if source is None else source.needs,
-            json(reasons_json(high_risk(carrying.document))),
+            None if source is None else source.choice,
+            None if risk is None else risk.level,
+            None if risk is None else json(reasons_json(risk.reasons)),
             None if source is None or not source.approvers else json(list(source.approvers)),
         ),
     )
@@ -1938,26 +2028,30 @@ def jira_again(
     return (*(p for p in before if p.system not in JIRA_IDENTITIES), *jira)
 
 
-def ends_at_a_press(going: Deploy, off: ApprovalOffFlip | None) -> bool:
-    """A press ends the deploy on its way, and starts a new one, when the switch has changed
-    what that deploy waits for (ADR 0061, section 2). With the switch off, one still waiting for
-    an Approver goes at once. With it on, one pressed with approval off that gave up asks an
-    Approver: pressing again must never take it live with no yes. One still trying is left to
-    finish as it was pressed, since a step may be running. One that waits for a new press since
-    builder 0044 always ends."""
+def ends_at_a_press(going: Deploy, at_once: bool) -> bool:
+    """A press ends the deploy on its way, and starts a new one, when what it waits for has
+    changed (ADR 0061, section 2). When this press needs no Approver, one still waiting for an
+    Approver goes at once. When it needs one, a deploy nobody had to approve that gave up asks:
+    pressing again must never take it live with no yes. One still trying is left to finish as it
+    was pressed, since a step may be running, and the move looks again (`_needs_more`). One that
+    waits for a new press since builder 0044 always ends."""
     if going.press_again:
         return True
-    if off is not None:
+    if at_once:
         return going.state == "waiting"
-    return going.approval == "off" and going.gave_up
+    return going.approval in ("off", "not_needed") and going.gave_up
 
 
-def _asks(
-    document: Mapping[str, Any], off: ApprovalOffFlip | None
-) -> tuple[int, tuple[Reason, ...]]:
-    """How many different Approvers a version needs, and what in it makes it high risk."""
-    risky = high_risk(document)
-    return 0 if off is not None else TWO if risky else 1, risky
+def approvers_for(choice: ApprovalChoice, level: RiskLevel, again: bool) -> int:
+    """ADR 0070, section 1: how many different Approvers a version needs. Deploy to live again
+    always needs one while approval is on, as a system or the Tell flow moved and somebody other
+    than whoever moved it looks at the new place (section 4)."""
+    if choice == "off":
+        return 0
+    if level == "high":
+        return TWO
+    reads = choice == "ask_by_risk" and level == "reads_and_reports"
+    return 0 if reads and not again else 1
 
 
 def too_few(could: Sequence[str]) -> str:
@@ -1986,6 +2080,10 @@ def write_words(write: AskedWrite, asks: Mapping[str, AskStep]) -> str:
 
 AGAIN: Final = "again_"
 """How the subject of a Deploy to live again starts: its workflow's id follows."""
+
+
+def is_again(subject_id: str | None) -> bool:
+    return subject_id is not None and subject_id.startswith(AGAIN)
 
 
 def again_of(use_case_id: str) -> str:
@@ -2061,41 +2159,50 @@ async def _insert(
     deploy_id: str,
     pressing: Pressing,
     person: Principal,
-    off: ApprovalOffFlip | None,
     described: Described,
     live_lines: Sequence[LiveLine] | None,
-    needs: int,
-    risky: Sequence[Reason],
+    needs: Needs,
 ) -> None:
+    off = needs.off
+    state: DeployState = (
+        "pressed"
+        if needs.approvers > 0
+        else "approval_not_needed"
+        if off is None
+        else "approval_off"
+    )
     await uow.conn.execute(
         "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, revision,"
         " digest, state, pressed_by, pressed_at, approval, approval_off_by,"
-        " approval_off_at, systems, writes, asks, next_at, live_lines, needs, high_risk)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        " approval_off_at, systems, writes, asks, next_at, live_lines, needs, choice, level,"
+        " reasons)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (
             deploy_id,
             pressing.use_case_id,
             pressing.subject_id,
             pressing.revision,
             pressing.digest,
-            "pressed" if off is None else "approval_off",
+            state,
             person.user_id,
             uow.now,
-            "asked" if off is None else "off",
+            needs.approval,
             None if off is None else off.by,
             None if off is None else off.at,
             _systems_json(described.systems),
             _writes_json(described.writes),
             _asks_json(described.asks),
-            None if off is None else uow.now,
+            None if state == "pressed" else uow.now,
             None if live_lines is None else json(list(live_lines)),
-            needs,
-            json(reasons_json(risky)),
+            needs.approvers,
+            needs.choice,
+            needs.risk.level,
+            json(reasons_json(needs.risk.reasons)),
         ),
     )
     await _log(uow.conn, deploy_id, "pressed", person.user_id, uow.now)
-    if off is not None:
-        await _log(uow.conn, deploy_id, "approval_off", person.user_id, uow.now)
+    if state != "pressed":
+        await _log(uow.conn, deploy_id, state, person.user_id, uow.now)
 
 
 async def _again(conn: Connection, deploy: Deploy, by: UserId, now: datetime) -> None:
@@ -2157,11 +2264,13 @@ def _only_unpinned(deploy: Deploy) -> bool:
 _MISSING: Final = (
     "systems_before IS NOT NULL OR systems IS NULL AND NOT press_again"
     " OR run_digest IS NULL AND state = 'on' OR asks IS NULL AND state IN"
-    " ('pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on', 'carried')"
+    " ('pressed', 'waiting', 'approved', 'approval_off', 'approval_not_needed', 'moved', 'tested',"
+    " 'on', 'carried')"
 )
 _MISSING_OR_UNPINNED: Final = (
     _MISSING + " OR repositories IS NULL AND NOT press_again AND state IN"
-    " ('pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on', 'carried')"
+    " ('pressed', 'waiting', 'approved', 'approval_off', 'approval_not_needed', 'moved', 'tested',"
+    " 'on', 'carried')"
 )
 """What the worker fills in, and with GitHub to ask, each record whose repositories' ids it hasn't
 recorded yet (ADR 0065)."""
@@ -2321,9 +2430,13 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
         live_lines=None if row["live_lines"] is None else tuple(row["live_lines"]),
         approvers=_approvers(row),
         needs=row["needs"],
-        high_risk=None
-        if row["high_risk"] is None
-        else tuple(Reason(r["because"], r["about"]) for r in row["high_risk"]),
+        choice=row["choice"],
+        risk=None
+        if row["level"] is None
+        else Risk(
+            row["level"],
+            tuple(Reason(r["because"], r["about"]) for r in row["reasons"] or ()),
+        ),
     )
 
 
