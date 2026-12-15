@@ -813,7 +813,7 @@ def simulation_with_its_editor(env: Mapping[str, str]) -> SimulationSettings | N
     if simulation is not None and simulation.editor_url and not env.get("SETTINGS_ENCRYPTION_KEY"):
         raise ConfigError(
             "SANDBOX_EDITOR_URL needs SETTINGS_ENCRYPTION_KEY, which seals each person’s "
-            "password link for the sandbox n8n."
+            "password link for n8n."
         )
     return simulation
 
@@ -833,7 +833,7 @@ def simulation_from_env(env: Mapping[str, str]) -> SimulationSettings | None:
             raise ConfigError("SIMULATION_MODEL=on needs SIMULATION_URL and its start secret.")
         if env.get("SANDBOX_EDITOR_URL", "").strip():
             raise ConfigError(
-                "SANDBOX_EDITOR_URL needs SIMULATION_URL, as the sandbox n8n is reached only "
+                "SANDBOX_EDITOR_URL needs SIMULATION_URL, as n8n is reached only "
                 "through the simulation gateway."
             )
         return None
@@ -853,7 +853,7 @@ def simulation_from_env(env: Mapping[str, str]) -> SimulationSettings | None:
             )
     if sandbox_secret == secret:
         raise ConfigError(
-            "SANDBOX_ROUTES_SECRET must differ from SIMULATION_START_SECRET, which the sandbox "
+            "SANDBOX_ROUTES_SECRET must differ from SIMULATION_START_SECRET, which n8n "
             "n8n holds. Run deploy/make-env.sh for a new one."
         )
     url = _stack_or_https("SIMULATION_URL", raw_url)
@@ -867,9 +867,9 @@ def sandbox_editor_off_warning(settings: Settings) -> str | None:
     if simulation is None or simulation.editor_url:
         return None
     return (
-        "Editing in the sandbox is off: SIMULATION_URL is set but SANDBOX_EDITOR_URL is empty, so "
+        "Editing in n8n is off: SIMULATION_URL is set but SANDBOX_EDITOR_URL is empty, so "
         "Settings shows no password link and nobody can open a draft in n8n. Set "
-        "SANDBOX_EDITOR_URL (http://sandbox.localhost:5690 on a laptop) and restart platform-api "
+        "SANDBOX_EDITOR_URL (http://n8n.localhost:5690 on a laptop) and restart platform-api "
         "to turn it on. scripts/local-up.sh checks this."
     )
 
@@ -893,7 +893,7 @@ def sandbox_editor_url(env: Mapping[str, str]) -> str | None:
         )
     if host in SHARED_HOSTS or _is_ip_address(host):
         raise ConfigError(
-            "SANDBOX_EDITOR_URL needs a host name of its own, such as sandbox.localhost, so a "
+            "SANDBOX_EDITOR_URL needs a host name of its own, such as n8n.localhost, so a "
             "browser never sends it the real n8n’s sign-in for localhost or an IP address."
         )
     return raw

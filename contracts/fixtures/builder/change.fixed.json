@@ -3,7 +3,7 @@
   "use_case_id": "uc_01JDRAFTRELEASE",
   "name": "Release check",
   "state": "checked",
-  "said": "Checked on practice systems. Deploy it to live when it\u2019s ready.",
+  "said": "Checked on practice copies. Deploy it to live when it\u2019s ready.",
   "base_version": 1,
   "opened_by": "carol",
   "opened_by_name": "Carol",
@@ -75,7 +75,7 @@
   ],
   "refinement": {
     "state": "refined",
-    "said": "Fixed on practice systems in 1 round. It\u2019s checked again like any change.",
+    "said": "Fixed on practice copies in 1 round. It\u2019s checked again like any change.",
     "rounds": [
       {
         "round": 1,

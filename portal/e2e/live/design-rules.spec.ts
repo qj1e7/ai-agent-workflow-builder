@@ -456,10 +456,13 @@ test('Workflows, a workflow, the Watchlist and a software page keep the design r
   const pillOf = async (scope: Locator) => (await scope.locator('span[class*="pill"]').first().innerText()).trim()
   const listed = main(page).locator('li[data-status]').first()
   const onWatchlist = await pillOf(listed)
+  // The workflow page has a level-1 heading and a Live pill too, so wait until the heading is the software's,
+  // or the rules and the pill would be read from the page being left.
+  const workflowHeading = (await page.getByRole('heading', { level: 1 }).innerText()).trim()
   await listed.getByRole('link').click()
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(workflowHeading)
   await rules('a software page')
-  expect(await pillOf(main(page).locator('div[class*="head"]')), 'Principle 7: a software reads the same on the Watchlist and on its page').toBe(onWatchlist)
+  await expect(main(page).locator('div[class*="head"]').locator('span[class*="pill"]').first(), 'Principle 7: a software reads the same on the Watchlist and on its page').toHaveText(onWatchlist)
 
   const listedWorkflows = await backend.get<{ use_cases: { use_case_id: string; template: string }[] }>('alice', '/api/v1/use-cases')
   const agent = listedWorkflows.use_cases.find((useCase) => useCase.template !== 'software_watchlist')

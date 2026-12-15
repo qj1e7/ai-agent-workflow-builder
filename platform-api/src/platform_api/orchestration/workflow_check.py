@@ -926,7 +926,7 @@ the next live run drops. Each needs a pin."""
 
 def _skipped(block: str) -> str:
     """What a block's pinned output says, in place of what it would do, in a test run."""
-    return f"{block} skipped in the test run."
+    return f"{block} skipped in the check."
 
 
 def unpinned_for_tests(document: Mapping[str, Any]) -> list[str]:
@@ -1360,7 +1360,7 @@ def _settings(
             clears=Note() if kept_zone is not None and zone == kept_zone else None,
         )
     if settings.get("saveManualExecutions") is not True:
-        yield _found("test_runs_not_kept", None, "n8n does not keep its test runs.")
+        yield _found("test_runs_not_kept", None, "n8n does not keep its checks.")
     if settings.get("saveExecutionProgress") is not True:
         yield _found(
             "progress_not_saved", None, "n8n does not save its progress, so a run cannot be linked."
@@ -2151,10 +2151,10 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         FixedForYou("Set the team’s time zone."),
     ),
     "test_runs_not_kept": FlagRow(
-        "Test runs aren’t kept",
-        "n8n wouldn’t keep its test runs, so nobody could look at one afterwards.",
-        "n8n keeps its test runs.",
-        FixedForYou("Turned on keeping test runs."),
+        "checks aren’t kept",
+        "n8n wouldn’t keep its checks, so nobody could look at one afterwards.",
+        "n8n keeps its checks.",
+        FixedForYou("Turned on keeping checks."),
     ),
     "progress_not_saved": FlagRow(
         "Progress isn’t saved",
@@ -2218,7 +2218,7 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
     ),
     "key_shaped": FlagRow(
         "Holds something shaped like a key",
-        "Real keys never go into a workflow, since the sandbox holds none. A key goes on "
+        "Real keys never go into a workflow, since n8n holds none. A key goes on "
         "Settings, Systems.",
         "No block holds anything shaped like a key.",
         NeedsAnAnswer(),
@@ -2321,7 +2321,7 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
     ),
     "not_checked_in_practice": FlagRow(
         "Practice doesn’t check that a step waits for approval",
-        "A practice case passes even when the run never reaches the approval step.",
+        "A case passes even when the run never reaches the approval step.",
         "Practice checks that each step waits for approval.",
         Note(),
     ),

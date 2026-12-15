@@ -21,7 +21,7 @@ __all__ = ["lab", "v"]
 
 pytestmark = pytest.mark.anyio
 
-NOT_FINISHED = "It didn’t finish on practice systems in time, so there is no result."
+NOT_FINISHED = "It didn’t finish on practice copies in time, so there is no result."
 PASSED = simulated(case("happy_path", "passed"))
 
 
@@ -97,7 +97,7 @@ async def test_try_again_shows_for_a_practice_run_with_no_result_and_tries_it(
 
     shown = await c.change(change_id)
     assert (shown["state"], shown["simulation"]["state"]) == ("checked", state)
-    assert shown["said"] == said, "it never says it was checked on practice systems"
+    assert shown["said"] == said, "it never says it was checked on practice copies"
     assert shown["simulation"]["can_try_again"] is True
     assert (shown["can_deploy"], shown["why_not_deploy"]) == (True, None), "practice blocks nothing"
     bob = await c.change(change_id, user="bob")
@@ -107,7 +107,7 @@ async def test_try_again_shows_for_a_practice_run_with_no_result_and_tries_it(
 
     assert tried.status_code == 200, tried.text
     assert (tried.json()["state"], tried.json()["simulation"]["state"]) == ("read_back", "running")
-    assert tried.json()["can_deploy"] is False, "Deploy to live waits while practice runs"
+    assert tried.json()["can_deploy"] is False, "Deploy to live waits while checks"
     found.let_go.set()
     await c.simulations.settle()
     after = await c.change(change_id)

@@ -148,7 +148,7 @@ class DeclinedItem(WireModel):
     )
     test_refused: str | None = Field(
         default=None,
-        description="For a draft, why Do a test run again would make no run, in words to show, "
+        description="For a draft, why Do a check again would make no run, in words to show, "
         "as the press would answer (ADR 0061, amended 6 Dec 2026). Null when it would start, "
         "and for a workflow that isn't a draft. The Portal offers it only when this is null.",
     )
@@ -350,7 +350,7 @@ class NeedsPage(WireModel):
     )
     stopped_total: int
     declined: list[DeclinedItem] = Field(
-        description="An Operator's own test runs that an Approver declined, while each is the "
+        description="An Operator's own checks that an Approver declined, while each is the "
         "newest run of its workflow, the newest decline first. One leaves when the workflow "
         "runs again. 10 a page."
     )
@@ -400,7 +400,7 @@ class HomeOut(WireModel):
         "when all are here."
     )
     declined: list[DeclinedItem] = Field(
-        description="An Operator's own test runs that an Approver declined, while each is the "
+        description="An Operator's own checks that an Approver declined, while each is the "
         "newest run of its workflow, the newest decline first. They are part of Needs you, and "
         "one leaves when the workflow runs again. The first 10."
     )

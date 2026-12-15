@@ -295,7 +295,7 @@ async def test_edit_in_n8n_opens_the_sandbox_copy_and_done_reads_it_back_checked
     carol_answers = await lab.answer(
         await lab.read(drafted_id), APPROVERS, "carol", choice=ANY_APPROVER, status=409
     )
-    assert carol_answers["detail"].startswith("Alice has it open in the sandbox since ")
+    assert carol_answers["detail"].startswith("Alice has it open in n8n since ")
     done = await lab.call("alice", "POST", f"/api/v1/drafted-workflows/{drafted_id}/n8n/done")
 
     assert done.status_code == 200, done.text
@@ -404,7 +404,7 @@ async def test_a_key_typed_in_the_sandbox_is_never_read_back_kept_or_echoed(lab:
         rows = await (await conn.execute("SELECT * FROM builder.drafted_revisions")).fetchall()
     assert before is not None and len(rows) == before["n"], "nothing new was kept"
     assert all(TOKEN not in str(dict(row)) for row in rows)
-    assert lab.sandbox.removed == [], "it stays in the sandbox, to be put right there"
+    assert lab.sandbox.removed == [], "it stays in n8n, to be put right there"
     assert (await lab.read(drafted_id))["in_n8n"] is not None
 
 

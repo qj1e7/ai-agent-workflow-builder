@@ -339,7 +339,7 @@ async def test_a_tell_in_a_test_run_sends_nothing_and_says_what_it_would_have_se
     await t.read_and_compare("101", "LangGraph is behind.")
     would = (
         "Would have posted to CODESparks Ops and emailed the team’s list. "
-        "Nothing was sent in a test run."
+        "Nothing was sent in a check."
     )
     assert await t.tell() == Told("would_have_sent", would)
     assert t.flow.posts == []
@@ -433,7 +433,7 @@ async def test_the_practice_copy_keeps_the_notice_once_as_the_flow_would_get_it(
     ), 'walk 5, minor 5 (H-03): a practice Tell read "Posted to CODESparks Ops."'
     assert [status for _, status, _ in await t.told()] == ["not_set_up"], (
         "walk 6, S2-07: a run's Tell that the practice copy kept says why it sent nothing, as a "
-        "test run's would-have-sent doesn't"
+        "check's would-have-sent doesn't"
     )
     [kept] = await practice.messages()
     assert kept["block"] == "Tell you"

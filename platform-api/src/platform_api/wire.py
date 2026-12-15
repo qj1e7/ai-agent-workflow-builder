@@ -218,7 +218,7 @@ class FixOffer(WireModel):
     instead: Literal["change"] | None = Field(
         default=None,
         description="The step the run offers in its place when the cause is one a fix can't "
-        "change, such as a block's code: change it through a sandbox copy, on the workflow's "
+        "change, such as a block's code: change it with Open in n8n, on the workflow's "
         "page. Null when a fix can start, or when nothing a person changes would let one.",
     )
 

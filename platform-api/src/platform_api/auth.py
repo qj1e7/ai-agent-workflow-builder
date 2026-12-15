@@ -482,7 +482,7 @@ class Me(WireModel):
         default=False,
         json_schema_extra=_without_default,
         description="Whether this person may edit in n8n here: an Admin gave them n8n access, "
-        "and the platform has an n8n for people to edit in, the sandbox n8n where one is linked "
+        "and the platform has an n8n for people to edit in, n8n where one is linked "
         "(ADR 0058). False where it has none. GET /api/v1/me/n8n says whether it can be opened "
         "now.",
     )
