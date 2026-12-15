@@ -52,6 +52,7 @@ from platform_api.builder.drafted_workflows import (
     NotFound,
     Refused,
     SideApproval,
+    approved_first,
     as_presser,
     deploy_view,
     needs_view,
@@ -345,6 +346,7 @@ class PlannerDeploys:
             await self._approvals.why_not(state, viewer),
             made=viewer.user_id == layout.owner,
             sent=viewer.user_id == going.pressed_by,
+            first=approved_first(state),
         )
 
     async def _checks(self, layout: Layout, writes: Writes) -> tuple[Check, ...]:

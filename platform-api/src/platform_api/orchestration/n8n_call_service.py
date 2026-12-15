@@ -1969,7 +1969,7 @@ class NodeCalls:
         standing = (
             None
             if deployed is None
-            else DeployedBy(deployed.by, writing.unasked, deployed.approved_by)
+            else DeployedBy(deployed.by, writing.unasked, deployed.approvers)
         )
         verdict = check(
             acting,

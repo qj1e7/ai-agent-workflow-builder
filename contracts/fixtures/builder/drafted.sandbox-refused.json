@@ -652,6 +652,11 @@
   "approval": null,
   "deploy": null,
   "approval_off": false,
+  "needs": {
+    "approvers": 1,
+    "high_risk": [],
+    "too_few": false
+  },
   "simulation": {
     "state": "waiting",
     "started_at": null,

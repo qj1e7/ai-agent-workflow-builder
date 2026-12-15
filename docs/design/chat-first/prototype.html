@@ -1106,6 +1106,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <div class="ctl"><span class="lbl" id="drift-l">Changed outside</span><div class="seg" id="driftSeg" role="group" aria-labelledby="drift-l"><button type="button" data-drift="off">No</button><button type="button" data-drift="on">Yes</button></div></div>
     <div class="ctl"><span class="lbl" id="env-l">Environment</span><div class="seg" id="envSeg" role="group" aria-labelledby="env-l"><button type="button" data-env="test">Test, Act as on</button><button type="button" data-env="prod">Production</button></div></div>
     <div class="ctl"><span class="lbl" id="apv-l">Approval switch</span><div class="seg" id="apvSeg" role="group" aria-labelledby="apv-l"><button type="button" data-apv="on">On</button><button type="button" data-apv="off">Off</button></div></div>
+    <div class="ctl"><span class="lbl" id="two-l">Two Approvers</span><div class="seg" id="twoSeg" role="group" aria-labelledby="two-l"><button type="button" data-two="bob">Bob first</button><button type="button" data-two="dan">Dan first</button><button type="button" data-two="few">Only Bob can</button></div><button class="btn ghost sm" id="danOk" type="button" disabled>Dan approves</button></div>
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="tph-l">Teams environment</span><div class="seg" id="tphSeg" role="group" aria-labelledby="tph-l"><button type="button" data-tph="on">Named</button><button type="button" data-tph="off">Not named</button></div></div>
     <div class="ctl"><span class="lbl" id="dtest-l">Deploy’s check</span><div class="seg" id="dtestSeg" role="group" aria-labelledby="dtest-l"><button type="button" data-dtest="pass">Passes</button><button type="button" data-dtest="fail">Fails</button></div></div>
@@ -1115,7 +1116,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in n8n</button><button type="button" data-t="tidychg">Tidy a live workflow in n8n</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in n8n</button><button type="button" data-t="zone">Set a time zone in n8n</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button><button type="button" data-t="lcheck">A Jira project changed</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in n8n</button><button type="button" data-t="tidychg">Tidy a live workflow in n8n</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in n8n</button><button type="button" data-t="zone">Set a time zone in n8n</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setuptwo">Bob approves, two needed</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button><button type="button" data-t="lcheck">A Jira project changed</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button><button type="button" data-cause="taken">Name taken</button></div></div>
@@ -1181,6 +1182,17 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>What you do while acting is recorded as Bob, with your name beside it. The rules see Bob, so you can draft as Alice and approve as Bob.</li>
       <li>Set “Environment” to Production and Act as is gone. Bob isn’t an Admin, so his menu never has it.</li>
       <li>My notifications asks where you hear about approvals and stopped workflows: Teams, Email, or both.</li>
+    </ul>
+  </section>
+
+  <section class="read" aria-labelledby="h-two">
+    <h2 id="h-two">Two Approvers for a workflow that deletes or changes access, 15 Dec 2026 (ADR 0070)</h2>
+    <ul>
+      <li>Play “Access review” and answer its questions. Before Alice sends it, the card says it needs two Approvers, and which block is why.</li>
+      <li>Play “Bob approves, two needed”. With “Two Approvers” on “Bob first”, his button says a second Approver comes next. Once he presses it, the page says it waits for a second Approver. “Dan approves” in the bar above then puts it live, and the line names them both.</li>
+      <li>Set “Dan first” and play it again. Bob reads that Dan approved it first, and his button is “Approve and deploy”.</li>
+      <li>With “Only Bob can”, it can’t be sent, and the card says so in place of the button.</li>
+      <li>With approval off nobody is asked, and the card still says what makes it high risk.</li>
     </ul>
   </section>
 
@@ -2863,6 +2875,7 @@ function discardSaved(key) {
   toast(`Discarded ${s.name}.`, () => { W.saved.splice(at, 0, s); refresh(); toast('Put back.'); });
 }
 function refresh() {
+  $('#danOk').disabled = danWaits().length === 0;
   renderSaved();
   renderNeeds();
   renderStrip();
@@ -3379,8 +3392,8 @@ const pChanges = (d) => (d.then === 'jira' ? `Creates 1 Jira ticket in ${d.proje
 /* The Approves row agrees with the button (13 Dec 2026): who approves going live, by the approval switch, then, only with an Ask an
    Approver step, who approves on each run. */
 const PER_TICKET = 'any Approver except you, before each ticket.';
-const approvesLine = (perRun) => (APPR.on
-  ? `An Approver, once, before it goes live. ${perRun ? `Then ${perRun}` : 'Its runs ask nobody.'}`
+const approvesLine = (perRun, two = false) => (APPR.on
+  ? `${two ? 'Two Approvers, one after the other,' : 'An Approver, once,'} before it goes live. ${perRun ? `Then ${perRun}` : 'Its runs ask nobody.'}`
   : perRun ? `Nobody before it goes live. Approval is off. Then ${perRun}` : 'Nobody. Approval is off.');
 const pApproves = (d) => approvesLine(d.then === 'jira' && !d.noStep ? PER_TICKET : '');
 const pRows4 = (d) => `<dl class="kv4"><dt>When</dt><dd>${long(d.sched)}</dd><dt>${nw('Does')}</dt><dd>${pDoes(d)}</dd><dt>${nw('Changes')}</dt><dd>${pChanges(d)}</dd><dt>${nw('Approves')}</dt><dd>${nw(pApproves(d))}</dd></dl>${d.cant.length ? `<ul class="parts">${d.cant.map(noRow).join('')}</ul>` : ''}`;
@@ -3666,13 +3679,13 @@ function deployMsg(d, where = 'chat') {
   const sys = (kind) => andList([...new Set(F.rwp.filter(([k]) => k === kind).map(([, p]) => p.replace(/<[^>]+>/g, '').split(/[ ,]/)[0]))]);
   const rs = dRisks(d);
   const may = canDecide(d) && where === 'chat';
-  const act = d.status === 'sent' ? `${may ? `<button class="btn" type="button" data-tdeploy="${d.key}">${nw('Approve and deploy')}</button>` : ''}<button class="btn${may ? ' ghost' : ''}" type="button" data-tsetup="${d.key}">Open in AI Workflow Builder</button>`
+  const act = d.status === 'sent' ? `${may ? `<button class="btn" type="button" data-tdeploy="${d.key}">${nw(apprWord(d))}</button>` : ''}<button class="btn${may ? ' ghost' : ''}" type="button" data-tsetup="${d.key}">Open in AI Workflow Builder</button>`
     : d.status === 'live' ? `<span class="okline">${nw(`Approved by ${d.appr} at ${d.at}. Deployed to live.`)}</span>`
     : d.status === 'declined' ? '<span class="okline">Declined by Bob at 9:20.</span>'
     : d.status === 'failed' ? `<span class="okline">Approved by ${d.appr} at ${d.at}. ${nw(D_NOT_OPERATOR)}</span>`
     : d.status === 'ended' ? `<span class="muted small">${nw(`Cancelled before an answer. ${D_NOT_OPERATOR}`)}</span>`
     : `<span class="muted small">${nw('Withdrawn before an answer')}</span>`;
-  return `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · ${d.sentAt}</p><p><b>${nw(`Deploy to live: ${dT(d).name}`)}</b>, ${nw('from Alice’s draft.')}</p><p class="small">${nw(`Reads ${sys('Reads')}. Changes ${sys('Changes')}.`)}</p>${rs.length ? `<p class="small"><b>${nw('Looks risky')}</b></p><ul class="caps small">${rs.map((f) => `<li>${f.what}</li>`).join('')}</ul>` : ''}<div class="c-act">${act}</div></div>`;
+  return `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · ${d.sentAt}</p><p><b>${nw(`Deploy to live: ${dT(d).name}`)}</b>, ${nw('from Alice’s draft.')}</p><p class="small">${nw(`Reads ${sys('Reads')}. Changes ${sys('Changes')}.`)}</p>${d.status === 'sent' && dHigh(d) ? `<p class="small">${nw(`${d.first ? `${d.first} approved it first. ` : ''}It ${dHigh(d).replace(/^.*” /, '')}, so two different Approvers decide, one after the other.`)}</p>` : ''}${rs.length ? `<p class="small"><b>${nw('Looks risky')}</b></p><ul class="caps small">${rs.map((f) => `<li>${f.what}</li>`).join('')}</ul>` : ''}<div class="c-act">${act}</div></div>`;
 }
 function teamsHTML() {
   const dws = Object.values(W.dw).filter((d) => d.sentAt && ['sent', 'live', 'declined', 'discarded', 'ended', 'failed'].includes(d.status));
@@ -3946,6 +3959,7 @@ const DT = {
     whenShort: (t) => `Quarterly ${t || '…'}`,
     whenLong: (t) => `On the 1st of each quarter at ${t}`,
     step: 'It waits for 2 Approvers on each run, one after the other, before “Remove from GitLab”.',
+    high: { block: 'remove', why: 'changes who has access' },
     blocks: [
       { id: 'when', short: 'Each quarter', icon: 'when', kind: 'none', tag: 'Starts it', n8n: 'Schedule' }, ...ADDED,
       { id: 'page', short: 'Read the leavers page', icon: 'read', kind: 'read', tag: 'Reads Confluence', ours: true },
@@ -4139,7 +4153,18 @@ const dNew = (t, key) => ({ key, t, rev: 1, status: 'drafting', vals: {}, drop: 
 const dLine = (d, o = {}) => line({ steps: dBlocks(d).filter((b) => !b.side), first: dT(d).whenShort(dVal(d, dT(d).settings[0]).value), ...o });
 const dNote = (d) => `Added ${dT(d).fixed((id) => has(d, id)).length} things every workflow needs.`;
 const srcFor = (src) => (W.user === 'bob' ? src.replace('your words', 'Alice’s words').replace(/^You /, 'Alice ') : src);
-const canDecide = (d) => W.user === 'bob' && d.status === 'sent';
+/* 15 Dec 2026 (ADR 0070, section 3): a version that deletes something or changes who has access needs two different Approvers while
+   approval is on, one after the other. TWO is the demo bar's: who approves first, or that only Bob could, so it can't be sent. */
+let TWO = 'bob';
+const dHigh = (d) => { const h = dT(d).high; return h && has(d, h.block) ? `“${dT(d).blocks.find((b) => b.id === h.block).short}” ${h.why}` : ''; };
+const dTwo = (d) => APPR.on && dHigh(d) !== '';
+/* Said on the draft before anyone presses, and above the Approver's buttons. */
+const needLine = (d) => (dHigh(d) === '' ? '' : tooFew(d) ? `${dHigh(d)}.` : APPR.on || d.status === 'sent' ? `It needs two Approvers, because ${dHigh(d)}.` : `High risk: ${dHigh(d)}.`);
+const tooFew = (d) => d.status !== 'sent' && dTwo(d) && TWO === 'few';
+const TOO_FEW = 'This needs two Approvers who didn’t make it. Only Bob can approve it. Ask an Admin to add an Approver.';
+const YOU_FIRST = 'You approved it. It waits for a second Approver.';
+const apprWord = (d) => (dHigh(d) && !d.first ? 'Approve, then ask a second Approver' : 'Approve and deploy');
+const canDecide = (d) => W.user === 'bob' && d.status === 'sent' && d.first !== 'Bob';
 const dLiveLine = (d) => (d.appr ? `Approved by ${d.appr}, and deployed to live` : 'Deployed to live with approval off');
 function dPill(d) {
   if (d.status === 'sent') return ['Waiting for approval', 'wait'];
@@ -4252,7 +4277,9 @@ function dFoot(d) {
   const wait = left ? (left === 1 ? 'Answer 1 question first' : `Answer this question, then ${left - 1} more`) : n ? 'Waiting for an Operator to add a key' : nw(`Fix ${fails} ${fails === 1 ? 'check' : 'checks'} first`);
   const off = APPR.on || n || fails ? '' : nw('Approval is off, so it goes live as soon as it is checked.');
   const said = d.status === 'declined' ? nw(`${dDeclined(d)} Nothing went live.`) : d.cancelled ? nw('Withdrawn. Nothing waits for an Approver.') : d.fix === 'made' ? nw(fixMade(dFailAt(d))) : off;
-  return [said, n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for n8n')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn" type="button" data-sbxagain>${nw('Try again')}</button>` : sendBtn(k)];
+  const need = needLine(d) && !n && !fails ? nw(needLine(d)) : '';
+  if (tooFew(d) && !n && !fails) return [need, `<span class="waiting dwait">${nw(TOO_FEW)}</span>`];
+  return [[said, need].filter(Boolean).join(' '), n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for n8n')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn" type="button" data-sbxagain>${nw('Try again')}</button>` : sendBtn(k)];
 }
 /* Discard sits last on a draft its drafter can still drop, and asks first. It withdraws an approval still waiting, and the draft leaves every list. The record stays. Not while it is drafting, open in n8n, approved or set up. */
 const dCanDiscard = (d) => W.user === 'alice' && ['draft', 'sent', 'declined', 'test_failed'].includes(d.status);
@@ -4273,7 +4300,7 @@ function dStepRow(d) {
 const dApprovesRow = (d) => {
   const b = dT(d).blocks.find((x) => x.said);
   const step = b && has(d, b.id);
-  const text = approvesLine(step ? (/2 Approvers/.test(dT(d).step || '') ? 'two Approvers, one after the other, on each run.' : 'any Approver except you, on each run.') : '');
+  const text = approvesLine(step ? (/2 Approvers/.test(dT(d).step || '') ? 'two Approvers, one after the other, on each run.' : 'any Approver except you, on each run.') : '', dTwo(d));
   const act = b && ['draft', 'declined'].includes(d.status) ? ` <button class="linkbtn" type="button" data-dstep="${d.key}|${step ? 'drop' : 'back'}">${nw(step ? 'Remove the step' : 'Put it back')}</button>` : '';
   return `${text}${act}`;
 };
@@ -4427,7 +4454,8 @@ async function dSend(k, anyway = false) {
     d.chk = dCheck(d);
     if (chkStops(d.chk)) { d.status = 'draft'; refresh(); return; }
   }
-  if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '09:05', appr: null, cancelled: false });
+  if (tooFew(d)) { d.status = 'draft'; refresh(); return; }
+  if (APPR.on) Object.assign(d, { status: 'sent', sentAt: '09:05', appr: null, cancelled: false, first: dTwo(d) && TWO === 'dan' ? 'Dan' : null });
   else dWent(d, null, '9:05');
   refresh();
 }
@@ -4473,8 +4501,9 @@ function setupFoot(d) {
   const k = d.key;
   if (d.status === 'sent') {
     if (W.user !== 'bob') return `<span class="c-left">${nw(waitLine(d))}</span>`;
+    if (d.first === 'Bob') return `<span class="c-left">${nw(YOU_FIRST)}</span>`;
     if (d.declUI) return `<div class="why"><p><b>Why?</b> <span class="muted small">Alice will see it.</span></p><div class="pick">${SREASONS.map((r) => `<button type="button" data-sreason="${k}|${r}" aria-pressed="${d.declWhy === r}">${r}</button>`).join('')}</div><div class="c-act"><button class="btn ghost" type="button" data-sdecl="${k}|">Back</button>${d.declWhy ? `<button class="btn" type="button" data-sdecline="${k}">Decline</button>` : '<span class="waiting dwait">Pick a reason first</span>'}</div></div>`;
-    return `<button class="btn ghost" type="button" data-sdecl="${k}|1">Decline</button><span class="c-act"><button class="btn sapprove" type="button" data-k="${k}">${nw('Approve and deploy')}</button></span>`;
+    return `<button class="btn ghost" type="button" data-sdecl="${k}|1">Decline</button><span class="c-act"><button class="btn sapprove" type="button" data-k="${k}">${nw(apprWord(d))}</button></span>`;
   }
   if (d.status === 'live') return `<span class="c-left okline done-line">${ICON.check}${nw(`${dLiveLine(d)}. The check passed, so it’s live.`)}<span class="stamp" aria-hidden="true">${d.appr ? 'Approved' : 'Live'}</span></span><span class="c-act"><button class="btn ghost" type="button" data-open="dw:${k}">Open the workflow</button></span>`;
   if (d.status === 'declined') return `<span class="c-left">${nw(`${dDeclined(d)} Nothing went live.`)}</span>`;
@@ -4491,7 +4520,7 @@ const slackOff = (d) => dT(d).blocks.some((b) => b.id === 'post') && has(d, 'pos
 /* On an approval page it was sent already, so the last check comes after the yes (walk, 12 Dec 2026). */
 const ONCE_APPROVED = 'Once it’s approved, it’s checked once more before it goes live. That check changes nothing.';
 const waitWhy = (d) => ((d.sentBy || d.by || 'Alice') === 'Alice' ? 'You sent it, and only an Approver can decide it.' : 'Only an Approver can decide it.');
-const waitLine = (d) => `Waiting for an Approver. ${waitWhy(d)}`;
+const waitLine = (d) => (d.first ? `${d.first} approved it. Waiting for a second Approver.` : `Waiting for an Approver. ${waitWhy(d)}`);
 /* 13 Dec 2026 (I26): a fix or a change on a live workflow reads the same on Needs you as on its page: "Deploy to live, a fix from Alice’s request" and "Deploy to live, a change from Alice’s copy in n8n". */
 const dFrom = (d) => `Deploy to live, from ${d.by}’s draft${d.sentBy && d.sentBy !== d.by ? `, sent by ${d.sentBy}` : ''}`;
 function setupView(k) {
@@ -4511,6 +4540,7 @@ function setupView(k) {
     <dl class="pv-glance">${F.glance.map(([k2, said]) => `<div><dt>${k2}</dt><dd>${said}</dd></div>`).join('')}</dl>
     <div class="pv-ticks" role="group" aria-label="What looks risky">${n ? risk : `<span class="tick">${ICON.check}${nw('Nothing looks risky.')}</span>`}${simTick(dChk(d))}</div>
     ${dChk(d).kind === 'untried' ? simUntried(T.untried || []) : ''}
+    <p class="small" data-live="s-need"></p>
     <div class="pv-foot" data-live="s-foot"></div>
     <details class="d-fold"><summary>${nw('Details')}</summary><div class="pv">
       <div class="pv-sec"><h4>${nw('Who approves')}</h4><p class="small">${T.perRun((id) => has(d, id))}</p>${d.status === 'sent' ? `<p class="small muted">${nw(ONCE_APPROVED)}</p>` : ''}</div>
@@ -4536,14 +4566,21 @@ function patchSetup(el) {
     $('.c-act', el).innerHTML = `<button class="btn ${canDecide(d) ? '' : 'ghost '}sm" type="button" data-open="setup:${d.key}">${canDecide(d) ? 'Review and decide' : 'Open'}</button>`;
     return;
   }
+  const need = d.status === 'sent' && dHigh(d) && canDecide(d) ? `${d.first ? `${d.first} approved it first. ` : ''}${needLine(d)}` : '';
+  $('[data-live="s-need"]', el).hidden = need === '';
+  $('[data-live="s-need"]', el).innerHTML = nw(need);
   $('[data-live="s-foot"]', el).innerHTML = setupFoot(d);
 }
 function sApprove(k) {
   const d = W.dw[k];
   if (!canDecide(d)) return;
-  dWent(d, 'Bob', '9:20');
+  if (dHigh(d) && !d.first) d.first = 'Bob';
+  else dWent(d, d.first ? `${d.first} and Bob` : 'Bob', '9:20');
   refresh();
 }
+/* The second Approver, whom the sketch has no screen for, presses Approve and deploy. */
+const danWaits = () => Object.values(W.dw).filter((d) => d.status === 'sent' && d.first === 'Bob');
+function danApproves() { danWaits().forEach((d) => dWent(d, 'Bob and Dan', '9:40')); refresh(); }
 function sDecline(k) { const d = W.dw[k]; if (!canDecide(d) || !d.declWhy) return; Object.assign(d, { status: 'declined', declUI: false }); refresh(); }
 
 /* ---------- The drafted workflow's page and its deploy log ---------- */
@@ -4561,7 +4598,7 @@ function dwStatus(k) {
   else if (d.status === 'sent') {
     const c = dChk(d);
     const pre = c.kind === 'ok' ? '' : `${c.line} `;
-    Object.assign(s, { line: nw(canDecide(d) ? `${pre}${d.sentBy || d.by} asks to deploy it to live. It waits for your approval.` : `${pre}${chkStops(c) ? 'Sent anyway' : 'Sent for approval'} at ${d.sentAt}. ${waitWhy(d)}`), tone: 'wait', btn: canDecide(d) ? btn('Review', `data-open="setup:${k}"`) : '', withdraw: op, discard: op });
+    Object.assign(s, { line: nw(canDecide(d) ? `${pre}${d.sentBy || d.by} asks to deploy it to live. It waits for your approval.` : `${pre}${chkStops(c) ? 'Sent anyway' : 'Sent for approval'} at ${d.sentAt}. ${d.first === 'Bob' && W.user === 'bob' ? YOU_FIRST : d.first ? waitLine(d) : waitWhy(d)}`), tone: 'wait', btn: canDecide(d) ? btn('Review', `data-open="setup:${k}"`) : '', withdraw: op, discard: op });
   }
   else if (d.status === 'live') Object.assign(s, { line: nw(`${dLiveLine(d)}.`), tone: 'ok', btn: op ? btn('Change', `data-dchange="${k}"`) : '' });
   else if (d.status === 'test_failed') {
@@ -4575,7 +4612,7 @@ function dwStatus(k) {
   else if (newer) Object.assign(s, { line: nw(dNewer(d)), btn: op ? btn('Open the draft', 'data-toast="Opens its card in the chat."') : '' });
   else {
     const ready = !dNeeded(d).length && !chkFails(d);
-    Object.assign(s, { line: nw(d.fix === 'made' ? fixMade(dFailAt(d)) : ready ? 'Not sent yet. It runs only after it goes live.' : 'Answer its questions on its card first. It runs only after it goes live.'), btn: op && ready ? btn(sendWord(), `data-dsend="${k}"`) : '', n8n: canN8n, discard: op });
+    Object.assign(s, { line: nw(d.fix === 'made' ? fixMade(dFailAt(d)) : ready && tooFew(d) ? `${needLine(d)} ${TOO_FEW}` : ready ? `Not sent yet. It runs only after it goes live. ${needLine(d)}`.trim() : 'Answer its questions on its card first. It runs only after it goes live.'), btn: op && ready && !tooFew(d) ? btn(sendWord(), `data-dsend="${k}"`) : '', n8n: canN8n, discard: op });
   }
   return s;
 }
@@ -5378,6 +5415,21 @@ Object.assign(TASKS, {
       await showPage('slog:stale', true);
     },
   },
+  /* ADR 0070: it changes who has access, so two Approvers decide. “Two Approvers” in the bar says whether Bob is the first or the second. */
+  setuptwo: {
+    start: () => {
+      if (TWO === 'few') { TWO = 'bob'; press($('#twoSeg'), 'data-two', TWO); }
+      resetConn(); CONN.slack = { st: 'ok', by: 'Carol', when: 'today 10:02' };
+      scene({ user: 'bob', dw: { leavers: { ...seeded('leavers', 'sent'), first: TWO === 'dan' ? 'Dan' : null } } }, true);
+    },
+    async run() {
+      await wait(700);
+      await openSetup('leavers');
+      await wait(1800);
+      await tap(vis('.sapprove'));
+      sApprove('leavers');
+    },
+  },
   /* The same draft with Slack not added: the page leads with a warning, and it counts as a risk. */
   setupoff: {
     start: () => { resetConn(); scene({ user: 'bob', dw: { stale: seeded('stale', 'sent') } }, true); },
@@ -5545,7 +5597,7 @@ app.addEventListener('click', (e) => {
   if (pick('[data-teams]')) { openTeams(); return; }
   if (pick('[data-tclose]')) { closeTeams(); return; }
   if (pick('[data-tsetup]')) { const k = pick('[data-tsetup]').dataset.tsetup; closeTeams(); quiet(openView(`setup:${k}`)); return; }
-  if (pick('[data-tdeploy]')) { const k = pick('[data-tdeploy]').dataset.tdeploy; closeTeams(); sApprove(k); toast(`Approved. ${dT(W.dw[k]).name} is live.`); return; }
+  if (pick('[data-tdeploy]')) { const k = pick('[data-tdeploy]').dataset.tdeploy; closeTeams(); sApprove(k); toast(W.dw[k].status === 'sent' ? 'Approved. It waits for a second Approver.' : `Approved. ${dT(W.dw[k]).name} is live.`); return; }
   if (pick('[data-tpappr]')) { const k = pick('[data-tpappr]').dataset.tpappr; closeTeams(); quiet(pApprove(k)); toast('Approved. It is going live.'); return; }
   if (pick('[data-tpopen]')) { const k = pick('[data-tpopen]').dataset.tpopen; closeTeams(); $(`[data-parts="${k}"]`)?.scrollIntoView({ block: 'center' }); return; }
   if (pick('[data-pstep]')) { partsStep(pick('[data-pstep]')); return; }
@@ -5758,6 +5810,9 @@ press($('#dagainSeg'), 'data-dagain', DAGAIN);
 press($('#dtestSeg'), 'data-dtest', DTEST);
 $('#presserSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; PRESSER = b.dataset.presser; press($('#presserSeg'), 'data-presser', PRESSER); if (PRESSER === 'gone') Object.values(W.dw).forEach((d) => { if (d.status === 'sent') d.status = 'ended'; }); refresh(); });
 press($('#presserSeg'), 'data-presser', PRESSER);
+$('#twoSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; TWO = b.dataset.two; press($('#twoSeg'), 'data-two', TWO); refresh(); });
+press($('#twoSeg'), 'data-two', TWO);
+$('#danOk').addEventListener('click', danApproves);
 press($('#sbxSeg'), 'data-sbx', SBX);
 press($('#driftSeg'), 'data-drift', DRIFT ? 'on' : 'off');
 setSpeed(K);

@@ -1708,7 +1708,6 @@ class Fixes:
         if not isinstance(state.status, Approved | Declined):
             return
         decision = state.decisions[-1]
-        names = await self._approvals.names([decision.by])
         verdict: Literal["approved", "declined"] = (
             "approved" if isinstance(state.status, Approved) else "declined"
         )
@@ -1717,12 +1716,23 @@ class Fixes:
             approval_id=state.request.id,
             verdict=verdict,
             by=decision.by,
-            by_name=_name_shown(names.get(decision.by), decision.by),
+            by_name=await self._last_word(state),
             reason=decision.reason if verdict == "declined" else None,
         )
         refused = await self._log.note_fix_outcome(row.run_id, data)
         if refused is not None:
             log.warning("fix %s: the log took no decision (%s)", row.fix_id, refused.why)
+
+    async def _last_word(self, state: SetUpState) -> str:
+        """Who approved it, both of them when it needed two, or who said no, as the log shows
+        a name."""
+        approvers = state.status.approvers if isinstance(state.status, Approved) else ()
+        people = approvers or (state.decisions[-1].by,)
+        names = await self._approvals.names(people)
+        shown = [names.get(p) for p in people]
+        if len(shown) > 1 and all(shown):
+            return _name_shown(" and ".join(n for n in shown if n), people[-1])
+        return _name_shown(shown[-1], people[-1])
 
     async def _note_tried(self, row: FixRow, result: TriedResult) -> None:
         """How the test run went, with the approval and its Approver, on the run's log, once.
@@ -1732,13 +1742,11 @@ class Fixes:
         state = None if approval_id is None else await self._approvals.get(ApprovalId(approval_id))
         if state is None or not state.decisions:
             return
-        approver = state.decisions[-1].by
-        names = await self._approvals.names([approver])
         data = FixTriedData(
             fix_id=row.fix_id,
             approval_id=state.request.id,
-            approved_by=approver,
-            approved_by_name=_name_shown(names.get(approver), approver),
+            approved_by=state.decisions[-1].by,
+            approved_by_name=await self._last_word(state),
             pressed_by=row.asked_by if deploy is None else deploy.pressed_by,
             result=result,
             test_run_id=row.test_run_id if deploy is None else deploy.test_run_id,

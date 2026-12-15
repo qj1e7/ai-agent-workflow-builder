@@ -51,6 +51,11 @@ class DeployNeedsView(WireModel):
         description="Each block that deletes something or changes who has access, which is why it "
         "needs two. Empty when it is not high risk."
     )
+    too_few: bool = Field(
+        default=False,
+        description="Fewer than two people could approve it, so it can't be sent, and "
+        "why_not_deploy says who could.",
+    )
 
 
 class DraftedApprovalView(WireModel):

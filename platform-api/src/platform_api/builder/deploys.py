@@ -1420,9 +1420,11 @@ class HowLive:
 
     approval: Literal["approved", "off"]
     by: UserId
-    """approved: the Approver. off: who had turned approval off."""
+    """approved: the Approver, or the last of two. off: who had turned approval off."""
     off_since: datetime | None
     """off: when approval was turned off. None when approved."""
+    approvers: tuple[UserId, ...] = ()
+    """approved: each Approver, in order."""
 
 
 _IN_USE: Final = """
@@ -1527,7 +1529,9 @@ async def how_live(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, H
     for row in await (await conn.execute(_IN_USE, (list(use_case_ids),))).fetchall():
         press = await pressed_for(conn, _deploy(row))
         if press.approval == "asked" and press.approved_by is not None:
-            found[row["use_case_id"]] = HowLive("approved", press.approved_by, None)
+            found[row["use_case_id"]] = HowLive(
+                "approved", press.approved_by, None, press.approvers
+            )
         elif press.approval == "off" and press.approval_off_by is not None:
             found[row["use_case_id"]] = HowLive("off", press.approval_off_by, press.approval_off_at)
     return found

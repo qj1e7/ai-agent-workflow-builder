@@ -487,7 +487,12 @@ def _view(
         else [],
         went_live=None
         if live is None or state in ("draft", "changed_outside")
-        else WentLiveView(approval=live.approval, by=live.by, off_since=live.off_since),
+        else WentLiveView(
+            approval=live.approval,
+            by=live.by,
+            approvers=list(live.approvers),
+            off_since=live.off_since,
+        ),
         keys_renewed=list(keys_renewed),
         not_deployed=NOT_DEPLOYED if not_deployed else None,
         turned_off=turned_off if state == "changed_outside" else None,

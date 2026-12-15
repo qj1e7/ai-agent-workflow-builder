@@ -1910,7 +1910,7 @@ class DraftedWorkflows:
         why_not = (
             ended
             if (ended := await self._ended(state)) is not None
-            else _page_why_not(refusal, viewer, kept.owner, deploy)
+            else _page_why_not(refusal, viewer, kept.owner, deploy, approved_first(state))
             if refusal is not None
             else CONNECTED_IT
             if await self._connected_it(state.request.id, viewer)
@@ -1957,7 +1957,7 @@ class DraftedWorkflows:
         why_not = (
             ended
             if (ended := await self._ended(state)) is not None
-            else _page_why_not(refusal, viewer, shown.owner, deploy)
+            else _page_why_not(refusal, viewer, shown.owner, deploy, approved_first(state))
             if refusal is not None
             else CONNECTED_IT
             if await self._connected_it(state.request.id, viewer)
@@ -2635,6 +2635,7 @@ class DraftedWorkflows:
             await self._approvals.why_not(request, viewer),
             made=viewer.user_id == kept.owner,
             sent=viewer.user_id == deploy.pressed_by,
+            first=approved_first(request),
         )
 
     async def _view(
@@ -2954,7 +2955,11 @@ WHY_NOT: Final[Mapping[Refusal, str]] = {
 
 
 def _page_why_not(
-    refusal: Refusal, viewer: Principal, owner: str | None, deploy: Deploy | None
+    refusal: Refusal,
+    viewer: Principal,
+    owner: str | None,
+    deploy: Deploy | None,
+    first: str | None,
 ) -> str:
     """Why this person can't decide a draft's deploy, as the draft's card says it to them, so
     one fact reads one way (walk, 12 Dec 2026). The gate's own words for anything else, and for
@@ -2962,7 +2967,7 @@ def _page_why_not(
     if owner is None or refusal not in (Refusal.NOT_AN_APPROVER, Refusal.OWN_WORK):
         return WHY_NOT[refusal]
     sent = deploy is not None and deploy.pressed_by == viewer.user_id
-    return waiting_words(refusal, made=viewer.user_id == owner, sent=sent)
+    return waiting_words(refusal, made=viewer.user_id == owner, sent=sent, first=first)
 
 
 def drafts_for(catalogue: str, n8n_version: str | None) -> bool:
@@ -3018,15 +3023,26 @@ WAITING: Final = f"{AN_APPROVER} You can’t approve your own draft."
 YOURS_TO_DECIDE: Final = "It waits for your approval."
 
 
-def waiting_words(refusal: Refusal | None, *, made: bool, sent: bool) -> str:
+def approved_first(state: SetUpState) -> str | None:
+    """The first Approver's name, while the request waits for the second."""
+    return state.names.get(state.decisions[-1].by, "Someone") if state.decisions else None
+
+
+def waiting_words(
+    refusal: Refusal | None, *, made: bool, sent: bool, first: str | None = None
+) -> str:
     """Why this person can't decide a deploy that waits, in the gate's own order: only an
     Approver decides, then nobody approves their own work, which names what they did. The draft
     is theirs, or they sent it. Anyone else on it changed it, saved its time, answered its
     questions or asked for a fix, so one line holds for all of them (walk and review, 12 Dec
-    2026)."""
+    2026). With two Approvers, whoever approved it first is named."""
     match refusal:
         case None:
             return YOURS_TO_DECIDE
+        case Refusal.DECIDED_EARLIER_STEP:
+            return WHY_NOT[refusal]
+        case _ if first is not None:
+            return f"{first} approved it. Waiting for a second Approver."
         case Refusal.NOT_AN_APPROVER if sent:
             return f"{AN_APPROVER} You sent it, and only an Approver can decide it."
         case Refusal.NOT_AN_APPROVER:
@@ -3037,8 +3053,6 @@ def waiting_words(refusal: Refusal | None, *, made: bool, sent: bool) -> str:
             return f"{AN_APPROVER} You sent it, so you can’t approve it."
         case Refusal.OWN_WORK:
             return f"{AN_APPROVER} You helped shape it, so you can’t approve it."
-        case Refusal.DECIDED_EARLIER_STEP:
-            return WHY_NOT[refusal]
         case _:
             return AN_APPROVER
 
@@ -3184,7 +3198,11 @@ def _risky_view(risky: Iterable[Reason]) -> list[HighRiskView]:
 
 
 def needs_view(needs: Needs) -> DeployNeedsView:
-    return DeployNeedsView(approvers=needs.approvers, high_risk=_risky_view(needs.high_risk))
+    return DeployNeedsView(
+        approvers=needs.approvers,
+        high_risk=_risky_view(needs.high_risk),
+        too_few=needs.too_few is not None,
+    )
 
 
 def _asked_view(state: SetUpState, deploy: Deploy | None) -> DeployNeedsView | None:

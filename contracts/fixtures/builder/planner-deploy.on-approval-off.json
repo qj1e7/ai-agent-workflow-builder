@@ -3,6 +3,7 @@
   "can_deploy": false,
   "why_not_deploy": null,
   "approval_off": true,
+  "needs": null,
   "deploy": {
     "deploy_id": "dep_01JPLANNERRELEASE",
     "state": "on",

@@ -7,6 +7,7 @@ from typing import Any
 import psycopg
 import pytest
 
+from platform_api.builder.deploys import how_live
 from platform_api.orchestration import Reason, WorkflowPlan
 from platform_api.shared import ApprovalId
 from tests.conftest import PostgresUrls
@@ -113,6 +114,7 @@ async def test_a_version_too_few_people_could_approve_is_not_sent(lab: Lab):
     view = await lab.start(user="alice")
     shown = await seen(lab, view, "carol")
     assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, TOO_FEW)
+    assert shown["needs"] == {"approvers": 2, "high_risk": DELETES_SAID, "too_few": True}
 
     refused = await lab.deploy(view["drafted_id"], view["revision"], user="carol")
 
@@ -190,14 +192,14 @@ async def test_a_draft_says_how_many_approvers_it_needs_before_anyone_presses(la
     risky = await seen(lab, await lab.start(user="carol"), "carol")
     assert (risky["can_deploy"], risky["needs"]) == (
         True,
-        {"approvers": 2, "high_risk": DELETES_SAID},
+        {"approvers": 2, "high_risk": DELETES_SAID, "too_few": False},
     )
     usual = await seen(lab, await lab.start(user="carol"), "carol")
-    assert usual["needs"] == {"approvers": 1, "high_risk": []}
+    assert usual["needs"] == {"approvers": 1, "high_risk": [], "too_few": False}
 
     await turned_off(lab)
     off = await seen(lab, risky, "carol")
-    assert off["needs"] == {"approvers": 0, "high_risk": DELETES_SAID}
+    assert off["needs"] == {"approvers": 0, "high_risk": DELETES_SAID, "too_few": False}
 
 
 async def test_whoever_would_press_is_not_counted_as_an_approver(lab: Lab):
@@ -222,7 +224,7 @@ async def test_the_approval_page_says_who_approved_first_and_who_it_waits_for(la
 
     before = await page("bob")
     assert (before["approval"]["approvers"], before["approval"]["approved_by"]) == (2, [])
-    assert before["needs"] == {"approvers": 2, "high_risk": DELETES_SAID}
+    assert before["needs"] == {"approvers": 2, "high_risk": DELETES_SAID, "too_few": False}
 
     assert (await lab.approve(approval, "bob")).status_code == 201
 
@@ -231,6 +233,9 @@ async def test_the_approval_page_says_who_approved_first_and_who_it_waits_for(la
     assert (his["approval"]["decided_by"], his["you_can_decide"]) == (None, False)
     assert his["why_not"] == "You approved it. It waits for a second Approver."
     assert (await page("alice"))["you_can_decide"] is True
+    waits = "Bob approved it. Waiting for a second Approver."
+    assert (await page("carol"))["why_not"] == waits
+    assert (await seen(lab, view, "carol"))["why_not_deploy"] == waits
 
     assert (await lab.approve(approval, "alice")).status_code == 201
     await lab.work()
@@ -240,3 +245,17 @@ async def test_the_approval_page_says_who_approved_first_and_who_it_waits_for(la
         "Alice",
         "Bob and Alice",
     )
+
+
+async def test_the_workflow_names_both_approvers_once_it_is_live(lab: Lab):
+    view = await sent(lab, deletes())
+    approval = await approval_of(lab, view)
+    for who in ("bob", "alice"):
+        assert (await lab.approve(approval, who)).status_code == 201
+    await lab.work()
+
+    deploy = await record(lab, view["drafted_id"])
+    async with lab.db.connection("builder") as conn:
+        [live] = (await how_live(conn, [deploy.use_case_id])).values()
+
+    assert (live.approval, live.by, live.approvers) == ("approved", "alice", ("bob", "alice"))

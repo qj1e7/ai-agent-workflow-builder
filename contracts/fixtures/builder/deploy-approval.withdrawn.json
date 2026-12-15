@@ -11,6 +11,8 @@
     "sent_by": "Carol",
     "sent_at": "2026-11-17T01:03:00Z",
     "expires_at": "2026-11-19T01:03:00Z",
+    "approvers": 1,
+    "approved_by": [],
     "decided_by": null,
     "decided_at": null,
     "reason": null,
@@ -452,6 +454,7 @@
     "approval": "It goes live only through Deploy to live.",
     "needs_an_answer": 0
   },
+  "needs": null,
   "you_can_decide": false,
   "why_not": "It\u2019s not waiting for approval any more.",
   "decline_reasons": [
