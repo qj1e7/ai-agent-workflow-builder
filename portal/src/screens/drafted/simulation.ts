@@ -15,7 +15,7 @@ export const KIND_WORDS: Readonly<Record<SimulatedCaseView['kind'], string>> = {
 export const VERDICT_WORDS: Readonly<Record<SimulatedCaseView['verdict'], string>> = { passed: 'Passed', failed: 'Failed', not_tried: 'Not tried' }
 
 export const NOT_AVAILABLE = 'Practice copies aren’t set up here.'
-export const NOT_STARTED = 'It hasn’t been tried on practice copies yet.'
+export const NOT_STARTED = 'Not tried on practice copies yet.'
 /** A revision that still needs a setting: a blank would fail every case, so it is tried once the person fills it. */
 export const WAITING = 'It will be tried on practice copies once every setting is filled.'
 /** The running state's one wording, as platform-api's refusal says it too. */

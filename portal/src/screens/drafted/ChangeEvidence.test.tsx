@@ -107,7 +107,7 @@ describe('the approval page for a change to a live workflow', () => {
     const failed = draw({ ...approved, after_yes: { state: 'test_failed', words: 'The test run stopped, so the change didn’t go live. Version 1 keeps running.' } })
     expect(text(failed)).toContain('Approved by Bob. The test run stopped, so the change didn’t go live. Version 1 keeps running.')
     expect(text(failed)).not.toContain('Setting it up')
-    expect(links(failed), 'the next step is on the workflow’s page').toEqual([['Open the workflow', `/workflows/${CHANGE.change!.use_case_id}`]])
+    expect(links(failed), 'the next step is on the workflow’s page').toEqual([['Workflows', '/workflows'], ['Open the workflow', `/workflows/${CHANGE.change!.use_case_id}`]])
     const live = draw({ ...approved, after_yes: { state: 'live', words: 'Version 2 is live.' } })
     expect(text(live)).toContain('Approved by Bob. Version 2 is live.')
     expect(text(draw({ ...approved, after_yes: null })), 'null is not a state').not.toContain('Setting it up')

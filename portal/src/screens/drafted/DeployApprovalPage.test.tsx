@@ -131,7 +131,7 @@ describe('the deploy approval page an Approver reads', () => {
   it('I2: leads with When, Does and Changes in the report’s own words, then the two ticks, then the decision, the rest folded under Details', () => {
     const html = draw(view, null)
     const rows = /<dl[^>]*>([\s\S]*?)<\/dl>/.exec(html)?.[1] ?? ''
-    expect([...rows.matchAll(/<dt[^>]*>(.*?)<\/dt>/g)].map((row) => row[1])).toEqual(['When', 'Does', 'Changes'])
+    expect([...rows.matchAll(/<dt[^>]*>(.*?)<\/dt>/g)].map((row) => text(row[1] ?? ''))).toEqual(['When', 'Does', 'Changes'])
     expect(text(rows)).toBe('When Every Monday at 9:00 Does Reads releases of GitHub repo “langchain-ai/langgraph” . Changes Can create Jira tickets in “MOCK” , each after approval. Nothing else.')
     expect(shown.indexOf('Nothing looks risky.')).toBeGreaterThan(shown.indexOf('Nothing else.'))
     expect(shown.indexOf('Approve and deploy')).toBeGreaterThan(shown.indexOf('Nothing looks risky.'))
@@ -141,10 +141,14 @@ describe('the deploy approval page an Approver reads', () => {
     expect(shown.indexOf('What the platform added and checked')).toBeGreaterThan(shown.indexOf('Details'))
   })
 
-  it('I2: draws no heading above the Details fold, and never the AI’s words as the rows', () => {
+  it('draws the boxes What it does, Checks, Details in reading order, with the back link and the kind line under the title, and never the AI’s words as the rows', () => {
     const html = draw(view, null)
     const above = html.slice(0, html.indexOf('Details'))
-    expect(above).not.toMatch(/<h2/)
+    expect([...above.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map((h) => h[1])).toEqual(['What it does', 'Checks'])
+    expect(html.indexOf('>Workflows<')).toBeLessThan(html.indexOf('<h1'))
+    expect(html.indexOf('<h1')).toBeLessThan(html.indexOf('Deploy to live, from Carol’s draft'))
+    expect(html.indexOf('Deploy to live, from Carol’s draft')).toBeLessThan(html.indexOf('What it does'))
+    expect(html).toMatch(/<h1[^>]*>[^<]*<\/h1><span[^>]*data-draft-pill/)
     expect(text(draw({ ...view, report: { ...view.report, reworded: 'Something the model said.' } }, null))).not.toContain('Something the model said.')
   })
 
@@ -430,5 +434,32 @@ describe('a deploy approval that ended with its deploy (ADR 0061, amended 13 Dec
     const words = text(draw({ ...ended, deploy: { ...ended.deploy!, words: changed } }, null))
     expect(words).toContain(changed)
     expect(words.match(/went live/gi)).toHaveLength(1)
+  })
+})
+
+describe('the Checks box holds the decision', () => {
+  const view = bobSetUp as DeployApprovalView
+  const checks = (html: string) => /aria-label="Checks"[\s\S]*?<\/section><\/div>/.exec(html)?.[0] ?? ''
+
+  it('puts the risk result, then the buttons, inside the box, and a decided state in its place', () => {
+    const waiting = text(checks(draw(view, null)))
+    expect(waiting.indexOf('Nothing looks risky.')).toBeLessThan(waiting.indexOf('Approve and deploy'))
+    expect(waiting.indexOf('Approve and deploy')).toBeLessThan(waiting.indexOf('Decline'))
+    const decided = text(checks(draw(SET_UP, workflow('on'))))
+    expect(decided).toContain('Approved by Bob')
+    expect(decided).not.toContain('Approve and deploy')
+  })
+
+  it('keeps who may not decide, and why, in the box', () => {
+    const carol = text(checks(draw({ ...view, you_can_decide: false, why_not: 'You can’t approve your own draft.' }, null)))
+    expect(carol).toContain('You can’t approve your own draft.')
+  })
+
+  it('shows a version not yet tried with an open circle, not a tick, in the practice line', () => {
+    const never: SimulationView = { state: 'not_started', started_at: null, case_seconds: 60, tried: 0, passed: 0, cases: [], not_tried: [], said: null, can_try_again: false }
+    const html = checks(draw({ ...view, simulation: never }, null))
+    expect(text(html)).toContain('Not tried on practice copies yet.')
+    expect(html).toContain('openCircle')
+    expect(html).not.toMatch(/Not tried on practice copies yet\.[\s\S]*<path d="M5 12\.5l4\.5 4\.5/)
   })
 })

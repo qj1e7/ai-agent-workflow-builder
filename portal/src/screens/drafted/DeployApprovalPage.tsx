@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { useErrorWords } from '../../api/context'
 import { useDecideDeploy, useDeployApproval } from '../../api/draftedQueries'
 import { useUseCase } from '../../api/queries'
@@ -8,7 +8,8 @@ import type { AfterYesView, DeployApprovalView, DeployDeclineReason, DeployDecis
 import { ApiError } from '../../api/client'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
-import { IconAlert, IconCheck } from '../../ui/icons'
+import { useFromChat } from '../../ui/fromChat'
+import { IconAlert, IconCheck, IconChevronLeft, IconClock, IconFork, IconInfo, IconPencil, type Icon } from '../../ui/icons'
 import { Checks, Flag, NamesAsText, Settings, Touches, Words } from '../explain/Report'
 import { approvalPill, YOUR_YES } from '../run/approvalWords'
 import { DraftPill } from '../home/Building'
@@ -19,6 +20,7 @@ import { deployOfAChange, ChangeChecks, ChangeWhat } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
 import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
 import styles from './Drafted.module.css'
+import workflowStyles from '../workflows/Workflows.module.css'
 
 const notFound = (error: unknown): boolean => error instanceof ApiError && error.status === 404
 
@@ -159,9 +161,9 @@ function Decide({ view }: { view: DeployApprovalView }) {
   const [problem, setProblem] = useState<string | null>(null)
   const send = (body: DeployDecisionIn) => pressOnce(latch, (outcome) => decide.mutate(body, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })
   return (
-    <>
+    <div className={styles['decide']}>
       {declining ? (
-        <div className={styles['more']}>
+        <>
           <p className={styles['said']}>
             <b>Why?</b> <span className={styles['note']}>The person who asked for it will see it.</span>
           </p>
@@ -174,7 +176,14 @@ function Decide({ view }: { view: DeployApprovalView }) {
               </li>
             ))}
           </ul>
-          <div className={styles['foot']}>
+          <div className={styles['actions']}>
+            {reason === null ? (
+              <span className={styles['stand']}>{PICK_A_REASON}</span>
+            ) : (
+              <Button variant="danger-outline" loading={decide.isPending} onClick={() => send({ verdict: 'decline', digest: view.digest, reason })}>
+                Decline
+              </Button>
+            )}
             <Button
               onClick={() => {
                 setDeclining(false)
@@ -183,17 +192,10 @@ function Decide({ view }: { view: DeployApprovalView }) {
             >
               Cancel
             </Button>
-            {reason === null ? (
-              <span className={styles['stand']}>{PICK_A_REASON}</span>
-            ) : (
-              <Button variant="danger-outline" loading={decide.isPending} onClick={() => send({ verdict: 'decline', digest: view.digest, reason })}>
-                Decline
-              </Button>
-            )}
           </div>
-        </div>
+        </>
       ) : (
-        <div className={styles['foot']}>
+        <div className={styles['actions']}>
           <Button variant="approve" loading={decide.isPending} onClick={() => send({ verdict: 'approve', digest: view.digest })}>
             {APPROVE_AND_DEPLOY}
           </Button>
@@ -205,7 +207,7 @@ function Decide({ view }: { view: DeployApprovalView }) {
           {problem}
         </p>
       ) : null}
-    </>
+    </div>
   )
 }
 
@@ -248,8 +250,10 @@ function WritesPerRun({ view }: { view: DeployApprovalView }) {
   return <p className={styles['note']}>{view.writes.map((write) => `“${write.block}” ${write.words}.`).join(' ')}</p>
 }
 
+const GLANCE_ICON: Readonly<Record<string, Icon>> = { When: IconClock, Does: IconFork, Changes: IconPencil }
+
 /**
- * I2 (team lead, 7 Dec 2026): When, Does and Changes, in one size with muted labels, as code built them from the version being
+ * I2 (team lead, 7 Dec 2026): When, Does and Changes, each with a small icon tile, as code built them from the version being
  * approved, never from the AI's words (principle 6). A report the checker couldn't read has none, so the summary stands instead.
  */
 function Glance({ report }: { report: DeployApprovalView['report'] }) {
@@ -262,14 +266,22 @@ function Glance({ report }: { report: DeployApprovalView['report'] }) {
   }
   return (
     <dl className={styles['glance']} data-in-short>
-      {report.glance.map((row) => (
-        <div key={row.label}>
-          <dt>{row.label}</dt>
-          <dd>
-            <Words segments={row.said} />
-          </dd>
-        </div>
-      ))}
+      {report.glance.map((row) => {
+        const Mark = GLANCE_ICON[row.label] ?? IconInfo
+        return (
+          <div key={row.label}>
+            <dt>
+              <span className={styles['tile']}>
+                <Mark size={18} />
+              </span>
+              {row.label}
+            </dt>
+            <dd>
+              <Words segments={row.said} />
+            </dd>
+          </div>
+        )
+      })}
     </dl>
   )
 }
@@ -294,11 +306,21 @@ function WhoApproves({ view }: { view: DeployApprovalView }) {
 const kindOf = (view: DeployApprovalView): string =>
   view.again ? AGAIN_TITLE : view.change ? deployOfAChange(view.change.made_by) : view.fix ? deployOfAFix(view.fix.asked_by) : deployFrom(view.approval.sent_by, view.made_by ?? null)
 
+function Back() {
+  if (useFromChat()) return null
+  return (
+    <Link to="/workflows" className={workflowStyles['back']}>
+      <IconChevronLeft size={16} />
+      Workflows
+    </Link>
+  )
+}
+
 /**
- * What an Approver decides on for a draft, in the order they read it: the title and pill, a warning when a system it posts to isn't
- * connected, In short, what looks risky, the practice run in one line, a change's too, then Decline or Approve and deploy. Once decided,
- * the practice line no longer says what Deploy to live will do. The settings, the
- * systems and the platform's checks are folded under that, in Details (ADR 0061, redrawn 6 Dec 2026). The buttons show only to someone who may
+ * What an Approver decides on for a draft, in the order they read it: a back link, the title and pill, a warning when a system it
+ * posts to isn't connected, then boxes: What it does, and beside it Checks (what looks risky, the practice run in one line, then Decline
+ * or Approve and deploy). Once decided, the practice line no longer says what Deploy to live will do. The settings, the systems and the
+ * platform's checks are folded under that, in Details (ADR 0061, redrawn 6 Dec 2026). Two columns from 900px of page width, else one. The buttons show only to someone who may
  * decide. Everyone else reads why not, in its place (principle 9).
  */
 export function DeployApproval({ view }: { view: DeployApprovalView }) {
@@ -314,88 +336,105 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
   return (
     <NamesAsText.Provider value>
       <div className={styles['page']}>
+        <Back />
         <div className={styles['pageHead']}>
-          <div>
-            <p className={styles['kind']}>{kindOf(view)}</p>
-            <h1 tabIndex={-1}>{view.name}</h1>
-          </div>
+          <h1 tabIndex={-1}>{view.name}</h1>
           <DraftPill label={pill.label} tone={pill.tone} />
         </div>
+        <p className={styles['kind']}>{kindOf(view)}</p>
         {warning !== null ? (
           <p className={styles['warn']} role="note">
             <IconAlert aria-hidden="true" />
             <span>{warning}</span>
           </p>
         ) : null}
-        {view.again ? (
-          <section className={styles['more']} aria-label={WHAT_CHANGED}>
-            <h2 className={styles['section']}>{WHAT_CHANGED}</h2>
-            <ul className={styles['rows']}>
-              {view.again.moved.map((moved) => (
-                <li key={moved.system}>{movedLine(moved)}</li>
-              ))}
-            </ul>
-            <p className={styles['said']}>{SAME_WORKFLOW}</p>
-          </section>
-        ) : null}
-        {view.change ? <ChangeWhat change={view.change} waiting={waiting} /> : null}
-        <Glance report={report} />
-        {view.fix ? <FixEvidence fix={view.fix} /> : null}
-        <div className={styles['ticks']}>
-          <section className={styles['more']} aria-label="What looks risky">
-            {risky > 0 ? (
-              <>
-                <p>{riskyWords(risky)}</p>
+        <div className={styles['layout']}>
+          <div className={styles['what']}>
+            {view.again ? (
+              <section className={styles['box']} aria-label={WHAT_CHANGED}>
+                <h2 className={styles['section']}>{WHAT_CHANGED}</h2>
                 <ul className={styles['rows']}>
-                  {warning !== null ? (
-                    <li>
-                      <b>{NOT_CONNECTED_RISK}</b> <span className={styles['note']}>{warning}</span>
-                    </li>
-                  ) : null}
-                  {notes.map((flag, index) => (
-                    <Flag key={index} flag={flag} />
+                  {view.again.moved.map((moved) => (
+                    <li key={moved.system}>{movedLine(moved)}</li>
                   ))}
                 </ul>
-              </>
-            ) : (
-              <p className={styles['tick']}>
-                <IconCheck aria-hidden="true" />
-                <span>{riskyWords(0)}</span>
-              </p>
-            )}
-          </section>
-          {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'approval' : 'none'} decides={view.you_can_decide} line /> : null}
+                <p className={styles['said']}>{SAME_WORKFLOW}</p>
+              </section>
+            ) : null}
+            {view.change ? (
+              <div className={styles['box']}>
+                <ChangeWhat change={view.change} waiting={waiting} />
+              </div>
+            ) : null}
+            {view.fix ? (
+              <div className={styles['box']}>
+                <FixEvidence fix={view.fix} />
+              </div>
+            ) : null}
+            <section className={styles['box']} aria-label="What it does">
+              <h2 className={styles['section']}>What it does</h2>
+              <Glance report={report} />
+            </section>
+          </div>
+          <div className={styles['side']}>
+            <section className={styles['box']} aria-label="Checks">
+              <h2 className={styles['section']}>Checks</h2>
+              <section className={styles['more']} aria-label="What looks risky">
+                {risky > 0 ? (
+                  <>
+                    <p>{riskyWords(risky)}</p>
+                    <ul className={styles['rows']}>
+                      {warning !== null ? (
+                        <li>
+                          <b>{NOT_CONNECTED_RISK}</b> <span className={styles['note']}>{warning}</span>
+                        </li>
+                      ) : null}
+                      {notes.map((flag, index) => (
+                        <Flag key={index} flag={flag} />
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p className={styles['tick']}>
+                    <IconCheck aria-hidden="true" />
+                    <span>{riskyWords(0)}</span>
+                  </p>
+                )}
+              </section>
+              {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'approval' : 'none'} decides={view.you_can_decide} line /> : null}
+              <div className={styles['foot']}>
+                {waiting ? view.you_can_decide ? <Decide view={view} /> : <p className={styles['stand']}>{view.why_not}</p> : <Outcome view={view} />}
+              </div>
+            </section>
+            {view.change ? (
+              <div className={styles['box']}>
+                <ChangeChecks change={view.change} />
+              </div>
+            ) : null}
+          </div>
+          <div className={styles['box']} data-details>
+            <CardFold summary="Details">
+              <WhoApproves view={view} />
+              <section className={styles['more']} aria-label="What it reads and changes">
+                <h2 className={styles['section']}>What it reads and changes</h2>
+                <Touches touches={report.touches} />
+                {view.change || view.fix ? null : <Systems view={view} gone={gone} />}
+              </section>
+              {report.settings.length > 0 ? (
+                <section className={styles['more']} aria-label="Settings">
+                  <h2 className={styles['section']}>Settings</h2>
+                  <Settings settings={report.settings} />
+                </section>
+              ) : null}
+              {report.fixed.length + report.passed.length > 0 ? (
+                <section className={styles['more']} aria-label="What the platform added and checked">
+                  <h2 className={styles['section']}>What the platform added and checked</h2>
+                  <Checks report={report} />
+                </section>
+              ) : null}
+            </CardFold>
+          </div>
         </div>
-        {waiting ? (
-          view.you_can_decide ? (
-            <Decide view={view} />
-          ) : (
-            <p className={styles['stand']}>{view.why_not}</p>
-          )
-        ) : (
-          <Outcome view={view} />
-        )}
-        {view.change ? <ChangeChecks change={view.change} /> : null}
-        <CardFold summary="Details">
-          <WhoApproves view={view} />
-          <section className={styles['more']} aria-label="What it reads and changes">
-            <h2 className={styles['section']}>What it reads and changes</h2>
-            <Touches touches={report.touches} />
-            {view.change || view.fix ? null : <Systems view={view} gone={gone} />}
-          </section>
-          {report.settings.length > 0 ? (
-            <section className={styles['more']} aria-label="Settings">
-              <h2 className={styles['section']}>Settings</h2>
-              <Settings settings={report.settings} />
-            </section>
-          ) : null}
-          {report.fixed.length + report.passed.length > 0 ? (
-            <section className={styles['more']} aria-label="What the platform added and checked">
-              <h2 className={styles['section']}>What the platform added and checked</h2>
-              <Checks report={report} />
-            </section>
-          ) : null}
-        </CardFold>
       </div>
     </NamesAsText.Provider>
   )

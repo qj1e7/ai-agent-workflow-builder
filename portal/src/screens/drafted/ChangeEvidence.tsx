@@ -16,7 +16,7 @@ export function ChangeWhat({ change, waiting }: { change: ChangeEvidenceView; wa
   const lines = [...change.changes, ...change.fixed]
   return (
     <section className={styles['more']} aria-label={WHAT_CHANGED} data-change-evidence>
-      <h2 className={styles['kind']}>{WHAT_CHANGED}</h2>
+      <h2 className={styles['section']}>{WHAT_CHANGED}</h2>
       {lines.length > 0 ? (
         <ul className={styles['rows']}>
           {lines.map((line) => (
@@ -37,7 +37,7 @@ export function ChangeChecks({ change }: { change: ChangeEvidenceView }) {
   const shown = change.checks.filter((check) => check.check !== 'every_scenario_passed')
   return (
     <section className={styles['more']} aria-label={WHAT_THE_PLATFORM_CHECKED}>
-      <h2 className={styles['kind']}>{WHAT_THE_PLATFORM_CHECKED}</h2>
+      <h2 className={styles['section']}>{WHAT_THE_PLATFORM_CHECKED}</h2>
       <ul className={styles['rows']}>
         {shown.map((check) => (
           <li key={check.check}>
