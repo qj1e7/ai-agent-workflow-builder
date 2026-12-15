@@ -4,6 +4,7 @@ import type { UseCaseView } from '../../api/types'
 import { useUseCaseSimulateAgain, useUseCaseSimulation } from '../../api/workflowQueries'
 import type { MenuItem } from '../../ui/ActionMenu'
 import { ButtonLink } from '../../ui/Button'
+import { CheckLines, failingChecks } from '../drafted/ChecksBeforeDeploy'
 import { EditInN8n, InN8nActions } from '../drafted/DraftedCard'
 import { deployWords, draftedPath, IN_N8N_WORDS, inN8nWords, newerRevisionWords, OPEN_THE_DRAFT } from '../drafted/drafted'
 import { useSend } from '../drafted/SendDraft'
@@ -24,6 +25,8 @@ interface Draft {
   readonly words: string
   /** The id the words' paragraph carries, so the button is described by them. */
   readonly wordsId: string
+  /** The checks that failed, while the words say to fix them first. */
+  readonly checks: ReactNode
   readonly buttons: ReactNode
   readonly problem: ReactNode
   /** Send anyway, or Deploy anyway, for the page's More menu, while a practice result stopped the press. */
@@ -103,13 +106,14 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
     ) : null
   )
   if (drafted && viaDrafted && drafted.state === 'draft' && drafted.in_n8n) {
-    return { words: inN8nWords(drafted) ?? IN_N8N_WORDS, wordsId, buttons: <InN8nActions view={drafted} onProblem={setProblem} />, problem: problems, anyway: null, changeIsButton: false }
+    return { words: inN8nWords(drafted) ?? IN_N8N_WORDS, wordsId, checks: null, buttons: <InN8nActions view={drafted} onProblem={setProblem} />, problem: problems, anyway: null, changeIsButton: false }
   }
   const moved = drafted && viaDrafted ? (drafted.moved_revision ?? null) : null
   if (drafted && moved !== null && drafted.revision !== moved) {
     return {
       words: newerRevisionWords(drafted.revision),
       wordsId,
+      checks: null,
       buttons: (
         <ButtonLink variant="primary" to={draftedPath(drafted.drafted_id)}>
           {OPEN_THE_DRAFT}
@@ -121,10 +125,12 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
     }
   }
   const edit = drafted && viaDrafted && drafted.can_edit_in_n8n ? <EditInN8n view={drafted} onProblem={setProblem} /> : null
+  const failing = way && !deployable && (!drafted || drafted.state === 'draft') ? failingChecks(way.checks ?? []) : []
   const delivered = passed !== null && refused === null ? passed : failed ? `${said} ${refused ?? AFTER_A_FAILED_TEST}` : said
   return {
     words: failed ? delivered : send.sent ? [send.line, said].filter(Boolean).join(' ') : (send.line ?? (said === '' ? DRAFT_WORDS : said)),
     wordsId,
+    checks: failing.length > 0 ? <CheckLines checks={failing} /> : null,
     buttons:
       deployable || edit ? (
         <>
@@ -147,6 +153,7 @@ export function DraftActions({ useCase, viewer }: { useCase: UseCaseView; viewer
       <p className="muted" id={draft.wordsId}>
         {draft.words}
       </p>
+      {draft.checks}
       <div className={styles['draftButtons']}>{draft.buttons}</div>
       {draft.problem}
     </div>

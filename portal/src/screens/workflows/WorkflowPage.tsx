@@ -416,6 +416,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
           {draft.words}
         </p>
       ) : null}
+      {draft?.checks ? <div className={styles['draftWords']}>{draft.checks}</div> : null}
       {wentLive ? <p className={`muted ${styles['draftWords'] ?? ''}`}>{wentLive}</p> : null}
       {draftBanner ? (
         <StatusBanner banner={{ ...banner, action: null }} resuming={false} onResume={() => undefined} />

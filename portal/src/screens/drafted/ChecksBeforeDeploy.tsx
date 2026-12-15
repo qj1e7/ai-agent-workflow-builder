@@ -30,8 +30,11 @@ const STATES: Readonly<Record<State, { readonly mark: string; readonly ok: boole
 /** The lines to show: while a question is still open only the ones that fail, so the question stays the one thing to do. */
 export function checksShown(view: Pick<DraftedWorkflowView, 'checks' | 'question'>): readonly CheckView[] {
   const checks = view.checks ?? []
-  return view.question === null ? checks : checks.filter((check) => !STATES[check.state].ok)
+  return view.question === null ? checks : failingChecks(checks)
 }
+
+/** The checks Deploy to live waits for. */
+export const failingChecks = (checks: readonly CheckView[]): readonly CheckView[] => checks.filter((check) => !STATES[check.state].ok)
 
 const startWords = (check: CheckView): string => (check.state === 'not_added' ? `${check.system} isn’t added yet. Let’s add it.` : `${check.system} isn’t working. Let’s fix it.`)
 const buttonWords = (check: CheckView): string => `${check.state === 'not_added' ? 'Add' : 'Fix'} ${check.system}`

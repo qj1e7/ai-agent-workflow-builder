@@ -286,6 +286,8 @@ FLAGGED_NOW: Final = (
     "person who pressed Deploy to live to draft it again."
 )
 NEEDED_NOW: Final = "A setting is still needed, so it can’t be approved now."
+NOTHING_APPROVED: Final = "Nothing was approved, and the request stays open."
+"""After why, when the live check refuses an Approver's yes to a deploy (ADR 0067, section 7)."""
 SAME_WORDS_WITHIN: Final = timedelta(minutes=2)
 """The same words from the same Operator within this long are one request asked twice, as a
 retried send of the chat would ask it, so they answer the drafted workflow already started."""
@@ -2547,8 +2549,9 @@ class DraftedWorkflows:
     async def _writes_unfit(self, approval_id: ApprovalId) -> str | None:
         """Why a yes would put live a version whose first run the live check would stop (ADR
         0067, section 7): each write line of the press that doesn't pass, in the words its line
-        has beside Deploy to live. Asked before the gate's lock, with no connection held (#495),
-        so a yes that comes as the systems answer is the gate's to take or refuse."""
+        has beside Deploy to live, then that nothing was approved. Asked before the gate's lock,
+        with no connection held (#495), so a yes that comes as the systems answer is the gate's to
+        take or refuse."""
         deploys = self._deploys
         if deploys is None or self._places is None:
             return None
@@ -2557,7 +2560,8 @@ class DraftedWorkflows:
             return None
         lines = await deploys.live_lines(deploy)
         # Fresh: a yes is a decision, so a Fits read before the press doesn't answer for it.
-        return refusal(await lines_checked(self._places, lines, fresh=True))
+        unfit = refusal(await lines_checked(self._places, lines, fresh=True))
+        return None if unfit is None else f"{unfit} {NOTHING_APPROVED}"
 
     async def _held_now(self, approval_id: str) -> str | None | NotFound:
         """Why a yes would be taken on a revision today's rules wouldn't deploy."""
