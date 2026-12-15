@@ -50,7 +50,7 @@ The team lead approved the drawings of four pages and of the run page's motion. 
 
 - Three boxes: What it does (When, Does, Changes), Checks and Details. On a wide page Checks stands to the right.
 - "Deploy to live, from Carol's draft" stands under the title, not above it.
-- Checks holds the risk result, the practice line, then Approve and deploy over Decline. A risk is a line of its own in the box, above the buttons, and never hidden. The yellow warning for a system that isn't connected is gone, because its line is in Checks.
+- Checks holds the risk result, the practice line, then Approve and deploy over Decline. A risk is a line of its own in the box, above the buttons, and never hidden. The yellow warning for a system that isn't connected stays, above the boxes.
 - Where to click: play "Bob approves a draft", and "Bob opens a draft, Slack not added" for a risk.
 
 ### Where the sketch is silent

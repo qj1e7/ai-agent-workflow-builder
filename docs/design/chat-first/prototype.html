@@ -715,7 +715,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .node > svg { width: 30px; height: 30px; }
 .node .face { width: 58px; height: 58px; }
 .st.todo .node .face, .st.skip .node .face { opacity: .45; }
-.node .badge { position: absolute; top: -4px; inset-inline-end: -4px; display: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--surface); color: #fff; }
+.node .badge { position: absolute; z-index: 1; top: -4px; inset-inline-end: -4px; display: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--surface); color: #fff; }
 .node .badge svg { width: 12px; height: 12px; }
 .st.done .node { border: 3px solid var(--ok); color: var(--ink); }
 .st.done .badge { display: grid; background: var(--ok); }
@@ -812,7 +812,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .wire.grow.a { animation: wgrow .55s var(--mv) var(--g) both, fin .01s linear var(--g) both, fout .25s linear var(--e) forwards; }
 .wire.stopd.a { animation: fin .25s linear var(--e) both; }
 .head.a { animation: hc .25s linear var(--s) both; }
-.head.pa { animation: fin .25s linear var(--s) both; }
+.head.pa { animation: hc .25s linear var(--s) both; }
 .mk.a { animation: fin .2s linear var(--s) both, fout .2s linear var(--e) forwards; }
 .sw.a { animation: fin .15s linear var(--s) both, fout .15s linear var(--e) forwards; }
 .rclose.a { animation: clz .6s var(--ease-out) var(--en) both; }
@@ -824,7 +824,12 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .st.aen:not(.ain) .node { animation: stend .6s linear var(--en) both; }
 .st.aen:not(.ain).err .node { animation: stend .6s linear var(--en) both, shake .46s linear var(--en) both; }
 .st.ain .node .rip { animation: rip .8s var(--ease-out) var(--at) forwards; }
-.st.aen.done .badge, .st.aen.err .badge { animation: pop .35s var(--ease-out) calc(var(--en) + .25s) both; }
+.st.aen.done .badge, .st.aen.err .badge, .st.aen .f-ok, .st.aen .f-badge { animation: pop .35s var(--ease-out) calc(var(--en) + .25s) both; }
+/* A step's words, the gate's lock and its ring come with the work, never before it. */
+.st.ain .st-now, .st.ain.wait .badge { animation: fin .25s linear calc(var(--at) + .2s) both; }
+.st.aen .st-now { animation: fin .25s linear calc(var(--en) + .25s) both; }
+.st.ain.wait .node::after { animation: see .01s linear var(--at) both, ring 2.2s ease-out var(--at) infinite; }
+@keyframes see { from { visibility: hidden; } }
 @keyframes fin { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fout { from { opacity: 1; } to { opacity: 0; } }
 @keyframes wgrow { from { stroke-dasharray: 100 100; stroke-dashoffset: 100; } to { stroke-dasharray: 100 100; stroke-dashoffset: 0; } }
@@ -4649,11 +4654,13 @@ function setupView(k) {
   const off = slackOff(d);
   const risks = dRisks(d);
   const n = risks.length + (off ? 1 : 0);
+  const warn = off ? `<p class="pv-warn" role="note"><span class="ic" aria-hidden="true">!</span><span>${nw('Slack isn’t connected, so it won’t post anything yet.')}</span></p>` : '';
   const items = [...(off ? [['Posts nothing yet', 'Slack isn’t connected, so the list stays here until someone connects it.']] : []), ...risks.map((f) => [f.what, `${dWhere(d, f, (x) => x)}${f.why}`])];
   /* I2 (7 Dec 2026): what looks risky and the practice run as two short ticks. Each risk is its own line in place of the tick, never hidden. */
   const risk = n ? `<p>${n === 1 ? '1 thing looks' : `${n} things look`} risky.</p><ul class="parts">${items.map(([what, why]) => `<li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${what}</b></span><span class="s">${why}</span></span></li>`).join('')}</ul>` : '';
   return `<div class="pv dep" data-live="setup" data-k="${k}">
     <div class="pv-head"><div><h3>${T.name}</h3><p class="muted">${nw(dFrom(d))}</p></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
+    ${warn}
     <div class="dep-grid">
     <section class="dbox" style="grid-area:what" aria-labelledby="dwhat${k}"><h4 class="sec-title" id="dwhat${k}">${nw('What it does')}</h4>
       <dl class="pv-glance">${F.glance.map(([k2, said]) => `<div><dt>${k2}</dt><dd>${said}</dd></div>`).join('')}</dl></section>
