@@ -5,7 +5,7 @@ import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -30,7 +30,9 @@ BLOCKS: Mapping[str, Json] = {
 BASE = "n8n-nodes-base."
 LOADED_LATER = {BASE + "theHive": {"alert", "case", "observable", "task"}}
 """TheHive's editor loads these resources' operations as it opens, so the catalogue has none. Their
-labels are from its code in n8n 2.42.6, which deletes nothing."""
+labels are from its code, which deletes nothing."""
+READ_IN = "n8nio/n8n:2.42.6@"
+"""The image whose code that was."""
 
 
 def operations(block: Json) -> dict[tuple[str, str], str]:
@@ -67,6 +69,11 @@ def test_every_block_is_labelled_and_a_trigger_only_when_it_has_operations():
     assert not NODE_RISKS.types.keys() - BLOCKS.keys(), "n8n serves none of these"
 
 
+def test_operations_the_catalogue_can_t_show_were_read_in_this_n8n():
+    image = json.loads(CATALOGUE.read_text())["image"]
+    assert image.startswith(READ_IN), "read TheHive's loadOptions again, then say which image"
+
+
 def test_every_operation_has_a_label_and_no_other_does():
     """A new n8n version that adds an operation fails here until a person labels it."""
     for name, block in BLOCKS.items():
@@ -100,7 +107,9 @@ def test_every_block_that_picks_another_way_labels_each_choice():
         } == set(versions)
 
 
-DELETES = re.compile(r"delet|trash|destroy|\bdrop|truncate\b|eras[ei]|purg|wipe|\bclear", re.I)
+DELETES = re.compile(
+    r"delet|trash|destroy|\bdrop(?!down)|truncate\b|eras[ei]|purg|wipe|\bclear", re.I
+)
 
 
 def test_a_block_that_could_pick_a_delete_another_way_is_not_labelled_whole():
@@ -136,33 +145,64 @@ def test_what_a_block_does_when_nothing_is_picked_is_n8n_s_default():
         assert resources == listed(entry.default), name
 
 
-def test_every_field_is_one_n8n_has():
+def settings(block: Json) -> list[tuple[str, Json, Json]]:
+    """Every setting of a block by its dotted path, with what it shows for. One inside a list that
+    a person adds rows to has `[]` in its path, which `at` can't follow."""
+
+    def walk(props: list[Json], path: str, show: Json) -> list[tuple[str, Json, Json]]:
+        found: list[tuple[str, Json, Json]] = []
+        for p in props:
+            here = f"{path}{p['name']}"
+            shown = {**show, **((p.get("displayOptions") or {}).get("show") or {})}
+            found.append((here, p, shown))
+            inner = [o for o in p.get("options") or [] if isinstance(o, dict)]
+            rows = "[]." if (p.get("typeOptions") or {}).get("multipleValues") else "."
+            if p.get("type") == "collection":
+                found += walk(inner, here + rows, shown)
+            for group in inner if p.get("type") == "fixedCollection" else []:
+                found += walk(group["values"], f"{here}.{group['name']}{rows}", shown)
+        return found
+
+    return [s for version in block["versions"] for s in walk(version["parameters"], "", {})]
+
+
+def choices(setting: Json) -> list[Json]:
+    """What a person can pick for it, in n8n's words."""
+    if setting["type"] not in ("options", "multiOptions"):
+        return []
+    return [o for o in setting.get("options") or [] if isinstance(o, dict) and "value" in o]
+
+
+def labelled_settings(entry: Labelled, pick: str, path: str) -> bool:
+    """Whether the setting has a label there, or one it sits in does."""
+    fields = entry.fields.get(pick, {})
+    return any(path == at or path.startswith(at + ".") for at in fields)
+
+
+def test_every_labelled_setting_and_value_is_one_n8n_has():
     for name, entry in NODE_RISKS.types.items():
         if not isinstance(entry, Labelled):
             continue
+        found: dict[str, list[Json]] = {}
+        for path, setting, _ in settings(BLOCKS[name]):
+            found.setdefault(path, []).append(setting)
         for pick, fields in entry.fields.items():
             resource, _, operation = pick.partition(".")
             assert entry.label or (resource, operation) in labels(entry), (name, pick)
-            for path in fields:
-                assert field_exists(BLOCKS[name], path), (name, path)
-
-
-def field_exists(block: Json, path: str) -> bool:
-    for version in block["versions"]:
-        found: list[Json] = version["parameters"]
-        for part in path.split("."):
-            at = [p for p in found if p.get("name") == part]
-            found = [
-                cast(Json, inner)
-                for p in at
-                for inner in (p.get("options") or [])
-                if isinstance(inner, dict)
-            ]
-            if not at:
-                break
-        else:
-            return True
-    return False
+            for path, label in fields.items():
+                assert path in found, (name, path)
+                if isinstance(label, str):
+                    continue
+                values = {
+                    str(value).casefold()
+                    for p in found[path]
+                    for value in (
+                        [True, False]
+                        if p["type"] == "boolean"
+                        else [o["value"] for o in choices(p)]
+                    )
+                }
+                assert label.keys() <= values, (name, path)
 
 
 def test_no_label_calls_what_the_class_file_reads_or_posts_high_risk():
@@ -280,6 +320,8 @@ NOT_HIGH: Mapping[str, str] = {
     "orbit member.update": CONTACT,
     "orbit member.upsert": CONTACT,
     "pipedrive dealProduct.remove": A_LINK,
+    "rabbitmq .deleteMessage": "It says a message is dealt with, as each reader of a queue does.",
+    "redis .pop": "It takes the next item off a list, as each reader of a queue does.",
     "removeDuplicates .clearDeduplicationHistory": "It clears only what n8n remembers for the run.",
     "removeDuplicates .removeDuplicateInputItems": DATA,
     "removeDuplicates .removeItemsSeenInPreviousExecutions": DATA,
@@ -310,7 +352,8 @@ NOT_HIGH: Mapping[str, str] = {
 """Each operation whose words sound like a delete or an access change but that isn't high risk."""
 
 
-READS = re.compile(r"get|list|read|search|find|count|lookup|fetch", re.I)
+READS = re.compile(r"(?i:get|list|read|search|find|count|lookup|fetch)(?!.*(And|Or)[A-Z])")
+"""One that reads and then does something, such as findOneAndDelete, is no read."""
 
 
 def test_an_operation_that_sounds_high_risk_is_unless_a_person_said_why_not():
@@ -329,7 +372,153 @@ def test_an_operation_that_sounds_high_risk_is_unless_a_person_said_why_not():
             )
         )
     }
-    assert sounds == NOT_HIGH.keys()
+    assert sorted(sounds - NOT_HIGH.keys()) == [], "label it, or say here why it isn't high risk"
+    assert sorted(NOT_HIGH.keys() - sounds) == [], "these need no reason any more"
+
+
+SWITCHES = re.compile(r"\b(delet|trash|clear|purg|wip(e|ing)|eras|destroy|remov)", re.I)
+OPENS = re.compile(
+    r"\b(acl|public|privacy|private|visib|shar(e|ed|ing)|permission|grant|role|admin|anyone"
+    r"|restrict|access|collaborat|distribution)",
+    re.I,
+)
+NEW = re.compile(r"create|upload|copy|install|addNote", re.I)
+
+
+def said(*lines: str) -> list[str]:
+    return " ".join(lines).split()
+
+
+ON_SOMETHING_NEW = said(
+    "asana:additionalFields.privacy_setting citrixAdc:caPrivateKeyFileFormat",
+    "citrixAdc:caPrivateKeyFileName citrixAdc:privateKeyFileName citrixAdc:privateKeyFormat",
+    "clockify:additionalFields.isPublic cloudflare:privateKey confluence:options.private",
+    "egoi:additionalFields.status freshservice:additionalFields.visible_from",
+    "freshservice:additionalFields.visible_till freshservice:visibility freshservice:visibleFrom",
+    "googleCalendar:additionalFields.visibility",
+    "googleDrive:options.capabilities.canChangeCopyRequiresWriterPermissionRestriction",
+    "googleDrive:options.capabilities.canChangeDomainUsersOnlyRestriction",
+    "googleDrive:options.capabilities.canChangeDriveMembersOnlyRestriction",
+    "googleDrive:options.capabilities.canDeleteChildren",
+    "googleDrive:options.capabilities.canDeleteDrive",
+    "googleDrive:options.capabilities.canManageMembers",
+    "googleDrive:options.capabilities.canShare googleDrive:options.capabilities.canTrashChildren",
+    "googleDrive:options.copyRequiresWriterPermission",
+    "googleDrive:options.restrictions.adminManagedRestrictions",
+    "googleDrive:options.restrictions.copyRequiresWriterPermission",
+    "googleTasks:additionalFields.deleted microsoftTeams:members.member[].role",
+    "misp:additionalFields.sharing_group_id pipedrive:additionalFields.status",
+    "pipedrive:additionalFields.visible_to salesforce:additionalFields.isPrivate",
+    "salesforce:options.isPrivate securityScorecard:privacy slack:additionalFields.isPrivate",
+    "slack:channelVisibility theHive:status twist:additionalFields.public",
+    "wekan:additionalFields.isAdmin wooCommerce:additionalFields.status",
+    "zammad:additionalFields.shared zulip:additionalFields.historyPublicToSubscribers",
+)
+"""On something the operation makes. Nothing that was there is gone, and nobody outside gets in:
+each sets who inside the system sees it, or marks it deleted from the start."""
+NOT_A_RISK = {
+    "who may answer, or what happens to the message they answer": said(
+        "slack:approvers slack:postDecisionBehavior telegram:approverIds",
+        "telegram:postDecisionBehavior",
+    ),
+    "how a message, a post or a ticket looks and who reads it, which is sending it": said(
+        "ciscoWebex:additionalFields.attachmentsUi.attachmentValues[].elementsUi"
+        ".elementValues[].isVisible",
+        "jira:notificationRecipientsRestrictionsJson linkedIn:additionalFields.visibility",
+        "linkedIn:shareMediaCategory mandrill:options.viewContentLink medium:publication",
+        "medium:publicationId telegram:replyKeyboardRemove.remove_keyboard telegram:replyMarkup",
+        "urlScanIo:additionalFields.visibility zammad:article.articleDetails.visibility",
+        "zendesk:updateFields.publicReply",
+    ),
+    "a detail of the record that only sounds like access": said(
+        "discord:options.nsfw goToWebinar:additionalFields.purchasingRole",
+        "hubspot:additionalFields.buyingRole hubspot:additionalFields.employmentRole",
+        "hubspot:additionalFields.employmentSubRole hubspot:additionalFields.isPublic",
+        "hubspot:updateFields.isPublic invoiceNinja:additionalFields.privateNotes",
+        "invoiceNinja:additionalFields.publicNotes magento2:additionalFields.visibility",
+        "magento2:updateFields.visibility microsoftDynamicsCrm:additionalFields.sharesoutstanding",
+        "microsoftDynamicsCrm:updateFields.sharesoutstanding npm:distTagName",
+        "pipedrive:updateFields.public_description",
+        "wooCommerce:additionalFields.catalogVisibility",
+        "wooCommerce:updateFields.catalogVisibility youTube:options.publicStatsViewable",
+        "youTube:updateFields.publicStatsViewable",
+    ),
+    "how or where the block works, not what it leaves behind": said(
+        "awsTranscribe:options.vocabularyFilterMethod azureStorage:options.accessTier",
+        "databricks:directAccessIndexSpec gmail:labelListVisibility gmail:messageListVisibility",
+        "gmail:options.labelListVisibility gmail:options.messageListVisibility",
+        "googleDrive:driveId googleDrive:options.fields googleDrive:options.keepRevisionForever",
+        "googleDrive:updateFields.keepRevisionForever",
+        "googleDrive:options.useDomainAdminAccess microsoftExcel:resourceTarget",
+        "microsoftOneDrive:parentReference.shareId microsoftOneDrive:resourceTarget",
+        "mySql:options.selectDistinct openAi:messages.values[].role rabbitmq:options.autoDelete",
+        "removeDuplicates:options.removeOtherFields",
+    ),
+    "part of an edit to a record that stays": said(
+        "cortex:parameters.values.status googleDocs:actionsUi.actionFields[].action",
+        "mautic:action microsoftDataverse:upsertOptions.allowElasticTableReplacement",
+        "microsoftTeams:attendees.attendee[].role microsoftTeams:updateFields.removeAllAttendees",
+        "microsoftTeams:updateFields.attendees.attendee[].role openAi:options.removeCustomTools",
+        "seaTable:options.append",
+        "sentryIo:additionalFields.commits.commitProperties[].patchSet.patchSetProperties[].type",
+        "sentryIo:updateFields.commits.commitProperties[].patchSet.patchSetProperties[].type",
+    ),
+    "read only when the ownership of a file is handed over, which is access already": said(
+        "googleDrive:options.moveToNewOwnersRoot"
+    ),
+}
+"""Each setting whose words sound like a delete or an access change but that isn't high risk."""
+
+
+def sounds_high(setting: Json) -> bool:
+    if setting["type"] in ("collection", "fixedCollection"):
+        return False  # It holds nothing itself, and each setting in it is asked about.
+    words = f"{spaced(setting['name'].replace('_', ' '))} {setting.get('displayName', '')}"
+    if setting["type"] == "boolean" and SWITCHES.search(
+        f"{words} {setting.get('description', '')}"
+    ):
+        return True
+    picks = [f"{spaced(str(o['value']))} {o.get('name', '')}" for o in choices(setting)]
+    return bool(OPENS.search(words)) or any(
+        DELETES.search(pick) or re.search(r"\bremove", pick, re.I) for pick in picks
+    )
+
+
+def test_a_setting_that_sounds_high_risk_is_unless_a_person_said_why_not():
+    """Catches Move to Trash beside an update, and the next one n8n adds."""
+    found: dict[str, set[str]] = {}
+    for name, block in BLOCKS.items():
+        held = NODE_RISKS.types.get(name, "other")
+        entry = Labelled(label=held) if isinstance(held, str) else held
+        bys = {entry.by} if isinstance(entry.by, str) else entry.by.keys()
+        changes = [
+            (r, o)
+            for (r, o), label in (labels(entry) or {("", ""): entry.label}).items()
+            if label == "change"
+        ]
+        for path, setting, show in settings(block):
+            if path in {"resource", *bys} or not sounds_high(setting):
+                continue
+            for resource, operation in changes:
+                shown = (not resource or resource in (show.get("resource") or [resource])) and all(
+                    operation in (show.get(by) or [operation]) for by in bys
+                )
+                pick = f"{resource}.{operation}"
+                if shown and not labelled_settings(entry, pick, path):
+                    found.setdefault(f"{name.rpartition('.')[2]}:{path}", set()).add(operation)
+    excused = [*ON_SOMETHING_NEW, *(each for group in NOT_A_RISK.values() for each in group)]
+    assert len(excused) == len(set(excused))
+    assert sorted(found.keys() - set(excused)) == [], (
+        "label it, or say above why it isn't high risk"
+    )
+    assert sorted(set(excused) - found.keys()) == [], "these need no reason any more"
+    old = {
+        name: ops
+        for name in ON_SOMETHING_NEW
+        for ops in [found[name]]
+        if not all(NEW.search(o) for o in ops)
+    }
+    assert not old, "it sets something that was there already"
 
 
 @pytest.mark.parametrize(
@@ -361,6 +550,7 @@ def test_an_operation_that_sounds_high_risk_is_unless_a_person_said_why_not():
         ("httpRequest", 4.2, {"resource": "={{ 1 }}", "method": "DELETE"}, "delete"),
         ("ftp", 1, {"resource": ["x"], "operation": "delete"}, "delete"),
         ("awsTranscribe", 1, {"resource": "={{ 1 }}", "operation": "delete"}, "delete"),
+        ("gitlab", 1, {"resource": "bogus", "operation": "delete"}, "delete"),
         ("gitlab", 1, {"resource": "release", "operation": CUSTOM_CALL}, "other"),
         ("gitlab", 1, {"resource": CUSTOM_CALL}, "other"),
         ("gitlab", 1, {"resource": "release", "operation": ["delete"]}, "other"),
@@ -417,6 +607,49 @@ ASANA = {"resource": "project", "operation": "update"}
         (BASE + "keap", {"resource": "file", "operation": "upload", "isPublic": False}, "change"),
         (BASE + "keap", {"resource": "file", "operation": "upload", "isPublic": True}, "access"),
         (BASE + "awsS3", {"operation": "upload"}, "change"),
+        (
+            BASE + "awsS3",
+            {"operation": "upload", "additionalFields": {"acl": "private"}},
+            "change",
+        ),
+        (
+            BASE + "googleDrive",
+            {"resource": "file", "operation": "update", "options": {"trashed": True}},
+            "delete",
+        ),
+        (
+            BASE + "googleDrive",
+            {"resource": "file", "operation": "update", "updateFields": {"trashed": True}},
+            "delete",
+        ),
+        (
+            BASE + "googleDrive",
+            {"resource": "file", "operation": "update", "options": {"trashed": False}},
+            "change",
+        ),
+        (
+            BASE + "pipedrive",
+            {"resource": "deal", "operation": "update", "updateFields": {"status": "deleted"}},
+            "delete",
+        ),
+        (
+            BASE + "pipedrive",
+            {"resource": "deal", "operation": "update", "updateFields": {"status": "won"}},
+            "change",
+        ),
+        (
+            BASE + "misp",
+            {
+                "resource": "feed",
+                "operation": "create",
+                "additionalFields": {"distribution": 3.0},
+            },
+            "access",
+        ),
+        # An expression in place of all the settings may hold anything.
+        (BASE + "asana", {**ASANA, "updateFields": "={{ $json.changes }}"}, "other"),
+        (PINECONE, {"mode": "insert", "options": "={{ $json.options }}"}, "other"),
+        (PINECONE, {"mode": "insert", "options": [{"clearNamespace": True}]}, "other"),
         (
             BASE + "awsS3",
             {"operation": "upload", "additionalFields": {"acl": "publicRead"}},

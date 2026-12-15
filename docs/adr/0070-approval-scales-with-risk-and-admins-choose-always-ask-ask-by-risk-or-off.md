@@ -47,7 +47,7 @@ A workflow that posts or emails anywhere else is Normal, even when the address i
 
 - a delete: an operation labelled as one, or an HTTP Request whose method is DELETE, read from the field that version of the block uses
 - a change to who has access: an operation labelled as one, such as adding someone to a project, sharing a file or removing an account
-- a setting labelled as either, where a block deletes or changes access beside its operation, such as clearing a store before an insert, or making a project private.
+- a setting labelled as either, where a block deletes or changes access beside its operation, such as moving a file to the trash in an update, clearing a store before an insert, or making a project private.
 
 **Normal.** Everything else. That includes what code can't judge: a Code block, any other HTTP Request, an operation nobody has labelled, a Webhook, and a method or an operation picked by an expression. These get one Approver, as they do today, and a risk note that says what code can't tell.
 
@@ -60,10 +60,12 @@ The labels live in a file beside the class file (`node_risks.json`), not in it. 
 - **Change:** everything else that makes, edits, sends or moves something, and taking a mark off, such as a tag, a star or a place on a mailing list.
 - In doubt between two, the label takes the stricter one.
 
+On something the workflow makes new, a setting counts only when it opens it to the outside or shares it with someone, such as a public video. Nobody had access to it before, so choosing who inside the system sees it is part of making it.
+
 Those 303 operations belong to only ten blocks. GitLab, which Settings offers, has no entry, and neither do the blocks for Microsoft Entra ID and Okta. The sponsor's access review would remove access through blocks like these, and unlabelled they would need one Approver. So:
 
 - Before high risk needs two Approvers, every delete and every access change is labelled, on every block n8n loads.
-- A check that holds the labels to n8n's image fails when an operation has none, so a new n8n version can't add one unseen.
+- A check that holds the labels to n8n's image fails when an operation has none, or when a setting sounds like a delete or an access change and nobody has labelled it or said why not. So a new n8n version can't add one unseen.
 - A label never lets a block run in a test run. Only a block known to only read runs there, as today.
 
 ### 3. Two Approvers at Deploy to live

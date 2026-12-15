@@ -17,8 +17,12 @@ The file lists each type under its name, as one label, or with `picks`: each res
 with its default operation, and its operations by label. `default` is the resource n8n takes when
 none is written. A default that differs by version lists each one, and n8n has a few that name
 nothing it offers. `by` names the parameter that picks, when it isn't `operation`, or each one with
-the versions that read it. `fields` names what else in an operation deletes or changes access, such
-as Clear Namespace before an insert. A trigger isn't listed, as it only starts runs.
+the versions that read it. A trigger isn't listed, as it only starts runs.
+
+`fields` names the settings beside an operation that delete or change access. One with a label
+counts whenever it is set, such as who may see a project that exists. One with labels by value
+counts at those values only, such as Clear Namespace when it is on. On something new, a setting
+counts only when it opens it to the outside or shares it, since nobody had access before.
 
 tests/test_node_risks.py holds the file to contracts/n8n/catalogue.json, which pack smoke holds to
 the image, so a new n8n version can't add an operation nobody labelled.
@@ -76,8 +80,11 @@ class Labelled(BaseModel):
     by: str | dict[str, tuple[float, ...]] = "operation"
     default: str | tuple[str, ...] = ""
     picks: dict[str, Picks] = Field(default_factory=dict[str, Picks])
-    fields: dict[str, dict[str, HighRisk]] = Field(default_factory=dict[str, dict[str, HighRisk]])
-    """By resource and operation, as `project.update`: each field, by its dotted path."""
+    fields: dict[str, dict[str, HighRisk | dict[str, HighRisk]]] = Field(
+        default_factory=dict[str, dict[str, HighRisk | dict[str, HighRisk]]]
+    )
+    """By resource and operation, as `project.update`: each setting, by its dotted path, with its
+    label, or a label for each value that has one."""
 
     @model_validator(mode="after")
     def _whole(self) -> Labelled:
@@ -107,8 +114,7 @@ class NodeRisks:
         """What a block risks as it is written. `other` too for a type or an operation the file
         doesn't list, and for one an expression picks, since code can't tell what either does. A
         tool n8n makes of a block does what that block does. Where versions differ in what they do
-        when nothing is picked, or an expression picks only the resource, any of them that is high
-        risk counts."""
+        when nothing is picked, any of them that is high risk counts."""
         entry = self._entry(node_type)
         if entry is None:
             return "other"
@@ -116,11 +122,7 @@ class NodeRisks:
             return entry
         if entry.label is not None:
             return _worst([entry.label, *_by_fields(entry, ".", parameters)])
-        return _worst(
-            label
-            for resource in _resources(entry, parameters)
-            for label in _by_resource(entry, resource, version, parameters)
-        )
+        return _worst(_by_operation(entry, version, parameters))
 
     def _entry(self, node_type: str) -> Label | Labelled | None:
         if (entry := self.types.get(node_type)) is not None:
@@ -131,54 +133,74 @@ class NodeRisks:
         return None
 
 
-def _resources(entry: Labelled, parameters: Mapping[str, object]) -> Iterable[str]:
-    """The resources a block may act on. One that has none reads no such parameter, so whatever
-    stands there hides nothing."""
-    if entry.picks.keys() == {""}:
-        return [""]
-    return _picked(parameters, "resource", entry.default) or entry.picks
-
-
-def _by_resource(
-    entry: Labelled, resource: str, version: object, parameters: Mapping[str, object]
+def _by_operation(
+    entry: Labelled, version: object, parameters: Mapping[str, object]
 ) -> list[Label]:
-    """Some blocks, such as AWS Transcribe, name a resource and list their operations under
-    none, so what a resource doesn't list is looked for there. n8n sends an HTTP method in
-    whatever case it is written."""
-    offers = [(r, picks) for r in (resource, "") if (picks := entry.picks.get(r)) is not None]
-    named: dict[str, tuple[str, Label]] = {
-        name.casefold(): (f"{r}.{name}", label)
-        for r, picks in reversed(offers)
-        for name, label in picks.labels
-    }
+    """The label of what the block is set to do, and of each setting beside it. Some blocks, such
+    as AWS Transcribe, name a resource and list their operations under none. An operation the
+    resource doesn't offer, or beside one an expression picks, counts as any resource's that does,
+    so nothing written in `resource` hides a delete."""
     found: list[Label] = []
-    for by in entry.reads(version) if offers else ():
-        for operation in _picked(parameters, by, offers[0][1].default):
-            if (picked := named.get(operation.casefold())) is not None:
-                pick, label = picked
-                found.append(label)
-                found += _by_fields(entry, pick, parameters)
+    for resource in _picked(parameters, "resource", entry.default) or [""]:
+        own = [r for r in (resource, "") if r in entry.picks]
+        default = entry.picks[own[0]].default if own else ()
+        for by in entry.reads(version):
+            for operation in _picked(parameters, by, default):
+                offered = _offered(entry, own, operation)[:1]
+                if not offered and parameters.get(by) is not None:
+                    offered = _offered(entry, entry.picks, operation)
+                for pick, label in offered:
+                    found.append(label)
+                    found += _by_fields(entry, pick, parameters)
     return found
+
+
+def _offered(entry: Labelled, resources: Iterable[str], operation: str) -> list[tuple[str, Label]]:
+    """The operation in each of these resources that offers it. n8n sends an HTTP method in
+    whatever case it is written."""
+    return [
+        (f"{resource}.{name}", label)
+        for resource in resources
+        for name, label in entry.picks[resource].labels
+        if name.casefold() == operation.casefold()
+    ]
 
 
 def _by_fields(entry: Labelled, pick: str, parameters: Mapping[str, object]) -> list[Label]:
     found: list[Label] = []
     for path, label in entry.fields.get(pick, {}).items():
         value = at(parameters, path)
-        if label == "delete" and expression(value) is not None:
+        if _hidden(parameters, path):
             found.append("other")
-        elif _sets(value, path, label):
+        elif value in (None, "", {}, []):
+            continue
+        elif isinstance(label, str):
             found.append(label)
+        elif expression(value) is not None:
+            found.append("other")
+        elif (named := label.get(_written(value, label))) is not None:
+            found.append(named)
     return found
 
 
-def _sets(value: object, path: str, label: HighRisk) -> bool:
-    """Whether a field does what its label says. A delete is a switch that is on. A field for
-    access inside a collection is there only when a person added it, and off takes access away, so
-    it counts too. n8n may save one at the top of a block whatever it says."""
-    if value in (None, "", {}, []):
+def _written(value: object, labels: Mapping[str, HighRisk]) -> str:
+    """A setting's value as the file writes it. n8n takes a switch as on for anything but off, and
+    1.0 as 1."""
+    if "true" in labels:
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).casefold()
+
+
+def _hidden(parameters: Mapping[str, object], path: str) -> bool:
+    """Whether something else, such as an expression, stands where the settings around this one
+    do, so code can't tell what they hold."""
+    holder = path.rpartition(".")[0]
+    if not holder:
         return False
-    return value is not False or (label == "access" and "." in path)
+    around = at(parameters, holder)
+    return not (around is None or isinstance(around, Mapping)) or _hidden(parameters, holder)
 
 
 def at(parameters: Mapping[str, object], path: str) -> object:
