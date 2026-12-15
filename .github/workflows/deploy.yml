@@ -62,6 +62,9 @@ jobs:
       # The first two Admins (ADR 0069), read only while nobody is an Admin. Without an Admin,
       # platform-api refuses to start.
       TF_VAR_first_admins: ${{ secrets.FIRST_ADMINS }}
+      # Act as (ADR 0069, section 5). This workflow deploys the Azure test environment, whose
+      # Portal host is on platform-api's list, so an Admin can switch people there.
+      TF_VAR_act_as: "true"
       # Optional, a real Jira (ADR 0035). Unset JIRA_BASE_URL keeps platform-api's own practice Jira.
       TF_VAR_jira_base_url: ${{ vars.JIRA_BASE_URL }}
       TF_VAR_jira_api_flavor: ${{ vars.JIRA_API_FLAVOR || 'datacenter' }}

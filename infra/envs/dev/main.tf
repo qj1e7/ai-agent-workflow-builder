@@ -105,6 +105,8 @@ locals {
     trimspace(nonsensitive(var.first_admins)) == "" ? {} : {
       FIRST_ADMINS = trimspace(nonsensitive(var.first_admins))
     },
+    # ADR 0069, section 5: only where the deploy turns it on.
+    var.act_as ? { ACT_AS = "on" } : {},
   )
 
   # n8n runs our own image, built on the n8n pin in public-images.json with our node pack inside.

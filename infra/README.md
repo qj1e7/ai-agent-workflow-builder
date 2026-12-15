@@ -112,6 +112,7 @@ infra/
 | `SETTINGS_ENCRYPTION_KEY` | `.env` | a generated Key Vault secret. If it is lost, an Operator pastes the model key again |
 | `FIRST_OPERATOR`, `FIRST_APPROVERS` | `.env`, empty by default | from `first_operator` and `first_approvers`, only when they are set |
 | `FIRST_ADMINS` | `.env`, empty by default. Dev mode makes alice and bob Admins | from `first_admins`, whenever it is set. The deploy that brings the Admin role must set it, or platform-api won't start. It is read only while nobody holds the Admin role (ADR 0069) |
+| `ACT_AS` | on in `deploy/compose.yaml`, so an Admin can switch people locally. Set `ACT_AS=off` when `PUBLIC_BASE_URL` isn't localhost | `on` only when `act_as` is true, which the deploy workflow sets for the Azure test environment. platform-api refuses to start with it on unless the Portal's host is on its list in code (ADR 0069) |
 | n8n database settings | `postgres` host, password from `.env` | the server's host name, TLS on, password from Key Vault |
 | `N8N_ENCRYPTION_KEY` | `.env` | Key Vault secret. It must never change |
 | `N8N_SECURE_COOKIE` | `false`, for plain HTTP | not set, so n8n's default `true` applies over HTTPS |
