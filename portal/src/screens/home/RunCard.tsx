@@ -1,6 +1,6 @@
 import { useContext, useEffect, useId, useState, type ReactNode } from 'react'
 import { useHome } from '../../api/homeQueries'
-import { useRun, useMe, useUseCases } from '../../api/queries'
+import { awaitsFirstAnswer, useRun, useMe, useUseCases } from '../../api/queries'
 import { isOperator } from '../../api/me'
 import type { HomeOut, RunView, UseCaseView } from '../../api/types'
 import { AgentFace } from '../../ui/AgentFace'
@@ -88,7 +88,7 @@ function LiveRunCard({ run, say, onState }: { run: RunView; say: Say; onState: (
   useReconnectWhenBehind(failed && live.loaded && latest.last_seq > live.head.seq, restart)
   const story = useRunStory(latest, live)
   const beside = useShownInPanel({ kind: 'run', id: run.run_id })
-  const ready = live.loaded && !story.useCase.isLoading
+  const ready = live.loaded && !awaitsFirstAnswer(story.useCase)
   const phrase = ready ? sayStage(story, run.use_case_name, story.nameOf) : null
   useEffect(() => {
     if (phrase !== null) say(phrase)
