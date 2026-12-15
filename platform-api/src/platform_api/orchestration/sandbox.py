@@ -56,7 +56,7 @@ from platform_api.orchestration.version_digest import STICKY_NOTE, workflow_dige
 
 log = logging.getLogger(__name__)
 
-NOT_KEPT: Final = "The sandbox n8n did not keep the draft as it was sent."
+NOT_KEPT: Final = "n8n did not keep the draft as it was sent."
 OWNER_PATTERN: Final = r"^[a-z]{1,16}:[A-Za-z0-9_-]{1,64}$"
 """An owner key: a kind and an id, such as `drafted:<drafted_id>` or `change:<change_id>`. It is
 one segment of a route's path, so it holds no slash, question mark or percent sign."""

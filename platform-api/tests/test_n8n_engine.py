@@ -1153,10 +1153,10 @@ async def test_a_test_run_whose_draft_moved_since_its_check_says_no_before_the_p
     said = (await troubleshoot(e, postgres, run_id))["answers"]
     assert (said["retry"]["possible"], said["next"]) == (False, "test_again")
     assert said["safe_to_retry"].startswith("No. ")
-    assert "Do a test run again" in said["safe_to_retry"]
+    assert "Do a check again" in said["safe_to_retry"]
 
     refused = await e.orchestrator.retry(run_id, ALICE)
-    assert isinstance(refused, NotRetryable) and "Do a test run again" in refused.detail
+    assert isinstance(refused, NotRetryable) and "Do a check again" in refused.detail
     await e.tick(timedelta(seconds=3))
     assert len(e.records.draft_runs) == 1, "nothing started again"
     assert isinstance(await e.state(run_id), Failed)

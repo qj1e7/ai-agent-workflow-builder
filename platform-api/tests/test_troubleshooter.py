@@ -571,21 +571,18 @@ def test_a_test_run_whose_draft_changed_in_n8n_says_so_and_offers_a_new_test_run
     advice = explain_failure(stop)
     said = answers(stop)
     assert said.what_happened == (
-        "The test run didn’t start, because the workflow changed in n8n after the platform "
-        "checked it."
+        "The check didn’t start, because the workflow changed in n8n after the platform checked it."
     )
     assert "workflow engine" not in f"{advice.likely_cause} {advice.suggestion}"
     assert (said.retry.possible, said.next) == (False, "test_again")
-    assert "Do a test run again" in said.safe_to_retry
+    assert "Do a check again" in said.safe_to_retry
 
 
 def test_a_test_run_with_a_block_that_would_run_for_real_offers_to_change_it():
     words = would_run_for_real(["Shape releases"])
     stop = failure("DispatchFailed", False, "pending", f"n8n did not take the start: {words}")
     said = answers(stop)
-    assert (
-        said.what_happened == "The test run didn’t start, because a block in it would run for real."
-    )
+    assert said.what_happened == "The check didn’t start, because a block in it would run for real."
     assert (said.retry.possible, said.next) == (False, "change")
     assert "workflow engine" not in said.safe_to_retry
 
@@ -625,8 +622,8 @@ def test_no_stop_sends_anyone_to_someone_with_n8n_access():
 def test_a_stop_the_workflow_cannot_explain_names_the_step_that_works():
     where = {
         UNKNOWN_PUBLISHER_WORDS: (
-            "Nothing was read or written. Put back the approved version, or change it through a "
-            "sandbox copy, then run it again. If neither works, report it to support."
+            "Nothing was read or written. Put back the approved version, or change it with Open "
+            "in n8n, then run it again. If neither works, report it to support."
         ),
         GONE_FROM_N8N: (
             "Nothing was read or written. This workflow is gone from n8n, so it can’t run. Its "
@@ -636,7 +633,7 @@ def test_a_stop_the_workflow_cannot_explain_names_the_step_that_works():
     assert SAFETY_STOPS[UNKNOWN_PUBLISHER_WORDS].suggestion == where[UNKNOWN_PUBLISHER_WORDS]
     assert TEST_RUN_STOPS[GONE_FROM_N8N].suggestion == where[GONE_FROM_N8N]
     assert MISSING_START.suggestion == (
-        "Add Start from the Portal through a sandbox copy, then run it again. If you can’t, "
+        "Add Start from the Portal with Open in n8n, then run it again. If you can’t, "
         "report it to support."
     )
 
@@ -647,7 +644,7 @@ def test_a_version_that_failed_the_check_is_changed_through_a_sandbox_copy():
     stop = failure("SafetyDenied", False, "pending", "This version failed the check.")
     want = (
         "No. This kind of stop can’t be retried. Nothing was read or written. Change this "
-        "version through a sandbox copy, then start a new run once it passes the check. If that "
+        "version with Open in n8n, then start a new run once it passes the check. If that "
         "can’t be done, report it to support."
     )
     assert answers(stop).safe_to_retry == want

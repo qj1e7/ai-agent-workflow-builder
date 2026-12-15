@@ -464,17 +464,17 @@ class RetryChecks(Protocol):
 
 
 NOT_CHECKED = "The platform can’t check this run just now, so it can’t be retried yet."
-DRAFT_TEST_NEW = "A draft’s test run can’t be retried. Do a test run again."
+DRAFT_TEST_NEW = "A draft’s check can’t be retried. Do a check again."
 """A draft's test run counts its version only for the run its record binds (ADR 0061, amended
 6 Dec 2026), so once it stops the next step is a new test run, which checks the draft again."""
 TEST_STARTS_AGAIN = (
-    "A test run can only start again from its first step, and this one can’t. Do a test run again."
+    "A check can only start again from its first step, and this one can’t. Do a check again."
 )
 """n8n's own retry of a test run would run n8n's blocks in a run that isn't by hand, where their
 pinned output may not stand in for them (DG-PIN)."""
 NO_EXECUTION = "n8n holds no execution of this run to retry."
 TRIED_NOT_LIVE = (
-    "A retry can’t put this version live. Change it through a sandbox copy, then deploy it again."
+    "A retry can’t put this version live. Change it with Open in n8n, then deploy it again."
 )
 """The test run of a new version beside the one in use: its deploy decides once whether that
 version goes live, and a retry would only run the same test again (walk 12, minor 3)."""

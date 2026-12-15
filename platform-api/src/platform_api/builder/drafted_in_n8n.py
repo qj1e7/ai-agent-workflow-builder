@@ -73,12 +73,12 @@ NODE_FIELDS: Final = frozenset(
 )
 RETRIES: Final = frozenset({"retryOnFail", "maxTries", "waitBetweenTries"})
 """What the layout gives our blocks. On one of n8n's own, a plan can't hold them."""
-AGAIN: Final = "Undo it in the sandbox, then press Done in the sandbox again."
+AGAIN: Final = "Undo it in n8n, then press Done in n8n again."
 NOT_A_WORKFLOW: Final = "n8n gave back something that isn’t a workflow, so nothing changed."
 NO_BLOCKS: Final = f"It has no blocks left. {AGAIN}"
 START_TAKEN: Final = (
     f"A block is named “{START}”, as the platform’s own block is, so a wire from it can’t be "
-    "told apart. Rename that block in the sandbox, then press Done in the sandbox again."
+    "told apart. Rename that block in n8n, then press Done in n8n again."
 )
 
 
@@ -194,7 +194,7 @@ def read_back(
     if (twins := _shared_id(kept)) is not None:
         return NotReadBack(
             f"“{twins[0]}” and “{twins[1]}” in n8n share one id, which n8n’s editor never makes. "
-            "Delete one of them in the sandbox, then press Done in the sandbox again."
+            "Delete one of them in n8n, then press Done in n8n again."
         )
     now_named = _renamed(kept, laid_nodes)
     held = placeholders(blocks.values())
@@ -409,13 +409,13 @@ def _moved_words(label: str, block: str, takes: SettingKind | None) -> str:
     if takes is None:
         return (
             f"The “{label}” setting moved to a place no setting fills, in “{block}”. "
-            "Put it back, then press Done in the sandbox again."
+            "Put it back, then press Done in n8n again."
         )
     what = PLACE_WORDS[takes]
     return (
         f"The “{label}” setting moved to a place that takes {what}, in “{block}”. Put it back, or "
-        f"type the {what.removeprefix('a ').removeprefix('an ')} in the sandbox, then press Done "
-        "in the sandbox again."
+        f"type the {what.removeprefix('a ').removeprefix('an ')} in n8n, then press Done "
+        "in n8n again."
     )
 
 

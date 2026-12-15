@@ -3,7 +3,7 @@
   "use_case_id": "uc_01JDRAFTRELEASE",
   "name": "Release check",
   "state": "checked",
-  "said": "Some practice cases failed.",
+  "said": "Some cases failed.",
   "base_version": 1,
   "opened_by": "carol",
   "opened_by_name": "Carol",
@@ -80,7 +80,7 @@
   "fixed": [],
   "refinement": {
     "state": "offered",
-    "said": "A case failed on practice systems. I can fix the blocks where it failed and try every case again.",
+    "said": "A case failed on practice copies. I can fix the blocks where it failed and try every case again.",
     "rounds": [],
     "revision": null,
     "ends_by": null,

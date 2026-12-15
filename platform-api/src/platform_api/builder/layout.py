@@ -19,6 +19,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
+from platform_api.legacy_words import BUILT_IN_N8N_BEFORE, MADE_BY_A_PERSON_BEFORE
 from platform_api.orchestration import (
     ASK_EXITS,
     CALLS,
@@ -504,26 +505,26 @@ class DraftedLayout:
 type Maker = Literal["drafter", "person", "planner"]
 """Who first made a workflow laid out from a plan: the Workflow drafter, a person in the sandbox
 editor, or the Planner, whose layout a fix lays out again from its plan (ADR 0055)."""
-BUILT_IN_SANDBOX: Final = "Built in the sandbox."
+BUILT_IN_SANDBOX: Final = "Built in n8n."
 """The words the first revision of a workflow built from nothing in the sandbox n8n keeps, and
 so its use case's instruction."""
-BUILT_BY_HAND: Final = "Built by hand in the sandbox."
-OLD_BUILT_BY_HAND: Final = "Built in the sandbox editor by a person."
-"""What a note says on a workflow laid out before 6 Dec 2026: still read as the same maker."""
+BUILT_BY_HAND: Final = "Built by hand in n8n."
+"""A note laid out before ADR 0066 or before 6 Dec 2026 still says the maker in the old words
+(`MADE_BY_A_PERSON_BEFORE`), and is read as the same maker."""
 MADE_BY: Final[Mapping[Maker, str]] = {
     "drafter": "Drafted by the Workflow drafter.",
     "person": BUILT_BY_HAND,
     "planner": "Laid out by the Planner.",
 }
 """Who made a workflow, as the line under its note's heading says it and its Portal page too."""
-CHANGED_BY: Final = "Changed by {who} in a sandbox copy."
+CHANGED_BY: Final = "Changed by {who} in n8n."
 
 
 def made_words(instruction: str) -> str | None:
     """Who made a workflow, as its page says it, in its note's words: only for one a person built
     in the sandbox editor, where nobody asked for anything. One made from someone's words shows
     those instead."""
-    return MADE_BY["person"] if instruction == BUILT_IN_SANDBOX else None
+    return MADE_BY["person"] if instruction in (BUILT_IN_SANDBOX, BUILT_IN_N8N_BEFORE) else None
 
 
 @dataclass(frozen=True)
@@ -548,7 +549,7 @@ def with_note_line(document: Document, line: NoteLine) -> Document:
         heading, _, rest = content.partition("\n")
         said, newline, after = rest.partition("\n")
         named = next((words for words in MADE_BY.values() if said.startswith(words)), None)
-        if named is None and said.startswith(OLD_BUILT_BY_HAND):
+        if named is None and said.startswith(MADE_BY_A_PERSON_BEFORE):
             named = BUILT_BY_HAND
         if named is None:
             continue
@@ -566,7 +567,7 @@ def without_note_line(parameters: Mapping[str, Any]) -> dict[str, Any]:
         return dict(parameters)
     heading, _, rest = content.partition("\n")
     said, _, after = rest.partition("\n")
-    if not any(said.startswith(words) for words in (*MADE_BY.values(), OLD_BUILT_BY_HAND)):
+    if not any(said.startswith(words) for words in (*MADE_BY.values(), *MADE_BY_A_PERSON_BEFORE)):
         return dict(parameters)
     return {**parameters, "content": f"{heading}\n{after}"}
 
@@ -828,7 +829,7 @@ def _records(node: Mapping[str, Any] | None) -> bool:
 FIXED_SETTINGS: Mapping[str, str] = {
     "errorWorkflow": "sends its failures to the platform’s error workflow",
     "timezone": "runs it on {zone}",
-    "saveManualExecutions": "keeps its test runs",
+    "saveManualExecutions": "keeps its checks",
     "saveExecutionProgress": "saves its progress",
 }
 ADDS_START = "adds Start from the Portal for Run now"

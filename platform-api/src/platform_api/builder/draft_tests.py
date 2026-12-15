@@ -31,6 +31,7 @@ from platform_api.builder.deploys import (
 )
 from platform_api.builder.lifecycle import Draft, lifecycle_of
 from platform_api.db import Connection, Database, hold_workflow, json
+from platform_api.legacy_words import DRAFT_CHECK_PASSED_BEFORE
 from platform_api.orchestration import ApprovalOff, SettingsCheck
 from platform_api.shared import UserId, new_id
 
@@ -51,15 +52,15 @@ SYSTEM_MOVED: Final = "A system it uses changed since."
 APPROVAL_ON: Final = "Approval is on now."
 APPROVAL_TURNED_ON: Final = "Approval was turned on since."
 TOO_OLD: Final = "Its last test was over 7 days ago."
-TEST_GOING: Final = "A test run is already going."
+TEST_GOING: Final = "A check is already going."
 DEPLOY_TESTING: Final = "Deploy to live is testing it now."
 
-PASSED: Final = "Its test run passed."
-TEST_RUN_PASSED: Final = "Test run passed. Deploy to live puts it live."
+PASSED: Final = "Its check passed."
+TEST_RUN_PASSED: Final = "Check passed. Deploy to live puts it live."
 """What the draft's page says once its newest test run, after its deploy's test run failed,
 passed. A pass puts nothing live (ADR 0061, amended 6 Dec 2026)."""
-STOPPED: Final = "Its test run stopped."
-NOT_STARTED: Final = "Its test run didn’t start."
+STOPPED: Final = "Its check stopped."
+NOT_STARTED: Final = "Its check didn’t start."
 DELETED: Final = "The workflow was deleted."
 
 
@@ -138,7 +139,11 @@ class DraftTests:
                     {"use_case": use_case_id},
                 )
             ).fetchone()
-        return TEST_RUN_PASSED if row is not None and row["ended_why"] == PASSED else None
+        return (
+            TEST_RUN_PASSED
+            if row is not None and row["ended_why"] in (PASSED, DRAFT_CHECK_PASSED_BEFORE)
+            else None
+        )
 
     async def press(
         self, use_case_id: str, by: UserId, n8n_version_id: str | None, pins: str | None
