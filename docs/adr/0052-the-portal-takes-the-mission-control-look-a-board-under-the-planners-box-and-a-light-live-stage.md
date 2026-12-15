@@ -6,6 +6,8 @@ status: accepted, amended by ADR 0066
 
 On 22 Nov 2026 the team lead chose a new look for the Portal, called "Mission control, light". The chat-first sketch, `docs/design/chat-first/prototype.html`, is redrawn in it first, and the Portal follows in later pull requests. This ADR records the choice and what it changes.
 
+> Amended on 15 Dec 2026 by the team lead: the run page's stage moves more, so the work is seen going from step to step. The section "Amended on 15 Dec 2026" replaces the motion rule below.
+
 It amends ADR 0043. It keeps the rail that leads to full pages, the Planner first, the side panel for things opened from the chat, and every approval in Teams. It changes how Home looks before and after a question, and how a run is drawn.
 
 ## Context
@@ -51,3 +53,16 @@ Nothing here changes the approval gate or the safety checker. Every write still 
 ## Amended on 27 Nov 2026: the rail
 
 The rail holds Home and Workflows, with Teams, Jira, Settings and the signed-in person at its foot. The Watchlist tab was dropped. The Software watchlist is a workflow (ADR 0053, item 4), shown on Home's board, the slim list and Workflows like any other, and its list is drawn on its workflow page (#361). Jira opens the practice Jira, and shows only while no real Jira is set up, as the app has it. Each workflow on the board, the slim list and Workflows shows one of ADR 0053's four states. The sketch and its README are updated to match.
+
+## Amended on 15 Dec 2026: the work is seen moving
+
+The team lead kept the run page's design and asked for more motion, to show the direction of the work and its movement from one step to the next. A dot crossed each line once, in under a second, and then the stage held still. On a step that took a minute, nothing on the page said which way the work went.
+
+- **The work travels.** A small token leaves one step, rides the line and goes into the next. The line fills behind it. The Planner's hand-off is a token of its own, down its own line.
+- **A step at work shows it for as long as it works.** A ring turns around the step, and arrows flow along the line into it. A gate that waits has the same arrows, slower and in amber, with the pulse it had.
+- **A step closes when it is done.** Its ring closes in green and the tick appears. When the run finishes while someone watches, one light crosses the whole line.
+- **A stop is red, and then still.** The step shakes once. Nothing moves after that.
+- **Every line has an arrowhead,** so the direction is clear with no motion at all. The Planner's lines leave from under its name, turn one rounded corner and drop straight into the step.
+- **Unchanged.** The stage plays once when it opens, in about five seconds. Replay plays it again, once the run is over. A finished run holds still. Motion that repeats stops while the stage is out of view. With reduced motion nothing moves, and the final state shows at once.
+
+This replaces "After that only the waiting gate moves". What repeats now is what is happening now: a step at work, or a gate that waits. Motion still never says anything the words and shapes don't.

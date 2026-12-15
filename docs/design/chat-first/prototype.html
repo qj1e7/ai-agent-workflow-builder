@@ -277,16 +277,6 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 }
 
 /* One path (ADR 0066): the workflows list, the status card, the card's rows */
-.wlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.wrow { display: grid; grid-template-columns: minmax(0, 1.5fr) 190px minmax(0, 1fr) minmax(0, 1.8fr); gap: 6px 16px; align-items: center; width: 100%; padding: 14px 18px; border: 0; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-1); text-align: start; cursor: pointer; transition: box-shadow var(--t-press) ease, scale var(--t-press) var(--ease-out); }
-.wrow:hover { box-shadow: var(--shadow-2); }
-.wrow:active { scale: .995; }
-.wrow .wr-name { font-weight: 600; }
-.wrow .pill { justify-self: start; }
-.wr-when, .wr-last { font-size: var(--fs-small); color: var(--text-2); }
-.wr-last[data-tone="err"] { color: var(--stop-text); font-weight: 600; }
-.wr-last[data-tone="wait"] { color: var(--wait-text); font-weight: 600; }
-@media (max-width: 900px) { .wrow { grid-template-columns: minmax(0, 1fr) auto; } .wrow .wr-when, .wrow .wr-last { grid-column: 1 / -1; } }
 .st-card { display: grid; gap: 16px; justify-items: start; padding: 20px 22px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-2); }
 .st-top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .st-top .pill { flex: none; }
@@ -432,6 +422,16 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .banner[data-tone="err"] { background: #fde4e0; }
 .banner[data-tone="wait"] { background: #ffefcc; }
 .banner:empty { display: none; }
+/* The Approver's page for a deploy (15 Dec 2026): three boxes. Checks holds the risk result, the practice line, then Approve and deploy over Decline. */
+.dep { container: dep / inline-size; }
+.dep-grid { display: grid; gap: 16px; grid-template-areas: "what" "checks" "more"; align-items: start; }
+@container dep (min-width: 760px) { .dep-grid { grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "what checks" "more checks"; grid-template-rows: auto 1fr; } }
+.dbox { display: grid; gap: 14px; padding: 18px 20px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-2); min-width: 0; }
+.dbox.d-fold { margin-top: 0; border-top: 0; gap: 0; align-self: start; }
+.dbox.d-fold > summary { font-size: var(--fs-head); color: var(--ink); }
+.dbox .pv-foot { display: grid; gap: 8px; justify-content: stretch; }
+.dbox .pv-foot .btn { width: 100%; justify-content: center; }
+.dbox .pv-foot .why .btn { width: auto; }
 .pv-sec { display: grid; gap: 10px; }
 /* I2: the Approver's three rows, one text size, labels muted; then the ticks. */
 .pv-glance { margin: 0; display: grid; gap: 8px; }
@@ -480,6 +480,21 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .meta-strip { margin: 0; display: flex; flex-wrap: wrap; gap: 10px 40px; }
 .meta-strip dt { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
 .meta-strip dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-weight: 600; min-height: 30px; font-variant-numeric: tabular-nums; }
+.steps-card { gap: 14px; justify-items: stretch; }
+.steps-h { color: var(--text-2); }
+.steps-h b { color: var(--ink); }
+.steps-card .flow-lite { margin-inline: -4px; }
+.wtbl { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-2); overflow: clip; }
+.wtbl th { padding: 12px 16px; text-align: start; font-size: var(--fs-small); font-weight: 600; color: var(--text-2); background: var(--subtle); border-bottom: 1px solid var(--line); }
+.wtbl td { padding: 14px 16px; vertical-align: middle; border-bottom: 1px solid var(--line); }
+.wtbl tbody tr:last-child td { border-bottom: 0; }
+.wtbl tbody tr[data-open] { cursor: pointer; }
+.wtbl tbody tr[data-open]:hover td { background: var(--subtle); }
+.wtbl .wr-name { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; text-align: start; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+.wtbl .wr-name:hover { text-decoration-color: currentColor; }
+.wtbl .wr-last[data-tone="err"] { color: var(--stop-text); font-weight: 600; }
+.wtbl .wr-when, .wtbl .wr-next { white-space: nowrap; }
+.wtbl .wr-when, .wtbl .wr-last, .wtbl .wr-next { font-size: var(--fs-body); color: var(--ink); font-variant-numeric: tabular-nums; }
 .when-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .sched { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pv-more summary { cursor: pointer; font-weight: 600; width: fit-content; }
@@ -676,11 +691,6 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .wire.ai { stroke: var(--ai); }
 .wire.gate { stroke: var(--wait-line); }
 .wire.cut { stroke: var(--stop); stroke-dasharray: 6 6; }
-.pk { fill: none; stroke: var(--ai-text); stroke-width: 8; stroke-linecap: round; stroke-dasharray: 6 200; stroke-dashoffset: 7; opacity: 0; filter: drop-shadow(0 0 5px rgb(123 92 255 / .6)); }
-.pk.trk { stroke: var(--ink); filter: drop-shadow(0 0 4px rgb(15 26 43 / .35)); }
-.pk.gt { stroke: var(--wait-line); filter: drop-shadow(0 0 6px rgb(240 162 27 / .75)); }
-.pk.go { animation: pk .8s cubic-bezier(.45, 0, .55, 1) both; }
-@keyframes pk { 0% { stroke-dashoffset: 7; opacity: 1; } 95% { opacity: 1; } 100% { stroke-dashoffset: -100; opacity: 0; } }
 .hub { position: absolute; top: 18px; left: 50%; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
 .hub .face { filter: drop-shadow(0 6px 14px rgb(62 91 216 / .25)); }
 .hub-who { font-weight: 600; }
@@ -705,7 +715,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .node > svg { width: 30px; height: 30px; }
 .node .face { width: 58px; height: 58px; }
 .st.todo .node .face, .st.skip .node .face { opacity: .45; }
-.node .badge { position: absolute; top: -4px; inset-inline-end: -4px; display: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--surface); color: #fff; }
+.node .badge { position: absolute; z-index: 1; top: -4px; inset-inline-end: -4px; display: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--surface); color: #fff; }
 .node .badge svg { width: 12px; height: 12px; }
 .st.done .node { border: 3px solid var(--ok); color: var(--ink); }
 .st.done .badge { display: grid; background: var(--ok); }
@@ -767,15 +777,80 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .d-fold .log { margin-top: 8px; }
 .d-fold .log.agent b { color: var(--ai-text); }
 .d-fold .log[hidden] { display: none; }
-.play .pk.p0 { animation: pk .8s cubic-bezier(.45, 0, .55, 1) both; animation-delay: var(--dl, 0s); }
+/* The work seen moving (ADR 0052, 15 Dec 2026). Base styles are the end state, so reduced motion shows it at once.
+   A token leaves one step, rides the line and goes into the next. It moves with transform: scale(), never the scale property, which would drag it off its line. */
+.stage { --mv: cubic-bezier(.45, 0, .55, 1); }
+.wire.stopd { stroke: var(--stop); stroke-dasharray: 6 6; stroke-width: 2.5; }
+.wire.live { stroke: var(--c); opacity: .35; }
+.wire.tmp, .wire.grow { opacity: 0; }
+.wire.grow { stroke: var(--c); }
+.head { fill: none; stroke: var(--stage-dim); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.head.trk { stroke: var(--stage-wire); } .head.run { stroke: var(--run); } .head.wt, .head.gate { stroke: var(--wait-line); } .head.ai { stroke: var(--ai); } .head.err { stroke: var(--stop); }
+.mk { opacity: 0; fill: none; stroke: var(--c); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.mk.on { opacity: 1; }
+.rmarch { animation: rmarch .7s linear infinite; } .rmarch.slow { animation-duration: 1.5s; }
+@keyframes rmarch { to { transform: translateX(22px); } }
+.fl { fill: none; stroke: var(--ok); stroke-width: 7; stroke-linecap: round; stroke-dasharray: 70 99999; stroke-dashoffset: 70; opacity: 0; filter: drop-shadow(0 0 6px rgb(30 158 88 / .7)); }
+.tokens { position: absolute; inset: 0; pointer-events: none; }
+.tk { position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 10px; background: var(--c); color: #fff; display: grid; place-items: center; opacity: 0; offset-rotate: 0deg; offset-anchor: center; box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 18%, transparent), 0 6px 16px color-mix(in srgb, var(--c) 35%, transparent); }
+.tk svg { width: 16px; height: 16px; }
+.rgw { position: absolute; inset: -3px; pointer-events: none; }
+.rgw svg { width: 100%; height: 100%; overflow: visible; fill: none; }
+.rgw .sw { opacity: 0; } .rgw .sw.on { opacity: 1; }
+.rspin { stroke: var(--run); stroke-width: 4; stroke-dasharray: 78 400; transform-origin: 42px 42px; animation: rspin 1.3s linear infinite; }
+@keyframes rspin { to { transform: rotate(360deg); } }
+.rclose { stroke-width: 3; stroke-dasharray: 100 200; stroke-dashoffset: 0; }
+.rclose.done { stroke: var(--ok); } .rclose.err { stroke: var(--stop); }
+.node .rip { position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--run); opacity: 0; pointer-events: none; }
+.st.wait .node .rip { border-color: var(--wait-line); }
+.away .rspin, .away .rmarch { animation-play-state: paused; }
+.wire.ga { animation: wgrow .55s var(--mv) var(--g) both, wt1 .25s linear var(--s) both; }
+.wire.ga.ge { animation: wgrow .55s var(--mv) var(--g) both, wt1 .25s linear var(--s) both, wt2 .3s linear var(--e) forwards; }
+.wire.ge:not(.ga) { animation: wt2 .3s linear var(--e) forwards; }
+.wire.pga { animation: wgrow .75s var(--mv) var(--g) both; }
+.wire.tmp.a { animation: fin .01s linear var(--s) both, fout .25s linear var(--e) forwards; }
+.wire.grow.a { animation: wgrow .55s var(--mv) var(--g) both, fin .01s linear var(--g) both, fout .25s linear var(--e) forwards; }
+.wire.stopd.a { animation: fin .25s linear var(--e) both; }
+.head.a { animation: hc .25s linear var(--s) both; }
+.head.pa { animation: hc .25s linear var(--s) both; }
+.mk.a { animation: fin .2s linear var(--s) both, fout .2s linear var(--e) forwards; }
+.sw.a { animation: fin .15s linear var(--s) both, fout .15s linear var(--e) forwards; }
+.rclose.a { animation: clz .6s var(--ease-out) var(--en) both; }
+.fl.a { animation: flc 1.1s var(--mv) var(--s) forwards, fout .01s linear calc(var(--s) + 1.1s) forwards; }
+.tk.a { animation: tkmove var(--rd) var(--mv) var(--s) forwards, tkshow calc(var(--rd) + .05s) linear var(--s) forwards; }
+.st.ain .node { animation: stin .3s linear var(--at) both, bump .6s var(--ease-out) var(--at) both; }
+.st.ain.done .node, .st.ain.err .node { animation: stdone 1.2s linear var(--at) both, bump .6s var(--ease-out) var(--at) both; }
+.st.ain.err .node { animation: stdone 1.2s linear var(--at) both, bump .6s var(--ease-out) var(--at) both, shake .46s linear var(--en) both; }
+.st.aen:not(.ain) .node { animation: stend .6s linear var(--en) both; }
+.st.aen:not(.ain).err .node { animation: stend .6s linear var(--en) both, shake .46s linear var(--en) both; }
+.st.ain .node .rip { animation: rip .8s var(--ease-out) var(--at) forwards; }
+.st.aen.done .badge, .st.aen.err .badge, .st.aen .f-ok, .st.aen .f-badge { animation: pop .35s var(--ease-out) calc(var(--en) + .25s) both; }
+/* A step's words, the gate's lock and its ring come with the work, never before it. */
+.st.ain .st-now, .st.ain.wait .badge { animation: fin .25s linear calc(var(--at) + .2s) both; }
+.st.aen .st-now { animation: fin .25s linear calc(var(--en) + .25s) both; }
+.st.ain.wait .node::after { animation: see .01s linear var(--at) both, ring 2.2s ease-out var(--at) infinite; }
+@keyframes see { from { visibility: hidden; } }
+@keyframes fin { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fout { from { opacity: 1; } to { opacity: 0; } }
+@keyframes wgrow { from { stroke-dasharray: 100 100; stroke-dashoffset: 100; } to { stroke-dasharray: 100 100; stroke-dashoffset: 0; } }
+@keyframes wt1 { from { stroke: var(--c); opacity: 1; } to { stroke: var(--c); opacity: .35; } }
+@keyframes wt2 { from { stroke: var(--c); opacity: .35; } to { stroke: var(--stage-wire); opacity: 1; } }
+@keyframes hc { from { stroke: var(--stage-dim); } }
+@keyframes clz { from { stroke-dashoffset: 104; } to { stroke-dashoffset: 0; } }
+@keyframes flc { from { stroke-dashoffset: 70; opacity: 1; } to { stroke-dashoffset: calc(var(--len) * -1); opacity: 1; } }
+@keyframes tkmove { from { offset-distance: 0%; transform: scale(.6); } to { offset-distance: 100%; transform: scale(1); } }
+@keyframes tkshow { 0%, 95% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes stin { from { border-style: dashed; border-color: var(--stage-dim); box-shadow: none; } }
+@keyframes stdone { 0% { border-style: dashed; border-color: var(--stage-dim); box-shadow: none; } 2%, 48% { border-style: solid; border-color: var(--run); box-shadow: 0 0 0 8px rgb(62 111 246 / .18); } 50%, 99% { border-style: solid; border-color: var(--run); box-shadow: none; } }
+@keyframes stend { 0%, 99% { border-color: var(--run); box-shadow: none; } }
+@keyframes bump { 0%, 100% { transform: none; } 25% { transform: scale(1.08); } }
+@keyframes shake { 0% { transform: none; } 17% { transform: translateX(-5px); } 39% { transform: translateX(5px); } 61% { transform: translateX(-3px); } 83% { transform: translateX(2px); } 100% { transform: none; } }
+@keyframes rip { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(1.5); } }
+@keyframes pop { from { scale: .25; opacity: 0; } }
 .play .bub { animation: bub .35s ease-out both; animation-delay: var(--dl, 0s); }
-.play .st.done .node, .play .st.wait .node, .play .st.err .node, .play .st.no .node { animation: stdone 1s linear both; animation-delay: var(--dl, 0s); }
 .play .fix { animation: bub .4s ease-out both; animation-delay: var(--dl, 0s); }
-.st.flash .node { animation: stflash .7s ease-out; }
 .bub.new { animation: bub .35s ease-out both; }
 @keyframes bub { from { opacity: 0; translate: 0 10px; filter: blur(4px); } to { opacity: 1; translate: 0 0; filter: blur(0); } }
-@keyframes stdone { 0% { border-color: var(--stage-dim); box-shadow: none; } 12%, 80% { border-color: var(--run); box-shadow: 0 0 0 8px rgb(62 111 246 / .18); } }
-@keyframes stflash { 0% { box-shadow: 0 0 0 0 rgb(62 111 246 / .35); } 100% { box-shadow: 0 0 0 14px rgb(62 111 246 / 0); } }
 
 /* Watchlist */
 .add { display: grid; gap: 6px; }
@@ -1268,7 +1343,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>The side panel is a summary: what it is, its state, and the next step. More details opens the full page, which adds what helps you understand it, such as a run’s step-by-step log or a release’s notes. An approval always shows everything that will be written.</li>
       <li>Every part of a request gets a tick or a cross, with a reason. Nothing is dropped, and a missing time is asked, never guessed.</li>
       <li>“Make the React check run on Mondays only” changes the workflow you have. You see before and after, and can undo.</li>
-      <li>A run tells its story. Moving dashes flow into the step that is working, and turn slow and amber while the run waits for approval. The line into a step that stopped turns red. Retry picks up at the step that stopped, and a slow step shows how long it has been working. The approval step shows where the request went. The new ticket pops out at the end, and a finished run settles into one line. Play “Morning check”, then switch to Bob and approve.</li>
+      <li>A run tells its story. On its page a token rides each line from step to step and the line fills behind it. Arrows flow into the step that is working, slow and amber into the approval that waits. The line into a step that stopped turns red and dashed, and the step shakes once. Retry picks up at the step that stopped, and a slow step shows how long it has been working. The approval step shows where the request went. The new ticket pops out at the end, and a finished run settles into one line. Play “Morning check”, then switch to Bob and approve.</li>
       <li><span class="nw">Send for approval checks the Planner’s workflow on practice copies first, then says in one line what practice showed. Type “watch Kubernetes every Monday at 9am and create a Jira ticket”.</span></li>
       <li>A stopped run answers three things: what happened, what was affected, and whether a retry is safe.</li>
       <li>Bob sees what will be written and what wasn’t checked, can ask Alice a question, and can decline with a reason. A declined record never says “created”.</li>
@@ -1960,6 +2035,7 @@ const SX = [10, 30, 50, 70, 90];
 const reached = (s) => ['done', 'now', 'wait', 'err', 'no'].includes(s || '');
 const stageHTML = () => `<div class="stage-wrap"><div class="stage" data-stage>
   <svg class="wires" aria-hidden="true" focusable="false"></svg>
+  <div class="tokens" data-tokens aria-hidden="true"></div>
   <div class="tries" data-tries></div>
   <div class="hub"><span data-hub></span><p class="hub-who">Planner</p></div>
   <ol class="talk" data-talk aria-label="What the agents said"></ol>
@@ -1981,12 +2057,18 @@ function stNow(id, st) {
   if (id === 'write' && st === 'done') return '<button class="rsub res" type="button" data-toast="MOCK-22 would open in Jira.">MOCK-22</button>';
   return '';
 }
-function stationHTML(s, i, chg) {
+function stationHTML(s, i, beats) {
   const st = W.run[s.id] || '';
+  const a = beats.at[i], e = beats.en[i], u = beats.uid;
   const node = s.id === 'yes' && reached(st) ? '<span class="person bob" aria-hidden="true">B</span>' : s.agent ? fw(s.agent, 58, NODE_FACE[st]) : ICON[s.icon];
   const badge = `<span class="badge" aria-hidden="true">${st === 'err' ? ICON.x : st === 'wait' ? ICON.gate : ICON.check}</span>`;
   const say = { done: 'Done. ', now: 'At work. ', wait: 'Waits for a person. ', err: 'Stopped. ', no: 'Declined. ' }[st] || 'Not reached yet. ';
-  return `<li class="st ${st || 'todo'}${chg ? ' flash' : ''}" style="left:${SX[i]}%;--dl:${(i * 0.9).toFixed(1)}s" data-id="${s.id}"><span class="node${s.agent ? ' has-face' : ''}">${node}${badge}</span><span class="st-name">${s.id === 'when' ? short(W.wf.fastapi.sched) : s.short}</span><span class="st-kind">${KIND[s.kind]}</span><span class="vh">${say}</span><span class="st-now">${stNow(s.id, st)}</span></li>`;
+  // A ring turns while the step works, and closes (green, or red on a stop) when it ends.
+  const spin = st === 'now' || (ended(st) && i && (a != null || e != null))
+    ? `<g class="sw${st === 'now' ? ' on' : ''}${a != null || e != null ? ' a' : ''}" style="--s:${sec(a != null ? a + 0.1 : 0)};--e:${st === 'now' ? '999s' : sec(e)}"><circle class="rspin" cx="42" cy="42" r="40.5"/></g>` : '';
+  const close = ended(st) ? `<circle class="rclose ${st}${e != null ? ' a' : ''}" cx="42" cy="42" r="40.5" pathLength="100" transform="rotate(-90 42 42)"/>` : '';
+  const ring = spin || close ? `<span class="rgw" aria-hidden="true"><svg viewBox="0 0 84 84">${spin}${close}</svg></span>` : '';
+  return `<li class="st ${st || 'todo'}${a != null ? ' ain' : ''}${e != null ? ' aen' : ''}" style="left:${SX[i]}%;--at:${sec(a ?? 0)};--en:${sec(e ?? 0)}" data-id="${s.id}"><span class="node${s.agent ? ' has-face' : ''}">${node}${badge}${a != null ? '<span class="rip"></span>' : ''}${ring}</span><span class="st-name">${s.id === 'when' ? short(W.wf.fastapi.sched) : s.short}</span><span class="st-kind">${KIND[s.kind]}</span><span class="vh">${say}</span><span class="st-now">${stNow(s.id, st)}</span></li>`;
 }
 function talkItems() {
   const R = W.run;
@@ -2000,62 +2082,116 @@ function talkItems() {
   return l;
 }
 const bubHTML = ([who, to, text, cls], i, isNew) => `<li class="bub${cls ? ` ${cls}` : ''}${isNew ? ' new' : ''}" style="--dl:${(0.6 + i * 0.9).toFixed(1)}s">${who === 'bob' ? '<span class="person bob" style="width:26px;height:26px;font-size:.8125rem" aria-hidden="true">B</span>' : fw(who, 26)}<div><p class="to">${nw(`${who === 'bob' ? 'Bob' : AG[who].name} ${ICON.arrow} ${to}`)}</p><p>${text}</p></div></li>`;
-function wiresHTML(w) {
-  const X = (p) => (p * w / 100).toFixed(1);
+/* When each step gets the work (at) and ends (en), in seconds. Opening plays the whole run in about five seconds.
+   A change while someone watches moves only the steps that changed. A step with no number holds still. */
+const RIDE = 0.55, WORK = 0.6, ARRIVE = [0, 0.9, 2, 3.1, 4.2];
+const ended = (s) => s === 'done' || s === 'err';
+const sec = (n) => `${+n.toFixed(2)}s`;
+function stageBeats(prev) {
+  const at = [], en = [];
+  RSTEPS.forEach((s, i) => {
+    const now = W.run[s.id] || '', was = prev ? (prev.run[s.id] || '') : '';
+    if (prev && was === now) { at[i] = null; en[i] = null; return; }
+    at[i] = i && reached(now) && !reached(was) ? (prev ? 0.9 : ARRIVE[i]) : null;
+    en[i] = ended(now) ? (at[i] != null ? at[i] + WORK : i ? 0 : 0.3) : null;
+  });
+  return { at, en };
+}
+const TOKEN_ICON = [null, 'when', 'read', 'send', 'check'];
+function wiresHTML(w, beats) {
+  const { at, en, uid } = beats;
+  const X = (p) => +(p * w / 100).toFixed(1);
   const R = W.run;
   const ids = RSTEPS.map((s) => s.id);
-  const curve = (x) => `M${X(50)} 134C${X(50)} 220 ${X(x)} 212 ${X(x)} 300`;
-  const paths = {
-    t0: `M${X(10)} 342H${X(30)}`, t1: `M${X(30)} 342H${X(50)}`, t2: `M${X(50)} 342H${X(70)}`, t3: `M${X(70)} 342H${X(90)}`,
-    read: curve(30), compare: `M${X(50)} 134V300`, up: `M${X(50)} 300V134`, gate: curve(70), cut: `M${X(27)} 310C${X(25)} 284 ${X(23)} 258 ${X(20)} 258`,
-  };
-  const wire = (d, cls) => `<path class="wire ${cls}" d="${d}"/>`;
-  const lines = [0, 1, 2, 3].map((i) => wire(paths[`t${i}`], reached(R[ids[i + 1]]) ? 'track' : 'todo')).join('')
-    + wire(paths.read, reached(R.read) ? 'ai' : 'todo') + wire(paths.compare, reached(R.compare) ? 'ai' : 'todo') + wire(paths.gate, reached(R.yes) ? 'gate' : 'todo')
-    + (R.read === 'err' ? wire(paths.cut, 'cut') : '');
-  const seq = [['t0', 'trk', reached(R.read)], ['read', '', reached(R.read)], ['t1', 'trk', reached(R.compare)], ['up', '', R.compare === 'done'], ['gate', 'gt', reached(R.yes)], ['t2', 'trk', reached(R.yes)], ['t3', 'trk', reached(R.write)]];
-  const dots = seq.filter((x) => x[2]).map(([k, c], i) => `<path class="pk p0${c ? ` ${c}` : ''}" pathLength="100" d="${paths[k]}" style="--dl:${(0.2 + i * 0.8).toFixed(1)}s"/>`).join('');
-  return { lines: lines + dots, paths };
+  const st = ids.map((id) => R[id] || '');
+  const CY = 342, TOP = 300, BEND = 184, RAD = 12, HUB = X(50);
+  const parts = [], tokens = [];
+  const token = (path, s, rd, col, icon) => tokens.push(`<span class="tk a" style="offset-path:path('${path}');--s:${sec(s)};--rd:${sec(rd)};--c:${col}">${ICON[icon]}</span>`);
+  // The line from each step to the next, with an arrowhead, so the direction shows when nothing moves.
+  for (let j = 0; j < 4; j += 1) {
+    const T = j + 1, x0 = X(SX[j]) + 42, x1 = X(SX[T]) - 42, d = `M${x0} ${CY}H${x1 - 13}`, tip = x1 - 12;
+    const head = `M${tip - 7} ${CY - 6}L${tip} ${CY}L${tip - 7} ${CY + 6}`;
+    const s = st[T], a = at[T], e = en[T], gate = T === 3, c = gate ? 'var(--wait-line)' : 'var(--run)';
+    if (!reached(s)) { parts.push(`<path class="wire todo" d="${d}"/><path class="head" d="${head}"/>`); continue; }
+    const v = `--c:${c};--g:${sec((a ?? 0) - RIDE)};--s:${sec(a ?? 0)};--e:${sec(e ?? 0)}`;
+    if (a != null) parts.push(`<path class="wire todo tmp a" d="${d}" style="--s:0s;--e:${sec(a)}"/>`);
+    if (s === 'err') {
+      if (a != null) parts.push(`<path class="wire grow a" pathLength="100" d="${d}" style="${v}"/>`);
+      parts.push(`<path class="wire stopd${e != null ? ' a' : ''}" d="${d}" style="${v}"/>`);
+    } else {
+      parts.push(`<path class="wire ${s === 'done' || s === 'no' ? 'track' : 'live'}${a != null ? ' ga' : ''}${e != null && s === 'done' ? ' ge' : ''}" pathLength="100" d="${d}" style="${v}"/>`);
+    }
+    const hc = s === 'err' ? 'err' : s === 'now' || s === 'wait' ? (gate ? 'wt' : 'run') : 'trk';
+    parts.push(`<path class="head ${hc}${a != null ? ' a' : ''}" d="${head}" style="--s:${sec((a ?? 0) - 0.3)}"/>`);
+    const persistent = s === 'now' || s === 'wait', transient = ended(s) && (a != null || e != null);
+    if (persistent || transient) {
+      const n = Math.ceil((x1 - x0) / 22) + 2, id = `${uid}c${j}`;
+      const chev = Array.from({ length: n }, (_, k) => `<path d="M${x0 - 22 + 22 * k} ${CY - 5}l5 5-5 5"/>`).join('');
+      parts.push(`<clipPath id="${id}"><rect x="${x0 + 6}" y="${CY - 9}" width="${Math.max(0, x1 - x0 - 30)}" height="18"/></clipPath><g class="mk${persistent ? ' on' : ''}${a != null || e != null ? ' a' : ''}" style="--c:${c};--s:${sec(a ?? 0)};--e:${persistent ? '999s' : sec(e ?? 0)}"><g clip-path="url(#${id})"><g class="rmarch${gate ? ' slow' : ''}">${chev}</g></g></g>`);
+    }
+    if (a != null) token(`M${X(SX[j])} ${CY}H${X(SX[T])}`, a - RIDE, RIDE, c, TOKEN_ICON[T]);
+  }
+  // The Planner's lines leave from under its name, turn one rounded corner and drop straight into the step.
+  const paths = { cut: `M${X(27)} 310C${X(25)} 284 ${X(23)} 258 ${X(20)} 258` };
+  [1, 2, 3].forEach((T) => {
+    const cx = X(SX[T]), side = cx < HUB ? -1 : cx > HUB ? 1 : 0, x0 = HUB + 9 * side, s = st[T], a = at[T], gate = T === 3;
+    const down = (y) => side ? `M${x0} 150V${BEND - RAD}Q${x0} ${BEND} ${x0 + RAD * side} ${BEND}H${cx - RAD * side}Q${cx} ${BEND} ${cx} ${BEND + RAD}V${y}` : `M${HUB} 150V${y}`;
+    const d = down(TOP - 13), head = `M${cx - 6} ${TOP - 19}L${cx} ${TOP - 12}L${cx + 6} ${TOP - 19}`;
+    const col = gate ? 'var(--wait-line)' : 'var(--ai)';
+    if (!reached(s)) { parts.push(`<path class="wire todo" d="${d}"/><path class="head" d="${head}"/>`); return; }
+    if (a != null) parts.push(`<path class="wire todo tmp a" d="${d}" style="--s:0s;--e:${sec(a + 0.25)}"/>`);
+    parts.push(`<path class="wire ${gate ? 'gate' : 'ai'}${a != null ? ' pga' : ''}" pathLength="100" d="${d}" style="--g:${sec((a ?? 0) - 0.5)}"/>`);
+    parts.push(`<path class="head ${gate ? 'gate' : 'ai'}${a != null ? ' pa' : ''}" d="${head}" style="--s:${sec((a ?? 0) - 0.05)}"/>`);
+    if (a != null) token(down(CY), a - 0.5, 0.75, gate ? 'var(--wait-line)' : 'var(--ai-text)', 'write');
+  });
+  if (R.read === 'err') parts.push(`<path class="wire cut" d="${paths.cut}"/>`);
+  // One light crosses the line when the run finishes while someone watches.
+  const ends = en.filter((x) => x != null);
+  if (W.stage === 'done' && ends.length && uid) {
+    const len = X(SX[4]) - X(SX[0]);
+    parts.push(`<path class="fl a" d="M${X(SX[0])} ${CY}H${X(SX[4])}" style="--s:${sec(Math.max(...ends) + 0.15)};--len:${len}px"/>`);
+  }
+  return { lines: parts.join(''), tokens: tokens.join('') };
 }
+let stageSeq = 0;
+const stageIO = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('away', !e.isIntersecting))) : null;
 function patchStage(stage) {
   if (!W.waitSince && W.run.yes === 'wait') W.waitSince = Date.now();
   const w = stage.clientWidth || 900;
-  const prev = stage._prev;
+  const prev = stage._force ? null : stage._prev;
   const now = { run: { ...W.run }, stage: W.stage, rewound: !!W.rewound, w };
   const sig = JSON.stringify(now);
   if (stage.dataset.sig === sig) return;
   stage.dataset.sig = sig;
   stage._prev = now;
+  stage._force = false;
   const first = !prev;
   const live = !first && !instant() && (prev.stage !== now.stage || JSON.stringify(prev.run) !== JSON.stringify(now.run));
-  if (live) stage.classList.remove('play');
+  stage.classList.remove('play');
   stage.classList.toggle('tall', W.stage === 'stopped');
-  const { lines, paths } = wiresHTML(w);
-  let dots = '';
-  if (live) {
-    const into = (id, k, cls) => { if (prev.run[id] !== W.run[id] && reached(W.run[id]) && W.run[id] !== 'no') dots += `<path class="pk go${cls ? ` ${cls}` : ''}" pathLength="100" d="${paths[k]}"/>`; };
-    into('read', 'read', '');
-    into('compare', 't1', 'trk');
-    if (prev.run.compare !== 'done' && W.run.compare === 'done') dots += `<path class="pk go" pathLength="100" d="${paths.up}"/>`;
-    into('yes', 'gate', 'gt');
-    into('write', 't3', 'trk');
-  }
-  $('svg.wires', stage).innerHTML = lines + dots;
+  stage._uid = stage._uid || `sg${stageSeq += 1}`;
+  const beats = instant() || (!first && !live) ? { at: [], en: [] } : stageBeats(first ? null : prev);
+  beats.uid = stage._uid;
+  const { lines, tokens } = wiresHTML(w, beats);
+  $('svg.wires', stage).innerHTML = lines;
+  $('[data-tokens]', stage).innerHTML = tokens;
   $('[data-tries]', stage).innerHTML = `<p class="tries-l">${nw('Tries')}</p><div class="try"${W.stage === 'stopped' ? ' aria-current="step"' : ''}><span>${nw('Try 1 · 8:00')}</span><span class="pill" data-s="err">Stopped</span></div>${W.stage === 'stopped' ? '' : `<div class="try" aria-current="step"><span>${nw('Try 2 · 9:01')}</span><span class="pill" data-s="${RUNPILL[W.stage][1]}">${RUNPILL[W.stage][0]}</span></div>`}`;
   $('[data-hub]', stage).innerHTML = fw('lead', 84, { waiting: 'waiting', retrying: 'thinking', writing: 'thinking', done: 'success' }[W.stage] || 'idle');
   const items = talkItems();
   const had = prev ? $$('.bub', stage).length : items.length;
   $('[data-talk]', stage).innerHTML = items.map((x, i) => bubHTML(x, i, live && i >= had)).join('');
-  $('[data-stations]', stage).innerHTML = RSTEPS.map((s, i) => stationHTML(s, i, live && prev.run[s.id] !== W.run[s.id])).join('');
+  $('[data-stations]', stage).innerHTML = RSTEPS.map((s, i) => stationHTML(s, i, beats)).join('');
   $('[data-sys]', stage).hidden = W.run.read !== 'err';
   $('[data-fix]', stage).hidden = W.stage !== 'stopped';
-  if (first && !instant()) replayStage(stage);
+  stageIO?.observe(stage);
+  if (first && !instant()) { void stage.offsetWidth; stage.classList.add('play'); }
 }
+/* Replay builds the whole run again, from the first step. */
 function replayStage(stage) {
   if (!stage || instant()) return;
-  stage.classList.remove('play');
-  void stage.offsetWidth;
-  stage.classList.add('play');
+  stage._force = true;
+  stage.dataset.sig = '';
+  patchStage(stage);
 }
 const stageRO = typeof ResizeObserver === 'function' ? new ResizeObserver((es) => es.forEach((e) => { if (e.target.isConnected) patchStage(e.target); })) : null;
 
@@ -2174,6 +2310,7 @@ function whenHTML(id) {
 }
 const versRows = (id) => W.hist[id].map((h, i) => `<li><span><b>Version ${h.v}${i === 0 ? ', in use' : ''}</b><span class="s">${h.what}. ${h.by}, ${h.on}.</span></span>${i === 0 || !canEdit() ? '<span></span>' : `<button class="btn ghost sm" type="button" data-rollback="${id}:${h.v}">Roll back</button>`}</li>`).join('');
 const lastRun = (id) => (rnLast(id) ? `Today: ${lower(runFound(rnLast(id)).replace(/\.$/, ''))}` : id === 'fastapi' ? `Today 8:00: ${lower(TODAY[W.stage])}` : W.hist[id].length === 1 && W.hist[id][0].on === 'just now' ? 'No runs yet' : id === 'swl' ? 'Mon 9:00: nothing new' : 'Today 8:00: nothing new');
+const lastWhen = (id) => { const m = /^(Today(?: \d+:\d\d)?|\w{3} \d+:\d\d)(?=:)/.exec(lastRun(id)); return m ? lower(m[1]) : ''; };
 const nextRun = (id) => (W.paused[id] ? 'Paused' : cap(firstRun(W.wf[id].sched)));
 /* One path (ADR 0066, item 4): a workflow's page is its name and state, one sentence on where it stands, the one button for that state, its steps as one line, then History and Who approves folded. Everything else is in More. */
 const rdStatus = () => {
@@ -2214,14 +2351,14 @@ function wfStatus(id) {
     if (id === 'fastapi' && fixNeeds().length) Object.assign(s, { line: nw('A fix for it waits for your approval.'), tone: 'wait', btn: go('Review', 'data-open="fixappr"') });
     else if (id === 'fastapi' && W.appr === 'waiting') Object.assign(s, { line: nw('The last run waits for your approval.'), tone: 'wait', btn: go('Review', 'data-open="appr"') });
     else if (ltone === 'err') Object.assign(s, { line: nw(last), tone: 'err', btn: go('Open the run', 'data-open="run"') });
-    else Object.assign(s, { line: nw(`${last} ${nxt}`) });
+    else Object.assign(s, { line: nw(`${last} ${nxt}`), quiet: true });
   } else if (ltone === 'err') {
     /* The run page keeps main's Fix it for me or Retry, so the workflow's page only opens it (13 Dec 2026). */
     Object.assign(s, { line: nw(last), tone: 'err', btn: go('Open the run', id === 'fastapi' ? 'data-open="run"' : `data-open="lrun:${Object.keys(W.runs).filter((k) => W.runs[k].rn && W.runs[k].wf === id).pop()}"`), run: true, pause: true, change: true });
   } else if (id === 'fastapi' && W.rd === 'on') {
     Object.assign(s, { line: rdDoneLine(), tone: 'ok', btn: go('Change', `data-change="${id}"`), run: true, pause: true });
   } else {
-    Object.assign(s, { line: nw(`${last} ${nxt}`), tone: ltone, btn: go('Change', `data-change="${id}"`), run: true, pause: true });
+    Object.assign(s, { line: nw(`${last} ${nxt}`), tone: ltone, btn: go('Change', `data-change="${id}"`), run: true, pause: true, quiet: true });
   }
   if (W.paused[id] && !drifted(id) && !sysChanged(id)) s.resume = false;
   return s;
@@ -2251,7 +2388,7 @@ const wfHist = (id) => {
 function wfView(id, full = false) {
   const f = W.wf[id];
   if (!full) return `<div class="pv" data-live="wf" data-wf="${id}">
-    <div class="pv-head"><div><p class="pv-kind">Workflow</p><h3>${f.name}</h3></div><span class="pill lg" data-live="wf-pill"></span></div>
+    <div class="pv-head"><h3>${f.name}</h3><span class="pill lg" data-live="wf-pill"></span></div>
     <p class="st-line" data-live="wf-line"></p>
     <div class="st-act" data-live="wf-btn"></div>
     ${f.list ? '<ul class="wl" data-live="watch"></ul>' : ''}
@@ -2260,11 +2397,11 @@ function wfView(id, full = false) {
         <div class="filters" role="group" aria-label="Show" data-live="watch-filters"></div>
         <ul class="sw-list" data-live="watch-full"></ul></section>` : '';
   return `<div class="pv" data-live="wf" data-wf="${id}">
-    <div class="pg-head"><div><h3 class="page-title">${f.name}</h3><p class="muted" data-live="wf-sub"></p></div><div class="pv-actions" data-live="wf-acts"></div></div>
-    <div class="st-card"><div class="st-top"><span class="pill lg" data-live="wf-pill"></span><p class="st-line" data-live="wf-line"></p></div><div class="st-act" data-live="wf-btn"></div></div>
-    <div data-live="wf-flow"></div>
+    <div class="pg-head"><div><div class="title-row"><h3 class="page-title">${f.name}</h3><span class="pill lg" data-live="wf-pill"></span></div><p class="muted" data-live="wf-sub"></p></div><div class="pv-actions" data-live="wf-acts"></div></div>
+    <div class="st-card" data-live="wf-box"><p class="st-line" data-live="wf-line"></p><div class="st-act" data-live="wf-btn"></div></div>
+    <section class="st-card steps-card" aria-labelledby="stepsH${id}"><p class="steps-h"><b id="stepsH${id}">${nw('Steps')}</b><span data-live="wf-ran"></span></p><div data-live="wf-flow"></div></section>
     ${list}
-    <details class="d-fold" data-fold="hist"><summary>History</summary><div data-live="wf-hist"></div></details>
+    <details class="d-fold" data-fold="hist"><summary>History<span class="muted" data-live="wf-by"></span></summary><div data-live="wf-hist"></div></details>
     <details class="d-fold"><summary>${nw('Who approves')}</summary><p data-live="wf-who"></p></details>
   </div>`;
 }
@@ -2820,12 +2957,18 @@ function patchWf(el) {
   setH(p, stw(t));
   p.dataset.s = s;
   const line = $('[data-live="wf-line"]', el);
-  setH(line, st.line);
+  /* A workflow that is simply live has no box: the next run is a quiet line under the title and its one button sits by More (15 Dec 2026). */
+  const quiet = full && st.quiet;
+  setH(line, quiet ? '' : st.line);
   line.dataset.tone = st.tone;
-  setH($('[data-live="wf-btn"]', el), st.btn);
+  setH($('[data-live="wf-btn"]', el), quiet ? '' : st.btn);
   if (!full) return;
-  $('[data-live="wf-sub"]', el).textContent = long(f.sched);
-  setH($('[data-live="wf-acts"]', el), moreMenu(id, st));
+  $('[data-live="wf-box"]', el).hidden = !!quiet;
+  setH($('[data-live="wf-sub"]', el), quiet ? nw(`Next run ${lower(nextRun(id))}`) : long(f.sched));
+  setH($('[data-live="wf-acts"]', el), (quiet ? st.btn : '') + moreMenu(id, st));
+  const when = lastWhen(id);
+  setH($('[data-live="wf-ran"]', el), when ? nw(` · last run ${when}`) : '');
+  setH($('[data-live="wf-by"]', el), wfState(id)[0] === 'Live' && W.hist[id] ? nw(' · approved by Bob') : '');
   const steps = stepsOf(id);
   const ran = lastRun(id) !== 'No runs yet';
   setH($('[data-live="wf-flow"]', el), `<div class="flow-lite">${flowHTML(steps, ran ? lastStates(id) : {}, { first: short(f.sched), run: ran })}</div>`);
@@ -3069,12 +3212,22 @@ function titleOf(spec) {
 const rowState = (id) => (W.dw[id] ? dwState(id) : wfState(id));
 const WF_STATES = ['Draft', 'Waiting for approval', 'Live', 'Paused'];
 const SDOT = { Draft: 'idle', 'Waiting for approval': 'wait', Live: 'on', Paused: 'idle' };
+/* The list's Last run says only what happened and when: a stop is "Stopped" and its date, the reason stays on the run. A dash stands where there is nothing. */
+const DASH = '<span aria-label="Nothing">–</span>';
+const listLast = (id, tone) => {
+  if (W.dw[id]) return tone === 'err' ? nw('Check stopped') : DASH;
+  if (tone === 'err') return `Stopped${lastWhen(id) ? ` ${lastWhen(id)}` : ''}`;
+  const l = lastRun(id);
+  return l === 'No runs yet' || (tone === 'wait' && chgWaits(id)) ? DASH : l.replace(': ', ' · ');
+};
 const listRowsFull = () => boardIds().map((id) => {
   const d = W.dw[id];
   const [t, s, f] = rowState(id);
-  const [last, tone] = lastLine(id);
+  const [, tone] = lastLine(id);
   const when = d ? dT(d).whenShort(dVal(d, dT(d).settings[0]).value) : short(W.wf[id].sched);
-  return `<li${W.wfFilter && W.wfFilter !== f ? ' hidden' : ''}><button class="wrow" type="button" data-open="${d ? 'dw' : 'wf'}:${id}"><b class="wr-name">${d ? dT(d).name : W.wf[id].name}</b><span class="pill" data-s="${s}">${stw(t)}</span><span class="wr-when">${when}</span><span class="wr-last" data-tone="${tone}">${last}</span></button></li>`;
+  const next = !d && t === 'Live' ? cap(nextRun(id)) : DASH;
+  const spec = `${d ? 'dw' : 'wf'}:${id}`;
+  return `<tr${W.wfFilter && W.wfFilter !== f ? ' hidden' : ''} data-open="${spec}"><td><span class="pill" data-s="${s}">${stw(t)}</span></td><td><button class="wr-name" type="button" data-open="${spec}">${d ? dT(d).name : W.wf[id].name}</button></td><td class="wr-when">${when || DASH}</td><td class="wr-last" data-tone="${tone}">${listLast(id, tone)}</td><td class="wr-next">${next}</td></tr>`;
 }).join('');
 function filtersHTML(ids, stateOf, key) {
   const counts = new Map();
@@ -3092,9 +3245,9 @@ const watchRowsFull = () => [...softIds()].sort((a, b) => RANK[softState(a)[0]] 
   return `<li${W.swFilter && W.swFilter !== t ? ' hidden' : ''}><button class="sw-row" type="button" data-open="soft:${k}"><span class="nm">${s.name}<span class="src">${listOn() ? 'checked by Software watchlist' : 'not checked automatically'}</span></span><span class="vers">${ver}</span><span class="pill" data-s="${c}">${t}</span></button></li>`;
 }).join('');
 /* Workflows from the rail. The Software watchlist is one of its rows (#361), so it has no page of its own. */
-const pageList = () => `<div class="pv"><div class="pg-head"><div><h3 class="page-title">Workflows</h3><p class="muted"><span data-live="n-wf"></span> ${nw('workflows')}</p></div>${canEdit() ? `<button class="btn" type="button" data-newwf>${nw('New workflow')}</button>` : ''}</div>
+const pageList = () => `<div class="pv"><div class="pg-head"><h3 class="page-title">Workflows</h3>${canEdit() ? `<button class="btn" type="button" data-newwf>${nw('New workflow')}</button>` : ''}</div>
     <div class="filters" role="group" aria-label="Show" data-live="wf-filters"></div>
-    <ul class="wlist" data-live="list-full"></ul></div>`;
+    <table class="wtbl"><thead><tr><th scope="col">State</th><th scope="col">Workflow</th><th scope="col">${nw('Runs')}</th><th scope="col">${nw('Last run')}</th><th scope="col">${nw('Next run')}</th></tr></thead><tbody data-live="list-full"></tbody></table></div>`;
 /* Settings carries the Portal's own words (ConnectionsTab), all new to this sketch. The Connections and Team defaults tabs are drawn further down, with the draft card's picks and checks. */
 const RAIL_PAGES = { wf: 'list:wf', jira: 'jira', settings: 'settings' };
 function viewHTML(spec, full = false) {
@@ -4474,7 +4627,7 @@ function setupFoot(d) {
   if (d.status === 'sent') {
     if (W.user !== 'bob') return `<span class="c-left">${nw(waitLine(d))}</span>`;
     if (d.declUI) return `<div class="why"><p><b>Why?</b> <span class="muted small">Alice will see it.</span></p><div class="pick">${SREASONS.map((r) => `<button type="button" data-sreason="${k}|${r}" aria-pressed="${d.declWhy === r}">${r}</button>`).join('')}</div><div class="c-act"><button class="btn ghost" type="button" data-sdecl="${k}|">Back</button>${d.declWhy ? `<button class="btn" type="button" data-sdecline="${k}">Decline</button>` : '<span class="waiting dwait">Pick a reason first</span>'}</div></div>`;
-    return `<button class="btn ghost" type="button" data-sdecl="${k}|1">Decline</button><span class="c-act"><button class="btn sapprove" type="button" data-k="${k}">${nw('Approve and deploy')}</button></span>`;
+    return `<button class="btn sapprove" type="button" data-k="${k}">${nw('Approve and deploy')}</button><button class="btn ghost" type="button" data-sdecl="${k}|1">Decline</button>`;
   }
   if (d.status === 'live') return `<span class="c-left okline done-line">${ICON.check}${nw(`${dLiveLine(d)}. The check passed, so it’s live.`)}<span class="stamp" aria-hidden="true">${d.appr ? 'Approved' : 'Live'}</span></span><span class="c-act"><button class="btn ghost" type="button" data-open="dw:${k}">Open the workflow</button></span>`;
   if (d.status === 'declined') return `<span class="c-left">${nw(`${dDeclined(d)} Nothing went live.`)}</span>`;
@@ -4505,19 +4658,23 @@ function setupView(k) {
   const items = [...(off ? [['Posts nothing yet', 'Slack isn’t connected, so the list stays here until someone connects it.']] : []), ...risks.map((f) => [f.what, `${dWhere(d, f, (x) => x)}${f.why}`])];
   /* I2 (7 Dec 2026): what looks risky and the practice run as two short ticks. Each risk is its own line in place of the tick, never hidden. */
   const risk = n ? `<p>${n === 1 ? '1 thing looks' : `${n} things look`} risky.</p><ul class="parts">${items.map(([what, why]) => `<li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${what}</b></span><span class="s">${why}</span></span></li>`).join('')}</ul>` : '';
-  return `<div class="pv" data-live="setup" data-k="${k}">
-    <div class="pv-head"><div><p class="pv-kind">${nw(dFrom(d))}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
+  return `<div class="pv dep" data-live="setup" data-k="${k}">
+    <div class="pv-head"><div><h3>${T.name}</h3><p class="muted">${nw(dFrom(d))}</p></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
     ${warn}
-    <dl class="pv-glance">${F.glance.map(([k2, said]) => `<div><dt>${k2}</dt><dd>${said}</dd></div>`).join('')}</dl>
-    <div class="pv-ticks" role="group" aria-label="What looks risky">${n ? risk : `<span class="tick">${ICON.check}${nw('Nothing looks risky.')}</span>`}${simTick(dChk(d))}</div>
-    ${dChk(d).kind === 'untried' ? simUntried(T.untried || []) : ''}
-    <div class="pv-foot" data-live="s-foot"></div>
-    <details class="d-fold"><summary>${nw('Details')}</summary><div class="pv">
+    <div class="dep-grid">
+    <section class="dbox" style="grid-area:what" aria-labelledby="dwhat${k}"><h4 class="sec-title" id="dwhat${k}">${nw('What it does')}</h4>
+      <dl class="pv-glance">${F.glance.map(([k2, said]) => `<div><dt>${k2}</dt><dd>${said}</dd></div>`).join('')}</dl></section>
+    <section class="dbox" style="grid-area:checks" aria-labelledby="dchk${k}"><h4 class="sec-title" id="dchk${k}">${nw('Checks')}</h4>
+      <div class="pv-ticks" role="group" aria-label="What looks risky">${n ? risk : `<span class="tick">${ICON.check}${nw('Nothing looks risky.')}</span>`}${simTick(dChk(d))}</div>
+      ${dChk(d).kind === 'untried' ? simUntried(T.untried || []) : ''}
+      <div class="pv-foot" data-live="s-foot"></div></section>
+    <details class="dbox d-fold" style="grid-area:more"><summary>${nw('Details')}</summary><div class="pv">
       <div class="pv-sec"><h4>${nw('Who approves')}</h4><p class="small">${T.perRun((id) => has(d, id))}</p>${d.status === 'sent' ? `<p class="small muted">${nw(ONCE_APPROVED)}</p>` : ''}</div>
       <div class="pv-sec"><h4>${nw('What it reads and changes')}</h4>${rwpHTML(F)}</div>
       <div class="pv-sec"><h4>Settings</h4>${setHTML(F)}</div>
       <div class="pv-sec"><h4>${nw('What the platform added and checked')}</h4><p class="rp-sub">Fixed for you</p><ul class="caps rp-ok">${F.fixed.map((x) => `<li>${x}</li>`).join('')}</ul><p class="rp-sub">Passed</p><ul class="caps rp-ok">${F.passed.map((x) => `<li>${x}</li>`).join('')}</ul></div>
     </div></details>
+    </div>
   </div>`;
 }
 const setupCard = (k) => `<div class="card" data-live="scard" data-k="${k}" data-spec="setup:${k}"><div class="c-head"><b>${nw(`Deploy ${qn(dT(W.dw[k]).name)} to live`)}</b><span class="pill" data-live="d-pill" data-k="${k}"></span></div><p>${dFacts(W.dw[k]).short}</p><div class="c-foot"><span class="c-left"></span><span class="c-act"></span></div></div>`;
