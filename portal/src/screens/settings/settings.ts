@@ -63,13 +63,11 @@ export const CHECK_WHAT_YOU_TYPED_WORDS = 'Check what you typed, then try again.
 
 export const N8N_OPERATORS_ONLY_WORDS = 'Only Operators can have n8n access, and Approvers never can.'
 
+export const ROLE_RULES_TITLE = 'Rules for roles'
 export const ROLE_RULES: readonly string[] = [
-  'Making someone an Approver or an Admin needs a second Admin to confirm it.',
-  'A change to your own roles needs a second Admin to confirm it.',
-  'At least 2 people are Approvers, so nobody has to approve their own work.',
-  'At least 2 people are Admins, so a second Admin can always confirm.',
-  'At least 1 person is an Operator, so someone can always set up workflows.',
-  'Only Operators can have n8n access. Gaining the Approver role ends it.',
+  'A new Approver or Admin, or a change to your own roles, needs a second Admin.',
+  'At least 2 Approvers, 2 Admins and 1 Operator must stay.',
+  'Only Operators can have n8n access. Becoming an Approver ends it.',
 ]
 
 export const peopleRefusalWords: Record<PeopleRefusal, string> = {

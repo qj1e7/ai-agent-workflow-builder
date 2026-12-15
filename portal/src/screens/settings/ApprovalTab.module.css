@@ -13,12 +13,6 @@
   border: 0;
 }
 
-.choices legend {
-  margin-bottom: 10px;
-  padding: 0;
-  font-weight: var(--fw-semi);
-}
-
 .choice {
   display: flex;
   align-items: flex-start;
@@ -78,12 +72,4 @@ label.choice {
 
 .ask p {
   margin: 0;
-}
-
-.notes {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }

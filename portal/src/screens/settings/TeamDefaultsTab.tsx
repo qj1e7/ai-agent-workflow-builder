@@ -76,7 +76,7 @@ export function TeamDefaultsPanel({ view, open, busy, problem, onOpen, onSet }: 
           {problem}
         </p>
       ) : null}
-      <details className={styles['history']}>
+      <details className={styles['fold']}>
         <summary>{`${DEFAULTS_HISTORY_TITLE} (${String(changes.length)})`}</summary>
         {changes.length > 0 ? (
           <ol className={styles['timeline']}>

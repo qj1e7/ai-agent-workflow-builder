@@ -21,7 +21,7 @@ import { createDevSession } from '../../api/session'
 import { approvalControlReady, sendApproval } from '../../api/settingsQueries'
 import type { ApprovalChoice, ApprovalControlView } from '../../api/types'
 import type { Me } from '../../api/types'
-import { APPROVAL_NOTES, ApprovalPanel, askedWords, CHOICES, CONTROL_NAME, stepControl } from './ApprovalTab'
+import { APPROVAL_RULES, APPROVAL_RULES_TITLE, ApprovalPanel, askedWords, CHOICES, CONTROL_NAME, stepControl } from './ApprovalTab'
 import { sectionFrom, settingsErrorWords, settingsTabsFor, tabFrom } from './settings'
 import { SettingsTabs } from './SettingsTabs'
 
@@ -101,12 +101,11 @@ describe('the Approval tab once it is ready', () => {
       ['ask_by_risk', false],
       ['off', false],
     ])
-    expect(html).toMatch(new RegExp(`<legend>${CONTROL_NAME}</legend>`))
+    expect(html).toMatch(new RegExp(`<legend[^>]*>${CONTROL_NAME}</legend>`))
     const words = text(html)
     for (const choice of CHOICES) expect(words).toContain(`${choice.name} ${choice.does}`)
     expect(words.match(/In use/g)).toHaveLength(1)
     expect(words).toContain('An Approver checks every workflow before it goes live. In use')
-    for (const note of APPROVAL_NOTES) expect(words).toContain(note)
     expect(html).not.toContain('Ask a second Admin')
   })
 
@@ -114,8 +113,18 @@ describe('the Approval tab once it is ready', () => {
     const html = render({ me: CAROL, view: offCarol as ApprovalControlView })
     expect(radios(html)).toEqual([])
     expect(text(html)).toContain('Off Workflows go live as soon as an Operator deploys them, and nobody else looks first. In use')
-    expect(text(html)).toContain('Only an Admin can change this. Ask by risk and Off need a second Admin to confirm.')
     expect(text(html)).not.toContain('Always ask An Approver')
+  })
+
+  it('keeps the rules folded under one line, for an Admin and for anyone else', () => {
+    for (const html of [render(), render({ me: CAROL, view: offCarol as ApprovalControlView })]) {
+      const fold = html.match(new RegExp(`<details[^>]*><summary>${APPROVAL_RULES_TITLE}</summary>.*?</details>`))?.[0] ?? ''
+      expect(fold).not.toMatch(/<details[^>]* open/)
+      for (const rule of APPROVAL_RULES) {
+        expect(text(fold)).toContain(rule)
+        expect(text(html).split(rule)).toHaveLength(2)
+      }
+    }
   })
 
   it('shows each change with who, under Changes to this setting', () => {

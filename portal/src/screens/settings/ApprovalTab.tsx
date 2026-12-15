@@ -4,7 +4,7 @@ import type { ApprovalChoice, ApprovalChoiceIn, ApprovalControlView } from '../.
 import { Button } from '../../ui/Button'
 import { Pill } from '../../ui/Pill'
 import { whenWords } from './settings'
-import { FieldError, History, useFocusOnNextRender, useSettingsWords } from './SettingsParts'
+import { FieldError, History, Rules, useFocusOnNextRender, useSettingsWords } from './SettingsParts'
 import tab from './ApprovalTab.module.css'
 import styles from './Settings.module.css'
 
@@ -16,11 +16,12 @@ export const CHOICES: readonly { readonly id: ApprovalChoice; readonly name: str
 ]
 export const CONTROL_NAME = 'Approval before a workflow goes live'
 export const IN_USE = 'In use'
+export const APPROVAL_RULES_TITLE = 'Rules for approval'
 /** Said to everyone, the Admin who can change it and anyone who can't, in the same words. */
-export const APPROVAL_NOTES = [
-  'While approval is on, a workflow that deletes something or changes who has access needs two Approvers.',
-  'Only an Admin can change this. Ask by risk and Off need a second Admin to confirm.',
-  'This is about going live. A workflow’s own approval step still asks on each run.',
+export const APPROVAL_RULES = [
+  'A workflow that deletes something or changes access needs two Approvers, unless approval is off.',
+  'Moving to Ask by risk or Off needs a second Admin.',
+  'A workflow’s own approval step still asks on each run.',
 ] as const
 export const APPROVAL_HISTORY_TITLE = 'Changes to this setting'
 
@@ -86,7 +87,7 @@ export function ApprovalPanel({ view, myId, picked, busy, problem, onEvent, onDe
   return (
     <div className={tab['set']}>
       <fieldset className={tab['choices']}>
-        <legend>{CONTROL_NAME}</legend>
+        <legend className="visually-hidden">{CONTROL_NAME}</legend>
         {CHOICES.filter((choice) => canPick || choice.id === now).map((choice) => {
           const words = (
             <span className={tab['words']}>
@@ -158,11 +159,7 @@ export function ApprovalPanel({ view, myId, picked, busy, problem, onEvent, onDe
         </div>
       ) : null}
       <FieldError id="approval-problem" words={problem} />
-      <ul className={`${tab['notes'] ?? ''} ${styles['small'] ?? ''}`}>
-        {APPROVAL_NOTES.map((note) => (
-          <li key={note}>{note}</li>
-        ))}
-      </ul>
+      <Rules title={APPROVAL_RULES_TITLE} rules={APPROVAL_RULES} />
       <History area="approval" title={APPROVAL_HISTORY_TITLE} />
     </div>
   )

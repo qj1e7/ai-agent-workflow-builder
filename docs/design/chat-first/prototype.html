@@ -1140,7 +1140,7 @@ label.ap-opt { cursor: pointer; }
 .ap-opt b { color: var(--ink); font-weight: 600; }
 .ap-opt .s { color: var(--text-2); }
 .ap-opt .pill { flex: none; }
-.ap-notes { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ap-notes { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
 .ap-ask { display: grid; gap: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--wait-bg); color: var(--wait-text); }
 .ap-ask p { margin: 0; }
 .ap-ask .c-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
@@ -5098,6 +5098,7 @@ const AP_ASK = {
 };
 function apprSetHTML() {
   const admin = W.user !== 'bob';
+  const open = $('[data-fold="aprules"]')?.open ? ' open' : '';
   const now = APPR.choice;
   const waits = APPR.wait;
   const pick = APPR.pick && APPR.pick !== now ? APPR.pick : null;
@@ -5109,7 +5110,7 @@ function apprSetHTML() {
   const row = (t, sub) => `<li><span><b>${nw(t)}</b><span class="s">${nw(sub)}</span></span><span></span><span></span></li>`;
   const said = (x) => (x.ok ? row(`Moved to ${CHOICES[x.to][0]}`, x.to === 'always' ? `By ${x.by}, ${x.at}.` : `${x.by} asked and Erin confirmed, ${x.at}.`) : row(`Asked to move to ${CHOICES[x.to][0]}`, `By ${x.by}, ${x.at}.`));
   return `<div class="apset"><fieldset class="ap-ch"><legend class="sec-title">${nw('Approval before a workflow goes live')}</legend>${admin && !waits ? Object.keys(CHOICES).map(opt).join('') : still}</fieldset>${ask}${wait}
-  <ul class="ap-notes small muted"><li>${nw('While approval is on, a workflow that deletes something or changes who has access needs two Approvers.')}</li><li>${nw('Only an Admin can change this. Ask by risk and Off need a second Admin to confirm.')}</li><li>${nw('This is about going live. A workflow’s own approval step still asks on each run.')}</li></ul>
+  <details class="d-fold" data-fold="aprules"${open}><summary>${nw('Rules for approval')}</summary><ul class="ap-notes small muted"><li>${nw('A workflow that deletes something or changes access needs two Approvers, unless approval is off.')}</li><li>${nw('Moving to Ask by risk or Off needs a second Admin.')}</li><li>${nw('A workflow’s own approval step still asks on each run.')}</li></ul></details>
   <section class="pv-sec"><h4>${nw('Changes to this setting')}</h4><ul class="rows">${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section></div>`;
 }
 /* Alice asks, and Erin confirms. Always ask is at once, and ends a request that waits. */

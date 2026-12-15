@@ -25,6 +25,7 @@ import {
   removalQuestion,
   ROLE_NAMES,
   ROLE_RULES,
+  ROLE_RULES_TITLE,
   roleRemovedWords,
   rolesWords,
   saidAfterListChange,
@@ -35,7 +36,7 @@ import {
   type PeopleSaid,
   type Removal,
 } from './settings'
-import { FieldError, History, useFocusOnNextRender, useSettingsWords } from './SettingsParts'
+import { FieldError, History, Rules, useFocusOnNextRender, useSettingsWords } from './SettingsParts'
 import styles from './Settings.module.css'
 import { Pill } from '../../ui/Pill'
 
@@ -291,12 +292,8 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
           />
         ))}
       </ul>
-      <ul className={styles['rules']} aria-label="The rules">
-        {ROLE_RULES.map((rule) => (
-          <li key={rule}>{rule}</li>
-        ))}
-      </ul>
       {admin ? <AddPerson onAdded={onAdded} /> : null}
+      <Rules title={ROLE_RULES_TITLE} rules={ROLE_RULES} />
       <History area="people" />
     </section>
   )

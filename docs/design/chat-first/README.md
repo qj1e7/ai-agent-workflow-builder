@@ -22,6 +22,7 @@
 This replaces the On and Off switch in every section below. Where one of them says "Approval switch", read the approval control.
 
 - **The setting.** Settings, People has three choices under "Approval before a workflow goes live". Each says what it does in one line, and the one in use says "In use". Only an Admin can pick. Anyone else sees the one in use.
+- **The rules stay folded.** "Rules for approval" opens three short lines: two Approvers for a workflow that deletes something or changes access, a second Admin for Ask by risk or Off, and a workflow's own approval step. The app folds "Rules for roles" under People the same way.
 - **Picking asks first.** A pick sends nothing. It opens a question with Cancel and one button: "Use Always ask", which happens at once, or "Ask a second Admin". The focus stays on the choices, so the arrow keys can move past one.
 - **While a request waits,** the choice in use stays, and the page says who asked and when the request ends. A second Admin sees Not now and Confirm. The one who asked sees Keep Always ask.
 - **The draft.** Under Ask by risk, a workflow that only reads and reports has "Deploy to live" as its button, and its Approves row says "Nobody. It only reads and reports." Where a page has no such row, the line beside the button says it. Any other says why it waits: "It needs an Approver, because “Create ticket” changes something."

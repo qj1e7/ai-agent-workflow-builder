@@ -29,12 +29,26 @@ export function FieldError({ id, words }: { id: string; words: string | undefine
   )
 }
 
+/** Folded, so the page leads with what to decide (principle 2). */
+export function Rules({ title, rules }: { title: string; rules: readonly string[] }) {
+  return (
+    <details className={styles['fold']}>
+      <summary>{title}</summary>
+      <ul className={styles['rules']}>
+        {rules.map((rule) => (
+          <li key={rule}>{rule}</li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 export function History({ area, note, title = 'Change history' }: { area: SettingsArea; note?: string; title?: string }) {
   const history = useSettingsHistory()
   const words = useSettingsWords()
   const lines = history.data ? historyOf(history.data, area) : []
   return (
-    <details className={styles['history']}>
+    <details className={styles['fold']}>
       <summary>{title}{history.data ? ` (${lines.length})` : ''}</summary>
       {history.isError ? (
         <p className={styles['small']}>{words(history.error)}</p>
