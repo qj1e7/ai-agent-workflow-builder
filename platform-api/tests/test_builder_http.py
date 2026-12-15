@@ -1554,7 +1554,7 @@ async def test_the_planner_hears_each_line_that_isn_t_ready_here_as_how_it_works
 ):
     """Walk 3 of 3 Dec 2026, B6-01: Confluence wasn't connected, yet the Planner's can't said "I
     can ... read the Confluence pages the team allows". The runtime is told each Ready line that
-    isn't ready here, by the rule How it works and What I can do read."""
+    isn't ready here, by the rule What it can do and What I can do read."""
     await say(front)
     front.states.checks = [
         a_check("jira", state="not_answering", problem="Jira is not answering."),

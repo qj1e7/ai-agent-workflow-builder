@@ -638,7 +638,7 @@ class AnswerRequest(WireModel):
     changes_workflows: bool = True
     ready_here: list[PlatformReady] = Field(default_factory=list[PlatformReady])
     not_ready_here: list[str] = Field(default_factory=list[str], max_length=40)
-    """The registry's Ready lines that aren't ready here, as How it works shows them."""
+    """The registry's Ready lines that aren't ready here, as What it can do shows them."""
 
 
 type CantNeed = Literal["new_tool", "new_system"]

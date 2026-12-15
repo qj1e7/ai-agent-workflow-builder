@@ -11,7 +11,7 @@ import { ApiProvider } from '../api/context'
 import { TicketLinksProvider } from '../api/ticketLinks'
 import { createDevSession, SIGNED_IN, type Session } from '../api/session'
 import type { HomeOut, Me, WatchlistView } from '../api/types'
-import { howItWorksPath } from '../screens/agents/agents'
+import { whatItCanDoPath } from '../screens/agents/agents'
 import { needsTotal } from '../screens/home/home'
 import { focusMovedOutside } from './PersonChip'
 import { TEAMS_TITLE } from './TeamsPanel'
@@ -130,11 +130,11 @@ describe('the rail', () => {
     expect(oldDeployApprovalDestination('apr a')).toBe('/deploy-approvals/apr%20a')
   })
 
-  it('sends the old Agent library address to How it works for an Operator, keeping the agent and the tab, and Home for anyone else', () => {
-    expect(oldAgentsDestination(true, null, null)).toBe('/settings?tab=how')
-    expect(oldAgentsDestination(true, 'crd_version_checker', null)).toBe(howItWorksPath({ show: 'agents', agent: 'crd_version_checker' }))
-    expect(oldAgentsDestination(true, 'planner', 'agents')).toBe('/settings?tab=how&show=agents&agent=planner')
-    expect(oldAgentsDestination(true, null, 'tools')).toBe('/settings?tab=how&show=tools')
+  it('sends the old Agent library address to What it can do for an Operator, keeping the agent and the tab, and Home for anyone else', () => {
+    expect(oldAgentsDestination(true, null, null)).toBe('/what-it-can-do')
+    expect(oldAgentsDestination(true, 'crd_version_checker', null)).toBe(whatItCanDoPath({ show: 'agents', agent: 'crd_version_checker' }))
+    expect(oldAgentsDestination(true, 'planner', 'agents')).toBe('/what-it-can-do?show=agents&agent=planner')
+    expect(oldAgentsDestination(true, null, 'tools')).toBe('/what-it-can-do?show=tools')
     expect(oldAgentsDestination(false, 'planner', 'agents')).toBe('/')
     expect(render({ path: '/agents/planner' })).toContain('<main')
   })
@@ -291,7 +291,7 @@ describe('the pages', () => {
   })
 
   it('never use the retired names', () => {
-    for (const path of ['/', '/workflows', '/software', '/settings', '/settings?tab=how', '/nowhere']) {
+    for (const path of ['/', '/workflows', '/software', '/settings', '/what-it-can-do', '/nowhere']) {
       expect(text(render({ path })), path).not.toMatch(/room lead|release checker|use case/i)
     }
   })

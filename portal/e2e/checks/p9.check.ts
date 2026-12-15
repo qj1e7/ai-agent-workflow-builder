@@ -421,7 +421,7 @@ test('@lane7 an agent’s name on the workflow page opens its card, and Close co
     const dialog = page.locator('main dialog[open]')
     await expect(dialog).toBeVisible()
     await expect(dialog.getByRole('heading', { name: 'Version checker', level: 2 })).toBeVisible()
-    await expect(page).toHaveURL(/\/settings\?tab=how&show=agents&agent=crd_version_checker$/)
+    await expect(page).toHaveURL(/\/what-it-can-do\?show=agents&agent=crd_version_checker$/)
     await shotTo(page, 7, 'p9-agent-link.png')
     await dialog.getByRole('button', { name: 'Close' }).first().click()
     await expect(page).toHaveURL(new RegExp(`/workflows/${workflow.id}$`))

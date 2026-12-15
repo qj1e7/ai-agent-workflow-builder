@@ -245,7 +245,7 @@ test.describe('with the AI model on', () => {
     await expect(left(page)).toHaveText('', { timeout: 30_000 })
     expect((await cards()).length, 'nothing is saved to the library before Set up').toBe(before.length)
     await setUp(page).click()
-    await expect(card(page)).toContainText('is saved under How it works, in Settings', { timeout: 30_000 })
+    await expect(card(page)).toContainText('is saved under What it can do', { timeout: 30_000 })
     expect((await cards()).length, 'the new agent is in the library once Set up made the workflow').toBe(before.length + 1)
     await shot(page, info, 'n11-i6')
     assertClean(watch)

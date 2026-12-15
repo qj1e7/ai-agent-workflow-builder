@@ -63,7 +63,7 @@ describe('the Approval tab while the capability is planned', () => {
 
   it('is a section of People, and its old address opens People and lands on it', () => {
     expect(settingsTabsFor().map((tab) => tab.id)).toEqual(['connections', 'people', 'advanced'])
-    expect(tabFrom('approval', true)).toBe('people')
+    expect(tabFrom('approval')).toBe('people')
     expect(sectionFrom('approval')).toBe('approval')
     expect(approvalSwitchReady(registry('planned').capabilities)).toBe(false)
     expect(approvalSwitchReady(registry('ready').capabilities)).toBe(true)

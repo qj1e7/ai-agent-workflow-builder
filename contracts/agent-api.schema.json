@@ -535,7 +535,7 @@
           "$ref": "#/$defs/ModelAccess"
         },
         "not_ready_here": {
-          "description": "The registry's Ready lines that aren't ready where the platform runs, as Settings' How it works shows them: a connection they use isn't set up or isn't answering. The Planner never says it can do one.",
+          "description": "The registry's Ready lines that aren't ready where the platform runs, as What it can do shows them: a connection they use isn't set up or isn't answering. The Planner never says it can do one.",
           "items": {
             "type": "string"
           },
@@ -844,7 +844,7 @@
           "type": "boolean"
         },
         "focus": {
-          "description": "True for what the lists of what the platform can do show: Home's lists, Settings' How it works, the chat's What I can do and the Planner's \"I can\". Every read our blocks make, summing up, the one write, approval in Teams, the drafter, which builds any other task (ADR 0057), and explaining and changing workflows.",
+          "description": "True for what the lists of what the platform can do show: Home's lists, What it can do, the chat's What I can do and the Planner's \"I can\". Every read our blocks make, summing up, the one write, approval in Teams, the drafter, which builds any other task (ADR 0057), and explaining and changing workflows.",
           "title": "Focus",
           "type": "boolean"
         },
@@ -1426,7 +1426,7 @@
           "$ref": "#/$defs/RowKind"
         },
         "not_ready_here": {
-          "description": "The registry's Ready lines that aren't ready where the platform runs, as Settings' How it works shows them: a connection they use isn't set up or isn't answering. The Planner never says it can do one.",
+          "description": "The registry's Ready lines that aren't ready where the platform runs, as What it can do shows them: a connection they use isn't set up or isn't answering. The Planner never says it can do one.",
           "items": {
             "type": "string"
           },

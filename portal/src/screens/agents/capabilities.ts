@@ -1,23 +1,31 @@
 import type { CapabilityState, CapabilityView, CardView, ConnectionOut, ToolView } from '../../api/types'
 import { runWhen } from '../workflows/times'
 
-export type Group = 'ready' | 'needs_setup' | 'down'
+/** The box a line is drawn in. A line that is not ready is never in a box of what can be done. */
+export type Box = 'agents' | 'workflow' | 'setup' | 'down'
 
-export const GROUPS: readonly { readonly id: Group; readonly title: string }[] = [
-  { id: 'ready', title: 'I can' },
-  { id: 'needs_setup', title: 'Needs setup' },
-  { id: 'down', title: 'Not working right now' },
-]
+const DRAFTER = 'workflows.draft'
 
-/** The tab lists only the registry's `focus` lines, what the platform can do, and those are never planned or unsupported. A stray one reads as ready. */
-export function groupOf(state: CapabilityState): Group {
-  return state === 'planned' || state === 'unsupported' ? 'ready' : state
+/**
+ * Which box a line belongs to, from the registry's own fields. A duty of the platform itself (`platform`) is done for every workflow, except the
+ * drafter, which drafts only a task the Planner's own blocks can't lay out (ADR 0057). Every other ready line is what agents can do.
+ * Planned and unsupported lines are in no box: the page lists only what is ready, or what needs setup.
+ */
+export function boxOf(capability: Pick<CapabilityView, 'state' | 'platform' | 'id'>): Box | null {
+  switch (capability.state) {
+    case 'needs_setup':
+      return 'setup'
+    case 'down':
+      return 'down'
+    case 'ready':
+      return capability.platform && capability.id !== DRAFTER ? 'workflow' : 'agents'
+    case 'planned':
+    case 'unsupported':
+      return null
+  }
 }
 
 export const CAPABILITIES_UNAVAILABLE_WORDS = 'What the platform can do is not available right now.'
-export const PLATFORM_DOES_WORDS = 'The platform does this for every workflow.'
-const DRAFTER = 'workflows.draft'
-export const CAPABILITIES_FOOT = 'A workflow goes live through Deploy to live. A run waits for an Approver only at an Ask an Approver step.'
 
 const when = (iso: string, now: Date) => runWhen(iso, now).replace(/^Today/, 'today')
 const dot = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`)
@@ -26,7 +34,7 @@ export function agentNames(capability: CapabilityView, cards: readonly CardView[
   return capability.agents.map((id) => cards?.find((card) => card.card_id === id)?.name ?? id)
 }
 
-/** The sentence under a capability: why it is not ready, what to do, and which agents use it. */
+/** The sentence under a line that is not ready: why, what to do, and which agents use it. */
 export function capabilityNote(capability: CapabilityView, cards: readonly CardView[] | undefined, now: Date): string {
   const parts: string[] = []
   switch (capability.state) {
@@ -48,13 +56,8 @@ export function capabilityNote(capability: CapabilityView, cards: readonly CardV
     case 'ready':
       break
   }
-  // The drafter drafts only a task the Planner's own blocks can't lay out (ADR 0057), so "for every workflow" isn't true of it.
-  if (capability.platform) {
-    if (capability.id !== DRAFTER) parts.push(PLATFORM_DOES_WORDS)
-  } else {
-    const names = agentNames(capability, cards)
-    if (names.length > 0 && capability.state !== 'planned' && capability.state !== 'unsupported') parts.push(`Used by ${names.join(', ')}.`)
-  }
+  const names = agentNames(capability, cards)
+  if (names.length > 0 && capability.state !== 'planned' && capability.state !== 'unsupported') parts.push(`Used by ${names.join(', ')}.`)
   return parts.join(' ')
 }
 

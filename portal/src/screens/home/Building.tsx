@@ -3,6 +3,7 @@ import { useDeployPlanner, usePlannerDeploy } from '../../api/draftedQueries'
 import { useUseCase } from '../../api/queries'
 import { useSetUp, useUseCaseSimulateAgain, useUseCaseSimulation, type SetUp } from '../../api/workflowQueries'
 import type { PlannerDeployView, UseCaseView } from '../../api/types'
+import { WHAT_IT_CAN_DO_TITLE } from '../agents/agents'
 import { AgentFace } from '../../ui/AgentFace'
 import { ActionMenu } from '../../ui/ActionMenu'
 import { Button } from '../../ui/Button'
@@ -219,7 +220,7 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept }: Buil
         </p>
       ))}
       <UseCaseSimulation useCaseId={useCaseId} closing="deploy" />
-      {newAgents.length > 0 ? <p className="muted">{newAgents.length === 1 ? `The ${newAgents[0] ?? ''} is saved under How it works, in Settings.` : `${newAgents.join(' and ')} are saved under How it works, in Settings.`}</p> : null}
+      {newAgents.length > 0 ? <p className="muted">{newAgents.length === 1 ? `The ${newAgents[0] ?? ''} is saved under ${WHAT_IT_CAN_DO_TITLE}.` : `${newAgents.join(' and ')} are saved under ${WHAT_IT_CAN_DO_TITLE}.`}</p> : null}
       {draftKept ? <p className="muted">{KEPT_DRAFT_STILL_SAVED}</p> : null}
       {send.problem ? (
         <p className={styles['problem']} role="alert">

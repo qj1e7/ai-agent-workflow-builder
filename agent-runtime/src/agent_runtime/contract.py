@@ -664,7 +664,7 @@ class CapabilitySpec(WireModel):
     )
     focus: bool = Field(
         description="True for what the lists of what the platform can do show: Home's lists, "
-        "Settings' How it works, the chat's What I can do and the Planner's \"I can\". Every "
+        "What it can do, the chat's What I can do and the Planner's \"I can\". Every "
         "read our blocks make, summing up, the one write, approval in Teams, the drafter, which "
         "builds any other task (ADR 0057), and explaining and changing workflows."
     )

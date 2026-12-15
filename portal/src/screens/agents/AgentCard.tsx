@@ -21,11 +21,11 @@ import {
   WATCHLIST_NOTE,
   cardAccess,
   faceId,
-  howItWorksPath,
+  whatItCanDoPath,
   type Access,
   type PlatformAgent,
 } from './agents'
-import styles from './HowItWorks.module.css'
+import styles from './WhatItCanDo.module.css'
 
 export const tileId = (id: string) => `agent-tile-${id}`
 
@@ -34,7 +34,7 @@ export function useCloseWithoutHistoryEntry(): () => void {
   const location = useLocation()
   return () => {
     if (openedFromList(location.state)) void navigate(-1)
-    else void navigate(howItWorksPath({ show: new URLSearchParams(location.search).get('show') }), { replace: true })
+    else void navigate(whatItCanDoPath({ show: new URLSearchParams(location.search).get('show') }), { replace: true })
   }
 }
 
@@ -88,7 +88,7 @@ export function PlatformTile({ agent }: { agent: PlatformAgent }) {
       access="none"
       toolCount={0}
       platform
-      to={howItWorksPath({ show: 'agents', agent: agent.id })}
+      to={whatItCanDoPath({ show: 'agents', agent: agent.id })}
     />
   )
 }
@@ -105,7 +105,7 @@ export function CardTile({ card, tools }: { card: CardView; tools: ToolIndex }) 
       access={cardAccess(card, kinds)}
       toolCount={card.tools.length + extra.length}
       platform={false}
-      to={howItWorksPath({ show: 'agents', agent: card.card_id })}
+      to={whatItCanDoPath({ show: 'agents', agent: card.card_id })}
     />
   )
 }

@@ -1,29 +1,77 @@
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  max-width: 100%;
-  margin-bottom: var(--space-5);
-  gap: 0 var(--space-4);
-  border-bottom: 1px solid var(--hair);
+.page {
+  max-width: 1120px;
 }
 
-.tabs button {
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-height: 44px;
-  margin-bottom: -1px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
   color: var(--muted);
-  font: inherit;
   font-weight: var(--fw-semi);
-  cursor: pointer;
+  text-decoration: none;
 }
 
-.tabs button[aria-pressed='true'] {
-  border-bottom-color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .back:hover {
+    color: var(--ink);
+  }
+}
+
+.canGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+  align-items: start;
+  margin-top: var(--space-5);
+}
+
+.canSide {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.box {
+  padding: var(--space-2) var(--space-5);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+
+.box h2 {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: var(--fs-body);
+}
+
+.setup {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--amber-line);
+  border-radius: var(--r-card);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+}
+
+.setup h2 {
+  font-size: var(--fs-body);
   color: var(--ink);
+}
+
+.setup p {
+  margin: var(--space-1) 0 0;
+}
+
+@media (max-width: 860px) {
+  .canGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .setup {
+    flex-wrap: wrap;
+  }
 }
 
 .count {
@@ -268,8 +316,9 @@
 }
 
 .capRow {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
   padding: var(--space-3) 0;
   border-top: 1px solid var(--hair);
 }
@@ -278,23 +327,7 @@
   border-top: 0;
 }
 
-.capMark {
-  display: inline-flex;
-  margin-right: var(--space-2);
-  vertical-align: -2px;
-}
-
-.fold {
-  margin-bottom: var(--space-6);
-}
-
-.fold summary {
-  min-height: 44px;
-  cursor: pointer;
-  font-weight: var(--fw-semi);
-}
-
-.lead {
-  margin: 0 0 var(--space-4);
-  color: var(--muted);
+.capRow .small {
+  flex: none;
+  text-align: right;
 }
