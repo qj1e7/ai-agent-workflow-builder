@@ -257,6 +257,24 @@ for (const phone of [false, true]) {
   })
 }
 
+test('a run whose workflow was deleted still shows, and asks for the workflow a few times at most', async ({ browser, backend }) => {
+  const { runId } = await backend.waitingRun('alice')
+  const context = await devContext(browser, 'alice')
+  const page = await context.newPage()
+  let asked = 0
+  await page.route(/\/api\/v1\/use-cases\/[^/]+$/, async (route) => {
+    asked += 1
+    await route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'There is no such workflow.' } } })
+  })
+  await page.goto(`/runs/${runId}`)
+  await expect(state(page)).toHaveText('Waiting for approval')
+  await page.waitForTimeout(1500)
+  expect(asked, 'each part of the page may ask once, and none asks again and again').toBeLessThan(10)
+  await expect(state(page), 'the run stays on the screen').toHaveText('Waiting for approval')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await context.close()
+})
+
 test('scenario C: the agents’ words are never a summary on the page, before or after bob decides, and stay under Show agent messages', async ({ browser, backend }) => {
   const { runId, approvalId } = await backend.waitingRun('alice')
   const found = (await backend.get<{ found: string }>('bob', `/api/v1/approvals/${approvalId}`)).found

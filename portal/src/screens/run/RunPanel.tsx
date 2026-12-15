@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ApiError } from '../../api/client'
 import { useSession } from '../../api/context'
-import { useRun } from '../../api/queries'
+import { awaitsFirstAnswer, useRun } from '../../api/queries'
 import { useNow } from '../../api/ticking'
 import type { RunView } from '../../api/types'
 import { Button } from '../../ui/Button'
@@ -140,7 +140,7 @@ function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
   }
   const fixLeading = useFixLeads({ ...fixAsk, fix: shown.fix })
 
-  if (useCase.isLoading) return <Loading />
+  if (awaitsFirstAnswer(useCase)) return <Loading />
   const failure = shown.phase.state === 'failed' ? shown.phase : null
   const tense = tenseOf(shown.phase.state)
   const found = foundLine(shown.release, run.use_case_name, useCase.data?.template, new Date())

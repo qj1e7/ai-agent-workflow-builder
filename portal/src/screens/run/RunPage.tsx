@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Link, useParams } from 'react-router'
 import { ApiError } from '../../api/client'
 import { useSession } from '../../api/context'
-import { useApproval, useRun, useUseCase } from '../../api/queries'
+import { awaitsFirstAnswer, useApproval, useRun, useUseCase } from '../../api/queries'
 import { useNow } from '../../api/ticking'
 import type { RunView, UseCaseView } from '../../api/types'
 import { PageHead } from '../../shell/PageHead'
@@ -128,7 +128,7 @@ function LiveRunPage({ run, fromApproval }: { run: RunView; fromApproval: boolea
 
   const ready = live.loaded || live.connection.is === 'live' || live.connection.is === 'settled'
   if (!ready) return <FeedNotReady connection={live.connection} onRetry={tryAgain} />
-  if (useCase.isLoading) return <Loading />
+  if (awaitsFirstAnswer(useCase)) return <Loading />
   return <RunView run={latest} useCase={useCase.data} live={live} fromApproval={fromApproval} detail={{ choice: detail, choose: setDetail }} />
 }
 
