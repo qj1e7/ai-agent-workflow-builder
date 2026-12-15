@@ -91,13 +91,13 @@ log = logging.getLogger(__name__)
 
 # The words people see. Each is listed under "Words to confirm" in the pull request.
 OFFERED: Final = (
-    "A case failed on practice systems. I can fix the blocks where it failed and try every case "
+    "A case failed on practice copies. I can fix the blocks where it failed and try every case "
     "again."
 )
 GAVE_UP_SAID: Final = "I couldn’t fix it. {why}"
-NOTHING_TO_FIX: Final = "No case failed on practice systems, so there’s nothing to fix."
+NOTHING_TO_FIX: Final = "No case failed on practice copies, so there’s nothing to fix."
 FIXED_ONCE: Final = "This version was fixed once already."
-CANT_FIX: Final = "This change can’t be fixed here. Edit it in the sandbox instead."
+CANT_FIX: Final = "This change can’t be fixed here. Open it in n8n instead."
 FIX_OFF: Final = OFF
 """One wording for the fact, on a change's practice cases and on a stopped run."""
 FIXING_NOW: Final = "It’s being fixed now."
@@ -105,14 +105,14 @@ NO_MODEL_FIX: Final = "No AI model is connected yet, so it can’t be fixed."
 NOT_STARTED: Final = f"{WHY_SAID[NOT_TAKEN]} Try again."
 TRIED_ONCE: Final = "Fix it for me was tried on this version already."
 NOT_HELD_SAID: Final = (
-    "I fixed it on practice systems, but a case failed when it was checked again. Edit it in the "
-    "sandbox instead."
+    "I fixed it on practice copies, but a case failed when it was checked again. Edit it in the "
+    "n8n instead."
 )
 
 
 def fixed_said(rounds: int) -> str:
     return (
-        f"Fixed on practice systems in {rounds} {'round' if rounds == 1 else 'rounds'}. "
+        f"Fixed on practice copies in {rounds} {'round' if rounds == 1 else 'rounds'}. "
         "It’s checked again like any change."
     )
 

@@ -234,7 +234,7 @@ class WriteOut(WireModel):
     results: list[ChangeOut]
     test: bool = Field(
         default=False,
-        description="A test run's first write: the test ends here, passed. Nothing was made, and "
+        description="A check's first write: the test ends here, passed. Nothing was made, and "
         "`of` is how many changes it would make, so the block stops the execution (spike DG-S2).",
     )
 
@@ -373,7 +373,7 @@ async def propose(body: ProposeIn, calls: CurrentNodeCalls) -> AnswerOut | JSONR
     "/calls/ask",
     response_model=AskOut,
     description="Asks the workflow's Approvers for approval of the run's proposal. n8n holds the "
-    "wait, and our API wakes the execution with the decision. A test run stops here.",
+    "wait, and our API wakes the execution with the decision. A check stops here.",
     responses=REFUSALS,
 )
 async def ask(body: AskIn, calls: CurrentNodeCalls) -> AskOut | JSONResponse:
@@ -403,7 +403,7 @@ async def write(body: WriteIn, calls: CurrentNodeCalls) -> WriteOut | JSONRespon
     "/calls/tell",
     response_model=TellOut,
     description="Tells the team what the run read, in its fixed Teams channel, by its fixed email "
-    "list or both, without approval (the Tell rule). Sent at most once, and never in a test run.",
+    "list or both, without approval (the Tell rule). Sent at most once, and never in a check.",
     responses=REFUSALS,
 )
 async def tell(body: TellIn, calls: CurrentNodeCalls) -> TellOut | JSONResponse:

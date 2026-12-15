@@ -75,7 +75,7 @@ async def test_it_goes_live_again_as_the_same_version_with_todays_places(
     record = await v.own.planner.deploys.of_subject(again_of(use_case_id))
     assert record is not None and record.state == "on"
     assert record.described is not None and held["Jira"] in record.described.systems
-    assert v.own.planner.runs.marked[-1] is True, "its test run started on the marked workflow"
+    assert v.own.planner.runs.marked[-1] is True, "its check started on the marked workflow"
     held_now = v.n8n.workflows[workflow_id]
     assert (held_now["versionId"], held_now["activeVersionId"]) == (live_before, live_before)
     view = await v.view(use_case_id)
@@ -306,7 +306,7 @@ async def test_a_workflow_also_changed_in_n8n_has_one_way_back_through_the_sandb
 
     assert (pressed.status_code, put.status_code) == (409, 409)
     for words in (shown["why_not_deploy"], pressed.json()["detail"], put.json()["detail"]):
-        assert "through a sandbox copy" in words, words
+        assert "with Open in n8n" in words, words
         assert "Put back" not in words and "Deploy to live again" not in words, words
     assert put.json()["detail"].startswith("Jira’s address or account changed.")
     assert (shown["can_deploy"], shown["changed_in_n8n"], shown["through_sandbox"]) == (
@@ -339,13 +339,13 @@ async def test_a_check_that_refuses_the_version_as_it_is_names_the_way_back_that
     refused = refused_again([passed, practice])
     assert refused == (
         "It can’t go live again as it is. “Get practice releases” calls mock-github, a practice "
-        "address that live runs can’t reach. Change it to the real address through a sandbox copy. "
+        "address that live runs can’t reach. Change it to the real address with Open in n8n. "
         "Then deploy the change to live."
     )
-    assert refused.count("sandbox") == 1
+    assert refused.count("n8n") == 1
     assert refused_again([gone]) == (
         "It can’t go live again as it is. GitHub repository langchain-ai/langgraph not found. "
-        "Change it through a sandbox copy, then deploy the change to live."
+        "Change it with Open in n8n, then deploy the change to live."
     )
     assert refused_again([broken]) == broken.words
     assert refused_again([passed]) is None
@@ -414,7 +414,7 @@ async def test_its_test_run_starts_only_on_the_marked_workflow_it_was_asked_for(
     refused = await v.builder.start_run(UseCaseId(use_case_id), alice, "k1", test=True)
     assert isinstance(refused, TurnedOff)
     live = await v.builder.start_run(UseCaseId(use_case_id), alice, "k2", test=False, marked=True)
-    assert isinstance(live, TurnedOff), "only a test run"
+    assert isinstance(live, TurnedOff), "only a check"
     started = await v.builder.start_run(UseCaseId(use_case_id), alice, "k3", test=True, marked=True)
     assert not isinstance(started, TurnedOff), started
 

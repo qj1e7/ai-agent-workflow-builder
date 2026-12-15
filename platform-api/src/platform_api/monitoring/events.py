@@ -295,7 +295,7 @@ class ToldData(WireModel):
     block: str = Field(description="The Tell block, by its name in the workflow.")
     status: ToldStatus = Field(
         description="sent, or not_confirmed when Teams' answer didn't say. Nothing was "
-        "sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the "
+        "sent otherwise: would_have_sent in a check, nothing_to_report, or not_set_up when the "
         "Teams isn't connected, so the practice copy kept the notice. posted_in_practice when the "
         "practice Teams copy shows the card, and nothing reached the real Teams."
     )

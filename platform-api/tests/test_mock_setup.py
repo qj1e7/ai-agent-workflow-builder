@@ -214,9 +214,9 @@ def test_every_system_block_says_how_a_simulation_stands_in_for_it() -> None:
 # Every block is copied: HTTP Request and Code run as they are, any other is pinned
 
 REAL_HEADER = {"httpHeaderAuth": {"id": "staff-header-key", "name": "Someone's header key"}}
-NO_MOCK = "No practice system stands in for it, so practice used a stand-in answer."
+NO_MOCK = "No practice copy stands in for it, so practice used a stand-in answer."
 NOT_ANSWERED = (
-    "Its practice system can’t answer what it is set to do, so practice used a stand-in answer."
+    "Its practice copy can’t answer what it is set to do, so practice used a stand-in answer."
 )
 KEY_IN = "A value in “{block}” looks like a key. Put keys on Settings, Systems, not in a block."
 KEY_IN_THE_WORKFLOW = (
@@ -639,8 +639,8 @@ def test_only_blocks_with_no_mock_are_pinned_and_never_with_the_versions_own_pin
     block with no mock is pinned from the scenario, or with an item that says it was pinned."""
     given = version()
     given["pinData"] = {
-        "Post in Teams": [{"json": {"skipped": "Teams notice skipped in the test run."}}],
-        "Post in Slack": [{"json": {"skipped": "Slack notice skipped in the test run."}}],
+        "Post in Teams": [{"json": {"skipped": "Teams notice skipped in the check."}}],
+        "Post in Slack": [{"json": {"skipped": "Slack notice skipped in the check."}}],
         "Read issues": [{"json": {"key": "SUP-1", "assignee": "someone@example.com"}}],
         "Read releases": [{"json": {"tag_name": "1.2.16"}}],
         "Ask for a yes": [{"json": {}}],
