@@ -62,6 +62,11 @@ label.choice {
   min-width: 0;
 }
 
+/* In use, which keeps its width while the words wrap. */
+.words + span {
+  flex: none;
+}
+
 .ask {
   display: grid;
   gap: var(--space-3);
