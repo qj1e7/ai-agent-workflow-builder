@@ -112,7 +112,7 @@ async def test_a_write_that_fits_passes_its_line(places_lab: PlacesLab):
     assert (view["can_deploy"], view["why_not_deploy"]) == (True, None)
 
 
-async def test_an_approver_s_yes_is_refused_while_a_write_doesn_t_fit_with_the_same_words(
+async def test_an_approver_s_yes_is_refused_while_a_write_doesn_t_fit_and_says_nothing_was_approved(
     places_lab: PlacesLab,
 ):
     """The team lead's decision for ADR 0067, section 7: a yes would put live a version whose
@@ -129,7 +129,10 @@ async def test_an_approver_s_yes_is_refused_while_a_write_doesn_t_fit_with_the_s
     with tracked():
         refused = await lab.approve(approval_id)
 
-    assert (refused.status_code, refused.json()["detail"]) == (403, NEEDS)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        403,
+        f"{NEEDS} Nothing was approved, and the request stays open.",
+    )
     page = await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")
     assert page.json()["you_can_decide"] is True, "the request stays open"
     assert asked.asked[-1] == [lab_line(kit)], "the yes asked about the press's own line"

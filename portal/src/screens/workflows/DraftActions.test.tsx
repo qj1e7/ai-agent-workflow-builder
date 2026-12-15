@@ -148,6 +148,18 @@ describe('a draft on its page and in the panel', () => {
     expect(text(html)).toContain('This platform isn’t connected to n8n, so nothing can go live.')
   })
 
+  it('names each check that failed under “Fix 1 check first”, and leaves out the ones that passed', () => {
+    const checks = [
+      { state: 'passed', words: 'Jira project MOCK found', system: 'Jira', system_id: null, setting: null },
+      { state: 'doesnt_fit', words: 'Jira project MOCK now needs Component/s on new tickets.', system: 'Jira', system_id: null, setting: null },
+    ]
+    const html = draw(DRAFT, ALICE, { ...ready, can_deploy: false, why_not_deploy: 'Fix 1 check first', checks })
+    expect(text(html)).toContain('Fix 1 check first')
+    expect(text(html)).toContain('Jira project MOCK now needs Component/s on new tickets.')
+    expect(text(html)).not.toContain('Jira project MOCK found')
+    expect(text(draw(DRAFT, ALICE, ready)), 'nothing to list while every check passes').not.toContain('Checks before deploy')
+  })
+
   it('is nothing for a workflow that is on, and nothing for someone who isn’t an Operator', () => {
     expect(draw({ ...DRAFT, state: 'on', last_run: PASSED })).toBe('')
     expect(draw(DRAFT, BOB, ready)).toBe('')
