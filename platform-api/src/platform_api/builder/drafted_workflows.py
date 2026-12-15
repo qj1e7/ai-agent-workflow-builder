@@ -169,6 +169,7 @@ from platform_api.builder.workflow_report import (
     workflow_report,
 )
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
+from platform_api.legacy_words import BUILT_IN_N8N_BEFORE
 from platform_api.orchestration import (
     CONFLUENCE_PAGE,
     DECLINE_REASONS,
@@ -246,8 +247,8 @@ PASTED_KEY: Final = KEY_SHAPE
 ever hold a pasted key."""
 KEY_PASTED: Final = "Don’t paste keys here. An Admin adds keys in Settings."
 KEY_IN_N8N: Final = (
-    "A block in the sandbox holds something shaped like a key. Remove it there, then press Done "
-    "in the sandbox again. An Admin adds keys in Settings."
+    "A block in n8n holds something shaped like a key. Remove it there, then press Done "
+    "in n8n again. An Admin adds keys in Settings."
 )
 COULDNT_DRAFT: Final = "I couldn’t draft that."
 NO_MODEL: Final = "I couldn’t draft that. No AI model is connected yet."
@@ -266,11 +267,11 @@ NO_LONGER_PASSES: Final = (
 NO_N8N: Final = "n8n isn’t connected, so nothing went live."
 NO_DEPLOYS: Final = "Deploy to live isn’t connected here."
 STUCK: Final = "n8n didn’t take it, so nothing went live yet. Press Deploy to live to try again."
-NO_EDITING: Final = "Editing a draft in the sandbox isn’t available here."
+NO_EDITING: Final = "Editing a draft in n8n isn’t available here."
 """Drafts are edited in the sandbox n8n, never the platform's (ADR 0058, decision 3), so Edit in
 n8n is not offered where no sandbox n8n with its editor is linked (decision 6)."""
 REFUSED_THERE: Final = (
-    "The sandbox n8n refused this draft, so it can’t be edited there. Ask for a change first."
+    "n8n refused this draft, so it can’t be edited there. Ask for a change first."
 )
 NEWER_BELOW: Final = "A newer revision is below."
 SET_UP_ALREADY: Final = "It’s on Workflows now. Change it from there."
@@ -289,10 +290,10 @@ SAME_WORDS_WITHIN: Final = timedelta(minutes=2)
 """The same words from the same Operator within this long are one request asked twice, as a
 retried send of the chat would ask it, so they answer the drafted workflow already started."""
 STILL_DRAFTING: Final = "It’s still drafting."
-IN_N8N_NOW: Final = "It’s open in the sandbox. Press Done in the sandbox first."
-WAITING_FOR_SANDBOX: Final = "Waiting for the sandbox"
+IN_N8N_NOW: Final = "It’s open in n8n. Press Done in n8n first."
+WAITING_FOR_SANDBOX: Final = "Waiting for n8n"
 ASK_FOR_CHANGE_FIRST: Final = "Ask for a change first"
-SANDBOX_DIDNT_ANSWER: Final = "The sandbox didn’t answer. Try again."
+SANDBOX_DIDNT_ANSWER: Final = "n8n didn’t answer. Try again."
 SANDBOX_HOLDS: Final[Mapping[SandboxState, str]] = {
     "building": WAITING_FOR_SANDBOX,
     "refused": ASK_FOR_CHANGE_FIRST,
@@ -301,13 +302,13 @@ SANDBOX_HOLDS: Final[Mapping[SandboxState, str]] = {
 """Why a draft can't be sent while the sandbox n8n has no good copy of it, by its copy's state, in
 the card's words (ADR 0058, amended on 3 Dec 2026). The platform's n8n would refuse at set-up a
 revision the sandbox n8n refused. It comes after every other reason, as the card shows it."""
-NOT_IN_N8N: Final = "It isn’t open in the sandbox."
-NOT_THIS_COPY: Final = "The sandbox moved another copy than this draft’s, so nothing was opened."
+NOT_IN_N8N: Final = "It isn’t open in n8n."
+NOT_THIS_COPY: Final = "n8n moved another copy than this draft’s, so nothing was opened."
 NO_SUCH_SETTING: Final = "It has no such setting."
-NOT_OPENED: Final = "The sandbox didn’t take it, so it isn’t open. Try again."
-NOT_READ: Final = "The sandbox didn’t show it, so nothing changed. Try again."
+NOT_OPENED: Final = "n8n didn’t take it, so it isn’t open. Try again."
+NOT_READ: Final = "n8n didn’t show it, so nothing changed. Try again."
 GONE_IN_N8N: Final = (
-    "The sandbox no longer has it, so nothing came back. The revision before stays as it was."
+    "n8n no longer has it, so nothing came back. The revision before stays as it was."
 )
 KEYS_WAIT: Final = "Waiting for a write key, which comes in a later step."
 READ_BACK: Final = "Read back from n8n."
@@ -337,7 +338,7 @@ FROM_NOTHING: Final = WorkflowPlan(
 )
 """The smallest plan n8n holds, one Manual Trigger, which a person builds on in the sandbox n8n,
 or replaces (ADR 0058, point 6)."""
-OPEN_IN_N8N: Final = "Open in the sandbox editor, with practice keys only."
+OPEN_IN_N8N: Final = "Open in n8n, with practice keys only."
 DISCARDED: Final = "It was discarded."
 DISCARDED_NOT_SET_UP: Final = "It was discarded, so nothing went live."
 DISCARDABLE: Final[frozenset[DraftedState]] = frozenset({"draft", "waiting", "declined"})
@@ -346,16 +347,16 @@ deploying or deployed."""
 BEFORE_THE_MOVE: Final = frozenset({"approved", "approval_off"})
 """A deploy that n8n stopped taking in one of these may end with its discard: n8n holds none of
 it yet."""
-REFINED: Final = "Refined on practice systems."
+REFINED: Final = "Refined on practice copies."
 """The words a refined revision keeps, as an answer's revision keeps the answer."""
 
 
 def opened_by(name: str, since: datetime, zone: str) -> str:
-    return f"{name} has it open in the sandbox since {since.astimezone(ZoneInfo(zone)):%H:%M}."
+    return f"{name} has it open in n8n since {since.astimezone(ZoneInfo(zone)):%H:%M}."
 
 
 def only_the_opener(name: str) -> str:
-    return f"Only {name}, who opened it in the sandbox, can press Done in the sandbox."
+    return f"Only {name}, who opened it in n8n, can press Done in n8n."
 
 
 def only_the_drafter(name: str) -> str:
@@ -509,7 +510,11 @@ class Kept:
 
 
 def _maker(made_by: str, words: str) -> Maker:
-    return "person" if made_by == "n8n" and words == BUILT_IN_SANDBOX else "drafter"
+    return (
+        "person"
+        if made_by == "n8n" and words in (BUILT_IN_SANDBOX, BUILT_IN_N8N_BEFORE)
+        else "drafter"
+    )
 
 
 async def made_of(conn: Connection, use_case_id: str) -> Maker | None:

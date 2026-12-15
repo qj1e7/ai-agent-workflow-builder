@@ -71,9 +71,9 @@ REPO_WAITS: Final = 3 * WAITS + 1
 """The longest a repository's check waits. GitHub gets WAITS to answer, and when it says the
 repository moved, its new address gets twice that (system_github.FOLLOWS_FOR). GitHub's reader ends
 each read itself, a second before this does, so the line always knows whether GitHub answered."""
-SANDBOX: Final = "Sandbox"
+SANDBOX: Final = "practice n8n"
 SANDBOX_WAITS: Final = (
-    "The sandbox didn’t answer, so I can’t tell a practice address from a real one, and Deploy "
+    "n8n didn’t answer, so I can’t tell a practice address from a real one, and Deploy "
     "to live waits until I can."
 )
 KIND_OF: Final[Mapping[str, PlaceKind]] = {name: kind for kind, name in SYSTEM_OF.items()}
@@ -402,12 +402,12 @@ def practice_checks(
 def _practice(block: str, host: str) -> str:
     return (
         f"“{block}” calls {host}, a practice address that live runs can’t reach. Change it to the "
-        "real address through a sandbox copy."
+        "real address with Open in n8n."
     )
 
 
 def _unsure(block: str) -> str:
-    return f"The sandbox didn’t answer, so I can’t check that “{block}” calls a real address."
+    return f"n8n didn’t answer, so I can’t check that “{block}” calls a real address."
 
 
 async def _find(reach: Reach, place: PlaceToCheck) -> Found:

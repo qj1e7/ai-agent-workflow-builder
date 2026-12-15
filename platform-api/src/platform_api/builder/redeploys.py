@@ -130,10 +130,10 @@ class DeployAgainView(WireModel):
     changed_in_n8n: bool = Field(
         description="n8n holds another version of it than the one in use, so it can't go live "
         "again as it was, and Put back can't either. The one way back is a change through a "
-        "sandbox copy, which why_not_deploy says."
+        "copy in n8n, which why_not_deploy says."
     )
     through_sandbox: bool = Field(
-        description="The one way back is a change through a sandbox copy, deployed to live, which "
+        description="The one way back is a change with Open in n8n, deployed to live, which "
         "why_not_deploy says: n8n holds another version of it (changed_in_n8n), or a check "
         "refuses the version as it is, for a place it names that isn't found or a practice "
         "address it calls. False while Deploy to live again may be pressed, while one is on its "

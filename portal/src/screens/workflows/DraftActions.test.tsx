@@ -104,7 +104,7 @@ describe('a draft on its page and in the panel', () => {
     const html = draw({ ...DRAFT, test_run_refused: null }, ALICE, testFailed)
     expect(buttons(html)).toEqual(['Check again'])
     expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length, 'Check again is the one main button').toBe(1)
-    expect(text(html)).toContain('The test run stopped, so it never went live. Open the run to see why. Check again tries it again and writes nothing.')
+    expect(text(html)).toContain('The check stopped, so it never went live. Open the run to see why. Check again tries it again and writes nothing.')
     const wordsId = /<p class="muted" id="([^"]+)"/.exec(html)?.[1]
     expect(html, 'Check again is described by the words').toContain(`aria-describedby="${wordsId ?? 'the words'}"`)
   })
@@ -113,7 +113,7 @@ describe('a draft on its page and in the panel', () => {
     for (const refused of ['Its last test was over 7 days ago. Deploy to live tests it again.', 'A test run is already going.']) {
       const html = draw({ ...DRAFT, test_run_refused: refused }, ALICE, testFailed)
       expect(buttons(html)).toEqual(['Send for approval'])
-      expect(text(html)).toContain(`The test run stopped, so it never went live. ${refused}`)
+      expect(text(html)).toContain(`The check stopped, so it never went live. ${refused}`)
       expect(text(html)).not.toContain('Check again tries it again')
     }
   })

@@ -152,9 +152,9 @@ WORK_EVERY: Final = timedelta(seconds=5)
 CHANGE_PREFIX: Final = "chg_"
 
 # The words people see. Each is listed under "Words to confirm" in the pull request.
-OPEN: Final = "Open in your sandbox copy."
-READ_BACK: Final = "Read back from the sandbox."
-CHECKED_ONLY: Final = "Checked on practice systems."
+OPEN: Final = "Open in n8n."
+READ_BACK: Final = "Read back from n8n."
+CHECKED_ONLY: Final = "Checked on practice copies."
 CHECKED: Final = f"{CHECKED_ONLY} Deploy it to live when it’s ready."
 """Said only to someone who can press Deploy to live now, of a change no scenario failed. Else
 the reason beside it says why not (`checked_said`)."""
@@ -163,22 +163,22 @@ CANT_READ_DETAILS: Final = (
     "The platform can’t read this workflow’s details right now, so Deploy to live waits. It tries "
     "again by itself."
 )
-APPROVED: Final = "Approved. Trying it with a test run, which writes nothing."
+APPROVED: Final = "Approved. Trying it with a check, which writes nothing."
 APPROVAL_OFF: Final = (
-    "Deploying to live with approval off. Trying it with a test run, which writes nothing."
+    "Deploying to live with approval off. Trying it with a check, which writes nothing."
 )
 LIVE: Final = "Version {live} is live."
 LIVE_PAUSED: Final = (
     "Version {live} is saved. The workflow stays paused, so it runs once someone resumes it."
 )
-TEST_FAILED: Final = "The test run stopped, so the change didn’t go live."
+TEST_FAILED: Final = "The check stopped, so the change didn’t go live."
 DECLINED: Final = "Declined."
 EXPIRED: Final = "Nobody approved it in time, so it was dropped."
 STALE: Final = (
-    "The workflow changed since, so this change was dropped. Make a new sandbox copy to change it."
+    "The workflow changed since, so this change was dropped. Open it in n8n again to change it."
 )
 DISCARDED: Final = "Discarded."
-FIXING_SAID: Final = "Fixing it on practice systems."
+FIXING_SAID: Final = "Fixing it on practice copies."
 """What a checked change says, and why Deploy to live waits, while Fix it for me works on it."""
 KEEPS_RUNNING: Final = "Version {base} keeps running."
 KEEPS_RUNNING_UNTIL_YES: Final = "Version {base} keeps running until an Approver says yes."
@@ -186,8 +186,7 @@ KEEPS_RUNNING_UNTIL_DEPLOYED: Final = "The live version keeps running until you 
 STAYS_PAUSED: Final = "The workflow stays paused."
 STAYS_TURNED_OFF: Final = "The workflow stays turned off."
 COPY_GONE: Final = (
-    "The sandbox n8n no longer has the copy, so the change was dropped. Make a new sandbox copy "
-    "to change it."
+    "n8n no longer has the copy, so the change was dropped. Make a new copy in n8n to change it."
 )
 KEPT_AS_DRAFT: Final = "Kept as version {number} of the draft. Deploy it to live when it’s ready."
 """Done on a Planner-built draft (ADR 0058, amended 9 Dec 2026): the read-back is the draft's next
@@ -205,32 +204,32 @@ WAITS_NOW: Final = "A change to it is being deployed to live."
 ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 DONE_FIRST: Final = "Press Done first, so the platform can check your copy."
 FLAGGED: Final = "It can’t run on this platform under today’s rules, so it can’t be deployed."
-EDIT_TO_FIX: Final = "Edit in the sandbox to fix it."
+EDIT_TO_FIX: Final = "Open in n8n to fix it."
 """The next step for the person who made the copy, which stays open in the sandbox until the
 change is over. Nobody else can open it, so the words beside it name who has it."""
 FLAGGED_NOW: Final = (
     "It can’t run on this platform under today’s rules, so it can’t be approved now. Ask "
-    "whoever deployed it to change it through a sandbox copy again."
+    "whoever deployed it to change it with Open in n8n again."
 )
 DECIDED: Final = "It’s being deployed to live, so it can’t be discarded now."
-COPY_REFUSED: Final = "The sandbox n8n refused the copy, so it can’t be changed there."
-NO_ACCESS: Final = "Only an Operator with n8n access can change a workflow in the sandbox."
+COPY_REFUSED: Final = "n8n refused the copy, so it can’t be changed there."
+NO_ACCESS: Final = "Only an Operator with n8n access can change a workflow in n8n."
 CHANGE_NAME: Final = "a change to {name}"
 """How the Teams card names it: "Alice asks to set up a change to Release check."."""
 CARD_CHANGES: Final = 3
 """At most this many What changed lines on the Teams card, fewer when they don't fit."""
-IN_SANDBOX_SAID: Final = "Set in the sandbox"
+IN_SANDBOX_SAID: Final = "Set in n8n"
 """A change is always made in a sandbox copy, so a setting it changed was set there."""
 NOT_CHANGED_SAID: Final = "Not changed"
 """A setting the version in use already had, as the change left it."""
-APPROVAL_LINE: Final = "It goes live only after an Approver approves it and its test run passes."
+APPROVAL_LINE: Final = "It goes live only after an Approver approves it and its check passes."
 CHECK_WORDS: Final[Mapping[str, str]] = {
-    "every_scenario_passed": "All practice cases passed.",
+    "every_scenario_passed": "All cases passed.",
     "safety_check": "It passes the safety check.",
 }
 NOT_CHECKED_NOW: Final = "It changed since the fix started, so the fix wasn’t kept."
 FAILED_CHECK_WORDS: Final[Mapping[str, str]] = {
-    "every_scenario_passed": "Some practice cases failed.",
+    "every_scenario_passed": "Some cases failed.",
     "safety_check": "It fails the safety check.",
 }
 
@@ -262,7 +261,7 @@ def flagged(stops: Sequence[str], maker: str | None) -> str:
     """Why a change can't be deployed, with the checker's words for each stop. Only the person
     who made the copy can edit it, so they read the next step and anyone else reads who can.
     `maker` is None when the reader made it."""
-    step = EDIT_TO_FIX if maker is None else f"Only {maker} can edit it in the sandbox."
+    step = EDIT_TO_FIX if maker is None else f"Only {maker} can edit it in n8n."
     return " ".join([FLAGGED, *stops, step])
 
 
@@ -271,7 +270,7 @@ def kept_as_draft(number: int) -> str:
 
 
 def changing(name: str, since: datetime, zone: str) -> str:
-    return f"{name} is changing it in the sandbox since {since.astimezone(ZoneInfo(zone)):%H:%M}."
+    return f"{name} is changing it in n8n since {since.astimezone(ZoneInfo(zone)):%H:%M}."
 
 
 def only_the_opener(name: str) -> str:
@@ -582,11 +581,11 @@ class ChangeView(WireModel):
     use_case_id: str
     name: str = Field(description="The workflow's name.")
     state: ChangeState = Field(
-        description="open: the copy is open in the sandbox. read_back: Done read it back, and it "
-        "is being tried on practice systems. checked: it can be deployed to live. sent: its "
+        description="open: the copy is open in n8n. read_back: Done read it back, and it "
+        "is being tried on practice copies. checked: it can be deployed to live. sent: its "
         "deploy waits for an Approver. approved: an Approver said yes, or approval was off, and "
-        "it is going into n8n. tried: its test run, which writes nothing, is under way. live: it "
-        "is the version in use. test_failed: the test run didn't pass, or it didn't go live, so "
+        "it is going into n8n. tried: its check, which writes nothing, is under way. live: it "
+        "is the version in use. test_failed: the check didn't pass, or it didn't go live, so "
         "the live version stays. declined: an Approver said no. abandoned: dropped, with said."
     )
     said: str = Field(description="The state in code's own words.")
@@ -595,8 +594,7 @@ class ChangeView(WireModel):
     opened_by_name: str
     opened_at: datetime
     editor_url: str | None = Field(
-        description="The copy in the sandbox n8n's editor, for the person who opened it, while "
-        "it is open."
+        description="The copy in n8n's editor, for the person who opened it, while it is open."
     )
     changes: list[str] = Field(
         description="What differs from the live version, in plain words, once it is read back."
@@ -604,7 +602,7 @@ class ChangeView(WireModel):
     grade: Grade | None = Field(description="The safety checker's grade, once it is read back.")
     findings: list[str] = Field(description="Why it isn't safe, in the checker's words.")
     simulation: SimulationView | None = Field(
-        description="Its scenarios on practice systems, once it is read back."
+        description="Its scenarios on practice copies, once it is read back."
     )
     approval_id: str | None = Field(
         description="Its deploy approval, once Deploy to live asked an Approver."
@@ -633,7 +631,7 @@ class ChangeView(WireModel):
     )
     refinement: RefinementView | None = Field(
         default=None,
-        description="Fix it for me on practice systems (ADR 0055, amended 9 Dec 2026): offered "
+        description="Fix it for me on practice copies (ADR 0055, amended 9 Dec 2026): offered "
         "to an Operator once a checked candidate failed a case there, or how the fix of this "
         "candidate, or of the one it came from, stands. Its revision is always null.",
     )
@@ -644,12 +642,12 @@ class WorkflowChangeOut(WireModel):
 
     use_case_id: str
     sandbox: Literal["available", "unavailable"] = Field(
-        description="available where a sandbox n8n with its editor is linked: a live workflow "
-        "changes only through a sandbox copy, and nothing opens it in the platform's n8n. "
+        description="available where an n8n with its editor is linked: a live workflow "
+        "changes only with Open in n8n, and nothing opens it in the platform's n8n. "
         "unavailable where there is none, as on Azure today (ADR 0058, decision 6)."
     )
     can_change: bool = Field(
-        description="Whether Make a sandbox copy to change works for you now. It also opens your "
+        description="Whether Open in n8n to change works for you now. It also opens your "
         "own change again to change it more."
     )
     why_not: str | None = Field(description="Why not, in words to show. Null when you can.")

@@ -726,7 +726,7 @@ describe('the set-up card after Set up', () => {
   it('stays a Draft when the deploy’s check didn’t pass, says nothing went live, and the one button is Check again (ADR 0066)', () => {
     const html = building({ planner: view(testFailed) })
     expect(pill(html)).toBe('Draft')
-    expect(text(html)).toContain('The test run stopped, so it never went live.')
+    expect(text(html)).toContain('The check stopped, so it never went live.')
     expect(buttons(html)).toEqual(['Check again'])
   })
 

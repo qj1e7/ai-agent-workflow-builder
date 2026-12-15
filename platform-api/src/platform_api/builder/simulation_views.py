@@ -61,7 +61,7 @@ class SimulationView(WireModel):
     can_try_again: bool = Field(
         description="Whether this person can start it now: an Operator, once it was never tried, "
         "was not run or didn't finish, and a draft's once its try finished too, until a deploy "
-        "of it is on its way or its deploy's test run failed (ADR 0061, amended 9 Dec 2026). "
+        "of it is on its way or its deploy's check failed (ADR 0061, amended 9 Dec 2026). "
         "Only where there is a simulation n8n."
     )
 
@@ -90,4 +90,4 @@ class UseCaseSimulationView(WireModel):
 
 
 class UseCaseSimulationIn(WireIn):
-    version: int = Field(ge=1, description="The current version, to try on practice systems.")
+    version: int = Field(ge=1, description="The current version, to try on practice copies.")

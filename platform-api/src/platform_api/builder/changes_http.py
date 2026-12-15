@@ -17,10 +17,10 @@ from platform_api.wire import error_response
 router = APIRouter(prefix="/api/v1", tags=["builder"])
 
 NO_SUCH_CHANGE = "No such change"
-NOT_HERE = "Sandbox copies aren’t set up here."
+NOT_HERE = "Copies in n8n aren’t set up here."
 REFUSED = {
     409: error_response("Why not now, in words to show"),
-    503: error_response("The sandbox n8n didn't do it, so nothing changed"),
+    503: error_response("n8n didn't do it, so nothing changed"),
 }
 
 
@@ -55,8 +55,8 @@ def _answered(
 
 @router.get(
     "/use-cases/{use_case_id}/change",
-    description="Whether you can make a sandbox copy of the workflow to change it now, why not "
-    "in words to show, and its newest change. Where there is no sandbox n8n it is never offered, "
+    description="Whether you can open the workflow in n8n to change it now, why not "
+    "in words to show, and its newest change. Where there is no practice n8n it is never offered, "
     "and the words say so.",
     responses={**SIGNED_IN, 404: NOT_FOUND, 503: error_response(NOT_HERE)},
 )
@@ -71,7 +71,7 @@ async def workflow_change(
 
 @router.post(
     "/use-cases/{use_case_id}/changes",
-    description="Make a sandbox copy to change: copies the version in use into the sandbox n8n, "
+    description="Open in n8n to change: copies the version in use into n8n, "
     "without its keys, into your own space there, and answers the copy's address in the editor. "
     "The live version keeps running until an Approver says yes. One open change for each "
     "workflow at a time. Asking again opens your own change again, as it is, to change it more. "
@@ -98,8 +98,8 @@ async def read_a_change(
 
 @router.post(
     "/changes/{change_id}/done",
-    description="Reads the copy back from the sandbox n8n, with the platform's keys and settings "
-    "put back, grades it with the safety checker and tries it on practice systems. Only the "
+    description="Reads the copy back from n8n, with the platform's keys and settings "
+    "put back, grades it with the safety checker and tries it on practice copies. Only the "
     "person who made the copy can. Pressing it again answers the change as it stands.",
     responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_CHANGE), **REFUSED},
 )
@@ -114,7 +114,7 @@ async def done_with_a_change(
     description="Deploy to live (ADR 0061), once its scenarios ran and it passes the safety check. "
     "With the approval switch on, one Approver who isn't a party approves it: the person who made "
     "it and the person who pressed are parties. With it off, it goes at once. Either way the "
-    "change goes in beside the live version, its test run tries it, which writes nothing, and it "
+    "change goes in beside the live version, its check tries it, which writes nothing, and it "
     "goes live once that passed. The live version keeps running until then. Pressing again while "
     "it is on its way is refused with where it stands, unless approval was turned off since, "
     "when it goes at once, or a step gave up, when it is tried again.",
@@ -128,7 +128,7 @@ async def deploy_a_change(
 
 @router.post(
     "/changes/{change_id}/simulation",
-    description="Try again: tries the change on practice systems again once its last try got no "
+    description="Try again: tries the change on practice copies again once its last try got no "
     "answer or didn't finish (ADR 0054). Only while it is checked: once Deploy to live was "
     "pressed, its practice result stays as it is (ADR 0061). It answers at once with the try "
     "running. 409, with words to show, when there is nothing to try again or it is being tried.",
@@ -142,7 +142,7 @@ async def try_a_change_again(
 
 @router.post(
     "/changes/{change_id}/discard",
-    description="Drops a change nobody has decided on yet, and its sandbox copy. The live version "
+    description="Drops a change nobody has decided on yet, and its copy in n8n. The live version "
     "stays as it is.",
     responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_CHANGE), **REFUSED},
 )
@@ -154,7 +154,7 @@ async def discard_a_change(
 
 @router.post(
     "/changes/{change_id}/refinements",
-    description="Fix it for me on practice systems (ADR 0055, amended 9 Dec 2026), once the "
+    description="Fix it for me on practice copies (ADR 0055, amended 9 Dec 2026), once the "
     "change's checked candidate failed a case there. The coordinator of Fix it for me drafts a "
     "fix of the blocks where a case failed, and code decides when it is done. A fix that every "
     "case passed becomes the change's next read-back, which is checked again and goes live only "

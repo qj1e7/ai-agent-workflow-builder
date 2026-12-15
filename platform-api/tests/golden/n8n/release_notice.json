@@ -240,7 +240,7 @@
     "Tell Slack": [
       {
         "json": {
-          "skipped": "Tell Slack skipped in the test run."
+          "skipped": "Tell Slack skipped in the check."
         }
       }
     ]
