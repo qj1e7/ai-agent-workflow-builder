@@ -80,7 +80,7 @@ OURS = JiraNewTicket(
     frozenset({"project", "issuetype", "summary", "labels", "description"}),
 )
 NO_ANSWER = NoAnswer("Jira didn’t answer, so nothing ran.")
-KEY_REFUSED = KeyRefused("Jira refused the key. Check it on Settings, Systems.")
+KEY_REFUSED = KeyRefused("Jira refused the key. An Admin checks it on Settings, Systems.")
 WIKI = "https://wiki.example/wiki"
 TASK_ID = {"datacenter": "3", "cloud": "10001"}
 

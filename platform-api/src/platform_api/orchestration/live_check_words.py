@@ -14,7 +14,7 @@ from typing import Final
 FIELD_NAME_LIMIT: Final = 60
 """The most characters of a field's name from Jira that a line repeats (ADR 0067, ADR 0055)."""
 
-KEY_REFUSED: Final = "{system} refused the key. Check it on Settings, Systems."
+KEY_REFUSED: Final = "{system} refused the key. An Admin checks it on Settings, Systems."
 NO_ANSWER: Final = "{system} didn’t answer, so nothing ran."
 CONFLUENCE_KEY_REFUSED: Final = (
     "Confluence refused the key. Ask whoever set up the platform to check it."
@@ -79,7 +79,7 @@ section 5: a run that stops halfway is worse than one that doesn't start)."""
 
 YES_NOT_TAKEN: Final = "{what}, so your yes wasn’t taken."
 YES_KEY_REFUSED: Final = (
-    "{system} refused the key, so your yes wasn’t taken. Check it on Settings, Systems."
+    "{system} refused the key, so your yes wasn’t taken. An Admin checks it on Settings, Systems."
 )
 YES_CONFLUENCE_KEY_REFUSED: Final = (
     "Confluence refused the key, so your yes wasn’t taken. Ask whoever set up the platform to "

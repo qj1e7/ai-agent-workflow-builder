@@ -743,7 +743,7 @@ describe('a run the live check stopped, with no row to say it (ADR 0067)', () =>
   const stop = (what: string, result: StoppedItem['live_check_result'] = 'no_answer', over: Partial<StoppedItem> = {}): Need => ({ kind: 'stopped', key: 'stopped:run_01JB9', at: STOP.stopped_at, item: { ...STOP, reason: 'LiveCheck', retryable: true, what_happened: 'The live check stopped this try before any step ran, so it read and changed nothing.', live_check_words: what, live_check_result: result, ...over } })
 
   it('says the live check’s lead, as the run page does, and not the AI troubleshooter’s advice', () => {
-    expect(wordsOf(stop('Jira refused the key. Check it on Settings, Systems.', 'key_refused'), NOW).note).toBe('Jira refused the key. Check it on Settings, Systems.')
+    expect(wordsOf(stop('Jira refused the key. An Admin checks it on Settings, Systems.', 'key_refused'), NOW).note).toBe('Jira refused the key. An Admin checks it on Settings, Systems.')
     expect(wordsOf(stop('Jira didn’t answer, so nothing ran.'), NOW).note).toBe('Jira didn’t answer, so nothing ran.')
     expect(wordsOf(stop('Jira project MOCK now needs Component on new tickets.', 'doesnt_fit'), NOW).note).toBe('Stopped before anything ran. Jira project MOCK now needs Component on new tickets.')
   })

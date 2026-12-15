@@ -300,7 +300,7 @@ STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
         "acting",
         "LiveCheck",
         True,
-        "Jira refused the key. Check it on Settings, Systems.",
+        "Jira refused the key. An Admin checks it on Settings, Systems.",
         LIVE_CHECK_STOPPED,
     ),
 ]

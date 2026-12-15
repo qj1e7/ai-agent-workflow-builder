@@ -1558,8 +1558,8 @@ const LC_N8N_FIX = 'Someone with n8n access can change the step.';
 /* n8n’s block: Open in n8n for people the platform lets open the copy (ADR 0066, 13 Dec amendment). Anyone else gets no button, and the line says who can help. */
 const lcN8n = () => !lcOurs() && canEdit() && W.maint && sbxOn();
 const lcWho = () => (lcOurs() ? LC_FIX : lcN8n() ? '' : LC_N8N_FIX);
-const LC_LINES = { nofit: LC_FIELD, refused: 'Jira refused the key. Check it on Settings, Systems.', silent: 'Jira didn’t answer, so nothing ran.' };
-const LC_YES = { nofit: 'Jira project MOCK now needs Component on new tickets, so your yes wasn’t taken.', refused: 'Jira refused the key, so your yes wasn’t taken. Check it on Settings, Systems.', silent: 'Jira didn’t answer, so your yes wasn’t taken. Try again in a minute.' };
+const LC_LINES = { nofit: LC_FIELD, refused: 'Jira refused the key. An Admin checks it on Settings, Systems.', silent: 'Jira didn’t answer, so nothing ran.' };
+const LC_YES = { nofit: 'Jira project MOCK now needs Component on new tickets, so your yes wasn’t taken.', refused: 'Jira refused the key, so your yes wasn’t taken. An Admin checks it on Settings, Systems.', silent: 'Jira didn’t answer, so your yes wasn’t taken. Try again in a minute.' };
 const lcFields = (res) => ({
   lc: res, state: 'stopped', pill: ['Stopped', 'err'], kind: 'Today’s run, 8:00', first: 'Daily 8:00', steps: stepsOf('react'), states: { when: 'err' },
   lead: res === 'nofit' ? `Stopped before anything ran. ${LC_FIELD}` : LC_LINES[res],

@@ -562,7 +562,7 @@ async def test_each_write_gets_a_line_and_only_one_that_fits_or_isn_t_checked_pa
     read = {
         "SUP": WriteReading("doesnt_fit", NEEDS, "Jira"),
         "OPS": WriteReading(
-            "key_refused", "Jira refused the key. Check it on Settings, Systems.", "Jira"
+            "key_refused", "Jira refused the key. An Admin checks it on Settings, Systems.", "Jira"
         ),
         "WEB": WriteReading(
             "no_answer",

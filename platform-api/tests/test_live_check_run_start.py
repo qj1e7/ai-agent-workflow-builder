@@ -85,7 +85,7 @@ NEEDS = "Jira project MOCK now needs Component/s on new tickets."
 REUSED_FOR = LIMITS.reuse
 """A Fits reading this recent answers a run's start (ADR 0067, section 5)."""
 NO_ANSWER = "Jira didn’t answer, so nothing ran."
-KEY_REFUSED = "Jira refused the key. Check it on Settings, Systems."
+KEY_REFUSED = "Jira refused the key. An Admin checks it on Settings, Systems."
 STOPPED_KINDS = [
     "run_created",
     "execution_linked",
