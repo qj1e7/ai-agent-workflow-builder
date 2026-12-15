@@ -90,7 +90,7 @@ test('alice starts a check; bob opens the waiting run, sees the ticket it will c
   expect(await runLinks(bob), 'amber dashes lead into the yes that waits, and the links into the steps done are solid').toEqual(['solid', 'wait', 'todo'])
   await expect(steps(bob), 'the line is the workflow’s blocks and nothing else').toHaveText([/Started by Alice$/, /Read every source$/, /Ask an Approver\s*Sent to .+ in Teams, to decide in the Portal$/, /Create Jira tickets$/])
   await expect(sentLine(bob), 'the gate says who the request went to in Teams, and never Alice, whose run it is').toHaveText(SENT_TO_BOB)
-  expect(await faceTick(steps(bob).nth(1)), 'the agent that finished looks done when the page opens').toBe('1')
+  await expect.poll(() => faceTick(steps(bob).nth(1)), { message: 'the agent that finished looks done once the stage has played its step' }).toBe('1')
   await shot(bob, info, 'p5-02-bob-waiting')
 
   const ticketsBefore = (await backend.tickets()).filter((ticket) => ticket.run_id === runId)
@@ -276,7 +276,7 @@ test('scenario C: the agents’ words are never a summary on the page, before or
   await context.close()
 })
 
-test('the stage plays each hand-off once as a glowing dot, holds the dashes still, and holds still with reduced motion', async ({ browser, backend }, info) => {
+test('the stage rides each hand-off once as a token, keeps only the arrows into the step at work going, and holds still with reduced motion', async ({ browser, backend }, info) => {
   const { runId } = await backend.waitingRun('alice')
   const frames = path.join(OUT, 'shots')
   for (const reducedMotion of [false, true]) {
@@ -288,10 +288,10 @@ test('the stage plays each hand-off once as a glowing dot, holds the dashes stil
     await expect(state(page)).toHaveText('Running')
     const line = page.getByRole('list', { name: 'Steps of this run' })
     await expect(line.locator('li[aria-current="step"]'), 'the step at work says how long it has worked').toContainText(/Read every source\s*Working, \d+ (s|min|h)$/)
-    expect(await runLinks(page), 'the same dashes into the step at work, holding still').toEqual(['flow', 'todo', 'todo'])
+    expect(await runLinks(page), 'the same link into the step at work, whether it moves or not').toEqual(['flow', 'todo', 'todo'])
     if (reducedMotion) {
-      await expect(page.locator('[data-glow]'), 'no glowing dot is drawn').toHaveCount(0)
-      expect(await glowsStarted(page), 'no dot ever ran').toBe(0)
+      await expect(page.locator('[data-glow]'), 'no token is drawn').toHaveCount(0)
+      expect(await glowsStarted(page), 'no token ever rode').toBe(0)
       expect(await linkAnimations(page), 'no animation runs on the links or the hand-offs').toEqual([])
       await shot(page, info, 'r11-02-at-work-reduced')
       for (const frame of [1, 2]) {
@@ -299,13 +299,13 @@ test('the stage plays each hand-off once as a glowing dot, holds the dashes stil
         await page.waitForTimeout(200)
       }
     } else {
-      await expect.poll(() => glowsStarted(page), { message: 'a dot runs along the hand-off into the step at work' }).toBeGreaterThan(0)
+      await expect.poll(() => glowsStarted(page), { message: 'a token rides the hand-off into the step at work' }).toBeGreaterThan(0)
       await shot(page, info, 'r11-02-at-work')
       for (const frame of [1, 2, 3]) {
         await line.screenshot({ path: path.join(frames, `r11-march-${String(frame)}.png`) })
         await page.waitForTimeout(200)
       }
-      await expect.poll(() => linkAnimations(page), { message: 'once the dot has run, nothing animates on the links or the hand-offs', timeout: 10_000 }).toEqual([])
+      await expect.poll(() => linkAnimations(page), { message: 'once the token has ridden, only the arrows flowing into the step at work still move, by transform alone', timeout: 10_000 }).toEqual([['transform']])
     }
     await page.unrouteAll({ behavior: 'ignoreErrors' })
     await context.close()
@@ -358,7 +358,7 @@ test('scenario B: a stopped run opens on the three answers, an Operator retries 
   await page.goto(`/runs/${runId}`)
   const stop = page.getByRole('list', { name: 'Steps of this run' }).locator('li[data-state="err"]')
   await expect.poll(() => glowsStarted(page), { message: 'the stage first plays the work flowing into the stop' }).toBeGreaterThan(0)
-  await expect.poll(() => linkAnimations(page), { message: 'then the dots rest and the stop is still', timeout: 10_000 }).toEqual([])
+  await expect.poll(() => linkAnimations(page), { message: 'then the tokens are gone and the stop is still', timeout: 10_000 }).toEqual([])
   await expect(stop, 'the stop is named in words for a screen reader').toContainText('Stopped here: Read every source')
   await expect(state(page)).toHaveText('Stopped')
   await expect(page.locator('#decision')).toBeFocused()
@@ -379,7 +379,7 @@ test('scenario B: a stopped run opens on the three answers, an Operator retries 
   await expect
     .poll(() => runLinks(page), { message: 'mid-run, dashes lead into the step at work and the links before it are solid', intervals: [100], timeout: 90_000 })
     .toEqual(['flow', 'todo', 'todo'])
-  await expect.poll(() => glowsStarted(page), { message: 'the work flows into the step again as a glowing dot' }).toBeGreaterThan(glowsBefore)
+  await expect.poll(() => glowsStarted(page), { message: 'the work rides into the step again as a token' }).toBeGreaterThan(glowsBefore)
   await expect(state(page)).toHaveText('Waiting for approval', { timeout: 90_000 })
   await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0)
   expect((await backend.tickets()).filter((ticket) => ticket.run_id === runId), 'a retry writes nothing before a yes').toEqual([])
