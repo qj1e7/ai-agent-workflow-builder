@@ -252,7 +252,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "planner/answer.watchlist.own_time.json": TypeAdapter(PlannerReply),
     "planner/answer.which_software.json": TypeAdapter(PlannerReply),
     "planner/answer.refused.json": TypeAdapter(PlannerReply),
-    "planner/answer.refused.control.json": TypeAdapter(PlannerReply),
+    "planner/answer.refused.switch.json": TypeAdapter(PlannerReply),
     "planner/answer.setup_card.no_step.json": TypeAdapter(PlannerReply),
     "planner/answer.abilities.json": TypeAdapter(PlannerReply),
     "planner/answer.abilities.how_to_start.json": TypeAdapter(PlannerReply),
@@ -318,6 +318,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/use-case.draft.json": TypeAdapter(UseCaseView),
     "builder/use-case.turned-on.json": TypeAdapter(UseCaseView),
     "builder/use-case.live-approval-off.json": TypeAdapter(UseCaseView),
+    "builder/use-case.live-reads-only.json": TypeAdapter(UseCaseView),
     "builder/home.bob.json": TypeAdapter(HomeOut),
     "builder/home.alice.json": TypeAdapter(HomeOut),
     "builder/home.alice.declined-test.json": TypeAdapter(HomeOut),
@@ -426,6 +427,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
         for state in (
             "ready",
             "approval-off",
+            "reads-only",
             "waiting",
             "deploying",
             "on",
@@ -480,6 +482,9 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "check-writes",
             "two-approvers",
             "two-approvers-off",
+            "reads-only",
+            "by-risk",
+            "deployed-reads",
             "too-few-approvers",
         )
     },
@@ -539,7 +544,7 @@ def test_fixture_parses(relative: str):
     ("story", "answered"),
     [
         ("planner/answer.refused.json", "agent/planner-answered-refused.json"),
-        ("planner/answer.refused.control.json", "agent/planner-answered-refused-switch.json"),
+        ("planner/answer.refused.switch.json", "agent/planner-answered-refused-switch.json"),
     ],
 )
 def test_the_planner_stories_say_the_runtimes_notes(story: str, answered: str):

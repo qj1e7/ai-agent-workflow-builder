@@ -483,6 +483,10 @@ async def test_whoever_chose_where_a_tell_goes_counts_as_connecting_it(
     await p.connect("tell", flow(A), email_to=ana, by=BOB)
     assert await chose() == {"bob"}, "a new flow, and nobody from the list before"
 
+    assert isinstance(await p.setup.disconnect("tell", BOB), Disconnected)
+    await p.connect("tell", flow(A), email_to=[], by=ALICE)
+    assert await chose() == {"alice", "bob"}, "the flow Bob connected is back"
+
 
 async def test_a_tell_saved_before_that_was_kept_names_everyone_it_still_knows(
     p: Posts, postgres: PostgresUrls

@@ -684,10 +684,11 @@ class TeamsSetup:
             kept = same and row is not None
             renewed = same and isinstance(was, Connected) and was.url != address.url
             connected = (row["connected_by"], row["connected_at"]) if kept and row else None
-            # A new flow still sends to anyone left on the list it had, so whoever put them there
-            # counts until nobody on it is left.
+            # They start again only when the flow is surely another one and nobody is left on the
+            # list it had. A disconnected row has no mark, so the same flow may be coming back.
             listed = {e.lower() for e in (row["email_to"] if row else ())}
-            stays = same or not listed.isdisjoint(e.lower() for e in email_to)
+            another = row is not None and row["mark"] not in (None, flow.mark)
+            stays = not another or not listed.isdisjoint(e.lower() for e in email_to)
             chosen_by = sorted({*(row["chosen_by"] if stays and row else ()), person.user_id})
             renewal = (
                 (person.user_id, uow.now)
