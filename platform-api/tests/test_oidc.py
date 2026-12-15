@@ -21,7 +21,6 @@ from tests.declared import FakeOrchestrator, declared_status
 from tests.oidc_support import (
     ALICE_CLAIMS,
     ALICE_ID,
-    BOB_CLAIMS,
     EC_KEY,
     IMPOSTOR,
     ISSUER,
@@ -45,6 +44,8 @@ from tests.support import LOCAL_ENV, TestClient
 ME = "/api/v1/me"
 INVALID_TOKEN = 'Bearer error="invalid_token"'
 SMALL_RSA = rsa_pair("small", bits=1024)
+CAROL_ID = "0ca70100-0000-4000-8000-000000000003"
+"""Carol is an Operator and no Admin, so a token's Admin claim would show if it counted."""
 P384 = ec_pair("p384", ec.SECP384R1())
 EC_ENC = ec_pair("enc")
 EC_ES384 = ec_pair("es384")
@@ -109,7 +110,7 @@ def test_a_valid_token_signs_in_as_the_person_it_names(client: TestClient, key: 
     assert response.json() == {
         "id": "alice",
         "display": "Alice",
-        "roles": ["operator", "approver"],
+        "roles": ["operator", "approver", "admin"],
         "on_list": True,
         "n8n_access": False,
         "time_zone": "Asia/Singapore",
@@ -531,8 +532,9 @@ def test_the_user_name_is_preferred_username_then_upn():
     ids=["both", "text", "none", "odd"],
 )
 def test_a_roles_claim_in_the_token_is_ignored(client: TestClient, roles: object):
-    bob = bearer(token(claims={**BOB_CLAIMS, "roles": roles}))
-    assert client.get(ME, headers=bob).json()["roles"] == ["approver"]
+    carol = {"oid": CAROL_ID, "name": "Carol", "preferred_username": "carol@example.test"}
+    as_carol = bearer(token(claims={**carol, "roles": roles}))
+    assert client.get(ME, headers=as_carol).json()["roles"] == ["operator"]
 
 
 def test_a_person_not_on_the_list_is_told_to_ask_an_operator(issuer: FakeIssuer, clock: Clock):

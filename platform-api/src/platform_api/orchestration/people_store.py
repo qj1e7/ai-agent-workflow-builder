@@ -42,7 +42,7 @@ A_COLLEAGUE = "a colleague"
 """Who someone is when the platform can't name them, as a user id means nothing to anyone."""
 
 _COLUMNS = (
-    "id, entra_oid, email, display, is_operator, is_approver, added_by, added_at, "
+    "id, entra_oid, email, display, is_operator, is_approver, is_admin, added_by, added_at, "
     "bound_at, removed_at, n8n_access"
 )
 
@@ -54,6 +54,7 @@ def _person(row: Mapping[str, Any]) -> Person:
         display=row["display"],
         is_operator=row["is_operator"],
         is_approver=row["is_approver"],
+        is_admin=row["is_admin"],
         added_by=UserId(row["added_by"]),
         added_at=row["added_at"],
         entra_oid=row["entra_oid"],
@@ -106,8 +107,8 @@ class PeopleStore:
     async def insert(self, uow: UnitOfWork, person: Person) -> None:
         await uow.conn.execute(
             "INSERT INTO orchestration.people (id, entra_oid, email, display, is_operator, "
-            "is_approver, added_by, added_at, bound_at, removed_at, n8n_access) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "is_approver, is_admin, added_by, added_at, bound_at, removed_at, n8n_access) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 person.id,
                 person.entra_oid,
@@ -115,6 +116,7 @@ class PeopleStore:
                 person.display,
                 person.is_operator,
                 person.is_approver,
+                person.is_admin,
                 person.added_by,
                 person.added_at,
                 person.bound_at,
@@ -126,13 +128,14 @@ class PeopleStore:
     async def save(self, uow: UnitOfWork, person: Person) -> None:
         await uow.conn.execute(
             "UPDATE orchestration.people SET email = %s, display = %s, is_operator = %s, "
-            "is_approver = %s, added_by = %s, added_at = %s, entra_oid = %s, bound_at = %s, "
-            "removed_at = %s, n8n_access = %s WHERE id = %s",
+            "is_approver = %s, is_admin = %s, added_by = %s, added_at = %s, entra_oid = %s, "
+            "bound_at = %s, removed_at = %s, n8n_access = %s WHERE id = %s",
             (
                 person.email,
                 person.display,
                 person.is_operator,
                 person.is_approver,
+                person.is_admin,
                 person.added_by,
                 person.added_at,
                 person.entra_oid,
@@ -172,12 +175,14 @@ class PeopleStore:
         None when they are not on the list."""
         row = await (
             await uow.conn.execute(
-                "SELECT is_operator, is_approver FROM orchestration.people "
+                "SELECT is_operator, is_approver, is_admin FROM orchestration.people "
                 "WHERE id = %s AND removed_at IS NULL FOR SHARE",
                 (person_id,),
             )
         ).fetchone()
-        return None if row is None else rules.roles_from(row["is_operator"], row["is_approver"])
+        if row is None:
+            return None
+        return rules.roles_from(row["is_operator"], row["is_approver"], row["is_admin"])
 
 
 @dataclass(frozen=True)
@@ -277,7 +282,11 @@ class People:
         return await self._store.roles_now(uow, person_id)
 
     async def seed_dev(self, seed: Sequence[SeedPerson]) -> bool:
-        return await self._seed(lambda now: rules.seed_people(seed, now))
+        """Seeds an empty list. A list seeded before the Admin role gets the seed's Admins too,
+        so a local stack still starts after a pull. True only when it seeded the list."""
+        seeded = await self._seed(lambda now: rules.seed_people(seed, now))
+        await self._make_admins(lambda people, _: rules.dev_admins(people, seed))
+        return seeded
 
     async def seed_first(self, first: FirstPeople | None) -> bool:
         if first is None:
@@ -292,6 +301,42 @@ class People:
         return await self._seed(
             lambda now: rules.first_people(first.operator, first.approvers, now, new_person_id)
         )
+
+    async def seed_admins(self, first_admins: tuple[str, str] | None) -> bool:
+        """FIRST_ADMINS (ADR 0069, section 6), applied only while nobody on the list is an Admin.
+        True when it made them Admins."""
+        if first_admins is None:
+            return False
+        return await self._make_admins(
+            lambda people, now: rules.first_admins(people, first_admins, now, new_person_id)
+        )
+
+    async def empty(self) -> bool:
+        async with self._db.transaction("orchestration") as uow:
+            return await self._store.count(uow) == 0
+
+    async def has_admin(self) -> bool:
+        async with self._db.transaction("orchestration") as uow:
+            return bool(rules.admins(await self._store.all(uow)))
+
+    async def _make_admins(
+        self, build: Callable[[list[Person], datetime], rules.MadeAdmins | None]
+    ) -> bool:
+        async with self._db.transaction("orchestration") as uow:
+            await self._store.lock(uow)
+            people = await self._store.all(uow)
+            made = build(people, uow.now)
+            if made is None:
+                return False
+            known = {p.id for p in people}
+            for person in made.people:
+                if person.id in known:
+                    await self._store.save(uow, person)
+                else:
+                    await self._store.insert(uow, person)
+            await self._confirmations.record_change(uow, "people", rules.DEPLOY, made.summary)
+            log.info("The deploy made %d people Admins", len(made.people))
+            return True
 
     async def _seed(self, build: Callable[[datetime], list[Person]]) -> bool:
         async with self._db.transaction("orchestration") as uow:

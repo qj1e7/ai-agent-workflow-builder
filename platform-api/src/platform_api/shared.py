@@ -121,6 +121,9 @@ def stop_advice(at_write_step: bool) -> str:
 class Role(Enum):
     OPERATOR = "operator"
     APPROVER = "approver"
+    ADMIN = "admin"
+    """Owns Settings once ADR 0069's later steps land. Until then it changes nothing a person
+    may do."""
 
 
 def may_change_settings(roles: Collection[Role]) -> bool:

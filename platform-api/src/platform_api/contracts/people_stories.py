@@ -41,6 +41,7 @@ def person(
     added_by: str = DEPLOY,
     added_at: datetime = SEEDED,
     signed_in: bool = True,
+    admin: bool = False,
 ) -> Person:
     return Person(
         id=UserId(id),
@@ -52,11 +53,12 @@ def person(
         added_at=added_at,
         entra_oid=f"0000000{id[0]}-0000-4000-8000-00000000000{len(id)}" if signed_in else None,
         bound_at=added_at if signed_in else None,
+        is_admin=admin,
     )
 
 
-ALICE = person("alice", "Alice", True, True)
-BOB = person("bob", "Bob", False, True)
+ALICE = person("alice", "Alice", True, True, admin=True)
+BOB = person("bob", "Bob", False, True, admin=True)
 CAROL = person("carol", "Carol", True, False)
 DAVE = person("per_01JD4VE", "Dave", True, False, added_by="alice", added_at=ADDED, signed_in=False)
 DAVE_CHANGE = {
@@ -146,8 +148,8 @@ HISTORY = [
             UserId(DEPLOY),
             None,
             None,
-            "The deploy put Alice (alice@example.test, Operator and Approver), "
-            "Bob (bob@example.test, Approver) and Carol (carol@example.test, Operator) "
+            "The deploy put Alice (alice@example.test, Operator, Approver and Admin), "
+            "Bob (bob@example.test, Approver and Admin) and Carol (carol@example.test, Operator) "
             "on the list.",
         ),
         None,

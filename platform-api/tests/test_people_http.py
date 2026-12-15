@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -20,6 +21,7 @@ from platform_api.orchestration.model_settings import (
     NotAnApprover,
     Saved,
 )
+from platform_api.orchestration.people import Person, Refused
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.service import DecisionRefused
 from platform_api.settings import FirstPeople
@@ -121,14 +123,17 @@ async def history(client: httpx.AsyncClient) -> list[dict[str, Any]]:
 
 async def test_the_dev_seed_lists_alice_bob_and_carol_with_roles(client: httpx.AsyncClient):
     people = await roster(client)
-    assert {k: (p["operator"], p["approver"], p["signed_in"]) for k, p in people.items()} == {
-        "alice": (True, True, False),
-        "bob": (False, True, True),
-        "carol": (True, False, False),
+    flags = {
+        k: (p["operator"], p["approver"], p["admin"], p["signed_in"]) for k, p in people.items()
+    }
+    assert flags == {
+        "alice": (True, True, True, False),
+        "bob": (False, True, True, True),
+        "carol": (True, False, False, False),
     }
     assert people["alice"]["email"] == "alice@example.test"
     assert people["alice"]["added_by"] == "deploy"
-    assert (await me(client, ALICE))["roles"] == ["operator", "approver"]
+    assert (await me(client, ALICE))["roles"] == ["operator", "approver", "admin"]
     assert (await roster(client))["alice"]["signed_in"] is True
     [seeded] = await history(client)
     assert (seeded["area"], seeded["by"], seeded["by_name"]) == ("people", "deploy", None)
@@ -166,6 +171,70 @@ async def test_the_first_deploy_names_the_first_people(
     assert jo is not None and (jo.display, jo.roles) == ("Jo Tan", listed["Jo Tan"])
     assert await fresh.resolve(ExternalIdentity("oid-jo", None, None)) == jo
     assert await fresh.resolve(ExternalIdentity("oid-other", "jo.tan@ncs.example", "Imp")) is None
+
+
+async def deploy_lines(people: People) -> list[str]:
+    """The settings history's lines set by the deploy, the newest first."""
+    lines = await people.history(50)
+    return [line.change.summary for line in lines if line.change.changed_by == "deploy"]
+
+
+async def test_first_admins_apply_once_while_nobody_is_an_admin(db: Database):
+    fresh = People(db)
+    first = FirstPeople("jo.tan@ncs.example", ("jo.tan@ncs.example", "mei@ncs.example"))
+    assert await fresh.seed_first(first) is True
+    assert await fresh.has_admin() is False
+    assert await fresh.seed_admins(None) is False
+    assert await fresh.seed_admins(("JO.TAN@ncs.example", "sam.lee@ncs.example")) is True
+    assert await fresh.has_admin() is True
+    listed = {p.display: p.roles for p in await fresh.listed()}
+    assert listed == {
+        "Jo Tan": frozenset({Role.OPERATOR, Role.APPROVER, Role.ADMIN}),
+        "Mei": frozenset({Role.APPROVER}),
+        "Sam Lee": frozenset({Role.ADMIN}),
+    }
+    made = (
+        "The deploy made Jo Tan (jo.tan@ncs.example) and Sam Lee (sam.lee@ncs.example) Admins, "
+        "and added Sam Lee to the list."
+    )
+    assert (await deploy_lines(fresh))[0] == made
+    assert await fresh.seed_admins(("mei@ncs.example", "other@ncs.example")) is False
+    assert {p.display: p.roles for p in await fresh.listed()} == listed
+    assert (await deploy_lines(fresh))[0] == made
+    sam = await fresh.resolve(ExternalIdentity("oid-sam", "sam.lee@ncs.example", "Sam"))
+    assert sam is not None and sam.roles == frozenset({Role.ADMIN})
+
+
+async def test_first_admins_bring_a_removed_person_back_under_their_old_id(
+    db: Database, people: People
+):
+    alice = Principal(UserId("alice"), frozenset({Role.OPERATOR}), "Alice")
+    added = await people.add(alice, "dave@example.test", "Dave", True, False)
+    assert not isinstance(added, Refused)
+    dave = added.person.id
+    assert isinstance(await people.remove(alice, dave), Person)
+    async with db.connection("orchestration") as conn:
+        await conn.execute("UPDATE orchestration.people SET is_admin = false")
+    assert await people.seed_admins(("DAVE@example.test", "carol@example.test")) is True
+    back = await people.person(dave)
+    assert back is not None and back.roles == frozenset({Role.ADMIN})
+
+
+async def test_the_dev_seed_makes_alice_and_bob_admins_on_a_list_from_before_the_role(
+    db: Database,
+):
+    before = tuple(replace(p, roles=p.roles - {Role.ADMIN}) for p in DEV_PEOPLE)
+    fresh = People(db)
+    assert await fresh.seed_dev(before) is True
+    assert await fresh.has_admin() is False
+    assert await fresh.seed_dev(DEV_PEOPLE) is False
+    roles = {p.user_id: p.roles for p in await fresh.listed()}
+    assert roles == {p.id: p.roles for p in DEV_PEOPLE}
+    assert (await deploy_lines(fresh))[0] == (
+        "The deploy made Alice (alice@example.test) and Bob (bob@example.test) Admins."
+    )
+    assert await fresh.seed_dev(DEV_PEOPLE) is False
+    assert len(await deploy_lines(fresh)) == 2
 
 
 async def test_an_unknown_or_removed_dev_user_gets_401(client: httpx.AsyncClient, app: FastAPI):
@@ -330,7 +399,7 @@ async def test_nobody_removes_their_own_operator_role(client: httpx.AsyncClient,
     )
     assert by_carol.status_code == 200
     assert (by_carol.json()["operator"], by_carol.json()["approver"]) == (False, True)
-    assert (await me(client, ALICE))["roles"] == ["approver"]
+    assert (await me(client, ALICE))["roles"] == ["approver", "admin"]
     back = await client.put("/api/v1/people/alice/operator", headers=CAROL, json={"operator": True})
     assert back.json()["operator"] is True
     missing = await client.put(
@@ -347,7 +416,21 @@ async def test_two_approvers_always_stay(client: httpx.AsyncClient, app: FastAPI
     gone = await client.delete("/api/v1/people/bob", headers=CAROL)
     assert (gone.status_code, gone.json()["refusal"]) == (409, "two_approvers")
     declared_status(app, "DELETE", "/api/v1/people/{person_id}", gone)
-    assert (await me(client, BOB))["roles"] == ["approver"]
+    assert (await me(client, BOB))["roles"] == ["approver", "admin"]
+
+
+async def test_two_admins_always_stay(client: httpx.AsyncClient, app: FastAPI):
+    await confirmed_approver(client, "erin@example.test", "Erin")
+    gone = await client.delete("/api/v1/people/bob", headers=CAROL)
+    assert (gone.status_code, gone.json()) == (
+        409,
+        {"refusal": "two_admins", "message": "At least two people must stay Admins."},
+    )
+    declared_status(app, "DELETE", "/api/v1/people/{person_id}", gone)
+    assert (await roster(client))["bob"]["admin"] is True
+    approver_gone = await client.delete("/api/v1/people/bob/approver", headers=CAROL)
+    assert approver_gone.status_code == 200
+    assert (await me(client, BOB))["roles"] == ["admin"]
 
 
 async def confirmed_approver(client: httpx.AsyncClient, email: str, display: str) -> str:
@@ -449,7 +532,7 @@ async def test_the_model_address_is_a_confirmation_too(client: httpx.AsyncClient
 
 async def test_the_dev_identity_resolves_only_people_on_the_list(people: People):
     assert await people.resolve(DevIdentity(UserId("alice"))) == Principal(
-        UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER}), "Alice"
+        UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER, Role.ADMIN}), "Alice"
     )
     assert await people.resolve(DevIdentity(UserId("mallory"))) is None
     assert await people.person(UserId("bob")) is not None

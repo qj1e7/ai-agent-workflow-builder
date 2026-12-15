@@ -209,6 +209,9 @@ class Settings:
     the domains of people who signed in through the organisation's sign-in (ADR 0063)."""
     settings_encryption_key: str | None = field(default=None, repr=False)
     first_people: FirstPeople | None = None
+    first_admins: tuple[str, str] | None = None
+    """FIRST_ADMINS, two different people's emails. Applied only while nobody on the People list
+    is an Admin (ADR 0069, section 6)."""
     activity_reader: ActivityReader = "postgres"
     cosmos: CosmosSettings | None = None
     max_body_bytes: int = MAX_BODY_BYTES_DEFAULT
@@ -283,10 +286,36 @@ def first_people_from_env(env: Mapping[str, str]) -> FirstPeople | None:
             "has to approve their own work."
         )
     for email in (operator, *approvers):
-        local, at, domain = email.partition("@")
-        if not (at and local and "." in domain):
+        if not _email_shaped(email):
             raise ConfigError(f"{email!r} in FIRST_OPERATOR or FIRST_APPROVERS is not an email.")
     return FirstPeople(operator, (approvers[0], approvers[1]))
+
+
+def first_admins_from_env(env: Mapping[str, str]) -> tuple[str, str] | None:
+    admins = [a.strip() for a in env.get("FIRST_ADMINS", "").split(",") if a.strip()]
+    if not admins:
+        return None
+    if len(admins) != 2 or admins[0].lower() == admins[1].lower():
+        raise ConfigError(
+            "FIRST_ADMINS must name two different people, separated by a comma, because at "
+            "least two people must be Admins."
+        )
+    for email in admins:
+        if not _email_shaped(email):
+            raise ConfigError(f"{email!r} in FIRST_ADMINS is not an email.")
+    return (admins[0], admins[1])
+
+
+def _email_shaped(email: str) -> bool:
+    """The People list's own checks, so a first person is one it would also accept."""
+    local, at, domain = email.partition("@")
+    return (
+        bool(at and local and "." in domain)
+        and not domain.startswith(".")
+        and not domain.endswith(".")
+        and " " not in email
+        and len(email) <= 254
+    )
 
 
 def cosmos_from_env(env: Mapping[str, str]) -> CosmosSettings | None:
@@ -638,6 +667,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
     return Settings(
         auth=auth,
         first_people=first_people_from_env(env),
+        first_admins=first_admins_from_env(env),
         public_base_url=public_base_url,
         database=DatabaseUrls(
             builder=_required(env, "DATABASE_URL_BUILDER"),

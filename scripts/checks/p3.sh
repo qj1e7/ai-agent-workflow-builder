@@ -339,6 +339,7 @@ services:
     environment:
       FIRST_OPERATOR: carol@example.test
       FIRST_APPROVERS: carol@example.test,dave@example.test
+      FIRST_ADMINS: carol@example.test,dave@example.test
 YAML
   oidc_up "$src" "$project" "$TAG" || { down "$src" "$project" oidc >/dev/null 2>&1; return 1; }
   people "$src" "$project" oidc >"$out/people-before.txt"
@@ -374,7 +375,8 @@ checks = [
     ("carol@example.test" in env, f"platform-api restarted with other values: {env}"),
     (emails(before) == ["alice@example.test", "bob@example.test"], f"the first seed named alice and bob: {emails(before)}"),
     (before == after, "the People list is unchanged after the restart"),
-    (len(result["deploy_lines_after"]) == 1, f"the deploy seeded once: {result['deploy_lines_after']}"),
+    # Two deploy lines since ADR 0069: the first people, then the first Admins.
+    (len(result["deploy_lines_after"]) == 2, f"the deploy seeded once: {result['deploy_lines_after']}"),
     (emails(control) == ["carol@example.test", "dave@example.test"], f"control, a fresh volume with those values seeds them: {emails(control)}"),
 ]
 (out / "p3-seed-once.json").write_text(json.dumps(result, indent=2) + "\n")

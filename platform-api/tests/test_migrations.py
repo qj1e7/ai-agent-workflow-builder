@@ -1699,3 +1699,34 @@ def test_builder_migration_0060_reads_who_asked_a_fix_from_the_record_and_goes_b
             conn.execute("DELETE FROM builder.change_refinements WHERE fix_id = 'fix_asked'")
             conn.execute("DELETE FROM builder.changes WHERE change_id = 'chg_asked'")
             conn.execute("DELETE FROM builder.use_cases WHERE use_case_id = 'uc_asked'")
+
+
+def test_orchestration_migration_0047_adds_the_admin_role_off_and_a_downgrade_drops_it(
+    postgres: PostgresUrls,
+):
+    def columns(conn: psycopg.Connection[tuple[object, ...]]) -> list[object]:
+        rows = conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = "
+            "'orchestration' AND table_name = 'people' AND column_name = 'is_admin'"
+        ).fetchall()
+        return [r[0] for r in rows]
+
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("DELETE FROM orchestration.people")
+        try:
+            downgrade("orchestration", postgres.owner, "0046")
+            assert columns(conn) == []
+            conn.execute(
+                "INSERT INTO orchestration.people (id, email, display, is_operator, is_approver, "
+                "added_by, added_at) VALUES ('carol', 'carol@example.test', 'Carol', true, "
+                "false, 'deploy', %s)",
+                (NOW,),
+            )
+            upgrade("orchestration", postgres.owner)
+            assert columns(conn) == ["is_admin"]
+            assert conn.execute("SELECT id, is_admin FROM orchestration.people").fetchall() == [
+                ("carol", False)
+            ]
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.people")

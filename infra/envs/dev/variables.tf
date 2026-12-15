@@ -456,6 +456,32 @@ variable "first_approvers" {
   }
 }
 
+# The first two Admins (ADR 0069). platform-api reads them only while nobody holds the Admin role,
+# and refuses to start while nobody does, so the deploy that brings the role must set it. A named
+# person who is not on the People list is added as an Admin.
+variable "first_admins" {
+  description = "Work emails of the first two Admins, separated by a comma (FIRST_ADMINS). They must be two different people. Needed on the deploy that brings the Admin role."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition = trimspace(var.first_admins) == "" || (
+      length([for email in split(",", var.first_admins) : email if trimspace(email) != ""]) == 2 &&
+      length(distinct([for email in split(",", var.first_admins) : lower(trimspace(email)) if trimspace(email) != ""])) == 2
+    )
+    error_message = "first_admins must name two different people, separated by a comma, because at least two people must be Admins."
+  }
+
+  validation {
+    condition = alltrue([
+      for email in split(",", var.first_admins) :
+      can(regex("^[^@,[:space:]]+@[^,[:space:]]*[.][^,[:space:]]*$", trimspace(email))) if trimspace(email) != ""
+    ])
+    error_message = "Each address in first_admins must be an email."
+  }
+}
+
 variable "cosmos_serverless" {
   description = "False makes the Cosmos DB account on the free tier, which a subscription may have once. True makes it serverless, which has no free tier and bills each request. Use true only when the free tier is refused (ADR 0031)."
   type        = bool

@@ -59,7 +59,7 @@ test('Home greets the signed-in person and the rail reads Home, Workflows', asyn
   await expect(heading(page)).toHaveText(HOME_ALICE)
   await expect(page.getByRole('main').getByText(GREETING('Alice'))).toBeVisible()
   await expect(page.getByRole('banner'), 'the top bar is gone').toHaveCount(0)
-  await expect(mainMenu(page)).toContainText('Alice, Operator and Approver')
+  await expect(mainMenu(page)).toContainText('Alice, Operator, Approver and Admin')
   await expect(railItems(page)).toHaveText(RAIL.map((item) => linkText(item.label)))
   await expect(mainMenu(page).getByRole('link', { name: 'New workflow' }), 'New workflow has no entry in the rail').toHaveCount(0)
   await expect(mainMenu(page).getByRole('link', { name: linkName('Home') })).toHaveAttribute('aria-current', 'page')

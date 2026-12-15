@@ -154,11 +154,15 @@ class DevUsers(WireModel):
     users: list[DevUser]
 
 
+# Two Admins, as ADR 0069 asks, and carol stays an Operator who is no Admin, which tests need.
 DEV_PEOPLE: tuple[SeedPerson, ...] = (
     SeedPerson(
-        UserId("alice"), "alice@example.test", "Alice", frozenset({Role.OPERATOR, Role.APPROVER})
+        UserId("alice"),
+        "alice@example.test",
+        "Alice",
+        frozenset({Role.OPERATOR, Role.APPROVER, Role.ADMIN}),
     ),
-    SeedPerson(UserId("bob"), "bob@example.test", "Bob", frozenset({Role.APPROVER})),
+    SeedPerson(UserId("bob"), "bob@example.test", "Bob", frozenset({Role.APPROVER, Role.ADMIN})),
     SeedPerson(UserId("carol"), "carol@example.test", "Carol", frozenset({Role.OPERATOR})),
 )
 

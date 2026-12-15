@@ -24,7 +24,11 @@ LATER = NOW + timedelta(minutes=5)
 
 
 def person(
-    id: str, operator: bool = False, approver: bool = False, removed: bool = False
+    id: str,
+    operator: bool = False,
+    approver: bool = False,
+    removed: bool = False,
+    admin: bool = False,
 ) -> Person:
     return Person(
         id=UserId(id),
@@ -35,6 +39,7 @@ def person(
         added_by=rules.DEPLOY,
         added_at=NOW,
         removed_at=NOW if removed else None,
+        is_admin=admin,
     )
 
 
@@ -76,16 +81,56 @@ def changed(outcome: object) -> Changed:
 
 def test_the_dev_seed_is_alice_bob_and_carol_with_their_roles():
     seeded = rules.seed_people(DEV_PEOPLE, NOW)
-    assert [(p.id, p.is_operator, p.is_approver, p.email) for p in seeded] == [
-        ("alice", True, True, "alice@example.test"),
-        ("bob", False, True, "bob@example.test"),
-        ("carol", True, False, "carol@example.test"),
+    assert [(p.id, p.is_operator, p.is_approver, p.is_admin, p.email) for p in seeded] == [
+        ("alice", True, True, True, "alice@example.test"),
+        ("bob", False, True, True, "bob@example.test"),
+        ("carol", True, False, False, "carol@example.test"),
     ]
     assert all(p.added_by == rules.DEPLOY and p.added_at == NOW for p in seeded)
     assert rules.seed_summary(seeded) == (
-        "The deploy put Alice (alice@example.test, Operator and Approver), "
-        "Bob (bob@example.test, Approver) and Carol (carol@example.test, Operator) on the list."
+        "The deploy put Alice (alice@example.test, Operator, Approver and Admin), "
+        "Bob (bob@example.test, Approver and Admin) and Carol (carol@example.test, Operator) "
+        "on the list."
     )
+
+
+def test_the_dev_seed_keeps_an_operator_who_is_no_admin():
+    seeded = rules.seed_people(DEV_PEOPLE, NOW)
+    assert [p.id for p in seeded if p.is_operator and not p.is_admin] == ["carol"]
+    assert len(rules.admins(seeded)) == rules.MIN_ADMINS
+
+
+@pytest.mark.parametrize(
+    ("flags", "roles"),
+    [
+        ((True, False, False), {Role.OPERATOR}),
+        ((False, True, False), {Role.APPROVER}),
+        ((False, False, True), {Role.ADMIN}),
+        ((True, True, True), {Role.OPERATOR, Role.APPROVER, Role.ADMIN}),
+        ((False, False, False), set[Role]()),
+    ],
+)
+def test_the_three_flags_give_the_roles(flags: tuple[bool, bool, bool], roles: set[Role]):
+    assert rules.roles_from(*flags) == roles
+    assert rules.roles_from(flags[0], flags[1]) == roles - {Role.ADMIN}
+    operator, approver, admin = flags
+    assert person("x", operator, approver, admin=admin).roles == roles
+
+
+@pytest.mark.parametrize(
+    ("roles", "words"),
+    [
+        ({Role.OPERATOR}, "Operator"),
+        ({Role.APPROVER}, "Approver"),
+        ({Role.ADMIN}, "Admin"),
+        ({Role.OPERATOR, Role.APPROVER}, "Operator and Approver"),
+        ({Role.ADMIN, Role.OPERATOR}, "Operator and Admin"),
+        ({Role.ADMIN, Role.APPROVER}, "Approver and Admin"),
+        ({Role.ADMIN, Role.APPROVER, Role.OPERATOR}, "Operator, Approver and Admin"),
+    ],
+)
+def test_role_words_name_every_mix_in_one_order(roles: set[Role], words: str):
+    assert rules.role_words(roles) == words
 
 
 def test_the_first_people_may_overlap_and_get_names_from_their_emails():
@@ -97,6 +142,82 @@ def test_the_first_people_may_overlap_and_get_names_from_their_emails():
         ("mei_lin@ncs.example", "Mei Lin", False, True),
     ]
     assert len({p.id for p in seeded}) == 2
+
+
+class TestFirstAdmins:
+    def test_a_named_person_on_the_list_becomes_an_admin(self):
+        made = rules.first_admins(
+            TEAM, ("ALICE@example.test", " carol@example.test "), LATER, new_id
+        )
+        assert made is not None
+        assert [(p.id, p.roles) for p in made.people] == [
+            ("alice", frozenset({Role.OPERATOR, Role.APPROVER, Role.ADMIN})),
+            ("carol", frozenset({Role.OPERATOR, Role.ADMIN})),
+        ]
+        assert made.people[0] == replace(ALICE, is_admin=True)
+        assert made.summary == (
+            "The deploy made Alice (alice@example.test) and Carol (carol@example.test) Admins."
+        )
+
+    def test_a_named_person_not_on_the_list_is_added_as_an_admin_alone(self):
+        made = rules.first_admins(TEAM, ("alice@example.test", "Jo.Tan@ncs.example"), LATER, new_id)
+        assert made is not None
+        jo = made.people[1]
+        assert (jo.email, jo.display, jo.roles, jo.added_by, jo.added_at) == (
+            "Jo.Tan@ncs.example",
+            "Jo Tan",
+            frozenset({Role.ADMIN}),
+            rules.DEPLOY,
+            LATER,
+        )
+        assert jo.id.startswith("per_") and jo.id not in {p.id for p in TEAM}
+        assert made.summary == (
+            "The deploy made Alice (alice@example.test) and Jo Tan (Jo.Tan@ncs.example) Admins, "
+            "and added Jo Tan to the list."
+        )
+
+    def test_a_removed_person_comes_back_under_the_same_id_as_an_admin_alone(self):
+        made = rules.first_admins(TEAM, ("GONE@example.test", "bob@example.test"), LATER, new_id)
+        assert made is not None
+        back = made.people[0]
+        assert (back.id, back.email, back.display, back.roles) == (
+            "gone",
+            "GONE@example.test",
+            "Gone",
+            frozenset({Role.ADMIN}),
+        )
+        assert (back.removed_at, back.entra_oid, back.bound_at) == (None, None, None)
+        assert (back.added_by, back.added_at, back.n8n_access) == (rules.DEPLOY, LATER, False)
+        assert made.summary == (
+            "The deploy made Gone (GONE@example.test) and Bob (bob@example.test) Admins, "
+            "and added Gone to the list."
+        )
+
+    def test_nothing_changes_while_someone_on_the_list_holds_admin(self):
+        team = [*TEAM, person("fay", admin=True)]
+        assert (
+            rules.first_admins(team, ("bob@example.test", "x@ncs.example"), LATER, new_id) is None
+        )
+        once_admin = replace(person("hal", admin=True), removed_at=NOW)
+        made = rules.first_admins(
+            [*TEAM, once_admin], ("bob@example.test", "carol@example.test"), LATER, new_id
+        )
+        assert made is not None
+
+    def test_the_dev_seed_gives_its_admins_back_to_a_list_seeded_before_the_role(self):
+        made = rules.dev_admins([*TEAM, person("erin", approver=True)], DEV_PEOPLE)
+        assert made is not None
+        assert made.people == [replace(ALICE, is_admin=True), replace(BOB, is_admin=True)]
+        assert made.summary == (
+            "The deploy made Alice (alice@example.test) and Bob (bob@example.test) Admins."
+        )
+        assert rules.dev_admins([*TEAM, person("fay", admin=True)], DEV_PEOPLE) is None
+        assert rules.dev_admins([CAROL, DAVE], DEV_PEOPLE) is None
+        assert rules.dev_admins([replace(ALICE, removed_at=NOW), BOB], DEV_PEOPLE) == (
+            rules.MadeAdmins(
+                [replace(BOB, is_admin=True)], "The deploy made Bob (bob@example.test) an Admin."
+            )
+        )
 
 
 class TestAddPerson:
@@ -207,6 +328,12 @@ class TestOperatorRole:
     def test_everyone_keeps_at_least_one_role(self):
         assert refused(rules.set_operator(ALICE, TEAM, CAROL, False)) is PeopleRefusal.NO_ROLE
 
+    def test_an_operator_who_is_an_admin_may_lose_the_operator_role(self):
+        fay = person("fay", operator=True, admin=True)
+        outcome = changed(rules.set_operator(ALICE, [*TEAM, fay], fay, False))
+        assert outcome.person.roles == frozenset({Role.ADMIN})
+        assert outcome.summary == "Alice removed Fay’s Operator role."
+
     def test_granting_a_role_someone_has_changes_nothing(self):
         assert changed(rules.set_operator(ALICE, TEAM, CAROL, True)).summary is None
         assert changed(rules.set_operator(ALICE, TEAM, BOB, False)).summary is None
@@ -261,6 +388,12 @@ class TestApproverRole:
         assert changed(rules.remove_approver(CAROL, team, ALICE, pending=())).person.roles == (
             frozenset({Role.OPERATOR})
         )
+
+    def test_an_approver_who_is_an_admin_may_lose_the_approver_role(self):
+        fay = person("fay", approver=True, admin=True)
+        outcome = changed(rules.remove_approver(CAROL, [*TEAM, fay], fay, pending=()))
+        assert outcome.person.roles == frozenset({Role.ADMIN})
+        assert outcome.summary == "Carol removed Fay’s Approver role."
 
     def test_removing_what_nobody_has_changes_nothing(self):
         assert changed(rules.remove_approver(ALICE, TEAM, CAROL, pending=())).summary is None
@@ -326,6 +459,32 @@ class TestRemovePerson:
         assert (outcome.person.removed_at, outcome.person.roles) == (LATER, frozenset())
         assert outcome.summary == "Alice removed Dave from the list."
 
+    def test_a_removed_admin_holds_no_role_and_comes_back_without_it(self):
+        fay, gus, hal = (person(n, admin=True) for n in ("fay", "gus", "hal"))
+        gone = changed(rules.remove_person(ALICE, [*TEAM, fay, gus, hal], fay, LATER)).person
+        assert (gone.is_admin, gone.roles, gone.on_list) == (False, frozenset(), False)
+        back = rules.add_person(ALICE, [gone], fay.email, "Fay", True, False, LATER, new_id)
+        assert isinstance(back, Added) and back.person.roles == frozenset({Role.OPERATOR})
+
+    def test_at_least_two_people_stay_admins(self):
+        fay, gus = person("fay", admin=True), person("gus", operator=True, admin=True)
+        team = [*TEAM, fay, gus]
+        assert refused(rules.remove_person(ALICE, team, fay, LATER)) is PeopleRefusal.TWO_ADMINS
+        assert refused(rules.remove_person(ALICE, team, gus, LATER)) is PeopleRefusal.TWO_ADMINS
+        assert rules.REFUSAL_MESSAGES[PeopleRefusal.TWO_ADMINS] == (
+            "At least two people must stay Admins."
+        )
+        hal = person("hal", admin=True)
+        assert changed(rules.remove_person(ALICE, [*team, hal], fay, LATER)).person.on_list is False
+        assert changed(rules.remove_person(ALICE, team, DAVE, LATER)).person.on_list is False
+
+    def test_a_removed_admin_does_not_count_towards_the_floor(self):
+        fay, gus = person("fay", admin=True), person("gus", admin=True)
+        gone = replace(person("hal"), removed_at=NOW)
+        assert refused(rules.remove_person(ALICE, [*TEAM, fay, gus, gone], fay, LATER)) is (
+            PeopleRefusal.TWO_ADMINS
+        )
+
     def test_removing_someone_lets_go_of_their_sign_in(self):
         bound = replace(DAVE, entra_oid="oid-dave", bound_at=NOW)
         outcome = changed(rules.remove_person(ALICE, [ALICE, BOB, CAROL, bound], bound, LATER))
@@ -359,6 +518,7 @@ class TestRemovePerson:
         assert rules.drop_if_roleless(person("erin"), [UserId("erin")], LATER) is None
         assert rules.drop_if_roleless(CAROL, (), LATER) is None
         assert rules.drop_if_roleless(GONE, (), LATER) is None
+        assert rules.drop_if_roleless(person("fay", admin=True), (), LATER) is None
 
 
 ASKED_CHANGE = {"person_id": "dave", "role": "approver", "added_at": NOW.isoformat()}

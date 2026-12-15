@@ -38,7 +38,7 @@
       "confirmed_by": null,
       "confirmed_by_name": null,
       "confirmation_id": null,
-      "summary": "The deploy put Alice (alice@example.test, Operator and Approver), Bob (bob@example.test, Approver) and Carol (carol@example.test, Operator) on the list."
+      "summary": "The deploy put Alice (alice@example.test, Operator, Approver and Admin), Bob (bob@example.test, Approver and Admin) and Carol (carol@example.test, Operator) on the list."
     }
   ]
 }
