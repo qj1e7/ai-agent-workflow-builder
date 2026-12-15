@@ -5,7 +5,7 @@
   "operator": true,
   "approver": true,
   "admin": false,
-  "pending_approver": null,
+  "pending_roles": [],
   "signed_in": false,
   "n8n_access": false,
   "n8n_account": "none",

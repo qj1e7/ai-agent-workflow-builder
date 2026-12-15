@@ -91,7 +91,7 @@ watchlist's own list or the id n8n's block picked a channel by, is left to the c
 class SystemNow:
     state: SystemState
     system_id: str | None
-    """The system Settings, Systems adds or fixes it as, or None when no Operator can there."""
+    """The system Settings, Systems adds or fixes it as, or None when no Admin can there."""
 
 
 class SystemsNow(Protocol):

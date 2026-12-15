@@ -124,7 +124,7 @@ CASES = [
     pytest.param("GET", MODEL, {}, None, fake(), 401, id="view-401"),
     pytest.param("GET", MODEL, BOB, None, fake(), 200, id="view-200"),
     pytest.param("POST", CONNECT, {}, CONNECT_BODY, fake(), 401, id="connect-401"),
-    pytest.param("POST", CONNECT, BOB, CONNECT_BODY, fake(), 403, id="connect-403"),
+    pytest.param("POST", CONNECT, CAROL, CONNECT_BODY, fake(), 403, id="connect-403"),
     pytest.param("POST", CONNECT, ALICE, CONNECT_BODY, fake(), 200, id="connect-200"),
     pytest.param(
         "POST", CONNECT, ALICE, CONNECT_BODY, fake(connected=PROBLEM), 200, id="connect-problem"
@@ -139,17 +139,17 @@ CASES = [
         "POST", CONNECT, ALICE, CONNECT_BODY, fake(connected=SettingsOff()), 503, id="connect-503"
     ),
     pytest.param("PUT", MODEL, {}, SAVE_BODY, fake(), 401, id="save-401"),
-    pytest.param("PUT", MODEL, BOB, SAVE_BODY, fake(), 403, id="save-403"),
+    pytest.param("PUT", MODEL, CAROL, SAVE_BODY, fake(), 403, id="save-403"),
     pytest.param("PUT", MODEL, ALICE, SAVE_BODY, fake(), 200, id="save-200"),
     pytest.param("PUT", MODEL, ALICE, SAVE_BODY, fake(saved=PROBLEM), 200, id="save-problem"),
     pytest.param("PUT", MODEL, ALICE, SAVE_BODY, fake(saved=KeyNeeded("x")), 409, id="save-409"),
     pytest.param("PUT", MODEL, ALICE, SAVE_BODY, fake(saved=RuntimeDown()), 502, id="save-502"),
     pytest.param("PUT", MODEL, ALICE, SAVE_BODY, fake(saved=SettingsOff()), 503, id="save-503"),
     pytest.param("DELETE", MODEL, {}, None, fake(), 401, id="off-401"),
-    pytest.param("DELETE", MODEL, BOB, None, fake(), 403, id="off-403"),
+    pytest.param("DELETE", MODEL, CAROL, None, fake(), 403, id="off-403"),
     pytest.param("DELETE", MODEL, ALICE, None, fake(off=SettingsOff()), 503, id="off-503"),
     pytest.param("POST", DECISION, {}, CONFIRM, fake(), 401, id="decide-401"),
-    pytest.param("POST", DECISION, CAROL, CONFIRM, fake(), 403, id="decide-not-approver"),
+    pytest.param("POST", DECISION, CAROL, CONFIRM, fake(), 403, id="decide-not-admin"),
     pytest.param("POST", DECISION, BOB, CONFIRM, fake(), 200, id="decide-200"),
     pytest.param(
         "POST", DECISION, ALICE, CONFIRM, fake(decided=OwnAddress()), 403, id="decide-own"
@@ -191,7 +191,7 @@ def view_as(
     return response.json()
 
 
-def test_an_approver_who_did_not_enter_the_address_can_decide():
+def test_an_admin_who_did_not_enter_the_address_can_decide():
     pending = view_as(BOB)["pending"]
     assert isinstance(pending, dict)
     assert (pending["you_can_decide"], pending["why_not"]) == (True, None)
@@ -201,18 +201,20 @@ def test_the_person_who_entered_the_address_is_told_why_not():
     pending = view_as(ALICE)["pending"]
     assert isinstance(pending, dict)
     assert pending["you_can_decide"] is False
-    assert pending["why_not"] == "You entered this address, so another Approver must confirm it."
+    assert pending["why_not"] == "You entered this address, so another Admin must confirm it."
 
 
-def test_an_operator_who_is_not_an_approver_is_told_why_not():
+def test_an_operator_who_is_not_an_admin_is_told_why_not():
     pending = view_as(CAROL)["pending"]
     assert isinstance(pending, dict)
-    assert pending["why_not"] == "Only an Approver can confirm an address."
+    assert pending["why_not"] == "Only an Admin can confirm an address."
 
 
-def test_only_operators_may_change_settings():
+def test_only_admins_may_change_settings():
+    """ADR 0069: Alice and Bob are the dev seed's Admins, and Carol is an Operator only."""
     assert view_as(ALICE)["you_can_change"] is True
-    assert view_as(BOB)["you_can_change"] is False
+    assert view_as(BOB)["you_can_change"] is True
+    assert view_as(CAROL)["you_can_change"] is False
 
 
 def test_the_view_never_holds_the_sealed_key():
@@ -318,11 +320,11 @@ GITHUB_ENDING = a_check(
 
 CONNECTION_CASES = [
     pytest.param("GET", CONNECTIONS, {}, 401, id="list-401"),
-    pytest.param("GET", CONNECTIONS, BOB, 200, id="list-approver-200"),
-    pytest.param("GET", CONNECTIONS, ALICE, 200, id="list-operator-200"),
+    pytest.param("GET", CONNECTIONS, CAROL, 200, id="list-operator-200"),
+    pytest.param("GET", CONNECTIONS, ALICE, 200, id="list-admin-200"),
     pytest.param("POST", CHECK_JIRA, {}, 401, id="check-401"),
-    pytest.param("POST", CHECK_JIRA, BOB, 403, id="check-approver-403"),
-    pytest.param("POST", CHECK_JIRA, ALICE, 200, id="check-operator-200"),
+    pytest.param("POST", CHECK_JIRA, CAROL, 403, id="check-operator-403"),
+    pytest.param("POST", CHECK_JIRA, BOB, 200, id="check-admin-200"),
     pytest.param("POST", CHECK_JIRA.replace("jira", "email"), ALICE, 404, id="check-404"),
 ]
 
@@ -340,12 +342,12 @@ def test_the_connection_routes_answer_the_status_and_declare_it(
 
 def test_a_check_that_is_refused_runs_nothing():
     app, fake_connections = with_connections(JIRA_WORKING)
-    for headers in ({}, BOB):
+    for headers in ({}, CAROL):
         TestClient(app).post(CHECK_JIRA, headers=headers)
     assert fake_connections.checked == []
 
 
-def test_an_operator_checks_one_connection_and_gets_its_result():
+def test_an_admin_checks_one_connection_and_gets_its_result():
     app, fake_connections = with_connections(JIRA_WORKING, GITHUB_ENDING)
     response = TestClient(app).post(CHECK_JIRA, headers=ALICE)
     assert fake_connections.checked == ["jira"]
@@ -365,11 +367,11 @@ def test_an_operator_checks_one_connection_and_gets_its_result():
 
 def test_the_list_says_who_may_check_and_shows_a_key_that_runs_out():
     app, _ = with_connections(JIRA_WORKING, GITHUB_ENDING)
-    as_operator = TestClient(app).get(CONNECTIONS, headers=ALICE).json()
-    as_approver = TestClient(app).get(CONNECTIONS, headers=BOB).json()
-    assert (as_operator["you_can_check"], as_approver["you_can_check"]) == (True, False)
-    assert [c["id"] for c in as_operator["connections"]] == ["jira", "github"]
-    assert as_operator["connections"][1]["expires_at"] == "2026-11-18T09:00:00Z"
+    as_admin = TestClient(app).get(CONNECTIONS, headers=ALICE).json()
+    as_operator = TestClient(app).get(CONNECTIONS, headers=CAROL).json()
+    assert (as_admin["you_can_check"], as_operator["you_can_check"]) == (True, False)
+    assert [c["id"] for c in as_admin["connections"]] == ["jira", "github"]
+    assert as_admin["connections"][1]["expires_at"] == "2026-11-18T09:00:00Z"
 
 
 def test_where_every_tell_goes_is_shown_and_the_flows_address_is_not():

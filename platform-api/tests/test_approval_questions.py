@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from platform_api.orchestration.approvals import ApprovalPolicy, ApprovalStep, OneOf
-from platform_api.orchestration.people import Person
+from platform_api.orchestration.people_store import PersonRow
 from platform_api.shared import Principal, Role, RunId, UserId
 from tests.declared import declared_status
 from tests.support import CAROL, SPEC
@@ -144,7 +144,7 @@ async def test_someone_the_gate_would_refuse_cannot_ask(lab: Lab, user: str, ref
 async def test_an_approver_whose_role_is_taken_away_cannot_ask(lab: Lab):
     run_id = await waiting_run(lab, await workflow(lab), by="alice")
     approval_id = (await approval_of(lab, run_id))["approval_id"]
-    assert isinstance(await lab.people.remove_approver(ALICE_NOW, "dave"), Person)
+    assert isinstance(await lab.people.remove_approver(ALICE_NOW, "dave"), PersonRow)
 
     refused = await ask(lab, "dave", approval_id, "Can I still ask?")
 

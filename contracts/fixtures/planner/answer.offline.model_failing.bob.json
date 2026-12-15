@@ -3,7 +3,7 @@
   "trace_id": null,
   "answer": "offline",
   "why": "model_failing",
-  "message": "I can\u2019t answer questions just now. AI Singapore gateway answered 400 to the last call. Ask an Operator to fix the AI model in Settings.",
+  "message": "I can\u2019t answer questions just now. AI Singapore gateway answered 400 to the last call. Ask an Admin to fix the AI model in Settings.",
   "starters": [
     {
       "name": "Keep our software up to date",

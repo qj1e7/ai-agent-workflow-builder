@@ -666,7 +666,7 @@ def replies(*texts: str) -> list[AIMessage]:
 
 APPROVAL = "is-approval-on"
 ON_BY_DEFAULT = (
-    "Approval is on by default. Only an Approver turns it off or on, in Settings, Approval."
+    "Approval is on by default. Only an Admin turns it off or on, in Settings, Approval."
 )
 """A true line: ADR 0061 has the switch on by default. The facts never hold the switch, so the
 reply can't say whether it is on now."""

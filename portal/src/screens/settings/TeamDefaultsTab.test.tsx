@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import alice from '../../../../contracts/fixtures/settings/team-defaults.alice.json'
-import bob from '../../../../contracts/fixtures/settings/team-defaults.bob.json'
+import carol from '../../../../contracts/fixtures/settings/team-defaults.carol.json'
 import systems from '../../../../contracts/fixtures/settings/systems.alice.json'
 import { ApiProvider } from '../../api/context'
 import type { ApiClient } from '../../api/client'
@@ -15,9 +15,9 @@ import { SettingsTabs } from './SettingsTabs'
 import { TeamDefaultsPanel } from './TeamDefaultsTab'
 
 const ALICE = alice as TeamDefaultsOut
-const BOB = bob as TeamDefaultsOut
-const ALICE_ME: Me = { id: 'alice', display: 'Alice', roles: ['operator'], on_list: true }
-const BOB_ME: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
+const CAROL = carol as TeamDefaultsOut
+const ALICE_ME: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver', 'admin'], on_list: true }
+const CAROL_ME: Me = { id: 'carol', display: 'Carol', roles: ['operator'], on_list: true }
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
@@ -102,20 +102,20 @@ describe('the Team defaults tab', () => {
     expect(text(panel(ALICE, 'jira_project', 'That isn’t one of the choices.'))).toContain('That isn’t one of the choices.')
   })
 
-  it('shows Bob the rows and the changes, and nothing to press', () => {
-    expect(BOB.you_can_change).toBe(false)
-    const html = tab(BOB_ME, BOB)
-    expect(text(html)).toContain('Operators change these.')
+  it('shows Carol, an Operator who is no Admin, the rows and the changes, and nothing to press', () => {
+    expect(CAROL.you_can_change).toBe(false)
+    const html = tab(CAROL_ME, CAROL)
+    expect(text(html)).toContain('Admins change these.')
     expect(html).not.toContain('Change Jira project')
     expect(html).not.toContain('<input')
-    expect(buttons(panel(BOB, 'jira_project'))).toEqual([])
+    expect(buttons(panel(CAROL, 'jira_project'))).toEqual([])
   })
 
   it('shows Alice the tab through Settings, with Change on two rows', () => {
     const html = tab(ALICE_ME, ALICE)
     expect(html).toContain('aria-pressed="true"')
     expect(html).toContain('aria-label="Change Jira project"')
-    expect(text(html)).not.toContain('Operators change these.')
+    expect(text(html)).not.toContain('Admins change these.')
   })
 
   it('sends the value, or null for Ask each time, to the key’s own address', async () => {

@@ -25,12 +25,14 @@ import { createDevSession } from '../../api/session'
 import type { ConfirmationOut, ConnectionOut, Me, ModelOut, MyN8nOut, PersonOut, SystemOut, SystemsView } from '../../api/types'
 import { MODEL_READ_ONLY_WORDS, NO_MODEL_WORDS, notNowWords } from './ModelTab'
 import { PEOPLE_LEAD } from './PeopleTab'
-import { n8nAccessWords, ONLY_OPERATORS_WORDS, SETTINGS_OFF_WORDS, settingsErrorWords } from './settings'
+import { n8nAccessWords, ONLY_ADMINS_WORDS, SETTINGS_OFF_WORDS, settingsErrorWords } from './settings'
 import { SettingsTabs } from './SettingsTabs'
 
-const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'], on_list: true }
-const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
+const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver', 'admin'], on_list: true }
+const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver', 'admin'], on_list: true }
 const CAROL: Me = { id: 'carol', display: 'Carol', roles: ['operator'], on_list: true }
+/** An Approver who is no Admin, so Settings are read only. */
+const ERIN: Me = { id: 'erin', display: 'Erin', roles: ['approver'], on_list: true }
 
 const ALICE_SYSTEMS = systemsAlice as SystemsView
 const withSystem = (id: string, change: Partial<SystemOut>): SystemsView => ({ ...ALICE_SYSTEMS, added: ALICE_SYSTEMS.added.map((s) => (s.system === id ? { ...s, ...change } : s)) })
@@ -133,7 +135,7 @@ describe('the Settings tabs', () => {
   it('mark the tabs that need the viewer', () => {
     const bob = render({ me: BOB, model: pendingBob, confirmations: confirmationsBob.confirmations as ConfirmationOut[] })
     expect(bob.match(/\(needs you\)/g)).toHaveLength(2)
-    const alice = render({ model: pendingAlice, confirmations: confirmationsAlice.confirmations as ConfirmationOut[] })
+    const alice = render({ model: pendingAlice, confirmations: approverOnly(confirmationsAlice) })
     expect(alice).not.toContain('(needs you)')
   })
 
@@ -261,13 +263,13 @@ describe('the AI model tab', () => {
     expect(main).not.toContain('Leave it empty')
   })
 
-  it('shows a new address waiting for an Approver to the person who entered it, who cannot confirm it', () => {
+  it('shows a new address waiting for a second Admin to the person who entered it, who cannot confirm it', () => {
     const html = render({ model: pendingAlice })
     const main = text(html)
-    expect(main).toContain('A new address is waiting for an Approver')
+    expect(main).toContain('A new address is waiting for a second Admin')
     expect(main).toContain('https://ai-gateway.ncs.example/v1 · ncs-llm-small. Entered by Alice.')
     expect(main).toContain('runs keep using claude-haiku-5-5')
-    expect(main).toContain('You entered this address, so another Approver must confirm it.')
+    expect(main).toContain('You entered this address, so another Admin must confirm it.')
     expect(buttonsIn(html)).not.toContain('Confirm address')
   })
 
@@ -282,12 +284,19 @@ describe('the AI model tab', () => {
     expect(notNowWords(null)).toBe('You said not now. Agent workflows can’t run, and only the Software watchlist’s summary uses a simple template.')
   })
 
-  it('lets an Approver who did not ask confirm the address or say not now, read-only otherwise', () => {
+  it('lets a second Admin who did not ask confirm the address or say not now', () => {
     const html = render({ me: BOB, model: pendingBob })
     expect(buttonsIn(html)).toEqual(expect.arrayContaining(['Not now', 'Confirm address']))
+  })
+
+  it('is read only for an Operator or an Approver who is no Admin, who can’t confirm the address either', () => {
+    const pending = { ...pendingBob.pending, you_can_decide: false, why_not: 'Only an Admin can confirm an address.' }
+    const html = render({ me: CAROL, model: { ...pendingBob, you_can_change: false, pending } })
+    expect(buttonsIn(html)).not.toContain('Confirm address')
     const main = text(html)
     expect(main).toContain(MODEL_READ_ONLY_WORDS)
-    expect(main).toContain(ONLY_OPERATORS_WORDS)
+    expect(main).toContain(ONLY_ADMINS_WORDS)
+    expect(main).toContain('Only an Admin can confirm an address.')
     expect(html).not.toContain('<form')
     expect(html).not.toContain('<select')
     expect(html).not.toContain('<input')
@@ -324,27 +333,37 @@ describe('the People and permissions tab', () => {
     expect(text(bob)).toContain('Operator for Bob')
   })
 
-  it('shows a pending Approver to the Operator who asked, who cannot confirm it', () => {
+  it('shows a pending Approver to the Admin who asked, who cannot confirm it', () => {
     const html = render({ tab: 'people', confirmations: approverOnly(confirmationsAlice) })
     const dave = rowOf(html, 'Dave')
-    expect(text(dave)).toContain('Approver: waiting for another Approver to confirm')
-    expect(text(dave)).toContain('Asked by you, so another Approver must confirm it.')
+    expect(text(dave)).toContain('Approver: waiting for a second Admin to confirm')
+    expect(text(dave)).toContain('Asked by you, so a second Admin must confirm it.')
     expect(buttonsIn(dave)).toEqual([])
     expect(boxOf(dave, 'person-per_01JD4VE-approver')).toContain('checked=""')
     expect(boxOf(dave, 'person-per_01JD4VE-approver')).toContain('disabled=""')
   })
 
-  it('shows the request to an Approver who did not ask, with Confirm and Not now', () => {
+  it('shows the request to an Admin who did not ask, with Confirm and Not now', () => {
     const html = render({ me: BOB, tab: 'people', confirmations: approverOnly(confirmationsBob) })
     const dave = rowOf(html, 'Dave')
-    expect(text(dave)).toContain('Approver: waiting for another Approver to confirm')
-    expect(buttonsIn(dave)).toEqual(['Not now for Dave', 'Confirm Dave as an Approver'])
+    expect(text(dave)).toContain('Approver: waiting for a second Admin to confirm')
+    expect(buttonsIn(dave)).toEqual(['Not now to Dave as an Approver', 'Confirm Dave as an Approver'])
   })
 
-  it('tells an Operator who is not an Approver that it waits for one', () => {
-    const forCarol = approverOnly(confirmationsAlice).map((entry) => ({ ...entry, why_not: 'not_an_approver' as const }))
+  it('shows a new Admin waiting, and the Admin who asked can’t confirm it', () => {
+    const html = render({ me: BOB, tab: 'people', confirmations: confirmationsBob.confirmations as ConfirmationOut[] })
+    const carol = rowOf(html, 'Carol')
+    expect(text(carol)).toContain('Admin: waiting for a second Admin to confirm')
+    expect(text(carol)).toContain('Asked by you, so a second Admin must confirm it.')
+    expect(buttonsIn(carol)).toEqual([])
+    const forAlice = rowOf(render({ tab: 'people', confirmations: confirmationsAlice.confirmations as ConfirmationOut[] }), 'Carol')
+    expect(buttonsIn(forAlice)).toEqual(['Not now to Carol as an Admin', 'Confirm Carol as an Admin'])
+  })
+
+  it('tells an Operator who is not an Admin that it waits for one', () => {
+    const forCarol = approverOnly(confirmationsAlice).map((entry) => ({ ...entry, why_not: 'not_an_admin' as const }))
     const dave = rowOf(render({ me: CAROL, tab: 'people', confirmations: forCarol }), 'Dave')
-    expect(text(dave)).toContain('Asked by Alice. Waiting for an Approver to confirm.')
+    expect(text(dave)).toContain('Asked by Alice. Waiting for a second Admin to confirm.')
     expect(buttonsIn(dave)).toEqual([])
   })
 
@@ -352,43 +371,49 @@ describe('the People and permissions tab', () => {
     const dave = rowOf(render({ tab: 'people', people: CONFIRMED }), 'Dave')
     expect(boxOf(dave, 'person-per_01JD4VE-approver')).toContain('checked=""')
     expect(boxOf(dave, 'person-per_01JD4VE-approver')).not.toContain('disabled')
-    expect(text(dave)).not.toContain('waiting for another Approver')
+    expect(text(dave)).not.toContain('waiting for a second Admin')
   })
 
-  it('shows someone an Approver said not now to as not an Approver, with nothing waiting', () => {
+  it('shows someone an Admin said not now to as not an Approver, with nothing waiting', () => {
     const dave = rowOf(render({ tab: 'people', people: NOT_NOW }), 'Dave')
     expect(boxOf(dave, 'person-per_01JD4VE-approver')).not.toContain('checked')
-    expect(text(dave)).not.toContain('waiting for another Approver')
+    expect(text(dave)).not.toContain('waiting for a second Admin')
   })
 
-  it('lets an Operator add a person and tick roles', () => {
+  it('lets an Admin add a person and tick roles', () => {
     const html = render({ tab: 'people' })
     const main = text(html)
     expect(main).toContain('Add a person')
     expect(html).toMatch(/<label for="add-email">Work email<\/label>/)
     expect(html).toMatch(/<label for="add-name">Name<\/label>/)
-    expect(checkboxes(html).filter((box) => box.includes('disabled') && !box.includes('-n8n'))).toEqual([checkboxes(html).find((box) => box.includes('per_01JD4VE-approver'))])
+    const waiting = ['person-carol-admin', 'person-per_01JD4VE-approver'].map((id) => checkboxes(html).find((box) => box.includes(`id="${id}"`)))
+    expect(checkboxes(html).filter((box) => box.includes('disabled') && !box.includes('-n8n'))).toEqual(waiting)
+    expect(text(html)).toContain('The Approver and Admin roles start once a second Admin confirms them.')
     expect(buttonsIn(html)).toContain('Add')
   })
 
-  it('is read-only for an Approver who is not an Operator: each person’s roles in words, and no control they can’t use', () => {
-    const html = render({ me: BOB, tab: 'people', people: CONFIRMED })
-    expect(text(html)).toContain(ONLY_OPERATORS_WORDS)
-    expect(checkboxes(html)).toEqual([])
-    expect(html).not.toMatch(/disabled=""|aria-disabled="true"/)
-    expect(text(rowOf(html, 'Alice'))).toContain('Operator and Approver')
-    expect(text(rowOf(html, 'Bob'))).toMatch(/You .*Approver$/)
-    expect(text(rowOf(html, 'Carol'))).toMatch(/Operator$/)
-    expect(text(rowOf(html, 'Dave'))).toMatch(/Operator and Approver$/)
-    expect(html).not.toContain('<form')
-    expect(buttonsIn(html).filter((name) => !['Connections', 'People', 'Advanced'].includes(name))).toEqual([])
+  it('is read-only for an Operator or an Approver who is not an Admin: each person’s roles in words, and no control they can’t use', () => {
+    for (const me of [CAROL, ERIN]) {
+      const html = render({ me, tab: 'people', people: CONFIRMED })
+      expect(text(html)).toContain(ONLY_ADMINS_WORDS)
+      expect(checkboxes(html)).toEqual([])
+      expect(html).not.toMatch(/disabled=""|aria-disabled="true"/)
+      expect(text(rowOf(html, 'Alice'))).toContain('Operator, Approver and Admin')
+      expect(text(rowOf(html, 'Bob'))).toMatch(/Approver and Admin$/)
+      expect(text(rowOf(html, 'Carol'))).toContain('Operator')
+      expect(text(rowOf(html, 'Dave'))).toMatch(/Operator and Approver$/)
+      expect(html).not.toContain('<form')
+      expect(buttonsIn(html).filter((name) => !['Connections', 'People', 'Advanced'].includes(name))).toEqual([])
+    }
   })
 
-  it('explains the rules, two Approvers and one Operator among them', () => {
+  it('explains the rules, two Approvers, two Admins and one Operator among them', () => {
     const main = text(render({ tab: 'people' }))
-    expect(main).toContain('Making someone an Approver needs another Approver to confirm it.')
+    expect(main).toContain('Making someone an Approver or an Admin needs a second Admin to confirm it.')
+    expect(main).toContain('A change to your own roles needs a second Admin to confirm it.')
     expect(main).toContain('At least 2 people are Approvers, so nobody has to approve their own work.')
-    expect(main).toContain('At least 1 person is an Operator, so someone can always change settings.')
+    expect(main).toContain('At least 2 people are Admins, so a second Admin can always confirm.')
+    expect(main).toContain('At least 1 person is an Operator, so someone can always set up workflows.')
   })
 
   it('keeps a history that names who asked and who decided', () => {
@@ -411,7 +436,7 @@ describe('n8n access on People and permissions', () => {
   const CAROL_ID = 'carol'
   const withCarol = (carol: Partial<PersonOut>) => PEOPLE.map((person) => (person.id === CAROL_ID ? { ...(personN8n as PersonOut), ...carol } : person))
 
-  it('lets an Operator tick it for an Operator who is not an Approver', () => {
+  it('lets an Admin tick it for an Operator who is not an Approver', () => {
     const html = render({ tab: 'people' })
     expect(boxFor(html, CAROL_ID)).not.toContain('disabled')
     expect(text(rowOf(html, 'Carol'))).toContain('n8n access for Carol')
@@ -432,7 +457,7 @@ describe('n8n access on People and permissions', () => {
     expect(hidden, 'the role labels for a screen reader stay out of sight').toContain(' for Carol')
   })
 
-  it('always lets an Operator end it, whatever else the person is waiting for', () => {
+  it('always lets an Admin end it, whatever else the person is waiting for', () => {
     const people = PEOPLE.map((person) => (person.id === DAVE_ID ? { ...person, n8n_access: true, n8n_account: 'ready' as const } : person))
     expect(boxFor(render({ tab: 'people', people }), DAVE_ID)).not.toContain('disabled')
   })
@@ -445,8 +470,8 @@ describe('n8n access on People and permissions', () => {
   })
 
   it('says n8n access in words for someone who can only read the page', () => {
-    const html = render({ me: BOB, tab: 'people', people: withCarol({}) })
-    expect(text(rowOf(html, 'Carol'))).toMatch(/Operator, n8n access$/)
+    const html = render({ me: ERIN, tab: 'people', people: withCarol({}) })
+    expect(text(rowOf(html, 'Carol'))).toContain('Operator, n8n access')
     expect(checkboxes(html)).toEqual([])
   })
 
@@ -510,10 +535,10 @@ describe('the Settings tabs, in the taste pass', () => {
     expect(rules).not.toContain('<svg')
   })
 
-  it('give every row the same three role slots, so the boxes line up', () => {
+  it('give every row the same four role slots, so the boxes line up', () => {
     const html = render({ tab: 'people' })
     for (const name of ['Alice', 'Carol']) expect(rowOf(html, name)).toMatch(/class="[^"]*roles[^"]*"/)
-    expect(rowOf(html, 'Carol').match(/class="[^"]*roleSlot[^"]*"/g)).toHaveLength(3)
-    expect(rowOf(html, 'Alice').match(/class="[^"]*roleSlot[^"]*"/g)).toHaveLength(3)
+    expect(rowOf(html, 'Carol').match(/class="[^"]*roleSlot[^"]*"/g)).toHaveLength(4)
+    expect(rowOf(html, 'Alice').match(/class="[^"]*roleSlot[^"]*"/g)).toHaveLength(4)
   })
 })

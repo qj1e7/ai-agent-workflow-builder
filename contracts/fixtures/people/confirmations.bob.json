@@ -9,7 +9,10 @@
         "display": "Dave",
         "email": "per_01JD4VE@example.test"
       },
-      "digest": "sha256:83d33ed77ef758457237deb4eb985601bcc16b3daf37925d44161a3208663c0a",
+      "role": "approver",
+      "on": true,
+      "ends_at": null,
+      "digest": "sha256:ff4a8300e920d436ddfe12ee65a311f72834a4e76449253936fffea2b7d5094c",
       "asked_by": "alice",
       "asked_by_name": "Alice",
       "asked_at": "2026-11-09T03:41:00Z",
@@ -17,10 +20,32 @@
       "why_not": null
     },
     {
+      "confirmation_id": "cfm_01JC4R0L",
+      "kind": "admin",
+      "summary": "Make Carol an Admin",
+      "about": {
+        "id": "carol",
+        "display": "Carol",
+        "email": "carol@example.test"
+      },
+      "role": "admin",
+      "on": true,
+      "ends_at": null,
+      "digest": "sha256:7290c0a9ad328a286f4f66cfdac3a7bd94a18708e6bc96573dda2591320bc5be",
+      "asked_by": "bob",
+      "asked_by_name": "Bob",
+      "asked_at": "2026-11-09T03:41:00Z",
+      "you_can_decide": false,
+      "why_not": "you_asked"
+    },
+    {
       "confirmation_id": "cfm_01JADDR",
       "kind": "model_address",
       "summary": "Use ncs-llm-small at ai-gateway.ncs.example",
       "about": null,
+      "role": null,
+      "on": null,
+      "ends_at": null,
       "digest": "sha256:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
       "asked_by": "alice",
       "asked_by_name": "Alice",

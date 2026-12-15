@@ -236,13 +236,17 @@ describe('the acting banner', () => {
     expect(column(ALICE)).not.toContain('Acting as')
   })
 
-  it('stacks above the approval line while approval is off, each with its own link', () => {
-    const html = column({ ...(meApprovalOff as Me), real_person: { id: 'alice', display: 'Alice' }, display: 'Bob', roles: ['approver'] })
+  it('stacks above the approval line while approval is off, and only an Admin gets the Settings link', () => {
+    const acted = { ...(meApprovalOff as Me), real_person: { id: 'alice', display: 'Alice' }, display: 'Bob' }
+    const html = column({ ...acted, roles: ['approver'] })
     const acting = html.indexOf('Acting as Bob, Approver.')
     const off = html.indexOf('Approval is off.')
     expect(acting).toBeGreaterThan(-1)
     expect(off).toBeGreaterThan(acting)
     expect(html).toContain('Back to me')
-    expect(html).toContain('Change it in Settings')
+    expect(html).not.toContain('Change it in Settings')
+    const admin = column({ ...acted, roles: ['approver', 'admin'] })
+    expect(admin).toContain('Back to me')
+    expect(admin).toContain('Change it in Settings')
   })
 })

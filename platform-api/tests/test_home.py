@@ -68,7 +68,9 @@ from tests.test_orchestrator import Harness, open_harness
 
 pytestmark = pytest.mark.anyio
 
-ALICE_NOW = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER}), "Alice")
+ALICE_NOW = Principal(
+    UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER, Role.ADMIN}), "Alice"
+)
 DAVE = SeedPerson(
     UserId("dave"), "dave@example.test", "Dave", frozenset({Role.OPERATOR, Role.APPROVER})
 )
@@ -378,7 +380,7 @@ async def test_an_approver_whose_role_is_taken_away_loses_the_item_at_once(lab: 
     run_id = await waiting_run(lab, await workflow(lab))
     assert await lab.run_ids("dave", "approvals") == [run_id]
 
-    assert isinstance(await lab.people.remove_approver(ALICE_NOW, "dave"), Person)
+    assert isinstance(await lab.people.remove_approver(ALICE_NOW, "dave"), PersonRow)
 
     assert (await lab.home("dave"))["approvals"] == []
 
@@ -789,7 +791,7 @@ async def test_a_declined_test_run_leaves_needs_you_when_its_starter_is_no_longe
     run_id = await declined_run(lab, use_case_id, "dave", test=True, reason="Wrong version")
     assert await lab.run_ids("dave", "declined") == [run_id]
 
-    assert isinstance(await lab.people.set_operator(ALICE_NOW, "dave", False), Person)
+    assert isinstance(await lab.people.set_operator(ALICE_NOW, "dave", False), PersonRow)
 
     home = await lab.home("dave")
     assert (home["declined"], home["declined_total"]) == ([], 0)
@@ -1088,7 +1090,7 @@ async def test_home_shows_an_operator_the_connections_that_do_not_work_and_start
     assert [lab.rig.probes[id].calls for id in ("jira", "github", "teams")] == [1, 1, 0]
 
 
-async def test_home_lists_no_ai_model_for_an_operator_while_none_is_set_up(lab: Lab):
+async def test_home_lists_no_ai_model_for_an_admin_while_none_is_set_up(lab: Lab):
     lab.rig.probes["model"].reading = Reading("not_set_up", "No AI model is turned on.")
     (item,) = (await lab.home("alice"))["connections"]
     assert (item["id"], item["state"], item["fix"]) == (
@@ -1096,14 +1098,15 @@ async def test_home_lists_no_ai_model_for_an_operator_while_none_is_set_up(lab: 
         "not_set_up",
         "Add an AI model under Settings, AI model.",
     )
-    assert (await lab.home("bob"))["connections"] == []
+    assert (await lab.home("carol"))["connections"] == []
 
 
-async def test_home_leaves_connections_to_the_operators(lab: Lab):
+async def test_home_leaves_connections_to_the_admins_who_fix_them(lab: Lab):
+    """ADR 0069: only an Admin changes Settings, so an Operator who is no Admin isn't asked."""
     lab.rig.probes["jira"].reading = DOWN
     await lab.rig.connections.check_now("jira")
-    assert (await lab.home("bob"))["connections"] == []
-    assert len((await lab.home("carol"))["connections"]) == 1
+    assert (await lab.home("carol"))["connections"] == []
+    assert len((await lab.home("bob"))["connections"]) == 1
 
 
 async def test_a_reply_is_in_the_askers_needs_you_list_until_they_open_it(lab: Lab):

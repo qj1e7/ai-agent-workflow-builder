@@ -4,7 +4,7 @@ import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
 import dayOne from '../../../../contracts/fixtures/builder/home.day-one.json'
 import declinedTest from '../../../../contracts/fixtures/builder/home.alice.declined-test.json'
 import questionForAlice from '../../../../contracts/fixtures/builder/home.alice.question.json'
-import type { AddressItem, ApprovalItem, ConnectionItem, FollowingUpItem, HomeOut, LiveCheckItem, NeedsPage, ReplyView, StoppedItem, WaitingItem } from '../../api/types'
+import type { AddressItem, ApprovalItem, ConfirmationItem, ConnectionItem, FollowingUpItem, HomeOut, LiveCheckItem, NeedsPage, ReplyView, StoppedItem, WaitingItem } from '../../api/types'
 import { withNeedsPages } from '../../api/homeQueries'
 import capabilities from '../../../../contracts/fixtures/planner/capabilities.json'
 import missingRepo from '../../../../contracts/fixtures/troubleshooting/missing-repo.json'
@@ -282,6 +282,20 @@ describe('each item in words', () => {
     expect(wordsOf(approver, NOW)).toMatchObject({ tone: 'tool', title: 'Confirm Dave as an Approver', meta: 'Asked by Alice, Mon 9 Nov, 11:41' })
     expect(wordsOf(address, NOW)).toMatchObject({ tone: 'tool', title: 'Confirm a new AI model address', meta: 'Use ncs-llm-small at ai-gateway.ncs.example · Asked by Alice' })
     expect(wordsOf(address, NOW).note).toContain('Until you confirm it, runs keep using the current model.')
+  })
+
+  it('asks a second Admin to confirm a new Admin, someone giving up a role, and turning approval off (ADR 0069)', () => {
+    const asked = { ...(approver.item as ConfirmationItem) }
+    const as = (item: Partial<ConfirmationItem>) => ({ ...approver, item: { ...asked, ...item } }) as Need
+    expect(wordsOf(as({ kind: 'admin', about_name: 'Carol' }), NOW)).toMatchObject({ title: 'Confirm Carol as an Admin', note: 'Admins change Settings and confirm each other’s setup changes.' })
+    expect(wordsOf(as({ kind: 'operator', about_name: 'Bob', on: false }), NOW)).toMatchObject({ title: 'Confirm Bob giving up the Operator role', note: null })
+    const off = as({ kind: 'approval_off', about_name: null, on: false, summary: 'Turn approval off', asked_by_name: 'Bob' })
+    expect(wordsOf(off, NOW)).toMatchObject({ title: 'Confirm turning approval off', meta: 'Asked by Bob, Mon 9 Nov, 11:41' })
+    expect(wordsOf(off, NOW).note).toBe('Deploy to live would no longer wait for an Approver. The request ends after 24 hours.')
+    expect(lineOf(off, NOW)).toEqual({ tone: 'wait', subject: 'Bob', rest: 'asked to turn approval off', short: 'waits to be confirmed' })
+    expect(lineOf(as({ kind: 'admin', about_name: 'Bob', on: false }), NOW)).toMatchObject({ subject: 'Bob', rest: 'asked to give up the Admin role' })
+    expect(actionsOf(off)).toEqual([{ kind: 'open', label: 'Review in Settings', to: '/settings?tab=approval' }])
+    expect(actionsOf(as({ kind: 'admin' }))).toEqual([{ kind: 'open', label: 'Review in Settings', to: '/settings?tab=people' }])
   })
 
   it('says a run stopped, when, and the AI troubleshooter’s one sentence, the words its row and run say, and what to do', () => {

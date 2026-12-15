@@ -30,7 +30,7 @@ router = APIRouter()
 
 NOT_CONNECTED = "Teams posts can’t be read now."
 STATUS: dict[RefusedWhy, int] = {
-    "not_operator": 403,
+    "not_admin": 403,
     "cant_keep": 503,
     "no_hosts": 409,
     "refused": 422,

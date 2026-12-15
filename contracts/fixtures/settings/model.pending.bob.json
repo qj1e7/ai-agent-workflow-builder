@@ -1,7 +1,7 @@
 {
   "available": true,
   "unavailable_message": null,
-  "you_can_change": false,
+  "you_can_change": true,
   "active": {
     "provider": "AI Singapore gateway",
     "style": "anthropic",
@@ -54,7 +54,7 @@
       "at": "2026-11-09T03:40:00Z",
       "by": "alice",
       "confirmed_by": null,
-      "summary": "Alice asked to use ncs-llm-small at ai-gateway.ncs.example. An Approver must confirm the new address.",
+      "summary": "Alice asked to use ncs-llm-small at ai-gateway.ncs.example. Another Admin must confirm the new address.",
       "by_real": null,
       "confirmed_by_real": null
     },

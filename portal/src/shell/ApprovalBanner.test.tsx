@@ -8,7 +8,7 @@ import { ApiProvider } from '../api/context'
 import { createDevSession } from '../api/session'
 import type { Me } from '../api/types'
 import { setTeamZone } from '../screens/workflows/times'
-import { ApprovalBanner } from './ApprovalBanner'
+import { ApprovalBanner, turnedOffWords } from './ApprovalBanner'
 
 const asked: boolean[] = []
 const meRefresh: (number | undefined)[] = []
@@ -78,14 +78,15 @@ describe('the approval-off banner', () => {
     expect(render(ALICE, 'planned')).toBe('')
   })
 
-  it('says who turned it off and when, once the switch is ready', () => {
+  it('says who turned it off, the second Admin who confirmed it, and when, once the switch is ready', () => {
     const html = render(ALICE)
     expect(html).toContain('role="status"')
-    expect(text(html)).toContain('Approval is off. Workflows go live without an Approver. Bob turned it off today, 10:12.')
+    expect(text(html)).toContain('Approval is off. Workflows go live without an Approver. Bob turned it off today, 10:12, and Alice confirmed it.')
     expect(html).toContain('<b>Approval is off.</b>')
+    expect(turnedOffWords({ by_name: 'Bob', confirmed_by_name: null }, 'today, 10:12')).toBe('Bob turned it off today, 10:12.')
   })
 
-  it('gives an Approver the link to the Approval tab', () => {
+  it('gives an Admin the link to the Approval tab', () => {
     const html = render(ALICE)
     expect(html).toMatch(/<a [^>]*href="\/settings\?tab=approval"[^>]*>Change it in Settings<\/a>/)
   })

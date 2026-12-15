@@ -1,4 +1,9 @@
-"""People and their roles (ADR 0029). The rules are pure; the store applies them under a lock."""
+"""People and their roles (ADR 0029, as ADR 0069 narrows it). The rules are pure; the store applies
+them under a lock.
+
+An Admin changes them. Making someone an Operator, or ending it, happens at once. Making someone
+an Approver or an Admin, and any change to your own roles, waits for a second Admin. Ending
+someone else's role happens at once. At least one Operator, two Approvers and two Admins stay."""
 
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -51,15 +56,15 @@ class Person:
 
 
 class PeopleRefusal(Enum):
-    NOT_AN_OPERATOR = "not_an_operator"
+    NOT_AN_ADMIN = "not_an_admin"
     BAD_EMAIL = "bad_email"
     ALREADY_ON_THE_LIST = "already_on_the_list"
     NO_ROLE = "no_role"
-    OWN_OPERATOR_ROLE = "own_operator_role"
     LAST_OPERATOR = "last_operator"
     TWO_APPROVERS = "two_approvers"
     TWO_ADMINS = "two_admins"
     ALREADY_AN_APPROVER = "already_an_approver"
+    ALREADY_AN_ADMIN = "already_an_admin"
     ALREADY_ASKED = "already_asked"
     CONFIRMATION_WAITING = "confirmation_waiting"
     YOURSELF = "yourself"
@@ -67,20 +72,20 @@ class PeopleRefusal(Enum):
 
 
 REFUSAL_MESSAGES: dict[PeopleRefusal, str] = {
-    PeopleRefusal.NOT_AN_OPERATOR: "Only an Operator can change people and roles.",
+    PeopleRefusal.NOT_AN_ADMIN: "Only an Admin can change Settings.",
     PeopleRefusal.BAD_EMAIL: "Enter a work email address.",
     PeopleRefusal.ALREADY_ON_THE_LIST: "Someone with this email is already on the list.",
     PeopleRefusal.NO_ROLE: "Everyone needs at least one role.",
-    PeopleRefusal.OWN_OPERATOR_ROLE: "You cannot remove your own Operator role.",
     PeopleRefusal.LAST_OPERATOR: "At least one person must stay an Operator.",
     PeopleRefusal.TWO_APPROVERS: (
         "At least two people must stay Approvers, so nobody approves their own work."
     ),
     PeopleRefusal.TWO_ADMINS: "At least two people must stay Admins.",
     PeopleRefusal.ALREADY_AN_APPROVER: "This person is already an Approver.",
-    PeopleRefusal.ALREADY_ASKED: "An Approver has already been asked to confirm this person.",
+    PeopleRefusal.ALREADY_AN_ADMIN: "This person is already an Admin.",
+    PeopleRefusal.ALREADY_ASKED: "This change is already waiting for another Admin to confirm it.",
     PeopleRefusal.CONFIRMATION_WAITING: (
-        "An Approver is still deciding this person’s Approver role. Ask them to say not now first."
+        "A change to this role is waiting for another Admin to confirm it. Say not now to it first."
     ),
     PeopleRefusal.YOURSELF: "You cannot remove yourself from the list.",
     PeopleRefusal.N8N_OPERATORS_ONLY: (
@@ -106,10 +111,22 @@ class Changed:
 
 
 @dataclass(frozen=True)
+class Asked:
+    """A role change that waits for a second Admin (ADR 0069, section 3). Until one confirms it,
+    the person's roles stay as they are."""
+
+    person: Person
+    role: Role
+    on: bool
+    summary: str
+
+
+@dataclass(frozen=True)
 class Added:
     person: Person
     summary: str
-    ask_approver: bool
+    ask: tuple[Role, ...]
+    """The roles that wait for a second Admin: Approver, Admin, or both."""
 
 
 @dataclass(frozen=True)
@@ -152,9 +169,9 @@ def _same_email(a: str, b: str) -> bool:
     return a.strip().lower() == b.strip().lower()
 
 
-def _an_operator(actor: Person) -> Refused | None:
+def _an_admin(actor: Person) -> Refused | None:
     if not (actor.on_list and may_change_settings(actor.roles)):
-        return Refused(PeopleRefusal.NOT_AN_OPERATOR)
+        return Refused(PeopleRefusal.NOT_AN_ADMIN)
     return None
 
 
@@ -186,14 +203,16 @@ def add_person(
     approver: bool,
     now: datetime,
     new_person_id: Callable[[], UserId],
+    admin: bool = False,
 ) -> Added | Refused:
-    if (refused := _an_operator(actor)) is not None:
+    """The Operator role starts at once. The Approver and Admin roles wait for a second Admin."""
+    if (refused := _an_admin(actor)) is not None:
         return refused
     email = email.strip()
     display = display.strip()[:MAX_DISPLAY_CHARS]
     if not valid_email(email):
         return Refused(PeopleRefusal.BAD_EMAIL)
-    if not display or not (operator or approver):
+    if not display or not (operator or approver or admin):
         return Refused(PeopleRefusal.NO_ROLE)
     existing = next((p for p in people if _same_email(p.email, email)), None)
     if existing is not None and existing.on_list:
@@ -210,17 +229,63 @@ def add_person(
             added_by=actor.id,
             added_at=now,
         )
-    summary = f"{actor.display} added {display} ({email})"
-    if operator:
-        summary += " as an Operator"
-    if approver:
-        summary += (
-            f"{' and' if operator else ','} asked to make {display} an Approver. "
-            "Another Approver must confirm."
-        )
-    else:
-        summary += "."
-    return Added(person, summary, ask_approver=approver)
+    ask = tuple(role for role, on in ((Role.APPROVER, approver), (Role.ADMIN, admin)) if on)
+    # Each role asked for gets a line of its own, which its decision follows (asked_words).
+    summary = f"{actor.display} added {display} ({email}){' as an Operator' if operator else ''}."
+    return Added(person, summary, ask)
+
+
+def a_role(role: Role) -> str:
+    """A role with its article: "an Operator", "an Approver", "an Admin"."""
+    named = ROLE_NAMES[role]
+    return f"an {named}" if named[0] in "AEIOU" else f"a {named}"
+
+
+def asked_words(actor: Person, person: Person, role: Role, on: bool) -> str:
+    """The settings history's line when a role change starts to wait for a second Admin."""
+    if person.id == actor.id:
+        act = f"become {a_role(role)}" if on else f"give up the {ROLE_NAMES[role]} role"
+        return f"{actor.display} asked to {act}. Another Admin must confirm."
+    return (
+        f"{actor.display} asked to make {person.display} {a_role(role)}. "
+        "Another Admin must confirm."
+    )
+
+
+def _held(person: Person, role: Role) -> bool:
+    return role in person.roles
+
+
+def ending_refused(people: Sequence[Person], person: Person, role: Role) -> Refused | None:
+    """Ending this role now would leave fewer than the minimums, or the person with no role.
+    Asked again when a second Admin confirms the end of your own role."""
+    if role is Role.OPERATOR and len(operators(people)) - 1 < MIN_OPERATORS:
+        return Refused(PeopleRefusal.LAST_OPERATOR)
+    if role is Role.APPROVER and len(approvers(people)) - 1 < MIN_APPROVERS:
+        return Refused(PeopleRefusal.TWO_APPROVERS)
+    if role is Role.ADMIN and len(admins(people)) - 1 < MIN_ADMINS:
+        return Refused(PeopleRefusal.TWO_ADMINS)
+    if not person.roles - {role}:
+        return Refused(PeopleRefusal.NO_ROLE)
+    return None
+
+
+def with_role(person: Person, role: Role, on: bool) -> tuple[Person, str]:
+    """The person with the role given or ended, and the sentence about n8n access it ends:
+    only an Operator who is no Approver holds it."""
+    match role, on:
+        case Role.OPERATOR, True:
+            return replace(person, is_operator=True), ""
+        case Role.OPERATOR, False:
+            ended = _access_ended(person, "only Operators can have it")
+            return replace(person, is_operator=False, n8n_access=False), ended
+        case Role.APPROVER, True:
+            return grant_approver(person)
+        case Role.APPROVER, False:
+            return replace(person, is_approver=False), ""
+        case Role.ADMIN, on:
+            return replace(person, is_admin=on), ""
+    raise AssertionError(role)
 
 
 def _restored(
@@ -243,69 +308,91 @@ def _restored(
     )
 
 
+type Pending = Collection[tuple[Role, UserId]]
+"""The role changes waiting for a second Admin: which role, and whose."""
+
+
 def set_operator(
-    actor: Person, people: Sequence[Person], person: Person, on: bool
-) -> Changed | Refused:
-    if (refused := _an_operator(actor)) is not None:
-        return refused
-    if on:
-        if person.is_operator:
-            return Changed(person, None)
-        return Changed(
-            replace(person, is_operator=True), f"{actor.display} made {person.display} an Operator."
-        )
-    if person.id == actor.id:
-        return Refused(PeopleRefusal.OWN_OPERATOR_ROLE)
-    if not person.is_operator:
-        return Changed(person, None)
-    if len(operators(people)) - 1 < MIN_OPERATORS:
-        return Refused(PeopleRefusal.LAST_OPERATOR)
-    if not person.roles - {Role.OPERATOR}:
-        return Refused(PeopleRefusal.NO_ROLE)
-    return Changed(
-        replace(person, is_operator=False, n8n_access=False),
-        f"{actor.display} removed {person.display}’s Operator role."
-        + _access_ended(person, "only Operators can have it"),
-    )
+    actor: Person,
+    people: Sequence[Person],
+    person: Person,
+    on: bool,
+    pending: Pending = frozenset(),
+) -> Changed | Asked | Refused:
+    """Giving or ending someone else's Operator role happens at once. A change to your own waits
+    for a second Admin (ADR 0069, section 3)."""
+    return _set_role(actor, people, person, Role.OPERATOR, on, pending)
 
 
 def ask_approver(
-    actor: Person, people: Sequence[Person], person: Person, pending: Iterable[UserId]
-) -> Changed | Refused:
-    if (refused := _an_operator(actor)) is not None:
+    actor: Person, people: Sequence[Person], person: Person, pending: Pending
+) -> Asked | Refused:
+    if (refused := _an_admin(actor)) is not None:
         return refused
     if person.is_approver:
         return Refused(PeopleRefusal.ALREADY_AN_APPROVER)
-    if person.id in set(pending):
-        return Refused(PeopleRefusal.ALREADY_ASKED)
-    return Changed(
-        person,
-        f"{actor.display} asked to make {person.display} an Approver. "
-        "Another Approver must confirm.",
-    )
+    return _ask(actor, person, Role.APPROVER, True, pending)
 
 
 def remove_approver(
-    actor: Person, people: Sequence[Person], person: Person, pending: Iterable[UserId]
-) -> Changed | Refused:
-    if (refused := _an_operator(actor)) is not None:
+    actor: Person, people: Sequence[Person], person: Person, pending: Pending
+) -> Changed | Asked | Refused:
+    if (refused := _an_admin(actor)) is not None:
         return refused
-    if person.id in set(pending):
-        return Refused(PeopleRefusal.CONFIRMATION_WAITING)
-    if not person.is_approver:
+    return _set_role(actor, people, person, Role.APPROVER, False, pending)
+
+
+def ask_admin(
+    actor: Person, people: Sequence[Person], person: Person, pending: Pending
+) -> Asked | Refused:
+    if (refused := _an_admin(actor)) is not None:
+        return refused
+    if person.is_admin:
+        return Refused(PeopleRefusal.ALREADY_AN_ADMIN)
+    return _ask(actor, person, Role.ADMIN, True, pending)
+
+
+def remove_admin(
+    actor: Person, people: Sequence[Person], person: Person, pending: Pending
+) -> Changed | Asked | Refused:
+    if (refused := _an_admin(actor)) is not None:
+        return refused
+    return _set_role(actor, people, person, Role.ADMIN, False, pending)
+
+
+def _ask(actor: Person, person: Person, role: Role, on: bool, pending: Pending) -> Asked | Refused:
+    if (role, person.id) in pending:
+        return Refused(PeopleRefusal.ALREADY_ASKED)
+    return Asked(person, role, on, asked_words(actor, person, role, on))
+
+
+def _set_role(
+    actor: Person, people: Sequence[Person], person: Person, role: Role, on: bool, pending: Pending
+) -> Changed | Asked | Refused:
+    """A change of one role. Only the Operator role is given at once, and only to someone else;
+    the store asks for the Approver and Admin roles through ask_approver and ask_admin."""
+    if (refused := _an_admin(actor)) is not None:
+        return refused
+    if (role, person.id) in pending:
+        own = person.id == actor.id
+        return Refused(PeopleRefusal.ALREADY_ASKED if own else PeopleRefusal.CONFIRMATION_WAITING)
+    if _held(person, role) == on:
         return Changed(person, None)
-    if len(approvers(people)) - 1 < MIN_APPROVERS:
-        return Refused(PeopleRefusal.TWO_APPROVERS)
-    if not person.roles - {Role.APPROVER}:
-        return Refused(PeopleRefusal.NO_ROLE)
-    return Changed(
-        replace(person, is_approver=False),
-        f"{actor.display} removed {person.display}’s Approver role.",
-    )
+    if not on and (refused := ending_refused(people, person, role)) is not None:
+        return refused
+    if person.id == actor.id:
+        return _ask(actor, person, role, on, pending)
+    assert on is False or role is Role.OPERATOR, "only the Operator role is given at once"
+    changed, ended = with_role(person, role, on)
+    if on:
+        summary = f"{actor.display} made {person.display} {a_role(role)}."
+    else:
+        summary = f"{actor.display} removed {person.display}’s {ROLE_NAMES[role]} role."
+    return Changed(changed, summary + ended)
 
 
 def set_n8n_access(actor: Person, person: Person, on: bool) -> Changed | Refused:
-    if (refused := _an_operator(actor)) is not None:
+    if (refused := _an_admin(actor)) is not None:
         return refused
     if on == person.n8n_access:
         return Changed(person, None)
@@ -330,7 +417,7 @@ def _access_ended(person: Person, because: str) -> str:
 def remove_person(
     actor: Person, people: Sequence[Person], person: Person, now: datetime
 ) -> Changed | Refused:
-    if (refused := _an_operator(actor)) is not None:
+    if (refused := _an_admin(actor)) is not None:
         return refused
     if person.id == actor.id:
         return Refused(PeopleRefusal.YOURSELF)
@@ -345,8 +432,9 @@ def remove_person(
     )
 
 
-def drop_if_roleless(person: Person, pending: Iterable[UserId], now: datetime) -> Changed | None:
-    if person.roles or not person.on_list or person.id in set(pending):
+def drop_if_roleless(person: Person, pending: Pending, now: datetime) -> Changed | None:
+    """Someone left with no role and no role waiting for them leaves the list."""
+    if person.roles or not person.on_list or any(who == person.id for _, who in pending):
         return None
     return Changed(
         _removed(person, now),

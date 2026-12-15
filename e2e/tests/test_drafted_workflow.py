@@ -170,7 +170,7 @@ def test_a_run_time_the_words_left_out_is_asked_and_never_guessed(api: Api, mock
     unread = answer(api, "carol", view, "run_time", typed="9", expect=(409,))
     assert unread["detail"].startswith("I couldn’t read a time in that.")
     key = answer(api, "carol", view, "run_time", typed="ghp_" + "a" * 36, expect=(409,))
-    assert key["detail"] == "Don’t paste keys here. An Operator adds keys in Settings."
+    assert key["detail"] == "Don’t paste keys here. An Admin adds keys in Settings."
 
     view = answer(api, "carol", view, "run_time", choice="09:00")
     assert setting_of(view, "run_time")["value"] == "every Monday at 9:00"

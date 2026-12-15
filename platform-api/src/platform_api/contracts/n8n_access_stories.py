@@ -75,7 +75,7 @@ RUN_ENDED = RUN.model_copy(
 
 def n8n_access_fixtures() -> dict[str, WireModel | list[WireModel]]:
     return {
-        "people/person.n8n-access.json": person_out(PersonRow(CAROL_IN_N8N, None), "ready"),
+        "people/person.n8n-access.json": person_out(PersonRow(CAROL_IN_N8N), "ready"),
         "people/refusal.n8n_operators_only.json": PeopleRefusalOut(
             refusal=PeopleRefusal.N8N_OPERATORS_ONLY,
             message="Only Operators can have n8n access, and Approvers never can.",

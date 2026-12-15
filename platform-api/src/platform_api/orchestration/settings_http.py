@@ -13,12 +13,14 @@ from platform_api.auth import (
 )
 from platform_api.orchestration.agents import ConnectResult, ModelProblem, ModelStyle
 from platform_api.orchestration.approval_switch import (
+    AlreadyAsked,
     ApprovalSwitch,
     NotConfirmed,
     Off,
-    OnlyAnApprover,
-    SwitchState,
+    OnlyAnAdmin,
+    SwitchNow,
 )
+from platform_api.orchestration.confirmations import APPROVAL_OFF_LASTS, DecideRefusal
 from platform_api.orchestration.connections import (
     ConnectionCheck,
     ConnectionId,
@@ -29,11 +31,12 @@ from platform_api.orchestration.http import current_connections
 from platform_api.orchestration.model_settings import (
     KNOWN_PROVIDERS,
     AddressDecided,
+    AskerGone,
     KeyNeeded,
     KnownProviderId,
     ModelSettings,
-    NoLongerAnOperator,
-    NotAnApprover,
+    NoLongerAnAdmin,
+    NotAnAdmin,
     NothingPending,
     OwnAddress,
     PendingChanged,
@@ -45,7 +48,7 @@ from platform_api.orchestration.model_settings import (
 )
 from platform_api.orchestration.teams_setup import Connected, TeamsSetup
 from platform_api.settings import Settings
-from platform_api.shared import Principal, Role, UserId, may_change_settings
+from platform_api.shared import Principal, UserId, may_change_settings
 from platform_api.wire import WireIn, WireModel, error_response
 
 router = APIRouter()
@@ -83,7 +86,7 @@ class ModelChangeOut(WireModel):
     at: datetime
     by: UserId = Field(description="Whose change it is: the person who made it, or who asked.")
     confirmed_by: UserId | None = Field(
-        default=None, description="The Approver who decided it, when a second person was needed."
+        default=None, description="The Admin who decided it, when a second Admin was needed."
     )
     summary: str
     by_real: UserId | None = Field(
@@ -141,7 +144,7 @@ class TellSetupOut(WireModel):
 
 class ConnectionsView(WireModel):
     connections: list[ConnectionOut]
-    you_can_check: bool = Field(description="True for an Operator.")
+    you_can_check: bool = Field(description="True for an Admin.")
     tell: TellSetupOut = Field(
         description="Where every Tell goes, as Settings, Teams posts holds it now (ADR 0063)."
     )
@@ -199,7 +202,7 @@ type SaveOut = Annotated[
 
 class AddressDecisionIn(WireIn):
     verdict: Literal["confirm", "decline"]
-    digest: str = Field(description="The digest of the waiting entry the Approver looked at.")
+    digest: str = Field(description="The digest of the waiting entry the Admin looked at.")
 
 
 def current_model_settings(request: Request) -> ModelSettings:
@@ -207,24 +210,15 @@ def current_model_settings(request: Request) -> ModelSettings:
     return settings
 
 
-def require_approver(principal: CurrentPrincipal) -> Principal:
-    if Role.APPROVER not in principal.roles:
-        raise HTTPException(
-            status_code=403, detail="Only an Approver can confirm an address. Ask an Approver."
-        )
-    return principal
-
-
 CurrentConnections = Annotated[Connections, Depends(current_connections)]
 CurrentModelSettings = Annotated[ModelSettings, Depends(current_model_settings)]
-Approver = Annotated[Principal, Depends(require_approver)]
 
 SETTINGS_OFF = error_response("Settings are off until SETTINGS_ENCRYPTION_KEY is set")
 RUNTIME_DOWN = error_response("The agent runtime did not answer, so nothing was checked")
 WRONG_SAVED_KEY = error_response("The saved key belongs to another address, or no longer opens")
 SAVE_REFUSED = error_response(
     "The saved key belongs to another address or no longer opens, or the person saving is no "
-    "longer an Operator"
+    "longer an Admin"
 )
 
 
@@ -246,12 +240,11 @@ def view_of(state: SettingsState, principal: Principal) -> ModelSettingsView:
     pending = None
     if state.pending is not None:
         own = state.pending.by == principal.user_id
-        approver = Role.APPROVER in principal.roles
         why_not = None
         if own:
             why_not = OwnAddress().message
-        elif not approver:
-            why_not = "Only an Approver can confirm an address."
+        elif not may_change_settings(principal.roles):
+            why_not = "Only an Admin can confirm an address."
         pending = PendingModelOut(
             **_model_out(state.pending).model_dump(),
             digest=state.pending.digest,
@@ -328,7 +321,7 @@ async def save_model(
             return SavedOut(seconds=test.seconds, text=test.text)
         case SettingsOff(message):
             raise HTTPException(status_code=503, detail=message)
-        case KeyNeeded(message) | NoLongerAnOperator(message):
+        case KeyNeeded(message) | NoLongerAnAdmin(message):
             raise HTTPException(status_code=409, detail=message)
         case RuntimeDown(message):
             raise HTTPException(status_code=502, detail=message)
@@ -343,30 +336,37 @@ async def save_model(
     responses={**SETTINGS_EDITORS_ONLY, 503: SETTINGS_OFF},
 )
 async def turn_model_off(principal: SettingsEditor, settings: CurrentModelSettings) -> Response:
-    if isinstance(off := await settings.turn_off(principal), SettingsOff):
-        raise HTTPException(status_code=503, detail=off.message)
-    return Response(status_code=204)
+    match await settings.turn_off(principal):
+        case SettingsOff(message):
+            raise HTTPException(status_code=503, detail=message)
+        case NoLongerAnAdmin(message):
+            # The role ended after the request was read: the 403 every Settings editor declares.
+            raise HTTPException(status_code=403, detail=message)
+        case None:
+            return Response(status_code=204)
 
 
 @router.post(
     "/api/v1/settings/model/address-decision",
     tags=["settings"],
+    description="A second Admin confirms or declines a new AI model address (ADR 0069, section "
+    "3). The Admin who entered it may not, and the asker must still be an Admin: either answers "
+    "403 with the reason in `detail`.",
     responses={
-        **SIGNED_IN,
-        403: error_response("Not an Approver, or the person who entered the address"),
+        **SETTINGS_EDITORS_ONLY,
         404: error_response("No address is waiting for confirmation"),
         409: error_response("The waiting address changed after it was seen"),
         503: SETTINGS_OFF,
     },
 )
 async def decide_address(
-    body: AddressDecisionIn, principal: Approver, settings: CurrentModelSettings
+    body: AddressDecisionIn, principal: SettingsEditor, settings: CurrentModelSettings
 ) -> ModelSettingsView:
     result = await settings.decide(principal, body.verdict == "confirm", body.digest)
     match result:
         case AddressDecided():
             return view_of(await settings.view(), principal)
-        case OwnAddress(message) | NotAnApprover(message):
+        case OwnAddress(message) | NotAnAdmin(message) | AskerGone(message):
             raise HTTPException(status_code=403, detail=message)
         case PendingChanged(message):
             raise HTTPException(status_code=409, detail=message)
@@ -392,7 +392,7 @@ def connection_out(check: ConnectionCheck) -> ConnectionOut:
 
 
 async def tell_out(settings: Settings, setup: TeamsSetup | None) -> TellSetupOut:
-    """Read when asked, since an Operator sets it on Settings, Teams posts (ADR 0063)."""
+    """Read when asked, since an Admin sets it on Settings, Teams posts (ADR 0063)."""
     if setup is None:
         return TellSetupOut(
             flow_set=settings.teams_tell_webhook_url is not None,
@@ -445,21 +445,42 @@ async def check_connection(
     return connection_out(checked)
 
 
+class ApprovalOffAskOut(WireModel):
+    confirmation_id: str
+    digest: str = Field(description="Quote it in the decision, so it applies to this request only.")
+    asked_by: UserId
+    asked_by_name: str
+    asked_at: datetime
+    ends_at: datetime = Field(
+        description="When the request ends, if no second Admin has confirmed it by then: 24 "
+        "hours after it was asked."
+    )
+    you_can_decide: bool
+    why_not: DecideRefusal | None = Field(
+        description="Why you may not decide it, such as you_asked. Null when you may."
+    )
+
+
 class ApprovalSwitchView(WireModel):
     on: bool = Field(description="Whether Deploy to live waits for an Approver.")
     last_change: ApprovalSwitchChange | None = Field(
-        description="Who last turned it off or on, and when. Null while it is on as the platform "
-        "was set up."
+        description="Who last turned it off or on, and when. While it is off, also the Admin who "
+        "confirmed it. Null while it is on as the platform was set up."
     )
-    you_can_change: bool = Field(description="True for an Approver.")
+    you_can_change: bool = Field(description="True for an Admin.")
+    waiting: ApprovalOffAskOut | None = Field(
+        default=None,
+        description="A request to turn approval off, while it waits for a second Admin. Approval "
+        "stays on until one confirms it (ADR 0069, section 4).",
+    )
 
 
 class ApprovalSwitchIn(WireIn):
     on: bool
     confirmed: bool = Field(
         default=False,
-        description="Turning approval off needs true, sent once the person confirmed. Turning it "
-        "on needs nothing.",
+        description="Asking to turn approval off needs true, sent once the person confirmed. "
+        "Turning it on needs nothing.",
     )
 
 
@@ -471,43 +492,65 @@ def current_approval_switch(request: Request) -> ApprovalSwitch:
 CurrentApprovalSwitch = Annotated[ApprovalSwitch, Depends(current_approval_switch)]
 
 
-def approval_view(state: SwitchState, principal: Principal) -> ApprovalSwitchView:
-    last = state.last
+def approval_view(now: SwitchNow, principal: Principal) -> ApprovalSwitchView:
+    last = now.state.last
+    waiting = now.waiting
     return ApprovalSwitchView(
-        on=not isinstance(state, Off),
+        on=not isinstance(now.state, Off),
         last_change=None
         if last is None
-        else ApprovalSwitchChange(by=last.by, by_name=last.by_name, at=last.at),
-        you_can_change=Role.APPROVER in principal.roles,
+        else ApprovalSwitchChange(
+            by=last.by,
+            by_name=last.by_name,
+            at=last.at,
+            confirmed_by=last.confirmed_by,
+            confirmed_by_name=last.confirmed_by_name,
+        ),
+        you_can_change=may_change_settings(principal.roles),
+        waiting=None
+        if waiting is None
+        else ApprovalOffAskOut(
+            confirmation_id=waiting.confirmation.id,
+            digest=waiting.confirmation.digest,
+            asked_by=waiting.confirmation.asked_by,
+            asked_by_name=waiting.asked_by_name,
+            asked_at=waiting.confirmation.asked_at,
+            ends_at=waiting.confirmation.asked_at + APPROVAL_OFF_LASTS,
+            you_can_decide=waiting.why_not is None,
+            why_not=waiting.why_not,
+        ),
     )
 
 
 @router.get(
     "/api/v1/settings/approval",
     tags=["settings"],
-    description="The approval switch (ADR 0061): whether Deploy to live waits for an Approver.",
+    description="The approval switch (ADR 0061, ADR 0069): whether Deploy to live waits for an "
+    "Approver, and a request to turn it off while one waits for a second Admin.",
     responses=SIGNED_IN,
 )
 async def get_approval(
     principal: CurrentPrincipal, switch: CurrentApprovalSwitch
 ) -> ApprovalSwitchView:
-    return approval_view(await switch.state(), principal)
+    return approval_view(await switch.view(principal), principal)
 
 
 @router.put(
     "/api/v1/settings/approval",
     tags=["settings"],
-    description="Turns the approval switch off or on. Only an Approver may, alone. Turning it "
-    "off needs `confirmed`. Each flip is in the settings history with who made it, and a repeat "
-    "changes nothing.",
+    description="An Admin turns approval on, at once, or asks to turn it off, which waits until "
+    "a second Admin confirms it with POST /api/v1/confirmations/{confirmation_id}/decisions "
+    "(ADR 0069, section 4). Asking needs `confirmed`. Turning approval on also ends a request to "
+    "turn it off. Each change is in the settings history, and a repeat changes nothing.",
     responses={
-        **SIGNED_IN,
-        403: error_response("Not an Approver, or not on the People list"),
-        409: error_response("Turning approval off without the confirm"),
+        **SETTINGS_EDITORS_ONLY,
+        409: error_response(
+            "Asking to turn approval off without the confirm, or another Admin already asked"
+        ),
     },
 )
 async def set_approval(
-    body: ApprovalSwitchIn, principal: CurrentPrincipal, switch: CurrentApprovalSwitch
+    body: ApprovalSwitchIn, principal: SettingsEditor, switch: CurrentApprovalSwitch
 ) -> ApprovalSwitchView:
     flipped = (
         await switch.turn_on(principal)
@@ -515,9 +558,9 @@ async def set_approval(
         else await switch.turn_off(principal, body.confirmed)
     )
     match flipped:
-        case OnlyAnApprover(message):
+        case OnlyAnAdmin(message):
             raise HTTPException(status_code=403, detail=message)
-        case NotConfirmed(message):
+        case NotConfirmed(message) | AlreadyAsked(message):
             raise HTTPException(status_code=409, detail=message)
-        case state:
-            return approval_view(state, principal)
+        case now:
+            return approval_view(now, principal)

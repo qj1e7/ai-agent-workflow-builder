@@ -1,6 +1,6 @@
-"""ADR 0063: Operators connect Teams on Settings, Systems. The three addresses, the two channel
-names and the email list are one setup, sealed by the vault port, never shown, logged or echoed,
-and saved only after the flow takes a test post. Every address here is an example host."""
+"""ADR 0063: Admins (ADR 0069) connect Teams on Settings, Systems. The three addresses, the two
+channel names and the email list are one setup, sealed by the vault port, never shown, logged or
+echoed, and saved only after the flow takes a test post. Every address here is an example host."""
 
 import asyncio
 import json
@@ -38,7 +38,7 @@ from platform_api.orchestration.teams_setup import (
     TeamsGiven,
     TeamsSetup,
 )
-from tests.support import ALICE, BOB, LOCAL_ENV
+from tests.support import ALICE, CAROL, LOCAL_ENV
 
 pytestmark = pytest.mark.anyio
 
@@ -112,7 +112,7 @@ class Lab:
     async def save(self, kind: str, user: str = "alice", **body: Any) -> httpx.Response:
         return await self.call(user, "PUT", f"/api/v1/settings/teams/{kind}", body)
 
-    async def view(self, user: str = "bob") -> dict[str, Any]:
+    async def view(self, user: str = "carol") -> dict[str, Any]:
         return (await self.call(user, "GET", "/api/v1/settings/teams")).json()
 
     async def row(self, kind: str) -> dict[str, Any]:
@@ -175,7 +175,7 @@ def shows_nothing(*texts: str) -> None:
             assert secret not in text, f"{secret!r} showed in {text[:200]!r}"
 
 
-async def test_any_operator_saves_each_address_and_nothing_ever_shows_it(
+async def test_any_admin_saves_each_address_and_nothing_ever_shows_it(
     ts: Lab, caplog: pytest.LogCaptureFixture
 ):
     """Tests 1 and 5: after a save of each address, the API's answers, the history and every log
@@ -187,7 +187,7 @@ async def test_any_operator_saves_each_address_and_nothing_ever_shows_it(
     approvals = await ts.save("approvals", address=flow(A), channel="CODESparks Ops")
     tell = await ts.save(
         "tell",
-        user="carol",
+        user="bob",
         address=flow(B),
         channel="CODESparks Ops",
         email_to=["ana@example.test"],
@@ -198,7 +198,7 @@ async def test_any_operator_saves_each_address_and_nothing_ever_shows_it(
     assert [r.status_code for r in (approvals, tell, requests)] == [200, 200, 200], tell.text
     assert approvals.json()["said"] == "Sent a test post. Check CODESparks Ops."
     assert tell.json()["said"] == "Sent a test post. Check CODESparks Ops and your inbox."
-    view = await ts.call("bob", "GET", "/api/v1/settings/teams")
+    view = await ts.call("carol", "GET", "/api/v1/settings/teams")
     shows_nothing(approvals.text, tell.text, requests.text, view.text)
     rows = {r["kind"]: r for r in view.json()["rows"]}
     assert (rows["approvals"]["flow"], rows["approvals"]["connected_by"]) == ("a1b2", "Alice")
@@ -207,8 +207,8 @@ async def test_any_operator_saves_each_address_and_nothing_ever_shows_it(
     history = await ts.history()
     assert history == [
         "Alice connected approval requests through flow …a1b2, in CODESparks Ops.",
-        "Carol connected Tell posts through flow …c3d4, in CODESparks Ops.",
-        "Carol changed the email list. Added: ana@example.test.",
+        "Bob connected Tell posts through flow …c3d4, in CODESparks Ops.",
+        "Bob changed the email list. Added: ana@example.test.",
         "Alice connected team requests through flow …e5f6.",
     ]
     shows_nothing(*history, *(r.getMessage() for r in caplog.records))
@@ -229,7 +229,7 @@ async def test_any_operator_saves_each_address_and_nothing_ever_shows_it(
 
 async def test_the_test_post_holds_only_our_fixed_words_and_emails_only_for_tell_posts(ts: Lab):
     await ts.save("approvals", address=flow(A))
-    await ts.save("tell", user="carol", address=flow(B), email_to=["ana@example.test"])
+    await ts.save("tell", user="bob", address=flow(B), email_to=["ana@example.test"])
     await ts.a_minute_later()
     await ts.save("tell", address=flow(B, "other-sig"), email_to=[])
 
@@ -340,36 +340,36 @@ async def test_every_refusal_names_no_address(ts: Lab, caplog: pytest.LogCapture
     assert any("refused" in r.getMessage() for r in caplog.records), "a refusal is logged with who"
 
 
-async def test_only_an_operator_saves_and_one_who_loses_the_role_during_the_test_post_is_refused(
+async def test_only_an_admin_saves_and_one_who_loses_the_role_during_the_test_post_is_refused(
     ts: Lab,
 ):
     """Test 2."""
-    bob = await ts.save("approvals", user="bob", address=flow(A))
+    carol = await ts.save("approvals", user="carol", address=flow(A))
     signed_out = await ts.call(
         None, "PUT", "/api/v1/settings/teams/approvals", {"address": flow(A)}
     )
 
-    async def carol_loses_the_role() -> None:
+    async def bob_loses_the_role() -> None:
         async with ts.db.transaction("orchestration") as uow:
             await uow.conn.execute(
-                "UPDATE orchestration.people SET is_operator = false WHERE id = 'carol'"
+                "UPDATE orchestration.people SET is_admin = false WHERE id = 'bob'"
             )
 
-    ts.flow.during = carol_loses_the_role
-    carol = await ts.save("approvals", user="carol", address=flow(A))
+    ts.flow.during = bob_loses_the_role
+    bob = await ts.save("approvals", user="bob", address=flow(A))
 
-    assert (bob.status_code, signed_out.status_code, carol.status_code) == (403, 401, 403)
+    assert (carol.status_code, signed_out.status_code, bob.status_code) == (403, 401, 403)
     assert (await ts.row("approvals"))["state"] == "not_connected"
     assert await ts.history() == []
     shows_nothing(bob.text, carol.text)
 
 
-async def test_an_approver_who_isnt_an_operator_sees_the_card_and_can_change_nothing(ts: Lab):
-    seen = await ts.view("bob")
+async def test_an_operator_who_isnt_an_admin_sees_the_card_and_can_change_nothing(ts: Lab):
+    seen = await ts.view("carol")
     assert seen["can_change"] is False
     assert [r["kind"] for r in seen["rows"]] == ["approvals", "tell", "requests"]
     assert (await ts.view("alice"))["can_change"] is True
-    assert (await ts.call("bob", "DELETE", "/api/v1/settings/teams/tell")).status_code == 403
+    assert (await ts.call("carol", "DELETE", "/api/v1/settings/teams/tell")).status_code == 403
 
 
 async def test_with_no_host_listed_no_address_can_be_saved(db: Database):
@@ -520,7 +520,7 @@ async def test_the_deploys_value_is_used_until_a_save_and_disconnect_wins_after_
     lab = await lab_for(db, setup, ts.people, ts.flow)
     async with lab.client:
         assert (await lab.save("approvals", address=flow(C))).status_code == 200
-        assert (await lab.call("carol", "DELETE", "/api/v1/settings/teams/tell")).status_code == 200
+        assert (await lab.call("bob", "DELETE", "/api/v1/settings/teams/tell")).status_code == 200
     again = teams_setup(db, ts.people, poster, deploy=deploy)
     after = await again.now()
     assert isinstance(after.approvals, Connected) and not after.approvals.from_settings
@@ -549,7 +549,7 @@ async def test_two_saves_at_once_leave_one_whole_setup_with_its_history(ts: Lab)
         ts.save(
             "tell", user="alice", address=flow(A), channel="One", email_to=["ana@example.test"]
         ),
-        ts.save("tell", user="carol", address=flow(B), channel="Two", email_to=["bo@example.test"]),
+        ts.save("tell", user="bob", address=flow(B), channel="Two", email_to=["bo@example.test"]),
     )
     assert (first.status_code, second.status_code) == (200, 200)
     row = await ts.row("tell")
@@ -573,7 +573,7 @@ ELSEWHERE = "9999ffff.02.environment.api.powerplatform.example"
         ("not_one_email", {"address": flow(A), "email_to": ["ana.secret@bo@example.test"]}, 202),
         ("not_a_domain", {"address": flow(A), "email_to": ["ana.secret@elsewhere.example"]}, 202),
         ("not_taken", {"address": flow(A), "email_to": ["ana.secret@example.test"]}, 404),
-        ("not_operator", {"address": flow(A), "email_to": ["ana.secret@example.test"]}, 202),
+        ("not_admin", {"address": flow(A), "email_to": ["ana.secret@example.test"]}, 202),
     ],
 )
 async def test_a_refused_save_logs_only_who_which_row_and_a_fixed_reason(
@@ -583,12 +583,12 @@ async def test_a_refused_save_logs_only_who_which_row_and_a_fixed_reason(
     person, the row and a fixed reason code. The words go to the caller alone."""
     caplog.set_level(logging.DEBUG)
     ts.flow.status = flow_answer
-    user = "bob" if why == "not_operator" else "alice"
+    user = "carol" if why == "not_admin" else "alice"
 
-    if why == "not_operator":
-        # The route lets only an Operator in, so the save's own check is called here.
+    if why == "not_admin":
+        # The route lets only an Admin in, so the save's own check is called here.
         given = TeamsGiven(body["address"], None, tuple(body["email_to"]), False)
-        assert isinstance(await ts.setup.save("tell", given, BOB), Refused)
+        assert isinstance(await ts.setup.save("tell", given, CAROL), Refused)
         assert (await ts.save("tell", user=user, **body)).status_code == 403
     else:
         refused = await ts.save("tell", user=user, **body)
@@ -604,10 +604,10 @@ async def test_a_refused_disconnect_logs_only_who_which_row_and_a_fixed_reason(
     ts: Lab, caplog: pytest.LogCaptureFixture
 ):
     caplog.set_level(logging.DEBUG)
-    assert (await ts.call("bob", "DELETE", "/api/v1/settings/teams/tell")).status_code == 403
-    assert isinstance(await ts.setup.disconnect("tell", BOB), Refused)
+    assert (await ts.call("carol", "DELETE", "/api/v1/settings/teams/tell")).status_code == 403
+    assert isinstance(await ts.setup.disconnect("tell", CAROL), Refused)
     assert [r.getMessage() for r in caplog.records if "teams_setup" in r.name] == [
-        "bob's Disconnect of Tell posts was refused: why=not_operator"
+        "carol's Disconnect of Tell posts was refused: why=not_admin"
     ]
 
 

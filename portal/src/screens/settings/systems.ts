@@ -82,8 +82,8 @@ export const iconOf = (system: SystemId): SystemIcon => ICON[system]
 export const SYSTEMS_PATH = '/settings?tab=systems'
 export const ADD_SYSTEM_PATH = `${SYSTEMS_PATH}&add=1`
 
-export const OPERATORS_WORDS = 'Any Operator can add, update or fix a system. Nobody sees a key after it is saved.'
-export const READ_ONLY_WORDS = 'Everyone can see if a system works. Operators add, update and fix them.'
+export const OPERATORS_WORDS = 'Any Admin can add, update or fix a system. Nobody sees a key after it is saved.'
+export const READ_ONLY_WORDS = 'Everyone can see if a system works. Admins add, update and fix them.'
 export const CHECK_READS_WORDS = 'A check only reads, so it never changes anything.'
 export const VAULT_WORDS = 'It goes straight to the platform’s vault. Nobody sees it again, not even you.'
 export const STOP_ANYTIME_WORDS = 'You can stop at any step. Nothing changes until the test passes.'

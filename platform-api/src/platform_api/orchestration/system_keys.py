@@ -1,4 +1,4 @@
-"""Settings, Systems (ADR 0061, section 4, DG9): any Operator adds, renews or fixes a system's key,
+"""Settings, Systems (ADR 0061, section 4, DG9): any Admin adds, renews or fixes a system's key,
 with no approval.
 
 The form is n8n's own description of the system's credential type, cached for the n8n version the
@@ -72,7 +72,7 @@ PRIVATE_ADDRESS: Final = (
     "{host} is on a private network, which n8n reaches for a database only once the team names "
     "the host in the platform’s settings, PRIVATE_SYSTEM_HOSTS."
 )
-ONLY_OPERATORS: Final = "Only an Operator can add, update or fix a system."
+ONLY_ADMINS: Final = "Only an Admin can change Settings."
 NOT_DESCRIBED: Final = "n8n doesn’t describe {name}, so it can’t be added here."
 N8N_DOWN: Final = "The platform can’t read what n8n asks for now. Try again in a minute."
 CANT_KEEP: Final = "Systems can’t be saved until SETTINGS_ENCRYPTION_KEY is set for platform-api."
@@ -140,8 +140,8 @@ class Saved:
 
 
 @dataclass(frozen=True)
-class NotAnOperator:
-    words: str = ONLY_OPERATORS
+class NotAnAdmin:
+    words: str = ONLY_ADMINS
 
 
 @dataclass(frozen=True)
@@ -154,7 +154,7 @@ class CantKeep:
     words: str = CANT_KEEP
 
 
-type Saving = Saved | Refused | NotPassed | TryLater | NotAnOperator | CantRead | CantKeep | None
+type Saving = Saved | Refused | NotPassed | TryLater | NotAnAdmin | CantRead | CantKeep | None
 
 
 _ROWS = """
@@ -297,7 +297,7 @@ class SystemKeys:
         async with self._db.transaction("orchestration") as uow:
             roles = await self._people.roles_now(uow, person.user_id)
         if roles is None or not may_change_settings(roles):
-            return NotAnOperator()
+            return NotAnAdmin()
         if not self._keys.keeps_keys:
             return CantKeep()
         drawn = await self.form(system_id)

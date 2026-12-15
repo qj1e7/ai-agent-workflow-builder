@@ -98,7 +98,7 @@ from platform_api.orchestration.people_store import People
 from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, RunId, SeedPerson, UserId
 from tests.conftest import PostgresUrls
 from tests.held_connections import tracked
-from tests.support import FIXTURES, LOCAL_ENV
+from tests.support import FIXTURES, LOCAL_ENV, approval_off
 from tests.test_block_errors import expression_stop, record_of, spike_cases, stop_of
 from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, fitting, unfit
 from tests.test_deploy_approvals import Channel
@@ -1946,14 +1946,13 @@ async def test_deploy_to_live_on_a_fix_waits_while_a_write_doesn_t_fit(fix_lab: 
 async def test_a_press_with_approval_off_while_a_fix_waits_runs_its_write_lines(fix_lab: FixLab):
     """A press that replaces the Approver's yes runs the checks a first press runs, so a field
     that became required while the request waited keeps it waiting."""
-    from tests.support import BOB
 
     await fix_lab.set_up_and_stop()
     fitting(fix_lab.places)
     waiting = await fix_lab.pressed()
     asked = unfit(fix_lab.places)
     assert fix_lab.lab.switch is not None
-    await fix_lab.lab.switch.turn_off(BOB, confirmed=True)
+    await approval_off(fix_lab.lab.switch)
 
     with tracked():
         shown = await fix_lab.view(waiting["fix_id"])

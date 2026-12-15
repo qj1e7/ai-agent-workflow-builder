@@ -645,9 +645,16 @@ for (const width of [1440, 390]) {
     if (!phone) await page.setViewportSize({ width, height: 900 })
     const watch = watchPage(page)
     await page.goto('/')
+    // Bob is an Approver and an Admin (ADR 0069). When only requests wait for him, his answer is the requests as their cards. When a
+    // connection that needs fixing waits for him too, as GitHub can on a stack with no GitHub key, it is his Home's Needs card.
+    const heading = page.getByRole('heading', { level: 1 })
+    await expect(heading).toHaveText(/^(\d+ changes? needs? your approval|\d+ things? needs? you)$/)
+    const line = (await heading.innerText()).trim()
+    const cards = /needs? your approval$/.test(line)
     await page.getByRole('group', { name: 'Suggestions' }).getByRole('button', { name: 'What waits for me?' }).click()
     await expect(newest(page)).toHaveAttribute('data-answer', 'true')
-    await expect(newest(page).locator('p').first(), 'the sketch’s lead over the cards').toHaveText(/^(This needs|These need) your approval\.$/)
+    if (cards) await expect(newest(page).locator('p').first(), 'the sketch’s lead over the cards').toHaveText(/^(This needs|These need) your approval\.$/)
+    else await expect(newest(page).getByRole('heading', { level: 3 }).first(), 'what needs him is his Home heading, as the card’s head').toHaveText(line)
     const opener = newest(page).locator(`[data-opens="approval:${runId}"]`)
     await expect(opener.or(panel(page)).first(), 'on a wide screen one request shows beside the chat by itself').toBeVisible({ timeout: 20_000 })
     if (!(await panel(page).isVisible())) await opener.click()
@@ -675,9 +682,13 @@ for (const width of [1440, 390]) {
     await expect(request, 'a declined record never says created').not.toContainText(/created/i)
     await shot(page, info, `c5-bob-declined-${String(width)}`)
     await panel(page).getByRole('button', { name: 'Close' }).click()
-    const card = newest(page).locator('section', { has: page.locator(`[data-opens="approval:${runId}"]`) })
-    await expect(card, 'the card stays in the chat, with what happened').toContainText(/Create 1 Jira ticket\s*Declined[\s\S]*Declined\. Nothing was written\./)
-    await expect(card.getByRole('button', { name: 'Review and decide' })).toHaveCount(0)
+    if (cards) {
+      const card = newest(page).locator('section', { has: page.locator(`[data-opens="approval:${runId}"]`) })
+      await expect(card, 'the card stays in the chat, with what happened').toContainText(/Create 1 Jira ticket\s*Declined[\s\S]*Declined\. Nothing was written\./)
+      await expect(card.getByRole('button', { name: 'Review and decide' })).toHaveCount(0)
+    } else {
+      await expect(opener, 'his Needs card follows: the request he declined no longer waits for him').toHaveCount(0, { timeout: 15_000 })
+    }
 
     const view = await backend.get<{ steps: { status: string; reason: string | null }[] }>('bob', `/api/v1/approvals/${approvalId}`)
     expect(view.steps.map((step) => [step.status, step.reason])).toEqual([['declined', 'Not this week']])

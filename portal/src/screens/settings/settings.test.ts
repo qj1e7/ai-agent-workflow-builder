@@ -5,7 +5,8 @@ import confirmationsBob from '../../../../contracts/fixtures/people/confirmation
 import decideRefusal from '../../../../contracts/fixtures/people/decide-refusal.you_asked.json'
 import list from '../../../../contracts/fixtures/people/list.json'
 import personApprover from '../../../../contracts/fixtures/people/person.approver.json'
-import ownOperatorRole from '../../../../contracts/fixtures/people/refusal.own_operator_role.json'
+import breaksARule from '../../../../contracts/fixtures/people/decide-refusal.breaks_a_rule.json'
+import twoAdmins from '../../../../contracts/fixtures/people/refusal.two_admins.json'
 import twoApprovers from '../../../../contracts/fixtures/people/refusal.two_approvers.json'
 import history from '../../../../contracts/fixtures/settings/history.json'
 import modelActive from '../../../../contracts/fixtures/settings/model.active.json'
@@ -15,10 +16,13 @@ import pendingBob from '../../../../contracts/fixtures/settings/model.pending.bo
 import { ApiError } from '../../api/client'
 import type { ConfirmationOut, DecideRefusal, Me, ModelOut, ModelSettingsView, PeopleRefusal, PersonOut, SettingsChangeOut } from '../../api/types'
 import {
-  approverConfirmationsByPerson,
+  addedWords,
+  askedRoleWords,
+  canChangeN8nAccess,
   canChangeSettings,
   CHECK_WHAT_YOU_TYPED_WORDS,
-  decidedApproverWords,
+  confirmationsById,
+  decidedRoleWords,
   decideRefusalWords,
   fieldOfProblem,
   historyOf,
@@ -28,9 +32,14 @@ import {
   needsYou,
   NOT_ACCEPTED_WORDS,
   NOT_SIGNED_IN_WORDS,
+  PEOPLE_TAB_KINDS,
   peopleRefusalWords,
-  pendingApproverFor,
+  pendingDecisionFor,
+  pendingRole,
+  pendingRoleWords,
   personStatusWords,
+  removalQuestion,
+  rolesWords,
   saidAfterListChange,
   saidAfterRefusal,
   savedKeyFits,
@@ -50,9 +59,10 @@ const DECIDE_REFUSALS = schemas['DecideRefusal']?.enum as DecideRefusal[]
 
 const PEOPLE = list.people as PersonOut[]
 const DAVE = PEOPLE.find((person) => person.display === 'Dave') as PersonOut
-const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'], on_list: true }
-const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
+const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver', 'admin'], on_list: true }
+const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver', 'admin'], on_list: true }
 const CAROL: Me = { id: 'carol', display: 'Carol', roles: ['operator'], on_list: true }
+const ERIN: Me = { id: 'erin', display: 'Erin', roles: ['approver'], on_list: true }
 const FOR_ALICE = confirmationsAlice.confirmations as ConfirmationOut[]
 const FOR_BOB = confirmationsBob.confirmations as ConfirmationOut[]
 const ACTIVE = modelActive.active as ModelOut
@@ -82,13 +92,17 @@ describe('the refusal words', () => {
     }
   })
 
-  it('explain the two floors the way the fixtures refuse them', () => {
+  it('explain the three floors the way the fixtures refuse them', () => {
     expect(settingsErrorWords(new ApiError(409, twoApprovers), 'dev')).toBe('At least 2 people must be Approvers, so nobody has to approve their own work.')
+    expect(settingsErrorWords(new ApiError(409, twoAdmins), 'dev')).toBe('At least 2 people must stay Admins.')
     expect(settingsErrorWords(new ApiError(409, { refusal: 'last_operator', message: '' }), 'dev')).toBe(
-      'At least 1 person must stay an Operator, so someone can still change settings.',
+      'At least 1 person must stay an Operator, so someone can still set up workflows.',
     )
-    expect(settingsErrorWords(new ApiError(409, ownOperatorRole), 'dev')).toBe('You can’t take away your own Operator role. Ask another Operator.')
-    expect(settingsErrorWords(new ApiError(403, decideRefusal), 'dev', 'confirmation')).toBe(decideRefusalWords.you_asked)
+    expect(settingsErrorWords(new ApiError(403, decideRefusal), 'dev', 'confirmation')).toBe('You asked for this, so another Admin must confirm it.')
+  })
+
+  it('name the rule a confirmation would break', () => {
+    expect(settingsErrorWords(new ApiError(409, breaksARule), 'dev', 'confirmation')).toBe('At least 2 people must stay Admins. Say not now to this request.')
   })
 
   it('never show a code for any other answer', () => {
@@ -115,67 +129,91 @@ describe('the refusal words', () => {
   })
 
   it('pass on the platform’s own plain words for an address it refused', () => {
-    const own = new ApiError(403, { detail: 'You entered this address, so another Approver must confirm it.' })
-    expect(settingsErrorWords(own, 'dev', 'address')).toBe('You entered this address, so another Approver must confirm it.')
+    const own = new ApiError(403, { detail: 'You entered this address, so another Admin must confirm it.' })
+    expect(settingsErrorWords(own, 'dev', 'address')).toBe('You entered this address, so another Admin must confirm it.')
   })
 })
 
-describe('a waiting Approver request', () => {
-  const forAlice = approverConfirmationsByPerson(FOR_ALICE).get(DAVE.id)
-  const forBob = approverConfirmationsByPerson(FOR_BOB).get(DAVE.id)
+describe('a waiting role change', () => {
+  const daveGrant = pendingRole(DAVE, 'approver')
+  const byId = (list: readonly ConfirmationOut[]) => (daveGrant ? confirmationsById(list).get(daveGrant.confirmation_id) : undefined)
+  const forAlice = byId(FOR_ALICE)
+  const forBob = byId(FOR_BOB)
 
-  it('lets an Approver who did not ask confirm it or say not now', () => {
-    expect(pendingApproverFor(forBob, DAVE, BOB, 'Alice')).toEqual({ can: 'decide' })
+  it('is on the person, with who asked and whether it gives or ends the role', () => {
+    expect(daveGrant).toMatchObject({ role: 'approver', on: true, asked_by: 'alice' })
+    expect(pendingRoleWords({ role: 'approver', on: true })).toBe('Approver: waiting for a second Admin to confirm')
+    expect(pendingRoleWords({ role: 'admin', on: false })).toBe('Ending Admin: waiting for a second Admin to confirm')
   })
 
-  it('tells the Operator who asked that someone else must confirm it', () => {
-    expect(pendingApproverFor(forAlice, DAVE, ALICE, 'Alice')).toEqual({ can: 'nothing', words: 'Asked by you, so another Approver must confirm it.' })
+  it('lets an Admin who did not ask confirm it or say not now', () => {
+    expect(daveGrant && pendingDecisionFor(forBob, daveGrant, BOB, 'Alice')).toEqual({ can: 'decide' })
   })
 
-  it('tells an Operator who is not an Approver that it waits for one', () => {
-    const forCarol = forAlice ? { ...forAlice, you_can_decide: false, why_not: 'not_an_approver' as const } : undefined
-    expect(pendingApproverFor(forCarol, DAVE, CAROL, 'Alice')).toEqual({ can: 'nothing', words: 'Asked by Alice. Waiting for an Approver to confirm.' })
+  it('tells the Admin who asked that a second Admin must confirm it', () => {
+    expect(daveGrant && pendingDecisionFor(forAlice, daveGrant, ALICE, 'Alice')).toEqual({ can: 'nothing', words: 'Asked by you, so a second Admin must confirm it.' })
   })
 
-  it('tells the person it is about that another Approver must confirm it', () => {
-    const daveMe: Me = { id: DAVE.id, display: 'Dave', roles: ['approver'], on_list: true }
-    const about = forBob ? { ...forBob, you_can_decide: false, why_not: 'about_you' as const } : undefined
-    expect(pendingApproverFor(about, DAVE, daveMe, 'Alice')).toEqual({ can: 'nothing', words: 'Asked by Alice. It’s about you, so another Approver must confirm it.' })
+  it('tells an Operator or an Approver who is no Admin that it waits for one', () => {
+    for (const viewer of [CAROL, ERIN]) {
+      const notAdmin = forAlice ? { ...forAlice, you_can_decide: false, why_not: 'not_an_admin' as const } : undefined
+      expect(daveGrant && pendingDecisionFor(notAdmin, daveGrant, viewer, 'Alice')).toEqual({ can: 'nothing', words: 'Asked by Alice. Waiting for a second Admin to confirm.' })
+    }
   })
 
-  it('still lets an Approver say not now once the asker is no longer an Operator', () => {
+  it('lets the person it is about confirm it when someone else asked', () => {
+    const daveAdmin: Me = { id: DAVE.id, display: 'Dave', roles: ['admin'], on_list: true }
+    expect(daveGrant && pendingDecisionFor(forBob, daveGrant, daveAdmin, 'Alice')).toEqual({ can: 'decide' })
+  })
+
+  it('still lets an Admin say not now once the asker is no longer an Admin', () => {
     const gone = forBob ? { ...forBob, you_can_decide: false, why_not: 'asker_gone' as const } : undefined
-    expect(pendingApproverFor(gone, DAVE, BOB, 'Alice')).toEqual({ can: 'not_now_only', words: decideRefusalWords.asker_gone })
+    expect(daveGrant && pendingDecisionFor(gone, daveGrant, BOB, 'Alice')).toEqual({ can: 'not_now_only', words: decideRefusalWords.asker_gone })
   })
 
-  it('marks the People tab only for someone who can decide one', () => {
-    expect(needsYou(FOR_BOB, 'approver')).toBe(true)
-    expect(needsYou(FOR_ALICE, 'approver')).toBe(false)
-    expect(needsYou([], 'approver')).toBe(false)
+  it('marks the People tab only for someone who can decide one, a request to turn approval off included', () => {
+    expect(needsYou(FOR_BOB, PEOPLE_TAB_KINDS)).toBe(true)
+    expect(needsYou(FOR_ALICE, PEOPLE_TAB_KINDS)).toBe(true)
+    expect(needsYou(FOR_ALICE.filter((c) => c.kind === 'approver'), PEOPLE_TAB_KINDS)).toBe(false)
+    expect(needsYou([], PEOPLE_TAB_KINDS)).toBe(false)
+    const off = FOR_BOB.map((c) => ({ ...c, kind: 'approval_off' as const }))
+    expect(needsYou(off, PEOPLE_TAB_KINDS)).toBe(true)
+    expect(needsYou(FOR_BOB.filter((c) => c.kind === 'model_address'), PEOPLE_TAB_KINDS)).toBe(false)
   })
 
-  it('is matched to its person, and an address request is left out', () => {
-    const byPerson = approverConfirmationsByPerson(FOR_BOB)
-    expect([...byPerson.keys()]).toEqual([DAVE.id])
-    expect(byPerson.get(DAVE.id)?.kind).toBe('approver')
+  it('keeps a person who waits to become an Approver from n8n access', () => {
+    expect(canChangeN8nAccess(DAVE)).toBe(false)
+    expect(canChangeN8nAccess({ ...DAVE, pending_roles: [] })).toBe(true)
+  })
+
+  it('says what was asked, for the viewer’s own roles too', () => {
+    expect(askedRoleWords('Dave', 'approver', true, false)).toBe('A second Admin must confirm Dave as an Approver.')
+    expect(askedRoleWords('Bob', 'admin', false, false)).toBe('A second Admin must confirm the end of Bob’s Admin role.')
+    expect(askedRoleWords('Alice', 'operator', false, true)).toBe('A second Admin must confirm before you give up the Operator role.')
+    expect(askedRoleWords('Alice', 'operator', true, true)).toBe('A second Admin must confirm before you become an Operator.')
+    expect(addedWords('Dave', [])).toBe('Added Dave. They can sign in with their NCS account.')
+    expect(addedWords('Dave', ['approver', 'admin'])).toBe('Added Dave. A second Admin must confirm the Approver and Admin roles.')
+  })
+
+  it('asks before a role ends, and says when it waits for a second Admin', () => {
+    expect(removalQuestion(DAVE, 'admin').question).toBe('Remove Dave as an Admin? It ends now. Making them an Admin again needs a second Admin.')
+    expect(removalQuestion(DAVE, 'approver', true).question).toBe('Ask to give up your Approver role? A second Admin has to confirm it.')
   })
 })
 
-describe('a decided Approver request', () => {
+describe('a decided role change', () => {
   const confirmed = personApprover as PersonOut
-  const notNow = { ...confirmed, approver: false }
 
-  it('once confirmed, leaves an Approver with nothing waiting', () => {
+  it('once confirmed, leaves nothing waiting', () => {
     expect(confirmed.approver).toBe(true)
-    expect(confirmed.pending_approver).toBeNull()
-    expect(approverConfirmationsByPerson([]).get(confirmed.id)).toBeUndefined()
-    expect(decidedApproverWords('Dave', true)).toBe('Dave is now an Approver.')
+    expect(confirmed.pending_roles).toEqual([])
+    expect(decidedRoleWords('Dave', 'approver', true, true)).toBe('Dave is now an Approver.')
+    expect(decidedRoleWords('Alice', 'operator', false, true)).toBe('Alice is no longer an Operator.')
   })
 
-  it('after not now, leaves someone who is not an Approver, with nothing waiting', () => {
-    expect(notNow.approver).toBe(false)
-    expect(notNow.pending_approver).toBeNull()
-    expect(decidedApproverWords('Dave', false)).toBe('You said not now, so Dave is not an Approver.')
+  it('after not now, leaves the role as it was', () => {
+    expect(decidedRoleWords('Dave', 'approver', true, false)).toBe('You said not now, so Dave is not an Approver.')
+    expect(decidedRoleWords('Bob', 'admin', false, false)).toBe('You said not now, so Bob is still an Admin.')
   })
 })
 
@@ -259,11 +297,18 @@ describe('a person who leaves the list while the page is open', () => {
 })
 
 describe('who can change settings', () => {
-  it('is every Operator, and never an Approver who is not one', () => {
+  it('is every Admin, and never an Operator or an Approver who is not one (ADR 0069)', () => {
     expect(canChangeSettings(ALICE)).toBe(true)
-    expect(canChangeSettings(CAROL)).toBe(true)
-    expect(canChangeSettings(BOB)).toBe(false)
+    expect(canChangeSettings(BOB)).toBe(true)
+    expect(canChangeSettings(CAROL)).toBe(false)
+    expect(canChangeSettings(ERIN)).toBe(false)
     expect(canChangeSettings(undefined)).toBe(false)
+  })
+
+  it('names each role a person holds', () => {
+    expect(rolesWords({ operator: true, approver: true, admin: true, n8n_access: false })).toBe('Operator, Approver and Admin')
+    expect(rolesWords({ operator: false, approver: true, admin: true, n8n_access: false })).toBe('Approver and Admin')
+    expect(rolesWords({ operator: true, approver: false, admin: false, n8n_access: true })).toBe('Operator, n8n access')
   })
 })
 
@@ -313,11 +358,11 @@ describe('the AI model', () => {
     expect(startingProvider(providers, null)).toBe('aisg')
   })
 
-  it('marks its tab for an Operator while no model is connected and nothing waits', () => {
+  it('marks its tab for an Admin while no model is connected and nothing waits', () => {
     const empty = modelEmpty as ModelSettingsView
     expect(modelNeedsYou(empty, ALICE)).toBe(true)
-    expect(modelNeedsYou(empty, CAROL)).toBe(true)
-    expect(modelNeedsYou({ ...empty, you_can_change: false }, BOB)).toBe(false)
+    expect(modelNeedsYou(empty, BOB)).toBe(true)
+    expect(modelNeedsYou({ ...empty, you_can_change: false }, CAROL)).toBe(false)
     expect(modelNeedsYou({ ...empty, available: false }, ALICE)).toBe(false)
     expect(modelNeedsYou(modelActive as ModelSettingsView, ALICE)).toBe(false)
     expect(modelNeedsYou(undefined, ALICE)).toBe(false)
@@ -325,7 +370,7 @@ describe('the AI model', () => {
 
   it('marks its tab while an address waits only for someone who can decide it, never for the person who entered it', () => {
     const forAlice = { ...(pendingAlice as ModelSettingsView), active: null }
-    const forCarol = { ...forAlice, pending: forAlice.pending ? { ...forAlice.pending, why_not: 'Only Approvers can confirm a new address.' } : null }
+    const forCarol = { ...forAlice, pending: forAlice.pending ? { ...forAlice.pending, why_not: 'Only an Admin can confirm an address.' } : null }
     const forBob = { ...(pendingBob as ModelSettingsView), active: null }
     expect(modelNeedsYou(forAlice, ALICE)).toBe(false)
     expect(modelNeedsYou(forCarol, CAROL)).toBe(false)

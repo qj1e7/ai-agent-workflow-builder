@@ -18,7 +18,7 @@ const STATE_DIR = process.env['P14_STATE_DIR'] ?? ''
 const SIGNIN = process.env['P14_SIGNIN'] ?? ''
 const SAMPLES = Number(process.env['P14_SAMPLES'] ?? '5')
 const FOR_A_PERSON_MS = 10 * 60_000
-const ASK_HEADING = 'Ask an Operator to add you'
+const ASK_HEADING = 'Ask an Admin to add you'
 const DESKTOP = { width: 1440, height: 900 }
 
 type Who = 'operator' | 'approver' | 'outsider'

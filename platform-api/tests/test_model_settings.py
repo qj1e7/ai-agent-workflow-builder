@@ -31,8 +31,8 @@ from tests.conftest import PostgresUrls
 
 pytestmark = pytest.mark.anyio
 
-ALICE = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER}), "Alice")
-BOB = Principal(UserId("bob"), frozenset({Role.APPROVER}), "Bob")
+ALICE = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER, Role.ADMIN}), "Alice")
+BOB = Principal(UserId("bob"), frozenset({Role.APPROVER, Role.ADMIN}), "Bob")
 KEY = "sk-example-key-not-real-x7"
 NEW_KEY = "sk-another-key-not-real-k2"
 AISG = "https://llm-gateway.aisg.sg"
@@ -159,7 +159,7 @@ async def test_the_agent_runtime_being_down_saves_nothing(db: Database):
     assert (await settings.view()).active is None
 
 
-async def test_a_new_address_waits_for_an_approver_and_runs_keep_the_old_model(db: Database):
+async def test_a_new_address_waits_for_a_second_admin_and_runs_keep_the_old_model(db: Database):
     settings = settings_for(db)
     await save(settings)
     outcome = await save(
@@ -174,7 +174,7 @@ async def test_a_new_address_waits_for_an_approver_and_runs_keep_the_old_model(d
     assert access.model == "claude-haiku-5-5"
     assert (await summaries(settings))[0] == (
         "Alice asked to use ncs-llm-small at ai-gateway.ncs.example. "
-        "An Approver must confirm the new address."
+        "Another Admin must confirm the new address."
     )
 
 
@@ -187,7 +187,7 @@ async def test_the_person_who_entered_an_address_cannot_confirm_it(db: Database)
     assert (await settings.view()).pending is not None
 
 
-async def test_another_approver_confirms_and_runs_switch(db: Database):
+async def test_another_admin_confirms_and_runs_switch(db: Database):
     settings = settings_for(db)
     await save(settings)
     await save(settings, style="openai", base_url=NCS, model="ncs-llm-small", api_key=NEW_KEY)

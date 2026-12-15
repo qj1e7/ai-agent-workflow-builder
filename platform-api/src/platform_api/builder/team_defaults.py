@@ -4,8 +4,8 @@ step (DG15).
 
 A default is copied into a draft's plan when the draft is made, as a guess the card shows with
 Change, and nothing reads it at run time. So changing a default changes no live workflow until a
-version made after it is deployed. A run time is never filled from a default. Operators change
-the defaults, with no approval, and each change is kept with who made it.
+version made after it is deployed. A run time is never filled from a default. Admins change the
+defaults (ADR 0069), with no approval, and each change is kept with who made it.
 
 The Teams channel and the time zone are shown beside them but can't be changed here yet: Tell
 posts to the one channel its flow names, and the checker holds every version to the platform's
@@ -25,7 +25,7 @@ from platform_api.builder.drafted_settings import (
 )
 from platform_api.builder.place_links import Named, NotAdded, Reach, ours_first
 from platform_api.db import Database
-from platform_api.orchestration import TYPE_OF, DrafterFacts, PlanSetting, WorkflowPlan
+from platform_api.orchestration import TYPE_OF, DrafterFacts, PlanSetting, RolesNow, WorkflowPlan
 from platform_api.shared import Principal, UserId, may_change_settings
 
 type DefaultKey = Literal["jira_project", "approvers"]
@@ -35,7 +35,7 @@ LABELS: Final[Mapping[DefaultKey, str]] = {
     "jira_project": "Jira project",
     "approvers": "Who approves",
 }
-ONLY_OPERATORS: Final = "Only an Operator can change the team’s defaults."
+ONLY_ADMINS: Final = "Only an Admin can change Settings."
 NOT_A_CHOICE: Final = "Pick one of the choices, or Ask each time."
 SHOWN: Final = 20
 """The newest changes the tab shows."""
@@ -57,8 +57,8 @@ class DefaultsNow:
 
 
 @dataclass(frozen=True)
-class NotAnOperator:
-    words: str = ONLY_OPERATORS
+class NotAnAdmin:
+    words: str = ONLY_ADMINS
 
 
 @dataclass(frozen=True)
@@ -115,9 +115,16 @@ def copied_into(
 
 class TeamDefaults:
     def __init__(
-        self, db: Database, reach: Reach | None, writes: Sequence[str], time_zone: str
+        self,
+        db: Database,
+        reach: Reach | None,
+        writes: Sequence[str],
+        time_zone: str,
+        people: RolesNow | None = None,
     ) -> None:
         self._db = db
+        self._people = people
+        """The People list, read again at the moment of writing (ADR 0069)."""
         self.time_zone = time_zone
         """Shown beside the defaults. The checker holds every version to it."""
         self._reach = reach
@@ -170,15 +177,27 @@ class TeamDefaults:
 
     async def change(
         self, key: DefaultKey, value: str | None, person: Principal
-    ) -> DefaultsNow | NotAnOperator | NotAChoice:
+    ) -> DefaultsNow | NotAnAdmin | NotAChoice:
         if not may_change_settings(person.roles):
-            return NotAnOperator()
+            return NotAnAdmin()
         if value is not None:
             offered, _ = await self.choices(key)
             if value not in {named.value for named in offered}:
                 return NotAChoice()
         if (await self.values())[key] == value:
             return await self.now()
+        # The roles are read again at the moment of writing, not as the request came in. The
+        # People list sits in another context's schema, so its transaction stays open, holding
+        # the person's row, until the default is written: no role change lands in between.
+        async with self._db.transaction("orchestration") as held:
+            if self._people is not None:
+                roles = await self._people.roles_now(held, person.user_id)
+                if roles is None or not may_change_settings(roles):
+                    return NotAnAdmin()
+            await self._write(key, value, person)
+        return await self.now()
+
+    async def _write(self, key: DefaultKey, value: str | None, person: Principal) -> None:
         async with self._db.transaction("builder") as uow:
             await uow.conn.execute(
                 "INSERT INTO builder.team_defaults (key, value, changed_by, changed_at)"
@@ -199,4 +218,3 @@ class TeamDefaults:
                     "at": uow.now,
                 },
             )
-        return await self.now()

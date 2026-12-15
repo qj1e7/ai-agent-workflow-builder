@@ -294,7 +294,7 @@ CANT_READ_TASK: Final = "The Planner can’t read your task."
 CANT_ANSWER_QUESTIONS: Final = "I can’t answer questions just now."
 """The lead for someone who isn't an Operator, who asks questions only, as the Portal's own
 offline lines say it."""
-ASK_AN_OPERATOR: Final = "Ask an Operator to fix the AI model in Settings."
+ASK_AN_ADMIN: Final = "Ask an Admin to fix the AI model in Settings."
 FALLBACK_WORDS: Final[Mapping[FixedFallback, str]] = {
     "no_model": "No AI model is connected, so the Planner can’t read your task yet. Connect a "
     "model in Settings, or start from the Software watchlist.",
@@ -305,3 +305,11 @@ FALLBACK_WORDS: Final[Mapping[FixedFallback, str]] = {
     "trouble": "The Planner couldn’t read your task just now. Try again, or start from the "
     "Software watchlist.",
 }
+ASK_AN_ADMIN_WORDS: Final[Mapping[Literal["no_model", "model_refused"], str]] = {
+    "no_model": "No AI model is connected, so the Planner can’t read your task yet. Ask an Admin "
+    "to connect one in Settings, or start from the Software watchlist.",
+    "model_refused": f"{MODEL_REFUSED}, so the Planner can’t read your task. Ask an Admin to "
+    "check the AI model in Settings, or start from the Software watchlist.",
+}
+"""The fallback for someone who can't change Settings: only an Admin can (ADR 0069), so they are
+sent to one, as `model_failing` does."""

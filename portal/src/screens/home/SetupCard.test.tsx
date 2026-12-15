@@ -760,13 +760,14 @@ describe('the set-up card after Set up', () => {
     expect(buttons(html)).toEqual([])
   })
 
-  it('gives an Operator Add Slack from a check, the same button the drafted card has, and an Approver only words', () => {
+  it('gives an Admin Add Slack from a check, the same button the drafted card has, and anyone else only words (ADR 0069)', () => {
     const slack = { state: 'not_added', words: 'Slack isn’t added yet, so the workflow can’t reach it.', system: 'Slack', system_id: 'slack', setting: null } as const
     const no = { ...READY, can_deploy: false, why_not_deploy: 'Fix 1 check first', checks: [slack] }
-    expect(buttons(building({ planner: no }))).toEqual(['Add Slack'])
+    expect(buttons(building({ planner: no, who: { ...ALICE, roles: ['operator', 'admin'] } }))).toEqual(['Add Slack'])
+    expect(buttons(building({ planner: no }))).toEqual([])
     const bob = building({ planner: no, who: { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true } })
     expect(buttons(bob)).toEqual([])
-    expect(text(bob)).toContain('Operators add, update and fix systems.')
+    expect(text(bob)).toContain('Admins add, update and fix systems.')
   })
 
   it('draws no checks once the deploy is on its way or on', () => {

@@ -94,7 +94,7 @@ from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.shared import VERSION_NOT_DEPLOYED, N8nExecutionId, RunId, UseCaseId
 from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
-from tests.support import ALICE, BOB, CAROL
+from tests.support import ALICE, BOB, CAROL, approval_off
 from tests.test_changes import ChangeLab, c
 from tests.test_drafted_workflows import HELD
 from tests.test_fix_deploy import with_a_new_note
@@ -1788,7 +1788,7 @@ async def end_it(v: Versions, b: Bound, end: str) -> str:
             v.own.lab.h.advance(timedelta(minutes=1))
             await v.own.planner.switch.turn_on(BOB)
             v.own.lab.h.advance(timedelta(minutes=1))
-            await v.own.planner.switch.turn_off(BOB, confirmed=True)
+            await approval_off(v.own.planner.switch)
             return no_longer(APPROVAL_TURNED_ON)
         case _:
             v.own.lab.h.advance(timedelta(days=7, minutes=1))

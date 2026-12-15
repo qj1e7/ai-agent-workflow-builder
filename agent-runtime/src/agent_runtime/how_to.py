@@ -23,7 +23,7 @@ HOW_TO: Final = (
     "make it. While approval is off, the button reads Deploy to live.",
     "A run waits for an Approver only at an Ask an Approver step. The card puts one before each "
     "write unless you ask for none.",
-    "An Approver never approves their own work, and only an Approver turns approval off or on, in "
+    "An Approver never approves their own work, and only an Admin turns approval off or on, in "
     "Settings, Approval.",
     "Operators set up and change workflows, and Approvers approve or decline requests.",
     "The rail on the left opens Chat, Workflows and the Watchlist.",

@@ -1,7 +1,7 @@
 """Settings, Systems (ADR 0061, section 4, DG9), on a fake n8n that describes credential types as
-n8n 2.42.6 did in spike DG-S1: any Operator adds or renews a system with no approval, n8n's test
-decides, the platform's own addresses are refused before n8n is asked, every key reaches only
-its own host, and the sweep keeps System keys and deletes every other."""
+n8n 2.42.6 did in spike DG-S1: any Admin (ADR 0069) adds or renews a system with no approval,
+n8n's test decides, the platform's own addresses are refused before n8n is asked, every key
+reaches only its own host, and the sweep keeps System keys and deletes every other."""
 
 import base64
 import hashlib
@@ -193,18 +193,18 @@ async def test_the_history_says_where_each_key_pointed_before_a_renewal_and_wher
     await sk.keys.adopt()
     await sk.keys.sweep()
     await sk.put("zendesk", ZENDESK)
-    await sk.put("zendesk", {**ZENDESK, "email": "carol@example.test"}, user="carol")
-    await sk.put("slack", {"accessToken": "xoxb-new-1234"}, user="carol")
+    await sk.put("zendesk", {**ZENDESK, "email": "carol@example.test"}, user="bob")
+    await sk.put("slack", {"accessToken": "xoxb-new-1234"}, user="bob")
     await sk.put("pagerduty", {"apiToken": "pd-token-1234"})
 
     assert await sk.history() == [
         ("alice", "Zendesk was added at https://acme.zendesk.com, as ops@example.test."),
         (
-            "carol",
+            "bob",
             "Zendesk’s key was renewed. Before: https://acme.zendesk.com, as ops@example.test."
             " Now: https://acme.zendesk.com, as carol@example.test.",
         ),
-        ("carol", "Slack’s key was renewed. Before: http://slack/api. Now: https://slack.com/api."),
+        ("bob", "Slack’s key was renewed. Before: http://slack/api. Now: https://slack.com/api."),
         ("alice", "PagerDuty was added at https://api.pagerduty.com."),
     ]
 
@@ -220,17 +220,17 @@ async def test_the_systems_port_names_each_renewed_key_with_who_renewed_it_last_
     held = SystemsHeld(sk.systems, {})
     assert await held.renewals() == {}, "an add is no renewal, nor is a key the settings gave"
 
-    await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="carol")
-    await sk.put("slack", {"accessToken": "xoxb-new-1234"}, user="carol")
+    await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="bob")
+    await sk.put("slack", {"accessToken": "xoxb-new-1234"}, user="bob")
     await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-9012"}, user="alice")
 
     rows = {
         r["system"]: r
-        for r in (await sk.call("bob", "GET", "/api/v1/settings/systems")).json()["added"]
+        for r in (await sk.call("carol", "GET", "/api/v1/settings/systems")).json()["added"]
     }
     assert await held.renewals() == {
         "Zendesk": Renewal("Alice", datetime.fromisoformat(rows["zendesk"]["updated_at"])),
-        "Slack": Renewal("Carol", datetime.fromisoformat(rows["slack"]["updated_at"])),
+        "Slack": Renewal("Bob", datetime.fromisoformat(rows["slack"]["updated_at"])),
     }
 
 
@@ -244,8 +244,8 @@ async def test_the_systems_port_names_who_last_saved_each_key(sk: Lab):
 
     await sk.put("zendesk", ZENDESK)
     assert await held.key_savers() == {"Zendesk": "alice"}
-    await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="carol")
-    assert await held.key_savers() == {"Zendesk": "carol"}
+    await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="bob")
+    assert await held.key_savers() == {"Zendesk": "bob"}
 
 
 async def test_a_key_n8n_s_test_fails_saves_nothing_and_says_n8n_s_reason(sk: Lab):
@@ -282,9 +282,9 @@ async def test_n8n_s_own_trouble_is_try_again_and_saves_nothing(
     assert await sk.row("zendesk") is None and sk.n8n.credentials == {}
 
 
-async def test_an_approver_who_is_no_operator_only_reads(sk: Lab):
-    refused = await sk.put("zendesk", ZENDESK, user="bob")
-    listed = await sk.call("bob", "GET", "/api/v1/settings/systems")
+async def test_an_operator_who_is_no_admin_only_reads(sk: Lab):
+    refused = await sk.put("zendesk", ZENDESK, user="carol")
+    listed = await sk.call("carol", "GET", "/api/v1/settings/systems")
 
     assert refused.status_code == 403, refused.text
     assert listed.status_code == 200 and listed.json()["you_can_change"] is False
@@ -323,7 +323,7 @@ async def test_a_renewal_keeps_the_key_s_id_and_makes_it_anew(sk: Lab):
     await sk.put("zendesk", ZENDESK)
     [first] = list(sk.n8n.credentials.values())
 
-    renewed = await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="carol")
+    renewed = await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="bob")
 
     assert renewed.status_code == 200, renewed.text
     [again] = list(sk.n8n.credentials.values())
@@ -334,7 +334,7 @@ async def test_a_renewal_keeps_the_key_s_id_and_makes_it_anew(sk: Lab):
     assert row is not None
     assert (row["added_by_name"], row["updated_by_name"], row["address"]) == (
         "Alice",
-        "Carol",
+        "Bob",
         "https://acme.zendesk.com",
     )
 
@@ -536,7 +536,7 @@ async def test_check_now_keeps_what_n8n_s_test_says(sk: Lab):
     [ours] = list(sk.n8n.credentials)
     sk.n8n.credential_tests[ours] = ("Error", "Forbidden")
 
-    checked = await sk.call("carol", "POST", "/api/v1/settings/systems/zendesk/check")
+    checked = await sk.call("alice", "POST", "/api/v1/settings/systems/zendesk/check")
 
     assert checked.status_code == 200, checked.text
     assert (checked.json()["state"], checked.json()["state_words"]) == (
@@ -551,7 +551,7 @@ async def test_reads_and_changes_say_only_what_the_checker_lets_run(sk: Lab):
 
     rows = {
         r["system"]: r
-        for r in (await sk.call("bob", "GET", "/api/v1/settings/systems")).json()["added"]
+        for r in (await sk.call("carol", "GET", "/api/v1/settings/systems")).json()["added"]
     }
 
     assert (rows["github"]["reads"], rows["github"]["changes"]) == (["Reads GitHub"], [])
@@ -598,13 +598,13 @@ async def test_check_now_on_a_system_checks_the_connection_of_the_same_name_too(
     await sk.keys.sweep()
     connections = connections_of(sk)
 
-    answer = await sk.call("carol", "POST", "/api/v1/settings/systems/github/check")
+    answer = await sk.call("alice", "POST", "/api/v1/settings/systems/github/check")
 
     assert answer.status_code == 200, answer.text
     assert connections.checked == ["github"]
 
 
-async def test_check_now_is_an_operator_s_and_an_approver_calls_out_nowhere(sk: Lab):
+async def test_check_now_is_an_admin_s_and_an_operator_calls_out_nowhere(sk: Lab):
     """The lead's security review of DG9: a check makes the platform call out to the system, so
     it is gated as adding, updating and fixing are."""
     await sk.keys.adopt()
@@ -612,7 +612,7 @@ async def test_check_now_is_an_operator_s_and_an_approver_calls_out_nowhere(sk: 
     connections = connections_of(sk)
     sk.n8n.calls.clear()
 
-    refused = await sk.call("bob", "POST", "/api/v1/settings/systems/github/check")
+    refused = await sk.call("carol", "POST", "/api/v1/settings/systems/github/check")
 
     assert refused.status_code == 403, refused.text
     assert connections.checked == []
@@ -967,8 +967,8 @@ async def test_check_now_on_a_system_not_added_calls_out_nowhere(sk: Lab):
     connections = connections_of(sk)
     sk.n8n.calls.clear()
 
-    jira = await sk.call("carol", "POST", "/api/v1/settings/systems/jira/check")
-    unknown = await sk.call("carol", "POST", "/api/v1/settings/systems/nowhere/check")
+    jira = await sk.call("alice", "POST", "/api/v1/settings/systems/jira/check")
+    unknown = await sk.call("alice", "POST", "/api/v1/settings/systems/nowhere/check")
 
     assert (jira.status_code, unknown.status_code) == (404, 404)
     assert connections.checked == [], "the connection named jira was not checked"

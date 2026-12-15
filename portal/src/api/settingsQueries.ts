@@ -45,7 +45,7 @@ export function useSettingsHistory() {
 
 function refreshPeople(queryClient: QueryClient): Promise<unknown> {
   return Promise.all(
-    ['people', 'confirmations', 'settings-history', 'me', 'dev-users'].map((key) =>
+    ['people', 'confirmations', 'settings-history', 'me', 'dev-users', 'approval-switch', 'model-settings', 'home'].map((key) =>
       queryClient.invalidateQueries({ queryKey: [key] }),
     ),
   )
@@ -129,22 +129,27 @@ export function useN8nLogin() {
   }).data
 }
 
-export function useAskApprover() {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (personId: string) =>
-      unwrap(await client.POST('/api/v1/people/{person_id}/approver', { params: { path: { person_id: personId } } })),
-    onSettled: () => refreshPeople(queryClient),
-  })
+interface RoleChange {
+  personId: string
+  role: 'approver' | 'admin'
+  on: boolean
 }
 
-export function useRemoveApprover() {
+/**
+ * Gives or ends someone's Approver or Admin role. Giving one, and any change to your own roles, waits for a second Admin,
+ * so the person comes back with the change in `pending_roles` (ADR 0069, section 3).
+ */
+export function useChangeRole() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (personId: string) =>
-      unwrap(await client.DELETE('/api/v1/people/{person_id}/approver', { params: { path: { person_id: personId } } })),
+    mutationFn: async ({ personId, role, on }: RoleChange) => {
+      const params = { path: { person_id: personId } }
+      if (role === 'approver') {
+        return unwrap(on ? await client.POST('/api/v1/people/{person_id}/approver', { params }) : await client.DELETE('/api/v1/people/{person_id}/approver', { params }))
+      }
+      return unwrap(on ? await client.POST('/api/v1/people/{person_id}/admin', { params }) : await client.DELETE('/api/v1/people/{person_id}/admin', { params }))
+    },
     onSettled: () => refreshPeople(queryClient),
   })
 }
@@ -196,7 +201,7 @@ export function useSetApproval() {
   return useMutation({
     mutationFn: (body: ApprovalSwitchIn) => sendApproval(client, body),
     onSuccess: () =>
-      Promise.all(['approval-switch', 'settings-history', 'me'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+      Promise.all(['approval-switch', 'settings-history', 'me', 'confirmations', 'home'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   })
 }
 

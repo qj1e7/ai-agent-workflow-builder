@@ -20,7 +20,7 @@
       "confirmed_by": null,
       "confirmed_by_name": null,
       "confirmation_id": "cfm_01JD4VE",
-      "summary": "Alice asked to make Dave an Approver. Another Approver must confirm.",
+      "summary": "Alice asked to make Dave an Approver. Another Admin must confirm.",
       "by_real": null,
       "confirmed_by_real": null
     },

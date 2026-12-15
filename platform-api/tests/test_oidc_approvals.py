@@ -98,12 +98,12 @@ async def test_a_person_not_on_the_list_cannot_read_or_decide_whatever_the_token
     assert (me["roles"], me["on_list"]) == ([], False)
     read = await client.get(f"/api/v1/approvals/{approval_id}", headers=nobody)
     assert read.status_code == 403
-    assert "Ask an Operator" in read.json()["detail"]
+    assert "Ask an Admin" in read.json()["detail"]
     alice = bearer(token(claims=ALICE_CLAIMS))
     digest = (await client.get(f"/api/v1/approvals/{approval_id}", headers=alice)).json()["digest"]
     refused = await decide(client, approval_id, nobody, digest)
     assert refused.status_code == 403
-    assert "Ask an Operator" in refused.json()["detail"]
+    assert "Ask an Admin" in refused.json()["detail"]
 
 
 async def retried_to_approval(

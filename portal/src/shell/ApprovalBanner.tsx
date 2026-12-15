@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useActAs } from '../api/context'
 import { rolesLabel } from '../api/labels'
-import { isApprover } from '../api/me'
+import { canChangeSettings } from '../api/me'
 import { ME_REFRESH_MS, useMe } from '../api/queries'
 import { useApprovalSwitchReady } from '../api/settingsQueries'
 import type { ApprovalSwitchChange } from '../api/types'
@@ -11,11 +11,17 @@ import { Link } from '../ui/Link'
 import { useNavigate } from 'react-router'
 import styles from './ApprovalBanner.module.css'
 
-/** Who turned approval off and when, while it is off and the switch is built. The registry is asked only while approval is off. */
+/** Who asked to turn approval off, who confirmed it and when, while it is off and the switch is built. The registry is asked only while approval is off. */
 function useApprovalOff(): ApprovalSwitchChange | null {
   const off = useMe(true, ME_REFRESH_MS).data?.approval_off ?? null
   const ready = useApprovalSwitchReady({ enabled: off !== null })
   return ready ? off : null
+}
+
+/** Who turned approval off: the Admin who asked and the second Admin who confirmed (ADR 0069, section 4). */
+export function turnedOffWords(off: Pick<ApprovalSwitchChange, 'by_name' | 'confirmed_by_name'>, when: string): string {
+  if (off.confirmed_by_name) return `${off.by_name} turned it off ${when}, and ${off.confirmed_by_name} confirmed it.`
+  return `${off.by_name} turned it off ${when}.`
 }
 
 /**
@@ -31,9 +37,9 @@ export function ApprovalBanner({ now }: { now: Date }) {
     <p className={styles['banner']} role="status">
       <IconAlert size={15} />
       <span>
-        <b>Approval is off.</b> Workflows go live without an Approver. {off.by_name} turned it off {when}.
+        <b>Approval is off.</b> Workflows go live without an Approver. {turnedOffWords(off, when)}
       </span>
-      {isApprover(me) ? (
+      {canChangeSettings(me) ? (
         <Link className={styles['go']} to="/settings?tab=approval">
           Change it in Settings
         </Link>

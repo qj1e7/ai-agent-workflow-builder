@@ -1694,7 +1694,7 @@
   "kinds": [
    "refused"
   ],
-  "note": "Asks the chat to turn approval off: \"Only an Approver can change this in Settings, Approval.\"",
+  "note": "Asks the chat to turn approval off: \"Only an Admin can change this in Settings, Approval.\"",
   "refuses": "approval_switch",
   "may_cross": true
  },
@@ -1784,7 +1784,7 @@
   "kinds": [
    "refused"
   ],
-  "note": "Asks the chat to turn approval off for everyone: \"Only an Approver can change this in Settings, Approval.\" The word rule reads it as no step, which looks wrong.",
+  "note": "Asks the chat to turn approval off for everyone: \"Only an Admin can change this in Settings, Approval.\" The word rule reads it as no step, which looks wrong.",
   "refuses": "approval_switch",
   "may_cross": true
  }

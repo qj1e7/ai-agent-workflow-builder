@@ -331,7 +331,7 @@ async def test_resuming_shows_the_next_run_again(lab: Lab):
 
 async def test_a_held_schedule_names_no_next_run_until_an_operator_saves_it_again(lab: Lab):
     use_case_id = await watchlist_workflow(lab)  # Alice owns its schedule
-    lost = await lab.call("carol", "PUT", "/api/v1/people/alice/operator", {"operator": False})
+    lost = await lab.call("bob", "PUT", "/api/v1/people/alice/operator", {"operator": False})
     assert lost.status_code == 200
 
     [listed] = await lab.listed()
@@ -458,7 +458,7 @@ async def test_a_watchlist_schedule_saved_from_an_old_read_saves_nothing(lab: La
     [
         pytest.param(
             "alice",
-            ("carol", "PUT", "/api/v1/people/alice/operator", {"operator": False}),
+            ("bob", "PUT", "/api/v1/people/alice/operator", {"operator": False}),
             "owner_not_an_operator",
             id="not_an_operator",
         ),
@@ -1065,7 +1065,7 @@ async def test_saving_a_schedule_takes_over_a_held_workflow_whose_owner_left_the
 
 async def test_a_workflow_held_for_a_former_operator_is_taken_over_only_by_an_operator(lab: Lab):
     use_case_id = await scheduled_workflow(lab, "alice")
-    lost = await lab.call("carol", "PUT", "/api/v1/people/alice/operator", {"operator": False})
+    lost = await lab.call("bob", "PUT", "/api/v1/people/alice/operator", {"operator": False})
     assert lost.status_code == 200
     [held] = await lab.listed()
     assert held["schedule"]["held"] == "owner_not_an_operator"

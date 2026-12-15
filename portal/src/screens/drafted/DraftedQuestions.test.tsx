@@ -174,13 +174,13 @@ describe('a guess, and a setting that waits', () => {
       question: 'Which key should it write with?',
       choices: [],
       typed: null,
-      waits: 'Waits until an Operator adds a Jira write key in Settings.',
+      waits: 'Waits until an Admin adds a Jira write key in Settings.',
       how: null,
       name: null,
       linkable: false,
     }
     const html = card({ ...READY, settings: [...READY.settings, key], question: null, needed: 1, can_deploy: false, why_not_deploy: 'Waiting for an Operator to add a key' })
-    expect(text(html)).toContain('Key “The Jira write key” Waits until an Operator adds a Jira write key in Settings.')
+    expect(text(html)).toContain('Key “The Jira write key” Waits until an Admin adds a Jira write key in Settings.')
     expect(text(html)).toContain('Waiting for an Operator to add a key')
     expect(buttons(html)).not.toContain('Send for approval')
   })

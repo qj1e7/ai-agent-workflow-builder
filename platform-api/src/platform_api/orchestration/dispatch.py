@@ -268,7 +268,7 @@ class ApprovalOutcome:
 
 class ApprovalChannel(Protocol):
     """Teams, or its practice copy. An adapter raises DispatchFailure when the post fails. Its
-    name and identity are read when asked, since an Operator may change the channel on Settings
+    name and identity are read when asked, since an Admin may change the channel on Settings
     while the platform runs (ADR 0063)."""
 
     async def name_now(self) -> str: ...

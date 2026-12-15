@@ -108,7 +108,7 @@ async def test_only_an_operator_who_is_no_approver_may_hold_n8n_access(s: InN8n)
         refused = await s.give(approver)
         assert refused.status_code == 409
         assert refused.json()["refusal"] == "n8n_operators_only"
-    assert (await s.give("carol", by="bob")).status_code == 403, "only an Operator gives it"
+    assert (await s.give("carol", by="carol")).status_code == 403, "only an Admin gives it"
 
 
 async def test_the_in_n8n_views_are_for_people_with_n8n_access(s: InN8n):

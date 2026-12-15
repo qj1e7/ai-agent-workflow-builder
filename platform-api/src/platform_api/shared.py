@@ -122,13 +122,15 @@ class Role(Enum):
     OPERATOR = "operator"
     APPROVER = "approver"
     ADMIN = "admin"
-    """Owns Settings once ADR 0069's later steps land. Until then it only lets a person act as
-    someone where Act as is on."""
+    """Owns Settings (ADR 0069, section 2): people and roles, systems and their keys, the AI
+    model, Teams posts, team defaults and the approval switch. Where Act as is on, an Admin may
+    act as someone."""
 
 
 def may_change_settings(roles: Collection[Role]) -> bool:
-    """Who may change Settings. Every Settings route, flag and re-check asks this one rule."""
-    return Role.OPERATOR in roles
+    """Who may change Settings: an Admin (ADR 0069, section 2). Every Settings route, flag and
+    re-check asks this one rule."""
+    return Role.ADMIN in roles
 
 
 def may_act_as(roles: Collection[Role]) -> bool:

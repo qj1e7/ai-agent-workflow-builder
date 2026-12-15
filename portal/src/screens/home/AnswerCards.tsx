@@ -9,7 +9,8 @@ import { cx } from '../../ui/cx'
 import { Pill } from '../../ui/Pill'
 import { Card, CardFold } from '../../ui/Card'
 import { OpenButton } from '../../ui/OpenItem'
-import { useWatchlist } from '../../api/queries'
+import { useMe, useWatchlist } from '../../api/queries'
+import { canChangeSettings } from '../../api/me'
 import { sentenceFor, softwarePath, stateOf, upgradeTicketWords } from '../software/software'
 import { AskTheTeam } from './AskTheTeam'
 import { useAsker } from './asker'
@@ -522,13 +523,15 @@ const STARTER_PAGES: Readonly<Record<OfflineReply['starters'][number]['opens'], 
 
 /**
  * The one button to Settings, AI model: Connect a model only while none is, and a check of the one that refuses its calls or whose calls
- * the provider fails (#476). A slow or a failed answer needs nothing there.
+ * the provider fails (#476). A slow or a failed answer needs nothing there. Only an Admin changes Settings (ADR 0069), so nobody else
+ * gets a button they can't use (principle 9): the platform's words tell them to ask an Admin.
  */
 const MODEL_BUTTON: Partial<Record<OfflineReply['why'], string>> = { no_model: 'Connect a model', model_refused: 'Check the AI model', model_failing: 'Check the AI model' }
 
 export function OfflineAnswer({ reply }: { reply: OfflineReply }) {
   const main = useMainButton()
-  const button = MODEL_BUTTON[reply.why]
+  const admin = canChangeSettings(useMe().data)
+  const button = admin ? MODEL_BUTTON[reply.why] : undefined
   return (
     <>
       <ul className={styles['starters']}>

@@ -9,7 +9,7 @@ Each result belongs to one identity: the practice copy, or the adapter with a on
 of the address and the key it used. Only results of the identity in use now are read, so a new
 address or a new key starts with no history, and no screen shows what another copy found. Jira
 and GitHub are checked with the System keys our blocks and the agents read with (DG13), which an
-Operator can change on Settings, Systems while the platform runs, so their identity is read at
+Admin can change on Settings, Systems while the platform runs, so their identity is read at
 each check and view.
 
 The AI model is set up or not as its settings say on every view. Once set up, it is known from
@@ -254,8 +254,7 @@ def fix_for(
             return "Add an AI model under Settings, AI model."
         case "teams", "not_answering":
             return (
-                "An Operator can check the flow, or paste its address again under Settings, "
-                "Systems."
+                "An Admin can check the flow, or paste its address again under Settings, Systems."
             )
         case _, "needs_attention":
             return f"Ask whoever set up {entry.name} for a new key."

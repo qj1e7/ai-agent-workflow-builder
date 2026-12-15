@@ -82,7 +82,7 @@ Every new or changed screen, component or flow follows `docs/design/ai-native-pr
 3. **One primary action per state.** A destructive action sits last and always asks to confirm.
 4. **Infer, but show it.** Every guess is visible and can be changed. A time is never guessed, and no part of a request is dropped.
 5. **Never claim more than the platform can do.** One capability registry decides what every screen says. Nothing unbuilt is shown as working.
-6. **People approve each deploy to live, unless an Approver turned approval off.** The AI's summary is help for the reader, never the check.
+6. **People approve each deploy to live, unless Admins turned approval off.** The AI's summary is help for the reader, never the check.
 7. **Honest states, one source per fact.** The same words mean the same state everywhere, and counts never disagree.
 8. **Show what the AI is doing.** Plain step names, and the live activity view while a run is going.
 9. **The person stays in control.** They can review, correct, pause, retry, discard and delete, and no button is shown dead.

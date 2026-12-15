@@ -539,7 +539,7 @@ def test_a_roles_claim_in_the_token_is_ignored(client: TestClient, roles: object
     assert client.get(ME, headers=as_carol).json()["roles"] == ["operator"]
 
 
-def test_a_person_not_on_the_list_is_told_to_ask_an_operator(issuer: FakeIssuer, clock: Clock):
+def test_a_person_not_on_the_list_is_told_to_ask_an_admin(issuer: FakeIssuer, clock: Clock):
     app = oidc_app(issuer, clock)
     app.state.orchestrator = FakeOrchestrator(retry=NotFound())
     client = TestClient(app)
@@ -572,7 +572,7 @@ def test_a_person_not_on_the_list_is_told_to_ask_an_operator(issuer: FakeIssuer,
     ):
         response = client.request(method, path, headers=nobody, json=body)
         assert response.status_code == 403, (method, path)
-        assert "Ask an Operator to add you" in response.json()["detail"]
+        assert "Ask an Admin to add you" in response.json()["detail"]
         declared_status(app, method, declared, response)
     alice = bearer(token(claims=ALICE_CLAIMS))
     assert client.post("/api/v1/runs/run_1/retry", headers=alice).status_code == 404

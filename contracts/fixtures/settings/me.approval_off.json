@@ -3,7 +3,8 @@
   "display": "Alice",
   "roles": [
     "operator",
-    "approver"
+    "approver",
+    "admin"
   ],
   "on_list": true,
   "n8n_access": false,
@@ -11,7 +12,9 @@
   "approval_off": {
     "by": "bob",
     "by_name": "Bob",
-    "at": "2026-12-03T02:12:00Z"
+    "at": "2026-12-03T02:12:00Z",
+    "confirmed_by": "alice",
+    "confirmed_by_name": "Alice"
   },
   "real_person": null,
   "can_act_as": false

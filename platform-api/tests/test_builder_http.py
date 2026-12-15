@@ -1034,6 +1034,26 @@ async def test_with_no_model_the_answer_is_the_plain_offline_one_and_the_starter
     ]
 
 
+async def test_with_no_model_an_operator_who_is_no_admin_is_told_to_ask_an_admin(front: Front):
+    """Only an Admin changes Settings (ADR 0069), so the fallback sends anyone else to one, as
+    the model_failing answer does."""
+    front.answers.result = NoModel()
+    r = await front.client.post(ANSWER, json={"text": FRIDAY}, headers=CAROL)
+    assert r.status_code == 200, r.text
+    assert r.json()["message"] == (
+        "No AI model is connected, so the Planner can’t read your task yet. Ask an Admin to "
+        "connect one in Settings, or start from the Software watchlist."
+    )
+    front.answers.result = ModelProblem(reason="key_refused", message="refused")
+    refused = (await front.client.post(ANSWER, json={"text": FRIDAY}, headers=CAROL)).json()
+    assert (refused["why"], "Ask an Admin to check the AI model" in refused["message"]) == (
+        "model_refused",
+        True,
+    )
+    alice = await say(front)
+    assert "Check the AI model in Settings, or" in str(alice["message"]), "Alice is an Admin"
+
+
 async def test_a_slow_model_gets_the_offline_answer_not_a_wait(
     front: Front, monkeypatch: pytest.MonkeyPatch
 ):
@@ -1114,7 +1134,7 @@ async def test_a_model_whose_calls_fail_says_what_settings_says_and_who_can_fix_
 ):
     """#476: every call answered 400, and the Planner said it "couldn’t read your task just
     now". It says what Settings, AI model says, word for word (principle 7): its fix to an
-    Operator, and to anyone else, who can't change Settings, to ask an Operator."""
+    Admin, and to anyone else, who can't change Settings, to ask an Admin (ADR 0069)."""
     model = await failing_calls(front, db, monkeypatch, 400, calls=2)
     (settings,) = await model.connections.view()
     assert (settings.state, settings.problem, settings.fix) == (
@@ -1135,9 +1155,16 @@ async def test_a_model_whose_calls_fail_says_what_settings_says_and_who_can_fix_
     assert (bob["answer"], bob["why"]) == ("offline", "model_failing")
     assert bob["message"] == (
         "I can’t answer questions just now. Anthropic answered 400 to the last call. "
-        "Ask an Operator to fix the AI model in Settings."
+        "Connect again under Settings, AI model, and save to test it."
     )
-    for said in (alice, bob):
+    r = await front.client.post(ANSWER, json={"text": FRIDAY}, headers=CAROL)
+    carol = cast(dict[str, object], r.json())
+    assert (carol["answer"], carol["why"]) == ("offline", "model_failing")
+    assert carol["message"] == (
+        "The Planner can’t read your task. Anthropic answered 400 to the last call. "
+        "Ask an Admin to fix the AI model in Settings."
+    )
+    for said in (alice, bob, carol):
         assert KEY not in str(said) and "invalid" not in str(said)
 
 

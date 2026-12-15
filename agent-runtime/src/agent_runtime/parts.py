@@ -75,7 +75,7 @@ from agent_runtime.watch_words import surely_watches_them
 
 NOT_FOLLOWED: Final = "I didn’t follow this part."
 OWN_WORK_NOTE: Final = "You can’t approve your own work."
-APPROVAL_SWITCH_NOTE: Final = "Only an Approver can change this in Settings, Approval."
+APPROVAL_SWITCH_NOTE: Final = "Only an Admin can change this in Settings, Approval."
 OWN_TIME: Final = (
     "The Software watchlist checks all your software together, on one schedule. I can’t give "
     "one software its own time yet."

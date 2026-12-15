@@ -7,6 +7,7 @@ import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
 import dayOne from '../../../../contracts/fixtures/builder/home.day-one.json'
 import { App } from '../../App'
 import { needsTotal } from './home'
+import { roleNote } from './HomePage'
 import { ApiError } from '../../api/client'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
@@ -14,7 +15,7 @@ import capabilities from '../../../../contracts/fixtures/planner/capabilities.js
 import draftsFixture from '../../../../contracts/fixtures/builder/drafts.json'
 import type { ApprovalItem, CapabilitiesView, DraftView, HomeOut, Me } from '../../api/types'
 
-const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'] }
+const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver', 'admin'] }
 const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'] }
 const ERIN: Me = { id: 'erin', display: 'Erin', roles: ['operator'] }
 
@@ -292,12 +293,43 @@ describe('Home with no working AI model', () => {
   })
 })
 
+describe('Home with no AI model for someone who can’t change Settings (ADR 0069)', () => {
+  it('tells an Operator who is no Admin that an Admin connects one, with no Connect a model to press', () => {
+    const html = mainOf(render(ERIN, ALICE_HOME, { model: 'none' }))
+    expect(headingsOf(html)).toEqual(['I can’t read new requests until an AI model is connected'])
+    expect(text(html)).toContain('The Software watchlist keeps checking for new releases. An Admin can connect one in Settings.')
+    expect(linksIn(html).map(([name]) => name)).not.toContain('Connect a model')
+  })
+
+  it('offers an Admin who is no Operator Connect a model, and names the roles they hold, never one they don’t', () => {
+    const dana: Me = { id: 'dana', display: 'Dana', roles: ['admin'] }
+    const html = mainOf(render(dana, BOB_HOME, { model: 'none' }))
+    expect(text(html)).toContain('You can connect one in Settings.')
+    expect(linksIn(html)).toContainEqual(['Connect a model', '/settings?tab=model'])
+    expect(text(html)).toContain('You’re an Admin, so you change Settings. Operators set up workflows.')
+    expect(text(html)).not.toContain('You’re an Approver')
+  })
+
+  it('names both roles for an Approver who is also an Admin, and keeps Review and decide the one main button', () => {
+    const bobAdmin: Me = { ...BOB, roles: ['approver', 'admin'] }
+    const html = mainOf(render(bobAdmin, BOB_HOME, { model: 'none' }))
+    expect(text(html)).toContain('You’re an Approver and an Admin, so you decide on requests and change Settings.')
+    expect(linksIn(html)).toContainEqual(['Connect a model', '/settings?tab=model'])
+    expect(primaries(html)).toBe(1)
+  })
+
+  it('names the role the person holds in the note', () => {
+    expect(roleNote(['approver'], false)).toBe('You’re an Approver, so you decide on requests. Operators set up workflows.')
+    expect(roleNote([], false)).toBeNull()
+  })
+})
+
 describe('An Approver’s Home with no AI model (ROLE-offline)', () => {
   const html = mainOf(render(BOB, BOB_HOME, { model: 'none' }))
 
   it('says the Planner can’t answer and who can connect one, with no box and no Connect a model', () => {
     expect(headingsOf(html)).toEqual(['I can’t answer questions until an AI model is connected'])
-    expect(text(html)).toContain('An Operator can connect one in Settings. 3 things need you.')
+    expect(text(html)).toContain('An Admin can connect one in Settings. 3 things need you.')
     expect(html).not.toContain('<textarea')
     expect(linksIn(html).map(([name]) => name)).not.toContain('Connect a model')
   })

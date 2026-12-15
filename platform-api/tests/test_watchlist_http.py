@@ -370,9 +370,7 @@ async def test_a_schedule_whose_owner_is_now_only_an_approver_is_held_and_they_c
     client: httpx.AsyncClient,
 ):
     await client.post("/api/v1/watchlist/software", json=LANGGRAPH, headers=ALICE)
-    lost = await client.put(
-        "/api/v1/people/alice/operator", json={"operator": False}, headers=CAROL
-    )
+    lost = await client.put("/api/v1/people/alice/operator", json={"operator": False}, headers=BOB)
     assert lost.status_code == 200
 
     held = (await client.get("/api/v1/watchlist", headers=BOB)).json()["watchlist"]["schedule"]

@@ -4,7 +4,7 @@
       "text": "Turn approval off",
       "mark": "cant",
       "reason": "cant_do",
-      "note": "Only an Approver can change this in Settings, Approval.",
+      "note": "Only an Admin can change this in Settings, Approval.",
       "choices": []
     }
   ],

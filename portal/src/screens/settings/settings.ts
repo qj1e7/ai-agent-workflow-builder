@@ -1,4 +1,5 @@
 import { ApiError } from '../../api/client'
+import { canChangeSettings } from '../../api/me'
 import { errorWords } from '../../api/errors'
 import type { SessionKind } from '../../api/session'
 import type {
@@ -11,6 +12,7 @@ import type {
   PeopleRefusal,
   PersonOut,
   ProblemReason,
+  Role,
   SettingsArea,
   SettingsChangeOut,
 } from '../../api/types'
@@ -52,7 +54,7 @@ export function sectionFrom(param: string | null): SettingsSection | null {
 }
 
 export const HOW_IT_WORKS_OPERATORS_ONLY = 'How it works is for Operators, so this shows Connections.'
-export const ONLY_OPERATORS_WORDS = 'Only Operators change settings.'
+export const ONLY_ADMINS_WORDS = 'Only Admins change settings.'
 export const NOT_SIGNED_IN_WORDS = 'Hasn’t signed in yet'
 export const NO_KEY_IN_HISTORY_WORDS = 'The history never holds a key, only its last 2 characters.'
 export const SETTINGS_OFF_WORDS =
@@ -62,36 +64,39 @@ export const CHECK_WHAT_YOU_TYPED_WORDS = 'Check what you typed, then try again.
 export const N8N_OPERATORS_ONLY_WORDS = 'Only Operators can have n8n access, and Approvers never can.'
 
 export const ROLE_RULES: readonly string[] = [
-  'Making someone an Approver needs another Approver to confirm it.',
+  'Making someone an Approver or an Admin needs a second Admin to confirm it.',
+  'A change to your own roles needs a second Admin to confirm it.',
   'At least 2 people are Approvers, so nobody has to approve their own work.',
-  'At least 1 person is an Operator, so someone can always change settings.',
+  'At least 2 people are Admins, so a second Admin can always confirm.',
+  'At least 1 person is an Operator, so someone can always set up workflows.',
   'Only Operators can have n8n access. Gaining the Approver role ends it.',
 ]
 
 export const peopleRefusalWords: Record<PeopleRefusal, string> = {
-  not_an_operator: 'Only Operators change people and roles.',
+  not_an_admin: 'Only Admins change people and roles.',
   bad_email: 'That doesn’t look like an email address. Type their work email.',
   already_on_the_list: 'Someone with this email is already on the list.',
   no_role: 'Everyone needs at least one role.',
-  own_operator_role: 'You can’t take away your own Operator role. Ask another Operator.',
-  last_operator: 'At least 1 person must stay an Operator, so someone can still change settings.',
+  last_operator: 'At least 1 person must stay an Operator, so someone can still set up workflows.',
   two_approvers: 'At least 2 people must be Approvers, so nobody has to approve their own work.',
   two_admins: 'At least 2 people must stay Admins.',
   already_an_approver: 'This person is already an Approver.',
-  already_asked: 'An Approver has already been asked to confirm this person.',
-  confirmation_waiting: 'An Approver is still deciding on this person’s Approver role. Ask them to say not now first.',
+  already_an_admin: 'This person is already an Admin.',
+  already_asked: 'This change is already waiting for a second Admin to confirm it.',
+  confirmation_waiting: 'A change to this role is waiting for a second Admin. Ask them to say not now first.',
   yourself: 'You can’t take yourself off the list.',
   n8n_operators_only: N8N_OPERATORS_ONLY_WORDS,
 }
 
 export const decideRefusalWords: Record<DecideRefusal, string> = {
-  not_an_approver: 'Only Approvers can confirm this.',
-  you_asked: 'You asked for this, so another Approver must confirm it.',
-  about_you: 'This is about you, so another Approver must confirm it.',
+  not_an_admin: 'Only Admins can confirm this.',
+  you_asked: 'You asked for this, so another Admin must confirm it.',
   already_decided: 'Someone already decided this. The page now shows where it stands.',
   digest_changed: 'This changed after you opened it. Look again before you decide.',
-  person_removed: 'This person left the list after this was asked. An Operator can ask again.',
-  asker_gone: 'The person who asked is no longer an Operator. Say not now, and an Operator can ask again.',
+  person_removed: 'This person left the list after this was asked. An Admin can ask again.',
+  asker_gone: 'The person who asked is no longer an Admin. Say not now, and an Admin can ask again.',
+  ended: 'This request ended, because nobody confirmed it within 24 hours. An Admin can ask again.',
+  breaks_a_rule: 'Confirming this would break one of the rules on the People page. Say not now.',
 }
 
 const PEOPLE_REFUSALS = new Set<string>(Object.keys(peopleRefusalWords))
@@ -121,10 +126,20 @@ const NOT_FOUND_WORDS: Record<NotFound, string> = {
 
 export const NOT_ACCEPTED_WORDS = 'The platform did not accept this. Reload the page, then try again.'
 
+/** The rule a confirmation would break, named beside the refusal, so the words say which rule (ADR 0069, section 3). */
+function brokenRuleOf(error: unknown): PeopleRefusal | null {
+  if (!(error instanceof ApiError)) return null
+  const rule = (error.body as { rule?: unknown } | null)?.rule
+  return typeof rule === 'string' && PEOPLE_REFUSALS.has(rule) ? (rule as PeopleRefusal) : null
+}
+
 export function settingsErrorWords(error: unknown, signIn: SessionKind, missing: NotFound = 'person', who?: string): string {
-  const people = peopleRefusalOf(error)
-  if (people) return peopleRefusalWords[people]
   const decide = decideRefusalOf(error)
+  // Not an Admin is both a refusal to change people and one to confirm, so a decision's words come first for a confirmation.
+  const people = missing === 'confirmation' && decide ? null : peopleRefusalOf(error)
+  if (people) return peopleRefusalWords[people]
+  const rule = decide === 'breaks_a_rule' ? brokenRuleOf(error) : null
+  if (rule) return `${peopleRefusalWords[rule]} Say not now to this request.`
   if (decide) return decideRefusalWords[decide]
   if (!(error instanceof ApiError) || error.status === 401) return errorWords(error, signIn)
   if (error.status === 404) return missing === 'person' && who ? leftTheListWords([who]) : NOT_FOUND_WORDS[missing]
@@ -135,37 +150,59 @@ export function settingsErrorWords(error: unknown, signIn: SessionKind, missing:
   return error.status >= 500 ? errorWords(error, signIn) : NOT_ACCEPTED_WORDS
 }
 
+export const ROLE_NAMES: Record<Role, string> = { operator: 'Operator', approver: 'Approver', admin: 'Admin' }
+
+/** Each role's name starts with a vowel, so it always takes "an". */
+function aRole(role: Role): string {
+  return `an ${ROLE_NAMES[role]}`
+}
+
 /** Each person's roles in words, for someone who reads People and permissions but can't change it. */
-export function rolesWords(person: Pick<PersonOut, 'operator' | 'approver' | 'n8n_access'>): string {
-  const roles = [person.operator ? 'Operator' : null, person.approver ? 'Approver' : null].filter((role) => role !== null).join(' and ')
+export function rolesWords(person: Pick<PersonOut, 'operator' | 'approver' | 'admin' | 'n8n_access'>): string {
+  const held = [person.operator ? 'Operator' : null, person.approver ? 'Approver' : null, person.admin ? 'Admin' : null].filter((role) => role !== null)
+  const roles = held.length > 1 ? `${held.slice(0, -1).join(', ')} and ${held.at(-1) ?? ''}` : (held[0] ?? '')
   return person.n8n_access ? `${roles}, n8n access` : roles
 }
 
-export type Removal = 'approver' | 'n8n'
+/** A role that ends only after a question: an Approver's or an Admin's, and n8n access. Ending someone's Operator role has Undo instead. */
+export type Removal = 'approver' | 'admin' | 'n8n'
 
-/** The question before a role or n8n access ends. Ending n8n access ends the person's sandbox account, if they have one. */
-export function removalQuestion(person: Pick<PersonOut, 'display' | 'n8n_account'>, removal: Removal): { groupName: string; question: string; yes: string } {
+/**
+ * The question before a role or n8n access ends. Ending someone else's role happens at once, and ending your own waits for
+ * a second Admin (ADR 0069, section 3). Ending n8n access ends the person's sandbox account, if they have one.
+ */
+export function removalQuestion(person: Pick<PersonOut, 'display' | 'n8n_account'>, removal: Removal, own = false): { groupName: string; question: string; yes: string } {
   const name = person.display
-  if (removal === 'approver') {
-    return {
-      groupName: `Remove ${name} as an Approver`,
-      question: `Remove ${name} as an Approver? Another Approver has to confirm before they can approve again.`,
-      yes: 'Yes, remove Approver',
-    }
+  if (removal === 'n8n') {
+    const account = person.n8n_account === 'none' ? '' : ' Their n8n account ends too.'
+    return { groupName: `End ${name}’s n8n access`, question: `End ${name}’s n8n access?${account}`, yes: 'Yes, end n8n access' }
   }
-  const account = person.n8n_account === 'none' ? '' : ' Their n8n account ends too.'
-  return { groupName: `End ${name}’s n8n access`, question: `End ${name}’s n8n access?${account}`, yes: 'Yes, end n8n access' }
+  const role = ROLE_NAMES[removal]
+  if (own) {
+    return { groupName: `Give up your ${role} role`, question: `Ask to give up your ${role} role? A second Admin has to confirm it.`, yes: 'Yes, ask' }
+  }
+  return {
+    groupName: `Remove ${name} as ${aRole(removal)}`,
+    question: `Remove ${name} as ${aRole(removal)}? It ends now. Making them ${aRole(removal)} again needs a second Admin.`,
+    yes: `Yes, remove ${role}`,
+  }
+}
+
+export type PendingRole = PersonOut['pending_roles'][number]
+
+/** The role change waiting for a second Admin, if one waits for this role. */
+export function pendingRole(person: Pick<PersonOut, 'pending_roles'>, role: Role): PendingRole | null {
+  return person.pending_roles.find((pending) => pending.role === role) ?? null
 }
 
 /** Ending it is always allowed. Only an Operator who is no Approver, and not waiting to become one, can be given it. */
-export function canChangeN8nAccess(person: Pick<PersonOut, 'operator' | 'approver' | 'pending_approver' | 'n8n_access'>): boolean {
+export function canChangeN8nAccess(person: Pick<PersonOut, 'operator' | 'approver' | 'pending_roles' | 'n8n_access'>): boolean {
   if (person.n8n_access) return true
-  return person.operator && !person.approver && person.pending_approver === null
+  return person.operator && !person.approver && !person.pending_roles.some((pending) => pending.role === 'approver' && pending.on)
 }
 
-export function canChangeSettings(me: Me | undefined): boolean {
-  return me?.roles.includes('operator') ?? false
-}
+/** Settings are an Admin's (ADR 0069, section 2). Operators and Approvers read them only. */
+export { canChangeSettings }
 
 export function keyHint(hint: string): string {
   return hint.slice(-2)
@@ -211,29 +248,42 @@ export function historyOf(changes: readonly SettingsChangeOut[], area: SettingsA
     }))
 }
 
-export type PendingApprover =
+export type PendingDecision =
   | { readonly can: 'decide' }
   | { readonly can: 'not_now_only'; readonly words: string }
   | { readonly can: 'nothing'; readonly words: string }
 
-export function pendingApproverFor(confirmation: ConfirmationOut | undefined, person: PersonOut, me: Me | undefined, askedByName: string): PendingApprover {
+/**
+ * What the viewer may do about a role change that waits. Any Admin but the asker decides it, the person it is about
+ * included when someone else asked (ADR 0069, section 3).
+ */
+export function pendingDecisionFor(confirmation: ConfirmationOut | undefined, pending: PendingRole, me: Me | undefined, askedByName: string): PendingDecision {
   if (confirmation?.you_can_decide) return { can: 'decide' }
   const asked = `Asked by ${askedByName}.`
-  if (me && person.pending_approver?.asked_by === me.id) return { can: 'nothing', words: `Asked by you, so another Approver must confirm it.` }
-  if (me && person.id === me.id) return { can: 'nothing', words: `${asked} It’s about you, so another Approver must confirm it.` }
-  if (!me?.roles.includes('approver')) return { can: 'nothing', words: `${asked} Waiting for an Approver to confirm.` }
+  if (me && pending.asked_by === me.id) return { can: 'nothing', words: 'Asked by you, so a second Admin must confirm it.' }
+  if (!canChangeSettings(me)) return { can: 'nothing', words: `${asked} Waiting for a second Admin to confirm.` }
   const why = confirmation?.why_not
   if (why === 'asker_gone') return { can: 'not_now_only', words: decideRefusalWords.asker_gone }
-  return { can: 'nothing', words: why ? `${asked} ${decideRefusalWords[why]}` : `${asked} Waiting for an Approver to confirm.` }
+  return { can: 'nothing', words: why ? `${asked} ${decideRefusalWords[why]}` : `${asked} Waiting for a second Admin to confirm.` }
 }
 
-export function approverConfirmationsByPerson(confirmations: readonly ConfirmationOut[] | undefined): Map<string, ConfirmationOut> {
-  return new Map((confirmations ?? []).filter((c) => c.kind === 'approver' && c.about).map((c) => [c.about?.id ?? '', c]))
+/** The pill on a waiting role change. */
+export function pendingRoleWords(pending: Pick<PendingRole, 'role' | 'on'>): string {
+  const role = ROLE_NAMES[pending.role]
+  return pending.on ? `${role}: waiting for a second Admin to confirm` : `Ending ${role}: waiting for a second Admin to confirm`
 }
 
-export function needsYou(confirmations: readonly ConfirmationOut[] | undefined, kind: ConfirmationOut['kind']): boolean {
-  return (confirmations ?? []).some((c) => c.kind === kind && c.you_can_decide)
+/** Each confirmation by its id, so a row finds the one behind each of its waiting role changes. */
+export function confirmationsById(confirmations: readonly ConfirmationOut[] | undefined): Map<string, ConfirmationOut> {
+  return new Map((confirmations ?? []).map((c) => [c.confirmation_id, c]))
 }
+
+export function needsYou(confirmations: readonly ConfirmationOut[] | undefined, kinds: readonly ConfirmationOut['kind'][]): boolean {
+  return (confirmations ?? []).some((c) => kinds.includes(c.kind) && c.you_can_decide)
+}
+
+/** What a second Admin confirms on the People tab: a role change, and turning approval off, as the switch sits there too. */
+export const PEOPLE_TAB_KINDS: readonly ConfirmationOut['kind'][] = ['approver', 'admin', 'operator', 'approval_off']
 
 export function modelNeedsYou(view: ModelSettingsView | undefined, me: Me | undefined): boolean {
   if (!view?.available) return false
@@ -348,18 +398,23 @@ export function undoneWords(name: string, operator: boolean): string {
   return operator ? `Undone. ${name} is an Operator again.` : `Undone. ${name} is no longer an Operator.`
 }
 
-export function askedApproverWords(name: string): string {
-  return `Another Approver must confirm ${name} as an Approver.`
+/** What the page says once a role change is asked for and waits for a second Admin. `own` when it is the viewer's own role. */
+export function askedRoleWords(name: string, role: Role, on: boolean, own: boolean): string {
+  if (own) return on ? `A second Admin must confirm before you become ${aRole(role)}.` : `A second Admin must confirm before you give up the ${ROLE_NAMES[role]} role.`
+  return on ? `A second Admin must confirm ${name} as ${aRole(role)}.` : `A second Admin must confirm the end of ${name}’s ${ROLE_NAMES[role]} role.`
 }
 
-export function approverRemovedWords(name: string): string {
-  return `${name} is no longer an Approver.`
+export function roleRemovedWords(name: string, role: Role): string {
+  return `${name} is no longer ${aRole(role)}.`
 }
 
-export function decidedApproverWords(name: string, confirmed: boolean): string {
-  return confirmed ? `${name} is now an Approver.` : `You said not now, so ${name} is not an Approver.`
+export function decidedRoleWords(name: string, role: Role, on: boolean, confirmed: boolean): string {
+  if (on) return confirmed ? `${name} is now ${aRole(role)}.` : `You said not now, so ${name} is not ${aRole(role)}.`
+  return confirmed ? `${name} is no longer ${aRole(role)}.` : `You said not now, so ${name} is still ${aRole(role)}.`
 }
 
-export function addedWords(name: string, approver: boolean): string {
-  return approver ? `Added ${name}. Another Approver must confirm the Approver role.` : `Added ${name}. They can sign in with their NCS account.`
+export function addedWords(name: string, asked: readonly Role[]): string {
+  if (asked.length === 0) return `Added ${name}. They can sign in with their NCS account.`
+  const roles = asked.map((role) => ROLE_NAMES[role]).join(' and ')
+  return `Added ${name}. A second Admin must confirm the ${roles} role${asked.length > 1 ? 's' : ''}.`
 }

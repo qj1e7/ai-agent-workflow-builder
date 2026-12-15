@@ -10,7 +10,7 @@ from platform_api.builder.team_defaults import (
     LABELS,
     DefaultsNow,
     NotAChoice,
-    NotAnOperator,
+    NotAnAdmin,
     TeamDefaults,
 )
 from platform_api.shared import Principal, may_change_settings
@@ -149,7 +149,7 @@ async def change_team_default(
     defaults: CurrentDefaults,
 ) -> TeamDefaultsOut:
     match await defaults.change(key, body.value, principal):
-        case NotAnOperator(words):
+        case NotAnAdmin(words):
             raise HTTPException(403, words)
         case NotAChoice(words):
             raise HTTPException(409, words)

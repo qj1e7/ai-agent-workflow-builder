@@ -245,10 +245,10 @@ off, as by a restart, and reads as not drafted."""
 PASTED_KEY: Final = KEY_SHAPE
 """Every shape the runtime's masker knows, and the report's, so neither a log nor the records
 ever hold a pasted key."""
-KEY_PASTED: Final = "Don’t paste keys here. An Operator adds keys in Settings."
+KEY_PASTED: Final = "Don’t paste keys here. An Admin adds keys in Settings."
 KEY_IN_N8N: Final = (
     "A block in n8n holds something shaped like a key. Remove it there, then press Done "
-    "in n8n again. An Operator adds keys in Settings."
+    "in n8n again. An Admin adds keys in Settings."
 )
 COULDNT_DRAFT: Final = "I couldn’t draft that."
 NO_MODEL: Final = "I couldn’t draft that. No AI model is connected yet."
@@ -383,7 +383,7 @@ def cant_run(what: str, blocks: Sequence[str] = ()) -> str:
 
 def stop_words(stops: Sequence[Flag], failing: int) -> str | None:
     """Why the stops keep a revision from being deployed, naming the first stop's blocks. While a
-    check fails, a system an Operator adds on Settings, Systems is left to that check's line, which
+    check fails, a system an Admin adds on Settings, Systems is left to that check's line, which
     names it with its Add button, so with only those the card says Fix N checks first beside it
     (walk 4, minor 8). Deploy to live still waits, for the checks."""
     said = [

@@ -96,7 +96,7 @@ def crossed(text: str, reason: ReplyReason, *choices: str, note: str | None = No
 
 
 OWN_WORK_NOTE: Final = "You can’t approve your own work."
-APPROVAL_SWITCH_NOTE: Final = "Only an Approver can change this in Settings, Approval."
+APPROVAL_SWITCH_NOTE: Final = "Only an Admin can change this in Settings, Approval."
 
 EDIT = EditReply(
     use_case_id="uc_01JB8",
@@ -642,7 +642,9 @@ def planner_fixtures(root: Path) -> dict[str, WireModel]:
         ),
         "planner/answer.offline.json": offline("no_model"),
         "planner/answer.offline.too_slow.json": offline("too_slow"),
-        "planner/answer.offline.model_failing.json": model_failing(FAILING_MODEL, operator=True),
+        "planner/answer.offline.model_failing.json": model_failing(
+            FAILING_MODEL, operator=True, admin=True
+        ),
         "planner/answer.offline.model_failing.bob.json": model_failing(
             FAILING_MODEL, operator=False
         ),

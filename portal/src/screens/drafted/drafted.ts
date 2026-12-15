@@ -183,7 +183,7 @@ export const DEFAULTS_KEY = 'Defaults'
 export const DEFAULTS_WORDS = 'Filled in from your team’s defaults. Change any of them.'
 export const FROM_YOUR_LINK = 'From your link.'
 
-/** Needed settings that cannot be answered now, such as a write key an Operator adds later. */
+/** Needed settings that cannot be answered now, such as a write key an Admin adds later. */
 export const waitingOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'needed' && setting.waits !== null)
 
 export const typedPlaceholder = (kind: DraftSettingView['kind']): string => (kind === 'run_time' ? 'Like 7:45 or 6pm' : 'Type it here')

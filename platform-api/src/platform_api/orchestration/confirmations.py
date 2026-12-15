@@ -1,20 +1,27 @@
-"""A setup change that needs a second person (ADR 0030): a new Approver, or a new AI model
-address. Anyone with the Approver role may decide it, except the asker and the person it is
-about. It is decided once."""
+"""A setup change that needs a second Admin (ADR 0069, sections 3 and 4, which narrow ADR 0030):
+a new Approver or Admin, a change to your own roles, a new AI model address, or turning approval
+off. Any Admin other than the asker may decide it. When someone else asked, the person a role
+change is about may decide it too, since two people still agree. It is decided once."""
 
 import hashlib
 import hmac
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Literal, NewType
 
 from platform_api.db import UnitOfWork
 from platform_api.db import json as jsonb
-from platform_api.orchestration.people import Person
-from platform_api.shared import Principal, Role, UserId
+from platform_api.orchestration.people import (
+    REFUSAL_MESSAGES,
+    ROLE_NAMES,
+    PeopleRefusal,
+    Person,
+    a_role,
+)
+from platform_api.shared import Principal, Role, UserId, may_change_settings
 
 ConfirmationId = NewType("ConfirmationId", str)
 
@@ -23,13 +30,28 @@ HISTORY_SHOWN = 50
 
 LOCK_PEOPLE = "LOCK TABLE orchestration.people IN SHARE ROW EXCLUSIVE MODE"
 """The lock every change to people and roles takes, and every save or decision of a model
-address. Each path takes it first, then the waiting confirmation, then the pending address, so
-two paths never hold one lock each and wait for the other."""
+address or of turning approval off. Each path takes it first, then the waiting confirmation, then
+the pending address or the switch, so two paths never hold one lock each and wait for the other."""
+
+APPROVAL_OFF_LASTS = timedelta(hours=24)
+"""How long a request to turn approval off waits for a second Admin (ADR 0069, section 4)."""
 
 
 class ConfirmationKind(Enum):
     APPROVER = "approver"
+    ADMIN = "admin"
+    OPERATOR = "operator"
+    """Only a change to your own Operator role waits (ADR 0069, section 3)."""
     MODEL_ADDRESS = "model_address"
+    APPROVAL_OFF = "approval_off"
+
+
+ROLE_KINDS: dict[Role, ConfirmationKind] = {
+    Role.OPERATOR: ConfirmationKind.OPERATOR,
+    Role.APPROVER: ConfirmationKind.APPROVER,
+    Role.ADMIN: ConfirmationKind.ADMIN,
+}
+KIND_ROLES: dict[ConfirmationKind, Role] = {kind: role for role, kind in ROLE_KINDS.items()}
 
 
 class ConfirmationDecision(Enum):
@@ -55,31 +77,61 @@ class Confirmation:
     def open(self) -> bool:
         return self.decided_at is None
 
+    @property
+    def role(self) -> Role | None:
+        """The role a role change is about. None for an address or the switch."""
+        return KIND_ROLES.get(self.kind)
+
+    @property
+    def gives(self) -> bool:
+        """Whether a role change gives the role, else it ends it. A request from before ADR 0069
+        only ever gave the Approver role, so one without the flag gives."""
+        return bool(self.change.get("on", True))
+
+    @property
+    def ends_at(self) -> datetime | None:
+        """When a request to turn approval off ends unconfirmed. None for every other kind."""
+        if self.kind is not ConfirmationKind.APPROVAL_OFF:
+            return None
+        return self.asked_at + APPROVAL_OFF_LASTS
+
+    def ended(self, now: datetime) -> bool:
+        ends = self.ends_at
+        return ends is not None and now >= ends
+
+
+def role_change_words(role: Role, gives: bool, name: str) -> str:
+    """A role change as a request names it: "Make Dave an Approver", "End Dave’s Admin role"."""
+    if gives:
+        return f"Make {name} {a_role(role)}"
+    return f"End {name}’s {ROLE_NAMES[role]} role"
+
 
 def confirmation_summary(confirmation: Confirmation, about: Person | None) -> str:
-    match confirmation.kind:
-        case ConfirmationKind.APPROVER:
-            name = about.display if about is not None else str(confirmation.change.get("display"))
-            return f"Make {name} an Approver"
-        case ConfirmationKind.MODEL_ADDRESS:
-            change = confirmation.change
-            return f"Use {change.get('model')} at {change.get('host')}"
+    role = confirmation.role
+    if role is not None:
+        name = about.display if about is not None else str(confirmation.change.get("display"))
+        return role_change_words(role, confirmation.gives, name)
+    if confirmation.kind is ConfirmationKind.MODEL_ADDRESS:
+        change = confirmation.change
+        return f"Use {change.get('model')} at {change.get('host')}"
+    return "Turn approval off"
 
 
 class DecideRefusal(Enum):
-    NOT_AN_APPROVER = "not_an_approver"
+    NOT_AN_ADMIN = "not_an_admin"
     YOU_ASKED = "you_asked"
-    ABOUT_YOU = "about_you"
     ALREADY_DECIDED = "already_decided"
     DIGEST_CHANGED = "digest_changed"
     PERSON_REMOVED = "person_removed"
     ASKER_GONE = "asker_gone"
+    ENDED = "ended"
+    BREAKS_A_RULE = "breaks_a_rule"
 
 
 DECIDE_MESSAGES: dict[DecideRefusal, str] = {
-    DecideRefusal.NOT_AN_APPROVER: "Only an Approver can confirm this.",
-    DecideRefusal.YOU_ASKED: "You asked for this change, so another Approver must confirm it.",
-    DecideRefusal.ABOUT_YOU: "This change is about you, so another Approver must confirm it.",
+    DecideRefusal.NOT_AN_ADMIN: "Only an Admin can confirm this.",
+    DecideRefusal.YOU_ASKED: "You asked for this change, so another Admin must confirm it.",
     DecideRefusal.ALREADY_DECIDED: "This was already decided.",
     DecideRefusal.DIGEST_CHANGED: (
         "This changed after you looked at it. Look again before deciding."
@@ -88,17 +140,25 @@ DECIDE_MESSAGES: dict[DecideRefusal, str] = {
         "This person was removed from the list since this was asked. Ask again."
     ),
     DecideRefusal.ASKER_GONE: (
-        "The person who asked is no longer an Operator. Say not now, and an Operator can ask again."
+        "The person who asked is no longer an Admin. Say not now, and an Admin can ask again."
     ),
+    DecideRefusal.ENDED: (
+        "This request ended, because nobody confirmed it within 24 hours. An Admin can ask again."
+    ),
+    DecideRefusal.BREAKS_A_RULE: "This change would break a rule about people and roles.",
 }
 
 
 @dataclass(frozen=True)
 class DecideRefused:
     reason: DecideRefusal
+    rule: PeopleRefusal | None = None
+    """The rule about people and roles it would break, for BREAKS_A_RULE."""
 
     @property
     def message(self) -> str:
+        if self.rule is not None:
+            return REFUSAL_MESSAGES[self.rule]
         return DECIDE_MESSAGES[self.reason]
 
 
@@ -118,23 +178,26 @@ def digest_of(
 def why_not(
     confirmation: Confirmation,
     decider: Principal,
+    now: datetime,
     about_on_list: bool = True,
     about_added_at: datetime | None = None,
-    asker_is_operator: bool = True,
+    asker_is_admin: bool = True,
     decision: ConfirmationDecision | None = None,
 ) -> DecideRefusal | None:
+    """Why this person may not decide it now, or None. The decider's roles and whether the asker
+    is still an Admin are read as they are now (ADR 0069, section 3)."""
     if not confirmation.open:
         return DecideRefusal.ALREADY_DECIDED
+    if confirmation.ended(now):
+        return DecideRefusal.ENDED
     if not about_on_list or not _same_person(confirmation, about_added_at):
         return DecideRefusal.PERSON_REMOVED
-    if not asker_is_operator and decision is not ConfirmationDecision.NOT_NOW:
+    if not asker_is_admin and decision is not ConfirmationDecision.NOT_NOW:
         return DecideRefusal.ASKER_GONE
-    if Role.APPROVER not in decider.roles:
-        return DecideRefusal.NOT_AN_APPROVER
+    if not may_change_settings(decider.roles):
+        return DecideRefusal.NOT_AN_ADMIN
     if confirmation.asked_by == decider.user_id:
         return DecideRefusal.YOU_ASKED
-    if confirmation.about == decider.user_id:
-        return DecideRefusal.ABOUT_YOU
     return None
 
 
@@ -155,10 +218,10 @@ def decide(
     now: datetime,
     about_on_list: bool = True,
     about_added_at: datetime | None = None,
-    asker_is_operator: bool = True,
+    asker_is_admin: bool = True,
 ) -> Confirmation | DecideRefused:
     reason = why_not(
-        confirmation, decider, about_on_list, about_added_at, asker_is_operator, decision
+        confirmation, decider, now, about_on_list, about_added_at, asker_is_admin, decision
     )
     if reason is not None:
         return DecideRefused(reason)
