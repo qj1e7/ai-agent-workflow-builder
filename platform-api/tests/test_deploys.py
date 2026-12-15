@@ -336,7 +336,7 @@ async def test_a_workflow_says_from_its_record_who_approved_its_version(lab: Lab
     """Walk 4, minor 12: the workflow's page said nothing of how its version went live."""
     deployed = await lab.deployed(await lab.start(user="alice"), user="carol")
 
-    assert await went(lab, deployed) == HowLive("approved", UserId("bob"), None)
+    assert await went(lab, deployed) == HowLive("approved", UserId("bob"), None, (UserId("bob"),))
 
 
 async def test_a_workflow_says_from_its_record_that_approval_was_off_and_who_turned_it_off(

@@ -173,6 +173,7 @@ def never_live(words: str) -> str:
 GONE: Final = "The workflow was deleted since."
 NOT_AS_DRAWN: Final = "It changed after you looked at it. Look again before you deploy it."
 """A press from a page that drew another version than the one it would put live."""
+NOT_AS_PRESSED: Final = "It changed after Deploy to live was pressed, so it wasn’t tried."
 NOT_THE_MOVED_VERSION: Final = (
     "A newer version was saved meanwhile, so it never went live. The workflow stays as it "
     "was. Press Deploy to live again."
@@ -831,7 +832,7 @@ class Deploys:
         document = await self._document(deploy)
         if document is None:
             # It can't be counted, so it never moves.
-            return Reached("failed", {"words": NOT_THE_MOVED_VERSION})
+            return Reached("failed", {"words": NOT_AS_PRESSED})
         approvers, risky = _asks(document, await self._off())
         if len(deploy.approvers) >= approvers:
             return None

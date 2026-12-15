@@ -10,7 +10,7 @@ import pytest
 
 from platform_api.builder.deploys import (
     CONNECTED_IT_SINCE,
-    NOT_THE_MOVED_VERSION,
+    NOT_AS_PRESSED,
     TELL_NONE,
     how_live,
 )
@@ -239,7 +239,7 @@ async def test_a_version_that_can_t_be_read_again_never_moves(
     await lab.work()
 
     stopped = await record(lab, view["drafted_id"])
-    assert (stopped.state, stopped.words) == ("failed", NOT_THE_MOVED_VERSION)
+    assert (stopped.state, stopped.words) == ("failed", NOT_AS_PRESSED)
     assert lab.n8n.saved == []
 
 
