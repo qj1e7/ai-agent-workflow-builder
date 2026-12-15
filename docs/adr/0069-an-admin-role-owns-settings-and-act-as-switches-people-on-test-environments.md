@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0070
 ---
 
 # An Admin role owns Settings, and Act as switches people on test environments
+
+> Amended by ADR 0070 (15 Dec 2026): the approval switch in section 4 becomes the approval control. Who may change it, and the second Admin's confirm, stay.
 
 Two problems led to this. To test as another role, a tester signs out of Entra and signs in again as someone else, every time, and that slows testing in every lane. And Operators both build workflows and change Settings: keys, people, roles and the AI model. The team wants one role to own Settings, so that building and setup are separate duties.
 
@@ -49,7 +51,7 @@ ADR 0070, still to be written, is to replace the switch with one control of thre
 - **Where.** Localhost and the Azure test environment. It stays off unless the deploy sets `ACT_AS=on`. platform-api then refuses to start unless the host of its own address, `PUBLIC_BASE_URL`, is on a short list in code: localhost and the Azure test environment's host. An environment name isn't enough, because a new deploy from the same Terraform folder is also named dev. Each Container Apps environment gets its own host, so a new environment, production included, never gets Act as unless someone adds its host to the list in code.
 - **How the chosen person travels.** The Portal sends the chosen person in one request header with every request. On every request, and every minute on an open event stream, platform-api checks three things: Act as is on, the real person holds the Admin role now, and the chosen person is still on the People list. If any check fails, it answers 403, and it never falls back to the real person. `GET /api/v1/me` returns both people.
 - **What the rules see.** The chosen person. One tester can draft as Carol and approve as Bob, which is the main flow to test, and can confirm a change as another Admin. This bends ADR 0009 and the rule that nobody approves their own work, because one real person plays both sides. That is the purpose of a test environment.
-- **What records keep.** The activity log and the settings history name both people: their "who" fields hold the chosen person, and a new field holds the real person, shown as "Alice, acting as Carol". platform-api also logs one line for each change made while acting, with both people, the method and the route. Every other record keeps only the chosen person. (Amended 16 Dec 2026: the first version also put the real person on about 20 more records, counted the real person as a party, and closed waiting requests when Act as was turned off. The team dropped those, because Act as only runs on test environments, where one tester playing every part is the point.)
+- **What records keep.** The activity log and the settings history name both people: their "who" fields hold the chosen person, and a new field holds the real person, shown as "Alice, acting as Carol". platform-api also logs one line for each change made while acting, with both people, the method and the route. Every other record keeps only the chosen person. (Amended 15 Dec 2026: the first version also put the real person on about 20 more records, counted the real person as a party, and closed waiting requests when Act as was turned off. The team dropped those, because Act as only runs on test environments, where one tester playing every part is the point.)
 - **Teams.** A Teams card's one button opens the Portal, so Act as applies to a decision made from a card. Cards and posts name the chosen person. If a future card lets someone decide inside Teams, that decision is always the real person's.
 - **n8n.** n8n views in the Portal follow the chosen person. n8n's own editor has its own sign-in, which stays the real person's.
 - **Local dev users.** The tests keep the `X-Dev-User` header. On localhost, the Portal's Act as works as it does on Azure, so both behave the same.
@@ -59,7 +61,7 @@ ADR 0070, still to be written, is to replace the switch with one control of thre
 - **`FIRST_ADMINS`.** A deploy setting names two different people by email. platform-api applies it while nobody holds the Admin role. It does so in one transaction that holds the People lock, so two replicas seed once, and it records the change in the settings history as set by the deploy. A named person who isn't on the People list is added. After that, platform-api ignores the setting, so a later deploy can't hand out the Admin role.
 - **No Admin, no start.** platform-api refuses to start while nobody holds the Admin role and `FIRST_ADMINS` is unset.
 - **The switch-over on existing platforms.** On the local and Azure test platforms, everyone keeps the roles they have, Operators lose Settings, and the two named people become Admins. In the same transaction, platform-api closes every waiting confirmation, such as a new Approver or a new AI model address, and records it as closed by the deploy, because the people who could ask or confirm it have changed.
-- **Approval already off.** If approval is off at the switch-over, one Approver turned it off under the old rules, so the switch-over turns it back on and records it as done by the deploy. Turning it off again takes two Admins. (Added 16 Dec 2026.)
+- **Approval already off.** If approval is off at the switch-over, one Approver turned it off under the old rules, so the switch-over turns it back on and records it as done by the deploy. Turning it off again takes two Admins. (Added 15 Dec 2026.)
 - `FIRST_OPERATOR` and `FIRST_APPROVERS` stay as ADR 0030 says.
 
 ## Considered options
