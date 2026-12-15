@@ -535,7 +535,7 @@
           "$ref": "#/$defs/ModelAccess"
         },
         "not_ready_here": {
-          "description": "The registry's Ready lines that aren't ready where the platform runs, as What it can do shows them: a connection they use isn't set up or isn't answering. The Planner never says it can do one.",
+          "description": "The registry's Ready lines that aren't ready where the platform runs, as Settings' How it works shows them: a connection they use isn't set up or isn't answering. The Planner never says it can do one.",
           "items": {
             "type": "string"
           },
@@ -1426,7 +1426,7 @@
           "$ref": "#/$defs/RowKind"
         },
         "not_ready_here": {
-          "description": "The registry's Ready lines that aren't ready where the platform runs, as What it can do shows them: a connection they use isn't set up or isn't answering. The Planner never says it can do one.",
+          "description": "The registry's Ready lines that aren't ready where the platform runs, as Settings' How it works shows them: a connection they use isn't set up or isn't answering. The Planner never says it can do one.",
           "items": {
             "type": "string"
           },
