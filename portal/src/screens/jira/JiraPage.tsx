@@ -6,7 +6,7 @@ import { useMarkDone, useMe, useMockJiraTickets } from '../../api/queries'
 import type { MockJiraTicket } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { useFocusWhenReady } from '../../ui/focus'
-import { createdOn, detailsId, EMPTY_WORDS, LOAD_WORDS, groupTickets, missingWords, pressMarkDone, showMarkDone } from './tickets'
+import { createdOn, createdWords, detailsId, EMPTY_WORDS, LOAD_WORDS, groupTickets, missingWords, pressMarkDone, showMarkDone } from './tickets'
 import styles from './Jira.module.css'
 
 const STATUS_ID = 'jira-status'
@@ -38,9 +38,7 @@ function TicketRow({ ticket, open, operator, marking, onToggle, onMarkDone }: Ro
             from a run
             <span className="visually-hidden"> that created {ticket.key}</span>
           </Link>
-        ) : (
-          <span />
-        )}
+        ) : null}
         <span className={styles['date']}>{createdOn(ticket.created_at)}</span>
         {showMarkDone(ticket, operator) ? (
           <span className={styles['mark']}>
@@ -48,14 +46,13 @@ function TicketRow({ ticket, open, operator, marking, onToggle, onMarkDone }: Ro
               Mark done<span className="visually-hidden"> {ticket.key}</span>
             </Button>
           </span>
-        ) : (
-          <span />
-        )}
+        ) : null}
       </div>
       {open ? (
-        <p className={styles['body']} id={bodyId}>
-          {ticket.body}
-        </p>
+        <div className={styles['body']} id={bodyId}>
+          {ticket.body ? <p>{ticket.body}</p> : null}
+          <p className={styles['made']}>{createdWords(ticket.created_at)}</p>
+        </div>
       ) : null}
     </li>
   )

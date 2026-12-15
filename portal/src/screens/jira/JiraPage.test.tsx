@@ -114,7 +114,7 @@ describe('the practice Jira page', () => {
     expect(rowOf(html, 'OPS-142')).toContain('href="/runs/run_01JB8"')
   })
 
-    it('shows Mark done on tickets that are not Done for an Operator', () => {
+  it('shows Mark done on tickets that are not Done for an Operator', () => {
     const html = render()
     expect(buttons(rowOf(html, 'OPS-142'))).toContain('Mark done OPS-142')
     expect(buttons(rowOf(html, 'OPS-141')).join(' ')).not.toContain('Mark done')
@@ -133,6 +133,7 @@ describe('the practice Jira page', () => {
   it('opens the ticket a link names, with its description, and says the toggle is expanded', () => {
     const html = render({ path: '/jira/OPS-142' })
     expect(text(rowOf(html, 'OPS-142'))).toContain('Proposed by the AI workflow builder')
+    expect(text(rowOf(html, 'OPS-142'))).toMatch(/Created \w+ 3 Nov, \d\d?:\d\d/)
     expect(rowOf(html, 'OPS-142')).toContain('aria-expanded="true"')
     expect(rowOf(html, 'OPS-141')).toContain('aria-expanded="false"')
   })

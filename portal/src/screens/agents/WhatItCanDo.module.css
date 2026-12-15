@@ -64,6 +64,10 @@
   margin: var(--space-1) 0 0;
 }
 
+.setup > a {
+  flex: none;
+}
+
 @media (max-width: 860px) {
   .canGrid {
     grid-template-columns: minmax(0, 1fr);

@@ -1,7 +1,7 @@
 import { ApiError } from '../../api/client'
 import { pressOnce, type Latch, type Outcome } from '../../api/latch'
 import type { MockJiraTicket } from '../../api/types'
-import { inTeamZone } from '../workflows/times'
+import { dateAndClock, inTeamZone } from '../workflows/times'
 
 export const JIRA_PATH = '/jira'
 export const EMPTY_WORDS = 'No tickets yet. When a run creates one, it shows here.'
@@ -9,6 +9,8 @@ export const LOAD_WORDS = 'The tickets could not be loaded.'
 
 export const ticketPath = (key: string) => `${JIRA_PATH}/${encodeURIComponent(key)}`
 export const detailsId = (key: string) => `ticket-details-${key}`
+/** In a ticket's details: "Created Tue 3 Nov, 10:20". */
+export const createdWords = (iso: string) => `Created ${dateAndClock(iso)}`
 const dayOf = inTeamZone({ day: 'numeric', month: 'short' })
 /** "7 Dec", in the team time zone, as the row says when a ticket was made. */
 export const createdOn = (iso: string) => {
