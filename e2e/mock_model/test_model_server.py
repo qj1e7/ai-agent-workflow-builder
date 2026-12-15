@@ -120,6 +120,13 @@ class MockModelTest(unittest.TestCase):
             ],
         )
 
+    def test_the_ticket_names_a_main_release_not_another_package_s(self) -> None:
+        answer = {"note": "", "other_tags": ["cli==0.4.37"], "data": [{"tag": "1.2.16"}]}
+        read = (*READ[:2], json.dumps(answer))
+        name, arguments = tool_use(post(run(read, SEARCH)))
+        self.assertEqual(name, "jira_create_ticket")
+        self.assertEqual(arguments["title"], "New release 1.2.16 of langchain-ai/langgraph")
+
     def test_a_card_without_the_github_tool_never_reads_releases(self) -> None:
         body = {**run(), "tools": TOOLS[1:]}
         self.assertEqual(tool_use(post(body)), SEARCH[:2])
