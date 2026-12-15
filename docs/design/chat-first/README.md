@@ -17,6 +17,56 @@
 - The lists under the window say what each flow is meant to show. The first, "Redrawn on 22 Nov 2026", covers the new look. "What's new in version 3" covers the flows, and its second part covers the workflow drafter screens from ADR 0051, added on 16 Nov 2026.
 - The sketch uses sample data only. The demo bar, Play, Speed, Tracing and New words are for the sketch, not the app.
 
+## Less words, 15 Dec 2026 (ADRs 0052 and 0066, amended)
+
+The team lead approved the drawings of four pages and of the run page's motion. The sketch now draws them. Turn on New words to see each new label marked in place. Where an older section below disagrees, this section wins.
+
+### A run's stage moves
+
+- A small token leaves one step, rides the line into the next, and the line fills behind it. The Planner's hand-off is a token of its own, down its own line.
+- Every line has an arrowhead, so the direction shows with no motion. The Planner's lines leave from under its name, turn one rounded corner and drop straight into the step.
+- A step at work has a ring that turns, and arrows flow into it along its line. The gate that waits has the same arrows, slower and in amber, with the pulse it had.
+- A step that is done closes its ring in green and the tick pops in. When the run finishes while someone watches, one light crosses the whole line.
+- A stop shakes once, then holds still and red, with a red dashed line into the step.
+- What stays: the tries, the timer, the words under each step, the line to the system that failed, the AI troubleshooter, Replay, and the stage playing once when it opens. A change while you watch moves only the steps that changed. Moving that repeats (the ring and the arrows) pauses while the stage is out of view.
+- Where to click: play "Morning check", then More details. Replay plays it again. Set Speed to Instant, or turn on reduced motion in the system, and the final state shows at once.
+
+### A workflow's page
+
+- No label above the title. The state pill stands beside it.
+- A workflow that is simply live has no box. The next run is a quiet line under the title, and its one button (Change) sits beside More.
+- The box stays for a stop, a pause with its reason, a live check that doesn't fit, a change waiting in n8n, and a change made outside. Each keeps its words and its button.
+- "Steps · last run today 8:00" heads the steps. There is no legend, and no "No system access" or "Waits for approval" under a step.
+- "History · approved by Bob". Who approves stays folded.
+- Where to click: play "Browse" for a stopped run, then Workflows in the rail and "React release check" for a live one.
+
+### The Workflows list
+
+- A table with the columns State, Workflow, Runs, Last run and Next run. A dash stands where there is nothing. A stopped run reads "Stopped" and its date, with no reason. The reason is on the run.
+- The filter chips stay above it. The count line under the title is gone.
+- A row opens its page, from the name or anywhere on the row.
+
+### The Approver's page for a deploy
+
+- Three boxes: What it does (When, Does, Changes), Checks and Details. On a wide page Checks stands to the right.
+- "Deploy to live, from Carol's draft" stands under the title, not above it.
+- Checks holds the risk result, the practice line, then Approve and deploy over Decline. A risk is a line of its own in the box, above the buttons, and never hidden. The yellow warning for a system that isn't connected is gone, because its line is in Checks.
+- Where to click: play "Bob approves a draft", and "Bob opens a draft, Slack not added" for a risk.
+
+### Where the sketch is silent
+
+- Practice Jira (the Jira page, shown only while no real Jira is set up) groups its tickets under To do and Done, and a row opens that ticket's own details. The app does this.
+- What it can do is its own page, opened from the person menu, for Operators only (ADR 0066, amended). How it works no longer sits in Settings.
+- Settings is not part of this. It waits for the lanes' issues #514 and #515.
+
+### New words
+
+Switch "New words" to Show to see each one in place.
+
+- **A workflow's page.** "Steps", "· last run today 8:00", "Next run tomorrow, 8:00" and "· approved by Bob".
+- **The Workflows list.** The columns "Runs", "Last run" and "Next run", and "Check stopped".
+- **The Approver's page.** "What it does" and "Checks".
+
 ## One path, 12 Dec 2026 (ADR 0066)
 
 The sketch now draws one way to build and four states. Turn on New words to see each new label and sentence marked in place. Older sections below describe earlier versions. Where they mention the board, the slim list, the In n8n tab, Test run or the sandbox, this section wins.
@@ -35,13 +85,13 @@ The sketch now draws one way to build and four states. Turn on New words to see 
 
 ### Workflows
 
-- One calm list: name, state, when, and the last run line.
+- One calm table: state, workflow, runs, last run and next run. The "Less words" section above has the columns.
 - Filter chips: All, Draft, Waiting for approval, Live, Paused.
 - "New workflow" opens the Planner. The Needs you section and "Build it in the sandbox" are gone.
 
 ### A workflow's page, status first
 
-- Name, state pill, one sentence on where it stands, and the one button.
+- Name, state pill, and the one button. A live workflow shows only its next run as a quiet line. The sentence on where it stands sits in a box only for a stop, a pause, a live check that doesn't fit or a change.
 - The steps sit on one line. History (runs and versions) and Who approves are folded.
 - More holds Run now, Pause or Resume, Change (when it is not the button), Roll back, Open in n8n (only for people with n8n access) and Delete last. Delete asks in the menu.
 - Gone: the In n8n tab, the Summary tab, "Make a sandbox copy to change", "Edit in the sandbox", the "Opens in n8n as" lines and the long Who approves paragraph.
@@ -64,7 +114,7 @@ The sketch now draws one way to build and four states. Turn on New words to see 
 ### Settings
 
 - Three tabs: Connections (Systems and Teams), People (people, roles, the approval switch) and Advanced (AI model, team defaults).
-- How it works leaves Settings. It stays in the guided tour.
+- How it works leaves Settings. It is the page "What it can do", from the person menu, for Operators (see "Less words" above).
 
 ### Play flows
 
@@ -209,7 +259,7 @@ The team lead chose this look on 22 Nov 2026 (ADR 0052). These are the Portal's 
 - **The small step line** draws a workflow's steps as circles, coloured by the last run. A step that was not reached is dashed.
 - **The Needs you tile** has a coloured edge, a mark, what waits, and one button such as "Open the run" or "Review and decide".
 - **The workflow tile** is on the board only. Beside the chat a workflow is one row, a state mark and its name. The mark's shape says the state as well as its colour: a filled dot for On, a clock for a wait, a cross for a stop, and a ring for paused or draft. Its word shows on hover and is read out.
-- **The flow diagram** on a workflow page draws a box per step, with a short note under a stop or a wait.
+- **The flow diagram** on a workflow page draws a box per step, under "Steps · last run", with a short note under a stop or a wait.
 - **The light stage** has the tries, the Planner at the top, the agents' talk as bubbles, the steps with the agents' faces on them, the gate with Bob's initial and a timer while it waits, a red line to the system that failed, and the AI troubleshooter's card under a stop.
 - **Faces** are today's Visor bot for the Planner and today's Orbs for the other agents. The Version checker is teal with a magnifier, the AI troubleshooter violet with a wrench. On the stage a face keeps its state: the Planner looks up with an amber clock while it waits, a done step smiles with a tick, and a stopped one frowns with a red mark.
 - **Filter chips** with a dot and a count, the table, the connection tile, and one tab bar.
@@ -217,10 +267,10 @@ The team lead chose this look on 22 Nov 2026 (ADR 0052). These are the Portal's 
 ### Motion
 
 - **Every movement has a purpose.** It shows a hand-off, a wait or a change, never decoration.
-- **The stage plays once when it opens,** in about five seconds: a glowing dot runs along each hand-off, each step turns blue while at work and green when done, and each agent's words rise in. Replay plays it again.
-- **After that, only the waiting gate moves.** Its amber ring pulses every 2.2 s, and the timer counts up. A stop is red and still. When the run moves on, only what changed moves: a dot into the next step, a flash on the step, and the new words.
+- **The stage plays once when it opens,** in about five seconds: a token rides each hand-off and the line fills behind it, each step has a ring that turns while it works and closes green when done, and each agent's words rise in. Replay plays it again. The "Less words" section above lists each movement.
+- **What repeats is what is happening now.** A step at work turns its ring and flows arrows into it. The waiting gate flows slower amber arrows and pulses its ring every 2.2 s, and the timer counts up. A finished run holds still. A stop shakes once, then holds red and still. When the run moves on, only what changed moves.
 - **Elsewhere, motion shows work and waits.** The thinking dots and the faces move while an agent works, dashes flow into a step at work, and a waiting step pulses. New cards rise in with a short fade. Buttons press to 0.96. The Visor bot on Home breathes twice, then holds still.
-- **Reduced motion** stops every animation, and the final state shows at once.
+- **Reduced motion** stops every animation, and the final state shows at once. The token moves with `transform: scale()` and never the `scale` property, which would drag it off its line.
 
 ### Checks it keeps
 
