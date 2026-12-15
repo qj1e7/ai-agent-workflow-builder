@@ -18,13 +18,13 @@ import type {
 } from '../../api/types'
 import { inTeamZone } from '../workflows/times'
 
-/** Three tabs (ADR 0066, point 6). How it works is reached by a link from Advanced, so it is a view and not a tab. */
-export type SettingsTab = 'connections' | 'people' | 'advanced' | 'how'
+/** Three tabs (ADR 0066, point 6). */
+export type SettingsTab = 'connections' | 'people' | 'advanced'
 /** What each tab holds, top to bottom. An old link's name picks one of these and the page scrolls to it. */
 export type SettingsSection = 'systems' | 'people' | 'approval' | 'model' | 'defaults'
 
 interface SettingsTabEntry {
-  readonly id: Exclude<SettingsTab, 'how'>
+  readonly id: SettingsTab
   readonly label: string
 }
 
@@ -40,12 +40,12 @@ export function settingsTabsFor(): readonly SettingsTabEntry[] {
 
 /**
  * Each old tab's address still works: systems and connections open Connections, people and approval open People, and model and
- * defaults open Advanced. How it works is for Operators, and says so to anyone else.
+ * defaults open Advanced. The old How it works address is What it can do now, which SettingsTabs leads an Operator to.
  */
-export function tabFrom(param: string | null, operator: boolean): SettingsTab {
+export function tabFrom(param: string | null): SettingsTab {
   if (param === 'people' || param === 'approval') return 'people'
   if (param === 'advanced' || param === 'model' || param === 'defaults') return 'advanced'
-  return param === 'how' && operator ? 'how' : 'connections'
+  return 'connections'
 }
 
 /** The section an old address names, so the page lands on it. */
@@ -53,7 +53,7 @@ export function sectionFrom(param: string | null): SettingsSection | null {
   return param === 'approval' || param === 'model' || param === 'defaults' || param === 'people' ? param : null
 }
 
-export const HOW_IT_WORKS_OPERATORS_ONLY = 'How it works is for Operators, so this shows Connections.'
+export const WHAT_IT_CAN_DO_OPERATORS_ONLY = 'What it can do is for Operators, so this shows Connections.'
 export const ONLY_ADMINS_WORDS = 'Only Admins change settings.'
 export const NOT_SIGNED_IN_WORDS = 'Hasn’t signed in yet'
 export const NO_KEY_IN_HISTORY_WORDS = 'The history never holds a key, only its last 2 characters.'

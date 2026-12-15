@@ -106,25 +106,32 @@ export function versionWords(card: Pick<CardView, 'starter' | 'version'>): strin
   return card.starter ? `Version ${card.version}. Ships with the platform` : `Version ${card.version}`
 }
 
-export type HowShow = 'can' | 'agents' | 'tools'
+export type CanDoView = 'can' | 'agents' | 'tools'
 
-/** Which of How it works' own tabs an address asks for. An agent's address opens on the Agents tab, where its tile is. */
-export function howShowOf(show: string | null, agent: string | null): HowShow {
+/** Which view of What it can do an address asks for. An agent's address opens the Agents view, where its tile is. */
+export function viewOf(show: string | null, agent: string | null): CanDoView {
   if (show === 'agents' || show === 'tools') return show
   return agent === null ? 'can' : 'agents'
 }
 
-/** Where How it works, or one agent in it, lives in Settings. */
-export function howItWorksPath({ show = null, agent = null }: { show?: string | null; agent?: string | null } = {}): string {
-  const params = new URLSearchParams({ tab: 'how' })
-  const tab = howShowOf(show, agent)
-  if (tab !== 'can') params.set('show', tab)
+export const WHAT_IT_CAN_DO_PATH = '/what-it-can-do'
+export const WHAT_IT_CAN_DO_TITLE = 'What it can do'
+
+/** Where What it can do, or one agent in it, lives. The old Settings address and the old Agent library address both lead here. */
+export function whatItCanDoPath({ show = null, agent = null }: { show?: string | null; agent?: string | null } = {}): string {
+  const params = new URLSearchParams()
+  const view = viewOf(show, agent)
+  if (view !== 'can') params.set('show', view)
   if (agent !== null) params.set('agent', agent)
-  return `/settings?${params.toString()}`
+  const query = params.toString()
+  return query === '' ? WHAT_IT_CAN_DO_PATH : `${WHAT_IT_CAN_DO_PATH}?${query}`
 }
 
-/** True when an address names an agent that has a page to open: a platform agent, or a card the platform lists. */
-export function agentShown(agentId: string | null, cards: readonly Pick<CardView, 'card_id'>[] | undefined): boolean {
-  if (agentId === null) return false
-  return PLATFORM_AGENTS.some((agent) => agent.id === agentId) || (cards?.some((card) => card.card_id === agentId) ?? false)
+const agentsWords = (count: number) => (count === 1 ? '1 agent' : `${count} agents`)
+
+/** The words of the page's one line, as the pieces its two links hold. A count the page can't read is left out, never guessed. */
+export function countWords(agents: number | null, tools: number | null): { readonly agents: string | null; readonly tools: string | null } {
+  return { agents: agents === null ? null : agentsWords(agents), tools: tools === null ? null : toolCountWords(tools) }
 }
+
+export const CAN_DO_LEAD_END = 'An agent uses only what is listed here.'

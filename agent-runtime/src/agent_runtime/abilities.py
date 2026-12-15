@@ -868,7 +868,7 @@ IN_ONE_SENTENCE: Final = (
 )
 """The Ready lines the Planner's "I can" sentence names: the reads and the write our blocks make,
 and the drafter, which builds any other task (ADR 0057). A can't's note holds 300 characters, so
-the sentence leaves the rest of the `focus` lines to Home and Settings' How it works."""
+the sentence leaves the rest of the `focus` lines to Home and What it can do."""
 
 
 _NOT_READY_HERE: ContextVar[frozenset[str]] = ContextVar("not_ready_here", default=frozenset())
@@ -876,8 +876,8 @@ _NOT_READY_HERE: ContextVar[frozenset[str]] = ContextVar("not_ready_here", defau
 
 @contextmanager
 def not_ready_here(ids: Collection[str]) -> Generator[None]:
-    """Inside, the Ready lines `ids` names are not ready where the platform runs, as Settings' How
-    it works shows them, so the Planner's "I can" leaves them out."""
+    """Inside, the Ready lines `ids` names are not ready where the platform runs, as What it
+    can do shows them, so the Planner's "I can" leaves them out."""
     token = _NOT_READY_HERE.set(frozenset(ids))
     try:
         yield

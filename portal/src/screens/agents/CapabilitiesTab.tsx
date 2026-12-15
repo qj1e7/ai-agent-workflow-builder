@@ -1,28 +1,42 @@
 import { Link } from 'react-router'
 import { useCapabilities, useConnections } from '../../api/capabilityQueries'
 import type { CapabilityView, CardView, ConnectionOut } from '../../api/types'
-import { Button } from '../../ui/Button'
-import { AlertMark, CheckMark } from '../settings/marks'
-import { CAPABILITIES_FOOT, CAPABILITIES_UNAVAILABLE_WORDS, capabilityNote, GROUPS, groupOf, settingsPathFor, type Group } from './capabilities'
-import styles from './HowItWorks.module.css'
+import { Button, buttonClassName } from '../../ui/Button'
+import { agentNames, boxOf, CAPABILITIES_UNAVAILABLE_WORDS, capabilityNote, settingsPathFor } from './capabilities'
+import styles from './WhatItCanDo.module.css'
 
-function Line({ capability, cards, connections, now }: { capability: CapabilityView; cards: readonly CardView[] | undefined; connections: readonly ConnectionOut[] | undefined; now: Date }) {
-  const note = capabilityNote(capability, cards, now)
+function Box({ title, lines, cards }: { title: string; lines: readonly CapabilityView[]; cards: readonly CardView[] | undefined }) {
+  if (lines.length === 0) return null
   return (
-    <li className={styles['capRow']} data-capability={capability.id} data-state={capability.state}>
-      <b>{capability.plain}</b>
-      {note ? <span className={styles['small'] + ' muted'}>{note}</span> : null}
-      {capability.state === 'needs_setup' || capability.state === 'down' ? (
-        <Link className={styles['small']} to={settingsPathFor(capability, connections)}>
-          Open Settings<span className="visually-hidden"> for {capability.plain}</span>
-        </Link>
-      ) : null}
-    </li>
+    <section className={styles['box']} aria-labelledby={`can-${title.replace(/\W+/g, '-')}`}>
+      <h2 id={`can-${title.replace(/\W+/g, '-')}`}>{title}</h2>
+      <ul className={styles['capList']}>
+        {lines.map((capability) => (
+          <li key={capability.id} className={styles['capRow']} data-capability={capability.id} data-state={capability.state}>
+            <span>{capability.plain}</span>
+            <span className={styles['small'] + ' muted'}>{agentNames(capability, cards).join(', ')}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
-function Mark({ group }: { group: Group }) {
-  return group === 'ready' ? <CheckMark /> : <AlertMark />
+/** A line that needs setup or is down, as a box of its own with its reason and where to fix it. */
+function SetupBox({ capability, cards, connections, now }: { capability: CapabilityView; cards: readonly CardView[] | undefined; connections: readonly ConnectionOut[] | undefined; now: Date }) {
+  const note = capabilityNote(capability, cards, now)
+  return (
+    <section className={styles['setup']} data-capability={capability.id} data-state={capability.state}>
+      <div>
+        <h2>{capability.plain}</h2>
+        {capability.state === 'down' ? <p className={styles['small']}>Not working right now.</p> : null}
+        {note ? <p className={styles['small']}>{note}</p> : null}
+      </div>
+      <Link className={buttonClassName()} to={settingsPathFor(capability, connections)}>
+        Open Settings<span className="visually-hidden"> for {capability.plain}</span>
+      </Link>
+    </section>
+  )
 }
 
 export function CapabilitiesTab({ cards, now }: { cards: readonly CardView[] | undefined; now: Date }) {
@@ -43,31 +57,17 @@ export function CapabilitiesTab({ cards, now }: { cards: readonly CardView[] | u
     )
   }
   const all = capabilities.data.capabilities.filter((capability) => capability.focus)
+  const inBox = (box: ReturnType<typeof boxOf>) => all.filter((capability) => boxOf(capability) === box)
+  const setups = all.filter((capability) => boxOf(capability) === 'setup' || boxOf(capability) === 'down')
   return (
-    <>
-      {GROUPS.map(({ id, title }) => {
-        const list = all.filter((capability) => groupOf(capability.state) === id)
-        if (list.length === 0) return null
-        const lines = (
-          <ul className={styles['capList']}>
-            {list.map((capability) => (
-              <Line key={capability.id} capability={capability} cards={cards} connections={connections} now={now} />
-            ))}
-          </ul>
-        )
-        return (
-          <section key={id} className={styles['section']} aria-labelledby={`cap-${id}`}>
-            <h2 id={`cap-${id}`}>
-              <span className={styles['capMark']}>
-                <Mark group={id} />
-              </span>
-              {title} <span className={styles['count']}>{list.length}</span>
-            </h2>
-            {lines}
-          </section>
-        )
-      })}
-      <p className={styles['small'] + ' muted'}>{CAPABILITIES_FOOT}</p>
-    </>
+    <div className={styles['canGrid']}>
+      <Box title="Agents can" lines={inBox('agents')} cards={cards} />
+      <div className={styles['canSide']}>
+        <Box title="Every workflow can" lines={inBox('workflow')} cards={cards} />
+        {setups.map((capability) => (
+          <SetupBox key={capability.id} capability={capability} cards={cards} connections={connections} now={now} />
+        ))}
+      </div>
+    </div>
   )
 }

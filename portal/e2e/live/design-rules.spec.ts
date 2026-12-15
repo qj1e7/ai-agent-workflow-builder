@@ -445,7 +445,7 @@ test('Workflows, a workflow, the Watchlist and a software page keep the design r
 
   await page.goto('/workflows')
   const row = main(page).locator('li[data-workflow-id]').filter({ hasText: 'Software watchlist' })
-  await expect(row).toContainText(/Last run\s*Today \d+:\d\d\s*Waiting for approval/)
+  await expect(row).toContainText(/Last run\s*Today \d+:\d\d\s*·\s*Waiting for approval/)
   await rules('Workflows')
   const onList = (await row.locator('span[data-life]').innerText()).trim()
   await row.getByRole('link', { name: /^(?!Explain )/ }).click()

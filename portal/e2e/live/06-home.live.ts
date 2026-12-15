@@ -84,7 +84,7 @@ test('alice sees no Waiting on others on Home or Workflows, and the run she star
   await expect(page.getByRole('button', { name: /^Approve/ })).toHaveCount(0)
   await shot(page, info, 'p11-06-alice-home')
   await page.goto('/workflows')
-  await expect(page.locator('li[data-workflow-id]').filter({ hasText: 'Software watchlist' })).toContainText(/Last run\s*Today \d+:\d\d\s*Waiting for approval/)
+  await expect(page.locator('li[data-workflow-id]').filter({ hasText: 'Software watchlist' })).toContainText(/Last run\s*Today \d+:\d\d\s*·\s*Waiting for approval/)
   const pill = page.locator('li[data-workflow-id]').filter({ hasText: 'Software watchlist' }).locator('[data-life]')
   expect((await pill.boundingBox())?.height ?? 99, 'the state column fits its longest pill on one line').toBeLessThan(34)
   await expect(waitingOnOthers(page)).toHaveCount(0)

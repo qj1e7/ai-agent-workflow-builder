@@ -1643,7 +1643,7 @@ class PlannerFront:
         return next((c for c in await self._connections.view() if calls_failing(c)), None)
 
     async def _not_ready_here(self) -> list[str]:
-        """The registry's Ready lines that aren't ready here, by the rule How it works and What I
+        """The registry's Ready lines that aren't ready here, by the rule What it can do and What I
         can do read, so the Planner never says it can do one. Nothing when the registry can't be
         read, as the Planner's answer then can't be either."""
         view = await self.capabilities()

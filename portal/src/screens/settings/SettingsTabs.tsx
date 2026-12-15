@@ -1,20 +1,20 @@
 import { useEffect } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Navigate, useSearchParams } from 'react-router'
 import { isOperator } from '../../api/me'
 import { useMe, useModelSettings } from '../../api/queries'
 import { useSystems } from '../../api/capabilityQueries'
 import { useApprovalSwitchReady, useConfirmations } from '../../api/settingsQueries'
-import { HowItWorksTab } from '../agents/HowItWorksTab'
+import { whatItCanDoPath } from '../agents/agents'
 import { ApprovalTab } from './ApprovalTab'
 import { ModelTab } from './ModelTab'
 import { PeopleTab } from './PeopleTab'
 import { systemsNeedYou } from './systems'
 import { SystemsTab } from './SystemsTab'
 import { TeamDefaultsTab } from './TeamDefaultsTab'
-import { HOW_IT_WORKS_OPERATORS_ONLY, modelNeedsYou, needsYou, PEOPLE_TAB_KINDS, sectionFrom, settingsTabsFor, tabFrom, type SettingsTab } from './settings'
+import { modelNeedsYou, needsYou, PEOPLE_TAB_KINDS, sectionFrom, settingsTabsFor, tabFrom, WHAT_IT_CAN_DO_OPERATORS_ONLY, type SettingsTab } from './settings'
 import styles from './Settings.module.css'
 
-function useNeedsAttention(): Record<Exclude<SettingsTab, 'how'>, boolean> {
+function useNeedsAttention(): Record<SettingsTab, boolean> {
   const me = useMe().data
   const model = useModelSettings().data
   const confirmations = useConfirmations().data
@@ -31,15 +31,17 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
   const me = useMe().data
   const operator = isOperator(me)
   const approvalReady = useApprovalSwitchReady()
-  const tab = tabFrom(params.get('tab'), operator)
+  const tab = tabFrom(params.get('tab'))
   const section = sectionFrom(params.get('tab'))
   const attention = useNeedsAttention()
   // An old address names a section, such as Approval or AI model, and the page lands on it.
   useEffect(() => {
     if (section) document.getElementById(`settings-${section}`)?.scrollIntoView?.({ block: 'start' })
   }, [section])
-  // A link to a tab the person can't use says so, and never lands on another one without a word (walk, 12 Dec 2026).
-  const turnedAway = me !== undefined && !operator && params.get('tab') === 'how'
+  // The old How it works address is What it can do now, with its view. A link an Operator can't use says so, and never lands on another page without a word (walk, 12 Dec 2026).
+  const oldHow = params.get('tab') === 'how'
+  const turnedAway = me !== undefined && !operator && oldHow
+  if (oldHow && operator) return <Navigate to={whatItCanDoPath({ show: params.get('show'), agent: params.get('agent') })} replace />
   return (
     <>
       <div className={styles['tabs']} role="group" aria-label="Settings sections">
@@ -47,7 +49,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
           <button
             key={id}
             type="button"
-            aria-pressed={tab === id || (tab === 'how' && id === 'advanced')}
+            aria-pressed={tab === id}
             onClick={() => setParams(id === 'connections' ? {} : { tab: id }, { replace: true })}
           >
             {label}
@@ -62,7 +64,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
       </div>
       {turnedAway ? (
         <p className="muted" role="status">
-          {HOW_IT_WORKS_OPERATORS_ONLY}
+          {WHAT_IT_CAN_DO_OPERATORS_ONLY}
         </p>
       ) : null}
       {tab === 'connections' ? (
@@ -78,7 +80,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
             </div>
           ) : null}
         </div>
-      ) : tab === 'advanced' ? (
+      ) : (
         <div className={styles['section']}>
           <div id="settings-model">
             <ModelTab now={now} />
@@ -86,14 +88,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
           <div id="settings-defaults">
             <TeamDefaultsTab />
           </div>
-          {operator ? (
-            <p className={styles['sectionLink']}>
-              <Link to="/settings?tab=how">How it works</Link>: the agents and tools workflows are built from.
-            </p>
-          ) : null}
         </div>
-      ) : (
-        <HowItWorksTab now={now} />
       )}
     </>
   )

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../api/client'
 import { createLatch, type Outcome } from '../../api/latch'
 import type { MockJiraTicket } from '../../api/types'
-import { doneWords, EMPTY_WORDS, LOAD_WORDS, markDoneProblem, missingWords, newestFirst, showMarkDone, pressMarkDone, splitKeys, ticketHref, ticketPath } from './tickets'
+import { doneWords, EMPTY_WORDS, LOAD_WORDS, markDoneProblem, groupTickets, missingWords, newestFirst, showMarkDone, pressMarkDone, splitKeys, ticketHref, ticketPath } from './tickets'
 
 function ticket(key: string, created_at: string, status: MockJiraTicket['status'] = 'To Do'): MockJiraTicket {
   return {
@@ -197,5 +197,24 @@ describe('pressing Mark done', () => {
     pressMarkDone(latch, mutate, 'OPS-3', ui, words)
     pressMarkDone(latch, mutate, 'OPS-3', ui, words)
     expect(sent).toEqual(['OPS-3'])
+  })
+})
+
+describe('groupTickets', () => {
+  it('puts To Do first, then Done, newest first in each, and leaves an empty group out', () => {
+    const groups = groupTickets([ticket('A-1', '2026-11-01T00:00:00Z', 'Done'), ticket('A-2', '2026-11-02T00:00:00Z'), ticket('A-3', '2026-11-03T00:00:00Z')])
+    expect(groups.map((group) => [group.name, group.tickets.map((t) => t.key)])).toEqual([
+      ['To do', ['A-3', 'A-2']],
+      ['Done', ['A-1']],
+    ])
+    expect(groupTickets([ticket('A-1', '2026-11-01T00:00:00Z', 'Done')]).map((group) => group.name)).toEqual(['Done'])
+  })
+
+  it('keeps a ticket with any other status in a group of its own', () => {
+    const odd = { ...ticket('A-4', '2026-11-04T00:00:00Z'), status: 'In Progress' } as unknown as MockJiraTicket
+    expect(groupTickets([odd, ticket('A-2', '2026-11-02T00:00:00Z')]).map((group) => [group.name, group.tickets.length])).toEqual([
+      ['To do', 1],
+      ['In Progress', 1],
+    ])
   })
 })

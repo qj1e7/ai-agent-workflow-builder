@@ -13,7 +13,6 @@ import { TestAgainButton } from '../home/HomeItem'
 import type { Viewer } from './workflow'
 import styles from './Workflows.module.css'
 
-const DRAFT_WORDS = 'A draft. It is checked before it goes live, and the check writes nothing.'
 /**
  * Once its deploy's check on the real systems didn't pass, an Operator may check the draft again for a while (ADR 0061, amended 6
  * Dec 2026), and the page says so. When the platform says Check again would make no run, its words say why, and sending checks it again.
@@ -128,7 +127,7 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
   const failing = way && !deployable && (!drafted || drafted.state === 'draft') ? failingChecks(way.checks ?? []) : []
   const delivered = passed !== null && refused === null ? passed : failed ? `${said} ${refused ?? AFTER_A_FAILED_TEST}` : said
   return {
-    words: failed ? delivered : send.sent ? [send.line, said].filter(Boolean).join(' ') : (send.line ?? (said === '' ? DRAFT_WORDS : said)),
+    words: failed ? delivered : send.sent ? [send.line, said].filter(Boolean).join(' ') : (send.line ?? said),
     wordsId,
     checks: failing.length > 0 ? <CheckLines checks={failing} /> : null,
     buttons:
@@ -150,7 +149,7 @@ export function DraftActions({ useCase, viewer }: { useCase: UseCaseView; viewer
   if (!draft) return null
   return (
     <div className={styles['draft']}>
-      <p className="muted" id={draft.wordsId}>
+      <p className="muted" id={draft.wordsId} hidden={draft.words === ''}>
         {draft.words}
       </p>
       {draft.checks}

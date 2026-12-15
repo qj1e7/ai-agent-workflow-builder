@@ -162,6 +162,16 @@ export function ChangeBanner({ useCaseId, offer, primary, say }: BannerProps) {
   if (!change || !said) return null
   const Mark = MARK[said.tone]
   const lead = primary ? leadingPress(change) : null
+  // A change that is only open has nothing but its line and buttons, so it is a short note, not a box.
+  if (change.state === 'open') {
+    return (
+      <div className={styles['noteLine']} data-change={change.state}>
+        <IconPencil size={16} />
+        <span>{said.text}</span>
+        <ChangeButtons useCaseId={useCaseId} change={change} lead={lead} say={say} />
+      </div>
+    )
+  }
   // A change that can't run leads with that reason, so it isn't said again below the buttons.
   const whyNot = !change.can_deploy && change.why_not_deploy && (change.state === 'read_back' || change.state === 'checked') && curly(change.why_not_deploy) !== said.text ? change.why_not_deploy : null
   return (

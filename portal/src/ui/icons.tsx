@@ -125,6 +125,28 @@ export const IconClock = drawn(
   2.2,
 )
 
+export const IconReplay = drawn(
+  'IconReplay',
+  <>
+    <path d="M4 12a8 8 0 1 0 2.6-5.9" />
+    <path d="M4 4v4h4" />
+  </>,
+  2.2,
+)
+
+/** A result handed on, such as the release a read found. */
+export const IconTag = drawn(
+  'IconTag',
+  <>
+    <path d="M4 4h8l8 8-8 8-8-8z" />
+    <path d="M8.5 8.5h.01" />
+  </>,
+  2.4,
+)
+
+/** The Planner's brief: a few lines of what to do. */
+export const IconBrief = drawn('IconBrief', <path d="M5 7h14M5 12h14M5 17h8" />, 2.6)
+
 export const IconPlus = drawn('IconPlus', <path d="M12 5v14M5 12h14" />, 2.4)
 
 export const IconPencil = drawn('IconPencil', <path d="M15.5 5.5l3 3L8 19H5v-3z" />, 2)

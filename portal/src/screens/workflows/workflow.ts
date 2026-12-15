@@ -189,10 +189,16 @@ export function lastRunLine({ last_run: last }: Pick<UseCaseView, 'last_run'>, n
   return last ? `last run ${dayOf(lastRunAt(last), now)}, ${lowerStart(lastRunWhat(last, nameOf, 'line'))}` : 'no runs yet'
 }
 
-/** A table row's Last run, in two parts: when it was and where it stands. `stopped` marks the failing fact. Null before the first run. */
-export function lastRunParts({ last_run: last }: Pick<UseCaseView, 'last_run'>, now: Date, nameOf: NameOf): { readonly when: string; readonly what: string; readonly stopped: boolean } | null {
+/**
+ * A table row's Last run in one short line: "Mon 14 Dec · changed nothing", or for a stop "Stopped Sat 12 Dec", with the long reason left
+ * to the workflow's page. `stopped` marks the failing fact. Null before the first run.
+ */
+export function lastRunParts({ last_run: last }: Pick<UseCaseView, 'last_run'>, now: Date, nameOf: NameOf): { readonly line: string; readonly stopped: boolean } | null {
   if (!last) return null
-  return { when: lineWhen(lastRunAt(last), now), what: lastRunWhat(last, nameOf, 'line'), stopped: runPill(stageOfLast(last)).tone === 'bad' }
+  const when = lineWhen(lastRunAt(last), now)
+  const pill = runPill(stageOfLast(last))
+  if (pill.tone === 'bad') return { line: `${pill.label} ${when.replace(/^Today /, 'today ')}`, stopped: true }
+  return { line: `${when} · ${lastRunWhat(last, nameOf, 'line')}`, stopped: false }
 }
 
 /** The line without its label, for the side panel's Last run, where a declined run gives its whole record. Null before the first run. */
@@ -593,6 +599,8 @@ export interface Banner {
   readonly notes?: readonly DeployLine[]
   /** The deploy approval's page, while it waits for an Approver. */
   readonly link?: string | null
+  /** The banner says only that the workflow is live and when it runs, which the page's title line says quietly instead. */
+  readonly calm?: true
 }
 
 interface BannerFacts {
@@ -785,8 +793,14 @@ export function bannerOf({ useCase, viewer, now, nameOf, sandbox = false }: Bann
   const held = heldNote(useCase)
   if (held) return { tone: 'ok', text: held, action: null }
   // With no Start from the Portal block, Run now can't start it either, so the banner claims no way it runs.
-  if (!useCase.schedule) return { tone: 'ok', text: runsOnlyByHand(useCase) ? `Live. ${RUN_NOW_ONLY}` : 'Live.', action: null }
-  return { tone: 'ok', text: `Live. Next run ${nextRunWords(useCase, now)}.`, action: null }
+  if (!useCase.schedule) return { tone: 'ok', text: runsOnlyByHand(useCase) ? `Live. ${RUN_NOW_ONLY}` : 'Live.', action: null, calm: true }
+  return { tone: 'ok', text: `Live. Next run ${nextRunWords(useCase, now)}.`, action: null, calm: true }
+}
+
+/** The quiet line under a live workflow's title, for the banner that only says it is live: when it runs next, or that it runs by hand. */
+export function nextRunLine(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused' | 'start_refused' | 'not_deployed'>>, now: Date): string | null {
+  if (runsOnlyByHand(useCase)) return RUN_NOW_ONLY
+  return useCase.schedule && useCase.next_run_at ? `Next run ${nextRunWords(useCase, now)}` : null
 }
 
 /** The More menu's items, in the sketch's order. Delete is last. */
@@ -845,17 +859,17 @@ export interface PageFacts {
  * decide Review and its author none (the sketch's wfStatus). Else the banner's own sentence leads and its action is the button, and a
  * live workflow with nothing to open or fix has Change.
  */
-export function pageOf({ banner, viewer, state, mayChange, changeWaits, liveCheck = null, mayOpenN8n = false }: PageFacts): { readonly line: string; readonly tone: BannerTone; readonly button: PageButton | null } {
+export function pageOf({ banner, viewer, state, mayChange, changeWaits, liveCheck = null, mayOpenN8n = false }: PageFacts): { readonly line: string; readonly tone: BannerTone; readonly button: PageButton | null; readonly calm: boolean } {
   // A write that no longer fits leads, since each run stops at its first call (ADR 0067). Its one button is Open in n8n for n8n's block, and none for our block.
   if (liveCheck && state === 'on') {
-    return { line: livePageLine(liveCheck, mayOpenN8n), tone: liveCheck.stopped_run_id ? 'bad' : 'wait', button: opensInN8n(liveCheck, mayOpenN8n) ? { kind: 'n8n' } : null }
+    return { line: livePageLine(liveCheck, mayOpenN8n), tone: liveCheck.stopped_run_id ? 'bad' : 'wait', button: opensInN8n(liveCheck, mayOpenN8n) ? { kind: 'n8n' } : null, calm: false }
   }
   const calm = banner.action === null ? banner.tone === 'ok' : banner.action.kind === 'open' || banner.action.kind === 'decide'
   if (changeWaits !== null && state === 'on' && calm) {
-    return { line: CHANGE_WAITS, tone: 'wait', button: viewer.approver && !viewer.operator ? { kind: 'review', to: changeWaits } : null }
+    return { line: CHANGE_WAITS, tone: 'wait', button: viewer.approver && !viewer.operator ? { kind: 'review', to: changeWaits } : null, calm: false }
   }
-  if (banner.action !== null) return { line: banner.text, tone: banner.tone, button: banner.action }
-  return { line: banner.text, tone: banner.tone, button: mayChange && state === 'on' && banner.tone !== 'off' ? { kind: 'change' } : null }
+  if (banner.action !== null) return { line: banner.text, tone: banner.tone, button: banner.action, calm: false }
+  return { line: banner.text, tone: banner.tone, button: mayChange && state === 'on' && banner.tone !== 'off' ? { kind: 'change' } : null, calm: banner.calm === true }
 }
 
 /**
@@ -868,6 +882,13 @@ export function wentLiveWords(useCase: Pick<UseCaseView, 'went_live'>, now: Date
   if (live.approval === 'approved') return `Approved by ${andList((live.approvers?.length ? live.approvers : [live.by]).map(nameOf))}, and deployed to live.`
   const when = live.off_since ? ` ${runWhen(live.off_since, now).replace(/^Today/, 'today')}` : ''
   return `Deployed to live with approval off. ${nameOf(live.by)} turned it off${when}.`
+}
+
+/** How the version in use went live, in a few words for the History fold's summary. Approval being off shows without opening the fold. Null when no record says. */
+export function wentLiveShort(useCase: Pick<UseCaseView, 'went_live'>, nameOf: NameOf): string | null {
+  const live = useCase.went_live
+  if (!live) return null
+  return live.approval === 'approved' ? `approved by ${nameOf(live.by)}` : 'deployed with approval off'
 }
 
 /**

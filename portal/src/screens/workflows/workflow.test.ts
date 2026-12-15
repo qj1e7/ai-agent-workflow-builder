@@ -55,6 +55,7 @@ import {
   moreOf,
   pageOf,
   nextRunAt,
+  nextRunLine,
   nextRunWords,
   ownWorkRule,
   placeOf,
@@ -819,7 +820,18 @@ describe('the status banner', () => {
   const stoppedAt = (change: Partial<LastRun> = {}) => withLast({ run_id: 'run_stop', state: 'failed', at: '2026-11-04T00:00:00Z', reason: 'AgentError', stop: { at: '2026-11-04T00:00:00Z', what_happened: AGENT_STOPPED }, ...change })
 
   it('says a workflow that is on has its next run, and offers no button', () => {
-    expect(bannerOf(facts({}))).toEqual({ tone: 'ok', text: 'Live. Next run Mon 9 Nov, 9:00.', action: null })
+    expect(bannerOf(facts({}))).toEqual({ tone: 'ok', text: 'Live. Next run Mon 9 Nov, 9:00.', action: null, calm: true })
+  })
+
+  it('calls only the banner that says it is live and when it runs calm, and gives the page its quiet line instead', () => {
+    expect(bannerOf(facts({})).calm).toBe(true)
+    expect(nextRunLine(on, NOW)).toBe('Next run Mon 9 Nov, 9:00')
+    expect(bannerOf(facts({ useCase: { ...on, schedule: null, next_run_at: null } }))).toMatchObject({ text: 'Live. Runs only when you press Run now.', calm: true })
+    expect(nextRunLine({ ...on, schedule: null, next_run_at: null }, NOW)).toBe('Runs only when you press Run now.')
+    expect(nextRunLine({ ...on, next_run_at: null }, NOW)).toBeNull()
+    for (const useCase of [stoppedAt(), { ...on, state: 'paused' as const }, { ...on, state: 'changed_outside' as const }, { ...on, move_refused: 'Not running.' }, { ...on, not_deployed: 'Not deployed.' }, { ...on, grade: 'cant_run' as const }]) {
+      expect(bannerOf(facts({ useCase })).calm, useCase.state).toBeUndefined()
+    }
   })
 
   it('says why a workflow that could not move to n8n starts no run, and never that it runs', () => {
@@ -1304,9 +1316,17 @@ describe('the one button of a workflow page (ADR 0066, point 4)', () => {
     expect(page({ tone: 'off', text: 'Deleted in n8n.', action: null }).button).toBeNull()
   })
 
+  it('leaves the box out only for a calm banner that nothing overrides', () => {
+    const calm = { tone: 'ok', text: 'Live. Next run Mon 9 Nov, 9:00.', action: null, calm: true } as const
+    expect(page(calm).calm).toBe(true)
+    expect(page(live).calm, 'a banner not made calm keeps its box').toBe(false)
+    expect(page(calm, { changeWaits: '/deploy-approvals/apr_1' }).calm).toBe(false)
+    expect(page({ tone: 'bad', text: 'Stopped Mon.', action: { kind: 'open', runId: 'run_1' } }).calm).toBe(false)
+  })
+
   it('keeps a live workflow with a change waiting Live, says so, and gives Review to an Approver and nothing to its author', () => {
     const waits = { changeWaits: '/deploy-approvals/apr_1' }
-    expect(page(live, waits)).toEqual({ line: 'A change waits for approval.', tone: 'wait', button: null })
+    expect(page(live, waits)).toEqual({ line: 'A change waits for approval.', tone: 'wait', button: null, calm: false })
     expect(page(live, { ...waits, viewer: BOB, mayChange: false }).button).toEqual({ kind: 'review', to: '/deploy-approvals/apr_1' })
     expect(page(stopped, { ...waits, viewer: BOB }).line, 'a stopped run still waits for an Approver’s Review').toBe('A change waits for approval.')
   })
@@ -1341,14 +1361,14 @@ describe('the page of a live workflow whose write no longer fits (ADR 0067)', ()
     pageOf({ banner: live, viewer: ALICE, state, mayChange: true, changeWaits: null, liveCheck, mayOpenN8n })
 
   it('says what no longer fits and who can fix our block, with no button', () => {
-    expect(page(check)).toEqual({ line: 'Jira project SUP now needs Component on new tickets. A Jira admin can give Component a default or take it off the create screen.', tone: 'wait', button: null })
+    expect(page(check)).toEqual({ line: 'Jira project SUP now needs Component on new tickets. A Jira admin can give Component a default or take it off the create screen.', tone: 'wait', button: null, calm: false })
     expect(page({ ...check, fields: [], fix_by: 'platform_team' }).line).toBe('Jira project SUP now needs Component on new tickets. The platform team can fix it.')
   })
 
   it('gives n8n’s block Open in n8n where the copy opens, and else no button and who can help', () => {
     const n8n: LiveCheckView = { ...check, fix_by: 'n8n_copy' }
-    expect(page(n8n, true)).toEqual({ line: 'Jira project SUP now needs Component on new tickets.', tone: 'wait', button: { kind: 'n8n' } })
-    expect(page(n8n)).toEqual({ line: 'Jira project SUP now needs Component on new tickets. Someone with n8n access can change the step.', tone: 'wait', button: null })
+    expect(page(n8n, true)).toEqual({ line: 'Jira project SUP now needs Component on new tickets.', tone: 'wait', button: { kind: 'n8n' }, calm: false })
+    expect(page(n8n)).toEqual({ line: 'Jira project SUP now needs Component on new tickets. Someone with n8n access can change the step.', tone: 'wait', button: null, calm: false })
   })
 
   it('starts with the stop when the check stopped a run, then what no longer fits and who can fix it', () => {

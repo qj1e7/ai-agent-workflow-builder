@@ -1,19 +1,23 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, Navigate, useSearchParams } from 'react-router'
 import { useCapabilities } from '../../api/capabilityQueries'
-import { useAgentCards, useTools } from '../../api/queries'
+import { isOperator } from '../../api/me'
+import { useAgentCards, useMe, useTools } from '../../api/queries'
+import { PageHead } from '../../shell/PageHead'
 import { Button } from '../../ui/Button'
+import { IconChevronLeft } from '../../ui/icons'
 import { CardDialog, CardTile, PlatformDialog, PlatformTile, tileId, useCloseWithoutHistoryEntry, type ToolIndex } from './AgentCard'
-import { faceId, howShowOf, PLATFORM_AGENTS, toolsUnavailableWords, type HowShow } from './agents'
+import { CAN_DO_LEAD_END, countWords, faceId, PLATFORM_AGENTS, toolsUnavailableWords, viewOf, WHAT_IT_CAN_DO_TITLE, whatItCanDoPath, type CanDoView } from './agents'
 import { CapabilitiesTab } from './CapabilitiesTab'
 import { ToolsTab } from './ToolsTab'
-import styles from './HowItWorks.module.css'
+import styles from './WhatItCanDo.module.css'
 
 export const CARDS_UNAVAILABLE_WORDS = 'The specialist agents are not available right now.'
 export const NOT_FOUND_WORDS = 'That agent is not in the library.'
 
-const LEADS: Record<HowShow, string> = {
-  can: 'What the platform can do. An agent can use only what is listed under I can.',
+const TITLES: Record<CanDoView, string> = { can: WHAT_IT_CAN_DO_TITLE, agents: 'Agents', tools: 'Tools' }
+
+const LEADS: Record<Exclude<CanDoView, 'can'>, string> = {
   agents: 'The agents behind software version checks. A workflow goes live only through Deploy to live.',
   tools: 'Tools are how agents reach GitHub, Maven Central, npm, OSV, NVD, Jira and Confluence. A run waits for an Approver only at an Ask an Approver step.',
 }
@@ -26,15 +30,27 @@ function useFocusBackToTile(shownId: string | null, cardOpen: boolean): void {
   }, [cardOpen, lastShown])
 }
 
-/** The Settings tab for Operators that shows what the platform can do, its agents and its tools. */
-export function HowItWorksTab({ now }: { now: Date }) {
-  const [params, setParams] = useSearchParams()
+/** What it can do, opened from the person menu, for Operators. Anyone else goes Home, as the old Agent library address did. */
+export function WhatItCanDoPage({ now }: { now: Date }) {
+  const me = useMe()
+  if (me.isError || (me.data !== undefined && !isOperator(me.data))) return <Navigate to="/" replace />
+  if (me.data === undefined) {
+    return (
+      <p className="muted" role="status">
+        Loading
+      </p>
+    )
+  }
+  return <Loaded now={now} />
+}
+
+function Loaded({ now }: { now: Date }) {
+  const [params] = useSearchParams()
   const agentId = params.get('agent')
   const cards = useAgentCards()
   const tools = useTools()
   const capabilities = useCapabilities()
-  const tab = howShowOf(params.get('show'), agentId)
-  const show = (next: HowShow) => setParams(next === 'can' ? { tab: 'how' } : { tab: 'how', show: next }, { replace: true })
+  const view = viewOf(params.get('show'), agentId)
 
   const toolIndex: ToolIndex = new Map((tools.data ?? []).map((tool) => [tool.id, tool]))
   const card = agentId === null ? undefined : cards.data?.find((entry) => entry.card_id === agentId)
@@ -44,32 +60,46 @@ export function HowItWorksTab({ now }: { now: Date }) {
   const close = useCloseWithoutHistoryEntry()
 
   const specialists = cards.data ?? []
+  const counts = countWords(cards.isSuccess ? PLATFORM_AGENTS.length + specialists.length : null, tools.data ? tools.data.length : null)
+  // An agent that opens from a link takes focus in its own dialog, so the heading doesn't. A link to an agent that isn't there opens nothing, so the heading does.
+  const agentOpen = platform !== undefined || card !== undefined
   return (
-    <>
-      <p className={styles['lead']}>{LEADS[tab]}</p>
-      <div className={styles['tabs']} role="group" aria-label="Show">
-        <button type="button" aria-pressed={tab === 'can'} onClick={() => show('can')}>
-          What it can do
-        </button>
-        <button type="button" aria-pressed={tab === 'agents'} onClick={() => show('agents')}>
-          Agents <span className={styles['count']}>{PLATFORM_AGENTS.length + specialists.length}</span>
-        </button>
-        <button type="button" aria-pressed={tab === 'tools'} onClick={() => show('tools')}>
-          Tools {tools.data ? <span className={styles['count']}>{tools.data.length}</span> : null}
-        </button>
-      </div>
+    <div className={styles['page']}>
+      {view === 'can' ? null : (
+        <Link to={whatItCanDoPath()} className={styles['back']}>
+          <IconChevronLeft size={16} />
+          {WHAT_IT_CAN_DO_TITLE}
+        </Link>
+      )}
+      <PageHead
+        heading={TITLES[view]}
+        movesFocus={agentOpen}
+        lead={
+          view === 'can' ? (
+            <>
+              {counts.agents ? <Link to={whatItCanDoPath({ show: 'agents' })}>{counts.agents}</Link> : null}
+              {counts.agents && counts.tools ? ' and ' : null}
+              {counts.tools ? <Link to={whatItCanDoPath({ show: 'tools' })}>{counts.tools}</Link> : null}
+              {counts.agents || counts.tools ? '. ' : null}
+              {CAN_DO_LEAD_END}
+            </>
+          ) : (
+            LEADS[view]
+          )
+        }
+      />
       {agentId !== null && !platform && !card && cards.isSuccess ? (
         <p className={styles['notice']} role="status">
           {NOT_FOUND_WORDS}
         </p>
       ) : null}
-      {tools.isError && tab !== 'can' ? (
+      {tools.isError && view !== 'can' ? (
         <p className={styles['notice']} role="status">
-          {toolsUnavailableWords(tab === 'agents' && cards.isSuccess)}{' '}
+          {toolsUnavailableWords(view === 'agents' && cards.isSuccess)}{' '}
           <Button onClick={() => void tools.refetch()}>Try again</Button>
         </p>
       ) : null}
-      {tab === 'tools' ? (
+      {view === 'tools' ? (
         tools.data ? (
           <ToolsTab tools={tools.data} cards={cards.data} capabilities={capabilities.data?.capabilities} now={now} />
         ) : tools.isError ? null : (
@@ -77,7 +107,7 @@ export function HowItWorksTab({ now }: { now: Date }) {
             Loading
           </p>
         )
-      ) : tab === 'can' ? (
+      ) : view === 'can' ? (
         <CapabilitiesTab cards={cards.data} now={now} />
       ) : (
         <>
@@ -113,6 +143,6 @@ export function HowItWorksTab({ now }: { now: Date }) {
       )}
       {platform ? <PlatformDialog key={platform.id} agent={platform} onClose={close} /> : null}
       {card ? <CardDialog key={card.card_id} card={card} tools={toolIndex} onClose={close} /> : null}
-    </>
+    </div>
   )
 }
