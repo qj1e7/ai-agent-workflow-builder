@@ -6,6 +6,8 @@ status: accepted, amended by ADRs 0067 and 0070
 
 > Amended by ADR 0070 (15 Dec 2026): the button's words in point 2 follow the version's risk level as well as the team's choice. A version that needs no Approver reads Deploy to live.
 
+> Amended on 15 Dec 2026 by the team lead: How it works doesn't wait for the guided tour (point 6). It leaves Settings now, for its own page, "What it can do", opened from the person menu. Only Operators see it, as before. The tour joins the menu when it is built (#519).
+
 **Accepted on 13 Dec 2026 by the team lead, with the sketch's New words, before it is built.**
 
 On 12 Dec 2026 the team lead said the app feels overwhelming from start to end: too many steps, too much on each page, and sub pages that look poor. A walk of the local stack as Carol (Operator) and Bob (Approver) found:
