@@ -38,14 +38,14 @@ const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;'
 
 const deployAt = (state: NonNullable<DeployApprovalView['deploy']>['state'], over: Partial<NonNullable<DeployApprovalView['deploy']>> = {}): DeployApprovalView => ({
   ...(bobSetUp as DeployApprovalView),
-  approval: { ...(bobSetUp as DeployApprovalView).approval, status: 'approved', decided_by: 'Bob' },
+  approval: { ...(bobSetUp as DeployApprovalView).approval, status: 'approved', approved_by: ['Bob'], decided_by: 'Bob' },
   you_can_decide: false,
   deploy: { ...(bobSetUp as DeployApprovalView).deploy!, state, approved_by: 'Bob', use_case_id: WORKFLOW, ...over },
 })
 const SET_UP = deployAt('on')
 const CHANGE_LIVE: DeployApprovalView = {
   ...(bobChange as DeployApprovalView),
-  approval: { ...(bobChange as DeployApprovalView).approval, status: 'approved', decided_by: 'Bob' },
+  approval: { ...(bobChange as DeployApprovalView).approval, status: 'approved', approved_by: ['Bob'], decided_by: 'Bob' },
   you_can_decide: false,
   after_yes: { state: 'live', words: 'Version 2 is live.' },
 }

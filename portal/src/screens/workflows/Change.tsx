@@ -8,7 +8,7 @@ import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { roundWords } from '../drafted/Refinement'
 import { NO_TRY_AGAIN, SimulationResult, TryAgainButton } from '../drafted/SimulationResult'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
-import { curly, EDIT_IN_SANDBOX, KEEP_THE_CHANGE, WHAT_CHANGED, YES_DISCARD } from '../drafted/drafted'
+import { curly, EDIT_IN_SANDBOX, KEEP_THE_CHANGE, needsWords, WHAT_CHANGED, YES_DISCARD } from '../drafted/drafted'
 import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, FIX_IT_FOR_ME, FIX_NEVER, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, showsChange, SURE_DISCARD } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
 import { WithN8nLogin } from './N8nLoginHint'
@@ -266,6 +266,7 @@ function ChangeButtons({ useCaseId, change, lead, say }: ButtonsProps) {
   const words = useErrorWords()
   const [problem, setProblem] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
+  const needs = change.can_deploy || change.needs?.too_few ? needsWords(change.needs) : null
   const go = (what: 'done' | 'deploy' | 'discard') => {
     setProblem(null)
     pressOnce<ChangeView>(latch, (outcome) => whenAnswered(press.mutateAsync(what), outcome), {
@@ -292,6 +293,7 @@ function ChangeButtons({ useCaseId, change, lead, say }: ButtonsProps) {
           {change.approval_off ? <span className={styles['small']}>{APPROVAL_OFF_WORDS}</span> : null}
         </>
       ) : null}
+      {needs ? <span className={styles['small']}>{needs}</span> : null}
       {change.state === 'sent' && change.approval_id ? <ButtonLink to={changeLink(change.approval_id)}>{SEE_WHAT_CHANGED}</ButtonLink> : null}
       {change.can_discard && change.state !== 'sent' && !asking ? (
         <Button variant="danger-outline" onClick={() => setAsking(true)}>

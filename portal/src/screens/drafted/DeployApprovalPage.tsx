@@ -13,9 +13,10 @@ import { IconAlert, IconCheck, IconChevronLeft, IconClock, IconFork, IconInfo, I
 import { Checks, Flag, NamesAsText, Settings, Touches, Words } from '../explain/Report'
 import { approvalPill, YOUR_YES } from '../run/approvalWords'
 import { DraftPill } from '../home/Building'
+import { andList } from '../run/words'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { StatusPills } from '../workflows/Status'
-import { deployOfAFix, AGAIN_TITLE, APPROVE_AND_DEPLOY, askWho, proposalRule, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NOT_CONNECTED_RISK, notConnectedWords, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
+import { deployOfAFix, AGAIN_TITLE, approveWords, askWho, decideLine, proposalRule, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NOT_CONNECTED_RISK, notConnectedWords, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
 import { deployOfAChange, ChangeChecks, ChangeWhat } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
 import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
@@ -142,7 +143,7 @@ function Outcome({ view }: { view: DeployApprovalView }) {
     <>
       {view.after_yes ? (
         <>
-          <p className={styles['ok']}>{view.approval.decided_by ? `Approved by ${view.approval.decided_by}.` : 'Approved.'}</p>
+          <p className={styles['ok']}>{view.approval.approved_by.length > 0 ? `Approved by ${andList(view.approval.approved_by)}.` : 'Approved.'}</p>
           <AfterYes view={view} after={view.after_yes} />
         </>
       ) : (
@@ -159,9 +160,15 @@ function Decide({ view }: { view: DeployApprovalView }) {
   const [declining, setDeclining] = useState(false)
   const [reason, setReason] = useState<DeployDeclineReason | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const line = decideLine(view)
   const send = (body: DeployDecisionIn) => pressOnce(latch, (outcome) => decide.mutate(body, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })
   return (
     <div className={styles['decide']}>
+      {line ? (
+        <p className={styles['said']} data-needs>
+          {line}
+        </p>
+      ) : null}
       {declining ? (
         <>
           <p className={styles['said']}>
@@ -197,7 +204,7 @@ function Decide({ view }: { view: DeployApprovalView }) {
       ) : (
         <div className={styles['actions']}>
           <Button variant="approve" loading={decide.isPending} onClick={() => send({ verdict: 'approve', digest: view.digest })}>
-            {APPROVE_AND_DEPLOY}
+            {approveWords(view)}
           </Button>
           <Button onClick={() => setDeclining(true)}>Decline</Button>
         </div>

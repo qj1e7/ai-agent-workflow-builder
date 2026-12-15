@@ -152,7 +152,7 @@ describe('the approval page for a fix', () => {
   })
 
   it('says where the fix stands after the yes in the words its run’s page shows, with the way to that page', () => {
-    const approved = view({ approval: { ...BASE.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false })
+    const approved = view({ approval: { ...BASE.approval, status: 'approved', approved_by: ['Bob'], decided_by: 'Bob' }, you_can_decide: false })
     const waits = draw({ ...approved, after_yes: { state: 'approved', words: 'An Approver approved it. Deploy it to live to try the fix with a test run, which writes nothing.' } })
     expect(text(waits)).toContain('Approved by Bob. An Approver approved it. Deploy it to live to try the fix with a test run, which writes nothing.')
     expect(text(waits)).not.toContain('Setting it up')
@@ -160,7 +160,7 @@ describe('the approval page for a fix', () => {
   })
 
   it('shows the pill of where the fix stands after the yes, never Approved once the test run failed, and never Back on, which the workflow may have left', () => {
-    const approved = view({ approval: { ...BASE.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false })
+    const approved = view({ approval: { ...BASE.approval, status: 'approved', approved_by: ['Bob'], decided_by: 'Bob' }, you_can_decide: false })
     const pills = [
       ['approved', 'Approved'],
       ['testing', 'Testing'],

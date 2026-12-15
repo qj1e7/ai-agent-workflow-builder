@@ -865,7 +865,7 @@ export function pageOf({ banner, viewer, state, mayChange, changeWaits, liveChec
 export function wentLiveWords(useCase: Pick<UseCaseView, 'went_live'>, now: Date, nameOf: NameOf): string | null {
   const live = useCase.went_live
   if (!live) return null
-  if (live.approval === 'approved') return `Approved by ${nameOf(live.by)}, and deployed to live.`
+  if (live.approval === 'approved') return `Approved by ${andList((live.approvers?.length ? live.approvers : [live.by]).map(nameOf))}, and deployed to live.`
   const when = live.off_since ? ` ${runWhen(live.off_since, now).replace(/^Today/, 'today')}` : ''
   return `Deployed to live with approval off. ${nameOf(live.by)} turned it off${when}.`
 }
