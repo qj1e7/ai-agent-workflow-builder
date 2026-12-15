@@ -56,7 +56,7 @@ from platform_api.orchestration.system_catalogue import (
 from platform_api.orchestration.system_catalogue import (
     Database as DatabaseAddress,
 )
-from platform_api.shared import Principal, UserId, may_change_settings
+from platform_api.shared import Principal, UserId, may_change_settings, real_of
 
 log = logging.getLogger(__name__)
 
@@ -348,6 +348,7 @@ class SystemKeys:
                 place.account,
                 drawn.form.tested,
                 person.user_id,
+                real_of(person),
             )
         )
         match put.tested:

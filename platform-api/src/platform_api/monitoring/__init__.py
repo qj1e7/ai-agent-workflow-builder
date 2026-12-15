@@ -30,6 +30,7 @@ from platform_api.monitoring.events import (
     PendingEvent,
     ReadData,
     ReadItem,
+    RealActor,
     RunCreatedData,
     RunExpiredData,
     RunFailedData,
@@ -52,6 +53,7 @@ from platform_api.monitoring.events import (
     activity_events_adapter,
     agent_actor,
     current_failure,
+    person_actor,
     user_actor,
 )
 from platform_api.monitoring.fix_events import (
@@ -162,6 +164,7 @@ __all__ = [
     "LegDispatchedData",
     "NoTraceScores",
     "PendingEvent",
+    "RealActor",
     "RunCreatedData",
     "RunFailedData",
     "RunRejectedData",
@@ -201,6 +204,7 @@ __all__ = [
     "fix_summary",
     "handed_back_words",
     "next_step",
+    "person_actor",
     "missing_field_words",
     "our_block_words",
     "pseudonym",

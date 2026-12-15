@@ -13,6 +13,7 @@ from platform_api.monitoring import (
     PLATFORM,
     SAFETY_CHECKER,
     ActivityEvent,
+    Actor,
     AgentEvent,
     ApprovalAnnouncedData,
     ApprovalAnnounceFailedData,
@@ -26,7 +27,7 @@ from platform_api.monitoring import (
     WireVerdict,
     WriteActionDeniedData,
     next_step,
-    user_actor,
+    person_actor,
 )
 from platform_api.orchestration import approvals, live_check_words
 from platform_api.orchestration.agents import (
@@ -719,14 +720,14 @@ def write_denied(reason: DeniedReason, detail: str) -> PendingEvent:
     )
 
 
-def _decided(request: ApprovalRequest, decision: Decision, display: str) -> PendingEvent:
+def _decided(request: ApprovalRequest, decision: Decision, by: Actor) -> PendingEvent:
     verdict: WireVerdict = "approve" if decision.verdict is Verdict.APPROVE else "decline"
     steps = request.policy.steps
     which = "the request" if len(steps) == 1 else f"step {decision.step_index + 1} of {len(steps)}"
     return PendingEvent(
-        user_actor(decision.by, display),
+        by,
         "approval_decided",
-        f"{display} {verdict}d {which} ({steps[decision.step_index].label}).",
+        f"{by.subject} {verdict}d {which} ({steps[decision.step_index].label}).",
         ApprovalDecidedData(
             approval_id=request.id,
             step=decision.step_index,
@@ -832,7 +833,7 @@ class Orchestrator:
             record, created = await self._store.insert_run(uow, record, idempotency_key)
             if not created:
                 return RunStarted(record.run_id, False)
-            by = user_actor(principal.user_id, principal.display)
+            by = person_actor(principal)
             if spec.n8n is None:
                 await self._store.record_leg_attempt(uow, run_id, Leg.WORK, 1, None)
                 await self._enqueue_leg(uow, record, Leg.WORK, uow.now)
@@ -1298,7 +1299,8 @@ class Orchestrator:
             return DecisionRace()
         all_decisions = (*decisions, decision)
         status = approval_status(request, all_decisions)
-        decided = _decided(request, decision, principal.display)
+        decider = person_actor(principal)
+        decided = _decided(request, decision, decider)
         if not isinstance(record.state, AwaitingApproval):
             await self._activity.append(uow, record.run_id, [decided])
             return Decided(status, decision, False)
@@ -1318,7 +1320,7 @@ class Orchestrator:
                 await self._store.record_leg_attempt(uow, record.run_id, Leg.ACT, 1, None)
                 await self._enqueue_leg(uow, record, Leg.ACT, uow.now)
             case Declined(by, step):
-                moved_r = record.state.reject(by, principal.display, step, decision.reason)
+                moved_r = record.state.reject(by, decider.subject, step, decision.reason)
                 await self._commit(uow, record, moved_r.preceded_by(decided))
             case Open() | Invalid() | Closed():
                 await self._activity.append(uow, record.run_id, [decided])
@@ -1450,7 +1452,7 @@ class Orchestrator:
                 and await self._store.retry_asked(uow, run_id, execution, since)
             ):
                 return Retried(resumes)
-            by = user_actor(principal.user_id, principal.display)
+            by = person_actor(principal)
             at = uow.now + self._retry.operator_retry_delay
             match await self._check(record, state, executions):
                 case CannotRetry(why=why):

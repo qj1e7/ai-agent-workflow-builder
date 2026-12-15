@@ -23,6 +23,7 @@ from platform_api.monitoring.events import (
     activity_event_adapter,
     agent_actor,
     current_failure,
+    person_actor,
     user_actor,
 )
 from platform_api.monitoring.fix_events import (
@@ -39,7 +40,7 @@ from platform_api.monitoring.fix_events import (
     fix_outcome_summary,
     fix_summary,
 )
-from platform_api.shared import RunId, TaskId, UserId
+from platform_api.shared import Principal, RunId, TaskId
 
 CHANNEL = "run_events"
 Generation = NewType("Generation", str)
@@ -320,16 +321,17 @@ class ActivityLog:
         return stored
 
     async def note_support_report(
-        self, run_id: RunId, request_id: str, reported_by: UserId, display: str
+        self, run_id: RunId, request_id: str, reporter: Principal
     ) -> None:
         """Marks on the run that a person reported a problem with it to the team. Once per
         request: asking again for the same request writes nothing. It holds no copy of the
         person's note."""
+        by = person_actor(reporter)
         event = PendingEvent(
-            user_actor(reported_by, display),
+            by,
             "support_reported",
-            f"{display} reported a problem with this run to the team.",
-            SupportReportedData(request_id=request_id, reported_by=reported_by),
+            f"{by.subject} reported a problem with this run to the team.",
+            SupportReportedData(request_id=request_id, reported_by=reporter.user_id),
             dedupe_key=f"support:{request_id}",
         )
         async with self._db.transaction("monitoring") as uow:

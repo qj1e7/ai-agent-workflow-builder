@@ -38,7 +38,7 @@ from platform_api.orchestration.teams_flows import (
     mark_of,
     read_flow,
 )
-from platform_api.shared import Principal, Role, UserId, may_change_settings
+from platform_api.shared import Principal, Role, UserId, may_change_settings, real_of
 
 log = logging.getLogger(__name__)
 
@@ -718,7 +718,9 @@ class TeamsSetup:
             for line in _history_lines(
                 kind, person.display, was, flow, channel, email_to, renewed, paused, waiting
             ):
-                await _history.record_change(uow, "systems", person.user_id, line)
+                await _history.record_change(
+                    uow, "systems", person.user_id, line, changed_by_real=real_of(person)
+                )
         if kind == "tell" and not same and self._records is not None:
             await self._records.note_first(await self.tell_flows())
         return Saved(_sent_words(kind, channel, kind == "tell" and bool(email_to)), paused)
@@ -749,7 +751,11 @@ class TeamsSetup:
                 (kind, was.channel, list(was.email_to), person.user_id, uow.now),
             )
             await _history.record_change(
-                uow, "systems", person.user_id, f"{person.display} disconnected {LABELS[kind]}."
+                uow,
+                "systems",
+                person.user_id,
+                f"{person.display} disconnected {LABELS[kind]}.",
+                changed_by_real=real_of(person),
             )
         return Disconnected()
 

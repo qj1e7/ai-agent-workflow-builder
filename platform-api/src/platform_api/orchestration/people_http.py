@@ -155,11 +155,25 @@ class SettingsChangeOut(WireModel):
     at: datetime
     area: SettingsArea
     by: UserId = Field(description="Whose change it is: the person who made it, or who asked.")
-    by_name: str | None
+    by_name: str | None = Field(
+        description='Their name, or "Alice, acting as Carol" while someone acted as them.'
+    )
     confirmed_by: UserId | None = Field(description="The Approver who decided it, if any.")
-    confirmed_by_name: str | None
+    confirmed_by_name: str | None = Field(
+        description='Their name, or "Alice, acting as Carol" while someone acted as them.'
+    )
     confirmation_id: str | None
     summary: str
+    by_real: UserId | None = Field(
+        default=None,
+        description="The person really signed in while they acted as `by` on a test environment "
+        "(ADR 0069, section 5). Null when nobody acted.",
+    )
+    confirmed_by_real: UserId | None = Field(
+        default=None,
+        description="The person really signed in while they acted as `confirmed_by`. Null when "
+        "nobody acted.",
+    )
 
 
 class SettingsHistoryOut(WireModel):
@@ -269,6 +283,8 @@ def history_out(lines: list[HistoryLine]) -> SettingsHistoryOut:
                 confirmed_by_name=line.confirmed_by_name,
                 confirmation_id=line.change.confirmation_id,
                 summary=line.change.summary,
+                by_real=line.change.changed_by_real,
+                confirmed_by_real=line.change.confirmed_by_real,
             )
             for line in lines
         ]

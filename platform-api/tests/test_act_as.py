@@ -2,6 +2,7 @@
 with a person's id, and every request works as that person. Any failed check answers 403 and
 never answers as the person really signed in."""
 
+import logging
 from typing import Any
 
 import pytest
@@ -240,3 +241,21 @@ def test_the_contract_declares_the_header_whether_act_as_is_on_or_off():
     scheme = schema["components"]["securitySchemes"]["ActAs"]
     assert (scheme["type"], scheme["in"], scheme["name"]) == ("apiKey", "header", "X-Act-As")
     assert schema == create_app(LOCAL_ENV).openapi()
+
+
+RESTORE = "/api/v1/watchlist/software/sw_gone/restore"
+
+
+def test_a_change_while_acting_logs_both_people_the_method_and_the_route(
+    caplog: pytest.LogCaptureFixture,
+):
+    _, client = client_for()
+    with caplog.at_level(logging.INFO, logger="platform_api.auth"):
+        client.post(RESTORE, headers=acting(BOB, "carol"))
+        client.get(RUNS, headers=acting(BOB, "carol"))
+        client.post(RESTORE, headers=CAROL)
+        client.post(RESTORE, headers=acting(CAROL, "carol"))
+    lines = [r.getMessage() for r in caplog.records if r.name == "platform_api.auth"]
+    assert lines == [
+        "Act as: bob, acting as carol, sent POST /api/v1/watchlist/software/{software_id}/restore"
+    ]

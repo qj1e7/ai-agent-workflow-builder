@@ -110,7 +110,7 @@ async def test_an_item_sits_in_its_runs_partition_with_every_column(cosmos: Cosm
         "runId": RUN,
         "seq": 7,
         "ts": "2026-11-03T02:14:07.390000+00:00",
-        "actor": {"kind": "platform", "id": "platform", "display": "Platform"},
+        "actor": {"kind": "platform", "id": "platform", "display": "Platform", "real": None},
         "kind": "run_retried",
         "summary": "event 7",
         "data": {"leg": "work", "attempt": 7},

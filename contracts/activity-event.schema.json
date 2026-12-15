@@ -37,6 +37,18 @@
         },
         "kind": {
           "$ref": "#/$defs/ActorKind"
+        },
+        "real": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RealActor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The person really signed in, while they acted as this person on a test environment (ADR 0069, section 5). Null otherwise. The summary then names both, as \"Alice, acting as Carol, ...\"."
         }
       },
       "required": [
@@ -2273,6 +2285,26 @@
         "key"
       ],
       "title": "ReadItem",
+      "type": "object"
+    },
+    "RealActor": {
+      "additionalProperties": false,
+      "description": "The person really signed in, while an Admin acts as the actor on a test environment.",
+      "properties": {
+        "display": {
+          "title": "Display",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "display"
+      ],
+      "title": "RealActor",
       "type": "object"
     },
     "RoomAddressee": {

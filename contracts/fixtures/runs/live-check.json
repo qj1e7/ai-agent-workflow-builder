@@ -6,7 +6,8 @@
     "actor": {
       "kind": "user",
       "id": "alice",
-      "display": "Alice"
+      "display": "Alice",
+      "real": null
     },
     "summary": "Alice\u2019s schedule started a check of the Software watchlist.",
     "kind": "run_created",
@@ -24,7 +25,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "n8n execution 61 is carrying the run (trigger).",
     "kind": "execution_linked",
@@ -40,7 +42,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "Asked Jira whether the ticket still fits.",
     "kind": "live_check_asked",
@@ -57,7 +60,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "Stopped by the live check. Jira project MOCK now needs Component/s on new tickets.",
     "kind": "live_check_stopped",
@@ -76,7 +80,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The run failed (LiveCheck): Jira project MOCK now needs Component/s on new tickets. You can retry.",
     "kind": "run_failed",

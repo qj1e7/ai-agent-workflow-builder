@@ -9,7 +9,7 @@ from typing import Any, Final
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.service import RolesNow
-from platform_api.shared import Principal, Role, UserId
+from platform_api.shared import Principal, Role, UserId, real_of
 
 
 @dataclass(frozen=True)
@@ -120,7 +120,9 @@ class ApprovalSwitch:
                 (on, person.user_id, uow.now),
             )
             summary = f"{person.display} turned approval {'on' if on else 'off'}."
-            await _history.record_change(uow, "approval", person.user_id, summary)
+            await _history.record_change(
+                uow, "approval", person.user_id, summary, changed_by_real=real_of(person)
+            )
         return await self._read(uow)
 
     async def _read(self, uow: UnitOfWork) -> SwitchState:

@@ -86,6 +86,16 @@ class ModelChangeOut(WireModel):
         default=None, description="The Approver who decided it, when a second person was needed."
     )
     summary: str
+    by_real: UserId | None = Field(
+        default=None,
+        description="The person really signed in while they acted as `by` on a test environment "
+        "(ADR 0069, section 5). Null when nobody acted.",
+    )
+    confirmed_by_real: UserId | None = Field(
+        default=None,
+        description="The person really signed in while they acted as `confirmed_by`. Null when "
+        "nobody acted.",
+    )
 
 
 class ModelSettingsView(WireModel):
@@ -258,7 +268,14 @@ def view_of(state: SettingsState, principal: Principal) -> ModelSettingsView:
             KnownProviderOut(id=p.id, name=p.name, base_url=p.base_url) for p in KNOWN_PROVIDERS
         ],
         changes=[
-            ModelChangeOut(at=c.at, by=c.by, confirmed_by=c.confirmed_by, summary=c.summary)
+            ModelChangeOut(
+                at=c.at,
+                by=c.by,
+                confirmed_by=c.confirmed_by,
+                summary=c.summary,
+                by_real=c.by_real,
+                confirmed_by_real=c.confirmed_by_real,
+            )
             for c in state.changes
         ],
     )

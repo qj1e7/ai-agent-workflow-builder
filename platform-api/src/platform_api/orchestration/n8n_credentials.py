@@ -202,6 +202,8 @@ class Putting:
     account: str | None
     tested: bool
     by: str
+    by_real: UserId | None = None
+    """The person really signed in while they acted as by (ADR 0069, section 5)."""
 
 
 @dataclass(frozen=True)
@@ -340,7 +342,9 @@ class PlatformKeys:
                     else f"{putting.name}’s key was renewed. Before: "
                     f"{_place_words(row['address'], row['account'])}. Now: {now}."
                 )
-                await _history.record_change(uow, "systems", UserId(putting.by), summary)
+                await _history.record_change(
+                    uow, "systems", UserId(putting.by), summary, changed_by_real=putting.by_real
+                )
             # The record comes first, with n8n's stamps empty, so n8n never holds the new key
             # under the record of the old (the Fable review of DG9, minor 5). Until it is stamped,
             # no check counts the key as made, and a sweep makes it again from the record.

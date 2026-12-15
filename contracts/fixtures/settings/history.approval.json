@@ -8,7 +8,9 @@
       "confirmed_by": null,
       "confirmed_by_name": null,
       "confirmation_id": null,
-      "summary": "Bob turned approval off."
+      "summary": "Bob turned approval off.",
+      "by_real": null,
+      "confirmed_by_real": null
     },
     {
       "at": "2026-12-02T01:30:00Z",
@@ -18,7 +20,9 @@
       "confirmed_by": null,
       "confirmed_by_name": null,
       "confirmation_id": null,
-      "summary": "Alice turned approval on."
+      "summary": "Alice turned approval on.",
+      "by_real": null,
+      "confirmed_by_real": null
     },
     {
       "at": "2026-11-09T03:40:00Z",
@@ -28,7 +32,9 @@
       "confirmed_by": null,
       "confirmed_by_name": null,
       "confirmation_id": null,
-      "summary": "Bob turned approval off."
+      "summary": "Bob turned approval off.",
+      "by_real": null,
+      "confirmed_by_real": null
     }
   ]
 }
