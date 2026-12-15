@@ -131,7 +131,7 @@ describe('the deploy approval page an Approver reads', () => {
   it('I2: leads with When, Does and Changes in the report’s own words, then the two ticks, then the decision, the rest folded under Details', () => {
     const html = draw(view, null)
     const rows = /<dl[^>]*>([\s\S]*?)<\/dl>/.exec(html)?.[1] ?? ''
-    expect([...rows.matchAll(/<dt[^>]*>(.*?)<\/dt>/g)].map((row) => row[1])).toEqual(['When', 'Does', 'Changes'])
+    expect([...rows.matchAll(/<dt[^>]*>(.*?)<\/dt>/g)].map((row) => text(row[1] ?? ''))).toEqual(['When', 'Does', 'Changes'])
     expect(text(rows)).toBe('When Every Monday at 9:00 Does Reads releases of GitHub repo “langchain-ai/langgraph” . Changes Can create Jira tickets in “MOCK” , each after approval. Nothing else.')
     expect(shown.indexOf('Nothing looks risky.')).toBeGreaterThan(shown.indexOf('Nothing else.'))
     expect(shown.indexOf('Approve and deploy')).toBeGreaterThan(shown.indexOf('Nothing looks risky.'))

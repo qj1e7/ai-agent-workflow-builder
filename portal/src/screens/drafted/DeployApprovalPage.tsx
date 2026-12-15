@@ -270,10 +270,12 @@ function Glance({ report }: { report: DeployApprovalView['report'] }) {
         const Mark = GLANCE_ICON[row.label] ?? IconInfo
         return (
           <div key={row.label}>
-            <span className={styles['tile']}>
-              <Mark size={18} />
-            </span>
-            <dt>{row.label}</dt>
+            <dt>
+              <span className={styles['tile']}>
+                <Mark size={18} />
+              </span>
+              {row.label}
+            </dt>
             <dd>
               <Words segments={row.said} />
             </dd>

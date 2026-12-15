@@ -154,6 +154,13 @@
   margin: 0;
 }
 
+/* The summary is the whole box while it is closed, so it is easy to press and leaves no gap under it. */
+.box[data-details] summary {
+  display: list-item;
+  width: auto;
+  min-height: 0;
+}
+
 @container deploy (min-width: 900px) {
   .layout {
     grid-template-columns: minmax(0, 1fr) 340px;
@@ -260,7 +267,7 @@
 
 .glance > div {
   display: grid;
-  grid-template-columns: 36px 5.5rem minmax(0, 1fr);
+  grid-template-columns: 8rem minmax(0, 1fr);
   column-gap: var(--space-3);
   align-items: start;
   padding: var(--space-4) 0;
@@ -279,20 +286,22 @@
 }
 
 .tile {
-  grid-row: span 1;
+  flex: none;
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   background: var(--sunk);
   color: var(--ink);
 }
 
 .glance dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   color: var(--text-2);
   font-size: var(--fs-small);
-  line-height: 36px;
 }
 
 .glance dd {
@@ -303,16 +312,11 @@
 
 @container deploy (max-width: 32rem) {
   .glance > div {
-    grid-template-columns: 36px minmax(0, 1fr);
-  }
-
-  .glance dt {
-    line-height: 20px;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .glance dd {
-    grid-column: 2;
-    padding-top: 0;
+    padding: 0 0 0 var(--space-7);
   }
 }
 
