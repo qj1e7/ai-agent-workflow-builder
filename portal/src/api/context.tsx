@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { createApiClient, type ApiClient } from './client'
 import { wallClock, type RunClock } from './clock'
+import type { ActAs, ActAsRefusal } from './actAs'
 import { errorWords } from './errors'
 import { authorizedFetch, type Session, type SessionStatus, type SignedFetch } from './session'
 
@@ -72,4 +73,15 @@ export function useSessionStatus(): SessionStatus {
 export function useErrorWords(): (error: unknown) => string {
   const { kind } = useSession()
   return (error) => errorWords(error, kind)
+}
+
+const NOBODY = () => null
+const NEVER = () => () => undefined
+
+/** Who this tab acts as (the id, or null), and what ends or starts it. Without Act as laid over the session it is always null. */
+export function useActAs(): { readonly id: string | null; readonly choose: (id: string | null) => void; readonly refusal: ActAsRefusal | null; readonly clearRefusal: () => void } {
+  const actAs: ActAs | undefined = useSession().actAs
+  const id = useSyncExternalStore(actAs?.subscribe ?? NEVER, actAs?.current ?? NOBODY, actAs?.current ?? NOBODY)
+  const refusal = useSyncExternalStore(actAs?.subscribe ?? NEVER, actAs?.refusal ?? NOBODY, actAs?.refusal ?? NOBODY)
+  return { id, choose: actAs?.choose ?? (() => undefined), refusal, clearRefusal: actAs?.clearRefusal ?? (() => undefined) }
 }
