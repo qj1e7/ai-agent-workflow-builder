@@ -64,7 +64,6 @@ function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGG
   const scope = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', scope], me)
-  queryClient.setQueryData(['dev-users'], [ALICE, BOB, CAROL])
   queryClient.setQueryData(['people', scope], TEAM)
   queryClient.setQueryData(['capabilities', scope], capabilities)
   queryClient.setQueryData(['watchlist', scope], { software: [], ...(watchlistId ? { use_case_id: watchlistId } : {}) })

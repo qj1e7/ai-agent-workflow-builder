@@ -67,7 +67,6 @@ test('alice signs in and sees her name, bob signs in at a deep link, and signing
   await expect(rail, 'the rail names the person the token belongs to').toContainText('Alice')
   await expect(rail, 'the rail reads out her roles from the People list').toContainText('Operator, Approver and Admin')
   await expect(alice.page.getByRole('main').getByText(/^Good (morning|afternoon|evening), Alice$/)).toBeVisible()
-  await expect(alice.page.getByRole('button', { name: /Test controls/ }), 'real sign-in has no test controls').toHaveCount(0)
   await expect(alice.page.getByText('Act as'), 'real sign-in has no way to act as someone else').toHaveCount(0)
   await shot(alice.page, info, 'oidc-02-signed-in-alice')
 

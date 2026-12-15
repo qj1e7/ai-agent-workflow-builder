@@ -45,7 +45,7 @@ export function useSettingsHistory() {
 
 function refreshPeople(queryClient: QueryClient): Promise<unknown> {
   return Promise.all(
-    ['people', 'confirmations', 'settings-history', 'me', 'dev-users', 'approval-switch', 'model-settings', 'home'].map((key) =>
+    ['people', 'confirmations', 'settings-history', 'me', 'approval-switch', 'model-settings', 'home'].map((key) =>
       queryClient.invalidateQueries({ queryKey: [key] }),
     ),
   )

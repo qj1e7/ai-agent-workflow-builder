@@ -20,7 +20,6 @@ import { SidePanel } from '../SidePanel'
 import { BehindAnswer, CheckWorkflowsAnswer } from '../StateAnswers'
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'] }
-const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'] }
 const TEAM = (peopleList.people as PersonOut[]).filter((person) => ['alice', 'bob'].includes(person.id))
 const NOW = new Date('2026-11-05T15:00:00+08:00')
 
@@ -59,7 +58,6 @@ function render(page: ReactNode, { watchlist = EVERY_SOFTWARE, path = '/' }: { w
   const scope = session.cacheScope()
   const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   client.setQueryData(['me', scope], ALICE)
-  client.setQueryData(['dev-users'], [ALICE, BOB])
   client.setQueryData(['people', scope], TEAM)
   client.setQueryData(['watchlist', scope], watchlist)
   client.setQueryData(['use-cases', scope], EVERY_WORKFLOW)

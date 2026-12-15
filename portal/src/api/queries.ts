@@ -1,6 +1,6 @@
 import { keepPreviousData, queryOptions, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ApiError, unwrap, type ApiClient } from './client'
-import { useApiClient, useSession, useCacheScope } from './context'
+import { useApiClient, useCacheScope } from './context'
 import type {
   AddSoftware,
   AddressDecisionIn,
@@ -23,7 +23,6 @@ import type {
 export const POLL_MS = 3000
 
 export const keys = {
-  devUsers: () => ['dev-users'] as const,
   me: (user: string) => ['me', user] as const,
   runs: (user: string) => ['runs', user] as const,
   run: (user: string, runId: string) => ['run', user, runId] as const,
@@ -66,17 +65,6 @@ interface QueryOptions {
 function pollEvery(options: QueryOptions | undefined): number | false {
   if (typeof options?.poll === 'number') return options.poll
   return options?.poll ? POLL_MS : false
-}
-
-export function useDevUsers() {
-  const client = useApiClient()
-  const { kind } = useSession()
-  return useQuery({
-    queryKey: keys.devUsers(),
-    queryFn: async () => unwrap(await client.GET('/api/v1/dev/users')).users,
-    staleTime: Infinity,
-    enabled: kind === 'dev',
-  })
 }
 
 /** How often the shell reads who is signed in again, so a fact on it that another person changes (the approval switch) shows without a reload. */

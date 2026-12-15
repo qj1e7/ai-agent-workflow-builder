@@ -45,7 +45,6 @@ function render(me: Me, home: HomeOut | Error | 'loading' | { readonly stale: Ho
   const scope = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', scope], me)
-  queryClient.setQueryData(['dev-users'], [ALICE, BOB])
   queryClient.setQueryData(['capabilities', scope], CAPABILITIES)
   queryClient.setQueryData(['watchlist', scope], seed.neverAdded ? null : { software: Array.from({ length: seed.watching ?? 0 }, () => ({})) })
   if (seed.drafts) queryClient.setQueryData(['drafts', scope], seed.drafts)

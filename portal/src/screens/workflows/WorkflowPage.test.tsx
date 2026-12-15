@@ -102,7 +102,6 @@ function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, la
   const useCaseId = id ?? (useCase instanceof Error ? 'uc_gone' : useCase.use_case_id)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', scope], me)
-  queryClient.setQueryData(['dev-users'], [ALICE, BOB])
   queryClient.setQueryData(['people', scope], TEAM)
   queryClient.setQueryData(['runs', scope], runs)
   if (watchlist) queryClient.setQueryData(['watchlist', scope], watchlist)

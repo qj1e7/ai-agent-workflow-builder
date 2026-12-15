@@ -45,7 +45,6 @@ function draw(
   const scope = session.cacheScope()
   const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   client.setQueryData(['me', scope], me)
-  client.setQueryData(['dev-users'], [ALICE, BOB])
   const shownHome = (home ?? (me.id === 'bob' ? bobHome : aliceHome)) as HomeOut
   client.setQueryData(['home', scope], shownHome)
   for (const request of shownHome.approvals) client.setQueryData(['approval', scope, request.approval_id], { ...(bobApproval as ApprovalView), approval_id: request.approval_id, run_id: request.run_id })

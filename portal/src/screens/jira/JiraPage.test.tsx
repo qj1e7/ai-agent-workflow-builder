@@ -40,7 +40,6 @@ function render({ tickets = [FIRST, OLDER], me = ALICE, path = '/jira' }: Setup 
     defaultOptions: { queries: { retryOnMount: false } },
   })
   queryClient.setQueryData(['me', session.cacheScope()], me)
-  queryClient.setQueryData(['dev-users'], [ALICE, BOB])
   const key = ['jira-tickets', session.cacheScope()]
   if (tickets === 'error')
     queryClient

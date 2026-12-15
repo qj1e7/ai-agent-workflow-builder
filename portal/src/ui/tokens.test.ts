@@ -127,7 +127,6 @@ const MARK_ON: readonly (readonly [mark: string, background: string])[] = [
   ...['surface', 'bg-app', 'sunk'].map((ground) => ['focus', ground] as const),
   ['focus-on-rail', 'rail-bg'],
   ['focus-on-rail', 'rail-active'],
-  // The test controls' ring, on the rail and on their own dark panel.
   ['mock-ink', 'rail-bg'],
   ['mock-ink', 'mock-bg'],
   ['edge', 'surface'],
