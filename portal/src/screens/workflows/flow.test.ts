@@ -4,7 +4,7 @@ import expired from '@contracts/fixtures/runs/expired.json'
 import success from '@contracts/fixtures/runs/success.json'
 import { describe, expect, it } from 'vitest'
 import type { UseCaseView } from '../../api/types'
-import { flowOf, flowKeyOf, ranWords } from './flow'
+import { flowOf, ranWords } from './flow'
 
 const UC = useCase as unknown as UseCaseView
 const NOW = new Date('2026-11-04T15:00:00+08:00')
@@ -15,13 +15,12 @@ const states = (events: readonly unknown[] | null) => flowOf(UC, events ? run(ev
 describe('the flow of a workflow with no run', () => {
   const flow = flowOf(UC, null, NOW)
 
-  it('draws the designed steps with a tag under each, and no state, key, note or time', () => {
+  it('draws the designed steps, a tag only under one that reads or writes, and no state, note or time', () => {
     expect(flow.steps.length).toBe(4)
     expect(flow.steps.map((step) => step.state)).toEqual([null, null, null, null])
-    expect(flow.steps.map((step) => step.tag)).toEqual(['No system access', 'Reads only', 'Waits for approval', 'Writes after approval'])
+    expect(flow.steps.map((step) => step.tag)).toEqual(['', 'Reads only', '', 'Writes after approval'])
     expect(flow.note).toBeNull()
     expect(flow.ranWhen).toBeNull()
-    expect(flowKeyOf(flow)).toEqual([])
   })
 })
 
@@ -39,7 +38,7 @@ describe('the flow of the latest run', () => {
     expect(flow.note?.text.length).toBeGreaterThan(0)
     const said = flowOf(UC, { ...run(failure), stage: { state: 'failed', count: 0, tickets: true, approvedBy: [], declinedBy: null, whyStopped: 'An agent could not finish its work.', test: false } }, NOW)
     expect(said.note?.text).toBe('An agent could not finish its work')
-    expect(flowKeyOf(flow)).toContain('err')
+    expect(flow.steps.map((step) => step.state)).toContain('err')
   })
 
   it('says a run waits for approval under the gate, in the words the app has', () => {
@@ -48,26 +47,20 @@ describe('the flow of the latest run', () => {
     expect(flow.note).toEqual({ key: flow.steps[2]?.key, tone: 'wait', text: 'Waiting for approval' })
   })
 
-  it('lists in the key only the states on the boxes, in a fixed order', () => {
-    expect(flowKeyOf(flowOf(UC, run(success.filter((event) => event.seq <= 15)), NOW))).toEqual(['done', 'wait', 'todo'])
-  })
-
   it('draws no state at all when the run has no events, never a guess', () => {
     const flow = flowOf(UC, { runId: 'run_x', events: [], startedAt: TODAY }, NOW)
     expect(flow.steps.map((step) => step.state)).toEqual([null, null, null, null])
     expect(flow.ranWhen).toBeNull()
-    expect(flowKeyOf(flow)).toEqual([])
   })
 
   it("keeps an expired run's gate and write as skipped, never not reached", () => {
     const flow = flowOf(UC, run(expired), NOW)
     expect(flow.steps.map((step) => step.state)).toContain('skip')
-    expect(flowKeyOf(flow)).toContain('skip')
-  })
+      })
 
   it('names the run by the time it started', () => {
-    expect(ranWords('2026-11-04T00:00:00Z', NOW)).toBe('with today’s 8:00 run')
-    expect(ranWords('2026-11-02T00:00:00Z', NOW)).toBe('with the Mon 2 Nov run')
+    expect(ranWords('2026-11-04T00:00:00Z', NOW)).toBe('last run today 8:00')
+    expect(ranWords('2026-11-02T00:00:00Z', NOW)).toBe('last run Mon 2 Nov')
   })
 })
 
@@ -97,7 +90,7 @@ describe('the flow of a workflow n8n carries with no agent', () => {
   it('lists every block a run meets, Tell included, by its own name and tag', () => {
     const flow = flowOf(N8N, null, NOW)
     expect(flow.steps.map((step) => step.label).slice(1)).toEqual(['Read langgraph releases', 'Tell Teams channel'])
-    expect(flow.steps.map((step) => step.tag)).toEqual(['No system access', 'Reads GitHub', 'Tells the team'])
+    expect(flow.steps.map((step) => step.tag)).toEqual(['', 'Reads GitHub', 'Tells the team'])
   })
 
   it('draws the stop on the block where the execution stopped', () => {
@@ -126,7 +119,7 @@ describe('the flow of a workflow n8n carries with no agent', () => {
     const done = run([created, event(2, 'run_succeeded', { outcome: 'nothing_to_write' })])
     const flow = flowOf(N8N, { ...done, ran: { states: { 'Read langgraph releases': 'done' }, from_n8n: true } }, NOW)
     expect(statesOf(flow)).toEqual(['done', 'done', 'notrun'])
-    expect(flowKeyOf(flow)).toEqual(['done', 'notrun'])
+    expect([...new Set(flow.steps.map((step) => step.state))]).toEqual(['done', 'notrun'])
   })
 
   it('draws only the start of a version that holds no block but its starts, never an Agent it doesn’t have (walk 6, E-04)', () => {
@@ -162,7 +155,7 @@ describe('the flow after a test run, which stops at the Ask an Approver step by 
 
   it('never marks the Ask step stopped beside Check passed, and says the test run stops there and asks nobody', () => {
     for (const flow of [flowOf(NW11, { ...tested, ran: record }, NOW), flowOf(NW11, tested, NOW)]) {
-      expect(flowKeyOf(flow)).not.toContain('err')
+      expect(flow.steps.map((step) => step.state)).not.toContain('err')
       expect(flow.steps[2]?.state).toBe('skip')
       expect(flow.note).toEqual({ key: flow.steps[2]?.key, tone: 'quiet', text: 'The check stops here and asks nobody.' })
     }

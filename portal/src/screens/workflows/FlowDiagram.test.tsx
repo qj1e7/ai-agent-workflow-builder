@@ -22,12 +22,12 @@ const draw = (events: readonly unknown[] | null) =>
 describe('the flow diagram with no run', () => {
   const html = draw(null)
 
-  it('has a Steps heading and a list of boxes, and no key, time or state word', () => {
+  it('has a Steps heading and a list of boxes, and no time or state word', () => {
     expect(html).toMatch(/<h2[^>]*>Steps<\/h2>/)
     expect(html).toContain('aria-label="Steps"')
     expect(html.match(/<li /g)).toHaveLength(4)
     expect(html).not.toMatch(/<li [^>]*data-state=/)
-    expect(html).not.toMatch(/Not reached|with today/)
+    expect(html).not.toMatch(/Not reached|last run/)
     expect(html).not.toContain('visually-hidden')
   })
 
@@ -35,15 +35,15 @@ describe('the flow diagram with no run', () => {
     expect(html.match(/data-face="orb"/g)).toHaveLength(1)
     expect(text(html)).toContain('Reads only')
     expect(text(html)).toContain('Writes after approval')
+    expect(text(html)).not.toMatch(/No system access|Waits for approval/)
   })
 })
 
 describe('the flow diagram with a run', () => {
-  it("adds the run's time to the heading and a key of the states shown, once each", () => {
+  it("adds the last run's time to the heading, and draws no legend of the states", () => {
     const html = draw(success)
-    expect(text(html)).toContain('Steps with today’s 8:00 run')
-    expect(html.match(/data-key="done"/g)).toHaveLength(1)
-    expect(html).not.toContain('data-key="err"')
+    expect(text(html)).toContain('Steps · last run today 8:00')
+    expect(html).not.toContain('data-key')
   })
 
   it("says each box's state to a screen reader in the one word map", () => {
@@ -51,9 +51,8 @@ describe('the flow diagram with a run', () => {
     expect(html.match(/class="visually-hidden">Done: </g)).toHaveLength(4)
   })
 
-  it('puts a note under the stopped step, and marks the key', () => {
+  it('puts a note under the stopped step', () => {
     const html = draw(failure)
-    expect(html).toContain('data-key="err"')
     expect(html).toMatch(/data-note="err"/)
     expect(html).toContain('Stopped here')
   })
@@ -61,27 +60,6 @@ describe('the flow diagram with a run', () => {
   it('puts a note under the gate that waits', () => {
     const html = draw(success.filter((event) => event.seq <= 15))
     expect(html).toMatch(/data-note="wait"[^>]*>[\s\S]*Waiting for approval/)
-  })
-})
-
-describe("the key's swatches", () => {
-  const css = readFileSync(new URL('./FlowDiagram.module.css', import.meta.url), 'utf8')
-  const rule = (name: string) => new RegExp(`\\n\\.${name}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
-
-  it('is one class each, so no rule written for the swatch element outranks a state', () => {
-    expect(css).not.toMatch(/\.key\s+i\s*\{/)
-    const html = draw(success.filter((event) => event.seq <= 15))
-    expect(html).toMatch(/<i class="[^"]*kd[^"]*kd-wait[^"]*"/)
-  })
-
-  it('gives each state its own edge, and the not-reached edge the 3:1 token', () => {
-    expect(rule('kd-done')).toContain('var(--ok)')
-    expect(rule('kd-wait')).toContain('var(--wait-line)')
-    expect(rule('kd-err')).toContain('var(--stop)')
-    expect(rule('kd-todo')).toMatch(/dashed/)
-    expect(rule('kd-notrun'), 'a step that never ran is dashed like one not reached').toMatch(/dashed/)
-    expect(rule('kd')).toContain('var(--edge)')
-    expect(css).not.toContain('--line-strong')
   })
 })
 

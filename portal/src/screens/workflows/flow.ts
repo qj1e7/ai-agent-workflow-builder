@@ -37,23 +37,13 @@ export interface FlowNote {
 export interface Flow {
   readonly steps: readonly FlowStep[]
   readonly note: FlowNote | null
-  /** "with today’s 8:00 run", after the heading. Null when no run is drawn. */
+  /** "last run Mon 14 Dec", after the heading. Null when no run is drawn. */
   readonly ranWhen: string | null
 }
 
-/** The key's order, as the sketch lists it. */
-const KEY_ORDER: readonly StepState[] = ['done', 'now', 'wait', 'err', 'no', 'skip', 'notrun', 'todo']
-
-/** The states on the boxes, in the key's order. Nothing is listed when no run is drawn. */
-export function flowKeyOf(flow: Flow): StepState[] {
-  const has = new Set(flow.steps.map((step) => step.state))
-  return KEY_ORDER.filter((state) => has.has(state))
-}
-
-/** The heading's time, in the sketch's words: "with today’s 8:00 run", or "with the Tue 3 Nov run" for an earlier day. */
+/** The heading's time, in the sketch's words: "last run today 8:00", or "last run Mon 14 Dec" for an earlier day. */
 export function ranWords(startedAt: string, now: Date): string {
-  const when = lineWhen(startedAt, now)
-  return when.startsWith('Today ') ? `with today’s ${when.slice('Today '.length)} run` : `with the ${when} run`
+  return `last run ${lineWhen(startedAt, now).replace(/^Today /, 'today ')}`
 }
 
 /**
