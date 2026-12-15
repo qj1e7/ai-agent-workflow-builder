@@ -21,6 +21,11 @@ __all__ = ["lab"]
 
 REMOVES = "Remove the old page"
 DELETES = (Reason("delete", REMOVES),)
+DELETES_SAID = [{"block": REMOVES, "kind": "delete", "words": "deletes something"}]
+TOO_FEW = (
+    "This needs two Approvers who didn’t make it. Only Bob can approve it."
+    " Ask an Admin to add an Approver."
+)
 
 
 def deletes() -> WorkflowPlan:
@@ -45,6 +50,13 @@ async def sent(lab: Lab, plan: WorkflowPlan) -> dict[str, Any]:
     pressed = await lab.deploy(view["drafted_id"], view["revision"])
     assert pressed.status_code == 200, pressed.text
     return view
+
+
+async def seen(lab: Lab, view: dict[str, Any], user: str) -> dict[str, Any]:
+    """The draft as this person sees it."""
+    shown = await lab.call(user, "GET", f"/api/v1/drafted-workflows/{view['drafted_id']}")
+    assert shown.status_code == 200, shown.text
+    return shown.json()
 
 
 async def approval_of(lab: Lab, view: dict[str, Any]) -> ApprovalId:
@@ -99,14 +111,13 @@ async def test_a_version_too_few_people_could_approve_is_not_sent(lab: Lab):
     """Alice made it, so only Bob could approve it."""
     lab.drafter.answers = [drafted(deletes())]
     view = await lab.start(user="alice")
+    shown = await seen(lab, view, "carol")
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, TOO_FEW)
 
     refused = await lab.deploy(view["drafted_id"], view["revision"], user="carol")
 
     assert refused.status_code == 409
-    assert refused.json()["detail"] == (
-        "This needs two Approvers who didn’t make it. Only Bob can approve it."
-        " Ask an Admin to add an Approver."
-    )
+    assert refused.json()["detail"] == TOO_FEW
     assert (await lab.read(view["drafted_id"]))["deploy"] is None
     assert await lab.approvals.waiting() == 0
 
@@ -172,3 +183,60 @@ async def test_a_change_after_the_first_yes_ends_the_request_and_its_yes(lab: La
     assert again.status_code == 200, again.text
     fresh = await lab.approvals.get(await approval_of(lab, view))
     assert fresh is not None and fresh.decisions == (), "the first yes doesn't carry over"
+
+
+async def test_a_draft_says_how_many_approvers_it_needs_before_anyone_presses(lab: Lab):
+    lab.drafter.answers = [drafted(deletes()), drafted(release_check())]
+    risky = await seen(lab, await lab.start(user="carol"), "carol")
+    assert (risky["can_deploy"], risky["needs"]) == (
+        True,
+        {"approvers": 2, "high_risk": DELETES_SAID},
+    )
+    usual = await seen(lab, await lab.start(user="carol"), "carol")
+    assert usual["needs"] == {"approvers": 1, "high_risk": []}
+
+    await turned_off(lab)
+    off = await seen(lab, risky, "carol")
+    assert off["needs"] == {"approvers": 0, "high_risk": DELETES_SAID}
+
+
+async def test_whoever_would_press_is_not_counted_as_an_approver(lab: Lab):
+    """A press makes them a party. Alice may press, so for her only Bob is left. Bob may not, so
+    he still counts."""
+    lab.drafter.answers = [drafted(deletes())]
+    view = await lab.start(user="carol")
+
+    alices = await seen(lab, view, "alice")
+    bobs = await seen(lab, view, "bob")
+
+    assert (alices["can_deploy"], alices["why_not_deploy"]) == (False, TOO_FEW)
+    assert (bobs["can_deploy"], bobs["why_not_deploy"]) == (True, None)
+
+
+async def test_the_approval_page_says_who_approved_first_and_who_it_waits_for(lab: Lab):
+    view = await sent(lab, deletes())
+    approval = await approval_of(lab, view)
+
+    async def page(user: str) -> dict[str, Any]:
+        return (await lab.call(user, "GET", f"/api/v1/deploy-approvals/{approval}")).json()
+
+    before = await page("bob")
+    assert (before["approval"]["approvers"], before["approval"]["approved_by"]) == (2, [])
+    assert before["needs"] == {"approvers": 2, "high_risk": DELETES_SAID}
+
+    assert (await lab.approve(approval, "bob")).status_code == 201
+
+    his = await page("bob")
+    assert (his["approval"]["status"], his["approval"]["approved_by"]) == ("waiting", ["Bob"])
+    assert (his["approval"]["decided_by"], his["you_can_decide"]) == (None, False)
+    assert his["why_not"] == "You approved it. It waits for a second Approver."
+    assert (await page("alice"))["you_can_decide"] is True
+
+    assert (await lab.approve(approval, "alice")).status_code == 201
+    await lab.work()
+    done = await page("carol")
+    assert done["approval"]["approved_by"] == ["Bob", "Alice"]
+    assert (done["approval"]["decided_by"], done["deploy"]["approved_by"]) == (
+        "Alice",
+        "Bob and Alice",
+    )

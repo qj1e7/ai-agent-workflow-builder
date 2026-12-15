@@ -560,24 +560,19 @@ class Deploys:
         served = next((s for s in self._targets if s.target.owns(deploy)), None)
         return None if served is None else await served.target.newest(deploy)
 
-    async def needs(self, document: Mapping[str, Any], parties: Collection[UserId]) -> Needs:
-        """How many Approvers the version needs as the switch is now, and whether enough people
-        who are not a party to it could approve it. Two when it deletes something or changes who
-        has access, one for any other, and none with approval off."""
-        return await self._needs(document, parties, await self._off())
-
-    async def _needs(
+    async def needs(
         self,
         document: Mapping[str, Any],
-        parties: Collection[UserId],
-        off: ApprovalOffFlip | None,
+        parties: Callable[[], Awaitable[Collection[UserId]]] | None = None,
     ) -> Needs:
-        risky = high_risk(document)
-        if off is not None:
-            return Needs(0, risky)
-        if not risky:
-            return Needs(1, risky)
-        could = await self._approvals.could_approve(parties)
+        """How many Approvers the version needs as the switch is now: two when it deletes
+        something or changes who has access, one for any other, and none with approval off. With
+        `parties`, who would be a party once it is pressed, also whether enough others could
+        approve it."""
+        off = await self._off()
+        if parties is None or off is not None or not (risky := high_risk(document)):
+            return Needs(*_asks(document, off))
+        could = await self._approvals.could_approve(await parties())
         return Needs(TWO, risky, None if len(could) >= TWO else too_few(could))
 
     async def press(self, pressing: Pressing, person: Principal) -> Deploy | Stop:
@@ -592,9 +587,11 @@ class Deploys:
         async with self._db.holding("builder", f"deploy:{pressing.use_case_id}") as uow:
             off = await self._off()
             going = await _going(uow.conn, pressing.use_case_id)
-            needs = await self._needs(pressing.document, pressing.ask.parties, off)
-            if needs.too_few is not None and (going is None or ends_at_a_press(going, off)):
-                return Stop(needs.too_few)
+            approvers, risky = _asks(pressing.document, off)
+            if approvers == TWO and (going is None or ends_at_a_press(going, off)):
+                could = await self._approvals.could_approve(pressing.ask.parties)
+                if len(could) < TWO:
+                    return Stop(too_few(could))
             if going is not None and ends_at_a_press(going, off):
                 if going.state == "waiting" and going.subject_id is not None:
                     await self._approvals.withdraw_waiting(going.subject_id)
@@ -605,7 +602,9 @@ class Deploys:
                 lines = (
                     None if self._writes is None else self._writes.write_lines(pressing.document)
                 )
-                await _insert(uow, deploy_id, pressing, person, off, described, lines, needs)
+                await _insert(
+                    uow, deploy_id, pressing, person, off, described, lines, approvers, risky
+                )
             elif going.gave_up or going.held_for_a_press:
                 await _again(uow.conn, going, person.user_id, uow.now)
         self.nudge()
@@ -615,7 +614,7 @@ class Deploys:
             "%s pressed Deploy to live on %s, approval %s",
             person.user_id,
             pressing.use_case_id,
-            "off" if off else f"asked of {needs.approvers}",
+            "off" if off else f"asked of {approvers}",
         )
         deploy = await self.get(deploy_id)
         assert deploy is not None
@@ -826,18 +825,18 @@ class Deploys:
         document = await self._document(deploy)
         if document is None:
             return None  # The move stops it: it isn't the version pressed.
-        needs = await self._needs(document, (), await self._off())
-        if len(deploy.approvers) >= needs.approvers:
+        approvers, risky = _asks(document, await self._off())
+        if len(deploy.approvers) >= approvers:
             return None
         fields: dict[str, object] = {
-            "needs": needs.approvers,
-            "high_risk": json(reasons_json(needs.high_risk)),
+            "needs": approvers,
+            "high_risk": json(reasons_json(risky)),
         }
-        log.info("deploy %s now needs %d Approvers", deploy.deploy_id, needs.approvers)
+        log.info("deploy %s now needs %d Approvers", deploy.deploy_id, approvers)
         if deploy.approval_id is None:
             asked = {"approval": "asked", "approval_off_by": None, "approval_off_at": None}
             return Reached("pressed", {**fields, **asked})
-        await self._approvals.ask_more(deploy.approval_id, needs.approvers)
+        await self._approvals.ask_more(deploy.approval_id, approvers)
         return Reached("waiting", fields)
 
     async def _move(self, deploy: Deploy, presser: Principal) -> Step:
@@ -1919,6 +1918,14 @@ def ends_at_a_press(going: Deploy, off: ApprovalOffFlip | None) -> bool:
     return going.approval == "off" and going.gave_up
 
 
+def _asks(
+    document: Mapping[str, Any], off: ApprovalOffFlip | None
+) -> tuple[int, tuple[Reason, ...]]:
+    """How many different Approvers a version needs, and what in it makes it high risk."""
+    risky = high_risk(document)
+    return 0 if off is not None else TWO if risky else 1, risky
+
+
 def too_few(could: Sequence[str]) -> str:
     """Why a version that needs two Approvers isn't sent, with who could approve it by name."""
     who = f"Only {could[0]} can approve it" if could else "Nobody can approve it yet"
@@ -2023,7 +2030,8 @@ async def _insert(
     off: ApprovalOffFlip | None,
     described: Described,
     live_lines: Sequence[LiveLine] | None,
-    needs: Needs,
+    needs: int,
+    risky: Sequence[Reason],
 ) -> None:
     await uow.conn.execute(
         "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, revision,"
@@ -2047,8 +2055,8 @@ async def _insert(
             _asks_json(described.asks),
             None if off is None else uow.now,
             None if live_lines is None else json(list(live_lines)),
-            needs.approvers,
-            json(reasons_json(needs.high_risk)),
+            needs,
+            json(reasons_json(risky)),
         ),
     )
     await _log(uow.conn, deploy_id, "pressed", person.user_id, uow.now)

@@ -62,6 +62,7 @@ from platform_api.builder.drafted_views import (
     ChangeCheckView,
     ChangeEvidenceView,
     CheckView,
+    DeployNeedsView,
     RefinementView,
     check_views,
 )
@@ -79,6 +80,7 @@ from platform_api.builder.drafted_workflows import (
     cant_edit,
     holds_a_key,
     made_of,
+    needs_view,
     nothing_kept,
 )
 from platform_api.builder.explain import view_of, wording_of
@@ -616,6 +618,11 @@ class ChangeView(WireModel):
     )
     approval_off: bool = Field(
         description="The approval switch is off, so Deploy to live puts it live with no Approver."
+    )
+    needs: DeployNeedsView | None = Field(
+        default=None,
+        description="How many Approvers a press asks now, and why when it is two. Null when there "
+        "is no version to deploy.",
     )
     can_discard: bool = Field(description="Whether you can discard it now.")
     checks: list[CheckView] = Field(
@@ -1712,6 +1719,16 @@ class Changes:
             changes = changes_between(base, row.document)
         checks = await self._checks(row, state, writes)
         why_not_deploy = await self._why_not_deploy(row, state, checks, viewer, waits)
+
+        async def parties() -> frozenset[UserId]:
+            return (await self._ask(row, viewer.user_id)).parties
+
+        needs = None
+        if state not in OVER and row.document is not None and row.digest is not None:
+            needs = await self._deploys.needs(
+                row.document, parties if operator and why_not_deploy is None else None
+            )
+            why_not_deploy = why_not_deploy or needs.too_few
         can_deploy = operator and why_not_deploy is None
         deploy = row.deploy
         return ChangeView(
@@ -1745,6 +1762,7 @@ class Changes:
             can_deploy=can_deploy,
             why_not_deploy=None if state in OVER else why_not_deploy,
             approval_off=await self._deploys.approval_off() is not None,
+            needs=None if needs is None else needs_view(needs),
             can_discard=operator and state in DISCARDS,
             checks=check_views(checks),
             refinement=None

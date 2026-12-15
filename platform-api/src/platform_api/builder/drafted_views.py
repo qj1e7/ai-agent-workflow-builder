@@ -32,6 +32,27 @@ type DraftedState = Literal[
 type ListedState = Literal["drafting", "draft", "waiting", "deploying", "declined"]
 
 
+class HighRiskView(WireModel):
+    """One block that makes a version high risk (ADR 0070, section 2)."""
+
+    block: str
+    kind: Literal["delete", "access"]
+    words: str = Field(description="What it does, to show after the block's name.")
+
+
+class DeployNeedsView(WireModel):
+    """How many Approvers Deploy to live asks for a version (ADR 0070, section 3)."""
+
+    approvers: int = Field(
+        description="How many different Approvers must say yes, one after the other. 0 while "
+        "approval is off."
+    )
+    high_risk: list[HighRiskView] = Field(
+        description="Each block that deletes something or changes who has access, which is why it "
+        "needs two. Empty when it is not high risk."
+    )
+
+
 class DraftedApprovalView(WireModel):
     approval_id: str
     link: str = Field(description="The deploy approval page, as the Teams card opens it.")
@@ -46,7 +67,16 @@ class DraftedApprovalView(WireModel):
     sent_by: str
     sent_at: datetime
     expires_at: datetime | None
-    decided_by: str | None
+    approvers: int = Field(
+        description="How many different Approvers must approve it, one after the other."
+    )
+    approved_by: list[str] = Field(
+        description="Who approved it so far, by name, in order. With two Approvers, the first is "
+        "here while it still waits."
+    )
+    decided_by: str | None = Field(
+        description="Who gave the last word, once it is approved or declined."
+    )
     decided_at: datetime | None
     reason: str | None = Field(description="Why it was declined, from the short list.")
     posted: Literal["waiting", "sent", "failed"] = Field(
@@ -83,7 +113,9 @@ class DeployView(WireModel):
         "before_adr_0061: it went live before Deploy to live, with no Approver on record."
     )
     pressed_by: str = Field(description="The name of the person who pressed Deploy to live.")
-    approved_by: str | None = Field(description="The Approver's name, once approved.")
+    approved_by: str | None = Field(
+        description="The Approver's name, once approved, or both names when it needed two."
+    )
     approval_off_by: str | None = Field(
         description="Who turned approval off, when it was off at the press."
     )
@@ -418,6 +450,11 @@ class DraftedWorkflowView(WireModel):
     approval_off: bool = Field(
         description="The approval switch is off, so Deploy to live goes live at once."
     )
+    needs: DeployNeedsView | None = Field(
+        default=None,
+        description="How many Approvers a press asks now, and why when it is two. Null when there "
+        "is no version to deploy.",
+    )
     simulation: SimulationView | None = Field(
         description="The newest revision tried on practice copies. Null while drafting or when "
         "not drafted. Waiting while a setting is still needed."
@@ -631,6 +668,11 @@ class DeployApprovalView(WireModel):
         "which name their own maker.",
     )
     report: WorkflowExplained
+    needs: DeployNeedsView | None = Field(
+        default=None,
+        description="How many Approvers it asks, and why when it is two. Null for a request with "
+        "no deploy record.",
+    )
     you_can_decide: bool
     why_not: str | None = Field(description="Why this person can't decide it now.")
     decline_reasons: list[str]

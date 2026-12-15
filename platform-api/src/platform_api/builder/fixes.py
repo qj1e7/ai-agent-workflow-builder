@@ -61,6 +61,7 @@ from platform_api.builder.drafted_views import (
     AfterYes,
     AfterYesView,
     CheckView,
+    DeployNeedsView,
     FixApproversView,
     FixCheckView,
     FixEvidenceView,
@@ -77,6 +78,8 @@ from platform_api.builder.drafted_workflows import (
     SideApproval,
     VersionPlan,
     answered_sources,
+    as_presser,
+    needs_view,
 )
 from platform_api.builder.explain import TooLongToSmooth, Wordings, to_smooth, view_of
 from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall, fix_token
@@ -415,6 +418,11 @@ class FixView(WireModel):
     )
     approval_off: bool = Field(
         description="The approval switch is off, so Deploy to live puts it live with no Approver."
+    )
+    needs: DeployNeedsView | None = Field(
+        default=None,
+        description="How many Approvers a press asks now, and why when it is two. Null when there "
+        "is no version to deploy.",
     )
     can_discard: bool = Field(
         description="Whether an Operator can discard it now: nobody has decided on it, and it "
@@ -905,7 +913,7 @@ class Fixes:
             log.warning("fix %s: the runtime didn't take it: %s", begun.fix_id, answer.detail)
             await self.note_fix(run_id, FixHandedBackData(fix_id=begun.fix_id, why="gave_up"))
         log.info("%s asked for fix %s on %s", asker.user_id, begun.fix_id, run_id)
-        return await self._viewed(begun.fix_id)
+        return await self._viewed(begun.fix_id, asker)
 
     async def offer(self, run_id: RunId) -> FixOffer:
         """Whether a fix could start on this stopped run now, in the words start would refuse
@@ -1378,9 +1386,9 @@ class Fixes:
 
     # What people see and do
 
-    async def view(self, fix_id: str) -> FixView | NotFound:
+    async def view(self, fix_id: str, viewer: Principal) -> FixView | NotFound:
         row = await self._settled(fix_id)
-        return NotFound() if row is None else await self._view_of(row)
+        return NotFound() if row is None else await self._view_of(row, viewer)
 
     async def deploy(self, fix_id: str, person: Principal) -> FixView | Refused | NotFound:
         """Deploy to live, once the fix is ready, or approved before Deploy to live, which needs
@@ -1413,7 +1421,7 @@ class Fixes:
             if isinstance(pressed, Stop):
                 return Refused(pressed.words)
         log.info("%s pressed Deploy to live on fix %s", person.user_id, fix_id)
-        return await self._viewed(fix_id)
+        return await self._viewed(fix_id, person)
 
     async def discard(self, fix_id: str, person: Principal) -> FixView | Refused | NotFound:
         """Discard (principle 9): drops a fix nobody has decided on, as a change's discard does.
@@ -1427,7 +1435,7 @@ class Fixes:
         if row is None:
             return NotFound()
         if fix_state(row, self._db.clock()) in OVER:
-            return await self._view_of(row)
+            return await self._view_of(row, person)
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"fix:{row.use_case_id}", alone=True)
             if (why := await self._why_not_discard(await self._reread(row))) is not None:
@@ -1445,7 +1453,7 @@ class Fixes:
             await self._deploys.withdraw(row.deploy, person.user_id)
         self._wake.set()
         log.info("%s discarded fix %s", person.user_id, fix_id)
-        return await self._viewed(fix_id)
+        return await self._viewed(fix_id, person)
 
     async def _why_not_discard(self, row: FixRow) -> str | None:
         """Why the fix can't be discarded now, or None. One being drafted ends by itself, and one
@@ -1582,7 +1590,7 @@ class Fixes:
                 ),
             )
         log.info("%s answered %s for fix %s", person.user_id, asked.id, fix_id)
-        return await self._viewed(fix_id)
+        return await self._viewed(fix_id, person)
 
     # The deploy approval's fix side
 
@@ -2138,15 +2146,23 @@ class Fixes:
         ]
         return set(confirmed[-1]) if confirmed else set(row.stopped_at)
 
-    async def _viewed(self, fix_id: str) -> FixView:
+    async def _viewed(self, fix_id: str, viewer: Principal) -> FixView:
         row = await self._settled(fix_id)
         assert row is not None
-        return await self._view_of(row)
+        return await self._view_of(row, viewer)
 
-    async def _view_of(self, row: FixRow) -> FixView:
+    async def _view_of(self, row: FixRow, viewer: Principal) -> FixView:
         state = fix_state(row, self._db.clock())
         checks = await self._checks(row)
         why_not = await self._why_not_deploy(row, checks)
+
+        async def parties() -> frozenset[UserId]:
+            return await self._parties(row) | as_presser(viewer)
+
+        needs = None
+        if state in DEPLOYS and row.document is not None:
+            needs = await self._deploys.needs(row.document, None if why_not else parties)
+            why_not = why_not or needs.too_few
         question = None
         if state == "handed_back":
             ran = await self._ran(row)
@@ -2178,6 +2194,7 @@ class Fixes:
             can_deploy=why_not is None,
             why_not_deploy=why_not if state in DEPLOYS else None,
             approval_off=await self._deploys.approval_off() is not None,
+            needs=None if needs is None else needs_view(needs),
             can_discard=await self._why_not_discard(row) is None,
             checks=check_views(checks),
             why_handed_back=None

@@ -21,7 +21,7 @@ before anything is kept or sent."""
 import asyncio
 import logging
 import re
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
@@ -52,6 +52,7 @@ from platform_api.builder.deploys import (
     DeployState,
     Described,
     Moved,
+    Needs,
     Pressing,
     Renewal,
     Stop,
@@ -102,6 +103,7 @@ from platform_api.builder.drafted_views import (
     ChangeEvidenceView,
     DeployApprovalView,
     DeployDecisionIn,
+    DeployNeedsView,
     DeploySystemView,
     DeployView,
     DeployWriteView,
@@ -113,6 +115,7 @@ from platform_api.builder.drafted_views import (
     DraftedState,
     DraftedWorkflowView,
     FixEvidenceView,
+    HighRiskView,
     ListedState,
     RefinementView,
     SandboxState,
@@ -203,6 +206,7 @@ from platform_api.orchestration import (
     NotKeptAsSent,
     NotYet,
     PlanBlock,
+    Reason,
     Refusal,
     RuntimeDown,
     SandboxDidntAnswer,
@@ -1921,6 +1925,7 @@ class DraftedWorkflows:
             name=revision.plan.name,
             digest=state.request.digest,
             approval=_approval_view(state),
+            needs=_asked_view(state, deploy),
             made_by=await self._made_by(state),
             report=view_of(checked.report, kept.use_case_id, revision.plan.name),
             you_can_decide=why_not is None,
@@ -1967,6 +1972,7 @@ class DraftedWorkflows:
             name=shown.name,
             digest=state.request.digest,
             approval=_approval_view(state),
+            needs=_asked_view(state, deploy),
             made_by=await self._made_by(state),
             report=shown.report,
             you_can_decide=why_not is None,
@@ -2778,6 +2784,15 @@ class DraftedWorkflows:
         )
         stuck_waits = checks_wait(checks) if stuck else None
         deployable = (stuck and stuck_waits is None) or ((editing or goes_at_once) and why is None)
+
+        async def parties() -> frozenset[UserId]:
+            return kept.parties | as_presser(viewer)
+
+        needs = None
+        if self._deploys is not None:
+            needs = await self._deploys.needs(newest.document, parties if deployable else None)
+            if deployable and needs.too_few is not None:
+                deployable, why, stuck_waits = False, needs.too_few, needs.too_few
         return base.model_copy(
             update={
                 "state": lived,
@@ -2799,6 +2814,7 @@ class DraftedWorkflows:
                 "notes": list(newest.notes),
                 "can_edit_in_n8n": editing and built and await self._may_edit_in_n8n(viewer),
                 "can_deploy": deployable,
+                "needs": None if needs is None else needs_view(needs),
                 "can_discard": lived in DISCARDABLE
                 and kept.set_up_at is None
                 and kept.in_n8n is None
@@ -2932,7 +2948,7 @@ WHY_NOT: Final[Mapping[Refusal, str]] = {
     Refusal.STALE_DIGEST: "It changed since you opened it. Open it again.",
     Refusal.INVALID_DECISIONS: "Its decisions don’t add up, so nobody can decide it.",
     Refusal.WRONG_STEP: "It’s not waiting for this step.",
-    Refusal.DECIDED_EARLIER_STEP: "You decided an earlier step.",
+    Refusal.DECIDED_EARLIER_STEP: "You approved it. It waits for a second Approver.",
     Refusal.NOT_ELIGIBLE: "You’re not one of the Approvers who can decide it.",
 }
 
@@ -3021,6 +3037,8 @@ def waiting_words(refusal: Refusal | None, *, made: bool, sent: bool) -> str:
             return f"{AN_APPROVER} You sent it, so you can’t approve it."
         case Refusal.OWN_WORK:
             return f"{AN_APPROVER} You helped shape it, so you can’t approve it."
+        case Refusal.DECIDED_EARLIER_STEP:
+            return WHY_NOT[refusal]
         case _:
             return AN_APPROVER
 
@@ -3080,8 +3098,8 @@ def _to_try_again(kept: Kept, state: str) -> DraftVersion | None:
 
 async def deploy_view(approvals: DeployApprovals, deploy: Deploy) -> DeployView:
     """One deploy as a card or a page shows it, with each person by name."""
-    people = [p for p in (deploy.pressed_by, deploy.approved_by, deploy.approval_off_by) if p]
-    names = await approvals.names(people)
+    people = [deploy.pressed_by, *deploy.approvers, deploy.approval_off_by]
+    names = await approvals.names(p for p in people if p is not None)
     state = deploy.state
     assert state != "carried", "a carried record is no press of Deploy to live"
     return DeployView(
@@ -3089,7 +3107,7 @@ async def deploy_view(approvals: DeployApprovals, deploy: Deploy) -> DeployView:
         state=state,
         approval=deploy.approval,
         pressed_by=names[deploy.pressed_by],
-        approved_by=None if deploy.approved_by is None else names[deploy.approved_by],
+        approved_by=listed(tuple(names[a] for a in deploy.approvers)) or None,
         approval_off_by=None if deploy.approval_off_by is None else names[deploy.approval_off_by],
         use_case_id=None if deploy.version is None else deploy.use_case_id,
         words=deploy.words or (STUCK if deploy.gave_up else None),
@@ -3142,9 +3160,45 @@ def _ask(kept: Kept, name: str, report: WorkflowExplained, by: UserId) -> Deploy
     )
 
 
+def as_presser(viewer: Principal | None) -> frozenset[UserId]:
+    """This person, when they could press Deploy to live: whoever does is a party to it."""
+    operator = viewer is not None and Role.OPERATOR in viewer.roles
+    return frozenset({viewer.user_id}) if viewer is not None and operator else frozenset()
+
+
+HIGH_RISK_WORDS: Final[Mapping[str, str]] = {
+    "delete": "deletes something",
+    "access": "changes who has access",
+}
+
+
+def _risky_view(risky: Iterable[Reason]) -> list[HighRiskView]:
+    return [
+        HighRiskView(
+            block=r.about or "",
+            kind="delete" if r.because == "delete" else "access",
+            words=HIGH_RISK_WORDS[r.because],
+        )
+        for r in risky
+    ]
+
+
+def needs_view(needs: Needs) -> DeployNeedsView:
+    return DeployNeedsView(approvers=needs.approvers, high_risk=_risky_view(needs.high_risk))
+
+
+def _asked_view(state: SetUpState, deploy: Deploy | None) -> DeployNeedsView | None:
+    """What the request asks, and why, as its deploy record keeps it."""
+    if deploy is None:
+        return None
+    return DeployNeedsView(
+        approvers=state.request.approvers, high_risk=_risky_view(deploy.high_risk or ())
+    )
+
+
 def _approval_view(state: SetUpState) -> DraftedApprovalView:
     request, status = state.request, state.status
-    decided = state.decisions[-1] if state.decisions else None
+    decided = state.decisions[-1] if isinstance(status, Approved | Declined) else None
     status_words: Literal[
         "waiting", "approved", "declined", "expired", "replaced", "withdrawn", "ended"
     ]
@@ -3164,6 +3218,12 @@ def _approval_view(state: SetUpState) -> DraftedApprovalView:
         sent_by=state.names.get(request.sent_by, "Someone"),
         sent_at=request.created_at,
         expires_at=request.expires_at,
+        approvers=request.approvers,
+        approved_by=[
+            state.names.get(d.by, "Someone")
+            for d in state.decisions
+            if d.verdict is Verdict.APPROVE
+        ],
         decided_by=None if decided is None else state.names.get(decided.by, "Someone"),
         decided_at=None if decided is None else decided.at,
         reason=None if decided is None else decided.reason,
