@@ -99,12 +99,14 @@ from platform_api.builder.simulations import NOT_FINISHED, SIMULATING, Simulatio
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.builder.versions import (
+    approved,
     authors_from,
     authors_json,
     changes_between,
     run_digest,
     runs_as,
     schedule_of,
+    versions_of,
     with_author,
 )
 from platform_api.builder.work import authors_after, kept_version, settle
@@ -349,7 +351,9 @@ class ChangeRow:
     copy_removed_at: datetime | None
     back_to: int | None = None
     """The earlier version it is, word for word: Roll back to a version that needs two Approvers
-    (ADR 0070, section 4). None once an edit or a fix changed it."""
+    (ADR 0070, section 4). None once an edit or a fix may have changed it."""
+    started_from: int | None = None
+    """The earlier version such a change started from. It stays, whatever changed since."""
     deploy: Deploy | None = None
     """Its newest deploy, which holds where it stands from Deploy to live on."""
 
@@ -880,6 +884,12 @@ class Changes:
                     if isinstance(made, SandboxDidntAnswer):
                         return Unavailable(SandboxDown().words)
                     copy_id = made.workflow_id
+                    # Kept at once, so a step that fails below never leaves a copy nobody removes.
+                    await uow.conn.execute(
+                        "UPDATE builder.changes SET copy_id = %s WHERE change_id = %s",
+                        (copy_id, current.change_id),
+                    )
+                    current = replace(current, copy_id=copy_id)
                 held = await self._copies.read(current.change_id, current.base_digest, copy_id)
                 if isinstance(held, SandboxDidntAnswer):
                     return Unavailable(NOT_OPENED)
@@ -968,9 +978,9 @@ class Changes:
                 change_id = new_id("chg")
                 await uow.conn.execute(
                     "INSERT INTO builder.changes (change_id, use_case_id, name, base_version,"
-                    " base_digest, opened_by, opened_at, back_to, document, digest, grade,"
-                    " findings, read_back_at)"
-                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    " base_digest, opened_by, opened_at, back_to, started_from, document, digest,"
+                    " grade, findings, read_back_at)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         change_id,
                         use_case_id,
@@ -979,6 +989,7 @@ class Changes:
                         workflow_digest(live.document),
                         person.user_id,
                         uow.now,
+                        version,
                         version,
                         json(candidate),
                         workflow_digest(candidate),
@@ -1278,10 +1289,6 @@ class Changes:
             # or in what it puts back: a deploy of their own work is never theirs to approve
             # (ADR 0061, amended for I28).
             authors = await authors_after(conn, row.use_case_id, row.base_version, row.document)
-            if row.back_to is not None:
-                # It goes live as that version again, so everyone that version names is a party,
-                # whoever made it by a roll back or by taking something out too (ADR 0070).
-                authors |= await _named_by(conn, row.use_case_id, row.back_to)
         summary = wording_of((await self._report(row)).summary)
         changes = [*what_changes(row, base), *await self._fixed(row)]
         return DeployAsk(
@@ -1510,10 +1517,14 @@ class Changes:
 
     async def _parties(self, row: ChangeRow, pressed_by: UserId) -> frozenset[UserId]:
         """Who never approves the change's Deploy to live: who changed the copy, who pressed, and
-        everyone who asked a fix the change kept."""
+        everyone who asked a fix the change kept. For one that started from an earlier version,
+        also everyone that version names, whoever only rolled back to make it too (ADR 0070)."""
         async with self._db.connection("builder") as conn:
             asked = await _fix_askers(conn, row.change_id)
-        return frozenset({row.opened_by, pressed_by, *asked})
+            named: frozenset[UserId] = frozenset()
+            if row.started_from is not None:
+                named = await _named_by(conn, row.use_case_id, row.started_from)
+        return frozenset({row.opened_by, pressed_by, *asked, *named})
 
     async def _with_the_fix(
         self, row: ChangeRow, fixed: Mapping[str, Any], held: HeldCopyOut
@@ -2024,9 +2035,18 @@ async def _keep_as_draft(
 
 
 async def _named_by(conn: Connection, use_case_id: str, version: int) -> frozenset[UserId]:
+    """Its authors, its publisher, and whoever made it, which a roll back of a paused workflow
+    names nowhere else."""
     kept = await kept_version(conn, use_case_id, version)
     assert kept is not None, f"{use_case_id} has no version {version}"
-    return frozenset(a.by for a in kept.authors if a.by is not None)
+    row = await (
+        await conn.execute(
+            "SELECT made_by FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s",
+            (use_case_id, version),
+        )
+    ).fetchone()
+    made_by = None if row is None or row["made_by"] is None else UserId(row["made_by"])
+    return frozenset(by for by in (*(a.by for a in kept.authors), made_by) if by is not None)
 
 
 async def _version_document(conn: Connection, use_case_id: str, version: int) -> dict[str, Any]:
@@ -2042,17 +2062,20 @@ async def _version_document(conn: Connection, use_case_id: str, version: int) ->
 
 
 async def _was_live(conn: Connection, use_case_id: str, version: int) -> dict[str, Any] | None:
-    """The version as it ran, when a record says it went live through the platform."""
+    """The version as it ran, when it is one Roll back puts back: a record says it went live
+    through the platform, and it stands as approved there."""
+    versions = await versions_of(conn, use_case_id)
+    target = next((v for v in versions if v.number == version), None)
+    if target is None or target.held is None:
+        return None
     row = await (
         await conn.execute(
-            "SELECT document FROM builder.use_case_versions"
-            " WHERE use_case_id = %s AND version = %s",
-            (use_case_id, version),
+            "SELECT made_in_n8n_by FROM builder.use_cases WHERE use_case_id = %s", (use_case_id,)
         )
     ).fetchone()
-    if row is None or row["document"] is None:
+    if row is None or not approved(versions, version, row["made_in_n8n_by"] is None):
         return None
-    document = cast(dict[str, Any], row["document"])
+    document = target.held.document
     return None if await counted(conn, use_case_id, run_digest(document)) is None else document
 
 
@@ -2065,7 +2088,8 @@ _COLUMNS: Final = (
     "change_id, use_case_id, name, base_version, base_digest, opened_by, opened_at, copy_id,"
     " document, digest, grade, findings, read_back_at, sent_by, sent_at, approval_id,"
     " approved_at, tried_at, test_run_id, test_draft, live_at, live_version, stays_paused,"
-    " test_failed_at, problem, ended_at, ended_why, reason, copy_removed_at, back_to"
+    " test_failed_at, problem, ended_at, ended_why, reason, copy_removed_at, back_to,"
+    " started_from"
 )
 
 
@@ -2129,4 +2153,5 @@ def _from(r: Mapping[str, Any]) -> ChangeRow:
         reason=r["reason"],
         copy_removed_at=r["copy_removed_at"],
         back_to=r["back_to"],
+        started_from=r["started_from"],
     )

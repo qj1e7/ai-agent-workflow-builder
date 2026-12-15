@@ -213,15 +213,24 @@ async def test_going_back_is_refused_while_another_change_is_open_or_for_no_such
     assert (refused.status_code, refused.json()["detail"]) == (409, CHANGE_OPEN)
 
 
+@pytest.mark.parametrize(
+    ("paused", "opened_in_n8n"), [(False, False), (False, True), (True, False)]
+)
 async def test_whoever_rolled_back_to_make_that_version_cannot_approve_going_back_to_it(
-    c: ChangeLab, postgres: PostgresUrls
+    c: ChangeLab, postgres: PostgresUrls, paused: bool, opened_in_n8n: bool
 ):
-    """Carol made version 4 by rolling back to version 2, so no part of it is her work, and
-    Alice's version 5 names her nowhere. It is still her version."""
+    """Carol made version 4 by rolling back to version 2, so no part of it is Carol's work, and
+    Alice's version 5 names Carol nowhere. It is still Carol's version, also once Alice opens the
+    change that goes back to it in n8n, which makes it an ordinary change. Rolled back to while the
+    workflow was paused, version 4 names Alice, who resumed it, as its publisher."""
     use_case_id, _ = await three_versions(c, postgres)
     await approval_off(c.switch)
+    if paused:
+        await c.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/pause")
     rolled = await c.v.rollback("carol", use_case_id, 2, in_use=3)
     assert (rolled.status_code, rolled.json()["version"]) == (200, 4)
+    if paused:
+        await c.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/resume")
     change = await c.open(use_case_id)
     c.edit(change, keeps)
     await c.deploy(await c.done(change))
@@ -229,8 +238,21 @@ async def test_whoever_rolled_back_to_make_that_version_cannot_approve_going_bac
     assert (await c.change(change["change_id"]))["live_version"] == 5
     await c.switch.turn_on(BOB)
 
-    sent = await c.deploy((await go_back(c, use_case_id, 4)).json())
+    going = (await go_back(c, use_case_id, 4)).json()
+    if opened_in_n8n:
+        going = await c.done(await c.open(use_case_id))
+        assert going["back_to"] is None
+    sent = await c.deploy(going)
 
     state = await c.approvals.get(ApprovalId((await c.deploy_of(sent["change_id"])).approval_id))
     assert state is not None
     assert state.request.parties == {UserId("alice"), UserId("carol")}
+    await approve(c, sent["change_id"], BOB)
+    await approve(c, sent["change_id"], DAN)
+    assert (await c.change(sent["change_id"]))["live_version"] == 6
+    sixth = await c.v.own.row(
+        "SELECT also FROM builder.use_case_versions WHERE use_case_id = %s AND version = 6",
+        use_case_id,
+    )
+    assert sixth is not None
+    assert {a["by"] for a in sixth["also"]} == {"alice", "carol"}

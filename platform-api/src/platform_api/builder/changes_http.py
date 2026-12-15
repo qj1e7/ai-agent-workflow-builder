@@ -86,8 +86,9 @@ async def open_a_change(
 
 @router.post(
     "/use-cases/{use_case_id}/versions/{version}/change",
-    description="Roll back through Deploy to live, for a version whose needs is set: it deletes "
-    "something or changes who has access, and two people never approved it (ADR 0070). It opens a "
+    description="Roll back through Deploy to live, as a version whose needs is set must: it "
+    "deletes something or changes who has access, and two people never approved it (ADR 0070). "
+    "Any earlier version that was live may go back this way. It opens a "
     "change that holds that earlier version as it was, tries it on practice copies, and answers "
     "it. Nothing goes live: Deploy to live then asks its Approvers, as for any change. Asking "
     "again answers the same change. 409, with words to show, while another change is open.",

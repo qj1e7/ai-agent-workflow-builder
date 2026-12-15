@@ -34996,7 +34996,7 @@
     },
     "/api/v1/use-cases/{use_case_id}/versions/{version}/change": {
       "post": {
-        "description": "Roll back through Deploy to live, for a version whose needs is set: it deletes something or changes who has access, and two people never approved it (ADR 0070). It opens a change that holds that earlier version as it was, tries it on practice copies, and answers it. Nothing goes live: Deploy to live then asks its Approvers, as for any change. Asking again answers the same change. 409, with words to show, while another change is open.",
+        "description": "Roll back through Deploy to live, as a version whose needs is set must: it deletes something or changes who has access, and two people never approved it (ADR 0070). Any earlier version that was live may go back this way. It opens a change that holds that earlier version as it was, tries it on practice copies, and answers it. Nothing goes live: Deploy to live then asks its Approvers, as for any change. Asking again answers the same change. 409, with words to show, while another change is open.",
         "operationId": "go_back_through_deploy_api_v1_use_cases__use_case_id__versions__version__change_post",
         "parameters": [
           {
