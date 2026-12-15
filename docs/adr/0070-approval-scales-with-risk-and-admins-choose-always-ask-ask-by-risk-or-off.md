@@ -6,6 +6,8 @@ status: accepted
 
 **Accepted on 15 Dec 2026 by the team lead, before it is built.**
 
+**Amended on 15 Dec 2026,** as building order 1 landed: section 2 says what each risk label means and where the labels live, a setting can count as a delete or an access change, and the Tell flow matters only to a version with a Tell.
+
 Today every Deploy to live gets the same check. A workflow that only reads release notes waits for an Approver, and so does one that deletes accounts, and one Approver is enough for both. The only other choice is to turn approval off for everything. So the check is slow where nothing can go wrong, and thin where a mistake can't be undone.
 
 This ADR lets code set a risk level for each version, and replaces the approval switch with one control of three choices. It changes the approval gate, so `AGENTS.md` requires an ADR. It amends ADR 0061, sections 1 and 2, and reverses the team lead's answer 2 there, "Two Approvers at deploy: No". The work is lane issue #515.
@@ -37,23 +39,31 @@ Code sets the level from the version that would go live, the whole version and n
 - a Tell, which goes only to the team channel and the email list on Teams posts. Only an Admin changes those (ADRs 0063 and 0069)
 - our own blocks that change nothing, and n8n's triggers and data blocks that the class file labels as reads.
 
-Two more things must hold. The Tell flow is already connected. And nobody who is a party to the version connected that flow, or a system the version uses. Otherwise one person who is both Admin and Operator could point a report at a place of their own and put it live alone. A version that misses either one is Normal.
+Two more things must hold. The Tell flow is already connected, when the version has a Tell. And nobody who is a party to the version connected that flow, or a system the version uses. Otherwise one person who is both Admin and Operator could point a report at a place of their own and put it live alone. A version that misses either one is Normal.
 
 A workflow that posts or emails anywhere else is Normal, even when the address is fixed. A report can carry the team's data outside, and one person typed that address. An HTTP Request is never on this list, a GET included. A GET can start an automation or change something in a system, and ADR 0059 leaves a narrower rule for it to an ADR of its own.
 
 **High risk.** Code sees at least one of these in the version, on any path:
 
 - a delete: an operation labelled as one, or an HTTP Request whose method is DELETE, read from the field that version of the block uses
-- a change to who has access: an operation labelled as one, such as adding someone to a project, sharing a file or removing an account.
+- a change to who has access: an operation labelled as one, such as adding someone to a project, sharing a file or removing an account
+- a setting labelled as either, where a block deletes or changes access beside its operation, such as clearing a store before an insert, or making a project private.
 
 **Normal.** Everything else. That includes what code can't judge: a Code block, any other HTTP Request, an operation nobody has labelled, a Webhook, and a method or an operation picked by an expression. These get one Approver, as they do today, and a risk note that says what code can't tell.
 
-**New labels.** The class file can't say any of this yet. Of the 303 operations it names on n8n's blocks for outside systems, 46 are reads, 4 are notices, and the other 253 say only that the checker can't describe them. It gains three labels: change, delete and access change. A person adds each one after reading what the operation does.
+**New labels.** The class file can't say any of this yet. Of the 303 operations it names on n8n's blocks for outside systems, 46 are reads, 4 are notices, and the other 253 say only that the checker can't describe them. So every operation of every block n8n loads gets a risk label: delete, access change, change, or other, which says code can't tell. A person checks each one against what the operation does.
+
+The labels live in a file beside the class file (`node_risks.json`), not in it. The class file alone says what only reads, and the checker grades every stored version again when it changes.
+
+- **Delete:** a record, a file or what a store holds is gone, or in the trash. Archiving counts only where it is how that system deletes, as in Notion.
+- **Access change:** an account of the system, a member, a role, a share or a permission is added, changed or removed. A customer or a contact is not an account.
+- **Change:** everything else that makes, edits, sends or moves something, and taking a mark off, such as a tag, a star or a place on a mailing list.
+- In doubt between two, the label takes the stricter one.
 
 Those 303 operations belong to only ten blocks. GitLab, which Settings offers, has no entry, and neither do the blocks for Microsoft Entra ID and Okta. The sponsor's access review would remove access through blocks like these, and unlabelled they would need one Approver. So:
 
 - Before high risk needs two Approvers, every delete and every access change is labelled, on every block n8n loads.
-- The check that keeps the class file true to n8n's image fails when an operation has not been reviewed, so a new n8n version can't add one unseen.
+- A check that holds the labels to n8n's image fails when an operation has none, so a new n8n version can't add one unseen.
 - A label never lets a block run in a test run. Only a block known to only read runs there, as today.
 
 ### 3. Two Approvers at Deploy to live

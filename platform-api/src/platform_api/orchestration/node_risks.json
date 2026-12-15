@@ -1,0 +1,2752 @@
+{
+  "@n8n/n8n-nodes-langchain.agent": "other",
+  "@n8n/n8n-nodes-langchain.agentTool": "other",
+  "@n8n/n8n-nodes-langchain.alibabaCloud": {
+    "default": "text",
+    "picks": {
+      "text": {"default": "message", "other": ["message"]},
+      "image": {"default": "generate", "other": ["analyze", "generate"]},
+      "video": {"default": "textToVideo", "other": ["textToVideo", "imageToVideo"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.anthropic": {
+    "default": "text",
+    "picks": {
+      "document": {"default": "analyze", "other": ["analyze"]},
+      "file": {"default": "upload", "delete": ["deleteFile"], "change": ["upload"], "other": ["get", "list"]},
+      "image": {"default": "analyze", "other": ["analyze"]},
+      "prompt": {"default": "generate", "other": ["generate", "improve", "templatize"]},
+      "text": {"default": "message", "other": ["message"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.chainLlm": "other",
+  "@n8n/n8n-nodes-langchain.chainRetrievalQa": "other",
+  "@n8n/n8n-nodes-langchain.chainSummarization": "other",
+  "@n8n/n8n-nodes-langchain.chat": {
+    "picks": {
+      "": {"default": "send", "change": ["send", "sendAndWait"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.chatHubVectorStorePGVector": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.chatHubVectorStorePinecone": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.chatHubVectorStoreQdrant": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.documentBinaryInputLoader": "other",
+  "@n8n/n8n-nodes-langchain.documentDefaultDataLoader": "other",
+  "@n8n/n8n-nodes-langchain.documentGithubLoader": "other",
+  "@n8n/n8n-nodes-langchain.documentJsonInputLoader": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsAwsBedrock": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsAzureOpenAi": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsCohere": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsDatabricks": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsGoogleVertex": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsHuggingFaceInference": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsLemonade": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsMistralCloud": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsNvidia": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsOllama": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsOpenAi": "other",
+  "@n8n/n8n-nodes-langchain.embeddingsOracleDb": "other",
+  "@n8n/n8n-nodes-langchain.googleGemini": {
+    "default": "text",
+    "picks": {
+      "audio": {"default": "transcribe", "other": ["analyze", "transcribe"]},
+      "document": {"default": "analyze", "other": ["analyze"]},
+      "file": {"default": "upload", "change": ["upload"]},
+      "fileSearch": {"default": "createStore", "delete": ["deleteStore"], "change": ["createStore", "uploadToStore"], "other": ["listStores"]},
+      "image": {"default": "generate", "other": ["analyze", "generate", "edit"]},
+      "text": {"default": "message", "other": ["message"]},
+      "video": {"default": "generate", "other": ["analyze", "generate", "download"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.guardrails": {
+    "picks": {
+      "": {"default": "classify", "other": ["classify", "sanitize"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.informationExtractor": "other",
+  "@n8n/n8n-nodes-langchain.lmChatAlibabaCloud": "other",
+  "@n8n/n8n-nodes-langchain.lmChatAnthropic": "other",
+  "@n8n/n8n-nodes-langchain.lmChatAwsBedrock": "other",
+  "@n8n/n8n-nodes-langchain.lmChatAzureOpenAi": "other",
+  "@n8n/n8n-nodes-langchain.lmChatCohere": "other",
+  "@n8n/n8n-nodes-langchain.lmChatDatabricks": "other",
+  "@n8n/n8n-nodes-langchain.lmChatDeepSeek": "other",
+  "@n8n/n8n-nodes-langchain.lmChatGoogleGemini": "other",
+  "@n8n/n8n-nodes-langchain.lmChatGoogleVertex": "other",
+  "@n8n/n8n-nodes-langchain.lmChatGroq": "other",
+  "@n8n/n8n-nodes-langchain.lmChatLemonade": "other",
+  "@n8n/n8n-nodes-langchain.lmChatMinimax": "other",
+  "@n8n/n8n-nodes-langchain.lmChatMistralCloud": "other",
+  "@n8n/n8n-nodes-langchain.lmChatMoonshot": "other",
+  "@n8n/n8n-nodes-langchain.lmChatNvidia": "other",
+  "@n8n/n8n-nodes-langchain.lmChatOllama": "other",
+  "@n8n/n8n-nodes-langchain.lmChatOpenAi": "other",
+  "@n8n/n8n-nodes-langchain.lmChatOpenRouter": "other",
+  "@n8n/n8n-nodes-langchain.lmChatVercelAiGateway": "other",
+  "@n8n/n8n-nodes-langchain.lmChatXAiGrok": "other",
+  "@n8n/n8n-nodes-langchain.lmCohere": "other",
+  "@n8n/n8n-nodes-langchain.lmLemonade": "other",
+  "@n8n/n8n-nodes-langchain.lmOllama": "other",
+  "@n8n/n8n-nodes-langchain.lmOpenAi": "other",
+  "@n8n/n8n-nodes-langchain.lmOpenHuggingFaceInference": "other",
+  "@n8n/n8n-nodes-langchain.mcpClient": "other",
+  "@n8n/n8n-nodes-langchain.mcpClientTool": "other",
+  "@n8n/n8n-nodes-langchain.memoryBufferWindow": "other",
+  "@n8n/n8n-nodes-langchain.memoryChatRetriever": "other",
+  "@n8n/n8n-nodes-langchain.memoryManager": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "load", "delete": ["delete"], "change": ["insert"], "other": ["load"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.memoryMongoDbChat": "other",
+  "@n8n/n8n-nodes-langchain.memoryMotorhead": "other",
+  "@n8n/n8n-nodes-langchain.memoryPostgresChat": "other",
+  "@n8n/n8n-nodes-langchain.memoryRedisChat": "other",
+  "@n8n/n8n-nodes-langchain.memoryXata": "other",
+  "@n8n/n8n-nodes-langchain.memoryZep": "other",
+  "@n8n/n8n-nodes-langchain.minimax": {
+    "default": "text",
+    "picks": {
+      "audio": {"default": "textToSpeech", "other": ["textToSpeech"]},
+      "image": {"default": "generate", "other": ["generate"]},
+      "text": {"default": "message", "other": ["message"]},
+      "video": {"default": "textToVideo", "other": ["textToVideo", "imageToVideo"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.modelSelector": "other",
+  "@n8n/n8n-nodes-langchain.moonshot": {
+    "default": "text",
+    "picks": {
+      "image": {"default": "analyze", "other": ["analyze"]},
+      "text": {"default": "message", "other": ["message"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.ollama": {
+    "default": "text",
+    "picks": {
+      "image": {"default": "analyze", "other": ["analyze"]},
+      "text": {"default": "message", "other": ["message"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.openAi": {
+    "default": "text",
+    "picks": {
+      "assistant": {"default": "message", "delete": ["deleteAssistant"], "change": ["create", "update"], "other": ["list", "message"]},
+      "audio": {"default": "generate", "other": ["generate", "transcribe", "translate"]},
+      "file": {"default": "upload", "delete": ["deleteFile"], "change": ["upload"], "other": ["list"]},
+      "image": {"default": "generate", "other": ["analyze", "generate", "edit"]},
+      "text": {"default": ["message", "response"], "other": ["message", "classify", "response"]},
+      "conversation": {"default": "create", "delete": ["remove"], "change": ["create", "update"], "other": ["get"]},
+      "video": {"default": "generate", "other": ["generate"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.openAiAssistant": "other",
+  "@n8n/n8n-nodes-langchain.outputParserAutofixing": "other",
+  "@n8n/n8n-nodes-langchain.outputParserItemList": "other",
+  "@n8n/n8n-nodes-langchain.outputParserStructured": "other",
+  "@n8n/n8n-nodes-langchain.rerankerCohere": "other",
+  "@n8n/n8n-nodes-langchain.retrieverContextualCompression": "other",
+  "@n8n/n8n-nodes-langchain.retrieverMultiQuery": "other",
+  "@n8n/n8n-nodes-langchain.retrieverVectorStore": "other",
+  "@n8n/n8n-nodes-langchain.retrieverWorkflow": "other",
+  "@n8n/n8n-nodes-langchain.sentimentAnalysis": "other",
+  "@n8n/n8n-nodes-langchain.textClassifier": "other",
+  "@n8n/n8n-nodes-langchain.textSplitterCharacterTextSplitter": "other",
+  "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter": "other",
+  "@n8n/n8n-nodes-langchain.textSplitterTokenSplitter": "other",
+  "@n8n/n8n-nodes-langchain.toolCalculator": "other",
+  "@n8n/n8n-nodes-langchain.toolCode": "other",
+  "@n8n/n8n-nodes-langchain.toolExecutor": "other",
+  "@n8n/n8n-nodes-langchain.toolHttpRequest": {
+    "by": "method",
+    "picks": {
+      "": {"default": "GET", "delete": ["DELETE"], "other": ["GET", "PATCH", "POST", "PUT"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.toolSearXng": "other",
+  "@n8n/n8n-nodes-langchain.toolSerpApi": "other",
+  "@n8n/n8n-nodes-langchain.toolThink": "other",
+  "@n8n/n8n-nodes-langchain.toolVectorStore": "other",
+  "@n8n/n8n-nodes-langchain.toolWikipedia": "other",
+  "@n8n/n8n-nodes-langchain.toolWolframAlpha": "other",
+  "@n8n/n8n-nodes-langchain.toolWorkflow": "other",
+  "@n8n/n8n-nodes-langchain.vectorStoreAzureAISearch": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert", "update"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    },
+    "fields": {
+      ".insert": {"options.clearIndex": "delete"}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStoreChromaDB": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    },
+    "fields": {
+      ".insert": {"options.clearCollection": "delete"}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStoreDatabricks": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStoreInMemory": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    },
+    "fields": {
+      ".insert": {"clearStore": "delete"}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStoreInMemoryInsert": {
+    "label": "change",
+    "fields": {
+      ".": {"clearStore": "delete"}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStoreInMemoryLoad": "other",
+  "@n8n/n8n-nodes-langchain.vectorStoreMilvus": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    },
+    "fields": {
+      ".insert": {"options.clearCollection": "delete"}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStoreMongoDBAtlas": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert", "update"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    },
+    "fields": {
+      ".insert": {"options.clearNamespace": "delete"}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStoreOracleDBVector": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStorePGVector": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStorePinecone": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert", "update"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    },
+    "fields": {
+      ".insert": {"options.clearNamespace": "delete"}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStorePineconeInsert": {
+    "label": "change",
+    "fields": {
+      ".": {"clearNamespace": "delete"}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStorePineconeLoad": "other",
+  "@n8n/n8n-nodes-langchain.vectorStoreQdrant": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStoreRedis": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert", "update"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    },
+    "fields": {
+      ".insert": {"options.overwriteDocuments": "delete"}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStoreSupabase": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert", "update"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStoreSupabaseInsert": "change",
+  "@n8n/n8n-nodes-langchain.vectorStoreSupabaseLoad": "other",
+  "@n8n/n8n-nodes-langchain.vectorStoreWeaviate": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    },
+    "fields": {
+      ".insert": {"options.clearStore": "delete"}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStoreZep": {
+    "by": "mode",
+    "picks": {
+      "": {"default": "retrieve", "change": ["insert"], "other": ["load", "retrieve", "retrieve-as-tool"]}
+    }
+  },
+  "@n8n/n8n-nodes-langchain.vectorStoreZepInsert": "change",
+  "@n8n/n8n-nodes-langchain.vectorStoreZepLoad": "other",
+  "n8n-nodes-base.Brandfetch": {
+    "picks": {
+      "": {"default": ["logo", "data"], "other": ["color", "company", "font", "industry", "logo", "colors", "data", "context"]}
+    }
+  },
+  "n8n-nodes-base.actionNetwork": {
+    "default": "attendance",
+    "picks": {
+      "attendance": {"default": "create", "change": ["create"], "other": ["get", "getAll"]},
+      "event": {"default": "create", "change": ["create"], "other": ["get", "getAll"]},
+      "person": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "petition": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "signature": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "tag": {"default": "create", "change": ["create"], "other": ["get", "getAll"]},
+      "personTag": {"default": "add", "change": ["add", "remove"]}
+    }
+  },
+  "n8n-nodes-base.activeCampaign": {
+    "default": "contact",
+    "picks": {
+      "account": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "contact": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "accountContact": {"default": "create", "delete": ["delete"], "change": ["create", "update"]},
+      "contactList": {"default": "add", "change": ["add", "remove"]},
+      "contactTag": {"default": "add", "change": ["add", "remove"]},
+      "list": {"default": "getAll", "other": ["getAll"]},
+      "tag": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "deal": {"default": "create", "delete": ["delete"], "change": ["create", "createNote", "update", "updateNote"], "other": ["get", "getAll"]},
+      "connection": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "ecommerceOrder": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "ecommerceCustomer": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "ecommerceOrderProducts": {"default": "getAll", "other": ["getAll", "getByProductId", "getByOrderId"]}
+    }
+  },
+  "n8n-nodes-base.adalo": {
+    "default": "collection",
+    "picks": {
+      "": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.affinity": {
+    "default": "organization",
+    "picks": {
+      "list": {"default": "get", "other": ["get", "getAll"]},
+      "listEntry": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "organization": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "person": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.aggregate": "other",
+  "n8n-nodes-base.agileCrm": {
+    "default": "contact",
+    "picks": {
+      "contact": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "company": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "deal": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.aiTransform": "other",
+  "n8n-nodes-base.airtable": {
+    "default": ["", "record"],
+    "picks": {
+      "": {"default": "read", "delete": ["delete"], "change": ["append", "update"], "other": ["list", "read"]},
+      "record": {"default": "get", "delete": ["deleteRecord"], "change": ["create", "upsert", "update"], "other": ["get", "search"]},
+      "base": {"default": "getMany", "other": ["getMany", "getSchema"]}
+    }
+  },
+  "n8n-nodes-base.airtop": {
+    "default": "session",
+    "picks": {
+      "agent": {"default": "run", "other": ["run"]},
+      "session": {"default": "create", "change": ["create", "save", "terminate", "waitForDownload"]},
+      "window": {"default": "create", "change": ["close", "create", "load", "takeScreenshot"], "other": ["getLiveView", "list"]},
+      "file": {"default": "getMany", "delete": ["deleteFile"], "change": ["load", "upload"], "other": ["get", "getMany"]},
+      "extraction": {"default": "getPaginated", "other": ["query", "getPaginated", "scrape"]},
+      "interaction": {"default": "click", "other": ["click", "fill", "hover", "scroll", "type"]}
+    }
+  },
+  "n8n-nodes-base.amqp": "change",
+  "n8n-nodes-base.apiTemplateIo": {
+    "default": "image",
+    "picks": {
+      "image": {"default": "create", "change": ["create"]},
+      "pdf": {"default": "create", "change": ["create"]},
+      "account": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.asana": {
+    "default": "task",
+    "picks": {
+      "subtask": {"default": "create", "change": ["create"], "other": ["getAll"]},
+      "task": {"default": "create", "delete": ["delete"], "change": ["create", "move", "update"], "other": ["get", "getAll", "search"]},
+      "taskComment": {"default": "add", "delete": ["remove"], "change": ["add"]},
+      "taskProject": {"default": "add", "change": ["add", "remove"]},
+      "taskTag": {"default": "add", "change": ["add", "remove"]},
+      "user": {"default": "get", "other": ["get", "getAll"]},
+      "project": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "project.update": {"updateFields.privacy_setting": "access"}
+    }
+  },
+  "n8n-nodes-base.autopilot": {
+    "default": "contact",
+    "picks": {
+      "contact": {"default": "upsert", "delete": ["delete"], "change": ["upsert"], "other": ["get", "getAll"]},
+      "contactJourney": {"default": "add", "change": ["add"]},
+      "contactList": {"default": "add", "change": ["add", "exist", "remove"], "other": ["getAll"]},
+      "list": {"default": "create", "change": ["create"], "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.awsCertificateManager": {
+    "default": "certificate",
+    "picks": {
+      "certificate": {"default": "renew", "delete": ["delete"], "change": ["renew"], "other": ["get", "getMany", "getMetadata"]}
+    }
+  },
+  "n8n-nodes-base.awsCognito": {
+    "default": "user",
+    "picks": {
+      "group": {"default": "getAll", "access": ["create", "delete", "update"], "other": ["get", "getAll"]},
+      "user": {"default": "getAll", "access": ["addToGroup", "create", "delete", "removeFromGroup", "update"], "other": ["get", "getAll"]},
+      "userPool": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.awsComprehend": {
+    "default": "text",
+    "picks": {
+      "": {"default": "detectDominantLanguage", "other": ["detectDominantLanguage", "detectEntities", "detectSentiment"]}
+    }
+  },
+  "n8n-nodes-base.awsDynamoDb": {
+    "default": "item",
+    "picks": {
+      "item": {"default": "upsert", "delete": ["delete"], "change": ["upsert"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.awsElb": {
+    "default": "loadBalancer",
+    "picks": {
+      "loadBalancer": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getMany"]},
+      "listenerCertificate": {"default": "add", "change": ["add", "remove"], "other": ["getMany"]}
+    }
+  },
+  "n8n-nodes-base.awsIam": {
+    "default": "user",
+    "picks": {
+      "user": {"default": "getAll", "access": ["addToGroup", "create", "delete", "removeFromGroup", "update"], "other": ["get", "getAll"]},
+      "group": {"default": "getAll", "access": ["create", "delete", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.awsLambda": {
+    "picks": {
+      "": {"default": "invoke", "other": ["invoke"]}
+    }
+  },
+  "n8n-nodes-base.awsRekognition": {
+    "default": "image",
+    "picks": {
+      "": {"default": "analyze", "other": ["analyze"]}
+    }
+  },
+  "n8n-nodes-base.awsS3": {
+    "default": "file",
+    "picks": {
+      "bucket": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["getAll", "search"]},
+      "folder": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["getAll"]},
+      "file": {"default": "download", "delete": ["delete"], "change": ["copy", "upload"], "other": ["download", "getAll"]}
+    },
+    "fields": {
+      "bucket.create": {"additionalFields.acl": "access", "additionalFields.grantFullControl": "access", "additionalFields.grantRead": "access", "additionalFields.grantReadAcp": "access", "additionalFields.grantWrite": "access", "additionalFields.grantWriteAcp": "access"},
+      "file.copy": {"additionalFields.acl": "access", "additionalFields.grantFullControl": "access", "additionalFields.grantRead": "access", "additionalFields.grantReadAcp": "access", "additionalFields.grantWriteAcp": "access"},
+      "file.upload": {"additionalFields.acl": "access", "additionalFields.grantFullControl": "access", "additionalFields.grantRead": "access", "additionalFields.grantReadAcp": "access", "additionalFields.grantWriteAcp": "access"}
+    }
+  },
+  "n8n-nodes-base.awsSes": {
+    "default": "email",
+    "picks": {
+      "customVerificationEmail": {"default": "create", "delete": ["delete"], "change": ["create", "send", "update"], "other": ["get", "getAll"]},
+      "email": {"default": "send", "change": ["send", "sendTemplate"]},
+      "template": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.awsSns": {
+    "picks": {
+      "": {"default": "publish", "delete": ["delete"], "change": ["create", "publish"]}
+    }
+  },
+  "n8n-nodes-base.awsSqs": {
+    "picks": {
+      "": {"default": "sendMessage", "change": ["sendMessage"]}
+    }
+  },
+  "n8n-nodes-base.awsTextract": {
+    "picks": {
+      "": {"default": "analyzeExpense", "other": ["analyzeExpense"]}
+    }
+  },
+  "n8n-nodes-base.awsTranscribe": {
+    "default": "transcriptionJob",
+    "picks": {
+      "": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.azureCosmosDb": {
+    "default": "container",
+    "picks": {
+      "container": {"default": "getAll", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "item": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll", "query"]}
+    }
+  },
+  "n8n-nodes-base.azureStorage": {
+    "default": "container",
+    "picks": {
+      "blob": {"default": "getAll", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "container": {"default": "getAll", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "container.create": {"options.accessLevel": "access"}
+    }
+  },
+  "n8n-nodes-base.bambooHr": {
+    "default": "employee",
+    "picks": {
+      "employee": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "employeeDocument": {"default": "delete", "delete": ["delete"], "change": ["update", "upload"], "other": ["download", "getAll"]},
+      "file": {"default": "delete", "delete": ["delete"], "change": ["update", "upload"], "other": ["download", "getAll"]},
+      "companyReport": {"default": "get", "other": ["get"]}
+    },
+    "fields": {
+      "employeeDocument.update": {"updateFields.shareWithEmployee": "access"},
+      "employeeDocument.upload": {"options.share": "access"},
+      "file.update": {"updateFields.shareWithEmployee": "access"},
+      "file.upload": {"options.share": "access"}
+    }
+  },
+  "n8n-nodes-base.bannerbear": {
+    "default": "image",
+    "picks": {
+      "image": {"default": "create", "change": ["create"], "other": ["get"]},
+      "template": {"default": "get", "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.baserow": {
+    "default": "row",
+    "picks": {
+      "row": {"default": "getAll", "delete": ["batchDelete", "delete"], "change": ["batchCreate", "batchUpdate", "create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.beeminder": {
+    "default": "datapoint",
+    "picks": {
+      "charge": {"default": "create", "change": ["create"]},
+      "datapoint": {"default": "create", "delete": ["delete"], "change": ["create", "createAll", "update"], "other": ["get", "getAll"]},
+      "goal": {"default": "get", "change": ["create", "update", "refresh", "shortCircuit", "stepDown", "cancelStepDown", "uncle"], "other": ["get", "getAll", "getArchived"]},
+      "user": {"default": "get", "other": ["get"]}
+    },
+    "fields": {
+      "goal.update": {"updateFields.datapublic": "access"}
+    }
+  },
+  "n8n-nodes-base.bitly": {
+    "default": "link",
+    "picks": {
+      "link": {"default": "create", "change": ["create", "update"], "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.bitwarden": {
+    "default": "collection",
+    "picks": {
+      "collection": {"default": "get", "delete": ["delete"], "access": ["update"], "other": ["get", "getAll"]},
+      "event": {"default": "getAll", "other": ["getAll"]},
+      "group": {"default": "get", "access": ["create", "delete", "update", "updateMembers"], "other": ["get", "getAll", "getMembers"]},
+      "member": {"default": "get", "access": ["create", "delete", "update", "updateGroups"], "other": ["get", "getGroups", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.box": {
+    "default": "file",
+    "picks": {
+      "file": {"default": "upload", "delete": ["delete"], "access": ["share"], "change": ["copy", "upload"], "other": ["download", "get", "search"]},
+      "folder": {"default": "create", "delete": ["delete"], "access": ["share"], "change": ["create", "update"], "other": ["get", "search"]}
+    },
+    "fields": {
+      "folder.update": {"updateFields.shared_link": "access", "updateFields.can_non_owners_invite": "access", "updateFields.can_non_owners_view_collaborators": "access"}
+    }
+  },
+  "n8n-nodes-base.bubble": {
+    "default": "object",
+    "picks": {
+      "object": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.chargebee": {
+    "default": "invoice",
+    "picks": {
+      "customer": {"default": "create", "change": ["create"]},
+      "invoice": {"default": "list", "other": ["list", "pdfUrl"]},
+      "subscription": {"default": "delete", "delete": ["delete"], "change": ["cancel"]}
+    }
+  },
+  "n8n-nodes-base.circleCi": {
+    "default": "pipeline",
+    "picks": {
+      "pipeline": {"default": "get", "other": ["get", "getAll", "trigger"]}
+    }
+  },
+  "n8n-nodes-base.ciscoWebex": {
+    "default": "message",
+    "picks": {
+      "meeting": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "message": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.citrixAdc": {
+    "default": "file",
+    "picks": {
+      "certificate": {"default": "create", "change": ["create", "install"]},
+      "file": {"default": "upload", "delete": ["delete"], "change": ["upload"], "other": ["download"]}
+    }
+  },
+  "n8n-nodes-base.clearbit": {
+    "default": "company",
+    "picks": {
+      "company": {"default": "enrich", "other": ["autocomplete", "enrich"]},
+      "person": {"default": "enrich", "other": ["enrich"]}
+    }
+  },
+  "n8n-nodes-base.clickUp": {
+    "default": "task",
+    "picks": {
+      "checklist": {"default": "create", "delete": ["delete"], "change": ["create", "update"]},
+      "checklistItem": {"default": "create", "delete": ["delete"], "change": ["create", "update"]},
+      "comment": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["getAll"]},
+      "folder": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "goal": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "goalKeyResult": {"default": "create", "delete": ["delete"], "change": ["create", "update"]},
+      "taskTag": {"default": "add", "change": ["add", "remove"]},
+      "taskList": {"default": "add", "change": ["add", "remove"]},
+      "spaceTag": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["getAll"]},
+      "task": {"default": "create", "delete": ["delete"], "change": ["create", "setCustomField", "update"], "other": ["get", "getAll", "member"]},
+      "taskDependency": {"default": "create", "delete": ["delete"], "change": ["create"]},
+      "timeEntry": {"default": "create", "delete": ["delete"], "change": ["create", "start", "stop", "update"], "other": ["get", "getAll"]},
+      "timeEntryTag": {"default": "add", "change": ["add", "remove"], "other": ["getAll"]},
+      "list": {"default": "customFields", "delete": ["delete"], "change": ["create", "customFields", "update"], "other": ["get", "getAll", "member"]}
+    }
+  },
+  "n8n-nodes-base.clockify": {
+    "default": "project",
+    "picks": {
+      "client": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "project": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "tag": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["getAll"]},
+      "task": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "timeEntry": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get"]},
+      "user": {"default": "getAll", "other": ["getAll"]},
+      "workspace": {"default": "getAll", "other": ["getAll"]}
+    },
+    "fields": {
+      "project.update": {"updateFields.isPublic": "access"}
+    }
+  },
+  "n8n-nodes-base.cloudflare": {
+    "default": "zoneCertificate",
+    "picks": {
+      "zoneCertificate": {"default": "upload", "delete": ["delete"], "change": ["upload"], "other": ["get", "getMany"]}
+    }
+  },
+  "n8n-nodes-base.cockpit": {
+    "default": "collection",
+    "picks": {
+      "collection": {"default": "getAll", "change": ["create", "update"], "other": ["getAll"]},
+      "form": {"default": "submit", "change": ["submit"]},
+      "singleton": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.coda": {
+    "default": "table",
+    "picks": {
+      "table": {"default": "createRow", "delete": ["deleteRow"], "change": ["createRow"], "other": ["getAllColumns", "getAllRows", "getColumn", "getRow", "pushButton"]},
+      "formula": {"default": "get", "other": ["get", "getAll"]},
+      "control": {"default": "get", "other": ["get", "getAll"]},
+      "view": {"default": "get", "delete": ["deleteViewRow"], "change": ["updateViewRow"], "other": ["get", "getAllViewColumns", "getAll", "getAllViewRows", "pushViewButton"]}
+    }
+  },
+  "n8n-nodes-base.code": "other",
+  "n8n-nodes-base.coinGecko": {
+    "default": "coin",
+    "picks": {
+      "coin": {"default": "getAll", "other": ["candlestick", "get", "getAll", "history", "market", "marketChart", "price", "ticker"]},
+      "event": {"default": "getAll", "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.compareDatasets": "other",
+  "n8n-nodes-base.compression": {
+    "picks": {
+      "": {"default": "decompress", "other": ["compress", "decompress"]}
+    }
+  },
+  "n8n-nodes-base.confluence": {
+    "default": "page",
+    "picks": {
+      "attachment": {"default": "getMany", "delete": ["delete"], "change": ["upload"], "other": ["getMany"]},
+      "page": {"default": "create", "delete": ["delete", "deleteComment"], "change": ["addComment", "addLabels", "append", "create", "removeLabel", "update"], "other": ["get", "getComments", "getLabels", "getManyByLabel"]},
+      "search": {"default": "query", "other": ["query"]},
+      "space": {"default": "getMany", "other": ["get", "getMany"]}
+    }
+  },
+  "n8n-nodes-base.contentful": {
+    "default": "entry",
+    "picks": {
+      "space": {"default": "get", "other": ["get"]},
+      "contentType": {"default": "get", "other": ["get"]},
+      "entry": {"default": "get", "other": ["get", "getAll"]},
+      "asset": {"default": "getAll", "other": ["get", "getAll"]},
+      "locale": {"default": "getAll", "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.convertKit": {
+    "default": "form",
+    "picks": {
+      "customField": {"default": "update", "delete": ["delete"], "change": ["create", "update"], "other": ["getAll"]},
+      "form": {"default": "addSubscriber", "change": ["addSubscriber"], "other": ["getAll", "getSubscriptions"]},
+      "sequence": {"default": "addSubscriber", "change": ["addSubscriber"], "other": ["getAll", "getSubscriptions"]},
+      "tag": {"default": "create", "change": ["create"], "other": ["getAll"]},
+      "tagSubscriber": {"default": "create", "change": ["add", "delete"], "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.convertToFile": {
+    "picks": {
+      "": {"default": "csv", "other": ["csv", "html", "iCal", "toJson", "ods", "rtf", "toText", "xls", "xlsx", "toBinary"]}
+    }
+  },
+  "n8n-nodes-base.copper": {
+    "default": "company",
+    "picks": {
+      "company": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "customerSource": {"default": "getAll", "other": ["getAll"]},
+      "lead": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "opportunity": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "person": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "project": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "task": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "user": {"default": "getAll", "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.cortex": {
+    "default": "analyzer",
+    "picks": {
+      "analyzer": {"default": "execute", "change": ["execute"]},
+      "responder": {"default": "execute", "change": ["execute"]},
+      "job": {"default": "get", "other": ["get", "report"]}
+    }
+  },
+  "n8n-nodes-base.crateDb": {
+    "picks": {
+      "": {"default": "insert", "change": ["insert", "update"], "other": ["executeQuery"]}
+    }
+  },
+  "n8n-nodes-base.crypto": "other",
+  "n8n-nodes-base.currents": {
+    "default": "run",
+    "picks": {
+      "action": {"default": "getAll", "delete": ["delete"], "change": ["create", "disable", "enable", "update"], "other": ["get", "getAll"]},
+      "instance": {"default": "get", "other": ["get"]},
+      "project": {"default": "getAll", "other": ["get", "getAll", "getInsights"]},
+      "run": {"default": "getAll", "delete": ["delete"], "change": ["cancel", "cancelGithub", "reset"], "other": ["find", "get", "getAll"]},
+      "signature": {"default": "generate", "other": ["generate"]},
+      "specFile": {"default": "getAll", "other": ["getAll"]},
+      "test": {"default": "getAll", "other": ["getAll"]},
+      "testResult": {"default": "getAll", "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.customerIo": {
+    "default": "customer",
+    "picks": {
+      "campaign": {"default": "get", "other": ["get", "getAll", "getMetrics"]},
+      "customer": {"default": "upsert", "delete": ["delete"], "change": ["upsert"]},
+      "event": {"default": "track", "change": ["track", "trackAnonymous"]},
+      "segment": {"default": "add", "change": ["add", "remove"]}
+    }
+  },
+  "n8n-nodes-base.dataTable": {
+    "default": "row",
+    "picks": {
+      "row": {"default": "insert", "delete": ["deleteRows"], "change": ["rowExists", "rowNotExists", "insert", "update", "upsert"], "other": ["get"]},
+      "table": {"default": "list", "delete": ["clear", "delete"], "change": ["create", "update"], "other": ["list"]}
+    }
+  },
+  "n8n-nodes-base.databricks": {
+    "default": "databricksSql",
+    "picks": {
+      "files": {"default": "listDirectory", "delete": ["deleteDirectory", "deleteFile"], "change": ["createDirectory", "uploadFile"], "other": ["downloadFile", "getFileInfo", "listDirectory"]},
+      "genie": {"default": "startConversation", "other": ["createMessage", "executeMessageQuery", "getMessage", "getSpace", "getQueryResults", "startConversation"]},
+      "unityCatalog": {"default": "listTables", "delete": ["deleteCatalog", "deleteFunction", "deleteTable", "deleteVolume"], "change": ["createCatalog", "createFunction", "createTable", "createVolume", "updateCatalog"], "other": ["getCatalog", "getFunction", "getTable", "getVolume", "listCatalogs", "listFunctions", "listTables", "listVolumes"]},
+      "databricksSql": {"default": "executeQuery", "other": ["executeQuery"]},
+      "modelServing": {"default": "queryEndpoint", "other": ["queryEndpoint"]},
+      "vectorSearch": {"default": "listIndexes", "change": ["createIndex"], "other": ["getIndex", "listIndexes", "queryIndex"]},
+      "job": {"default": "run", "other": ["getJob", "getRun", "getRunOutput", "run"]}
+    }
+  },
+  "n8n-nodes-base.dateTime": {
+    "picks": {
+      "": {"default": ["add", "getCurrentDate"], "other": ["add", "subtract", "addToDate", "extractDate", "formatDate", "getCurrentDate", "getTimeBetweenDates", "roundDate", "subtractFromDate"]}
+    }
+  },
+  "n8n-nodes-base.debugHelper": "other",
+  "n8n-nodes-base.deepL": {
+    "default": "language",
+    "picks": {
+      "language": {"default": "translate", "other": ["translate"]}
+    }
+  },
+  "n8n-nodes-base.demio": {
+    "default": "event",
+    "picks": {
+      "event": {"default": "get", "change": ["register"], "other": ["get", "getAll"]},
+      "report": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.dhl": {
+    "default": "shipment",
+    "picks": {
+      "shipment": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.discord": {
+    "default": "channel",
+    "picks": {
+      "message": {"default": "send", "delete": ["deleteMessage"], "change": ["react", "send", "sendAndWait"], "other": ["get", "getAll"]},
+      "channel": {"default": "create", "delete": ["deleteChannel"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "member": {"default": "getAll", "access": ["ban", "kick", "roleAdd", "roleRemove", "timeout", "unban"], "other": ["getAll"]},
+      "": {"default": "sendLegacy", "change": ["sendLegacy"]}
+    }
+  },
+  "n8n-nodes-base.discourse": {
+    "default": "post",
+    "picks": {
+      "category": {"default": "create", "change": ["create", "update"], "other": ["getAll"]},
+      "group": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "post": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "user": {"default": "create", "access": ["create"], "other": ["get", "getAll"]},
+      "userGroup": {"default": "add", "access": ["add", "remove"]}
+    }
+  },
+  "n8n-nodes-base.disqus": {
+    "default": "forum",
+    "picks": {
+      "forum": {"default": "get", "other": ["get", "getCategories", "getThreads", "getPosts"]}
+    }
+  },
+  "n8n-nodes-base.drift": {
+    "default": "contact",
+    "picks": {
+      "contact": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["getCustomAttributes", "get"]}
+    }
+  },
+  "n8n-nodes-base.dropbox": {
+    "default": "file",
+    "picks": {
+      "file": {"default": "upload", "delete": ["delete"], "change": ["copy", "move", "upload"], "other": ["download"]},
+      "folder": {"default": "create", "delete": ["delete"], "change": ["copy", "create", "move"], "other": ["list"]},
+      "search": {"default": "query", "other": ["query"]}
+    }
+  },
+  "n8n-nodes-base.dropcontact": {
+    "default": "contact",
+    "picks": {
+      "": {"default": "enrich", "other": ["enrich", "fetchRequest"]}
+    }
+  },
+  "n8n-nodes-base.editImage": {
+    "picks": {
+      "": {"default": "border", "other": ["blur", "border", "composite", "create", "crop", "draw", "information", "multiStep", "resize", "rotate", "shear", "text", "transparent"]}
+    }
+  },
+  "n8n-nodes-base.egoi": {
+    "default": "contact",
+    "picks": {
+      "": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.elasticSecurity": {
+    "default": "case",
+    "picks": {
+      "case": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll", "getStatus"]},
+      "caseComment": {"default": "add", "delete": ["remove"], "change": ["add", "update"], "other": ["get", "getAll"]},
+      "caseTag": {"default": "add", "change": ["add", "remove"]},
+      "connector": {"default": "create", "change": ["create"]}
+    }
+  },
+  "n8n-nodes-base.elasticsearch": {
+    "default": "document",
+    "picks": {
+      "document": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "index": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.emailSend": {
+    "default": "email",
+    "picks": {
+      "email": {"default": "send", "change": ["send", "sendAndWait"]}
+    }
+  },
+  "n8n-nodes-base.emelia": {
+    "default": "campaign",
+    "picks": {
+      "campaign": {"default": "get", "change": ["addContact", "create", "duplicate", "pause", "start"], "other": ["get", "getAll"]},
+      "contactList": {"default": "getAll", "change": ["add"], "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.erpNext": {
+    "default": "document",
+    "picks": {
+      "document": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.evaluation": {
+    "picks": {
+      "": {"default": "setOutputs", "change": ["setInputs", "setOutputs", "setMetrics"], "other": ["checkIfEvaluating"]}
+    }
+  },
+  "n8n-nodes-base.executeWorkflow": "other",
+  "n8n-nodes-base.executionData": {
+    "picks": {
+      "": {"default": "save", "other": ["save"]}
+    }
+  },
+  "n8n-nodes-base.extractFromFile": {
+    "picks": {
+      "": {"default": "csv", "other": ["csv", "html", "fromIcs", "fromJson", "ods", "pdf", "rtf", "text", "xml", "xls", "xlsx", "binaryToPropery"]}
+    }
+  },
+  "n8n-nodes-base.facebookGraphApi": {
+    "by": "httpRequestMethod",
+    "picks": {
+      "": {"default": "GET", "delete": ["DELETE"], "change": ["POST"], "other": ["GET"]}
+    }
+  },
+  "n8n-nodes-base.filemaker": {
+    "by": "action",
+    "picks": {
+      "": {"default": "record", "delete": ["delete"], "change": ["create", "duplicate", "edit"], "other": ["find", "records", "record", "performscript"]}
+    }
+  },
+  "n8n-nodes-base.filter": "other",
+  "n8n-nodes-base.flow": {
+    "default": "task",
+    "picks": {
+      "task": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.form": {
+    "picks": {
+      "": {"default": "page", "other": ["page", "completion"]}
+    }
+  },
+  "n8n-nodes-base.freshdesk": {
+    "default": "ticket",
+    "picks": {
+      "ticket": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "contact": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.freshservice": {
+    "default": "agent",
+    "picks": {
+      "agent": {"default": "create", "access": ["create", "delete", "update"], "other": ["get", "getAll"]},
+      "agentGroup": {"default": "create", "delete": ["delete"], "access": ["create", "update"], "other": ["get", "getAll"]},
+      "agentRole": {"default": "get", "other": ["get", "getAll"]},
+      "announcement": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "assetType": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "change": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "department": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "location": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "problem": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "product": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "release": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "requester": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "requesterGroup": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "software": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "ticket": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "announcement.update": {"updateFields.visibility": "access"}
+    }
+  },
+  "n8n-nodes-base.freshworksCrm": {
+    "default": "account",
+    "picks": {
+      "account": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "appointment": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "contact": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "deal": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "note": {"default": "create", "delete": ["delete"], "change": ["create", "update"]},
+      "salesActivity": {"default": "get", "other": ["get", "getAll"]},
+      "search": {"default": "query", "other": ["query", "lookup"]},
+      "task": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.ftp": {
+    "picks": {
+      "": {"default": "download", "delete": ["delete"], "change": ["rename", "upload"], "other": ["download", "list"]}
+    }
+  },
+  "n8n-nodes-base.gSuiteAdmin": {
+    "default": "user",
+    "picks": {
+      "device": {"default": "get", "change": ["update", "changeStatus"], "other": ["get", "getAll"]},
+      "group": {"default": "create", "access": ["create", "delete", "update"], "other": ["get", "getAll"]},
+      "user": {"default": "create", "access": ["addToGroup", "create", "delete", "removeFromGroup", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.getResponse": {
+    "default": "contact",
+    "picks": {
+      "contact": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.ghost": {
+    "default": "post",
+    "picks": {
+      "post": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.github": {
+    "default": "issue",
+    "picks": {
+      "organization": {"default": "getRepositories", "other": ["getRepositories", "getMembers"]},
+      "pullRequest": {"default": "create", "change": ["create", "update", "close", "reopen", "createComment", "editComment", "merge"], "other": ["get", "getDiff", "getPatch"]},
+      "issue": {"default": "create", "change": ["create", "createComment", "edit", "lock"], "other": ["get"]},
+      "file": {"default": "create", "delete": ["delete"], "change": ["create", "edit"], "other": ["get", "list"]},
+      "repository": {"default": "getIssues", "other": ["get", "getIssues", "getLicense", "getProfile", "getPullRequests", "listPopularPaths", "listReferrers"]},
+      "user": {"default": "getRepositories", "access": ["invite"], "other": ["getRepositories", "getUserIssues"]},
+      "release": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "review": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "workflow": {"default": "dispatch", "change": ["disable", "enable"], "other": ["dispatch", "dispatchAndWait", "get", "getUsage", "list"]}
+    }
+  },
+  "n8n-nodes-base.gitlab": {
+    "default": "issue",
+    "picks": {
+      "issue": {"default": "create", "change": ["create", "createComment", "edit", "lock"], "other": ["get"]},
+      "repository": {"default": "getIssues", "other": ["get", "getIssues"]},
+      "user": {"default": "getRepositories", "other": ["getRepositories"]},
+      "release": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "file": {"default": "create", "delete": ["delete"], "change": ["create", "edit"], "other": ["get", "list"]}
+    }
+  },
+  "n8n-nodes-base.gmail": {
+    "default": ["draft", "message"],
+    "picks": {
+      "draft": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "label": {"default": ["create", "getAll"], "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "message": {"default": "send", "delete": ["delete"], "change": ["reply", "send", "addLabels", "markAsRead", "markAsUnread", "removeLabels", "sendAndWait"], "other": ["get", "getAll"]},
+      "messageLabel": {"default": "add", "change": ["add", "remove"]},
+      "thread": {"default": "getAll", "delete": ["delete", "trash"], "change": ["addLabels", "removeLabels", "reply", "untrash"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.goToWebinar": {
+    "default": "attendee",
+    "picks": {
+      "attendee": {"default": "get", "other": ["get", "getAll", "getDetails"]},
+      "coorganizer": {"default": "get", "access": ["create", "delete", "reinvite"], "other": ["getAll"]},
+      "panelist": {"default": "get", "delete": ["delete"], "change": ["create", "reinvite"], "other": ["getAll"]},
+      "registrant": {"default": "get", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "session": {"default": "get", "other": ["get", "getAll", "getDetails"]},
+      "webinar": {"default": "get", "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.gong": {
+    "default": "call",
+    "picks": {
+      "call": {"default": "getAll", "other": ["get", "getAll"]},
+      "user": {"default": "get", "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.googleAds": {
+    "default": "campaign",
+    "picks": {
+      "campaign": {"default": "getAll", "other": ["getAll", "get"]}
+    }
+  },
+  "n8n-nodes-base.googleAnalytics": {
+    "default": "report",
+    "picks": {
+      "report": {"default": "get", "other": ["get"]},
+      "userActivity": {"default": "search", "other": ["search"]}
+    }
+  },
+  "n8n-nodes-base.googleBigQuery": {
+    "default": ["record", "database"],
+    "picks": {
+      "record": {"default": "create", "change": ["create"], "other": ["getAll"]},
+      "database": {"default": "executeQuery", "change": ["insert"], "other": ["executeQuery"]}
+    }
+  },
+  "n8n-nodes-base.googleBooks": {
+    "default": "bookshelf",
+    "picks": {
+      "bookshelf": {"default": "get", "other": ["get", "getAll"]},
+      "bookshelfVolume": {"default": "getAll", "delete": ["clear"], "change": ["add", "move", "remove"], "other": ["getAll"]},
+      "volume": {"default": "get", "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.googleBusinessProfile": {
+    "default": "post",
+    "picks": {
+      "post": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "review": {"default": "get", "delete": ["delete"], "change": ["reply"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.googleCalendar": {
+    "default": "event",
+    "picks": {
+      "calendar": {"default": "availability", "other": ["availability"]},
+      "event": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "event.update": {"updateFields.visibility": "access"}
+    }
+  },
+  "n8n-nodes-base.googleChat": {
+    "default": "message",
+    "picks": {
+      "member": {"default": "get", "other": ["get", "getAll"]},
+      "message": {"default": "create", "delete": ["delete"], "change": ["create", "sendAndWait", "update"], "other": ["get"]},
+      "space": {"default": "get", "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.googleCloudNaturalLanguage": {
+    "default": "document",
+    "picks": {
+      "document": {"default": "analyzeSentiment", "other": ["analyzeSentiment"]}
+    }
+  },
+  "n8n-nodes-base.googleCloudStorage": {
+    "default": "bucket",
+    "picks": {
+      "bucket": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "object": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "bucket.create": {"createAcl": "access", "createBody.acl": "access"},
+      "bucket.update": {"createAcl": "access", "createBody.acl": "access"},
+      "object.create": {"createData.acl": "access", "createQuery.predefinedAcl": "access"},
+      "object.update": {"updateData.acl": "access", "metagenAndAclQuery.predefinedAcl": "access"}
+    }
+  },
+  "n8n-nodes-base.googleContacts": {
+    "default": "contact",
+    "picks": {
+      "contact": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.googleDocs": {
+    "default": "document",
+    "picks": {
+      "document": {"default": "create", "change": ["create", "update"], "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.googleDrive": {
+    "default": "file",
+    "picks": {
+      "file": {"default": "upload", "delete": ["delete", "deleteFile"], "access": ["share"], "change": ["copy", "update", "upload", "createFromText", "move"], "other": ["download", "list"]},
+      "folder": {"default": "create", "delete": ["delete", "deleteFolder"], "access": ["share"], "change": ["create"]},
+      "drive": {"default": "create", "delete": ["delete", "deleteDrive"], "change": ["create", "update"], "other": ["get", "list"]},
+      "fileFolder": {"default": "search", "other": ["search"]}
+    },
+    "fields": {
+      "drive.update": {"options.restrictions": "access"}
+    }
+  },
+  "n8n-nodes-base.googleFirebaseCloudFirestore": {
+    "default": "document",
+    "picks": {
+      "document": {"default": "get", "delete": ["delete"], "change": ["create", "upsert"], "other": ["get", "getAll", "query"]},
+      "collection": {"default": "getAll", "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.googleFirebaseRealtimeDatabase": {
+    "picks": {
+      "": {"default": "create", "delete": ["delete"], "change": ["create", "push", "update"], "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.googlePerspective": {
+    "picks": {
+      "": {"default": "analyzeComment", "other": ["analyzeComment"]}
+    }
+  },
+  "n8n-nodes-base.googleSheets": {
+    "default": "sheet",
+    "picks": {
+      "sheet": {"default": "read", "delete": ["clear", "delete", "remove"], "change": ["append", "create", "upsert", "update", "appendOrUpdate"], "other": ["lookup", "read"]},
+      "spreadsheet": {"default": "create", "delete": ["deleteSpreadsheet"], "change": ["create"]}
+    }
+  },
+  "n8n-nodes-base.googleSlides": {
+    "default": "presentation",
+    "picks": {
+      "presentation": {"default": "create", "change": ["create", "replaceText"], "other": ["get", "getSlides"]},
+      "page": {"default": "get", "other": ["get", "getThumbnail"]}
+    }
+  },
+  "n8n-nodes-base.googleTasks": {
+    "default": "task",
+    "picks": {
+      "task": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "task.update": {"updateFields.deleted": "delete"}
+    }
+  },
+  "n8n-nodes-base.googleTranslate": {
+    "default": "language",
+    "picks": {
+      "language": {"default": "translate", "other": ["translate"]}
+    }
+  },
+  "n8n-nodes-base.gotify": {
+    "default": "message",
+    "picks": {
+      "message": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.grafana": {
+    "default": "dashboard",
+    "picks": {
+      "dashboard": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "team": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "teamMember": {"default": "add", "access": ["add", "remove"], "other": ["getAll"]},
+      "user": {"default": "getAll", "access": ["delete", "update"], "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.graphql": "other",
+  "n8n-nodes-base.grist": {
+    "picks": {
+      "": {"default": "getAll", "delete": ["delete"], "change": ["upsert", "create", "update"], "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.hackerNews": {
+    "default": "article",
+    "picks": {
+      "all": {"default": "getAll", "other": ["getAll"]},
+      "article": {"default": "get", "other": ["get"]},
+      "user": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.haloPSA": {
+    "default": "client",
+    "picks": {
+      "client": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "ticket": {"default": "delete", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "site": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "user": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.harvest": {
+    "default": "task",
+    "picks": {
+      "client": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "company": {"default": "get", "other": ["get"]},
+      "contact": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "estimate": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "expense": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "invoice": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "project": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "task": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "timeEntry": {"default": "getAll", "delete": ["delete", "deleteExternal"], "change": ["createByDuration", "createByStartEnd", "restartTime", "stopTime", "update"], "other": ["get", "getAll"]},
+      "user": {"default": "me", "access": ["create", "delete", "update"], "other": ["get", "getAll", "me"]}
+    }
+  },
+  "n8n-nodes-base.helpScout": {
+    "default": "conversation",
+    "picks": {
+      "conversation": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "customer": {"default": "create", "change": ["create", "properties", "update"], "other": ["get", "getAll"]},
+      "mailbox": {"default": "get", "other": ["get", "getAll"]},
+      "thread": {"default": "create", "change": ["create"], "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.highLevel": {
+    "default": "contact",
+    "picks": {
+      "contact": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll", "lookup"]},
+      "opportunity": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "task": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "calendar": {"default": "bookAppointment", "change": ["bookAppointment"], "other": ["getFreeSlots"]}
+    }
+  },
+  "n8n-nodes-base.homeAssistant": {
+    "default": "config",
+    "picks": {
+      "cameraProxy": {"default": "getScreenshot", "other": ["getScreenshot"]},
+      "config": {"default": "get", "other": ["get", "check"]},
+      "event": {"default": "getAll", "change": ["create"], "other": ["getAll"]},
+      "history": {"default": "getAll", "other": ["getAll"]},
+      "log": {"default": "getErroLogs", "other": ["getErroLogs", "getLogbookEntries"]},
+      "service": {"default": "getAll", "other": ["call", "getAll"]},
+      "state": {"default": "get", "change": ["upsert"], "other": ["get", "getAll"]},
+      "template": {"default": "create", "other": ["create"]}
+    }
+  },
+  "n8n-nodes-base.html": {
+    "picks": {
+      "": {"default": "generateHtmlTemplate", "other": ["generateHtmlTemplate", "extractHtmlContent", "convertToHtmlTable"]}
+    }
+  },
+  "n8n-nodes-base.htmlExtract": "other",
+  "n8n-nodes-base.httpRequest": {
+    "by": {"requestMethod": [1, 2], "method": [3, 4, 4.1, 4.2, 4.3, 4.4, 4.5]},
+    "picks": {
+      "": {"default": "GET", "delete": ["DELETE"], "other": ["GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "COPY", "MKCOL", "MOVE", "PROPFIND", "REPORT"]}
+    }
+  },
+  "n8n-nodes-base.hubspot": {
+    "default": ["deal", "contact"],
+    "picks": {
+      "contact": {"default": "upsert", "delete": ["delete"], "change": ["upsert"], "other": ["get", "getAll", "getRecentlyCreatedUpdated", "search"]},
+      "contactList": {"default": "add", "change": ["add", "remove"]},
+      "company": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll", "getRecentlyCreated", "getRecentlyModified", "searchByDomain", "getRecentlyCreatedUpdated"]},
+      "deal": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll", "getRecentlyCreated", "getRecentlyModified", "search", "getRecentlyCreatedUpdated"]},
+      "engagement": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "form": {"default": "getFields", "change": ["submit"], "other": ["getFields"]},
+      "ticket": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.humanticAi": {
+    "default": "profile",
+    "picks": {
+      "profile": {"default": "create", "change": ["create", "update"], "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.hunter": {
+    "picks": {
+      "": {"default": "domainSearch", "other": ["domainSearch", "emailFinder", "emailVerifier"]}
+    }
+  },
+  "n8n-nodes-base.iCal": {
+    "picks": {
+      "": {"default": "createEventFile", "other": ["createEventFile"]}
+    }
+  },
+  "n8n-nodes-base.if": "other",
+  "n8n-nodes-base.intercom": {
+    "default": "user",
+    "picks": {
+      "lead": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "user": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "company": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll", "users"]}
+    }
+  },
+  "n8n-nodes-base.invoiceNinja": {
+    "default": "client",
+    "picks": {
+      "client": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "invoice": {"default": "create", "delete": ["delete"], "change": ["create", "email"], "other": ["get", "getAll"]},
+      "task": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "payment": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "expense": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "quote": {"default": "create", "delete": ["delete"], "change": ["create", "email"], "other": ["get", "getAll"]},
+      "bank_transaction": {"default": "create", "delete": ["delete"], "change": ["create", "matchPayment"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.itemLists": {
+    "default": "itemList",
+    "picks": {
+      "": {"default": "splitOutItems", "other": ["aggregateItems", "limit", "removeDuplicates", "sort", "splitOutItems", "summarize"]},
+      "itemList": {"default": "splitOutItems", "other": ["concatenateItems", "limit", "removeDuplicates", "sort", "splitOutItems", "summarize"]}
+    }
+  },
+  "n8n-nodes-base.iterable": {
+    "default": "user",
+    "picks": {
+      "event": {"default": "track", "change": ["track"]},
+      "user": {"default": "upsert", "delete": ["delete"], "change": ["upsert"], "other": ["get"]},
+      "userList": {"default": "add", "change": ["add", "remove"]}
+    }
+  },
+  "n8n-nodes-base.jenkins": {
+    "default": "job",
+    "picks": {
+      "job": {"default": "trigger", "change": ["copy", "create"], "other": ["trigger", "triggerParams"]},
+      "instance": {"default": "safeRestart", "change": ["cancelQuietDown", "quietDown", "restart", "safeRestart", "safeExit", "exit"]},
+      "build": {"default": "getAll", "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.jinaAi": {
+    "default": "reader",
+    "picks": {
+      "reader": {"default": "read", "other": ["read", "search"]},
+      "research": {"default": "deepResearch", "other": ["deepResearch"]}
+    }
+  },
+  "n8n-nodes-base.jira": {
+    "default": "issue",
+    "picks": {
+      "issue": {"default": "create", "delete": ["delete"], "change": ["create", "notify", "update"], "other": ["changelog", "get", "getAll", "transitions"]},
+      "issueAttachment": {"default": "add", "delete": ["remove"], "change": ["add"], "other": ["get", "getAll"]},
+      "issueComment": {"default": "add", "delete": ["remove"], "change": ["add", "update"], "other": ["get", "getAll"]},
+      "user": {"default": "create", "access": ["create", "delete"], "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.jwt": {
+    "picks": {
+      "": {"default": "sign", "other": ["decode", "sign", "verify"]}
+    }
+  },
+  "n8n-nodes-base.kafka": "change",
+  "n8n-nodes-base.keap": {
+    "default": "company",
+    "picks": {
+      "company": {"default": "create", "change": ["create"], "other": ["getAll"]},
+      "contact": {"default": "upsert", "delete": ["delete"], "change": ["upsert"], "other": ["get", "getAll"]},
+      "contactNote": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "contactTag": {"default": "create", "change": ["create", "delete"], "other": ["getAll"]},
+      "ecommerceOrder": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "ecommerceProduct": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "email": {"default": "createRecord", "change": ["createRecord", "send"], "other": ["getAll"]},
+      "file": {"default": "delete", "delete": ["delete"], "change": ["upload"], "other": ["getAll"]}
+    },
+    "fields": {
+      "file.upload": {"isPublic": "access"}
+    }
+  },
+  "n8n-nodes-base.koBoToolbox": {
+    "default": "submission",
+    "picks": {
+      "form": {"default": "get", "change": ["redeploy"], "other": ["get", "getAll"]},
+      "hook": {"default": "getAll", "change": ["retryAll", "retryOne"], "other": ["get", "getAll", "getLogs"]},
+      "submission": {"default": "getAll", "delete": ["delete"], "change": ["setValidation"], "other": ["get", "getAll", "getValidation"]},
+      "file": {"default": "get", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.ldap": {
+    "picks": {
+      "": {"default": "search", "access": ["create", "delete", "rename", "update"], "other": ["compare", "search"]}
+    }
+  },
+  "n8n-nodes-base.lemlist": {
+    "default": "activity",
+    "picks": {
+      "activity": {"default": "getAll", "other": ["getAll"]},
+      "campaign": {"default": "getAll", "other": ["getAll", "getStats"]},
+      "lead": {"default": "create", "delete": ["delete"], "change": ["create", "unsubscribe"], "other": ["get"]},
+      "team": {"default": "get", "other": ["get", "getCredits"]},
+      "unsubscribe": {"default": "add", "delete": ["delete"], "change": ["add"], "other": ["getAll"]},
+      "enrich": {"default": "get", "other": ["get", "enrichLead", "enrichPerson"]}
+    }
+  },
+  "n8n-nodes-base.limit": "other",
+  "n8n-nodes-base.line": {
+    "default": "notification",
+    "picks": {
+      "notification": {"default": "send", "change": ["send"]}
+    }
+  },
+  "n8n-nodes-base.linear": {
+    "default": "issue",
+    "picks": {
+      "comment": {"default": "addComment", "change": ["addComment"]},
+      "issue": {"default": "create", "delete": ["delete"], "change": ["addLink", "create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.lingvaNex": {
+    "picks": {
+      "": {"default": "translate", "other": ["translate"]}
+    }
+  },
+  "n8n-nodes-base.linkedIn": {
+    "default": "post",
+    "picks": {
+      "post": {"default": "create", "change": ["create"]}
+    }
+  },
+  "n8n-nodes-base.loneScale": {
+    "default": "list",
+    "picks": {
+      "list": {"default": "create", "change": ["create"]},
+      "item": {"default": "add", "change": ["add"]},
+      "contact": {"default": "enrich", "other": ["enrich", "source"]},
+      "company": {"default": "search", "other": ["search"]}
+    }
+  },
+  "n8n-nodes-base.magento2": {
+    "default": "customer",
+    "picks": {
+      "customer": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "invoice": {"default": "create", "change": ["create"]},
+      "order": {"default": "cancel", "change": ["cancel", "ship"], "other": ["get", "getAll"]},
+      "product": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.mailcheck": {
+    "default": "email",
+    "picks": {
+      "email": {"default": "check", "other": ["check"]}
+    }
+  },
+  "n8n-nodes-base.mailchimp": {
+    "default": "member",
+    "picks": {
+      "member": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "memberTag": {"default": "create", "change": ["create", "delete"]},
+      "listGroup": {"default": "getAll", "other": ["getAll"]},
+      "campaign": {"default": "getAll", "delete": ["delete"], "change": ["replicate", "resend", "send"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.mailerLite": {
+    "default": "subscriber",
+    "picks": {
+      "subscriber": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.mailgun": "change",
+  "n8n-nodes-base.mailjet": {
+    "default": "email",
+    "picks": {
+      "email": {"default": "send", "change": ["send", "sendTemplate"]},
+      "sms": {"default": "send", "change": ["send"]}
+    }
+  },
+  "n8n-nodes-base.mandrill": {
+    "default": "message",
+    "picks": {
+      "message": {"default": "sendTemplate", "change": ["sendTemplate", "sendHtml"]}
+    }
+  },
+  "n8n-nodes-base.markdown": "other",
+  "n8n-nodes-base.marketstack": {
+    "default": "endOfDayData",
+    "picks": {
+      "endOfDayData": {"default": "getAll", "other": ["getAll"]},
+      "exchange": {"default": "get", "other": ["get"]},
+      "ticker": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.matrix": {
+    "default": "message",
+    "picks": {
+      "account": {"default": "me", "other": ["me"]},
+      "event": {"default": "get", "other": ["get"]},
+      "media": {"default": "upload", "change": ["upload"]},
+      "message": {"default": "create", "change": ["create"], "other": ["getAll"]},
+      "room": {"default": "create", "access": ["invite", "join", "kick", "leave"], "change": ["create"]},
+      "roomMember": {"default": "getAll", "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.mattermost": {
+    "default": "message",
+    "picks": {
+      "channel": {"default": "create", "delete": ["delete"], "access": ["addUser"], "change": ["create", "restore"], "other": ["members", "search", "statistics"]},
+      "message": {"default": "post", "delete": ["delete"], "change": ["post", "postEphemeral"]},
+      "reaction": {"default": "create", "change": ["create", "delete"], "other": ["getAll"]},
+      "user": {"default": "", "access": ["create", "deactive", "invite"], "other": ["getByEmail", "getById", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.mautic": {
+    "default": "contact",
+    "picks": {
+      "company": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "contact": {"default": "create", "delete": ["delete"], "change": ["create", "editContactPoint", "editDoNotContactList", "sendEmail", "update"], "other": ["get", "getAll"]},
+      "contactSegment": {"default": "add", "change": ["add", "remove"]},
+      "campaignContact": {"default": "add", "change": ["add", "remove"]},
+      "companyContact": {"default": "add", "change": ["add", "remove"]},
+      "segmentEmail": {"default": "send", "change": ["send"]}
+    }
+  },
+  "n8n-nodes-base.medium": {
+    "default": "post",
+    "picks": {
+      "post": {"default": "create", "change": ["create"]},
+      "publication": {"default": "publication", "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.merge": "other",
+  "n8n-nodes-base.messageAnAgent": "other",
+  "n8n-nodes-base.messageBird": {
+    "default": "sms",
+    "picks": {
+      "sms": {"default": "send", "change": ["send"]},
+      "balance": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.metabase": {
+    "default": "questions",
+    "picks": {
+      "questions": {"default": "getAll", "other": ["get", "getAll", "resultData"]},
+      "metrics": {"default": "getAll", "other": ["get", "getAll"]},
+      "databases": {"default": "getAll", "change": ["addNewDatasource"], "other": ["getAll", "getFields"]},
+      "alerts": {"default": "getAll", "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.microsoftDataverse": {
+    "default": "row",
+    "picks": {
+      "row": {"default": "getAll", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.microsoftDynamicsCrm": {
+    "default": "account",
+    "picks": {
+      "account": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.microsoftEntra": {
+    "default": "user",
+    "picks": {
+      "group": {"default": "getAll", "access": ["create", "delete", "update"], "other": ["get", "getAll"]},
+      "user": {"default": "getAll", "access": ["addGroup", "create", "delete", "removeGroup", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.microsoftExcel": {
+    "default": "workbook",
+    "picks": {
+      "workbook": {"default": ["create", "getAll"], "delete": ["deleteWorkbook"], "change": ["addWorksheet"], "other": ["getAll"]},
+      "worksheet": {"default": ["create", "getAll"], "delete": ["clear", "deleteWorksheet"], "change": ["append", "upsert", "update"], "other": ["getAll", "getContent", "readRows"]},
+      "table": {"default": ["addRow", "append"], "delete": ["deleteTable"], "change": ["addRow", "append", "convertToRange", "addTable"], "other": ["getColumns", "getRows", "lookup"]}
+    }
+  },
+  "n8n-nodes-base.microsoftExcelSharePoint": {
+    "default": "worksheet",
+    "picks": {
+      "worksheet": {"default": "readRows", "delete": ["clear", "deleteWorksheet"], "change": ["append", "upsert", "update"], "other": ["getAll", "readRows"]},
+      "table": {"default": "getAll", "delete": ["deleteTable"], "change": ["append", "convertToRange", "create"], "other": ["getColumns", "getAll", "getRows", "lookup"]},
+      "workbook": {"default": "addWorksheet", "delete": ["deleteWorkbook"], "change": ["addWorksheet"], "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.microsoftGraphSecurity": {
+    "default": "secureScore",
+    "picks": {
+      "secureScore": {"default": "get", "other": ["get", "getAll"]},
+      "secureScoreControlProfile": {"default": "get", "change": ["update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.microsoftOneDrive": {
+    "default": "file",
+    "picks": {
+      "file": {"default": "upload", "delete": ["delete"], "access": ["share"], "change": ["copy", "move", "rename", "upload"], "other": ["download", "get", "search"]},
+      "folder": {"default": "getChildren", "delete": ["delete"], "access": ["share"], "change": ["create", "move", "rename"], "other": ["getChildren", "search"]}
+    }
+  },
+  "n8n-nodes-base.microsoftOutlook": {
+    "default": "message",
+    "picks": {
+      "draft": {"default": "create", "delete": ["delete"], "change": ["create", "send", "update"], "other": ["get"]},
+      "message": {"default": "send", "delete": ["delete"], "change": ["move", "reply", "send", "update", "sendAndWait"], "other": ["get", "getAll", "getMime"]},
+      "messageAttachment": {"default": "add", "change": ["add"], "other": ["download", "get", "getAll"]},
+      "folder": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getChildren", "getAll"]},
+      "folderMessage": {"default": "getAll", "other": ["getAll"]},
+      "calendar": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "contact": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "event": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.microsoftSharePoint": {
+    "default": ["file", "list"],
+    "picks": {
+      "file": {"default": ["download", "upload"], "change": ["update", "upload"], "other": ["download"]},
+      "item": {"default": "getAll", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]},
+      "list": {"default": ["getAll", "get"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.microsoftSql": {
+    "picks": {
+      "": {"default": "insert", "delete": ["delete"], "change": ["insert", "update"], "other": ["executeQuery"]}
+    }
+  },
+  "n8n-nodes-base.microsoftTeams": {
+    "default": "channel",
+    "picks": {
+      "channel": {"default": "create", "delete": ["delete", "deleteChannel"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "channelMessage": {"default": "create", "delete": ["softDeleteMessage"], "change": ["create", "reply", "undoSoftDeleteMessage"], "other": ["getAll", "get", "getAllReplies"]},
+      "chatMessage": {"default": "create", "delete": ["softDeleteMessage"], "change": ["create", "sendAndWait", "undoSoftDeleteMessage"], "other": ["get", "getAll"]},
+      "task": {"default": "create", "delete": ["delete", "deleteTask"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "activityNotification": {"default": "send", "change": ["send"]},
+      "chat": {"default": "create", "change": ["create"], "other": ["get", "getAll"]},
+      "chatMember": {"default": "getAll", "access": ["add", "remove"], "other": ["getAll"]},
+      "onlineMeeting": {"default": "create", "delete": ["deleteMeeting"], "change": ["create", "createOrGet", "update"], "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.microsoftToDo": {
+    "default": "task",
+    "picks": {
+      "linkedResource": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "task": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "list": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.mindee": {
+    "default": "receipt",
+    "picks": {
+      "": {"default": "predict", "other": ["predict"]}
+    }
+  },
+  "n8n-nodes-base.misp": {
+    "default": "attribute",
+    "picks": {
+      "attribute": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll", "search"]},
+      "event": {"default": "create", "delete": ["delete"], "change": ["create", "publish", "unpublish", "update"], "other": ["get", "getAll", "search"]},
+      "eventTag": {"default": "add", "change": ["add", "remove"]},
+      "feed": {"default": "create", "change": ["create", "disable", "enable", "update"], "other": ["get", "getAll"]},
+      "galaxy": {"default": "get", "delete": ["delete"], "other": ["get", "getAll"]},
+      "noticelist": {"default": "get", "other": ["get", "getAll"]},
+      "object": {"default": "search", "other": ["search"]},
+      "organisation": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "tag": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["getAll"]},
+      "user": {"default": "create", "access": ["create", "delete", "update"], "other": ["get", "getAll"]},
+      "warninglist": {"default": "get", "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "attribute.update": {"updateFields.distribution": "access", "updateFields.sharing_group_id": "access"},
+      "event.update": {"updateFields.distribution": "access", "updateFields.sharing_group_id": "access"},
+      "feed.update": {"updateFields.distribution": "access"}
+    }
+  },
+  "n8n-nodes-base.mistralAi": {
+    "default": "document",
+    "picks": {
+      "document": {"default": "extractText", "other": ["extractText"]}
+    }
+  },
+  "n8n-nodes-base.mocean": {
+    "default": "sms",
+    "picks": {
+      "sms": {"default": "send", "change": ["send"]},
+      "voice": {"default": "send", "change": ["send"]}
+    }
+  },
+  "n8n-nodes-base.mondayCom": {
+    "default": "board",
+    "picks": {
+      "board": {"default": "create", "change": ["archive", "create"], "other": ["get", "getAll"]},
+      "boardColumn": {"default": "create", "change": ["create"], "other": ["getAll"]},
+      "boardGroup": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["getAll"]},
+      "boardItem": {"default": "create", "delete": ["delete"], "change": ["addUpdate", "changeColumnValue", "changeMultipleColumnValues", "create", "move"], "other": ["get", "getByColumnValue", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.mongoDb": {
+    "default": "document",
+    "picks": {
+      "document": {"default": "find", "delete": ["delete"], "change": ["findOneAndReplace", "findOneAndUpdate", "insert", "update"], "other": ["aggregate", "find"]},
+      "searchIndexes": {"default": "createSearchIndex", "delete": ["dropSearchIndex"], "change": ["createSearchIndex", "updateSearchIndex"], "other": ["listSearchIndexes"]}
+    }
+  },
+  "n8n-nodes-base.monicaCrm": {
+    "default": "contact",
+    "picks": {
+      "activity": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "call": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "contact": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "contactField": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get"]},
+      "contactTag": {"default": "add", "change": ["add", "remove"]},
+      "conversation": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get"]},
+      "conversationMessage": {"default": "add", "change": ["add", "update"]},
+      "journalEntry": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "note": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "reminder": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "tag": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "task": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.moveBinaryData": "other",
+  "n8n-nodes-base.mqtt": "change",
+  "n8n-nodes-base.msg91": {
+    "default": "sms",
+    "picks": {
+      "sms": {"default": "send", "change": ["send"]}
+    }
+  },
+  "n8n-nodes-base.mySql": {
+    "default": ["", "database"],
+    "picks": {
+      "": {"default": "insert", "change": ["insert", "update"], "other": ["executeQuery"]},
+      "database": {"default": "insert", "delete": ["deleteTable"], "change": ["insert", "upsert", "update"], "other": ["executeQuery", "select"]}
+    }
+  },
+  "n8n-nodes-base.n8n": {
+    "default": "workflow",
+    "picks": {
+      "audit": {"default": "generate", "other": ["generate"]},
+      "credential": {"default": "create", "access": ["create", "delete"], "other": ["getSchema"]},
+      "execution": {"default": "getAll", "delete": ["delete"], "other": ["get", "getAll"]},
+      "workflow": {"default": "getAll", "delete": ["delete"], "change": ["activate", "create", "deactivate", "update"], "other": ["get", "getAll", "getVersion"]}
+    }
+  },
+  "n8n-nodes-base.n8nTrainingCustomerDatastore": {
+    "picks": {
+      "": {"default": "getOnePerson", "other": ["getOnePerson", "getAllPeople"]}
+    }
+  },
+  "n8n-nodes-base.n8nTrainingCustomerMessenger": "other",
+  "n8n-nodes-base.nasa": {
+    "default": "astronomyPictureOfTheDay",
+    "picks": {
+      "astronomyPictureOfTheDay": {"default": "get", "other": ["get"]},
+      "asteroidNeoFeed": {"default": "get", "other": ["get"]},
+      "asteroidNeoLookup": {"default": "get", "other": ["get"]},
+      "asteroidNeoBrowse": {"default": "getAll", "other": ["getAll"]},
+      "donkiCoronalMassEjection": {"default": "get", "other": ["get"]},
+      "donkiGeomagneticStorm": {"default": "get", "other": ["get"]},
+      "donkiInterplanetaryShock": {"default": "get", "other": ["get"]},
+      "donkiSolarFlare": {"default": "get", "other": ["get"]},
+      "donkiSolarEnergeticParticle": {"default": "get", "other": ["get"]},
+      "donkiMagnetopauseCrossing": {"default": "get", "other": ["get"]},
+      "donkiRadiationBeltEnhancement": {"default": "get", "other": ["get"]},
+      "donkiHighSpeedStream": {"default": "get", "other": ["get"]},
+      "donkiWsaEnlilSimulation": {"default": "get", "other": ["get"]},
+      "donkiNotifications": {"default": "get", "other": ["get"]},
+      "earthImagery": {"default": "get", "other": ["get"]},
+      "earthAssets": {"default": "get", "other": ["get"]},
+      "inSightMarsWeatherService": {"default": "get", "other": ["get"]},
+      "imageAndVideoLibrary": {"default": "get", "other": ["get"]},
+      "techTransfer": {"default": "get", "other": ["get"]},
+      "twoLineElementSet": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.netlify": {
+    "default": "deploy",
+    "picks": {
+      "deploy": {"default": "getAll", "change": ["cancel", "create"], "other": ["get", "getAll"]},
+      "site": {"default": "delete", "delete": ["delete"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.nextCloud": {
+    "default": "file",
+    "picks": {
+      "file": {"default": "upload", "delete": ["delete"], "access": ["share"], "change": ["copy", "move", "upload"], "other": ["download"]},
+      "folder": {"default": "create", "delete": ["delete"], "access": ["share"], "change": ["copy", "create", "move"], "other": ["list"]},
+      "user": {"default": "create", "access": ["create", "delete", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.noOp": "other",
+  "n8n-nodes-base.nocoDb": {
+    "default": "row",
+    "picks": {
+      "row": {"default": "get", "delete": ["delete"], "change": ["create", "update", "upsert", "upload"], "other": ["get", "getAll", "search", "count"]},
+      "base": {"default": "get", "other": ["getAll", "get"]},
+      "linkrow": {"default": "list", "change": ["link", "unlink"], "other": ["list"]}
+    }
+  },
+  "n8n-nodes-base.notion": {
+    "default": "page",
+    "picks": {
+      "block": {"default": "append", "change": ["append"], "other": ["getAll", "getMarkdown"]},
+      "database": {"default": "get", "other": ["get", "getAll", "search"]},
+      "databasePage": {"default": "create", "change": ["create", "update"], "other": ["getAll", "get"]},
+      "page": {"default": "create", "delete": ["archive"], "change": ["create", "updateMarkdown"], "other": ["get", "search", "getMarkdown"]},
+      "user": {"default": "get", "other": ["get", "getAll"]},
+      "dataSource": {"default": "get", "other": ["get", "search"]}
+    }
+  },
+  "n8n-nodes-base.npm": {
+    "default": "package",
+    "picks": {
+      "package": {"default": "getMetadata", "other": ["getMetadata", "getVersions", "search"]},
+      "distTag": {"default": "getMany", "change": ["update"], "other": ["getMany"]}
+    }
+  },
+  "n8n-nodes-base.odoo": {
+    "default": "contact",
+    "picks": {
+      "custom": {"default": ["create", "getAll"], "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "opportunity": {"default": ["create", "getAll"], "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "contact": {"default": ["create", "getAll"], "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "note": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "activity": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.okta": {
+    "default": "user",
+    "picks": {
+      "user": {"default": "getAll", "access": ["create", "delete", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.oneSimpleApi": {
+    "default": "website",
+    "picks": {
+      "website": {"default": "pdf", "other": ["pdf", "seo", "screenshot"]},
+      "socialProfile": {"default": "instagramProfile", "other": ["instagramProfile", "spotifyArtistProfile"]},
+      "information": {"default": "exchangeRate", "other": ["exchangeRate", "imageMetadata"]},
+      "utility": {"default": "validateEmail", "other": ["expandURL", "qrCode", "validateEmail"]}
+    }
+  },
+  "n8n-nodes-base.onfleet": {
+    "default": "task",
+    "picks": {
+      "admin": {"default": "getAll", "access": ["create", "delete", "update"], "other": ["getAll"]},
+      "container": {"default": "get", "change": ["addTask", "updateTask"], "other": ["get"]},
+      "destination": {"default": "get", "change": ["create"], "other": ["get"]},
+      "hub": {"default": "getAll", "change": ["create", "update"], "other": ["getAll"]},
+      "organization": {"default": "get", "other": ["get", "getDelegatee"]},
+      "recipient": {"default": "get", "change": ["create", "update"], "other": ["get"]},
+      "task": {"default": "get", "delete": ["delete"], "change": ["clone", "complete", "create", "update"], "other": ["get", "getAll"]},
+      "team": {"default": "getAll", "delete": ["delete"], "access": ["create", "update"], "change": ["autoDispatch"], "other": ["get", "getAll", "getTimeEstimates"]},
+      "worker": {"default": "get", "access": ["create", "delete", "update"], "other": ["get", "getAll", "getSchedule"]}
+    }
+  },
+  "n8n-nodes-base.openAi": {
+    "default": "text",
+    "picks": {
+      "chat": {"default": "complete", "other": ["complete"]},
+      "image": {"default": "create", "other": ["create"]},
+      "text": {"default": "complete", "other": ["complete", "edit", "moderate"]}
+    }
+  },
+  "n8n-nodes-base.openThesaurus": {
+    "picks": {
+      "": {"default": "getSynonyms", "other": ["getSynonyms"]}
+    }
+  },
+  "n8n-nodes-base.openWeatherMap": {
+    "picks": {
+      "": {"default": "currentWeather", "other": ["currentWeather", "5DayForecast"]}
+    }
+  },
+  "n8n-nodes-base.oracleDatabase": {
+    "default": "database",
+    "picks": {
+      "database": {"default": "insert", "delete": ["deleteTable"], "change": ["insert", "upsert", "update"], "other": ["execute", "select"]}
+    }
+  },
+  "n8n-nodes-base.orbit": {
+    "default": "member",
+    "picks": {
+      "activity": {"default": "create", "change": ["create"], "other": ["getAll"]},
+      "member": {"default": "get", "delete": ["delete"], "change": ["upsert", "update"], "other": ["get", "getAll", "lookup"]},
+      "note": {"default": "create", "change": ["create", "update"], "other": ["getAll"]},
+      "post": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.oura": {
+    "default": "summary",
+    "picks": {
+      "profile": {"default": "get", "other": ["get"]},
+      "summary": {"default": "getSleep", "other": ["getActivity", "getReadiness", "getSleep"]}
+    }
+  },
+  "n8n-nodes-base.paddle": {
+    "default": "coupon",
+    "picks": {
+      "coupon": {"default": "create", "change": ["create", "update"], "other": ["getAll"]},
+      "payment": {"default": "getAll", "change": ["reschedule"], "other": ["getAll"]},
+      "plan": {"default": "get", "other": ["get", "getAll"]},
+      "product": {"default": "getAll", "other": ["getAll"]},
+      "user": {"default": "getAll", "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.pagerDuty": {
+    "default": "incident",
+    "picks": {
+      "incident": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "incidentNote": {"default": "create", "change": ["create"], "other": ["getAll"]},
+      "logEntry": {"default": "get", "other": ["get", "getAll"]},
+      "user": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.payPal": {
+    "default": "payout",
+    "picks": {
+      "payout": {"default": "create", "change": ["create"], "other": ["get"]},
+      "payoutItem": {"default": "get", "change": ["cancel"], "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.peekalink": {
+    "picks": {
+      "": {"default": "preview", "other": ["isAvailable", "preview"]}
+    }
+  },
+  "n8n-nodes-base.perplexity": {
+    "default": ["chat", "agent"],
+    "picks": {
+      "agent": {"default": "createResponse", "other": ["createResponse"]},
+      "chat": {"default": "complete", "other": ["complete"]},
+      "embedding": {"default": "createEmbedding", "other": ["createEmbedding", "createContextualized"]},
+      "search": {"default": "search", "other": ["search"]}
+    }
+  },
+  "n8n-nodes-base.phantombuster": {
+    "default": "agent",
+    "picks": {
+      "agent": {"default": "launch", "delete": ["delete"], "other": ["get", "getAll", "getOutput", "launch", "launchSync"]}
+    }
+  },
+  "n8n-nodes-base.philipsHue": {
+    "default": "light",
+    "picks": {
+      "light": {"default": "update", "delete": ["delete"], "change": ["update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.pipedrive": {
+    "default": "deal",
+    "picks": {
+      "activity": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "deal": {"default": "create", "delete": ["delete"], "change": ["create", "duplicate", "update"], "other": ["get", "getAll", "search"]},
+      "dealActivity": {"default": "getAll", "other": ["getAll"]},
+      "dealProduct": {"default": "add", "change": ["add", "remove", "update"], "other": ["getAll"]},
+      "file": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["download", "get"]},
+      "lead": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "note": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "organization": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll", "search"]},
+      "person": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll", "search"]},
+      "product": {"default": ["getAll", "create"], "delete": ["delete"], "change": ["create", "update"], "other": ["getAll", "get", "search"]}
+    },
+    "fields": {
+      "deal.update": {"updateFields.visible_to": "access"},
+      "lead.update": {"updateFields.visible_to": "access"},
+      "organization.update": {"updateFields.visible_to": "access"},
+      "person.update": {"updateFields.visible_to": "access"},
+      "product.update": {"updateFields.visible_to": "access"}
+    }
+  },
+  "n8n-nodes-base.plivo": {
+    "default": "sms",
+    "picks": {
+      "sms": {"default": "send", "change": ["send"]},
+      "mms": {"default": "send", "change": ["send"]},
+      "call": {"default": "make", "change": ["make"]}
+    }
+  },
+  "n8n-nodes-base.postBin": {
+    "default": "bin",
+    "picks": {
+      "bin": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get"]},
+      "request": {"default": "get", "delete": ["removeFirst"], "change": ["send"], "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.postHog": {
+    "default": "event",
+    "picks": {
+      "alias": {"default": "create", "change": ["create"]},
+      "event": {"default": "create", "change": ["create"]},
+      "identity": {"default": "create", "change": ["create"]},
+      "track": {"default": "page", "change": ["page", "screen"]}
+    }
+  },
+  "n8n-nodes-base.postgres": {
+    "default": ["", "database"],
+    "picks": {
+      "": {"default": "insert", "change": ["insert", "update"], "other": ["executeQuery"]},
+      "database": {"default": "insert", "delete": ["deleteTable"], "change": ["insert", "upsert", "update"], "other": ["executeQuery", "select"]}
+    }
+  },
+  "n8n-nodes-base.profitWell": {
+    "default": "metric",
+    "picks": {
+      "company": {"default": "getSetting", "other": ["getSetting"]},
+      "metric": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.pushbullet": {
+    "default": "push",
+    "picks": {
+      "push": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.pushcut": {
+    "default": "notification",
+    "picks": {
+      "notification": {"default": "send", "change": ["send"]}
+    }
+  },
+  "n8n-nodes-base.pushover": {
+    "default": "message",
+    "picks": {
+      "message": {"default": "push", "change": ["push"]}
+    }
+  },
+  "n8n-nodes-base.questDb": {
+    "picks": {
+      "": {"default": "insert", "change": ["insert"], "other": ["executeQuery"]}
+    }
+  },
+  "n8n-nodes-base.quickChart": "other",
+  "n8n-nodes-base.quickbase": {
+    "default": "record",
+    "picks": {
+      "field": {"default": "getAll", "other": ["getAll"]},
+      "file": {"default": "download", "delete": ["delete"], "other": ["download"]},
+      "record": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["getAll"]},
+      "report": {"default": "get", "other": ["get", "run"]}
+    }
+  },
+  "n8n-nodes-base.quickbooks": {
+    "default": "customer",
+    "picks": {
+      "bill": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "customer": {"default": "get", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "employee": {"default": "get", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "estimate": {"default": "get", "delete": ["delete"], "change": ["create", "send", "update"], "other": ["get", "getAll"]},
+      "invoice": {"default": "get", "delete": ["delete", "void"], "change": ["create", "send", "update"], "other": ["get", "getAll"]},
+      "item": {"default": "get", "other": ["get", "getAll"]},
+      "payment": {"default": "get", "delete": ["delete", "void"], "change": ["create", "send", "update"], "other": ["get", "getAll"]},
+      "purchase": {"default": "get", "other": ["get", "getAll"]},
+      "transaction": {"default": "getReport", "other": ["getReport"]},
+      "vendor": {"default": "get", "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.rabbitmq": {
+    "picks": {
+      "": {"default": "sendMessage", "delete": ["deleteMessage"], "change": ["sendMessage"]}
+    }
+  },
+  "n8n-nodes-base.raindrop": {
+    "default": "collection",
+    "picks": {
+      "bookmark": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "collection": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "tag": {"default": "get", "delete": ["delete"], "other": ["getAll"]},
+      "user": {"default": "get", "other": ["get"]}
+    },
+    "fields": {
+      "collection.update": {"updateFields.public": "access"}
+    }
+  },
+  "n8n-nodes-base.readBinaryFile": "other",
+  "n8n-nodes-base.readBinaryFiles": "other",
+  "n8n-nodes-base.readPDF": "other",
+  "n8n-nodes-base.readWriteFile": {
+    "picks": {
+      "": {"default": "read", "change": ["write"], "other": ["read"]}
+    }
+  },
+  "n8n-nodes-base.reddit": {
+    "default": "post",
+    "picks": {
+      "postComment": {"default": "create", "delete": ["delete"], "change": ["create", "reply"], "other": ["getAll"]},
+      "profile": {"default": "get", "other": ["get"]},
+      "subreddit": {"default": "get", "other": ["get", "getAll"]},
+      "post": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll", "search"]},
+      "user": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.redis": {
+    "picks": {
+      "": {"default": "info", "delete": ["delete", "pop"], "change": ["incr", "keys", "publish", "push", "set"], "other": ["get", "info", "llen"]}
+    }
+  },
+  "n8n-nodes-base.removeDuplicates": {
+    "picks": {
+      "": {"default": "removeDuplicateInputItems", "change": ["clearDeduplicationHistory"], "other": ["removeDuplicateInputItems", "removeItemsSeenInPreviousExecutions"]}
+    }
+  },
+  "n8n-nodes-base.renameKeys": "other",
+  "n8n-nodes-base.respondToWebhook": "other",
+  "n8n-nodes-base.rocketchat": {
+    "default": "chat",
+    "picks": {
+      "chat": {"default": "postMessage", "change": ["postMessage"]},
+      "subscriptions": {"default": "get", "other": ["get", "read"]},
+      "dm": {"default": "messages", "other": ["messages"]}
+    }
+  },
+  "n8n-nodes-base.rssFeedRead": "other",
+  "n8n-nodes-base.rundeck": {
+    "default": "job",
+    "picks": {
+      "": {"default": "execute", "other": ["execute", "getMetadata"]}
+    }
+  },
+  "n8n-nodes-base.s3": {
+    "default": "file",
+    "picks": {
+      "bucket": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["getAll", "search"]},
+      "folder": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["getAll"]},
+      "file": {"default": "download", "delete": ["delete"], "change": ["copy", "upload"], "other": ["download", "getAll"]}
+    },
+    "fields": {
+      "bucket.create": {"additionalFields.acl": "access", "additionalFields.grantFullControl": "access", "additionalFields.grantRead": "access", "additionalFields.grantReadAcp": "access", "additionalFields.grantWrite": "access", "additionalFields.grantWriteAcp": "access"},
+      "file.copy": {"additionalFields.acl": "access", "additionalFields.grantFullControl": "access", "additionalFields.grantRead": "access", "additionalFields.grantReadAcp": "access", "additionalFields.grantWriteAcp": "access"},
+      "file.upload": {"additionalFields.acl": "access", "additionalFields.grantFullControl": "access", "additionalFields.grantRead": "access", "additionalFields.grantReadAcp": "access", "additionalFields.grantWriteAcp": "access"}
+    }
+  },
+  "n8n-nodes-base.salesforce": {
+    "default": "lead",
+    "picks": {
+      "lead": {"default": "create", "delete": ["delete"], "change": ["addToCampaign", "addNote", "create", "upsert", "update"], "other": ["get", "getAll", "getSummary"]},
+      "contact": {"default": "create", "delete": ["delete"], "change": ["addToCampaign", "addNote", "create", "upsert", "update"], "other": ["get", "getAll", "getSummary"]},
+      "customObject": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]},
+      "document": {"default": "upload", "change": ["upload"]},
+      "opportunity": {"default": "create", "delete": ["delete"], "change": ["addNote", "create", "upsert", "update"], "other": ["get", "getAll", "getSummary"]},
+      "account": {"default": "create", "delete": ["delete"], "change": ["addNote", "create", "upsert", "update"], "other": ["get", "getAll", "getSummary"]},
+      "search": {"default": "query", "other": ["query"]},
+      "case": {"default": "create", "delete": ["delete"], "change": ["addComment", "create", "update"], "other": ["get", "getAll", "getSummary"]},
+      "task": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll", "getSummary"]},
+      "attachment": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll", "getSummary"]},
+      "user": {"default": "get", "other": ["get", "getAll"]},
+      "flow": {"default": "invoke", "other": ["getAll", "invoke"]}
+    },
+    "fields": {
+      "attachment.update": {"updateFields.isPrivate": "access"}
+    }
+  },
+  "n8n-nodes-base.salesmate": {
+    "default": "activity",
+    "picks": {
+      "company": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "activity": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "deal": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.seaTable": {
+    "default": "row",
+    "picks": {
+      "": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "row": {"default": "create", "delete": ["remove"], "change": ["create", "lock", "unlock", "update"], "other": ["get", "list", "search"]},
+      "base": {"default": "snapshot", "change": ["snapshot"], "other": ["metadata", "collaborator"]},
+      "link": {"default": "add", "change": ["add", "remove"], "other": ["list"]},
+      "asset": {"default": "upload", "change": ["upload"], "other": ["getPublicURL"]}
+    }
+  },
+  "n8n-nodes-base.securityScorecard": {
+    "default": "company",
+    "picks": {
+      "company": {"default": "getFactor", "other": ["getFactor", "getFactorHistorical", "getHistoricalScore", "getScorecard", "getScorePlan"]},
+      "industry": {"default": "getFactor", "other": ["getFactor", "getFactorHistorical", "getScore"]},
+      "invite": {"default": "create", "access": ["create"]},
+      "portfolio": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["getAll"]},
+      "portfolioCompany": {"default": "add", "change": ["add", "remove"], "other": ["getAll"]},
+      "report": {"default": "getAll", "other": ["download", "generate", "getAll"]}
+    },
+    "fields": {
+      "portfolio.update": {"privacy": "access"}
+    }
+  },
+  "n8n-nodes-base.segment": {
+    "default": "identify",
+    "picks": {
+      "group": {"default": "add", "change": ["add"]},
+      "identify": {"default": "create", "change": ["create"]},
+      "track": {"default": "event", "change": ["event", "page"]}
+    }
+  },
+  "n8n-nodes-base.sendGrid": {
+    "default": "list",
+    "picks": {
+      "list": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "contact": {"default": "upsert", "delete": ["delete"], "change": ["upsert"], "other": ["get", "getAll"]},
+      "mail": {"default": "send", "change": ["send"]}
+    }
+  },
+  "n8n-nodes-base.sendInBlue": {
+    "default": "email",
+    "picks": {
+      "attribute": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["getAll"]},
+      "sender": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["getAll"]},
+      "contact": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]},
+      "email": {"default": "send", "change": ["send", "sendTemplate"]}
+    }
+  },
+  "n8n-nodes-base.sendy": {
+    "default": "subscriber",
+    "picks": {
+      "campaign": {"default": "create", "change": ["create"]},
+      "subscriber": {"default": "add", "delete": ["delete"], "change": ["add", "remove"], "other": ["count", "status"]}
+    }
+  },
+  "n8n-nodes-base.sentryIo": {
+    "default": "event",
+    "picks": {
+      "event": {"default": "get", "other": ["get", "getAll"]},
+      "issue": {"default": "get", "delete": ["delete"], "change": ["update"], "other": ["get", "getAll"]},
+      "organization": {"default": "get", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "project": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "release": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "team": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "issue.update": {"additionalFields.isPublic": "access"}
+    }
+  },
+  "n8n-nodes-base.serviceNow": {
+    "default": "user",
+    "picks": {
+      "attachment": {"default": "upload", "delete": ["delete"], "change": ["upload"], "other": ["get", "getAll"]},
+      "businessService": {"default": "getAll", "other": ["getAll"]},
+      "configurationItems": {"default": "getAll", "other": ["getAll"]},
+      "department": {"default": "getAll", "other": ["getAll"]},
+      "dictionary": {"default": "getAll", "other": ["getAll"]},
+      "incident": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "tableRecord": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "user": {"default": "get", "access": ["create", "delete", "update"], "other": ["get", "getAll"]},
+      "userGroup": {"default": "getAll", "other": ["getAll"]},
+      "userRole": {"default": "getAll", "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.set": "other",
+  "n8n-nodes-base.shopify": {
+    "default": "order",
+    "picks": {
+      "order": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "product": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.signl4": {
+    "default": "alert",
+    "picks": {
+      "alert": {"default": "send", "change": ["send", "resolve"]}
+    }
+  },
+  "n8n-nodes-base.simulate": "other",
+  "n8n-nodes-base.slack": {
+    "default": "message",
+    "picks": {
+      "channel": {"default": "create", "access": ["invite", "join", "kick", "leave"], "change": ["archive", "close", "create", "open", "rename", "replies", "setPurpose", "setTopic", "unarchive"], "other": ["get", "getAll", "history", "member"]},
+      "message": {"default": "post", "delete": ["delete", "deleteScheduled"], "change": ["post", "postEphemeral", "update", "schedule", "sendAndWait"], "other": ["getPermalink", "getManyScheduled", "search"]},
+      "star": {"default": "add", "change": ["add", "delete"], "other": ["getAll"]},
+      "file": {"default": "upload", "change": ["upload"], "other": ["get", "getAll"]},
+      "reaction": {"default": "add", "change": ["add", "remove"], "other": ["get"]},
+      "user": {"default": "info", "change": ["updateProfile"], "other": ["info", "getAll", "getPresence", "getProfile", "lookupByEmail"]},
+      "userGroup": {"default": "create", "access": ["updateUsers"], "change": ["create", "disable", "enable", "update"], "other": ["getAll", "getUsers"]},
+      "userProfile": {"default": "get", "change": ["update"], "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.sms77": {
+    "default": "sms",
+    "picks": {
+      "sms": {"default": "send", "change": ["send"]},
+      "voice": {"default": "send", "change": ["send"]}
+    }
+  },
+  "n8n-nodes-base.snowflake": {
+    "picks": {
+      "": {"default": "insert", "change": ["insert", "update"], "other": ["executeQuery"]}
+    }
+  },
+  "n8n-nodes-base.sort": "other",
+  "n8n-nodes-base.splitInBatches": "other",
+  "n8n-nodes-base.splitOut": "other",
+  "n8n-nodes-base.splunk": {
+    "default": ["searchJob", "search"],
+    "picks": {
+      "firedAlert": {"default": "getReport", "other": ["getReport"]},
+      "searchConfiguration": {"default": "delete", "delete": ["delete"], "other": ["get", "getAll"]},
+      "searchJob": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "searchResult": {"default": "getAll", "other": ["getAll"]},
+      "user": {"default": "create", "access": ["create", "delete", "update", "deleteUser"], "other": ["get", "getAll"]},
+      "alert": {"default": "getReport", "other": ["getReport", "getMetrics"]},
+      "report": {"default": "getAll", "delete": ["deleteReport"], "change": ["create"], "other": ["get", "getAll"]},
+      "search": {"default": "create", "delete": ["deleteJob"], "change": ["create"], "other": ["get", "getAll", "getResult"]}
+    }
+  },
+  "n8n-nodes-base.spotify": {
+    "default": "player",
+    "picks": {
+      "player": {"default": "addSongToQueue", "change": ["addSongToQueue", "nextSong", "pause", "previousSong", "resume", "volume", "startMusic"], "other": ["currentlyPlaying", "recentlyPlayed"]},
+      "album": {"default": "get", "other": ["get", "getNewReleases", "getTracks", "search"]},
+      "artist": {"default": "get", "other": ["get", "getAlbums", "getRelatedArtists", "getTopTracks", "search"]},
+      "playlist": {"default": "add", "delete": ["delete"], "change": ["add", "create"], "other": ["get", "getUserPlaylists", "getTracks", "search"]},
+      "track": {"default": "get", "other": ["get", "getAudioFeatures", "search"]},
+      "library": {"default": "getLikedTracks", "other": ["getLikedTracks"]},
+      "myData": {"default": "getFollowingArtists", "other": ["getFollowingArtists"]}
+    }
+  },
+  "n8n-nodes-base.spreadsheetFile": {
+    "picks": {
+      "": {"default": "fromFile", "other": ["fromFile", "toFile"]}
+    }
+  },
+  "n8n-nodes-base.ssh": {
+    "default": "command",
+    "picks": {
+      "command": {"default": "execute", "other": ["execute"]},
+      "file": {"default": "upload", "change": ["upload"], "other": ["download"]}
+    }
+  },
+  "n8n-nodes-base.stackby": {
+    "picks": {
+      "": {"default": "append", "delete": ["delete"], "change": ["append"], "other": ["list", "read"]}
+    }
+  },
+  "n8n-nodes-base.stickyNote": "other",
+  "n8n-nodes-base.stopAndError": "other",
+  "n8n-nodes-base.storyblok": {
+    "default": "story",
+    "picks": {
+      "story": {"default": "get", "delete": ["delete"], "change": ["publish", "unpublish"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.strapi": {
+    "default": "entry",
+    "picks": {
+      "entry": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.strava": {
+    "default": "activity",
+    "picks": {
+      "activity": {"default": "create", "change": ["create", "update"], "other": ["get", "getComments", "getKudos", "getLaps", "getAll", "getStreams", "getZones"]}
+    }
+  },
+  "n8n-nodes-base.stripe": {
+    "default": "balance",
+    "picks": {
+      "balance": {"default": "get", "other": ["get"]},
+      "customerCard": {"default": "get", "delete": ["remove"], "change": ["add"], "other": ["get"]},
+      "charge": {"default": "get", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "coupon": {"default": "create", "change": ["create"], "other": ["getAll"]},
+      "customer": {"default": "get", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "meterEvent": {"default": "create", "change": ["create"]},
+      "source": {"default": "get", "delete": ["delete"], "change": ["create"], "other": ["get"]},
+      "token": {"default": "create", "change": ["create"]}
+    }
+  },
+  "n8n-nodes-base.summarize": "other",
+  "n8n-nodes-base.supabase": {
+    "default": "row",
+    "picks": {
+      "row": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.switch": "other",
+  "n8n-nodes-base.syncroMsp": {
+    "default": "contact",
+    "picks": {
+      "customer": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "ticket": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "contact": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "rmm": {"default": "getAll", "delete": ["delete"], "change": ["create", "mute"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.taiga": {
+    "default": "issue",
+    "picks": {
+      "epic": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "issue": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "task": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "userStory": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.tapfiliate": {
+    "default": "affiliate",
+    "picks": {
+      "affiliate": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "affiliateMetadata": {"default": "add", "delete": ["remove"], "change": ["add", "update"]},
+      "programAffiliate": {"default": "add", "change": ["add", "approve", "disapprove"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.telegram": {
+    "default": "message",
+    "picks": {
+      "chat": {"default": "get", "access": ["leave"], "change": ["setDescription", "setTitle"], "other": ["get", "administrators", "member"]},
+      "callback": {"default": "answerQuery", "change": ["answerQuery", "answerInlineQuery"]},
+      "file": {"default": "get", "other": ["get"]},
+      "message": {"default": "sendMessage", "delete": ["deleteMessage"], "change": ["editMessageText", "pinChatMessage", "sendAnimation", "sendAudio", "sendChatAction", "sendDocument", "sendLocation", "sendMediaGroup", "sendMessage", "sendMessageDraft", "sendRichMessage", "sendRichMessageDraft", "sendAndWait", "sendPhoto", "sendSticker", "sendVideo", "unpinChatMessage"]}
+    }
+  },
+  "n8n-nodes-base.theHive": {
+    "default": "alert",
+    "picks": {
+      "log": {"default": "getAll", "change": ["create", "executeResponder"], "other": ["getAll", "get"]},
+      "alert": {"default": "create", "change": ["create", "executeResponder", "markAsRead", "markAsUnread", "merge", "promote", "update"], "other": ["count", "get", "getAll"]},
+      "observable": {"default": "getAll", "change": ["create", "executeAnalyzer", "executeResponder", "update"], "other": ["count", "getAll", "get", "search"]},
+      "task": {"default": "getAll", "change": ["create", "executeResponder", "update"], "other": ["count", "getAll", "get", "search"]},
+      "case": {"default": "getAll", "change": ["create", "executeResponder", "update"], "other": ["count", "getAll", "get"]}
+    }
+  },
+  "n8n-nodes-base.theHiveProject": {
+    "default": "alert",
+    "picks": {
+      "alert": {"default": "create", "delete": ["deleteAlert"], "change": ["create", "executeResponder", "merge", "promote", "update", "status"], "other": ["get", "search"]},
+      "case": {"default": "create", "delete": ["deleteAttachment", "deleteCase"], "change": ["addAttachment", "create", "executeResponder", "update"], "other": ["get", "getAttachment", "getTimeline", "search"]},
+      "comment": {"default": "add", "delete": ["deleteComment"], "change": ["add", "update"], "other": ["search"]},
+      "log": {"default": "create", "delete": ["deleteLog", "deleteAttachment"], "change": ["addAttachment", "create", "executeResponder"], "other": ["get", "search"]},
+      "observable": {"default": "create", "delete": ["deleteObservable"], "change": ["create", "executeAnalyzer", "executeResponder", "update"], "other": ["get", "search"]},
+      "page": {"default": "create", "delete": ["deletePage"], "change": ["create", "update"], "other": ["search"]},
+      "query": {"default": "executeQuery", "other": ["executeQuery"]},
+      "task": {"default": "create", "delete": ["deleteTask"], "change": ["create", "executeResponder", "update"], "other": ["get", "search"]}
+    }
+  },
+  "n8n-nodes-base.timeSaved": "other",
+  "n8n-nodes-base.timescaleDb": {
+    "picks": {
+      "": {"default": "insert", "change": ["insert", "update"], "other": ["executeQuery"]}
+    }
+  },
+  "n8n-nodes-base.todoist": {
+    "default": "task",
+    "picks": {
+      "task": {"default": "create", "delete": ["delete"], "change": ["close", "create", "move", "reopen", "update", "quickAdd"], "other": ["get", "getAll"]},
+      "project": {"default": "create", "delete": ["delete"], "change": ["archive", "create", "unarchive", "update"], "other": ["get", "getCollaborators", "getAll"]},
+      "section": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "comment": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "label": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "reminder": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["getAll"]}
+    }
+  },
+  "n8n-nodes-base.totp": {
+    "picks": {
+      "": {"default": "generateSecret", "other": ["generateSecret"]}
+    }
+  },
+  "n8n-nodes-base.travisCi": {
+    "default": "build",
+    "picks": {
+      "build": {"default": "cancel", "change": ["cancel"], "other": ["get", "getAll", "restart", "trigger"]}
+    }
+  },
+  "n8n-nodes-base.trello": {
+    "default": "card",
+    "picks": {
+      "attachment": {"default": "getAll", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "board": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get"]},
+      "boardMember": {"default": "add", "access": ["add", "invite", "remove"], "other": ["getAll"]},
+      "card": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get"]},
+      "cardComment": {"default": "create", "delete": ["delete"], "change": ["create", "update"]},
+      "checklist": {"default": "getAll", "delete": ["delete", "deleteCheckItem"], "change": ["create", "createCheckItem", "updateCheckItem"], "other": ["get", "getCheckItem", "completedCheckItems", "getAll"]},
+      "label": {"default": "getAll", "delete": ["delete"], "change": ["addLabel", "create", "removeLabel", "update"], "other": ["get", "getAll"]},
+      "list": {"default": "create", "change": ["archive", "create", "update"], "other": ["get", "getCards", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.twake": {
+    "default": "message",
+    "picks": {
+      "message": {"default": "send", "change": ["send"]}
+    }
+  },
+  "n8n-nodes-base.twilio": {
+    "default": "sms",
+    "picks": {
+      "sms": {"default": "send", "change": ["send"]},
+      "call": {"default": "make", "change": ["make"]}
+    }
+  },
+  "n8n-nodes-base.twist": {
+    "default": "messageConversation",
+    "picks": {
+      "channel": {"default": "create", "delete": ["delete"], "change": ["archive", "create", "unarchive", "update"], "other": ["get", "getAll"]},
+      "comment": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "messageConversation": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "thread": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "channel.update": {"updateFields.public": "access"}
+    }
+  },
+  "n8n-nodes-base.twitter": {
+    "default": "tweet",
+    "picks": {
+      "directMessage": {"default": "create", "change": ["create"]},
+      "tweet": {"default": "create", "delete": ["delete"], "change": ["create", "like", "retweet"], "other": ["search"]},
+      "list": {"default": "add", "change": ["add"]},
+      "user": {"default": "searchUser", "other": ["searchUser"]}
+    }
+  },
+  "n8n-nodes-base.unleashedSoftware": {
+    "default": "salesOrder",
+    "picks": {
+      "salesOrder": {"default": "getAll", "other": ["getAll"]},
+      "stockOnHand": {"default": "getAll", "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.uplead": {
+    "default": "company",
+    "picks": {
+      "company": {"default": "enrich", "other": ["enrich"]},
+      "person": {"default": "enrich", "other": ["enrich"]}
+    }
+  },
+  "n8n-nodes-base.uproc": "other",
+  "n8n-nodes-base.uptimeRobot": {
+    "default": "account",
+    "picks": {
+      "account": {"default": "get", "other": ["get"]},
+      "monitor": {"default": "getAll", "delete": ["delete"], "change": ["create", "reset", "update"], "other": ["get", "getAll"]},
+      "alertContact": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "maintenanceWindow": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "publicStatusPage": {"default": "getAll", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.urlScanIo": {
+    "default": "scan",
+    "picks": {
+      "scan": {"default": "perform", "change": ["perform"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.venafiTlsProtectCloud": {
+    "default": "certificateRequest",
+    "picks": {
+      "certificate": {"default": "delete", "delete": ["delete"], "change": ["renew"], "other": ["download", "get", "getMany"]},
+      "certificateRequest": {"default": "create", "change": ["create"], "other": ["get", "getMany"]}
+    }
+  },
+  "n8n-nodes-base.venafiTlsProtectDatacenter": {
+    "default": "certificate",
+    "picks": {
+      "certificate": {"default": "create", "delete": ["delete"], "change": ["create", "renew"], "other": ["download", "get", "getMany"]},
+      "policy": {"default": "get", "other": ["get"]}
+    }
+  },
+  "n8n-nodes-base.vero": {
+    "default": "user",
+    "picks": {
+      "user": {"default": "create", "delete": ["delete"], "change": ["addTags", "alias", "create", "resubscribe", "removeTags", "unsubscribe"]},
+      "event": {"default": "track", "change": ["track"]}
+    }
+  },
+  "n8n-nodes-base.vonage": {
+    "default": "sms",
+    "picks": {
+      "sms": {"default": "send", "change": ["send"]}
+    }
+  },
+  "n8n-nodes-base.wait": "other",
+  "n8n-nodes-base.webflow": {
+    "default": "item",
+    "picks": {
+      "item": {"default": "get", "delete": ["delete", "deleteItem"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.wekan": {
+    "default": "card",
+    "picks": {
+      "board": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "card": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "cardComment": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "checklist": {"default": "getAll", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]},
+      "checklistItem": {"default": "getAll", "delete": ["delete"], "change": ["update"], "other": ["get"]},
+      "list": {"default": "create", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.whatsApp": {
+    "default": "message",
+    "picks": {
+      "message": {"default": "sendTemplate", "change": ["send", "sendAndWait", "sendTemplate"]},
+      "media": {"default": "mediaUpload", "delete": ["mediaDelete"], "change": ["mediaUpload"], "other": ["mediaUrlGet"]}
+    }
+  },
+  "n8n-nodes-base.wise": {
+    "default": "account",
+    "picks": {
+      "account": {"default": "getBalances", "other": ["getBalances", "getCurrencies", "getStatement"]},
+      "exchangeRate": {"default": "get", "other": ["get"]},
+      "profile": {"default": "get", "other": ["get", "getAll"]},
+      "quote": {"default": "get", "change": ["create"], "other": ["get"]},
+      "recipient": {"default": "getAll", "other": ["getAll"]},
+      "transfer": {"default": "get", "delete": ["delete"], "change": ["create", "execute"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.wooCommerce": {
+    "default": "product",
+    "picks": {
+      "customer": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "product": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "order": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.wordpress": {
+    "default": "post",
+    "picks": {
+      "post": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "page": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "user": {"default": "create", "access": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.writeBinaryFile": "change",
+  "n8n-nodes-base.xero": {
+    "default": "invoice",
+    "picks": {
+      "contact": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]},
+      "invoice": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.xml": "other",
+  "n8n-nodes-base.youTube": {
+    "default": "channel",
+    "picks": {
+      "channel": {"default": "getAll", "change": ["update", "uploadBanner"], "other": ["get", "getAll"]},
+      "playlist": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "playlistItem": {"default": "add", "delete": ["delete"], "change": ["add"], "other": ["get", "getAll"]},
+      "video": {"default": "getAll", "delete": ["delete"], "change": ["rate", "update", "upload"], "other": ["get", "getAll"]},
+      "videoCategory": {"default": "getAll", "other": ["getAll"]}
+    },
+    "fields": {
+      "playlist.update": {"updateFields.privacyStatus": "access"},
+      "video.update": {"updateFields.privacyStatus": "access"}
+    }
+  },
+  "n8n-nodes-base.yourls": {
+    "default": "url",
+    "picks": {
+      "url": {"default": "shorten", "change": ["shorten"], "other": ["expand", "stats"]}
+    }
+  },
+  "n8n-nodes-base.zammad": {
+    "default": "user",
+    "picks": {
+      "group": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "organization": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "ticket": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
+      "user": {"default": "create", "access": ["create", "delete", "update"], "other": ["get", "getAll", "getSelf"]}
+    },
+    "fields": {
+      "organization.update": {"updateFields.shared": "access"}
+    }
+  },
+  "n8n-nodes-base.zendesk": {
+    "default": "ticket",
+    "picks": {
+      "ticket": {"default": "create", "delete": ["delete"], "change": ["create", "recover", "update"], "other": ["get", "getAll"]},
+      "ticketField": {"default": "get", "other": ["get", "getAll"]},
+      "user": {"default": "create", "access": ["create", "delete", "update"], "other": ["get", "getAll", "getOrganizations", "getRelatedData", "search"]},
+      "organization": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["count", "get", "getAll", "getRelatedData"]}
+    }
+  },
+  "n8n-nodes-base.zohoCrm": {
+    "default": "account",
+    "picks": {
+      "account": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]},
+      "contact": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]},
+      "deal": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]},
+      "invoice": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]},
+      "lead": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getFields", "getAll"]},
+      "product": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]},
+      "purchaseOrder": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]},
+      "quote": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]},
+      "salesOrder": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]},
+      "vendor": {"default": "create", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.zoom": {
+    "default": "meeting",
+    "picks": {
+      "meeting": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    }
+  },
+  "n8n-nodes-base.zulip": {
+    "default": "message",
+    "picks": {
+      "message": {"default": "sendPrivate", "delete": ["delete"], "change": ["sendPrivate", "sendStream", "update", "updateFile"], "other": ["get"]},
+      "stream": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["getAll", "getSubscribed"]},
+      "user": {"default": "create", "access": ["create", "deactivate", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "stream.update": {"additionalFields.isPrivate": "access"}
+    }
+  }
+}
