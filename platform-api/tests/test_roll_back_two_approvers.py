@@ -25,6 +25,10 @@ __all__ = ["c", "lab", "v"]
 
 REMOVES = "Remove the old page"
 DAN = Principal(UserId("dan"), frozenset({Role.APPROVER}), "Dan")
+ADD_DAN = (
+    "INSERT INTO orchestration.people (id, email, display, is_operator, is_approver,"
+    " added_by, added_at) VALUES ('dan', 'dan@example.com', 'Dan', false, true, 'bob', now())"
+)
 
 
 def removes(workflow: dict[str, Any]) -> None:
@@ -55,11 +59,7 @@ async def three_versions(c: ChangeLab, postgres: PostgresUrls) -> tuple[str, str
     """The three versions, live with approval off, then approval back on, with Dan an Approver
     beside Bob, since Alice made them all."""
     with psycopg.connect(postgres.owner) as conn:
-        conn.execute(
-            "INSERT INTO orchestration.people (id, email, display, is_operator, is_approver,"
-            " added_by, added_at) VALUES ('dan', 'dan@example.com', 'Dan', false, true,"
-            " 'bob', now())"
-        )
+        conn.execute(ADD_DAN)
     use_case_id, workflow_id = await c.live()
     await approval_off(c.switch)
     c.trials.answer = Passed()
@@ -211,3 +211,26 @@ async def test_going_back_is_refused_while_another_change_is_open_or_for_no_such
     await c.open(use_case_id)
     refused = await go_back(c, use_case_id, 2)
     assert (refused.status_code, refused.json()["detail"]) == (409, CHANGE_OPEN)
+
+
+async def test_whoever_rolled_back_to_make_that_version_cannot_approve_going_back_to_it(
+    c: ChangeLab, postgres: PostgresUrls
+):
+    """Carol made version 4 by rolling back to version 2, so no part of it is her work, and
+    Alice's version 5 names her nowhere. It is still her version."""
+    use_case_id, _ = await three_versions(c, postgres)
+    await approval_off(c.switch)
+    rolled = await c.v.rollback("carol", use_case_id, 2, in_use=3)
+    assert (rolled.status_code, rolled.json()["version"]) == (200, 4)
+    change = await c.open(use_case_id)
+    c.edit(change, keeps)
+    await c.deploy(await c.done(change))
+    await c.work()
+    assert (await c.change(change["change_id"]))["live_version"] == 5
+    await c.switch.turn_on(BOB)
+
+    sent = await c.deploy((await go_back(c, use_case_id, 4)).json())
+
+    state = await c.approvals.get(ApprovalId((await c.deploy_of(sent["change_id"])).approval_id))
+    assert state is not None
+    assert state.request.parties == {UserId("alice"), UserId("carol")}

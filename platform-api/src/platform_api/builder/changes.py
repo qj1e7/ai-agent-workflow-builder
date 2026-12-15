@@ -107,7 +107,7 @@ from platform_api.builder.versions import (
     schedule_of,
     with_author,
 )
-from platform_api.builder.work import authors_after, settle
+from platform_api.builder.work import authors_after, kept_version, settle
 from platform_api.builder.workflow_report import (
     SetUp,
     Team,
@@ -1278,6 +1278,10 @@ class Changes:
             # or in what it puts back: a deploy of their own work is never theirs to approve
             # (ADR 0061, amended for I28).
             authors = await authors_after(conn, row.use_case_id, row.base_version, row.document)
+            if row.back_to is not None:
+                # It goes live as that version again, so everyone that version names is a party,
+                # whoever made it by a roll back or by taking something out too (ADR 0070).
+                authors |= await _named_by(conn, row.use_case_id, row.back_to)
         summary = wording_of((await self._report(row)).summary)
         changes = [*what_changes(row, base), *await self._fixed(row)]
         return DeployAsk(
@@ -2017,6 +2021,12 @@ async def _keep_as_draft(
     await settle(uow.conn, row.use_case_id, number, row.base_version, [by], draft=True)
     log.info("%s kept change %s as version %d of its draft", by, row.change_id, number)
     return number
+
+
+async def _named_by(conn: Connection, use_case_id: str, version: int) -> frozenset[UserId]:
+    kept = await kept_version(conn, use_case_id, version)
+    assert kept is not None, f"{use_case_id} has no version {version}"
+    return frozenset(a.by for a in kept.authors if a.by is not None)
 
 
 async def _version_document(conn: Connection, use_case_id: str, version: int) -> dict[str, Any]:
