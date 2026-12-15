@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Approval scales with risk, and Admins choose Always ask, Ask by risk or Off
+
+**Accepted on 15 Dec 2026 by the team lead, before it is built.**
 
 Today every Deploy to live gets the same check. A workflow that only reads release notes waits for an Approver, and so does one that deletes accounts, and one Approver is enough for both. The only other choice is to turn approval off for everything. So the check is slow where nothing can go wrong, and thin where a mistake can't be undone.
 
@@ -104,7 +106,7 @@ The step itself never changes the level. A workflow that removes access after an
 
 ## Consequences
 
-- **Once accepted, these change:**
+- **These change with it:**
   - ADR 0061: section 1's "the only approval gate" stays, but a version that only reads and reports may pass it without an Approver under Ask by risk, and some roll backs go through it. Section 2's "One Approver decides" becomes one or two, by level. Section 3's approval page shows the level and who approved first. Section 4's rule for a write after an Ask an Approver step adds the condition. Section 5's class file sets the level, as well as explaining. Answer 2 is reversed.
   - ADR 0058, point 4: Roll back and Undo to a high-risk version that two people never approved need Deploy to live.
   - ADR 0069, section 4: the switch becomes the control. Its rules on who may change it stay.
@@ -114,7 +116,7 @@ The step itself never changes the level. A workflow that removes access after an
   - ADR 0063, section 5: its reasons stand. Deploy to live again after a Tell flow moved still needs an Approver.
   - `AGENTS.md`, Product safety rules: the first rule names the three choices and the levels. "A run waits for Approvers only at an Ask an Approver step" adds the condition, and so does the write gateway's rule. "Log every deploy with who approved it, or that approval was off" adds "or that it needed none, and why". Principle 6, there and in `docs/design/ai-native-principles.md`, changes to match.
   - `GLOSSARY.md`: Approval switch becomes Approval control. Risk level is new. Deploy approval says one or two Approvers.
-- **Until this is accepted,** the rules in `AGENTS.md` stand, and the switch works as it does now.
+- **Until issue #515 builds it,** the app keeps the switch. On asks one Approver for every version, and Off asks none.
 - **Teams need enough Approvers.** ADR 0069 keeps at least two. If one of them makes a workflow that deletes, only one is left to approve it, so that team needs a third.
 - **The default gets stricter.** On a platform that never touches the control, a workflow that deletes or changes access needs two Approvers from the day this ships. One that is already live keeps running, and needs two at its next deploy.
 - **Screens.** The control, the level on a draft, and the page for the first and the second Approver are drawn in the chat-first sketch before they are built.

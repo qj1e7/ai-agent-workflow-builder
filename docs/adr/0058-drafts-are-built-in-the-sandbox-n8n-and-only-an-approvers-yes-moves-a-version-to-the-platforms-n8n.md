@@ -1,8 +1,10 @@
 ---
-status: accepted, amended by ADR 0066
+status: accepted, amended by ADRs 0066 and 0070
 ---
 
 # Drafts are built in the sandbox n8n, and only an Approver's yes moves a version to the platform's n8n
+
+> Amended by ADR 0070 (15 Dec 2026): while approval is on, Roll back and Undo to a high-risk version that two people never approved go through Deploy to live.
 
 > Partly superseded by ADR 0061 (3 Dec 2026): only Deploy to live moves a version, and with the approval switch on it waits for one Approver who is not a party. The two Approvers for a change to someone's access go. Everything else stays.
 

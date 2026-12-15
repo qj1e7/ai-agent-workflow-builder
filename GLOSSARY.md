@@ -92,15 +92,15 @@ Retired on 3 Dec 2026 (ADR 0061). It was an Approver's approval to set up one re
 _Avoid_: one-time check
 
 **Deploy to live**:
-One press that moves a version of a workflow from the sandbox n8n to the platform's n8n, where it runs with real keys, runs a test run that writes nothing, and turns the workflow on if the test passes. It is the only approval gate: with the approval switch on, it waits for a deploy approval, and with it off, it happens when the Operator presses it. A drafted workflow, a Planner layout, a change to a live workflow and a fix all go live through it (ADR 0061). While the approval switch is on, its button reads Send for approval (ADR 0066).
+One press that moves a version of a workflow from the sandbox n8n to the platform's n8n, where it runs with real keys, runs a test run that writes nothing, and turns the workflow on if the test passes. It is the only approval gate: it waits for a deploy approval when the version's risk level and the approval control ask for one, and otherwise happens when the Operator presses it (ADR 0070). A drafted workflow, a Planner layout, a change to a live workflow and a fix all go live through it (ADR 0061). When it waits for approval, its button reads Send for approval (ADR 0066).
 _Avoid_: Publish, go live, set up, Turn on (for a version not yet live)
 
 **Send for approval**:
-The words on Deploy to live's button while the approval switch is on. It tries the practice cases first when the version hasn't passed them, then asks for a deploy approval. When a case fails, or practice copies don't answer, nothing is sent, and Send anyway sits in More (Deploy anyway while approval is off). Nothing goes live until an Approver approves (ADR 0066).
+The words on Deploy to live's button when the version needs an Approver. It tries the practice cases first when the version hasn't passed them, then asks for a deploy approval. When a case fails, or practice copies don't answer, nothing is sent, and Send anyway sits in More (Deploy anyway when no Approver is needed). Nothing goes live until the Approvers it needs have approved (ADR 0066, ADR 0070).
 _Avoid_: Test run (for a draft), Submit
 
 **Deploy to live again**:
-Deploy to live for a workflow the platform turned off because a system it uses changed its address or account. It moves nothing: the version in use, exactly as n8n holds it, is recorded with the address and account each system has now, approved by an Approver who isn't a party while the approval switch is on, and tried with the real test run before it goes back on (DG15).
+Deploy to live for a workflow the platform turned off because a system it uses changed its address or account. It moves nothing: the version in use, exactly as n8n holds it, is recorded with the address and account each system has now, approved by at least one Approver who isn't a party unless approval is off, and tried with the real test run before it goes back on (DG15).
 _Avoid_: Put back (which writes the same record back), Resume
 
 **Deployed version**:
@@ -108,12 +108,16 @@ A version of a workflow that went live through Deploy to live, or that one of th
 _Avoid_: Approved version (approval may be off), live version, stored version
 
 **Deploy approval**:
-An Approver's approval of one Deploy to live, bound to that exact version. One Approver who is not a party decides it, on its approval page or with Approve and deploy on its Teams card, after reading what the workflow reads, what it changes and its risk notes (ADR 0061).
+An Approver's approval of one Deploy to live, bound to that exact version. An Approver who is not a party decides it, and a high-risk version needs two different ones, one after the other (ADR 0070). Each decides on its approval page, or with Approve and deploy on its Teams card, after reading what the workflow reads, what it changes and its risk notes (ADR 0061).
 _Avoid_: Set-up approval, one-time check, sign-off
 
-**Approval switch**:
-The team's one setting that decides whether Deploy to live waits for a deploy approval. It is on by default. An Admin turns it off, and a second Admin confirms (ADR 0069). Every change to it is logged with who made it, and while it is off every screen says so. It never turns off an Ask an Approver step (ADR 0061).
-_Avoid_: Approval toggle, bypass
+**Approval control**:
+The team's one setting that decides how Deploy to live waits for a deploy approval, with three choices. Always ask, the default, asks for every version. Ask by risk lets a version that only reads and reports go live without an Approver. Off asks nobody. Moving to Always ask happens at once, and moving to either of the others waits for a second Admin (ADR 0069). Every change is logged, and while approval is off every screen says so. It never turns off an Ask an Approver step (ADR 0070). Until #515 builds it, the app has its older form, the approval switch, with On and Off.
+_Avoid_: Approval switch (its older form), approval toggle, bypass
+
+**Risk level**:
+How risky one version of a workflow is, set by code from its blocks and never by a model or a person. Only reads and reports: code can show it changes nothing and posts only to the team's own places. High risk: code sees a delete or a change to who has access. Normal: everything else, what code can't judge included (ADR 0070). How many records a run changes never sets it.
+_Avoid_: Risk score, severity, risk note (a note explains, a level decides how many Approvers)
 
 **Risk note**:
 The safety checker's plain note on something in a workflow that looks risky, such as a post of words a run read, a request to any address, or a write with no Ask an Approver step before it. It never blocks building, deploying or running. The Approver reads the notes before a deploy approval (ADR 0061).
@@ -394,11 +398,11 @@ The set of write actions that agents propose for one run. One approval request c
 _Avoid_: Plan, draft (a Draft is a set-up card not yet turned on)
 
 **Approval gate**:
-Deploy to live, the one gate every version passes before it runs in the platform's n8n. With the approval switch on, it waits for a deploy approval (ADR 0061). Inside a run, only an Ask an Approver step waits, and the app says the run "waits for approval". The app never uses yes as a noun (team lead, 25 Nov 2026).
+Deploy to live, the one gate every version passes before it runs in the platform's n8n. It waits for a deploy approval as the approval control and the version's risk level ask (ADR 0070). Inside a run, only an Ask an Approver step waits, and the app says the run "waits for approval". The app never uses yes as a noun (team lead, 25 Nov 2026).
 _Avoid_: a yes, your yes, the yes
 
 **Ask an Approver**:
-The node pack's block that pauses a run until its Approvers approve the next steps, the blocks after its Yes exit, two one after the other when its Approvers setting is 2, as the access review does. Nobody whose work the run is may approve, and the two are two different people. The Approver sees what it guards and every item the run read, and Yes passes those items on. Nothing is hidden: an item with anything shaped like a key stops the run. A block after the step takes its data from those items, and the checker stops one that reads a block from before the step. Only one step set to 2 gets two different Approvers. With nothing proposed, a step that comes after a Propose a change or an Agent block on every path leaves by Nothing to change, unless one of n8n's own blocks that could change something comes after it. Any other step asks about its items on each run (DG-ASK, walk 9). A workflow has it only where the Operator keeps it, and the approval switch never turns it off. It was called Ask for approval until 3 Dec 2026 and Ask for a yes before 25 Nov 2026. Workflows set up before then keep the old name, because the platform knows the block by its type, never its name (ADR 0061).
+The node pack's block that pauses a run until its Approvers approve the next steps, the blocks after its Yes exit, two one after the other when its Approvers setting is 2, as the access review does. Nobody whose work the run is may approve, and the two are two different people. The Approver sees what it guards and every item the run read, and Yes passes those items on. Nothing is hidden: an item with anything shaped like a key stops the run. A block after the step takes its data from those items, and the checker stops one that reads a block from before the step. Only one step set to 2 gets two different Approvers. With nothing proposed, a step that comes after a Propose a change or an Agent block on every path leaves by Nothing to change, unless one of n8n's own blocks that could change something comes after it. Any other step asks about its items on each run (DG-ASK, walk 9). A workflow has it only where the Operator keeps it, and the approval control never turns it off. It was called Ask for approval until 3 Dec 2026 and Ask for a yes before 25 Nov 2026. Workflows set up before then keep the old name, because the platform knows the block by its type, never its name (ADR 0061). The step may ask only above a set number of records, which our API counts (ADR 0070).
 _Avoid_: Ask for approval, Ask for a yes
 
 **Tell**:
@@ -611,7 +615,7 @@ A support staff member who describes tasks, deploys workflows to live and starts
 A person who decides deploy approvals and the requests of an Ask an Approver step. An Approver can never approve their own work. At least two people are Approvers.
 
 **Admin**:
-A person who owns Settings: the People list and roles, the systems and their keys, the AI model, Teams posts, team defaults and the approval switch. Only an Admin changes them. Making someone an Admin or an Approver, a new AI model address, and turning approval off each wait for a second Admin. At least two people are Admins. A person may hold any mix of Operator, Approver and Admin (ADR 0069).
+A person who owns Settings: the People list and roles, the systems and their keys, the AI model, Teams posts, team defaults and the approval control. Only an Admin changes them. Making someone an Admin or an Approver, a new AI model address, and moving approval to Ask by risk or Off each wait for a second Admin. At least two people are Admins. A person may hold any mix of Operator, Approver and Admin (ADR 0069).
 _Avoid_: Owner, superuser
 
 **Act as**:

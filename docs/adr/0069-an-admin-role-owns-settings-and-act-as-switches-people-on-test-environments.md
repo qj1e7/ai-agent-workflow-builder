@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0070
 ---
 
 # An Admin role owns Settings, and Act as switches people on test environments
+
+> Amended by ADR 0070 (15 Dec 2026): the approval switch in section 4 becomes the approval control. Who may change it, and the second Admin's confirm, stay.
 
 Two problems led to this. To test as another role, a tester signs out of Entra and signs in again as someone else, every time, and that slows testing in every lane. And Operators both build workflows and change Settings: keys, people, roles and the AI model. The team wants one role to own Settings, so that building and setup are separate duties.
 

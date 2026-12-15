@@ -1,8 +1,10 @@
 ---
-status: accepted, amended by ADR 0067
+status: accepted, amended by ADRs 0067 and 0070
 ---
 
 # One path again: one way to build, four states and one button per page
+
+> Amended by ADR 0070 (15 Dec 2026): the button's words in point 2 follow the version's risk level as well as the team's choice. A version that needs no Approver reads Deploy to live.
 
 **Accepted on 13 Dec 2026 by the team lead, with the sketch's New words, before it is built.**
 
