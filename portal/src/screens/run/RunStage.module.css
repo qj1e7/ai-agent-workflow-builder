@@ -1,7 +1,8 @@
 /* The light stage (ADR 0052, the sketch's .stage). The wires are drawn in px from the stage's measured width, and the steps sit in equal
    columns, so the wires meet the circles. --hub, --rise, --node and --travel come from stage.ts, the one place the numbers live.
    Every rule below is the end state, so reduced motion shows it at once. The animations only come from how the stage got there, and
-   change only transform, opacity, offset-distance and stroke-dashoffset. */
+   change only transform, opacity, offset-distance and stroke-dashoffset. None holds its last frame, so once the stage has played, only
+   a step at work or a gate that waits still has an animation. */
 .wrap {
   position: relative;
   container: stagewrap / inline-size;
@@ -390,7 +391,8 @@
 .ghost {
   stroke: var(--stage-dim);
   stroke-width: 2;
-  animation: release var(--dur-small) linear var(--arrive) forwards;
+  opacity: 0;
+  animation: release var(--dur-small) linear var(--arrive) backwards;
 }
 
 .ghost > :first-child {
@@ -429,9 +431,10 @@
   stroke: var(--fill);
   stroke-width: 3;
   stroke-dasharray: 100 100;
+  opacity: 0;
   animation:
     grow var(--travel) var(--ease-move) var(--dl) backwards,
-    release var(--dur-small) linear calc(var(--dl) + var(--travel)) forwards;
+    release var(--dur-small) linear calc(var(--dl) + var(--travel)) backwards;
 }
 
 .fill[data-tone='ai'] {
@@ -524,7 +527,7 @@
 
 /* Until the work arrives the step still looks not reached: its dashes show, and then give way. */
 .st[data-arrive]:not(.no) .dash {
-  animation: release var(--dur-small) linear var(--arrive) both;
+  animation: release var(--dur-small) linear var(--arrive) backwards;
 }
 
 .st[data-arrive] .picture {
