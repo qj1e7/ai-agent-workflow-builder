@@ -122,13 +122,24 @@ class Role(Enum):
     OPERATOR = "operator"
     APPROVER = "approver"
     ADMIN = "admin"
-    """Owns Settings once ADR 0069's later steps land. Until then it changes nothing a person
-    may do."""
+    """Owns Settings once ADR 0069's later steps land. Until then it only lets a person act as
+    someone where Act as is on."""
 
 
 def may_change_settings(roles: Collection[Role]) -> bool:
     """Who may change Settings. Every Settings route, flag and re-check asks this one rule."""
     return Role.OPERATOR in roles
+
+
+def may_act_as(roles: Collection[Role]) -> bool:
+    """Who may act as someone where Act as is on (ADR 0069, section 5): an Admin, read again on
+    every request and every stream re-check."""
+    return Role.ADMIN in roles
+
+
+PERSON_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}\Z")
+"""A person's id as the platform makes it, new_id("per"), or as the dev seed names it, such as
+alice. A value of another shape names nobody, so it is refused before any lookup."""
 
 
 @dataclass(frozen=True)
@@ -140,6 +151,9 @@ class Principal:
     display: str
     n8n_access: bool = False
     """Only an Operator who is no Approver holds it (ENGINE-PLAN 2.9)."""
+    real: Principal | None = None
+    """The person really signed in, while they act as this one (ADR 0069, section 5). The rules
+    read the fields above, which are the chosen person's."""
 
 
 @dataclass(frozen=True)

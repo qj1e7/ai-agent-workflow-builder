@@ -11992,6 +11992,11 @@
             ],
             "description": "Who turned the approval switch off and when, while it is off, so every screen can say so. Null while it is on."
           },
+          "can_act_as": {
+            "description": "Whether the person really signed in may act as someone here: Act as is on on this platform and they hold the Admin role now. It stays true while they act as someone who isn't an Admin.",
+            "title": "Can Act As",
+            "type": "boolean"
+          },
           "display": {
             "title": "Display",
             "type": "string"
@@ -12009,6 +12014,17 @@
             "description": "False when the sign-in is good but no Operator has added this person yet.",
             "title": "On List",
             "type": "boolean"
+          },
+          "real_person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RealPerson"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person really signed in, while they act as this one (ADR 0069, section 5). Every other field describes the person acted as, whom the rules see. Null while nobody is acting."
           },
           "roles": {
             "items": {
@@ -15595,6 +15611,25 @@
           "detail"
         ],
         "title": "ReadinessCheck",
+        "type": "object"
+      },
+      "RealPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "display": {
+            "title": "Display",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display"
+        ],
+        "title": "RealPerson",
         "type": "object"
       },
       "RecordIn": {
@@ -23122,6 +23157,12 @@
       }
     },
     "securitySchemes": {
+      "ActAs": {
+        "description": "Act as, on a test environment only (ADR 0069, section 5). It signs nobody in: send it beside a sign-in, with the id of a person on the People list, and the request works as that person. Only an Admin may, and only where the platform turns Act as on. Otherwise the request is refused with 403, never answered as the person signed in. Naming yourself changes nothing.",
+        "in": "header",
+        "name": "X-Act-As",
+        "type": "apiKey"
+      },
       "DevUser": {
         "description": "Dev-only sign-in for local mode. Send one of the ids from GET /api/v1/dev/users. A deployment with real sign-in does not use it.",
         "in": "header",
@@ -23174,7 +23215,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -23193,6 +23234,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List Agent Cards",
@@ -23241,7 +23285,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "422": {
             "content": {
@@ -23270,6 +23314,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Create Agent Card",
@@ -23321,7 +23368,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -23350,6 +23397,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Check Agent Card",
@@ -23401,7 +23451,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -23440,6 +23490,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Agent Card",
@@ -23500,7 +23553,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -23549,6 +23602,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Update Agent Card",
@@ -23600,7 +23656,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "422": {
             "content": {
@@ -23629,6 +23685,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Create Agent Use Case",
@@ -23680,7 +23739,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -23719,6 +23778,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Approval",
@@ -23855,6 +23917,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Decide",
@@ -23995,6 +24060,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Ask Question",
@@ -24125,6 +24193,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Answer Question",
@@ -24176,7 +24247,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -24215,6 +24286,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Plan Task",
@@ -24256,7 +24330,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -24275,6 +24349,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Capabilities",
@@ -24327,7 +24404,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -24366,6 +24443,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Read A Change",
@@ -24418,7 +24498,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -24467,6 +24547,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Deploy A Change",
@@ -24519,7 +24602,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -24568,6 +24651,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Discard A Change",
@@ -24620,7 +24706,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -24669,6 +24755,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Done With A Change",
@@ -24721,7 +24810,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -24770,6 +24859,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Fix A Change",
@@ -24822,7 +24914,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -24871,6 +24963,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Try A Change Again",
@@ -24912,7 +25007,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -24931,6 +25026,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List Confirmations",
@@ -25049,6 +25147,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Decide Confirmation",
@@ -25112,7 +25213,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -25141,6 +25242,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Decisions",
@@ -25205,7 +25309,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -25244,6 +25348,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Read Deploy Approval",
@@ -25355,6 +25462,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Decide Deploy",
@@ -25437,7 +25547,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -25466,6 +25576,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List Drafted",
@@ -25535,7 +25648,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -25574,6 +25687,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Start Drafting",
@@ -25635,7 +25751,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "422": {
             "content": {
@@ -25664,6 +25780,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Build In Sandbox",
@@ -25716,7 +25835,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -25755,6 +25874,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Read Drafted",
@@ -25817,7 +25939,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -25856,6 +25978,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Answer Drafted",
@@ -25918,7 +26043,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -25957,6 +26082,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Change Drafted",
@@ -26019,7 +26147,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -26058,6 +26186,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Deploy Drafted",
@@ -26110,7 +26241,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -26149,6 +26280,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Discard Drafted",
@@ -26211,7 +26345,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -26250,6 +26384,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Edit Drafted In N8N",
@@ -26302,7 +26439,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -26341,6 +26478,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Done Drafted In N8N",
@@ -26393,7 +26533,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -26432,6 +26572,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Stop Drafted In N8N",
@@ -26494,7 +26637,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -26533,6 +26676,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Refine Drafted",
@@ -26595,7 +26741,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -26634,6 +26780,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Simulate Drafted Again",
@@ -26675,7 +26824,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "503": {
             "content": {
@@ -26694,6 +26843,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List Drafts",
@@ -26741,7 +26893,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -26780,6 +26932,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Delete Draft",
@@ -26843,7 +26998,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -26882,6 +27037,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Save Draft",
@@ -26934,7 +27092,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -26973,6 +27131,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Read A Fix",
@@ -27035,7 +27196,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -27084,6 +27245,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Answer A Fix",
@@ -27136,7 +27300,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -27185,6 +27349,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Deploy A Fix",
@@ -27237,7 +27404,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -27286,6 +27453,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Discard A Fix",
@@ -27327,7 +27497,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -27346,6 +27516,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Home",
@@ -27407,7 +27580,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -27436,6 +27609,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Home Following Up",
@@ -27497,7 +27673,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -27526,6 +27702,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Home Needs",
@@ -27587,7 +27766,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -27616,6 +27795,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Home Waiting On Others",
@@ -27626,7 +27808,7 @@
     },
     "/api/v1/me": {
       "get": {
-        "description": "Who the platform thinks you are. Someone signed in but not on the People list gets `on_list: false` and no roles; every other route answers them 403.",
+        "description": "Who the platform thinks you are. Someone signed in but not on the People list gets `on_list: false` and no roles; every other route answers them 403. While an Admin acts as someone with X-Act-As, it describes that person and names the Admin in `real_person`.",
         "operationId": "who_am_i_api_v1_me_get",
         "responses": {
           "200": {
@@ -27649,6 +27831,16 @@
             },
             "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Act as was refused: it is off here, the person signed in is no Admin on the People list, or the person named in X-Act-As is not on it"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -27666,6 +27858,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Who Am I",
@@ -27676,7 +27871,7 @@
     },
     "/api/v1/me/n8n": {
       "get": {
-        "description": "Your own account in the n8n where people edit, and the link to set its password while you have not used it. Where a practice n8n is linked, that is n8n, and asking makes your account there when you have none (ADR 0058, decision 3). Where none is, editing in n8n is not available, and why_not says so (decision 6).",
+        "description": "Your own account in the n8n where people edit, and the link to set its password while you have not used it. Where a practice n8n is linked, that is n8n, and asking makes your account there when you have none (ADR 0058, decision 3). Where none is, editing in n8n is not available, and why_not says so (decision 6). While an Admin acts as someone, it is still the Admin's own account, since n8n's editor has its own sign-in (ADR 0069, section 5).",
         "operationId": "my_n8n_api_v1_me_n8n_get",
         "responses": {
           "200": {
@@ -27707,7 +27902,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -27726,6 +27921,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "My N8N",
@@ -27766,7 +27964,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -27785,6 +27983,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List Mock Jira Tickets",
@@ -27837,7 +28038,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -27876,6 +28077,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Mark Mock Jira Ticket Done",
@@ -27935,7 +28139,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "422": {
             "content": {
@@ -27964,6 +28168,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Sweep Versions",
@@ -28004,7 +28211,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -28023,6 +28230,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List People",
@@ -28071,7 +28281,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -28110,6 +28320,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Add Person",
@@ -28154,7 +28367,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -28203,6 +28416,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Remove Person",
@@ -28254,7 +28470,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -28303,6 +28519,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Remove Approver",
@@ -28353,7 +28572,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -28402,6 +28621,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Ask Approver",
@@ -28464,7 +28686,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -28513,6 +28735,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Set N8N Access",
@@ -28574,7 +28799,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -28623,6 +28848,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Set Operator",
@@ -28679,7 +28907,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "422": {
             "content": {
@@ -28708,6 +28936,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Read Place Choices",
@@ -28759,7 +28990,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -28808,6 +29039,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Answer",
@@ -28859,7 +29093,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "422": {
             "content": {
@@ -28888,6 +29122,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Check Part",
@@ -28928,7 +29165,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -28947,6 +29184,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List Runs",
@@ -28998,7 +29238,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -29037,6 +29277,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Run",
@@ -29089,7 +29332,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -29128,6 +29371,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Run Blocks",
@@ -29138,7 +29384,7 @@
     },
     "/api/v1/runs/{run_id}/events": {
       "get": {
-        "description": "With `Accept: text/event-stream` this is the live stream. Each frame is `id: <seq>`, `event: activity`, `data: <ActivityEvent>`. The server replays from the event after `Last-Event-ID` and then waits for new ones. Every minute it checks the person is still on the People list, and closes the stream when they are not. Otherwise it returns the events after `after` as one JSON page.",
+        "description": "With `Accept: text/event-stream` this is the live stream. Each frame is `id: <seq>`, `event: activity`, `data: <ActivityEvent>`. The server replays from the event after `Last-Event-ID` and then waits for new ones. Every minute it checks the person is still on the People list, and closes the stream when they are not. While an Admin acts as someone, it also checks the Admin is still on the list and an Admin, and closes the stream when either fails. Otherwise it returns the events after `after` as one JSON page.",
         "operationId": "run_events_api_v1_runs__run_id__events_get",
         "parameters": [
           {
@@ -29223,7 +29469,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -29252,6 +29498,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Run Events",
@@ -29304,7 +29553,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -29353,6 +29602,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Ask For A Fix",
@@ -29444,6 +29696,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Run In N8N",
@@ -29495,7 +29750,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -29544,6 +29799,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Retry Run",
@@ -29608,7 +29866,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -29657,6 +29915,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Troubleshoot",
@@ -29698,7 +29959,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -29717,6 +29978,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Approval",
@@ -29805,6 +30069,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Set Approval",
@@ -29845,7 +30112,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -29864,6 +30131,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Connections",
@@ -29916,7 +30186,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -29955,6 +30225,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Check Connection",
@@ -29996,7 +30269,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -30015,6 +30288,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Settings History",
@@ -30048,7 +30324,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "503": {
             "content": {
@@ -30067,6 +30343,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Turn Model Off",
@@ -30105,7 +30384,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -30124,6 +30403,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Model Settings",
@@ -30172,7 +30454,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -30221,6 +30503,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Save Model",
@@ -30320,6 +30605,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Decide Address",
@@ -30370,7 +30658,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -30419,6 +30707,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Connect Model",
@@ -30460,7 +30751,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -30479,6 +30770,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Systems",
@@ -30541,7 +30835,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -30580,6 +30874,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Put System",
@@ -30632,7 +30929,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -30671,6 +30968,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Check System",
@@ -30723,7 +31023,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -30772,6 +31072,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get System Form",
@@ -30813,7 +31116,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -30832,6 +31135,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Read Team Defaults",
@@ -30898,7 +31204,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -30937,6 +31243,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Change Team Default",
@@ -30978,7 +31287,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -30997,6 +31306,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Teams Posts",
@@ -31054,7 +31366,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "422": {
             "content": {
@@ -31083,6 +31395,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Disconnect Teams Post",
@@ -31148,7 +31463,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -31197,6 +31512,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Put Teams Post",
@@ -31238,7 +31556,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -31257,6 +31575,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List Team Requests",
@@ -31329,7 +31650,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -31358,6 +31679,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Create Team Request",
@@ -31410,7 +31734,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -31449,6 +31773,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Team Request",
@@ -31511,7 +31838,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -31550,6 +31877,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Reply To Team Request",
@@ -31651,6 +31981,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Mark Team Request Seen",
@@ -31691,7 +32024,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -31710,6 +32043,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List Teams Stub Messages",
@@ -31750,7 +32086,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -31769,6 +32105,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List Templates",
@@ -31809,7 +32148,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -31828,6 +32167,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List Tools",
@@ -31868,7 +32210,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -31887,6 +32229,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List Use Cases",
@@ -31935,7 +32280,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "422": {
             "content": {
@@ -31964,6 +32309,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Create Use Case",
@@ -32014,7 +32362,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "422": {
             "content": {
@@ -32043,6 +32391,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Suggest Template",
@@ -32095,7 +32446,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -32144,6 +32495,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Delete Use Case",
@@ -32193,7 +32547,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -32232,6 +32586,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Use Case",
@@ -32284,7 +32641,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -32323,6 +32680,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Workflow Change",
@@ -32375,7 +32735,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -32424,6 +32784,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Open A Change",
@@ -32476,7 +32839,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -32515,6 +32878,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Planner Deploy",
@@ -32575,7 +32941,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -32624,6 +32990,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Deploy Planner Layout",
@@ -32676,7 +33045,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -32715,6 +33084,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Deploy Again",
@@ -32765,7 +33137,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -32814,6 +33186,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Deploy Again",
@@ -32905,6 +33280,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Use Case In N8N",
@@ -32957,7 +33335,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -32996,6 +33374,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Pause Use Case",
@@ -33048,7 +33429,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -33097,6 +33478,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Put Back Approved",
@@ -33149,7 +33533,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -33208,6 +33592,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Restore Use Case",
@@ -33260,7 +33647,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -33309,6 +33696,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Resume Use Case",
@@ -33392,7 +33782,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -33441,6 +33831,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Start Run",
@@ -33503,7 +33896,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -33552,6 +33945,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Save Schedule",
@@ -33604,7 +34000,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -33643,6 +34039,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Use Case Simulation",
@@ -33703,7 +34102,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -33752,6 +34151,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Simulate Use Case Again",
@@ -33804,7 +34206,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -33853,6 +34255,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Turn On Use Case",
@@ -33905,7 +34310,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "404": {
             "content": {
@@ -33944,6 +34349,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "List Versions",
@@ -34017,7 +34425,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -34066,6 +34474,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Rollback Version",
@@ -34139,7 +34550,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -34188,6 +34599,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Undo Version",
@@ -34229,7 +34643,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
           },
           "503": {
             "content": {
@@ -34248,6 +34662,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Get Watchlist",
@@ -34299,7 +34716,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "422": {
             "content": {
@@ -34328,6 +34745,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Find Software",
@@ -34382,7 +34802,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -34431,6 +34851,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Turn Off Schedule",
@@ -34480,7 +34903,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -34529,6 +34952,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Save Schedule",
@@ -34580,7 +35006,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "409": {
             "content": {
@@ -34619,6 +35045,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Add Software",
@@ -34670,7 +35099,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -34709,6 +35138,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Remove Software",
@@ -34771,7 +35203,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -34820,6 +35252,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Use New Address",
@@ -34882,7 +35317,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -34941,6 +35376,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Put Address Back",
@@ -34993,7 +35431,7 @@
                 }
               }
             },
-            "description": "Only an Operator can do this, or the person is not on the People list"
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
           },
           "404": {
             "content": {
@@ -35052,6 +35490,9 @@
           },
           {
             "OidcBearer": []
+          },
+          {
+            "ActAs": []
           }
         ],
         "summary": "Restore Software",

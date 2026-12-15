@@ -1,5 +1,5 @@
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
@@ -10,6 +10,7 @@ from pydantic import Field
 
 from platform_api.oidc import OidcAuth, OidcAuthenticator, is_trusted_url, origin_of
 from platform_api.shared import (
+    PERSON_ID_PATTERN,
     TEAM_TIME_ZONE,
     DevIdentity,
     ExternalIdentity,
@@ -18,6 +19,7 @@ from platform_api.shared import (
     Role,
     SeedPerson,
     UserId,
+    may_act_as,
     may_change_settings,
 )
 from platform_api.wire import Responses, WireModel, error_response
@@ -235,6 +237,10 @@ class InMemoryPeople:
     def remove(self, person_id: UserId) -> None:
         self._people.pop(person_id, None)
 
+    def put(self, person: Principal) -> None:
+        """Adds the person, or changes their roles, as a change on the People list would."""
+        self._people[person.user_id] = person
+
 
 def people_for(config: AuthConfig) -> PeopleDirectory:
     match config:
@@ -250,6 +256,21 @@ dev_user_scheme = APIKeyHeader(
     description=(
         "Dev-only sign-in for local mode. Send one of the ids from GET /api/v1/dev/users. "
         "A deployment with real sign-in does not use it."
+    ),
+    auto_error=False,
+)
+
+
+ACT_AS_HEADER = "X-Act-As"
+act_as_scheme = APIKeyHeader(
+    name=ACT_AS_HEADER,
+    scheme_name="ActAs",
+    description=(
+        "Act as, on a test environment only (ADR 0069, section 5). It signs nobody in: send it "
+        "beside a sign-in, with the id of a person on the People list, and the request works as "
+        "that person. Only an Admin may, and only where the platform turns Act as on. Otherwise "
+        "the request is refused with 403, never answered as the person signed in. Naming "
+        "yourself changes nothing."
     ),
     auto_error=False,
 )
@@ -271,21 +292,63 @@ oidc_bearer_scheme = HTTPBearer(
 class SignedIn:
     identity: Identity
     person: Principal | None
-    """None when the sign-in is good but the person is not on the People list."""
+    """Who the request works as: the chosen person while an Admin acts as them, else the person
+    signed in. None when the sign-in is good but the person is not on the People list."""
+
+
+ACT_AS_OFF = "Act as is off here."
+ONLY_ADMINS_ACT_AS = "Only an Admin can act as someone."
+NOT_LISTED_TO_ACT_AS = "That person isn’t on the People list."
+ONE_ACT_AS = "Send one X-Act-As header, with a person’s id."
+
+
+def act_as_on(request: Request) -> bool:
+    on: bool = request.app.state.settings.act_as
+    return on
+
+
+async def _acting_as(
+    request: Request, directory: PeopleDirectory, real: Principal | None, chosen: str
+) -> Principal:
+    """The chosen person, with the real one beside them, or 403. Never the real person alone."""
+    if not act_as_on(request):
+        raise HTTPException(status_code=403, detail=ACT_AS_OFF)
+    if real is None:
+        raise HTTPException(status_code=403, detail=NOT_ON_THE_LIST)
+    if not may_act_as(real.roles):
+        raise HTTPException(status_code=403, detail=ONLY_ADMINS_ACT_AS)
+    if not PERSON_ID_PATTERN.match(chosen):
+        raise HTTPException(status_code=403, detail=NOT_LISTED_TO_ACT_AS)
+    person = await directory.person(UserId(chosen))
+    if person is None:
+        raise HTTPException(status_code=403, detail=NOT_LISTED_TO_ACT_AS)
+    return replace(person, real=real)
 
 
 async def current_sign_in(
     request: Request,
     dev_declared: Annotated[str | None, Security(dev_user_scheme)],
     bearer_declared: Annotated[HTTPAuthorizationCredentials | None, Security(oidc_bearer_scheme)],
+    act_as_declared: Annotated[str | None, Security(act_as_scheme)],
 ) -> SignedIn:
     authenticator: Authenticator = request.app.state.authenticator
     identity = await authenticator(request)
     directory: PeopleDirectory = request.app.state.people
+    # resolve reads the People list on every request, so the real person's roles are current.
     person = await directory.resolve(identity)
     if person is None and isinstance(identity, DevIdentity):
         raise _unknown_dev_user()
-    return SignedIn(identity, person)
+    # Every copy of the header, as the declared one drops an empty value and all but the first.
+    # A blank or second header is refused, so the request never quietly answers as the real person.
+    sent = request.headers.getlist(ACT_AS_HEADER)
+    if not sent:
+        return SignedIn(identity, person)
+    if len(sent) != 1 or not sent[0].strip():
+        raise HTTPException(status_code=403, detail=ONE_ACT_AS)
+    chosen = sent[0]
+    if person is not None and chosen == person.user_id:
+        return SignedIn(identity, person)
+    return SignedIn(identity, await _acting_as(request, directory, person, chosen))
 
 
 CurrentSignIn = Annotated[SignedIn, Depends(current_sign_in)]
@@ -299,22 +362,32 @@ async def current_principal(signed_in: CurrentSignIn) -> Principal:
 
 CurrentPrincipal = Annotated[Principal, Depends(current_principal)]
 
+ACT_AS_REFUSED = (
+    "Act as was refused: it is off here, the person signed in is no Admin on the People list, or "
+    f"the person named in {ACT_AS_HEADER} is not on it"
+)
 SIGNED_IN: Responses = {
     401: error_response(
         f"Not signed in: no valid access token, or in local mode no known {DEV_USER_HEADER}"
     ),
-    403: error_response("Signed in, but not on the People list. Ask an Operator to add you"),
+    403: error_response(
+        "Signed in, but not on the People list (ask an Operator to add you), or Act as was refused"
+    ),
     503: error_response(
         "Sign-in could not be checked because the identity provider's keys are unavailable"
     ),
 }
 OPERATORS_ONLY: Responses = {
     **SIGNED_IN,
-    403: error_response("Only an Operator can do this, or the person is not on the People list"),
+    403: error_response(
+        "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+    ),
 }
 SETTINGS_EDITORS_ONLY: Responses = {
     **SIGNED_IN,
-    403: error_response("Only an Operator can do this, or the person is not on the People list"),
+    403: error_response(
+        "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+    ),
 }
 
 
@@ -354,6 +427,11 @@ class ApprovalNow(Protocol):
     async def turned_off(self) -> TurnedOff | None: ...
 
 
+class RealPerson(WireModel):
+    id: UserId
+    display: str
+
+
 class Me(WireModel):
     id: UserId
     display: str
@@ -383,6 +461,20 @@ class Me(WireModel):
         description="Who turned the approval switch off and when, while it is off, so every "
         "screen can say so. Null while it is on.",
     )
+    real_person: RealPerson | None = Field(
+        default=None,
+        json_schema_extra=_without_default,
+        description="The person really signed in, while they act as this one (ADR 0069, section "
+        "5). Every other field describes the person acted as, whom the rules see. Null while "
+        "nobody is acting.",
+    )
+    can_act_as: bool = Field(
+        default=False,
+        json_schema_extra=_without_default,
+        description="Whether the person really signed in may act as someone here: Act as is on "
+        "on this platform and they hold the Admin role now. It stays true while they act as "
+        "someone who isn't an Admin.",
+    )
 
 
 me_router = APIRouter(tags=["sign-in"])
@@ -390,10 +482,12 @@ me_router = APIRouter(tags=["sign-in"])
 
 @me_router.get(
     "/api/v1/me",
-    responses={status: body for status, body in SIGNED_IN.items() if status != 403},
+    responses={**SIGNED_IN, 403: error_response(ACT_AS_REFUSED)},
     description=(
         "Who the platform thinks you are. Someone signed in but not on the People list gets "
-        "`on_list: false` and no roles; every other route answers them 403."
+        "`on_list: false` and no roles; every other route answers them 403. While an Admin acts "
+        f"as someone with {ACT_AS_HEADER}, it describes that person and names the Admin in "
+        "`real_person`."
     ),
 )
 async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
@@ -415,6 +509,7 @@ async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
     offered = bool(editing is not None and editing.offered)
     switch: ApprovalNow | None = getattr(request.app.state, "approval_switch", None)
     off = None if switch is None else await switch.turned_off()
+    real = principal.real
     return Me(
         id=principal.user_id,
         display=principal.display,
@@ -424,6 +519,8 @@ async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
         approval_off=None
         if off is None
         else ApprovalSwitchChange(by=off.by, by_name=off.by_name, at=off.at),
+        real_person=None if real is None else RealPerson(id=real.user_id, display=real.display),
+        can_act_as=act_as_on(request) and may_act_as((real or principal).roles),
     )
 
 

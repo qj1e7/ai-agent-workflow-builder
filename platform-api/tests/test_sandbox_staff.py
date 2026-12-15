@@ -385,8 +385,8 @@ async def test_with_no_sandbox_nobody_may_edit(bare: Lab):
     assert bare.gateway.asked == []
 
 
-async def client_for(lab: Lab) -> httpx.AsyncClient:
-    app = create_app(LOCAL_ENV)
+async def client_for(lab: Lab, env: dict[str, str] | None = None) -> httpx.AsyncClient:
+    app = create_app({**LOCAL_ENV, **(env or {})})
     app.state.people = lab.people
     app.state.n8n_editing = lab.staff
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
@@ -408,6 +408,36 @@ async def test_me_and_my_n8n_describe_sandbox_access(lab: Lab):
         "carol@example.test",
     )
     assert theirs["set_password_url"] is None and theirs["access"] is False
+
+
+async def test_acting_as_someone_never_opens_their_n8n_sign_in(lab: Lab):
+    """n8n's own editor has its own sign-in, which stays the real person's (ADR 0069, section 5).
+    Bob, an Approver and an Admin, acting as Carol, sees the Portal as Carol, and her account in
+    the sandbox n8n is neither made nor handed to him."""
+    await lab.give(CAROL)
+    bob_as_carol = {"X-Dev-User": "bob", "X-Act-As": "carol"}
+    async with await client_for(lab, {"ACT_AS": "on"}) as client:
+        me = (await client.get("/api/v1/me", headers=bob_as_carol)).json()
+        mine = (await client.get("/api/v1/me/n8n", headers=bob_as_carol)).json()
+    assert (me["id"], me["n8n_access"]) == ("carol", True)
+    assert (mine["access"], mine["set_password_url"], mine["login"]) == (False, None, None)
+    assert lab.gateway.asked == []
+
+
+async def test_acting_as_someone_opens_your_own_n8n_sign_in(lab: Lab):
+    async with lab.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.people SET is_approver = false WHERE id = 'alice'"
+        )
+    await lab.give(UserId("alice"))
+    await lab.give(CAROL)
+    async with await client_for(lab, {"ACT_AS": "on"}) as client:
+        mine = await client.get(
+            "/api/v1/me/n8n", headers={"X-Dev-User": "alice", "X-Act-As": "carol"}
+        )
+    assert mine.status_code == 200, mine.text
+    assert (mine.json()["account"], mine.json()["login"]) == ("invited", "alice@example.test")
+    assert lab.gateway.asked == ["alice@example.test"]
 
 
 async def test_the_people_list_says_the_sandbox_account_its_person_sees(lab: Lab):

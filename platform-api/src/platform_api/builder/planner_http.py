@@ -61,7 +61,8 @@ CurrentLimit = Annotated[AnswerLimit, Depends(current_limit)]
 async def answer(
     body: AnswerIn, principal: CurrentPrincipal, front: CurrentFront, limit: CurrentLimit
 ) -> PlannerReply:
-    if body.text is not None and not limit.allow(principal.user_id):
+    # Counted against the person really signed in, so acting as others gives no extra model calls.
+    if body.text is not None and not limit.allow((principal.real or principal).user_id):
         raise HTTPException(429, TOO_MANY)
     match await front.answer(body, principal):
         case NoSuchWorkflow():
