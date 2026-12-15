@@ -248,6 +248,38 @@ async def test_the_systems_port_names_who_last_saved_each_key(sk: Lab):
     assert await held.key_savers() == {"Zendesk": "bob"}
 
 
+async def test_a_renewal_by_someone_else_never_hides_who_chose_the_place(sk: Lab):
+    """ADR 0070, section 2: everyone who saved the key since its place last changed counts as
+    connecting the system. Only a new address or account starts the list again."""
+    await sk.keys.adopt()
+    await sk.keys.sweep()
+    held = SystemsHeld(sk.systems, {})
+    assert await held.connectors() == {}
+
+    await sk.put("zendesk", ZENDESK)
+    assert await held.connectors() == {"Zendesk": {"alice"}}
+    for token in ("zen-token-5678", "zen-token-9012"):
+        await sk.put("zendesk", {**ZENDESK, "apiToken": token}, user="bob")
+    assert await held.connectors() == {"Zendesk": {"alice", "bob"}}
+    assert await held.key_savers() == {"Zendesk": "bob"}
+
+    moved = {**ZENDESK, "email": "bob@example.test"}
+    await sk.put("zendesk", moved, user="bob")
+    assert await held.connectors() == {"Zendesk": {"bob"}}
+    await sk.put("zendesk", {**moved, "apiToken": "zen-token-3456"})
+    assert await held.connectors() == {"Zendesk": {"alice", "bob"}}, "bob moved it, alice renewed"
+
+
+async def test_a_key_saved_before_the_connector_was_kept_names_who_added_it(sk: Lab):
+    await sk.keys.adopt()
+    await sk.keys.sweep()
+    await sk.put("zendesk", ZENDESK)
+    async with sk.db.transaction("orchestration") as uow:
+        await uow.conn.execute("UPDATE orchestration.system_keys SET connected_by = NULL")
+    await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="bob")
+    assert await SystemsHeld(sk.systems, {}).connectors() == {"Zendesk": {"alice", "bob"}}
+
+
 async def test_a_key_n8n_s_test_fails_saves_nothing_and_says_n8n_s_reason(sk: Lab):
     def answer(data: dict[str, Any]) -> tuple[str, str]:
         if data.get("apiToken") == "wrong-token":

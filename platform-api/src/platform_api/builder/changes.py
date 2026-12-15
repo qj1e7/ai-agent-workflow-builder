@@ -14,7 +14,7 @@ and it is tried on practice systems. To change it more, the person opens their c
 which puts the copy back in their space as Done left it.
 
 Deploy to live. Once its scenarios ran, the candidate goes through Deploy to live, filed under the
-change's own id, never n8n's (DEPLOY-GATE-PLAN DG6). With the approval switch on, one Approver who
+change's own id, never n8n's (DEPLOY-GATE-PLAN DG6). While approval is on, one Approver who
 isn't a party decides: the person who changed the copy and the person who pressed are its
 parties. The approval page leads with what differs from the live version. With the switch off,
 it goes at once. Then the candidate goes into n8n as the workflow's draft, beside the live
@@ -171,6 +171,8 @@ APPROVED: Final = "Approved. Trying it with a check, which writes nothing."
 APPROVAL_OFF: Final = (
     "Deploying to live with approval off. Trying it with a check, which writes nothing."
 )
+NOT_NEEDED: Final = "Deploying to live. Trying it with a check, which writes nothing."
+"""On its way with nobody asked, as it only reads and reports (ADR 0070)."""
 LIVE: Final = "Version {live} is live."
 LIVE_PAUSED: Final = (
     "Version {live} is saved. The workflow stays paused, so it runs once someone resumes it."
@@ -363,6 +365,7 @@ ON_ITS_WAY: Final[Mapping[str, ChangeState]] = {
     "waiting": "sent",
     "approved": "approved",
     "approval_off": "approved",
+    "approval_not_needed": "approved",
     "moved": "tried",
     "tested": "tried",
     "on": "live",
@@ -482,6 +485,8 @@ def said(row: ChangeRow, state: ChangeState, life: Lifecycle | None) -> str:
             return NOT_TRIED
         case "approved" | "tried" if deploy is not None and deploy.approval == "off":
             return APPROVAL_OFF
+        case "approved" | "tried" if deploy is not None and deploy.approval == "not_needed":
+            return NOT_NEEDED
         case "abandoned" if row.ended_why == "abandoned" and row.reason:
             return row.reason
         case "abandoned" if row.ended_why == "stale":
@@ -661,7 +666,7 @@ class ChangeView(WireModel):
         description="Why Deploy to live can't be pressed now, in words to show."
     )
     approval_off: bool = Field(
-        description="The approval switch is off, so Deploy to live puts it live with no Approver."
+        description="Approval is off, so Deploy to live puts it live with no Approver."
     )
     needs: DeployNeedsView | None = Field(
         default=None,
@@ -1225,8 +1230,8 @@ class Changes:
         """Deploy to live, once its scenarios ran and it passes the safety check. Its parties are
         the person who changed the copy and the person who pressed. It holds the change's lock,
         as Open and Done do, so the deploy names the candidate the change holds as it is pressed.
-        Pressing again while it is on its way is refused with where it stands, unless approval
-        was turned off since, when it goes at once, or a step gave up, when it is tried again
+        Pressing again while it is on its way is refused with where it stands, unless it needs no
+        Approver since, when it goes at once, or a step gave up, when it is tried again
         (`Deploys.press`)."""
         row = await self._settled(change_id)
         if row is None:
@@ -1235,14 +1240,16 @@ class Changes:
         # Its writes are asked about before the lock, and the checks inside only look them up
         # (#495).
         writes = await read_writes(self._places, [row.document])
+        # So is whether one waiting for an Approver now needs none. The press works it out again.
+        at_once = await self._needs_nobody_now(row, person.user_id)
         async with self._db.holding("builder", f"change:{row.use_case_id}") as uow:
             found = await _row(uow.conn, change_id, lock=True)
             assert found is not None
             locked = await self._with_deploy(found)
             waits = await self._practice_waits(locked)
             state = change_state(locked, waits is not None)
-            checks = await self._checks(locked, state, writes)
-            why = await self._why_not_deploy(locked, state, checks, person, waits)
+            checks = await self._checks(locked, state, writes, at_once)
+            why = await self._why_not_deploy(locked, state, checks, person, waits, at_once)
             if why is not None:
                 return Refused(why)
             assert locked.document is not None and locked.digest is not None
@@ -1562,31 +1569,25 @@ class Changes:
         return await self._into_space(conn, row, held, editing.email) or refused
 
     async def _checks(
-        self, row: ChangeRow, state: ChangeState, writes: Writes
+        self, row: ChangeRow, state: ChangeState, writes: Writes, at_once: bool
     ) -> tuple[Check, ...]:
         """Checks before deploy (DG15), while a press would put it on its way live and it passes
         the safety check: each place it reads or posts to, each system n8n's own blocks call,
         through the team's keys, and each write."""
         if row.grade != "can_run" or row.document is None:
             return ()
-        if not await self._a_press_goes(row, state):
+        if not _a_press_goes(row, state, at_once):
             return ()
         report = await self._report(row)
         return await version_checks(self._places, row.document, report, writes=writes)
 
-    async def _a_press_goes(self, row: ChangeRow, state: ChangeState) -> bool:
-        """Whether a press now would put the change on its way live: once it is checked, while
-        its deploy waits for an Approver once approval is off, which the press withdraws
-        (`ends_at_a_press`), and once a step gave up, which the press tries again."""
-        match state:
-            case "checked":
-                return True
-            case "sent":
-                return await self._deploys.approval_off() is not None
-            case "approved" | "tried":
-                return row.deploy is not None and row.deploy.gave_up
-            case _:
-                return False
+    async def _needs_nobody_now(self, row: ChangeRow, by: UserId) -> bool:
+        """Whether a change waiting for an Approver would need none if `by` pressed now: approval
+        was turned off since, or the choice moved to Ask by risk and it only reads and reports."""
+        if change_state(row, False) != "sent" or row.document is None or row.digest is None:
+            return False
+        parties = (await self._ask(row, by)).parties
+        return (await self._deploys.needs(row.document, parties)).approvers == 0
 
     async def _why_not_deploy(
         self,
@@ -1595,10 +1596,11 @@ class Changes:
         checks: Sequence[Check],
         person: Principal,
         waits: str | None,
+        at_once: bool,
     ) -> str | None:
         """Why Deploy to live can't be pressed now, as `person` reads it. `waits` is why it waits
         for the candidate's practice (`practice_waits`). While its deploy waits for an Approver,
-        a press goes at once only once approval is off, and one whose step gave up tries
+        a press goes only once it needs none (`at_once`), and one whose step gave up tries
         again."""
         deploy = row.deploy
         if state in GOES_LIVE:
@@ -1624,7 +1626,7 @@ class Changes:
                 return await self._flagged(row, person)
             case "checked":
                 return checks_wait(checks)
-            case "sent" if await self._deploys.approval_off() is not None:
+            case "sent" if at_once:
                 return checks_wait(checks)
             case "approved" | "tried" if deploy is not None and deploy.gave_up:
                 return checks_wait(checks)
@@ -1854,18 +1856,19 @@ class Changes:
             async with self._db.connection("builder") as conn:
                 base = await _version_document(conn, row.use_case_id, row.base_version)
             changes = what_changes(row, base)
-        checks = await self._checks(row, state, writes)
-        why_not_deploy = await self._why_not_deploy(row, state, checks, viewer, waits)
-
-        async def parties() -> frozenset[UserId]:
-            return (await self._ask(row, viewer.user_id)).parties
-
         needs = None
+        parties: frozenset[UserId] = frozenset()
         if state not in OVER and row.document is not None and row.digest is not None:
-            needs = await self._deploys.needs(
-                row.document, parties if operator and why_not_deploy is None else None
-            )
-            why_not_deploy = why_not_deploy or needs.too_few
+            # Someone who can't press would be no party to the press.
+            presser = viewer.user_id if operator else row.opened_by
+            parties = (await self._ask(row, presser)).parties
+            needs = await self._deploys.needs(row.document, parties)
+        at_once = state == "sent" and needs is not None and needs.approvers == 0
+        checks = await self._checks(row, state, writes, at_once)
+        why_not_deploy = await self._why_not_deploy(row, state, checks, viewer, waits, at_once)
+        if needs is not None and operator and why_not_deploy is None:
+            needs = await self._deploys.enough(needs, parties)
+            why_not_deploy = needs.too_few
         can_deploy = operator and why_not_deploy is None
         deploy = row.deploy
         return ChangeView(
@@ -1899,7 +1902,7 @@ class Changes:
             can_done=yours and state == "open",
             can_deploy=can_deploy,
             why_not_deploy=None if state in OVER else why_not_deploy,
-            approval_off=await self._deploys.approval_off() is not None,
+            approval_off=await self._deploys.approval_off(),
             needs=None if needs is None else needs_view(needs),
             can_discard=operator and state in DISCARDS,
             checks=check_views(checks),
@@ -1907,6 +1910,21 @@ class Changes:
             if self._refinements is None
             else await self._refinements.view(row, state, simulation, viewer),
         )
+
+
+def _a_press_goes(row: ChangeRow, state: ChangeState, at_once: bool) -> bool:
+    """Whether a press now would put the change on its way live: once it is checked, while its
+    deploy waits for an Approver it no longer needs (`at_once`), which the press withdraws
+    (`ends_at_a_press`), and once a step gave up, which the press tries again."""
+    match state:
+        case "checked":
+            return True
+        case "sent":
+            return at_once
+        case "approved" | "tried":
+            return row.deploy is not None and row.deploy.gave_up
+        case _:
+            return False
 
 
 async def _fix_askers(conn: Connection, change_id: str) -> frozenset[UserId]:

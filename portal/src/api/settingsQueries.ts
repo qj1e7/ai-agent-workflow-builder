@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
 import { useCapabilities } from './plannerQueries'
-import type { AddPersonIn, ApprovalSwitchIn, ConfirmationDecisionIn, ChangeableDefault } from './types'
+import type { AddPersonIn, ApprovalChoiceIn, ConfirmationDecisionIn, ChangeableDefault } from './types'
 
 const settingsKeys = {
   people: (user: string) => ['people', user] as const,
@@ -10,7 +10,7 @@ const settingsKeys = {
   myN8n: (user: string) => ['my-n8n', user] as const,
   n8nLogin: (user: string) => ['n8n-login', user] as const,
   history: (user: string) => ['settings-history', user] as const,
-  approval: (user: string) => ['approval-switch', user] as const,
+  approval: (user: string) => ['approval-control', user] as const,
   teamDefaults: (user: string) => ['team-defaults', user] as const,
 }
 
@@ -45,7 +45,7 @@ export function useSettingsHistory() {
 
 function refreshPeople(queryClient: QueryClient): Promise<unknown> {
   return Promise.all(
-    ['people', 'confirmations', 'settings-history', 'me', 'approval-switch', 'model-settings', 'home'].map((key) =>
+    ['people', 'confirmations', 'settings-history', 'me', 'approval-control', 'model-settings', 'home'].map((key) =>
       queryClient.invalidateQueries({ queryKey: [key] }),
     ),
   )
@@ -173,15 +173,15 @@ export function useDecideConfirmation() {
   })
 }
 
-/** The registry's one answer on whether the approval switch is built. The tab and the banner both ask it, so neither shows what is not there. */
-export const approvalSwitchReady = (capabilities: readonly { readonly id: string; readonly state: string }[] | undefined) =>
+/** The registry's one answer on whether the approval control is built. The tab and the banner both ask it, so neither shows what is not there. */
+export const approvalControlReady = (capabilities: readonly { readonly id: string; readonly state: string }[] | undefined) =>
   capabilities?.some((capability) => capability.id === 'approval.switch' && capability.state === 'ready') === true
 
-export function useApprovalSwitchReady({ enabled = true }: { enabled?: boolean } = {}): boolean {
-  return approvalSwitchReady(useCapabilities({ enabled }).data?.capabilities)
+export function useApprovalControlReady({ enabled = true }: { enabled?: boolean } = {}): boolean {
+  return approvalControlReady(useCapabilities({ enabled }).data?.capabilities)
 }
 
-export function useApprovalSwitch() {
+export function useApprovalControl() {
   const client = useApiClient()
   const user = useCacheScope()
   return useQuery({
@@ -191,7 +191,7 @@ export function useApprovalSwitch() {
   })
 }
 
-export async function sendApproval(client: ApiClient, body: ApprovalSwitchIn) {
+export async function sendApproval(client: ApiClient, body: ApprovalChoiceIn) {
   return unwrap(await client.PUT('/api/v1/settings/approval', { body }))
 }
 
@@ -199,9 +199,9 @@ export function useSetApproval() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: ApprovalSwitchIn) => sendApproval(client, body),
+    mutationFn: (body: ApprovalChoiceIn) => sendApproval(client, body),
     onSuccess: () =>
-      Promise.all(['approval-switch', 'settings-history', 'me', 'confirmations', 'home'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+      Promise.all(['approval-control', 'settings-history', 'me', 'confirmations', 'home'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   })
 }
 

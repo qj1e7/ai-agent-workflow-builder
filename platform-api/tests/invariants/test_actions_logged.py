@@ -29,7 +29,7 @@ from platform_api.builder.watchlist import Watchlist
 from platform_api.db import Database
 from platform_api.monitoring import ActivityLog
 from platform_api.monitoring.events import ActivityEvent
-from platform_api.orchestration.approval_switch import ApprovalSwitch
+from platform_api.orchestration.approval_control import ApprovalControl
 from platform_api.orchestration.confirmations import Area
 from platform_api.orchestration.ended_tests import TestExecutionStep
 from platform_api.orchestration.people_store import People
@@ -39,6 +39,8 @@ from platform_api.shared import N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
 from tests.support import ALICE, LOCAL_ENV, approval_off
+from tests.test_ask_by_risk import by_risk, connect, press, reads_and_tells
+from tests.test_ask_by_risk import made as drafted_as
 from tests.test_builder_http import NothingLearned, SecondCallRepeats
 from tests.test_builder_lifecycle import Lab as BuilderLab
 from tests.test_builder_lifecycle import ModelConnected
@@ -207,7 +209,7 @@ async def model_saved_by_alice(lab: Lab) -> str:
 
 async def approval_off_asked_by_bob(lab: Lab) -> str:
     """ADR 0069: Bob asks, and the history names him before a second Admin confirms."""
-    body = {"on": False, "confirmed": True}
+    body = {"choice": "off", "confirmed": True}
     off = await lab.call("bob", "PUT", "/api/v1/settings/approval", body)
     assert off.status_code == 200, off.text
     return "bob"
@@ -280,17 +282,25 @@ async def deploy_declined_by_bob(lab: DraftedLab) -> str:
 
 
 async def deployed_by_alice_with_approval_off(lab: DraftedLab) -> str:
-    assert lab.switch is not None
-    await approval_off(lab.switch)
+    assert lab.control is not None
+    await approval_off(lab.control)
     await pressed(lab, "alice")
     await lab.work()
     return "alice"
 
 
+async def a_report_deployed_by_carol_under_ask_by_risk(lab: DraftedLab) -> str:
+    """ADR 0070: nobody had to approve it, so the log names who pressed."""
+    connect(lab)
+    await by_risk(lab)
+    await press(lab, await drafted_as(lab, reads_and_tells()))
+    return "carol"
+
+
 async def deploy_withdrawn_by_carol_s_second_press(lab: DraftedLab) -> str:
     first = await pressed(lab)
-    assert lab.switch is not None
-    await approval_off(lab.switch)
+    assert lab.control is not None
+    await approval_off(lab.control)
     again = await lab.deploy(first["drafted_id"], first["revision"], user="carol")
     assert again.status_code == 200, again.text
     return "carol"
@@ -320,6 +330,7 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "defaults.approvers": ByPerson("settings", approvers_default_set_by_bob, changed_by),
     "deploy.pressed": ByPerson("lab", deploy_pressed_by_carol, by),
     "deploy.approval_off": ByPerson("lab", deployed_by_alice_with_approval_off, by),
+    "deploy.approval_not_needed": ByPerson("lab", a_report_deployed_by_carol_under_ask_by_risk, by),
     "deploy.approved": ByPerson("lab", deploy_approved_by_bob, by),
     "deploy.declined": ByPerson("lab", deploy_declined_by_bob, by),
     "deploy.on": ByPerson("lab", deployed_by_alice_with_approval_off, by),
@@ -519,7 +530,7 @@ async def settings(db: Database) -> AsyncIterator[Lab]:
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.model_settings = model_settings_for(db, people)
-    app.state.approval_switch = ApprovalSwitch(db, people)
+    app.state.approval_control = ApprovalControl(db, people)
     app.state.system_keys, _, _ = system_keys_lab(db, people)
     app.state.team_defaults = TeamDefaults(db, None, ["MOCK"], "Asia/Singapore")
     transport = httpx.ASGITransport(app=app)

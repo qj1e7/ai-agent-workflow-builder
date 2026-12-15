@@ -104,8 +104,14 @@ from platform_api.orchestration.agents import (
     WorkflowNotDrafted,
     WorkflowPlan,
 )
-from platform_api.orchestration.approval_switch import ApprovalSwitch, SwitchState
-from platform_api.orchestration.approval_switch import Off as ApprovalOff
+from platform_api.orchestration.approval_control import (
+    ApprovalChoice,
+    ApprovalControl,
+    AskByRisk,
+    ControlState,
+    choice_of,
+)
+from platform_api.orchestration.approval_control import Off as ApprovalOff
 from platform_api.orchestration.approvals import (
     AnyApprover,
     ApprovalPolicy,
@@ -279,7 +285,14 @@ from platform_api.orchestration.repository_pins import (
     pins_json,
     pins_of,
 )
-from platform_api.orchestration.risk_level import Reason, high_risk
+from platform_api.orchestration.risk_level import (
+    Reason,
+    Risk,
+    RiskBecause,
+    RiskLevel,
+    high_risk,
+    risk_of,
+)
 from platform_api.orchestration.run_gist import RunGist
 from platform_api.orchestration.runs import state_name
 from platform_api.orchestration.sandbox import (
@@ -475,11 +488,18 @@ __all__ = [
     "RolesNow",
     "RETRY_POLICY",
     "RetryPolicy",
+    "ApprovalChoice",
+    "ApprovalControl",
     "ApprovalOff",
-    "ApprovalSwitch",
+    "AskByRisk",
+    "ControlState",
+    "Risk",
+    "RiskBecause",
+    "RiskLevel",
+    "choice_of",
+    "risk_of",
     "NOTHING_WENT_LIVE",
     "ended_words",
-    "SwitchState",
     "asked_before_writes",
     "called_hosts",
     "fed_by",

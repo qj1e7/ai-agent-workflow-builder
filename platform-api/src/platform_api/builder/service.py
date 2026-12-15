@@ -210,6 +210,7 @@ from platform_api.orchestration import (
     OpenRuns,
     PlatformAddresses,
     PutBack,
+    Risk,
     RunSpec,
     RunStarted,
     RunStarter,
@@ -950,11 +951,12 @@ class Builder:
             return view.model_copy(update={"test_run_refused": refused, "test_run_passed": passed})
         if view.state != "changed_outside":
             return view
-        off = await self._deployed_with_approval_off(use_case_id, view.version)
-        return view.model_copy(update={"deployed_with_approval_off": off})
+        off = await self._deployed_without_approver(use_case_id, view.version)
+        return view.model_copy(update={"deployed_without_approver": off})
 
-    async def _deployed_with_approval_off(self, use_case_id: str, version: int) -> bool:
-        """Whether the deploy record of the version Put back writes says approval was off."""
+    async def _deployed_without_approver(self, use_case_id: str, version: int) -> bool:
+        """Whether the version Put back writes went live with nobody asked: approval was off, or it
+        only reads and reports (ADR 0070)."""
         async with self._db.connection("builder") as conn:
             source = standing_source(await versions_of(conn, use_case_id), version)
             if source is None:
@@ -966,7 +968,7 @@ class Builder:
                     (use_case_id, source),
                 )
             ).fetchone()
-        return row is not None and row["approval"] == "off"
+        return row is not None and row["approval"] in ("off", "not_needed")
 
     def reads_deciding(self, deciding: Callable[[Principal], Awaitable[set[str]]]) -> None:
         """The workflows a person may decide a deploy approval for now, bound once Home is built."""
@@ -1248,7 +1250,7 @@ class Builder:
         if not risky:
             return None
         if self._going_back is None:
-            return Needs(TWO, risky)
+            return Needs(TWO, "always_ask", Risk("high", risky))
         record = await counted(conn, use_case_id, run_digest(document))
         return await self._going_back.to_go_back(document, record)
 

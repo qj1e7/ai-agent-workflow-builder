@@ -1870,6 +1870,190 @@
         "title": "ApprovalAnnouncedData",
         "type": "object"
       },
+      "ApprovalAskOut": {
+        "additionalProperties": false,
+        "properties": {
+          "asked_at": {
+            "format": "date-time",
+            "title": "Asked At",
+            "type": "string"
+          },
+          "asked_by": {
+            "title": "Asked By",
+            "type": "string"
+          },
+          "asked_by_name": {
+            "title": "Asked By Name",
+            "type": "string"
+          },
+          "confirmation_id": {
+            "title": "Confirmation Id",
+            "type": "string"
+          },
+          "digest": {
+            "description": "Quote it in the decision, so it applies to this request only.",
+            "title": "Digest",
+            "type": "string"
+          },
+          "ends_at": {
+            "description": "When the request ends, if no second Admin has confirmed it by then: 24 hours after it was asked.",
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Lower",
+            "description": "The choice it asks for."
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecideRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why you may not decide it, such as you_asked. Null when you may."
+          },
+          "you_can_decide": {
+            "title": "You Can Decide",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "to",
+          "confirmation_id",
+          "digest",
+          "asked_by",
+          "asked_by_name",
+          "asked_at",
+          "ends_at",
+          "you_can_decide",
+          "why_not"
+        ],
+        "title": "ApprovalAskOut",
+        "type": "object"
+      },
+      "ApprovalChange": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who moved to it, or who asked for it when it took two Admins.",
+            "title": "By",
+            "type": "string"
+          },
+          "by_name": {
+            "title": "By Name",
+            "type": "string"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The second Admin who confirmed it (ADR 0070, section 1). Null for moving to Always ask, which one Admin does at once.",
+            "title": "Confirmed By"
+          },
+          "confirmed_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By Name"
+          }
+        },
+        "required": [
+          "by",
+          "by_name",
+          "at"
+        ],
+        "title": "ApprovalChange",
+        "type": "object"
+      },
+      "ApprovalChoice": {
+        "enum": [
+          "always_ask",
+          "ask_by_risk",
+          "off"
+        ],
+        "type": "string"
+      },
+      "ApprovalChoiceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "$ref": "#/components/schemas/ApprovalChoice"
+          },
+          "confirmed": {
+            "default": false,
+            "description": "Asking for ask_by_risk or off needs true, sent once the person confirmed. always_ask needs nothing.",
+            "title": "Confirmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "title": "ApprovalChoiceIn",
+        "type": "object"
+      },
+      "ApprovalControlView": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "$ref": "#/components/schemas/ApprovalChoice",
+            "description": "always_ask: every Deploy to live waits for an Approver. ask_by_risk: one that only reads and reports doesn't. off: none does (ADR 0070, section 1)."
+          },
+          "last_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who last changed it, and when. Under ask_by_risk and off, also the Admin who confirmed it. Null while it is as the platform was set up."
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalAskOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A request for ask_by_risk or off, while it waits for a second Admin. The choice stays as it is until one confirms it."
+          },
+          "you_can_change": {
+            "description": "True for an Admin.",
+            "title": "You Can Change",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "choice",
+          "last_change",
+          "you_can_change"
+        ],
+        "title": "ApprovalControlView",
+        "type": "object"
+      },
       "ApprovalDecided": {
         "additionalProperties": false,
         "properties": {
@@ -2046,66 +2230,6 @@
         "title": "ApprovalItem",
         "type": "object"
       },
-      "ApprovalOffAskOut": {
-        "additionalProperties": false,
-        "properties": {
-          "asked_at": {
-            "format": "date-time",
-            "title": "Asked At",
-            "type": "string"
-          },
-          "asked_by": {
-            "title": "Asked By",
-            "type": "string"
-          },
-          "asked_by_name": {
-            "title": "Asked By Name",
-            "type": "string"
-          },
-          "confirmation_id": {
-            "title": "Confirmation Id",
-            "type": "string"
-          },
-          "digest": {
-            "description": "Quote it in the decision, so it applies to this request only.",
-            "title": "Digest",
-            "type": "string"
-          },
-          "ends_at": {
-            "description": "When the request ends, if no second Admin has confirmed it by then: 24 hours after it was asked.",
-            "format": "date-time",
-            "title": "Ends At",
-            "type": "string"
-          },
-          "why_not": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DecideRefusal"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why you may not decide it, such as you_asked. Null when you may."
-          },
-          "you_can_decide": {
-            "title": "You Can Decide",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "confirmation_id",
-          "digest",
-          "asked_by",
-          "asked_by_name",
-          "asked_at",
-          "ends_at",
-          "you_can_decide",
-          "why_not"
-        ],
-        "title": "ApprovalOffAskOut",
-        "type": "object"
-      },
       "ApprovalOutcomeNotPosted": {
         "additionalProperties": false,
         "properties": {
@@ -2280,119 +2404,6 @@
           "closed"
         ],
         "type": "string"
-      },
-      "ApprovalSwitchChange": {
-        "additionalProperties": false,
-        "properties": {
-          "at": {
-            "format": "date-time",
-            "title": "At",
-            "type": "string"
-          },
-          "by": {
-            "description": "Who turned it on, or who asked to turn it off.",
-            "title": "By",
-            "type": "string"
-          },
-          "by_name": {
-            "title": "By Name",
-            "type": "string"
-          },
-          "confirmed_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The second Admin who confirmed turning it off (ADR 0069, section 4). Null for turning it on, and for a switch an Approver turned off alone before then.",
-            "title": "Confirmed By"
-          },
-          "confirmed_by_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confirmed By Name"
-          }
-        },
-        "required": [
-          "by",
-          "by_name",
-          "at"
-        ],
-        "title": "ApprovalSwitchChange",
-        "type": "object"
-      },
-      "ApprovalSwitchIn": {
-        "additionalProperties": false,
-        "properties": {
-          "confirmed": {
-            "default": false,
-            "description": "Asking to turn approval off needs true, sent once the person confirmed. Turning it on needs nothing.",
-            "title": "Confirmed",
-            "type": "boolean"
-          },
-          "on": {
-            "title": "On",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "on"
-        ],
-        "title": "ApprovalSwitchIn",
-        "type": "object"
-      },
-      "ApprovalSwitchView": {
-        "additionalProperties": false,
-        "properties": {
-          "last_change": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ApprovalSwitchChange"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Who last turned it off or on, and when. While it is off, also the Admin who confirmed it. Null while it is on as the platform was set up."
-          },
-          "on": {
-            "description": "Whether Deploy to live waits for an Approver.",
-            "title": "On",
-            "type": "boolean"
-          },
-          "waiting": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ApprovalOffAskOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A request to turn approval off, while it waits for a second Admin. Approval stays on until one confirms it (ADR 0069, section 4)."
-          },
-          "you_can_change": {
-            "description": "True for an Admin.",
-            "title": "You Can Change",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "on",
-          "last_change",
-          "you_can_change"
-        ],
-        "title": "ApprovalSwitchView",
-        "type": "object"
       },
       "ApprovalView": {
         "additionalProperties": false,
@@ -4041,7 +4052,7 @@
             "title": "Approval Id"
           },
           "approval_off": {
-            "description": "The approval switch is off, so Deploy to live puts it live with no Approver.",
+            "description": "Approval is off, so Deploy to live puts it live with no Approver.",
             "title": "Approval Off",
             "type": "boolean"
           },
@@ -4610,7 +4621,7 @@
           "admin",
           "operator",
           "model_address",
-          "approval_off"
+          "approval"
         ],
         "title": "ConfirmationKind",
         "type": "string"
@@ -4661,7 +4672,7 @@
                 "type": "null"
               }
             ],
-            "description": "When a request to turn approval off ends unconfirmed. Null otherwise.",
+            "description": "When a request for Ask by risk or Off ends unconfirmed. Null otherwise.",
             "title": "Ends At"
           },
           "kind": {
@@ -5666,7 +5677,7 @@
             "title": "Approval Link"
           },
           "approval_off": {
-            "description": "The approval switch is off, so a press goes live with no Approver.",
+            "description": "Approval is off, so a press goes live with no Approver.",
             "title": "Approval Off",
             "type": "boolean"
           },
@@ -6070,16 +6081,38 @@
         "description": "How many Approvers Deploy to live asks for a version (ADR 0070, section 3).",
         "properties": {
           "approvers": {
-            "description": "How many different Approvers must say yes, one after the other. 0 while approval is off.",
+            "description": "How many different Approvers must say yes, one after the other. 0 while approval is off, and under ask_by_risk for a version that only reads and reports.",
             "title": "Approvers",
             "type": "integer"
           },
-          "high_risk": {
-            "description": "Each block that deletes something or changes who has access, which is why it needs two. Empty when it is not high risk.",
+          "choice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalChoice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the approval control says now, or for a request already sent, what it said at the press. Null for a request from before it had three choices."
+          },
+          "level": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskLevel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version's risk level, which code works out and no model does. Null for a request from before every press kept it."
+          },
+          "reasons": {
+            "description": "Why it has that level: each block that deletes something or changes who has access for high, and whatever isn't a read for normal. Empty for reads_and_reports.",
             "items": {
-              "$ref": "#/components/schemas/HighRiskView"
+              "$ref": "#/components/schemas/RiskReasonView"
             },
-            "title": "High Risk",
+            "title": "Reasons",
             "type": "array"
           },
           "too_few": {
@@ -6091,7 +6124,9 @@
         },
         "required": [
           "approvers",
-          "high_risk"
+          "choice",
+          "level",
+          "reasons"
         ],
         "title": "DeployNeedsView",
         "type": "object"
@@ -6184,10 +6219,11 @@
         "description": "One press of Deploy to live (ADR 0061), as its deploy record keeps it.",
         "properties": {
           "approval": {
-            "description": "asked: an Approver decides or decided. off: approval was off at the press. before_adr_0061: it went live before Deploy to live, with no Approver on record.",
+            "description": "asked: an Approver decides or decided. off: approval was off at the press. not_needed: it only reads and reports, and the choice was Ask by risk. before_adr_0061: it went live before Deploy to live, with no Approver on record.",
             "enum": [
               "asked",
               "off",
+              "not_needed",
               "before_adr_0061"
             ],
             "title": "Approval",
@@ -6227,12 +6263,13 @@
             "type": "string"
           },
           "state": {
-            "description": "pressed until its approval is sent; waiting for an Approver; approved, or approval_off when the switch was off at the press; moved into the platform's n8n; tested once the real check passed; on once it is live. It ends test_failed when the check didn't pass, failed when n8n or today's check refused it, declined, withdrawn or expired. Nothing went live in any of those.",
+            "description": "pressed until its approval is sent; waiting for an Approver; approved, or approval_off when approval was off at the press, or approval_not_needed when it only reads and reports and the choice was Ask by risk; moved into the platform's n8n; tested once the real check passed; on once it is live. It ends test_failed when the check didn't pass, failed when n8n or today's check refused it, declined, withdrawn or expired. Nothing went live in any of those.",
             "enum": [
               "pressed",
               "waiting",
               "approved",
               "approval_off",
+              "approval_not_needed",
               "moved",
               "tested",
               "on",
@@ -7321,7 +7358,7 @@
             "description": "This revision's deploy approval, once sent."
           },
           "approval_off": {
-            "description": "The approval switch is off, so Deploy to live goes live at once.",
+            "description": "Approval is off, so Deploy to live goes live at once.",
             "title": "Approval Off",
             "type": "boolean"
           },
@@ -10578,7 +10615,7 @@
             "title": "Approval Id"
           },
           "approval_off": {
-            "description": "The approval switch is off, so Deploy to live puts it live with no Approver.",
+            "description": "Approval is off, so Deploy to live puts it live with no Approver.",
             "title": "Approval Off",
             "type": "boolean"
           },
@@ -11242,36 +11279,6 @@
           }
         },
         "title": "Health",
-        "type": "object"
-      },
-      "HighRiskView": {
-        "additionalProperties": false,
-        "description": "One block that makes a version high risk (ADR 0070, section 2).",
-        "properties": {
-          "block": {
-            "title": "Block",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "delete",
-              "access"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "words": {
-            "description": "What it does, to show after the block's name.",
-            "title": "Words",
-            "type": "string"
-          }
-        },
-        "required": [
-          "block",
-          "kind",
-          "words"
-        ],
-        "title": "HighRiskView",
         "type": "object"
       },
       "HomeOut": {
@@ -12294,19 +12301,26 @@
         "title": "LostView",
         "type": "object"
       },
+      "Lower": {
+        "enum": [
+          "ask_by_risk",
+          "off"
+        ],
+        "type": "string"
+      },
       "Me": {
         "additionalProperties": false,
         "properties": {
           "approval_off": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ApprovalSwitchChange"
+                "$ref": "#/components/schemas/ApprovalChange"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Who asked to turn the approval switch off, the second Admin who confirmed it, and when, while it is off, so every screen can say so. Null while it is on."
+            "description": "Who asked to turn approval off, the second Admin who confirmed it, and when, while it is off, so every screen can say so. Null while it is on."
           },
           "can_act_as": {
             "description": "Whether the person really signed in may act as someone here: Act as is on on this platform and they hold the Admin role now. It stays true while they act as someone who isn't an Admin.",
@@ -14661,7 +14675,7 @@
             "title": "Approval Link"
           },
           "approval_off": {
-            "description": "The approval switch is off, so a press goes live with no Approver.",
+            "description": "Approval is off, so a press goes live with no Approver.",
             "title": "Approval Off",
             "type": "boolean"
           },
@@ -16300,7 +16314,7 @@
             "type": "array"
           },
           "reason": {
-            "description": "own_work when the words ask for the person to approve their own work, or to approve in someone else's place. approval_switch when they ask to turn approval off and nothing else is left to set up: the Portal says only an Approver can change this in Settings, Approval, and nothing changes.",
+            "description": "own_work when the words ask for the person to approve their own work, or to approve in someone else's place. approval_switch when they ask to turn approval off and nothing else is left to set up: the Portal says only an Admin can change this in Settings, People, and nothing changes.",
             "enum": [
               "own_work",
               "approval_switch"
@@ -16990,6 +17004,59 @@
           "inlines"
         ],
         "title": "RichTextBlock",
+        "type": "object"
+      },
+      "RiskBecause": {
+        "enum": [
+          "delete",
+          "access",
+          "change",
+          "post",
+          "cant_tell",
+          "tell_not_connected",
+          "connected_by_a_party"
+        ],
+        "type": "string"
+      },
+      "RiskLevel": {
+        "enum": [
+          "reads_and_reports",
+          "normal",
+          "high"
+        ],
+        "type": "string"
+      },
+      "RiskReasonView": {
+        "additionalProperties": false,
+        "description": "Why a version is more than one that only reads and reports (ADR 0070, section 2).",
+        "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The block it is about, or the system for connected_by_a_party. Null for tell_not_connected, which is about the Teams posts flow.",
+            "title": "About"
+          },
+          "because": {
+            "$ref": "#/components/schemas/RiskBecause"
+          },
+          "words": {
+            "description": "What it does, to show after the quoted name, or alone when about is null.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "about",
+          "because",
+          "words"
+        ],
+        "title": "RiskReasonView",
         "type": "object"
       },
       "Role": {
@@ -21408,10 +21475,10 @@
             "title": "Deploy Waiting",
             "type": "boolean"
           },
-          "deployed_with_approval_off": {
+          "deployed_without_approver": {
             "default": false,
-            "description": "While state is changed_outside: the version Put back writes went live by Deploy to live while approval was off, so no Approver approved it (ADR 0061). False otherwise.",
-            "title": "Deployed With Approval Off",
+            "description": "While state is changed_outside: no Approver approved the version Put back writes, as approval was off or it only reads and reports (ADR 0061, ADR 0070). False otherwise.",
+            "title": "Deployed Without Approver",
             "type": "boolean"
           },
           "digest": {
@@ -21699,7 +21766,7 @@
                 "type": "null"
               }
             ],
-            "description": "How its version in use went live, from its deploy record: approved by an Approver, or with approval off and who had turned it off. Null for a draft, for one the platform turned off (changed_outside), and for a version no record counts for or with no Approver on record."
+            "description": "How its version in use went live, from its deploy record: approved by an Approver, with approval off and who had turned it off, or with nobody asked as it only reads and reports. Null for a draft, for one the platform turned off (changed_outside), and for a version no record counts for or with no Approver on record."
           }
         },
         "required": [
@@ -22547,10 +22614,11 @@
         "description": "How a workflow's version in use went live, from its deploy record (ADR 0061).",
         "properties": {
           "approval": {
-            "description": "approved: an Approver approved its deploy. off: approval was off when Deploy to live was pressed, so no Approver was asked.",
+            "description": "approved: an Approver approved its deploy. off: approval was off when Deploy to live was pressed, so no Approver was asked. not_needed: it only reads and reports, and the team chose Ask by risk, so it went live without one.",
             "enum": [
               "approved",
-              "off"
+              "off",
+              "not_needed"
             ],
             "title": "Approval",
             "type": "string"
@@ -22564,7 +22632,7 @@
             "type": "array"
           },
           "by": {
-            "description": "approved: the Approver, or the last of two. off: who had turned approval off.",
+            "description": "approved: the Approver, or the last of two. off: who had turned approval off. not_needed: who pressed Deploy to live.",
             "title": "By",
             "type": "string"
           },
@@ -24879,7 +24947,7 @@
     },
     "/api/v1/changes/{change_id}/deploy": {
       "post": {
-        "description": "Deploy to live (ADR 0061), once its scenarios ran and it passes the safety check. With the approval switch on, one Approver who isn't a party approves it: the person who made it and the person who pressed are parties. With it off, it goes at once. Either way the change goes in beside the live version, its check tries it, which writes nothing, and it goes live once that passed. The live version keeps running until then. Pressing again while it is on its way is refused with where it stands, unless approval was turned off since, when it goes at once, or a step gave up, when it is tried again.",
+        "description": "Deploy to live (ADR 0061), once its scenarios ran and it passes the safety check. While approval is on, one Approver who isn't a party approves it: the person who made it and the person who pressed are parties. With it off, it goes at once. Either way the change goes in beside the live version, its check tries it, which writes nothing, and it goes live once that passed. The live version keeps running until then. Pressing again while it is on its way is refused with where it stands, unless approval was turned off since, when it goes at once, or a step gave up, when it is tried again.",
         "operationId": "deploy_a_change_api_v1_changes__change_id__deploy_post",
         "parameters": [
           {
@@ -25399,7 +25467,7 @@
     },
     "/api/v1/confirmations": {
       "get": {
-        "description": "The setup changes waiting for a second Admin, and whether you may decide each. A request to turn approval off that ended after 24 hours is left out.",
+        "description": "The setup changes waiting for a second Admin, and whether you may decide each. A request for Ask by risk or Off that ended after 24 hours is left out.",
         "operationId": "list_confirmations_api_v1_confirmations_get",
         "responses": {
           "200": {
@@ -26519,7 +26587,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/deploy": {
       "post": {
-        "description": "Deploy to live (ADR 0061): moves the newest revision into the platform's n8n, runs the real check, which writes nothing, and turns it on once the test passes. With the approval switch on, it first waits for any Approver who is not a party: the person who described it, everyone who changed it or answered its questions, and the person who pressed. The request goes to the Teams channel with a link to the approval page. With the switch off, it goes at once, and a request still waiting is withdrawn. Pressing again while a deploy is on its way answers that deploy, and tries again a step n8n didn't take. From the workflow's page, it names the digest of the version the page drew, and goes only with that version. 409, with the words the card shows, while any setting is still needed or the check found a flag.",
+        "description": "Deploy to live (ADR 0061): moves the newest revision into the platform's n8n, runs the real check, which writes nothing, and turns it on once the test passes. While approval is on, it first waits for any Approver who is not a party: the person who described it, everyone who changed it or answered its questions, and the person who pressed. The request goes to the Teams channel with a link to the approval page. With the switch off, it goes at once, and a request still waiting is withdrawn. Pressing again while a deploy is on its way answers that deploy, and tries again a step n8n didn't take. From the workflow's page, it names the digest of the version the page drew, and goes only with that version. 409, with the words the card shows, while any setting is still needed or the check found a flag.",
         "operationId": "deploy_drafted_api_v1_drafted_workflows__drafted_id__deploy_post",
         "parameters": [
           {
@@ -27682,7 +27750,7 @@
     },
     "/api/v1/fixes/{fix_id}/deploy": {
       "post": {
-        "description": "Deploy to live (ADR 0061), once the fix is ready. With the approval switch on, one Approver who isn't a party approves it first: whoever asked for the fix, answered its question or wrote the stopped version, and the person who pressed. A fix approved before Deploy to live needs no new approval. With the switch off, it goes at once. Either way the fix goes in beside the version in use, its check tries it, which writes nothing, and the workflow goes back on with it only once that passed. Pressing again while it is on its way is refused with where it stands, unless approval was turned off since or a step gave up. A fix an Approver said no to never goes live.",
+        "description": "Deploy to live (ADR 0061), once the fix is ready. While approval is on, one Approver who isn't a party approves it first: whoever asked for the fix, answered its question or wrote the stopped version, and the person who pressed. A fix approved before Deploy to live needs no new approval. With the switch off, it goes at once. Either way the fix goes in beside the version in use, its check tries it, which writes nothing, and the workflow goes back on with it only once that passed. Pressing again while it is on its way is refused with where it stands, unless approval was turned off since or a step gave up. A fix an Approver said no to never goes live.",
         "operationId": "deploy_a_fix_api_v1_fixes__fix_id__deploy_post",
         "parameters": [
           {
@@ -30561,14 +30629,14 @@
     },
     "/api/v1/settings/approval": {
       "get": {
-        "description": "The approval switch (ADR 0061, ADR 0069): whether Deploy to live waits for an Approver, and a request to turn it off while one waits for a second Admin.",
+        "description": "The approval control (ADR 0070): how many Approvers Deploy to live waits for, and a request for a lower choice while one waits for a second Admin.",
         "operationId": "get_approval_api_v1_settings_approval_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApprovalSwitchView"
+                  "$ref": "#/components/schemas/ApprovalControlView"
                 }
               }
             },
@@ -30622,13 +30690,13 @@
         ]
       },
       "put": {
-        "description": "An Admin turns approval on, at once, or asks to turn it off, which waits until a second Admin confirms it with POST /api/v1/confirmations/{confirmation_id}/decisions (ADR 0069, section 4). Asking needs `confirmed`. Turning approval on also ends a request to turn it off. Each change is in the settings history, and a repeat changes nothing.",
+        "description": "An Admin moves to always_ask, at once, or asks for ask_by_risk or off, which waits until a second Admin confirms it with POST /api/v1/confirmations/{confirmation_id}/decisions (ADR 0070, section 1). Asking needs `confirmed`. Moving to always_ask also ends a request that waits. Each change is in the settings history, and a repeat changes nothing.",
         "operationId": "set_approval_api_v1_settings_approval_put",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ApprovalSwitchIn"
+                "$ref": "#/components/schemas/ApprovalChoiceIn"
               }
             }
           },
@@ -30639,7 +30707,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApprovalSwitchView"
+                  "$ref": "#/components/schemas/ApprovalControlView"
                 }
               }
             },
@@ -30673,7 +30741,7 @@
                 }
               }
             },
-            "description": "Asking to turn approval off without the confirm, or another Admin already asked"
+            "description": "Asking for a lower choice without the confirm, or another request already waits"
           },
           "422": {
             "content": {
@@ -30871,7 +30939,7 @@
     },
     "/api/v1/settings/history": {
       "get": {
-        "description": "Every change to people, roles, the AI model and the approval switch: who asked, and who confirmed.",
+        "description": "Every change to people, roles, the AI model and the approval control: who asked, and who confirmed.",
         "operationId": "settings_history_api_v1_settings_history_get",
         "responses": {
           "200": {
@@ -33523,7 +33591,7 @@
         ]
       },
       "post": {
-        "description": "Deploy to live, for a workflow the Planner laid out (ADR 0061, section 1). With the approval switch on, an Approver who didn't set it up or press it approves first. With it off, it goes at once, and a press while an Approver's approval is awaited withdraws that request. Then the platform moves the version into its n8n, runs the real check, which writes nothing, and turns it on in the presser's name if the test passes. Pressing again while a deploy is on its way answers the same. The page sends the digest of the version it drew, and the press goes only with that version. 409 when it can't be pressed now, with the words to show.",
+        "description": "Deploy to live, for a workflow the Planner laid out (ADR 0061, section 1). While approval is on, an Approver who didn't set it up or press it approves first. With it off, it goes at once, and a press while an Approver's approval is awaited withdraws that request. Then the platform moves the version into its n8n, runs the real check, which writes nothing, and turns it on in the presser's name if the test passes. Pressing again while a deploy is on its way answers the same. The page sends the digest of the version it drew, and the press goes only with that version. 409 when it can't be pressed now, with the words to show.",
         "operationId": "deploy_planner_layout_api_v1_use_cases__use_case_id__deploy_post",
         "parameters": [
           {
@@ -33729,7 +33797,7 @@
         ]
       },
       "post": {
-        "description": "Deploy to live again, for a workflow a changed system turned off. It moves nothing: the version in use, as n8n holds it, is recorded with the address and account each system has now. With the approval switch on, an Approver who didn't press it and isn't an author of the version approves first. Then the real check, which writes nothing, and the turn on, which clears the mark, in the presser's name. 409 when it can't be pressed now, with the words to show.",
+        "description": "Deploy to live again, for a workflow a changed system turned off. It moves nothing: the version in use, as n8n holds it, is recorded with the address and account each system has now. While approval is on, an Approver who didn't press it and isn't an author of the version approves first. Then the real check, which writes nothing, and the turn on, which clears the mark, in the presser's name. 409 when it can't be pressed now, with the words to show.",
         "operationId": "deploy_again_api_v1_use_cases__use_case_id__deploy_again_post",
         "parameters": [
           {

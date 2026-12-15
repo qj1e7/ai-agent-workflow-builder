@@ -149,8 +149,8 @@ async def test_with_approval_on_an_author_of_the_version_never_approves_it(
     on a page that leads with what moved."""
     v, held = moving
     use_case_id, _ = await off_for_jira(v, held)
-    await v.own.planner.switch.turn_on(BOB)
-    assert not isinstance(await v.own.planner.switch.state(), ApprovalOff)
+    await v.own.planner.control.always_ask(BOB)
+    assert not isinstance(await v.own.planner.control.state(), ApprovalOff)
 
     pressed = await again(v, use_case_id, user="carol", method="POST")
     assert pressed.status_code == 200, pressed.text
@@ -182,7 +182,7 @@ async def test_whoever_last_saved_the_moved_system_s_key_never_approves_it_again
     v, held = moving
     use_case_id, _ = await off_for_jira(v, held)
     cast(HeldNow, v.own.systems).savers["Jira"] = UserId("bob")
-    await v.own.planner.switch.turn_on(BOB)
+    await v.own.planner.control.always_ask(BOB)
 
     pressed = await again(v, use_case_id, user="carol", method="POST")
     assert pressed.status_code == 200, pressed.text
@@ -218,7 +218,7 @@ async def test_safety_nobody_whose_work_the_version_is_approves_it_again(
         assert (await planner.move("resume", use_case_id, "carol")).status_code == 200
     held["Jira"] = SystemPlace("Jira", ELSEWHERE, held["Jira"].account)
     assert await sweep_of(v.builder.sweep).sweep() == [Drifted(use_case_id, (JIRA_MOVED,))]
-    await planner.switch.turn_on(BOB)
+    await planner.control.always_ask(BOB)
 
     pressed = await again(v, use_case_id, user="carol", method="POST")
     assert pressed.status_code == 200, pressed.text
@@ -236,7 +236,7 @@ async def test_an_approval_of_places_that_moved_again_is_refused_and_a_new_press
     of date, and the Operator's new press asks again with today's places."""
     v, held = moving
     use_case_id, _ = await off_for_jira(v, held)
-    await v.own.planner.switch.turn_on(BOB)
+    await v.own.planner.control.always_ask(BOB)
     first = await again(v, use_case_id, user="carol", method="POST")
     stale = first.json()["approval_link"].rsplit("/", 1)[-1]
     third = "https://third.example.test"
@@ -275,7 +275,7 @@ async def test_a_copy_n8n_holds_otherwise_never_goes_live(
     version than the one that goes live: it stays off."""
     v, held = moving
     use_case_id, workflow_id = await off_for_jira(v, held)
-    await v.own.planner.switch.turn_on(BOB)
+    await v.own.planner.control.always_ask(BOB)
     pressed = await again(v, use_case_id, user="carol", method="POST")
     assert pressed.status_code == 200, pressed.text
     v.n8n.save_draft(workflow_id, without_yes)
@@ -425,7 +425,7 @@ async def test_a_deploy_to_live_again_cut_off_after_its_send_goes_live_on_its_on
 ):
     v, held = moving
     use_case_id, _ = await off_for_jira(v, held)
-    await v.own.planner.switch.turn_on(BOB)
+    await v.own.planner.control.always_ask(BOB)
     pressed = await again(v, use_case_id, user="carol", method="POST")
     approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
     await stopped_before_it_was_kept(v.own.lab.h.db, approval_id)
@@ -449,7 +449,7 @@ async def test_places_that_moved_again_are_refused_before_the_deploy_kept_its_re
     platform has yet to keep the request it sent. Bob would approve places that aren't today's."""
     v, held = moving
     use_case_id, _ = await off_for_jira(v, held)
-    await v.own.planner.switch.turn_on(BOB)
+    await v.own.planner.control.always_ask(BOB)
     pressed = await again(v, use_case_id, user="carol", method="POST")
     stale = pressed.json()["approval_link"].rsplit("/", 1)[-1]
     await stopped_before_it_was_kept(v.own.lab.h.db, stale)
@@ -480,7 +480,7 @@ async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request
     some failed after 30 seconds."""
     v, held = moving
     use_case_id, _ = await off_for_jira(v, held)
-    await v.own.planner.switch.turn_on(BOB)
+    await v.own.planner.control.always_ask(BOB)
 
     codes = await pressed_at_once(lambda: again(v, use_case_id, user="carol", method="POST"))
 
@@ -501,7 +501,7 @@ async def test_safety_its_yes_holds_when_a_release_digests_the_version_again(
     with monkeypatch.context() as earlier_release:
         earlier_release.setattr(versions, "SETTING_FILLS", {})
         use_case_id, _ = await off_for_jira(v, held)
-        await v.own.planner.switch.turn_on(BOB)
+        await v.own.planner.control.always_ask(BOB)
         pressed = await again(v, use_case_id, user="carol", method="POST")
         assert pressed.status_code == 200, pressed.text
         assert pressed.json()["why_not_deploy"] == WAITING

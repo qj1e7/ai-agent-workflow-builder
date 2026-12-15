@@ -17,7 +17,7 @@ export interface Person {
 
 export interface Confirmation {
   confirmation_id: string
-  kind: 'approver' | 'admin' | 'operator' | 'model_address' | 'approval_off'
+  kind: 'approver' | 'admin' | 'operator' | 'model_address' | 'approval'
   about: { id: string } | null
   digest: string
   you_can_decide: boolean

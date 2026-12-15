@@ -1,12 +1,13 @@
-"""The approval switch (ADR 0061, section 2, as ADR 0069, section 4, narrows it): whether Deploy
-to live waits for an Approver. On by default. An Admin changes it. Turning approval on happens at
-once. Turning it off waits until a second Admin, never the asker, confirms. A request to turn it
-off ends after 24 hours, when its asker stops being an Admin, or when anyone turns approval on.
-Each change is a row of the settings history, so the history is the switch's log."""
+"""The approval control (ADR 0070, section 1): how many Approvers Deploy to live waits for. Always
+ask, the default, Ask by risk, or Off. An Admin chooses. Moving to Always ask happens at once.
+Moving to Ask by risk or Off waits until a second Admin, never the asker, confirms, from Off to Ask
+by risk too. That request ends after 24 hours, when its asker stops being an Admin, or when anyone
+moves to Always ask. Each change is a row of the settings history, so the history is the control's
+log."""
 
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Final
+from typing import Any, Final, Literal, assert_never
 
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.confirmations import (
@@ -25,6 +26,29 @@ from platform_api.orchestration.confirmations import (
 from platform_api.orchestration.service import RolesNow
 from platform_api.shared import Principal, UserId, may_change_settings, new_id, real_of
 
+type ApprovalChoice = Literal["always_ask", "ask_by_risk", "off"]
+type Lower = Literal["ask_by_risk", "off"]
+"""A choice that can let a version go live without an Approver, so it takes two Admins."""
+
+CHOICE_NAMES: Final[dict[ApprovalChoice, str]] = {
+    "always_ask": "Always ask",
+    "ask_by_risk": "Ask by risk",
+    "off": "Off",
+}
+TO_WORDS: Final[dict[Lower, str]] = {
+    "ask_by_risk": "move to Ask by risk",
+    "off": "turn approval off",
+}
+"""What a request asks for, in words that follow "asked to" and "request to"."""
+MOVING_WORDS: Final[dict[Lower, str]] = {
+    "ask_by_risk": "moving to Ask by risk",
+    "off": "turning approval off",
+}
+THEN_WORDS: Final[dict[Lower, str]] = {
+    "ask_by_risk": "A workflow that only reads and reports can go live without an Approver.",
+    "off": "Deploy to live no longer waits for an Approver.",
+}
+
 
 @dataclass(frozen=True)
 class Flip:
@@ -32,15 +56,19 @@ class Flip:
     by_name: str
     at: datetime
     confirmed_by: UserId | None = None
-    """The second Admin who confirmed turning it off. None for turning it on, and for a switch
-    an Approver turned off alone before ADR 0069."""
+    """The second Admin who confirmed a lower choice. None for moving to Always ask."""
     confirmed_by_name: str | None = None
 
 
 @dataclass(frozen=True)
-class On:
+class AlwaysAsk:
     last: Flip | None
-    """None while it is on as the platform was set up."""
+    """None while it is as the platform was set up."""
+
+
+@dataclass(frozen=True)
+class AskByRisk:
+    last: Flip
 
 
 @dataclass(frozen=True)
@@ -48,23 +76,36 @@ class Off:
     last: Flip
 
 
-type SwitchState = On | Off
+type ControlState = AlwaysAsk | AskByRisk | Off
+
+
+def choice_of(state: ControlState) -> ApprovalChoice:
+    match state:
+        case AlwaysAsk():
+            return "always_ask"
+        case AskByRisk():
+            return "ask_by_risk"
+        case Off():
+            return "off"
+        case _:
+            assert_never(state)
 
 
 @dataclass(frozen=True)
-class OffRequest:
-    """A request to turn approval off, waiting for a second Admin."""
+class LowerRequest:
+    """A request for a lower choice, waiting for a second Admin."""
 
     confirmation: Confirmation
+    to: Lower
     asked_by_name: str
     why_not: DecideRefusal | None
     """Why the viewer may not decide it, or None when they may."""
 
 
 @dataclass(frozen=True)
-class SwitchNow:
-    state: SwitchState
-    waiting: OffRequest | None
+class ControlNow:
+    state: ControlState
+    waiting: LowerRequest | None
 
 
 @dataclass(frozen=True)
@@ -74,15 +115,25 @@ class OnlyAnAdmin:
 
 @dataclass(frozen=True)
 class NotConfirmed:
-    message: str = "Asking to turn approval off needs a confirm first. Nothing changed."
+    to: Lower
+
+    @property
+    def message(self) -> str:
+        return f"Asking to {TO_WORDS[self.to]} needs a confirm first. Nothing changed."
 
 
 @dataclass(frozen=True)
 class AlreadyAsked:
-    message: str = (
-        "Another Admin already asked to turn approval off. Confirm their request, or keep "
-        "approval on."
-    )
+    """Another request waits: someone else's, or the same person's for the other choice."""
+
+    to: Lower
+
+    @property
+    def message(self) -> str:
+        return (
+            f"A request to {TO_WORDS[self.to]} already waits for a second Admin. Confirm it, or "
+            "use Always ask."
+        )
 
 
 @dataclass(frozen=True)
@@ -91,13 +142,13 @@ class NothingWaiting:
 
 
 ENSURE_ROW: Final = (
-    "INSERT INTO orchestration.approval_switch (id, is_on) VALUES (true, true) "
+    "INSERT INTO orchestration.approval_control (id, choice) VALUES (true, 'always_ask') "
     "ON CONFLICT (id) DO NOTHING"
 )
 READ: Final = (
-    "SELECT s.is_on, s.changed_by, s.changed_at, s.confirmed_by, p.display, "
+    "SELECT s.choice, s.changed_by, s.changed_at, s.confirmed_by, p.display, "
     "c.display AS confirmed_by_display "
-    "FROM orchestration.approval_switch s "
+    "FROM orchestration.approval_control s "
     "LEFT JOIN orchestration.people p ON p.id = s.changed_by "
     "LEFT JOIN orchestration.people c ON c.id = s.confirmed_by"
 )
@@ -106,10 +157,10 @@ ENDED_WORDS: Final = "because nobody confirmed it within 24 hours"
 _history = ConfirmationStore()
 
 
-def _state(row: dict[str, Any] | None) -> SwitchState:
-    """A missing row reads as on, the safe side."""
+def _state(row: dict[str, Any] | None) -> ControlState:
+    """A missing row reads as Always ask, the safe side."""
     if row is None:
-        return On(None)
+        return AlwaysAsk(None)
     last = None
     if row["changed_by"] is not None:
         by = UserId(row["changed_by"])
@@ -121,10 +172,19 @@ def _state(row: dict[str, Any] | None) -> SwitchState:
             None if confirmed is None else UserId(confirmed),
             None if confirmed is None else (row["confirmed_by_display"] or confirmed),
         )
-    if row["is_on"]:
-        return On(last)
-    assert last is not None, "approval_switch_off_names_who"
-    return Off(last)
+    choice: ApprovalChoice = row["choice"]
+    if choice == "always_ask":
+        return AlwaysAsk(last)
+    assert last is not None, "approval_control_lower_names_two"
+    return AskByRisk(last) if choice == "ask_by_risk" else Off(last)
+
+
+def lower_of(confirmation: Confirmation) -> Lower:
+    """The choice a request asks for, as its change keeps it."""
+    to = confirmation.change["choice"]
+    if to not in TO_WORDS:
+        raise ValueError(f"confirmation {confirmation.id} asks for no choice the control has")
+    return to
 
 
 async def _display(uow: UnitOfWork, person: UserId) -> str:
@@ -135,10 +195,10 @@ async def _display(uow: UnitOfWork, person: UserId) -> str:
 
 
 async def _waiting_one(uow: UnitOfWork, lock: bool = False) -> Confirmation | None:
-    return await _history.open_one(uow, ConfirmationKind.APPROVAL_OFF, None, lock=lock)
+    return await _history.open_one(uow, ConfirmationKind.APPROVAL, None, lock=lock)
 
 
-async def close_off_asked_by(
+async def close_choice_asked_by(
     uow: UnitOfWork,
     asker: UserId,
     asker_name: str,
@@ -146,7 +206,7 @@ async def close_off_asked_by(
     closed_by_real: UserId | None,
     why: str,
 ) -> None:
-    """Closes the waiting request to turn approval off if the asker made it, when the asker
+    """Closes the waiting request for a lower choice if the asker made it, when the asker
     leaves the list or stops being an Admin (ADR 0069, section 4). The caller holds the People
     lock, so the order is People, then the confirmation."""
     waiting = await _waiting_one(uow, lock=True)
@@ -157,7 +217,8 @@ async def close_off_asked_by(
         uow,
         "approval",
         closed_by,
-        f"{asker_name}’s request to turn approval off was closed, because {asker_name} {why}.",
+        f"{asker_name}’s request to {TO_WORDS[lower_of(waiting)]} was closed, because "
+        f"{asker_name} {why}.",
         confirmation_id=waiting.id,
         changed_by_real=closed_by_real,
     )
@@ -172,61 +233,61 @@ async def _end(uow: UnitOfWork, waiting: Confirmation) -> None:
         uow,
         "approval",
         waiting.asked_by,
-        f"{asker}’s request to turn approval off ended, {ENDED_WORDS}.",
+        f"{asker}’s request to {TO_WORDS[lower_of(waiting)]} ended, {ENDED_WORDS}.",
         confirmation_id=waiting.id,
         changed_by_real=await _history.asked_real(uow, waiting),
     )
 
 
-class ApprovalSwitch:
+class ApprovalControl:
     def __init__(self, db: Database, people: RolesNow) -> None:
         self._db = db
         self._people = people
 
-    async def state(self) -> SwitchState:
+    async def state(self) -> ControlState:
         async with self._db.transaction("orchestration") as uow:
             return await self._read(uow)
 
     async def turned_off(self) -> Flip | None:
-        """Who turned it off, who confirmed it and when, while it is off."""
+        """Who turned approval off, who confirmed it and when, while it is off."""
         state = await self.state()
         return state.last if isinstance(state, Off) else None
 
-    async def view(self, viewer: Principal) -> SwitchNow:
-        """The switch, and the request to turn it off that waits, if one does. A request that
-        ended after 24 hours is not shown; the next change to the switch closes it."""
+    async def view(self, viewer: Principal) -> ControlNow:
+        """The choice in use, and the request for a lower one that waits, if one does. A request
+        that ended after 24 hours is not shown; the next change to the control closes it."""
         async with self._db.transaction("orchestration") as uow:
             return await self._now(uow, viewer)
 
-    async def turn_off(
-        self, person: Principal, confirmed: bool
-    ) -> SwitchNow | OnlyAnAdmin | NotConfirmed | AlreadyAsked:
-        """Asks a second Admin to confirm turning approval off. Nothing changes until one does."""
+    async def ask_for(
+        self, person: Principal, to: Lower, confirmed: bool
+    ) -> ControlNow | OnlyAnAdmin | NotConfirmed | AlreadyAsked:
+        """Asks a second Admin to confirm a lower choice. Nothing changes until one does."""
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(LOCK_PEOPLE)
             if not await self._admin_now(uow, person.user_id):
                 return OnlyAnAdmin()
             if not confirmed:
-                return NotConfirmed()
-            if isinstance(await self._read(uow), Off):
+                return NotConfirmed(to)
+            if choice_of(await self._read(uow)) == to:
                 return await self._now(uow, person)
             waiting = await _waiting_one(uow, lock=True)
             if waiting is not None and waiting.ended(uow.now):
                 await _end(uow, waiting)
-            elif waiting is not None and waiting.asked_by == person.user_id:
-                return await self._now(uow, person)
             elif waiting is not None:
-                return AlreadyAsked()
-            change = {"on": False}
+                if waiting.asked_by == person.user_id and lower_of(waiting) == to:
+                    return await self._now(uow, person)
+                return AlreadyAsked(lower_of(waiting))
+            change = {"choice": to}
             asked = await _history.ask(
                 uow,
                 Confirmation(
                     id=ConfirmationId(new_id("cfm")),
-                    kind=ConfirmationKind.APPROVAL_OFF,
+                    kind=ConfirmationKind.APPROVAL,
                     about=None,
                     change=change,
                     digest=digest_of(
-                        ConfirmationKind.APPROVAL_OFF, None, person.user_id, uow.now, change
+                        ConfirmationKind.APPROVAL, None, person.user_id, uow.now, change
                     ),
                     asked_by=person.user_id,
                     asked_at=uow.now,
@@ -236,15 +297,15 @@ class ApprovalSwitch:
                 uow,
                 "approval",
                 person.user_id,
-                f"{person.display} asked to turn approval off. Another Admin must confirm "
-                "within 24 hours.",
+                f"{person.display} asked to {TO_WORDS[to]}. Another Admin must confirm within "
+                "24 hours.",
                 confirmation_id=asked.id,
                 changed_by_real=real_of(person),
             )
             return await self._now(uow, person)
 
-    async def turn_on(self, person: Principal) -> SwitchNow | OnlyAnAdmin:
-        """Turns approval on at once, and ends a request to turn it off, if one waits."""
+    async def always_ask(self, person: Principal) -> ControlNow | OnlyAnAdmin:
+        """Moves to Always ask at once, and ends a request for a lower choice, if one waits."""
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(LOCK_PEOPLE)
             if not await self._admin_now(uow, person.user_id):
@@ -259,23 +320,32 @@ class ApprovalSwitch:
                     uow,
                     "approval",
                     person.user_id,
-                    f"{person.display} kept approval on, so {asker}’s request to turn it off "
-                    "ended.",
+                    f"{asker}’s request to {TO_WORDS[lower_of(waiting)]} ended, because "
+                    f"{person.display} chose Always ask.",
                     confirmation_id=waiting.id,
                     changed_by_real=real_of(person),
                 )
-            await self._set_on(uow, person)
+            # Logged only when the choice changes, so a repeat changes nothing.
+            if await self._choice_for_update(uow) != "always_ask":
+                await self._set(uow, "always_ask", person.user_id, None)
+                await _history.record_change(
+                    uow,
+                    "approval",
+                    person.user_id,
+                    f"{person.display} moved to Always ask.",
+                    changed_by_real=real_of(person),
+                )
             return await self._now(uow, person)
 
     async def decide(
         self, person: Principal, confirmation_id: str, confirm: bool, digest: str
     ) -> Confirmation | DecideRefused | NothingWaiting:
-        """A second Admin's decision on a request to turn approval off. Confirming it turns
-        approval off, and the switch then names the asker and the Admin who confirmed."""
+        """A second Admin's decision on a request for a lower choice. Confirming it puts the
+        choice in use, which then names the asker and the Admin who confirmed."""
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(LOCK_PEOPLE)
             waiting = await _history.load(uow, confirmation_id, lock=True)
-            if waiting is None or waiting.kind is not ConfirmationKind.APPROVAL_OFF:
+            if waiting is None or waiting.kind is not ConfirmationKind.APPROVAL:
                 return NothingWaiting()
             roles = await self._people.roles_now(uow, person.user_id)
             fresh = replace(person, roles=roles or frozenset())
@@ -295,16 +365,16 @@ class ApprovalSwitch:
             if not await _history.record_decision(uow, decided):
                 return DecideRefused(DecideRefusal.ALREADY_DECIDED)
             asker = await _display(uow, waiting.asked_by)
+            to = lower_of(waiting)
             if confirm:
-                await self._set_off(uow, waiting.asked_by, person.user_id)
+                await self._choice_for_update(uow)
+                await self._set(uow, to, waiting.asked_by, person.user_id)
                 summary = (
-                    f"{person.display} confirmed turning approval off, as {asker} asked. "
-                    "Deploy to live no longer waits for an Approver."
+                    f"{person.display} confirmed {MOVING_WORDS[to]}, as {asker} asked. "
+                    f"{THEN_WORDS[to]}"
                 )
             else:
-                summary = (
-                    f"{person.display} said not now to turning approval off, as {asker} asked."
-                )
+                summary = f"{person.display} said not now to {MOVING_WORDS[to]}, as {asker} asked."
             await _history.record_change(
                 uow,
                 "approval",
@@ -323,50 +393,36 @@ class ApprovalSwitch:
         roles = await self._people.roles_now(uow, person)
         return roles is not None and may_change_settings(roles)
 
-    async def _set_on(self, uow: UnitOfWork, person: Principal) -> None:
-        """Logs a flip only when the switch changes, so a repeat changes nothing."""
-        if not await self._is_on_for_update(uow):
-            await uow.conn.execute(
-                "UPDATE orchestration.approval_switch "
-                "SET is_on = true, changed_by = %s, changed_at = %s, confirmed_by = NULL",
-                (person.user_id, uow.now),
-            )
-            await _history.record_change(
-                uow,
-                "approval",
-                person.user_id,
-                f"{person.display} turned approval on.",
-                changed_by_real=real_of(person),
-            )
+    async def _set(
+        self, uow: UnitOfWork, choice: ApprovalChoice, by: UserId, confirmed_by: UserId | None
+    ) -> None:
+        await uow.conn.execute(
+            "UPDATE orchestration.approval_control "
+            "SET choice = %s, changed_by = %s, changed_at = %s, confirmed_by = %s",
+            (choice, by, uow.now, confirmed_by),
+        )
 
-    async def _set_off(self, uow: UnitOfWork, asker: UserId, confirmer: UserId) -> None:
-        if await self._is_on_for_update(uow):
-            await uow.conn.execute(
-                "UPDATE orchestration.approval_switch "
-                "SET is_on = false, changed_by = %s, changed_at = %s, confirmed_by = %s",
-                (asker, uow.now, confirmer),
-            )
-
-    async def _is_on_for_update(self, uow: UnitOfWork) -> bool:
+    async def _choice_for_update(self, uow: UnitOfWork) -> ApprovalChoice:
         await uow.conn.execute(ENSURE_ROW)
         row = await (
-            await uow.conn.execute("SELECT is_on FROM orchestration.approval_switch FOR UPDATE")
+            await uow.conn.execute("SELECT choice FROM orchestration.approval_control FOR UPDATE")
         ).fetchone()
         assert row is not None
-        return bool(row["is_on"])
+        return row["choice"]
 
-    async def _now(self, uow: UnitOfWork, viewer: Principal) -> SwitchNow:
+    async def _now(self, uow: UnitOfWork, viewer: Principal) -> ControlNow:
         state = await self._read(uow)
         waiting = await _waiting_one(uow)
         if waiting is None or waiting.ended(uow.now):
-            return SwitchNow(state, None)
+            return ControlNow(state, None)
         reason = why_not(
             waiting,
             viewer,
             uow.now,
             asker_is_admin=await self._admin_now(uow, waiting.asked_by),
         )
-        return SwitchNow(state, OffRequest(waiting, await _display(uow, waiting.asked_by), reason))
+        asker = await _display(uow, waiting.asked_by)
+        return ControlNow(state, LowerRequest(waiting, lower_of(waiting), asker, reason))
 
-    async def _read(self, uow: UnitOfWork) -> SwitchState:
+    async def _read(self, uow: UnitOfWork) -> ControlState:
         return _state(await (await uow.conn.execute(READ)).fetchone())

@@ -174,8 +174,8 @@ async def test_a_discard_that_lands_while_a_press_runs_keeps_the_press_from_goin
     checks = fixes._checks  # pyright: ignore[reportPrivateUsage]
     discarded: list[object] = []
 
-    async def checks_then_discard(row: FixRow) -> Sequence[Check]:
-        found = await checks(row)
+    async def checks_then_discard(row: FixRow, at_once: bool) -> Sequence[Check]:
+        found = await checks(row, at_once)
         if fixes._checks is checks_then_discard:  # pyright: ignore[reportPrivateUsage]
             fixes._checks = checks  # type: ignore[method-assign]
             discarded.append(await fixes.discard(ready["fix_id"], CAROL))

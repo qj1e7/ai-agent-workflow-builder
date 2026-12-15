@@ -65,7 +65,7 @@ async def test_a_roll_back_s_runs_are_the_work_of_who_took_its_time_over_in_a_la
     await planner.approval_off()
     assert (await planner.press(use_case_id, "carol")).status_code == 200
     await planner.work()
-    await c.switch.turn_on(BOB)
+    await c.control.always_ask(BOB)
     assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
     change = await c.open(use_case_id, "carol")
     c.edit(change, renamed_read)
@@ -205,7 +205,7 @@ async def test_who_only_deleted_a_block_approves_no_scheduled_run_of_the_version
     await planner.approval_off()
     assert (await planner.press(use_case_id, "carol")).status_code == 200
     await planner.work()
-    await c.switch.turn_on(BOB)
+    await c.control.always_ask(BOB)
     change = await c.open(use_case_id, "alice")
     c.edit(change, without_start_from_the_portal)
     await c.done(change, "alice")

@@ -124,7 +124,7 @@ from platform_api.builder.drafted_views import (
 )
 from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.layout import BUILT_IN_SANDBOX, DraftedLayout, Maker, lay_out_drafted
-from platform_api.builder.models import ApprovalStepView, DeployKind, DeploySubject, HighRiskView
+from platform_api.builder.models import ApprovalStepView, DeployKind, DeploySubject, RiskReasonView
 from platform_api.builder.n8n_draft import approval_steps, blocks_of
 from platform_api.builder.names import free_name, names_in_use
 from platform_api.builder.place_links import (
@@ -207,6 +207,7 @@ from platform_api.orchestration import (
     PlanBlock,
     Reason,
     Refusal,
+    RiskBecause,
     RuntimeDown,
     SandboxDidntAnswer,
     SandboxDown,
@@ -349,7 +350,7 @@ DISCARDED_NOT_SET_UP: Final = "It was discarded, so nothing went live."
 DISCARDABLE: Final[frozenset[DraftedState]] = frozenset({"draft", "waiting", "declined"})
 """Where a drafted workflow stands when its drafter may discard it: never while it is drafting,
 deploying or deployed."""
-BEFORE_THE_MOVE: Final = frozenset({"approved", "approval_off"})
+BEFORE_THE_MOVE: Final = frozenset({"approved", "approval_off", "approval_not_needed"})
 """A deploy that n8n stopped taking in one of these may end with its discard: n8n holds none of
 it yet."""
 REFINED: Final = "Refined on practice copies."
@@ -2656,7 +2657,7 @@ class DraftedWorkflows:
             if mine is None or mine.approval_id is None
             else await self._approvals.get(mine.approval_id)
         )
-        off = self._deploys is not None and await self._deploys.approval_off() is not None
+        off = self._deploys is not None and await self._deploys.approval_off()
         name = next((r.plan.name for r in reversed(kept.revisions) if r.plan), None)
         base = DraftedWorkflowView(
             drafted_id=kept.drafted_id,
@@ -2721,10 +2722,15 @@ class DraftedWorkflows:
             # Deploy to live again asks an Approver again, under the same rules.
             lived = "draft"
         editing = lived == "draft" and kept.in_n8n is None
-        # A press goes live from two more states: one waiting for an Approver once approval is
-        # off, which withdraws the request (`ends_at_a_press`), and one whose step gave up. Each
-        # runs the checks a draft's press runs, so no press puts a version live unchecked.
-        goes_at_once = lived == "waiting" and off and kept.in_n8n is None
+        # A press goes live from two more states: one waiting for an Approver it no longer needs,
+        # which withdraws the request (`ends_at_a_press`), and one whose step gave up. Each runs
+        # the checks a draft's press runs, so no press puts a version live unchecked.
+        parties = kept.parties | as_presser(viewer)
+        needs = (
+            None if self._deploys is None else await self._deploys.needs(newest.document, parties)
+        )
+        needs_nobody = needs is not None and needs.approvers == 0
+        goes_at_once = lived == "waiting" and needs_nobody and kept.in_n8n is None
         stuck = mine is not None and mine.gave_up and kept.in_n8n is None
         checks = (
             await version_checks(
@@ -2784,14 +2790,9 @@ class DraftedWorkflows:
         )
         stuck_waits = checks_wait(checks) if stuck else None
         deployable = (stuck and stuck_waits is None) or ((editing or goes_at_once) and why is None)
-
-        async def parties() -> frozenset[UserId]:
-            return kept.parties | as_presser(viewer)
-
-        needs = None
-        if self._deploys is not None:
-            needs = await self._deploys.needs(newest.document, parties if deployable else None)
-            if deployable and needs.too_few is not None:
+        if self._deploys is not None and needs is not None and deployable:
+            needs = await self._deploys.enough(needs, parties)
+            if needs.too_few is not None:
                 deployable, why, stuck_waits = False, needs.too_few, needs.too_few
         return base.model_copy(
             update={
@@ -3090,7 +3091,7 @@ def _lived(
     match deploy.state:
         case "pressed" | "waiting":
             return "waiting"
-        case "approved" | "approval_off" | "moved" | "tested":
+        case "approved" | "approval_off" | "approval_not_needed" | "moved" | "tested":
             return "deploying"
         case "on":
             return "deployed"
@@ -3179,27 +3180,32 @@ def as_presser(viewer: Principal | None) -> frozenset[UserId]:
     return frozenset({viewer.user_id}) if viewer is not None and operator else frozenset()
 
 
-HIGH_RISK_WORDS: Final[Mapping[str, str]] = {
+RISK_WORDS: Final[Mapping[RiskBecause, str]] = {
     "delete": "deletes something",
     "access": "changes who has access",
+    "change": "changes something",
+    "post": "posts outside the team’s own channel",
+    "cant_tell": "does something the platform can’t check",
+    "tell_not_connected": "Teams posts isn’t set up yet",
+    "connected_by_a_party": "was connected by someone who worked on this",
 }
+"""Why a version isn't one that only reads and reports. Each follows the quoted name it is about,
+but Teams posts', which is about no block."""
 
 
-def _risky_view(risky: Iterable[Reason]) -> list[HighRiskView]:
+def _reasons_view(reasons: Iterable[Reason]) -> list[RiskReasonView]:
     return [
-        HighRiskView(
-            block=r.about or "",
-            kind="delete" if r.because == "delete" else "access",
-            words=HIGH_RISK_WORDS[r.because],
-        )
-        for r in risky
+        RiskReasonView(about=r.about, because=r.because, words=RISK_WORDS[r.because])
+        for r in reasons
     ]
 
 
 def needs_view(needs: Needs) -> DeployNeedsView:
     return DeployNeedsView(
         approvers=needs.approvers,
-        high_risk=_risky_view(needs.high_risk),
+        choice=needs.choice,
+        level=needs.risk.level,
+        reasons=_reasons_view(needs.risk.reasons),
         too_few=needs.too_few is not None,
     )
 
@@ -3209,7 +3215,10 @@ def _asked_view(state: SetUpState, deploy: Deploy | None) -> DeployNeedsView | N
     if deploy is None:
         return None
     return DeployNeedsView(
-        approvers=state.request.approvers, high_risk=_risky_view(deploy.high_risk or ())
+        approvers=state.request.approvers,
+        choice=deploy.choice,
+        level=None if deploy.risk is None else deploy.risk.level,
+        reasons=[] if deploy.risk is None else _reasons_view(deploy.risk.reasons),
     )
 
 

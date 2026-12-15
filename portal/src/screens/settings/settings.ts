@@ -282,8 +282,8 @@ export function needsYou(confirmations: readonly ConfirmationOut[] | undefined, 
   return (confirmations ?? []).some((c) => kinds.includes(c.kind) && c.you_can_decide)
 }
 
-/** What a second Admin confirms on the People tab: a role change, and turning approval off, as the switch sits there too. */
-export const PEOPLE_TAB_KINDS: readonly ConfirmationOut['kind'][] = ['approver', 'admin', 'operator', 'approval_off']
+/** What a second Admin confirms on the People tab: a role change, and a move to Ask by risk or Off, as the approval control sits there too. */
+export const PEOPLE_TAB_KINDS: readonly ConfirmationOut['kind'][] = ['approver', 'admin', 'operator', 'approval']
 
 export function modelNeedsYou(view: ModelSettingsView | undefined, me: Me | undefined): boolean {
   if (!view?.available) return false

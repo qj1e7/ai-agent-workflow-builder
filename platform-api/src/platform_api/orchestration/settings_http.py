@@ -7,20 +7,22 @@ from pydantic import Field, model_validator
 from platform_api.auth import (
     SETTINGS_EDITORS_ONLY,
     SIGNED_IN,
-    ApprovalSwitchChange,
+    ApprovalChange,
     CurrentPrincipal,
     SettingsEditor,
 )
 from platform_api.orchestration.agents import ConnectResult, ModelProblem, ModelStyle
-from platform_api.orchestration.approval_switch import (
+from platform_api.orchestration.approval_control import (
     AlreadyAsked,
-    ApprovalSwitch,
+    ApprovalChoice,
+    ApprovalControl,
+    ControlNow,
+    Lower,
     NotConfirmed,
-    Off,
     OnlyAnAdmin,
-    SwitchNow,
+    choice_of,
 )
-from platform_api.orchestration.confirmations import APPROVAL_OFF_LASTS, DecideRefusal
+from platform_api.orchestration.confirmations import APPROVAL_LASTS, DecideRefusal
 from platform_api.orchestration.connections import (
     ConnectionCheck,
     ConnectionId,
@@ -445,7 +447,8 @@ async def check_connection(
     return connection_out(checked)
 
 
-class ApprovalOffAskOut(WireModel):
+class ApprovalAskOut(WireModel):
+    to: Lower = Field(description="The choice it asks for.")
     confirmation_id: str
     digest: str = Field(description="Quote it in the decision, so it applies to this request only.")
     asked_by: UserId
@@ -461,45 +464,48 @@ class ApprovalOffAskOut(WireModel):
     )
 
 
-class ApprovalSwitchView(WireModel):
-    on: bool = Field(description="Whether Deploy to live waits for an Approver.")
-    last_change: ApprovalSwitchChange | None = Field(
-        description="Who last turned it off or on, and when. While it is off, also the Admin who "
-        "confirmed it. Null while it is on as the platform was set up."
+class ApprovalControlView(WireModel):
+    choice: ApprovalChoice = Field(
+        description="always_ask: every Deploy to live waits for an Approver. ask_by_risk: one that "
+        "only reads and reports doesn't. off: none does (ADR 0070, section 1)."
+    )
+    last_change: ApprovalChange | None = Field(
+        description="Who last changed it, and when. Under ask_by_risk and off, also the Admin who "
+        "confirmed it. Null while it is as the platform was set up."
     )
     you_can_change: bool = Field(description="True for an Admin.")
-    waiting: ApprovalOffAskOut | None = Field(
+    waiting: ApprovalAskOut | None = Field(
         default=None,
-        description="A request to turn approval off, while it waits for a second Admin. Approval "
-        "stays on until one confirms it (ADR 0069, section 4).",
+        description="A request for ask_by_risk or off, while it waits for a second Admin. The "
+        "choice stays as it is until one confirms it.",
     )
 
 
-class ApprovalSwitchIn(WireIn):
-    on: bool
+class ApprovalChoiceIn(WireIn):
+    choice: ApprovalChoice
     confirmed: bool = Field(
         default=False,
-        description="Asking to turn approval off needs true, sent once the person confirmed. "
-        "Turning it on needs nothing.",
+        description="Asking for ask_by_risk or off needs true, sent once the person confirmed. "
+        "always_ask needs nothing.",
     )
 
 
-def current_approval_switch(request: Request) -> ApprovalSwitch:
-    switch: ApprovalSwitch = request.app.state.approval_switch
-    return switch
+def current_approval_control(request: Request) -> ApprovalControl:
+    control: ApprovalControl = request.app.state.approval_control
+    return control
 
 
-CurrentApprovalSwitch = Annotated[ApprovalSwitch, Depends(current_approval_switch)]
+CurrentApprovalControl = Annotated[ApprovalControl, Depends(current_approval_control)]
 
 
-def approval_view(now: SwitchNow, principal: Principal) -> ApprovalSwitchView:
+def approval_view(now: ControlNow, principal: Principal) -> ApprovalControlView:
     last = now.state.last
     waiting = now.waiting
-    return ApprovalSwitchView(
-        on=not isinstance(now.state, Off),
+    return ApprovalControlView(
+        choice=choice_of(now.state),
         last_change=None
         if last is None
-        else ApprovalSwitchChange(
+        else ApprovalChange(
             by=last.by,
             by_name=last.by_name,
             at=last.at,
@@ -509,13 +515,14 @@ def approval_view(now: SwitchNow, principal: Principal) -> ApprovalSwitchView:
         you_can_change=may_change_settings(principal.roles),
         waiting=None
         if waiting is None
-        else ApprovalOffAskOut(
+        else ApprovalAskOut(
+            to=waiting.to,
             confirmation_id=waiting.confirmation.id,
             digest=waiting.confirmation.digest,
             asked_by=waiting.confirmation.asked_by,
             asked_by_name=waiting.asked_by_name,
             asked_at=waiting.confirmation.asked_at,
-            ends_at=waiting.confirmation.asked_at + APPROVAL_OFF_LASTS,
+            ends_at=waiting.confirmation.asked_at + APPROVAL_LASTS,
             you_can_decide=waiting.why_not is None,
             why_not=waiting.why_not,
         ),
@@ -525,42 +532,43 @@ def approval_view(now: SwitchNow, principal: Principal) -> ApprovalSwitchView:
 @router.get(
     "/api/v1/settings/approval",
     tags=["settings"],
-    description="The approval switch (ADR 0061, ADR 0069): whether Deploy to live waits for an "
-    "Approver, and a request to turn it off while one waits for a second Admin.",
+    description="The approval control (ADR 0070): how many Approvers Deploy to live waits for, and "
+    "a request for a lower choice while one waits for a second Admin.",
     responses=SIGNED_IN,
 )
 async def get_approval(
-    principal: CurrentPrincipal, switch: CurrentApprovalSwitch
-) -> ApprovalSwitchView:
-    return approval_view(await switch.view(principal), principal)
+    principal: CurrentPrincipal, control: CurrentApprovalControl
+) -> ApprovalControlView:
+    return approval_view(await control.view(principal), principal)
 
 
 @router.put(
     "/api/v1/settings/approval",
     tags=["settings"],
-    description="An Admin turns approval on, at once, or asks to turn it off, which waits until "
-    "a second Admin confirms it with POST /api/v1/confirmations/{confirmation_id}/decisions "
-    "(ADR 0069, section 4). Asking needs `confirmed`. Turning approval on also ends a request to "
-    "turn it off. Each change is in the settings history, and a repeat changes nothing.",
+    description="An Admin moves to always_ask, at once, or asks for ask_by_risk or off, which "
+    "waits until a second Admin confirms it with POST "
+    "/api/v1/confirmations/{confirmation_id}/decisions (ADR 0070, section 1). Asking needs "
+    "`confirmed`. Moving to always_ask also ends a request that waits. Each change is in the "
+    "settings history, and a repeat changes nothing.",
     responses={
         **SETTINGS_EDITORS_ONLY,
         409: error_response(
-            "Asking to turn approval off without the confirm, or another Admin already asked"
+            "Asking for a lower choice without the confirm, or another request already waits"
         ),
     },
 )
 async def set_approval(
-    body: ApprovalSwitchIn, principal: SettingsEditor, switch: CurrentApprovalSwitch
-) -> ApprovalSwitchView:
-    flipped = (
-        await switch.turn_on(principal)
-        if body.on
-        else await switch.turn_off(principal, body.confirmed)
+    body: ApprovalChoiceIn, principal: SettingsEditor, control: CurrentApprovalControl
+) -> ApprovalControlView:
+    changed = (
+        await control.always_ask(principal)
+        if body.choice == "always_ask"
+        else await control.ask_for(principal, body.choice, body.confirmed)
     )
-    match flipped:
+    match changed:
         case OnlyAnAdmin(message):
             raise HTTPException(status_code=403, detail=message)
-        case NotConfirmed(message) | AlreadyAsked(message):
-            raise HTTPException(status_code=409, detail=message)
+        case NotConfirmed() | AlreadyAsked():
+            raise HTTPException(status_code=409, detail=changed.message)
         case now:
             return approval_view(now, principal)

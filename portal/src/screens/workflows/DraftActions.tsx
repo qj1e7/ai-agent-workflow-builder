@@ -6,7 +6,7 @@ import type { MenuItem } from '../../ui/ActionMenu'
 import { ButtonLink } from '../../ui/Button'
 import { CheckLines, failingChecks } from '../drafted/ChecksBeforeDeploy'
 import { EditInN8n, InN8nActions } from '../drafted/DraftedCard'
-import { deployWords, draftedPath, IN_N8N_WORDS, inN8nWords, newerRevisionWords, OPEN_THE_DRAFT } from '../drafted/drafted'
+import { deployWords, draftedPath, goesAtOnce, IN_N8N_WORDS, inN8nWords, newerRevisionWords, OPEN_THE_DRAFT } from '../drafted/drafted'
 import { useSend } from '../drafted/SendDraft'
 import { ASK_N8N_ACCESS, CHECK_AGAIN, PLATFORM_TEAM_FIXES } from '../drafted/send'
 import { TestAgainButton } from '../home/HomeItem'
@@ -70,7 +70,7 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
   const offered = viaDrafted && refinement?.state === 'offered' && refinement.can_start
   const send = useSend({
     simulation,
-    approvalOff: way?.approval_off === true,
+    atOnce: way ? goesAtOnce(way) : false,
     start: !simulation?.can_try_again
       ? null
       : viaDrafted && drafted

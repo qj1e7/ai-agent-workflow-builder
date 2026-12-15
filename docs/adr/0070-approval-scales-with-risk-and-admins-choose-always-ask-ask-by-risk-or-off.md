@@ -6,6 +6,8 @@ status: accepted
 
 **Accepted on 15 Dec 2026 by the team lead, before it is built.**
 
+**Amended on 16 Dec 2026,** as building order 3 landed: section 2 says who counts as connecting a system.
+
 **Amended on 15 Dec 2026,** as building order 1 landed: section 2 says what each risk label means and where the labels live, a setting can count as a delete or an access change, and the Tell flow matters only to a version with a Tell.
 
 Today every Deploy to live gets the same check. A workflow that only reads release notes waits for an Approver, and so does one that deletes accounts, and one Approver is enough for both. The only other choice is to turn approval off for everything. So the check is slow where nothing can go wrong, and thin where a mistake can't be undone.
@@ -40,6 +42,8 @@ Code sets the level from the version that would go live, the whole version and n
 - our own blocks that change nothing, and n8n's triggers and data blocks that the class file labels as reads.
 
 Two more things must hold. The Tell flow is already connected, when the version has a Tell. And nobody who is a party to the version connected that flow, or a system the version uses. Otherwise one person who is both Admin and Operator could point a report at a place of their own and put it live alone. A version that misses either one is Normal.
+
+Everyone who saved a system's key since its address or account last changed counts as connecting it. For Teams posts it is everyone who saved the Tell since its flow changed and nobody on the email list before was left, as the list is part of where a report goes. Until 16 Dec 2026 the platform kept only who saved the key last, so a colleague's renewal hid who had chosen the place. For a key or a flow saved before then, everyone the platform still knows counts: who added or connected it, and who saved it last.
 
 A workflow that posts or emails anywhere else is Normal, even when the address is fixed. A report can carry the team's data outside, and one person typed that address. An HTTP Request is never on this list, a GET included. A GET can start an automation or change something in a system, and ADR 0059 leaves a narrower rule for it to an ADR of its own.
 
@@ -89,7 +93,7 @@ Those 303 operations belong to only ten blocks. GitLab, which Settings offers, h
 - A withdrawal or a new version ends a request that one Approver has already approved, and that approval doesn't carry over.
 - Everything else about Deploy to live stays: the stops of ADR 0061, section 5, the practice cases, the checks before deploy, the live check, the read-back and the real test run. No Approver doesn't mean no checks.
 - The level covers every path ADR 0061, section 1, sends through Deploy to live: a draft, a Planner layout, a change, a fix, and Deploy to live again.
-- **Deploy to live again** always needs at least one Approver while approval is on, even for a version that only reads and reports. It comes after a system or the Tell flow moved, so someone other than the person who moved it looks at the new place.
+- **Deploy to live again** always needs at least one Approver while approval is on, even for a version that only reads and reports. It comes after a system or the Tell flow moved, so someone other than the person who moved it looks at the new place. A change or a fix counts like any other version, even when a moved system turned its workflow off. Two people are still involved there: the one who moved the system and the one who presses. When they are the same person, section 2 asks for an Approver.
 - **Roll back and Undo** still need no approval, with one exception. While approval is on, going back to a high-risk version that two people never approved goes through Deploy to live. It may have gone live while approval was off, or before this ADR. The other paths that put back the version in use, or change no step, stay as they are. Undo is one of them, since it only puts back when a workflow runs. Roll back opens a change that holds the older version, and that change goes through Deploy to live like any other.
 
 ### 5. Many records: asked during the run
@@ -134,7 +138,7 @@ The step itself never changes the level. A workflow that removes access after an
   - ADR 0063, section 5: its reasons stand. Deploy to live again after a Tell flow moved still needs an Approver.
   - `AGENTS.md`, Product safety rules: the first rule names the three choices and the levels. "A run waits for Approvers only at an Ask an Approver step" adds the condition, and so does the write gateway's rule. "Log every deploy with who approved it, or that approval was off" adds "or that it needed none, and why". Principle 6, there and in `docs/design/ai-native-principles.md`, changes to match.
   - `GLOSSARY.md`: Approval switch becomes Approval control. Risk level is new. Deploy approval says one or two Approvers.
-- **Until issue #515 builds it all,** the app keeps the switch. On asks two Approvers for a version that deletes or changes access and one for any other, and Off asks none.
+- **Built so far** (16 Dec 2026): building orders 1 to 3. The Ask an Approver step asks on every run until order 4 lands.
 - **Teams need enough Approvers.** ADR 0069 keeps at least two. If one of them makes a workflow that deletes, only one is left to approve it, so that team needs a third.
 - **The default gets stricter.** On a platform that never touches the control, a workflow that deletes or changes access needs two Approvers from the day this ships. One that is already live keeps running, and needs two at its next deploy.
 - **Screens.** The control, the level on a draft, and the page for the first and the second Approver are drawn in the chat-first sketch before they are built.

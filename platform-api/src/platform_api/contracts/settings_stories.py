@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from platform_api.auth import ApprovalSwitchChange, Me, RealPerson
+from platform_api.auth import ApprovalChange, Me, RealPerson
 from platform_api.builder.drafted_settings import ANY_APPROVER, TWO_APPROVERS
 from platform_api.builder.team_defaults_http import (
     ASKED as ASKED_EACH_TIME,
@@ -15,7 +15,14 @@ from platform_api.builder.team_defaults_http import (
     TeamDefaultsOut,
 )
 from platform_api.orchestration.agents import Connected, FoundModel, ModelProblem
-from platform_api.orchestration.approval_switch import Flip, Off, OffRequest, On, SwitchNow
+from platform_api.orchestration.approval_control import (
+    AlwaysAsk,
+    AskByRisk,
+    ControlNow,
+    Flip,
+    LowerRequest,
+    Off,
+)
 from platform_api.orchestration.confirmations import (
     Confirmation,
     ConfirmationId,
@@ -33,7 +40,7 @@ from platform_api.orchestration.n8n_credentials import KeyState
 from platform_api.orchestration.people_http import history_out
 from platform_api.orchestration.people_store import HistoryLine
 from platform_api.orchestration.settings_http import (
-    ApprovalSwitchIn,
+    ApprovalChoiceIn,
     AwaitingConfirmationOut,
     ConnectionOut,
     ConnectionsView,
@@ -117,24 +124,36 @@ CHECKED = datetime(2026, 11, 9, 1, 0, tzinfo=UTC)
 APPROVAL_ON = datetime(2026, 12, 2, 1, 30, tzinfo=UTC)
 APPROVAL_OFF = datetime(2026, 12, 3, 2, 12, tzinfo=UTC)
 BOB_TURNED_IT_OFF = Flip(BOB.user_id, BOB.display, APPROVAL_OFF, ALICE.user_id, ALICE.display)
-"""Bob asked to turn approval off, and Alice, a second Admin, confirmed it (ADR 0069)."""
-OFF_CHANGE = {"on": False}
+"""Bob asked to turn approval off, and Alice, a second Admin, confirmed it (ADR 0070)."""
+OFF_CHANGE = {"choice": "off"}
 OFF_ASKED_AT = datetime(2026, 12, 3, 1, 50, tzinfo=UTC)
 OFF_ASKED = Confirmation(
     id=ConfirmationId("cfm_01JOFF"),
-    kind=ConfirmationKind.APPROVAL_OFF,
+    kind=ConfirmationKind.APPROVAL,
     about=None,
     change=OFF_CHANGE,
-    digest=digest_of(ConfirmationKind.APPROVAL_OFF, None, BOB.user_id, OFF_ASKED_AT, OFF_CHANGE),
+    digest=digest_of(ConfirmationKind.APPROVAL, None, BOB.user_id, OFF_ASKED_AT, OFF_CHANGE),
     asked_by=BOB.user_id,
     asked_at=OFF_ASKED_AT,
 )
-FLIPPED_ON = Flip(ALICE.user_id, ALICE.display, APPROVAL_ON)
+MOVED_TO_ALWAYS = Flip(ALICE.user_id, ALICE.display, APPROVAL_ON)
+BY_RISK_CHANGE = {"choice": "ask_by_risk"}
+BY_RISK_ASKED = Confirmation(
+    id=ConfirmationId("cfm_01JBYRISK"),
+    kind=ConfirmationKind.APPROVAL,
+    about=None,
+    change=BY_RISK_CHANGE,
+    digest=digest_of(ConfirmationKind.APPROVAL, None, BOB.user_id, OFF_ASKED_AT, BY_RISK_CHANGE),
+    asked_by=BOB.user_id,
+    asked_at=OFF_ASKED_AT,
+)
+"""Bob asked to move to Ask by risk (ADR 0070)."""
+BOB_MOVED_BY_RISK = BOB_TURNED_IT_OFF
 
 
 def approval_history() -> list[HistoryLine]:
     """Newest first: Bob asked to turn approval off and Alice confirmed it, after Alice had
-    turned it on again."""
+    moved to Always ask."""
     return [
         HistoryLine(
             SettingsChange(
@@ -163,7 +182,7 @@ def approval_history() -> list[HistoryLine]:
         ),
         HistoryLine(
             SettingsChange(
-                APPROVAL_ON, "approval", ALICE.user_id, None, None, "Alice turned approval on."
+                APPROVAL_ON, "approval", ALICE.user_id, None, None, "Alice moved to Always ask."
             ),
             ALICE.display,
             None,
@@ -465,28 +484,46 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/model.active.json": view_of(ACTIVE_STATE, ALICE),
         "settings/model.pending.alice.json": view_of(PENDING_STATE, ALICE),
         "settings/model.pending.bob.json": view_of(PENDING_STATE, BOB),
-        "settings/approval.on.carol.json": approval_view(SwitchNow(On(None), None), CAROL),
+        "settings/approval.always.carol.json": approval_view(
+            ControlNow(AlwaysAsk(None), None), CAROL
+        ),
         "settings/approval.waiting.alice.json": approval_view(
-            SwitchNow(On(FLIPPED_ON), OffRequest(OFF_ASKED, BOB.display, None)), ALICE
+            ControlNow(
+                AlwaysAsk(MOVED_TO_ALWAYS), LowerRequest(OFF_ASKED, "off", BOB.display, None)
+            ),
+            ALICE,
         ),
         "settings/approval.waiting.bob.json": approval_view(
-            SwitchNow(On(FLIPPED_ON), OffRequest(OFF_ASKED, BOB.display, DecideRefusal.YOU_ASKED)),
+            ControlNow(
+                AlwaysAsk(MOVED_TO_ALWAYS),
+                LowerRequest(OFF_ASKED, "off", BOB.display, DecideRefusal.YOU_ASKED),
+            ),
             BOB,
         ),
+        "settings/approval.waiting-by-risk.alice.json": approval_view(
+            ControlNow(
+                AlwaysAsk(None), LowerRequest(BY_RISK_ASKED, "ask_by_risk", BOB.display, None)
+            ),
+            ALICE,
+        ),
+        "settings/approval.by-risk.alice.json": approval_view(
+            ControlNow(AskByRisk(BOB_MOVED_BY_RISK), None), ALICE
+        ),
         "settings/approval.off.bob.json": approval_view(
-            SwitchNow(Off(BOB_TURNED_IT_OFF), None), BOB
+            ControlNow(Off(BOB_TURNED_IT_OFF), None), BOB
         ),
         "settings/approval.off.carol.json": approval_view(
-            SwitchNow(Off(BOB_TURNED_IT_OFF), None), CAROL
+            ControlNow(Off(BOB_TURNED_IT_OFF), None), CAROL
         ),
-        "settings/approval.off.in.json": ApprovalSwitchIn(on=False, confirmed=True),
-        "settings/approval.on.in.json": ApprovalSwitchIn(on=True),
+        "settings/approval.off.in.json": ApprovalChoiceIn(choice="off", confirmed=True),
+        "settings/approval.by-risk.in.json": ApprovalChoiceIn(choice="ask_by_risk", confirmed=True),
+        "settings/approval.always.in.json": ApprovalChoiceIn(choice="always_ask"),
         "settings/history.approval.json": history_out(approval_history()),
         "settings/me.approval_off.json": Me(
             id=ALICE.user_id,
             display=ALICE.display,
             roles=[Role.OPERATOR, Role.APPROVER, Role.ADMIN],
-            approval_off=ApprovalSwitchChange(
+            approval_off=ApprovalChange(
                 by=BOB.user_id,
                 by_name=BOB.display,
                 at=APPROVAL_OFF,

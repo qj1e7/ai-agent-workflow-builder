@@ -206,8 +206,8 @@ async def change_drafted(
 @router.post(
     "/drafted-workflows/{drafted_id}/deploy",
     description="Deploy to live (ADR 0061): moves the newest revision into the platform's n8n, "
-    "runs the real check, which writes nothing, and turns it on once the test passes. With "
-    "the approval switch on, it first waits for any Approver who is not a party: the person who "
+    "runs the real check, which writes nothing, and turns it on once the test passes. While "
+    "approval is on, it first waits for any Approver who is not a party: the person who "
     "described it, everyone who changed it or answered its questions, and the person who pressed. "
     "The request goes to the Teams channel with a link to the approval page. With the switch "
     "off, it goes at once, and a request still waiting is withdrawn. Pressing again while a "

@@ -1,5 +1,5 @@
 {
-  "on": true,
+  "choice": "always_ask",
   "last_change": {
     "by": "alice",
     "by_name": "Alice",
@@ -9,8 +9,9 @@
   },
   "you_can_change": true,
   "waiting": {
+    "to": "off",
     "confirmation_id": "cfm_01JOFF",
-    "digest": "sha256:d3b561e2eab9818621542d3c226fced78ac0c21b1762b8a1cba22c05b6d9363f",
+    "digest": "sha256:b3a69de7594666c1a0f23177f6eca7710a48994b7fd6a227068791d48acdec3e",
     "asked_by": "bob",
     "asked_by_name": "Bob",
     "asked_at": "2026-12-03T01:50:00Z",

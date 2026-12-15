@@ -36,10 +36,12 @@
   "approval_off": false,
   "needs": {
     "approvers": 2,
-    "high_risk": [
+    "choice": "always_ask",
+    "level": "high",
+    "reasons": [
       {
-        "block": "Delete the old ticket",
-        "kind": "delete",
+        "about": "Delete the old ticket",
+        "because": "delete",
         "words": "deletes something"
       }
     ],

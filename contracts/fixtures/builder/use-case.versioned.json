@@ -75,7 +75,7 @@
   "repositories_moved": [],
   "live_check": null,
   "turned_off": null,
-  "deployed_with_approval_off": false,
+  "deployed_without_approver": false,
   "went_live": null,
   "keys_renewed": [],
   "not_deployed": null,

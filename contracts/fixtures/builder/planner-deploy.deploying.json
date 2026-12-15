@@ -3,7 +3,19 @@
   "can_deploy": false,
   "why_not_deploy": "It\u2019s being deployed to live now.",
   "approval_off": false,
-  "needs": null,
+  "needs": {
+    "approvers": 1,
+    "choice": "always_ask",
+    "level": "normal",
+    "reasons": [
+      {
+        "about": "Create ticket",
+        "because": "change",
+        "words": "changes something"
+      }
+    ],
+    "too_few": false
+  },
   "deploy": {
     "deploy_id": "dep_01JPLANNERRELEASE",
     "state": "moved",

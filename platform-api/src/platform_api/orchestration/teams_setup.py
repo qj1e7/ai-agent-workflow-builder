@@ -147,6 +147,9 @@ class Connected:
     connected_at: datetime | None = None
     renewed_by_name: str | None = None
     renewed_at: datetime | None = None
+    chosen_by: frozenset[UserId] = frozenset()
+    """Everyone who chose where its posts go: who saved it since the flow changed and nobody on
+    the email list before was left (ADR 0070, section 2)."""
 
 
 type NotConnectedWhy = Literal["none", "cant_open", "host_not_listed"]
@@ -357,7 +360,9 @@ async def tell_renewed(conn: Connection) -> tuple[str, datetime] | None:
 _ROW = """
     SELECT t.kind, t.sealed, t.mark, t.flow_end, t.channel, t.email_to, t.connected_by,
         c.display AS connected_by_name, t.connected_at, t.renewed_by,
-        r.display AS renewed_by_name, t.renewed_at
+        r.display AS renewed_by_name, t.renewed_at,
+        coalesce(t.chosen_by, array_remove(ARRAY[t.connected_by, t.renewed_by, t.changed_by], NULL))
+            AS chosen_by
     FROM orchestration.teams_posts t
     LEFT JOIN orchestration.people c ON c.id = t.connected_by
     LEFT JOIN orchestration.people r ON r.id = t.renewed_by
@@ -501,6 +506,7 @@ class TeamsSetup:
             connected_at=row["connected_at"],
             renewed_by_name=row["renewed_by_name"],
             renewed_at=row["renewed_at"],
+            chosen_by=frozenset(UserId(person) for person in row["chosen_by"]),
         )
 
     def _still_allowed(self, email_to: tuple[str, ...]) -> tuple[str, ...]:
@@ -678,6 +684,12 @@ class TeamsSetup:
             kept = same and row is not None
             renewed = same and isinstance(was, Connected) and was.url != address.url
             connected = (row["connected_by"], row["connected_at"]) if kept and row else None
+            # They start again only when the flow is surely another one and nobody is left on the
+            # list it had. A disconnected row has no mark, so the same flow may be coming back.
+            listed = {e.lower() for e in (row["email_to"] if row else ())}
+            another = row is not None and row["mark"] not in (None, flow.mark)
+            stays = not another or not listed.isdisjoint(e.lower() for e in email_to)
+            chosen_by = sorted({*(row["chosen_by"] if stays and row else ()), person.user_id})
             renewal = (
                 (person.user_id, uow.now)
                 if renewed
@@ -688,13 +700,14 @@ class TeamsSetup:
             await uow.conn.execute(
                 "INSERT INTO orchestration.teams_posts (kind, sealed, mark, flow_end, channel,"
                 " email_to, connected_by, connected_at, renewed_by, renewed_at, changed_by,"
-                " changed_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " changed_at, chosen_by)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT (kind) DO UPDATE SET sealed = EXCLUDED.sealed, mark = EXCLUDED.mark,"
                 " flow_end = EXCLUDED.flow_end, channel = EXCLUDED.channel,"
                 " email_to = EXCLUDED.email_to, connected_by = EXCLUDED.connected_by,"
                 " connected_at = EXCLUDED.connected_at, renewed_by = EXCLUDED.renewed_by,"
                 " renewed_at = EXCLUDED.renewed_at, changed_by = EXCLUDED.changed_by,"
-                " changed_at = EXCLUDED.changed_at",
+                " changed_at = EXCLUDED.changed_at, chosen_by = EXCLUDED.chosen_by",
                 (
                     kind,
                     self._vault.seal(address.url),
@@ -707,6 +720,7 @@ class TeamsSetup:
                     *renewal,
                     person.user_id,
                     uow.now,
+                    chosen_by,
                 ),
             )
             if kind == "tell" and not same:
@@ -727,7 +741,8 @@ class TeamsSetup:
 
     async def disconnect(self, kind: PostsKind, person: Principal) -> Disconnected | Refused:
         """An empty value that wins over the deploy's, so a removed address never comes back at
-        the next restart. It pauses nothing (section 5), and records stay as they are."""
+        the next restart. It pauses nothing (section 5), and records stay as they are. The email
+        list stays, and so does who chose it."""
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(
                 "LOCK TABLE orchestration.teams_posts IN SHARE ROW EXCLUSIVE MODE"
@@ -744,11 +759,20 @@ class TeamsSetup:
             was = self._posting(kind, row)
             await uow.conn.execute(
                 "INSERT INTO orchestration.teams_posts (kind, sealed, mark, flow_end, channel,"
-                " email_to, changed_by, changed_at) VALUES (%s, NULL, NULL, NULL, %s, %s, %s, %s)"
+                " email_to, changed_by, changed_at, chosen_by)"
+                " VALUES (%s, NULL, NULL, NULL, %s, %s, %s, %s, %s)"
                 " ON CONFLICT (kind) DO UPDATE SET sealed = NULL, mark = NULL, flow_end = NULL,"
                 " connected_by = NULL, connected_at = NULL, renewed_by = NULL, renewed_at = NULL,"
-                " changed_by = EXCLUDED.changed_by, changed_at = EXCLUDED.changed_at",
-                (kind, was.channel, list(was.email_to), person.user_id, uow.now),
+                " changed_by = EXCLUDED.changed_by, changed_at = EXCLUDED.changed_at,"
+                " chosen_by = EXCLUDED.chosen_by",
+                (
+                    kind,
+                    was.channel,
+                    list(was.email_to),
+                    person.user_id,
+                    uow.now,
+                    [] if row is None else row["chosen_by"],
+                ),
             )
             await _history.record_change(
                 uow,

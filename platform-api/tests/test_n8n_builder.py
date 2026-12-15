@@ -56,7 +56,7 @@ from platform_api.orchestration import (
     grade,
     next_run,
 )
-from platform_api.orchestration.approval_switch import ApprovalSwitch
+from platform_api.orchestration.approval_control import ApprovalControl
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.keys_in_use import SettingsKeys
 from platform_api.orchestration.n8n import N8nApi, N8nWorkflows
@@ -164,7 +164,7 @@ class Planner:
     drafted: DraftedWorkflows
     deploys: Deploys
     approvals: DeployApprovals
-    switch: ApprovalSwitch
+    control: ApprovalControl
     runs: FakedTestRuns
     redeploys: Redeploys
 
@@ -192,8 +192,8 @@ class Planner:
             await self.deploys.work_once()
 
     async def approval_off(self) -> None:
-        if not isinstance(await self.switch.state(), ApprovalOff):
-            await approval_off(self.switch)
+        if not isinstance(await self.control.state(), ApprovalOff):
+            await approval_off(self.control)
 
     async def deployed(self, use_case_id: str, passes: bool = True) -> None:
         """Deployed with approval off, as far as the move while the test run runs, else to on."""
@@ -230,11 +230,11 @@ def planner_for(
         db, Drafter(), approvals, Facts(), None, "https://portal.example", TEAM_TIME_ZONE.key
     )
     approvals.serve(drafted)
-    switch = ApprovalSwitch(db, people)
+    control = ApprovalControl(db, people)
     runs = FakedTestRuns(BuilderTrials(builder, lab.h.orchestrator))
-    deploys = Deploys(db, approvals, switch, people, runs, builder, systems)
+    deploys = Deploys(db, approvals, control, people, runs, builder, systems)
     drafted.serve_deploys(deploys)
-    draft_tests = DraftTests(db, deploys, switch, systems, runs.on)
+    draft_tests = DraftTests(db, deploys, control, systems, runs.on)
     deploys.also_each_round(draft_tests.work_once)
     builder.serve_draft_tests(draft_tests)
     planner_deploys = PlannerDeploys(
@@ -262,10 +262,10 @@ def planner_for(
     drafted.serve_side(redeploys.side)
     builder.serve_way_back(redeploys)
     lab.app.state.drafted = drafted
-    lab.app.state.approval_switch = switch
+    lab.app.state.approval_control = control
     lab.app.state.planner_deploys = planner_deploys
     lab.app.state.redeploys = redeploys
-    return Planner(lab, n8n, drafted, deploys, approvals, switch, runs, redeploys)
+    return Planner(lab, n8n, drafted, deploys, approvals, control, runs, redeploys)
 
 
 @dataclass
@@ -741,7 +741,7 @@ async def test_a_layout_s_deploy_approval_says_who_approves_each_run(n8n_lab: N8
     """W12a, item 1 (W11c open point 6): the layout has an Ask an Approver step, so its deploy
     approval page names how many Approvers decide each run, as a change's and a fix's do."""
     use_case_id = (await n8n_lab.create()).json()["use_case_id"]
-    await n8n_lab.planner.switch.turn_on(BOB)
+    await n8n_lab.planner.control.always_ask(BOB)
     pressed = await n8n_lab.planner.press(use_case_id)
     assert pressed.status_code == 200, pressed.text
     approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
@@ -766,7 +766,7 @@ async def test_an_approval_page_says_a_step_after_a_proposal_asks_only_on_a_prop
             " WHERE use_case_id = %s",
             (json(document), run_digest(document), use_case_id),
         )
-    await n8n_lab.planner.switch.turn_on(BOB)
+    await n8n_lab.planner.control.always_ask(BOB)
     pressed = await n8n_lab.planner.press(use_case_id)
     assert pressed.status_code == 200, pressed.text
     approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]

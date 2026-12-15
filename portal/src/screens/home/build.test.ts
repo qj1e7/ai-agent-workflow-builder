@@ -62,7 +62,7 @@ describe('where the set-up stands, from the replay, the platform’s deploy and 
   })
 
   it('has a stage for every stage of a deploy, and treats a deploy n8n didn’t take as stopped, not as moving', () => {
-    const stages = ['pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on', 'test_failed', 'failed', 'declined', 'withdrawn', 'expired'] as const
+    const stages = ['pressed', 'waiting', 'approved', 'approval_off', 'approval_not_needed', 'moved', 'tested', 'on', 'test_failed', 'failed', 'declined', 'withdrawn', 'expired'] as const
     for (const state of stages) expect(buildStage(true, { deploy: { ...(planner('deploying').deploy as DeployView), state, stuck: false } }, 'draft').kind, state).toBeDefined()
     expect(buildStage(true, { deploy: { ...(planner('deploying').deploy as DeployView), stuck: true } }, 'draft')).toEqual({ kind: 'stopped' })
   })

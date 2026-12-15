@@ -66,7 +66,7 @@ from platform_api.orchestration import (
     Written,
     workflow_digest,
 )
-from platform_api.orchestration.approval_switch import ApprovalSwitch
+from platform_api.orchestration.approval_control import ApprovalControl
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.n8n_calls import NodeOption, SourceRead
 from platform_api.orchestration.people_store import People
@@ -456,11 +456,11 @@ def deploys_for(
     drafted: DraftedWorkflows,
     people: People,
     writes: WriteLines | None = None,
-) -> tuple[Deploys, Trials, ApprovalSwitch]:
-    trials, switch = Trials(), ApprovalSwitch(db, people)
-    deploys = Deploys(db, approvals, switch, people, trials, Rules(), HeldNow(HELD), writes=writes)
+) -> tuple[Deploys, Trials, ApprovalControl]:
+    trials, control = Trials(), ApprovalControl(db, people)
+    deploys = Deploys(db, approvals, control, people, trials, Rules(), HeldNow(HELD), writes=writes)
     drafted.serve_deploys(deploys)
-    return deploys, trials, switch
+    return deploys, trials, control
 
 
 @dataclass
@@ -477,7 +477,7 @@ class Lab:
     facts: Facts = field(default_factory=Facts)
     deploys: Deploys | None = None
     trials: Trials = field(default_factory=Trials)
-    switch: ApprovalSwitch | None = None
+    control: ApprovalControl | None = None
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -597,11 +597,11 @@ async def lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Lab]:
         sandbox=sandbox,
     )
     approvals.serve(drafted)
-    deploys, trials, switch = deploys_for(db, approvals, drafted, people)
+    deploys, trials, control = deploys_for(db, approvals, drafted, people)
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.drafted = drafted
-    app.state.approval_switch = switch
+    app.state.approval_control = control
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield Lab(
@@ -617,7 +617,7 @@ async def lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Lab]:
             facts,
             deploys=deploys,
             trials=trials,
-            switch=switch,
+            control=control,
         )
     await drafted.settle()
 

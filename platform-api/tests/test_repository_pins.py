@@ -198,11 +198,11 @@ class Ids:
 
 
 def pinning(lab: Lab, ids: Ids) -> None:
-    assert lab.switch is not None
+    assert lab.control is not None
     deploys = Deploys(
         lab.db,
         lab.approvals,
-        lab.switch,
+        lab.control,
         People(lab.db),
         lab.trials,
         Rules(),

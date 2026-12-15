@@ -82,7 +82,7 @@ from platform_api.orchestration import (
     self_test,
 )
 from platform_api.orchestration.agents import HttpAgentRuntime, ModelAccess, PlatformReady
-from platform_api.orchestration.approval_switch import ApprovalSwitch
+from platform_api.orchestration.approval_control import ApprovalControl
 from platform_api.orchestration.confluence_rest import (
     ConfluencePages,
     confluence_identity,
@@ -242,7 +242,7 @@ class Services:
     sandbox_staff: SandboxStaff
     sandbox_lists: SandboxLists | None
     trace_scores: TraceScores
-    approval_switch: ApprovalSwitch
+    approval_control: ApprovalControl
     deploys: Deploys
     planner_deploys: PlannerDeploys
     redeploys: Redeploys
@@ -411,7 +411,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.model_settings = services.model_settings
     app.state.connections = services.connections
     app.state.people = services.people
-    app.state.approval_switch = services.approval_switch
+    app.state.approval_control = services.approval_control
     app.state.system_keys = services.system_keys
     app.state.team_defaults = services.team_defaults
     app.state.deploys = services.deploys
@@ -646,6 +646,9 @@ class SystemsHeld:
     async def key_savers(self) -> Mapping[str, UserId]:
         return await self.keys.savers()
 
+    async def connectors(self) -> Mapping[str, frozenset[UserId]]:
+        return await self.keys.connectors()
+
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
 """The systems the workflow report names for a Tell (builder/workflow_report.py, TELL_PLACES)."""
@@ -691,6 +694,14 @@ class WithTell:
             for said in TELL_SYSTEMS:
                 savers[said] = tell.connected_by
         return savers
+
+    async def connectors(self) -> Mapping[str, frozenset[UserId]]:
+        connectors = dict(await self.systems.connectors())
+        tell = await self._tell()
+        if tell is not None and tell.chosen_by:
+            for said in TELL_SYSTEMS:
+                connectors[said] = tell.chosen_by
+        return connectors
 
 
 class NoN8nReads:
@@ -1226,11 +1237,11 @@ async def build(settings: Settings) -> Services:
     home.counts_drafted(drafted.how_many_listed)
     home.reads_subjects(drafted.subjects)
     builder.reads_deciding(home.deciding)
-    approval_switch = ApprovalSwitch(db, people)
+    approval_control = ApprovalControl(db, people)
     deploys = Deploys(
         db,
         deploy_approvals,
-        approval_switch,
+        approval_control,
         people,
         BuilderTrials(builder, orchestrator),
         builder,
@@ -1249,7 +1260,7 @@ async def build(settings: Settings) -> Services:
         starts.check_writes_with(run_start_checks)
     orchestrator.check_writes_with(run_start_checks)
     draft_tests = DraftTests(
-        db, deploys, approval_switch, systems, BuilderTrials(builder, orchestrator)
+        db, deploys, approval_control, systems, BuilderTrials(builder, orchestrator)
     )
     deploys.also_each_round(draft_tests.work_once)
     builder.serve_draft_tests(draft_tests)
@@ -1413,7 +1424,7 @@ async def build(settings: Settings) -> Services:
         sandbox_staff=sandbox_staff,
         sandbox_lists=sandbox_lists,
         trace_scores=trace_scores,
-        approval_switch=approval_switch,
+        approval_control=approval_control,
         deploys=deploys,
         planner_deploys=planner_deploys,
         redeploys=redeploys,

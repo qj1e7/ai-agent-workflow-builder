@@ -228,11 +228,11 @@ async def places_lab_on(db: Database) -> AsyncIterator[PlacesLab]:
         defaults=defaults,
     )
     approvals.serve(drafted)
-    deploys, trials, switch = deploys_for(db, approvals, drafted, people, places)
+    deploys, trials, control = deploys_for(db, approvals, drafted, people, places)
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.drafted = drafted
-    app.state.approval_switch = switch
+    app.state.approval_control = control
     app.state.team_defaults = defaults
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -249,7 +249,7 @@ async def places_lab_on(db: Database) -> AsyncIterator[PlacesLab]:
             facts,
             deploys=deploys,
             trials=trials,
-            switch=switch,
+            control=control,
         )
         yield PlacesLab(lab, places, defaults)
     await drafted.settle()

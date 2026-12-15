@@ -1,14 +1,21 @@
+import type { DeployNeedsView } from '../../api/types'
+
 /** The card's Approves row (ADR 0066, point 1 of the card): who approves going live, and, only with an Ask an Approver step, who approves each run. */
 export const APPROVES = 'Approves'
 
 const EACH_RUN = 'any Approver except you, on each run.'
 
+/** Why nobody approves it: it only reads and reports, or approval is off. */
+const NOBODY = { reads: 'It only reads and reports.', off: 'Approval is off.' } as const
+
 /**
- * One line, from the approval switch and the Ask an Approver steps the platform laid out. With the switch on, an Approver approves once
- * before it goes live, or two do when it deletes something or changes who has access (ADR 0070). A step that stands before a write adds each run's own approval, and with none the runs ask nobody.
+ * One line, from the approval control and the Ask an Approver steps the platform laid out. An Approver approves once before it goes
+ * live, or two do when it deletes something or changes who has access. Under Ask by risk nobody does when it only reads and reports, and
+ * while approval is off nobody does at all (ADR 0070). A step that stands before a write adds each run's own approval, and with none the runs ask nobody.
  */
-export function approvesLine(approvalOff: boolean, steps: readonly { readonly kept: boolean }[], approvers = 1): string {
+export function approvesLine(view: { readonly approval_off: boolean; readonly needs?: DeployNeedsView | null }, steps: readonly { readonly kept: boolean }[]): string {
   const perRun = steps.some((step) => step.kept)
-  if (approvalOff) return perRun ? `Nobody before it goes live. Approval is off. Then ${EACH_RUN}` : 'Nobody. Approval is off.'
-  return `${approvers > 1 ? 'Two Approvers, one after the other,' : 'An Approver, once,'} before it goes live. ${perRun ? `Then ${EACH_RUN}` : 'Its runs ask nobody.'}`
+  const nobody = view.approval_off ? NOBODY.off : view.needs?.approvers === 0 ? NOBODY.reads : null
+  if (nobody !== null) return perRun ? `Nobody before it goes live. ${nobody} Then ${EACH_RUN}` : `Nobody. ${nobody}`
+  return `${(view.needs?.approvers ?? 1) > 1 ? 'Two Approvers, one after the other,' : 'An Approver, once,'} before it goes live. ${perRun ? `Then ${EACH_RUN}` : 'Its runs ask nobody.'}`
 }

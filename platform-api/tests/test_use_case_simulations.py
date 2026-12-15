@@ -402,7 +402,7 @@ async def test_i2_a_layout_s_approval_page_shows_the_practice_result_the_operato
     again there."""
     use_case_id = (await tried.own.create()).json()["use_case_id"]
     await tried.simulations.settle()
-    await tried.own.planner.switch.turn_on(BOB)
+    await tried.own.planner.control.always_ask(BOB)
 
     pressed = await tried.own.planner.press(use_case_id)
     assert pressed.status_code == 200, pressed.text
@@ -487,7 +487,7 @@ async def test_safety_i6_the_practice_result_stays_while_a_deploy_of_the_draft_g
     shown = (await tried.check(use_case_id))["simulation"]
     assert shown["can_try_again"] is True
     planner = tried.own.planner
-    await planner.switch.turn_on(BOB)
+    await planner.control.always_ask(BOB)
 
     async def stays() -> None:
         assert (await tried.check(use_case_id))["simulation"] == {**shown, "can_try_again": False}
@@ -514,7 +514,7 @@ async def test_i6_a_declined_draft_may_be_tried_again(tried: Tried):
     use_case_id = await fresh(tried)
     await tried.simulations.settle()
     planner = tried.own.planner
-    await planner.switch.turn_on(BOB)
+    await planner.control.always_ask(BOB)
     assert (await planner.press(use_case_id)).status_code == 200
     approval_id = (await planner.read(use_case_id))["approval_link"].rsplit("/", 1)[1]
     page = await tried.own.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")

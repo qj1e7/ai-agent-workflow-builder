@@ -13,7 +13,7 @@ import { IconCheck } from '../../ui/icons'
 import { motionAllowed } from '../../ui/motion'
 import { useShownInPanel } from '../../ui/sidePanel'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
-import { deployLines, deployWords, type DeployLine } from '../drafted/drafted'
+import { deployLines, deployWords, goesAtOnce, type DeployLine } from '../drafted/drafted'
 import { useSend } from '../drafted/SendDraft'
 import { CHECK_AGAIN, PLATFORM_TEAM_FIXES } from '../drafted/send'
 import { TestAgainButton } from './HomeItem'
@@ -81,7 +81,7 @@ export function useBuilt(useCaseId: string): Built {
     unread,
     replay,
     stage: buildStage(replay.done, planner, useCase?.state),
-    lines: planner ? deployLines(planner) : [],
+    lines: planner ? deployLines(besideTheRow(planner)) : [],
   }
 }
 
@@ -101,10 +101,13 @@ interface BuildingProps {
   readonly draftKept: boolean
 }
 
-/** The fourth row, from where Deploy to live stands. Left out until the platform has answered, since the approval switch isn't known before. */
+/** The Approves row says why nobody has to approve a version that only reads, so the lines beside the button don't say it again (principle 7). */
+const besideTheRow = (planner: PlannerDeployView): PlannerDeployView => (!planner.approval_off && planner.needs?.approvers === 0 ? { ...planner, needs: null } : planner)
+
+/** The fourth row, from where Deploy to live stands. Left out until the platform has answered, since who has to approve it isn't known before. */
 function approvesPart(planner: PlannerDeployView | undefined): Part[] {
   if (!planner) return []
-  return [{ key: APPROVES, mark: 'ok', label: APPROVES, body: <span>{approvesLine(planner.approval_off, planner.approval_steps, planner.needs?.approvers)}</span> }]
+  return [{ key: APPROVES, mark: 'ok', label: APPROVES, body: <span>{approvesLine(planner, planner.approval_steps)}</span> }]
 }
 
 /** The four rows, one line each: When, Does, Changes, then Approves, before any part the Planner couldn't do. */
@@ -115,7 +118,7 @@ const rowsOf = (parts: readonly Part[], approves: readonly Part[]): Part[] => {
 
 /**
  * The set-up card once Set up made the workflow as a Draft the platform keeps. Its lines appear as the build log says the blocks
- * were added, then Send for approval is its one button, or Deploy to live while approval is off (ADR 0066). A press goes to the platform, which moves it into n8n, runs the deploy's own check
+ * were added, then Send for approval is its one button, or Deploy to live when nobody has to approve it (ADR 0066, ADR 0070). A press goes to the platform, which moves it into n8n, runs the deploy's own check
  * (it writes nothing) and turns it on, after an Approver's yes while approval is on. The card only presses and then reads, and says
  * On only once the platform says the workflow is on.
  */
@@ -134,14 +137,14 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept }: Buil
   const line = buildLine(stations, log, shown, stage.kind === 'on')
   const notes = notesOf(replay.lines)
   const approves = replay.done ? approvesPart(planner) : []
-  const said = planner ? deployWords(planner) : ''
+  const said = planner ? deployWords(besideTheRow(planner)) : ''
   const canDeploy = planner?.can_deploy === true
   // With no digest the platform checks no version, so the card waits until it knows the one it drew.
   const drawn = useCase?.digest ?? null
   const simulation = practice.data?.simulation
   const send = useSend({
     simulation,
-    approvalOff: planner?.approval_off === true,
+    atOnce: planner ? goesAtOnce(planner) : false,
     start: simulation?.can_try_again && practice.data ? () => simulateAgain.mutateAsync(practice.data.version) : null,
     read: () => practice.refetch().then((read) => read.data?.simulation),
     deploy: () => deploy.mutateAsync(drawn),

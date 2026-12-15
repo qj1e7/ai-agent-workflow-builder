@@ -15,7 +15,7 @@ only once the fix's proposal names it, so a store that came back late, after the
 gave up on it, never waits for a yes. The next start for the workflow drops it.
 
 Deploy to live. A proposal the log took makes the fix ready, and an Operator presses Deploy to
-live, filed under the fix's id. With the approval switch on, one Approver who isn't a party
+live, filed under the fix's id. While approval is on, one Approver who isn't a party
 decides: the person who asked, the person who answered its question, every author of the stopped
 version and the person who pressed are its parties. The approval page shows code's evidence: the
 change, the cause, each scenario's grade and code's checks. The AI's rewording of the report is
@@ -417,7 +417,7 @@ class FixView(WireModel):
         "fix is drafting, or once it is over."
     )
     approval_off: bool = Field(
-        description="The approval switch is off, so Deploy to live puts it live with no Approver."
+        description="Approval is off, so Deploy to live puts it live with no Approver."
     )
     needs: DeployNeedsView | None = Field(
         default=None,
@@ -580,6 +580,7 @@ ON_ITS_WAY: Final[Mapping[str, FixState]] = {
     "waiting": "waiting",
     "approved": "testing",
     "approval_off": "testing",
+    "approval_not_needed": "testing",
     "moved": "testing",
     "tested": "testing",
     "on": "on",
@@ -1393,14 +1394,16 @@ class Fixes:
     async def deploy(self, fix_id: str, person: Principal) -> FixView | Refused | NotFound:
         """Deploy to live, once the fix is ready, or approved before Deploy to live, which needs
         no new approval. Its parties are the fix's and the person who pressed. Pressing again
-        while it is on its way is refused with where it stands, unless approval was turned off
+        while it is on its way is refused with where it stands, unless it needs no Approver
         since, when it goes at once, or a step gave up, when it is tried again (`Deploys.press`).
         The press holds the fix's lock, as a discard does, and reads the fix again under it, so a
         discard either came first, and nothing is pressed, or waits for the press."""
         row = await self._settled(fix_id)
         if row is None:
             return NotFound()
-        if (why := await self._why_not_deploy(row, await self._checks(row))) is not None:
+        at_once = await self._needs_nobody_now(row, person)
+        checks = await self._checks(row, at_once)
+        if (why := await self._why_not_deploy(row, checks, at_once)) is not None:
             return Refused(why)
         assert row.document is not None and row.digest is not None and row.version is not None
         async with self._db.holding("builder", f"fix:{row.use_case_id}") as uow:
@@ -1471,10 +1474,10 @@ class Fixes:
                 return DISCARD_DECIDED
         return None
 
-    async def _checks(self, row: FixRow) -> tuple[Check, ...]:
+    async def _checks(self, row: FixRow, at_once: bool) -> tuple[Check, ...]:
         """Checks before deploy (DG15), while a press would put it on its way live: each place
         the fixed version's settings name, each system n8n's own blocks call, and each write."""
-        if not await self._a_press_goes(row, fix_state(row, self._db.clock())):
+        if not _a_press_goes(row, fix_state(row, self._db.clock()), at_once):
             return ()
         ran = await self._ran(row)
         if ran is None or row.plan is None or row.document is None:
@@ -1483,21 +1486,17 @@ class Fixes:
         # Every caller reads them before it takes a connection or the fix's lock.
         return await self._drafted.checks_of(row.document, row.plan, sources, ASK_NOW)
 
-    async def _a_press_goes(self, row: FixRow, state: FixState) -> bool:
-        """Whether a press now would put the fix on its way live: once it is ready or approved,
-        while its deploy waits for an Approver once approval is off, which the press withdraws
-        (`ends_at_a_press`), and once a step gave up, which the press tries again."""
-        match state:
-            case "ready" | "approved":
-                return True
-            case "waiting":
-                return await self._deploys.approval_off() is not None
-            case "testing":
-                return row.deploy is not None and row.deploy.gave_up
-            case _:
-                return False
+    async def _needs_nobody_now(self, row: FixRow, by: Principal) -> bool:
+        """Whether a fix waiting for an Approver would need none if `by` pressed now: approval was
+        turned off since, or the choice moved to Ask by risk and it only reads and reports."""
+        if fix_state(row, self._db.clock()) != "waiting" or row.document is None:
+            return False
+        parties = await self._parties(row) | {by.user_id}
+        return (await self._deploys.needs(row.document, parties)).approvers == 0
 
-    async def _why_not_deploy(self, row: FixRow, checks: Sequence[Check]) -> str | None:
+    async def _why_not_deploy(
+        self, row: FixRow, checks: Sequence[Check], at_once: bool
+    ) -> str | None:
         state = fix_state(row, self._db.clock())
         deploy = row.deploy
         going = await self._deploys.going(row.use_case_id)
@@ -1506,7 +1505,7 @@ class Fixes:
         match state:
             case "ready" | "approved":
                 return checks_wait(checks)
-            case "waiting" if await self._deploys.approval_off() is not None:
+            case "waiting" if at_once:
                 return checks_wait(checks)
             case "testing" if deploy is not None and deploy.gave_up:
                 return checks_wait(checks)
@@ -2161,16 +2160,16 @@ class Fixes:
 
     async def _view_of(self, row: FixRow, viewer: Principal) -> FixView:
         state = fix_state(row, self._db.clock())
-        checks = await self._checks(row)
-        why_not = await self._why_not_deploy(row, checks)
-
-        async def parties() -> frozenset[UserId]:
-            return await self._parties(row) | as_presser(viewer)
-
         needs = None
+        parties = await self._parties(row) | as_presser(viewer)
         if state in DEPLOYS and row.document is not None:
-            needs = await self._deploys.needs(row.document, None if why_not else parties)
-            why_not = why_not or needs.too_few
+            needs = await self._deploys.needs(row.document, parties)
+        at_once = state == "waiting" and needs is not None and needs.approvers == 0
+        checks = await self._checks(row, at_once)
+        why_not = await self._why_not_deploy(row, checks, at_once)
+        if needs is not None and why_not is None:
+            needs = await self._deploys.enough(needs, parties)
+            why_not = needs.too_few
         question = None
         if state == "handed_back":
             ran = await self._ran(row)
@@ -2201,7 +2200,7 @@ class Fixes:
             question=question,
             can_deploy=why_not is None,
             why_not_deploy=why_not if state in DEPLOYS else None,
-            approval_off=await self._deploys.approval_off() is not None,
+            approval_off=await self._deploys.approval_off(),
             needs=None if needs is None else needs_view(needs),
             can_discard=await self._why_not_discard(row) is None,
             checks=check_views(checks),
@@ -2209,6 +2208,21 @@ class Fixes:
             if state != "handed_back" or row.handed_back_why is None
             else handed_back_words(row.handed_back_why, row.refused_by),
         )
+
+
+def _a_press_goes(row: FixRow, state: FixState, at_once: bool) -> bool:
+    """Whether a press now would put the fix on its way live: once it is ready or approved, while
+    its deploy waits for an Approver it no longer needs (`at_once`), which the press withdraws
+    (`ends_at_a_press`), and once a step gave up, which the press tries again."""
+    match state:
+        case "ready" | "approved":
+            return True
+        case "waiting":
+            return at_once
+        case "testing":
+            return row.deploy is not None and row.deploy.gave_up
+        case _:
+            return False
 
 
 def named_digest(digest: str) -> str:

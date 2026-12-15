@@ -9,13 +9,25 @@
 - It is the source of truth for screens, flows, words and motion. Build what it shows, in its words.
 - Use the controls above the app window:
   - "View as" switches between Alice, Alice with n8n access, and Bob, an Approver.
-  - "Play" runs each flow: Morning check, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Change in the sandbox, Draft a workflow, Bob approves a draft, Bob approves a change, Access review, Bob turns approval off, Explain, Bob reviews an access review, A system’s address changed, and A Jira project changed.
+  - "Play" runs each flow: Morning check, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Change in the sandbox, Draft a workflow, Bob approves a draft, Bob approves a change, Access review, Alice moves to Ask by risk, Bob turns approval off, Explain, Bob reviews an access review, A system’s address changed, and A Jira project changed.
   - "Speed" set to Instant is best for screenshots.
   - "Tracing" turns the thumbs under each Planner answer on or off, as the capability registry will (ADR 0050).
-  - "Approval switch" turns the approval of each deploy to live on or off, as Settings, Approval does for an Approver (ADR 0061).
+  - "Approval" picks Always ask, Ask by risk or Off, as an Admin does on Settings, People (ADR 0070). "Erin confirms" plays the second Admin, whom the sketch has no screen for.
   - "New words" set to Show marks every label or sentence that is new against the sketch of 13 Nov, in place, and counts them. The team lead approves or changes them there.
 - The lists under the window say what each flow is meant to show. The first, "Redrawn on 22 Nov 2026", covers the new look. "What's new in version 3" covers the flows, and its second part covers the workflow drafter screens from ADR 0051, added on 16 Nov 2026.
 - The sketch uses sample data only. The demo bar, Play, Speed, Tracing and New words are for the sketch, not the app.
+
+## Always ask, Ask by risk or Off, 16 Dec 2026 (ADR 0070)
+
+This replaces the On and Off switch in every section below. Where one of them says "Approval switch", read the approval control.
+
+- **The setting.** Settings, People has three choices under "Approval before a workflow goes live". Each says what it does in one line, and the one in use says "In use". Only an Admin can pick. Anyone else sees the one in use.
+- **Picking asks first.** A pick sends nothing. It opens a question with Cancel and one button: "Use Always ask", which happens at once, or "Ask a second Admin". The focus stays on the choices, so the arrow keys can move past one.
+- **While a request waits,** the choice in use stays, and the page says who asked and when the request ends. A second Admin sees Not now and Confirm. The one who asked sees Keep Always ask.
+- **The draft.** Under Ask by risk, a workflow that only reads and reports has "Deploy to live" as its button, and its Approves row says "Nobody. It only reads and reports." Where a page has no such row, the line beside the button says it. Any other says why it waits: "It needs an Approver, because “Create ticket” changes something."
+- **No banner under Ask by risk.** Off keeps its banner.
+
+Where to click: play "Alice moves to Ask by risk", then press "Erin confirms".
 
 ## Less words, 15 Dec 2026 (ADRs 0052 and 0066, amended)
 

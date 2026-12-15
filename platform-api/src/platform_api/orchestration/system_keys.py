@@ -236,6 +236,25 @@ class SystemKeys:
             if row["system"] in CATALOGUE
         }
 
+    async def connectors(self) -> dict[str, frozenset[UserId]]:
+        """Each system a person connected, by the name the workflow report gives it, with everyone
+        who saved its key since its address or account last changed. So a renewal by somebody else
+        never hides who chose the place (ADR 0070, section 2). A key not saved since that was kept
+        names who added it and who saved it last."""
+        async with self._db.connection("orchestration") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT system, coalesce(connected_by,"
+                    " array_remove(ARRAY[added_by, updated_by], NULL)) AS people"
+                    " FROM orchestration.system_keys"
+                )
+            ).fetchall()
+        return {
+            CATALOGUE[row["system"]].said: frozenset(UserId(p) for p in row["people"])
+            for row in rows
+            if row["system"] in CATALOGUE and row["people"]
+        }
+
     async def renewals(self) -> dict[str, tuple[str, datetime]]:
         """Each system whose key an Operator renewed, by the name the workflow report gives it,
         with who renewed it last and when."""

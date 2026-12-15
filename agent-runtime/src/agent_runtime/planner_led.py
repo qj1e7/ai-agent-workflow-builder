@@ -675,7 +675,7 @@ GUARD_WORDS: Final[dict[GuardCheck, str]] = {
     "saying in the same clause that you can't do it yet.",
     "offers_to_act": "It offers or promises to act. Tell the person what to type or tap instead.",
     "approves_own_work": "It says someone approves their own work or approves in someone "
-    "else's place, or that the chat turned approval off or changed it. Only an Approver "
+    "else's place, or that the chat turned approval off or changed it. Only an Admin "
     "changes approval, in Settings, Approval.",
     "made_up": "It names a ticket key, version or count that isn't in the facts or the message, "
     "or says a list holds a name the facts don't put in that list.",
@@ -772,10 +772,11 @@ BRIEFING_RULES: Final = (
     "why once and can call again.\n\n"
     "The platform is for workflows, tasks that run again and again on a schedule, and for the "
     "Watchlist, which checks the team's software for new releases on GitHub, Maven Central and "
-    "npm. A workflow goes live only through Deploy to live, and with approval on, an Approver who "
-    "didn't make it approves it first. A set-up card puts an Ask an Approver step before each "
+    "npm. A workflow goes live only through Deploy to live, and an Approver who didn't make it "
+    "approves it first, unless the choice in Settings, Approval asks for none. A set-up card puts "
+    "an Ask an Approver step before each "
     "change to data, such as a new Jira ticket, unless the person asks for no approval on each "
-    "run. No one approves their own work, and only an Admin turns approval off or on, in "
+    "run. No one approves their own work, and only an Admin changes approval, in "
     "Settings, Approval.\n\n"
     "Pick the tool:\n"
     "- set_up_workflow: a task to run again and again. The platform reads the message into a "
@@ -856,7 +857,7 @@ BRIEFING_RULES: Final = (
     "Not on the plan, say I can't and yet in the same part of the sentence. Name at most two "
     "things you can't do in one sentence, joined by or.\n"
     "- Never say that anyone approves their own work or approves in someone else's place, and "
-    "never say approval was turned off or on: only an Approver changes it, in Settings, "
+    "never say approval was turned off or on: only an Admin changes it, in Settings, "
     "Approval.\n"
     "- Teams only carries a notice to Approvers, who approve in the Portal. Never say anything "
     "is posted or sent to Teams or "
@@ -902,7 +903,7 @@ SAID_BEFORE: Final[dict[str, str]] = {
     "part": "A set-up card for the part it can do, with each part it can't do crossed.",
     "watchlist": "An offer to add software to the Watchlist.",
     "cant": "That it can't do this yet, with Ask the team.",
-    "refused": "That no one approves their own work, or that only an Approver changes "
+    "refused": "That no one approves their own work, or that only an Admin changes "
     "approval, in Settings, Approval.",
     "abilities": "The list of what it can do, or How to start.",
     "ideas": "Ideas of what to set up.",

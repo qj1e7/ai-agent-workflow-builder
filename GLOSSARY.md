@@ -112,8 +112,8 @@ An Approver's approval of one Deploy to live, bound to that exact version. An Ap
 _Avoid_: Set-up approval, one-time check, sign-off
 
 **Approval control**:
-The team's one setting that decides how Deploy to live waits for a deploy approval, with three choices. Always ask, the default, asks for every version. Ask by risk lets a version that only reads and reports go live without an Approver. Off asks nobody. Moving to Always ask happens at once, and moving to either of the others waits for a second Admin (ADR 0069). Every change is logged, and while approval is off every screen says so. It never turns off an Ask an Approver step (ADR 0070). Until #515 builds it, the app has its older form, the approval switch, with On and Off.
-_Avoid_: Approval switch (its older form), approval toggle, bypass
+The team's one setting that decides how Deploy to live waits for a deploy approval, with three choices. Always ask, the default, asks for every version. Ask by risk lets a version that only reads and reports go live without an Approver. Off asks nobody. Moving to Always ask happens at once, and moving to either of the others waits for a second Admin (ADR 0069). Every change is logged, and while approval is off every screen says so. It never turns off an Ask an Approver step (ADR 0070).
+_Avoid_: Approval switch (its older form, On and Off), approval toggle, bypass
 
 **Risk level**:
 How risky one version of a workflow is, set by code from its blocks and never by a model or a person. Only reads and reports: code can show it changes nothing and posts only to the team's own places. High risk: code sees a delete or a change to who has access. Normal: everything else, what code can't judge included (ADR 0070). How many records a run changes never sets it.

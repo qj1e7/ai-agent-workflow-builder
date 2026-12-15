@@ -100,7 +100,8 @@ _PLACES = """
            OR (f.test_failed_at IS NULL AND f.dropped_at IS NULL AND EXISTS (
                SELECT 1 FROM builder.deploys d WHERE d.subject_id = f.fix_id
                  AND (d.state IN ('moved', 'tested')
-                      OR d.state IN ('approved', 'approval_off') AND d.next_at IS NOT NULL))))
+                      OR d.state IN ('approved', 'approval_off', 'approval_not_needed')
+                          AND d.next_at IS NOT NULL))))
       AND n ->> 'type' = %(read)s AND n -> 'parameters' ->> 'source' = %(source)s
       AND n -> 'parameters' ->> 'place' IS NOT NULL
 """

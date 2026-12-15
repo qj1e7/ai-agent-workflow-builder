@@ -1764,7 +1764,7 @@ async def a_new_revision(v: Versions, use_case_id: str) -> None:
 def held_from_now(v: Versions, places: Mapping[str, SystemPlace]) -> None:
     """The systems as the draft test checks read them from now on."""
     p = v.own.planner
-    tests = DraftTests(v.own.lab.h.db, p.deploys, p.switch, HeldNow(places), p.runs.on)
+    tests = DraftTests(v.own.lab.h.db, p.deploys, p.control, HeldNow(places), p.runs.on)
     v.builder.serve_draft_tests(tests)
 
 
@@ -1782,13 +1782,13 @@ async def end_it(v: Versions, b: Bound, end: str) -> str:
             held_from_now(v, {**HELD, "Jira": moved})
             return no_longer(SYSTEM_MOVED)
         case "approval turned on":
-            await v.own.planner.switch.turn_on(BOB)
+            await v.own.planner.control.always_ask(BOB)
             return no_longer(APPROVAL_ON)
         case "approval turned on and off again":
             v.own.lab.h.advance(timedelta(minutes=1))
-            await v.own.planner.switch.turn_on(BOB)
+            await v.own.planner.control.always_ask(BOB)
             v.own.lab.h.advance(timedelta(minutes=1))
-            await approval_off(v.own.planner.switch)
+            await approval_off(v.own.planner.control)
             return no_longer(APPROVAL_TURNED_ON)
         case _:
             v.own.lab.h.advance(timedelta(days=7, minutes=1))

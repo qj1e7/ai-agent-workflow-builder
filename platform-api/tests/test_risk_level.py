@@ -12,7 +12,7 @@ from platform_api.orchestration.node_classes import (
     Resources,
     Runs,
 )
-from platform_api.orchestration.risk_level import Because, Reason, Risk, risk_of
+from platform_api.orchestration.risk_level import Reason, Risk, RiskBecause, risk_of
 from platform_api.orchestration.workflow_check import Unreadable
 
 type Json = dict[str, Any]
@@ -94,7 +94,7 @@ def test_a_party_who_connected_what_it_uses_leaves_it_at_normal():
         (node("X", "rssFeedRead", 1.2, parameters={"url": "http://10.0.0.4/feed"}), "cant_tell"),
     ],
 )
-def test_anything_that_may_change_something_is_normal(block: Json, because: Because):
+def test_anything_that_may_change_something_is_normal(block: Json, because: RiskBecause):
     assert risk(*REPORT, block) == Risk("normal", (Reason(because, "X"),))
 
 
@@ -119,7 +119,7 @@ def test_anything_that_may_change_something_is_normal(block: Json, because: Beca
         ({**DELETE, "disabled": True}, "delete"),
     ],
 )
-def test_one_delete_or_access_change_anywhere_is_high_risk(block: Json, because: Because):
+def test_one_delete_or_access_change_anywhere_is_high_risk(block: Json, because: RiskBecause):
     code = node("Tidy", "code", 2)
     found = risk(*REPORT, code, block, tell_connected=False, party=("Jira",))
     assert found == Risk("high", (Reason(because, block["name"]),)), "only what put it there"

@@ -390,8 +390,8 @@ class RefusedReply(Reply):
     reason: Literal["own_work", "approval_switch"] = Field(
         description="own_work when the words ask for the person to approve their own work, or "
         "to approve in someone else's place. approval_switch when they ask to turn approval off "
-        "and nothing else is left to set up: the Portal says only an Approver can change this in "
-        "Settings, Approval, and nothing changes."
+        "and nothing else is left to set up: the Portal says only an Admin can change this in "
+        "Settings, People, and nothing changes."
     )
     said: str = Field(description="The words that asked it, as the request wrote them.")
     rest: str = Field(
@@ -1079,7 +1079,7 @@ def to_the_drafter(reply: PlannerReply, asks_for_a_task: bool) -> bool:
     block, when the answer can't lay out the whole task with our blocks: a part card, a can't
     or a free reply's can't. Whether the registry names each part doesn't matter. Everything
     else stays with the Planner: a set-up card from our blocks, which keeps its quiet link, a
-    refusal of own work or the approval switch's answer, a clarifying question, and every answer
+    refusal of own work or the approval control's answer, a clarifying question, and every answer
     to words that ask for no task, as help, a question about what the Planner can do or about
     the person's own workflows, small talk, off-topic words and nonsense."""
     if not asks_for_a_task:

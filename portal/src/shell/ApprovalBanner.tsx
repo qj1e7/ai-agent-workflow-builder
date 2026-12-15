@@ -3,29 +3,29 @@ import { useActAs } from '../api/context'
 import { rolesLabel } from '../api/labels'
 import { canChangeSettings } from '../api/me'
 import { ME_REFRESH_MS, useMe } from '../api/queries'
-import { useApprovalSwitchReady } from '../api/settingsQueries'
-import type { ApprovalSwitchChange } from '../api/types'
+import { useApprovalControlReady } from '../api/settingsQueries'
+import type { ApprovalChange } from '../api/types'
 import { runWhen } from '../screens/workflows/times'
 import { IconAlert, IconInfo } from '../ui/icons'
 import { Link } from '../ui/Link'
 import { useNavigate } from 'react-router'
 import styles from './ApprovalBanner.module.css'
 
-/** Who asked to turn approval off, who confirmed it and when, while it is off and the switch is built. The registry is asked only while approval is off. */
-function useApprovalOff(): ApprovalSwitchChange | null {
+/** Who asked to turn approval off, who confirmed it and when, while it is off and the control is built. The registry is asked only while approval is off. */
+function useApprovalOff(): ApprovalChange | null {
   const off = useMe(true, ME_REFRESH_MS).data?.approval_off ?? null
-  const ready = useApprovalSwitchReady({ enabled: off !== null })
+  const ready = useApprovalControlReady({ enabled: off !== null })
   return ready ? off : null
 }
 
 /** Who turned approval off: the Admin who asked and the second Admin who confirmed (ADR 0069, section 4). */
-export function turnedOffWords(off: Pick<ApprovalSwitchChange, 'by_name' | 'confirmed_by_name'>, when: string): string {
+export function turnedOffWords(off: Pick<ApprovalChange, 'by_name' | 'confirmed_by_name'>, when: string): string {
   if (off.confirmed_by_name) return `${off.by_name} turned it off ${when}, and ${off.confirmed_by_name} confirmed it.`
   return `${off.by_name} turned it off ${when}.`
 }
 
 /**
- * A quiet line across the top while approval is off. It reads `me`, which says who turned it off and when, and asks the registry
+ * A quiet line across the top while approval is off. Ask by risk has none, as whatever could change something still waits (ADR 0070). It reads `me`, which says who turned it off and when, and asks the registry
  * only while it would show, so a page makes no extra request while approval is on.
  */
 export function ApprovalBanner({ now }: { now: Date }) {

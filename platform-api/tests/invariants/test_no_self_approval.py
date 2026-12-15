@@ -350,8 +350,8 @@ async def test_a_party_to_a_fix_of_a_change_never_approves_it(
 async def test_with_the_switch_off_no_request_is_made_and_the_record_says_approval_was_off(
     lab: Lab,
 ):
-    assert lab.switch is not None and lab.deploys is not None
-    await approval_off(lab.switch)
+    assert lab.control is not None and lab.deploys is not None
+    await approval_off(lab.control)
     started = await lab.start(user="alice")
 
     pressed = await lab.deploy(started["drafted_id"], started["revision"], user="alice")

@@ -22,7 +22,7 @@ from platform_api.monitoring import (
     RunRetriedData,
     person_actor,
 )
-from platform_api.orchestration.approval_switch import ApprovalSwitch
+from platform_api.orchestration.approval_control import ApprovalControl
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.service import Decided
@@ -51,7 +51,7 @@ async def client(db: Database) -> AsyncIterator[httpx.AsyncClient]:
     app = create_app({**LOCAL_ENV, "ACT_AS": "on"})
     app.state.people = people
     app.state.model_settings = model_settings_for(db, people)
-    app.state.approval_switch = ApprovalSwitch(db, people)
+    app.state.approval_control = ApprovalControl(db, people)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c

@@ -3,7 +3,19 @@
   "can_deploy": false,
   "why_not_deploy": "Waiting for an Approver. You can\u2019t approve your own deploy.",
   "approval_off": false,
-  "needs": null,
+  "needs": {
+    "approvers": 1,
+    "choice": "always_ask",
+    "level": "normal",
+    "reasons": [
+      {
+        "about": "Create ticket",
+        "because": "change",
+        "words": "changes something"
+      }
+    ],
+    "too_few": false
+  },
   "changed_in_n8n": false,
   "through_sandbox": false,
   "moved": [

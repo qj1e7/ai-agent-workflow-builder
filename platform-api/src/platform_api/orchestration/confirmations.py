@@ -33,8 +33,9 @@ LOCK_PEOPLE = "LOCK TABLE orchestration.people IN SHARE ROW EXCLUSIVE MODE"
 address or of turning approval off. Each path takes it first, then the waiting confirmation, then
 the pending address or the switch, so two paths never hold one lock each and wait for the other."""
 
-APPROVAL_OFF_LASTS = timedelta(hours=24)
-"""How long a request to turn approval off waits for a second Admin (ADR 0069, section 4)."""
+APPROVAL_LASTS = timedelta(hours=24)
+"""How long a request for a lower choice of the approval control waits for a second Admin (ADR
+0070, section 1)."""
 
 
 class ConfirmationKind(Enum):
@@ -43,7 +44,8 @@ class ConfirmationKind(Enum):
     OPERATOR = "operator"
     """Only a change to your own Operator role waits (ADR 0069, section 3)."""
     MODEL_ADDRESS = "model_address"
-    APPROVAL_OFF = "approval_off"
+    APPROVAL = "approval"
+    """A lower choice of the approval control, which `change` names (ADR 0070, section 1)."""
 
 
 ROLE_KINDS: dict[Role, ConfirmationKind] = {
@@ -79,7 +81,7 @@ class Confirmation:
 
     @property
     def role(self) -> Role | None:
-        """The role a role change is about. None for an address or the switch."""
+        """The role a role change is about. None for an address or the approval control."""
         return KIND_ROLES.get(self.kind)
 
     @property
@@ -90,10 +92,10 @@ class Confirmation:
 
     @property
     def ends_at(self) -> datetime | None:
-        """When a request to turn approval off ends unconfirmed. None for every other kind."""
-        if self.kind is not ConfirmationKind.APPROVAL_OFF:
+        """When a request for a lower choice ends unconfirmed. None for every other kind."""
+        if self.kind is not ConfirmationKind.APPROVAL:
             return None
-        return self.asked_at + APPROVAL_OFF_LASTS
+        return self.asked_at + APPROVAL_LASTS
 
     def ended(self, now: datetime) -> bool:
         ends = self.ends_at
@@ -115,6 +117,8 @@ def confirmation_summary(confirmation: Confirmation, about: Person | None) -> st
     if confirmation.kind is ConfirmationKind.MODEL_ADDRESS:
         change = confirmation.change
         return f"Use {change.get('model')} at {change.get('host')}"
+    if confirmation.change.get("choice") == "ask_by_risk":
+        return "Move to Ask by risk"
     return "Turn approval off"
 
 

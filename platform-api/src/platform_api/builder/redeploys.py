@@ -4,7 +4,7 @@ section 4). Put back writes the same record back, so only a new record turns it 
 
 It moves nothing. The version in use is the one n8n holds, checked by its version id against the
 record, and the press describes it again with the places held today, so its record names them.
-With the approval switch on, an Approver who isn't a party approves. The real test run then runs
+While approval is on, an Approver who isn't a party approves. The real test run then runs
 it although the workflow is still marked changed outside, for this target only, and the turn on
 puts it live and clears the mark (`lifecycle.deployed_again`). While it goes the sweep holds off
 the workflow (`deploys.deploying_again`): until its record reaches on, the record that counts
@@ -137,7 +137,7 @@ class DeployAgainView(WireModel):
         "can, and while the workflow isn't off for a change."
     )
     approval_off: bool = Field(
-        description="The approval switch is off, so a press goes live with no Approver."
+        description="Approval is off, so a press goes live with no Approver."
     )
     needs: DeployNeedsView | None = Field(
         default=None,
@@ -326,7 +326,7 @@ class Redeploys:
         subject = again_of(in_use.use_case_id)
         latest = await self._deploys.of_subject(subject)
         going = await self._deploys.going(in_use.use_case_id)
-        off = await self._deploys.approval_off() is not None
+        off = await self._deploys.approval_off()
         moved = await self._moved_now(conn, in_use)
         why_not: str | None = None
         if self._n8n is None:
@@ -357,14 +357,14 @@ class Redeploys:
             why_not = refused_again(checks)
             through_sandbox = why_not is not None and as_it_is(checks)
 
-        async def parties() -> frozenset[UserId]:
-            savers = await self._savers([m.system for m in moved])
-            return in_use.authors | savers | as_presser(viewer)
-
         needs = None
         if marked:
-            needs = await self._deploys.needs(in_use.document, parties if why_not is None else None)
-            why_not = why_not or needs.too_few
+            savers = await self._savers([m.system for m in moved])
+            parties = in_use.authors | savers | as_presser(viewer)
+            needs = await self._deploys.needs(in_use.document, parties, again=True)
+            if why_not is None:
+                needs = await self._deploys.enough(needs, parties)
+                why_not = needs.too_few
         waiting = going if going is not None and going.state == "waiting" else None
         return DeployAgainView(
             use_case_id=in_use.use_case_id,

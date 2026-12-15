@@ -214,10 +214,10 @@ const ROLE_WORDS: Record<RoleKind, { readonly a: string; readonly name: string; 
 
 const isRoleKind = (kind: ConfirmationItem['kind']): kind is RoleKind => kind in ROLE_WORDS
 
-/** Where Settings reviews a confirmation: the address on the AI model tab, the switch in its own section, a role on People. */
+/** Where Settings reviews a confirmation: the address on the AI model tab, the approval control in its own section, a role on People. */
 function confirmationPath(kind: ConfirmationItem['kind']): string {
   if (kind === 'model_address') return '/settings?tab=model'
-  return kind === 'approval_off' ? '/settings?tab=approval' : '/settings?tab=people'
+  return kind === 'approval' ? '/settings?tab=approval' : '/settings?tab=people'
 }
 
 function confirmationWords(item: ConfirmationItem, now: Date): ItemWords {
@@ -229,13 +229,14 @@ function confirmationWords(item: ConfirmationItem, now: Date): ItemWords {
     const title = item.on ? `Confirm ${name} as ${role.a}` : `Confirm ${name} giving up the ${role.name} role`
     return { tone: 'tool', title, meta, lines: [], note: item.on ? role.note : null, why: null }
   }
-  if (item.kind === 'approval_off') {
+  if (item.kind === 'approval') {
+    // It is on for Ask by risk, and not for Off.
     return {
       tone: 'tool',
-      title: 'Confirm turning approval off',
+      title: item.on ? 'Confirm moving to Ask by risk' : 'Confirm turning approval off',
       meta,
       lines: [],
-      note: 'Deploy to live would no longer wait for an Approver. The request ends after 24 hours.',
+      note: `${item.on ? 'A workflow that only reads and reports could go live without an Approver.' : 'Deploy to live would no longer wait for an Approver.'} The request ends after 24 hours.`,
       why: null,
     }
   }
@@ -442,7 +443,7 @@ function confirmationLine(item: ConfirmationItem): NeedLine {
     const name = item.about_name ?? 'A new person'
     return item.on ? line('wait', name, `waits to be confirmed as ${role.a}`, 'waits to be confirmed') : line('wait', name, `asked to give up the ${role.name} role`, 'waits to be confirmed')
   }
-  if (item.kind === 'approval_off') return line('wait', item.asked_by_name, 'asked to turn approval off', 'waits to be confirmed')
+  if (item.kind === 'approval') return line('wait', item.asked_by_name, item.on ? 'asked to move approval to Ask by risk' : 'asked to turn approval off', 'waits to be confirmed')
   return line('wait', 'A new AI model address', 'waits to be confirmed')
 }
 

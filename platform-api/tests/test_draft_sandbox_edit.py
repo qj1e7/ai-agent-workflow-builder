@@ -56,7 +56,7 @@ async def planner_draft(c: ChangeLab) -> str:
     platform's n8n, and approval is on."""
     created = await c.v.own.create()
     assert created.status_code == 201, created.text
-    await c.switch.turn_on(BOB)
+    await c.control.always_ask(BOB)
     return str(created.json()["use_case_id"])
 
 
@@ -289,7 +289,7 @@ async def test_safety_whoever_saved_the_draft_s_time_stays_a_party_after_an_edit
     created = await c.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
     assert created.status_code == 201, created.text
     use_case_id = created.json()["use_case_id"]
-    await c.switch.turn_on(BOB)
+    await c.control.always_ask(BOB)
     assert (await saves_the_time(c, use_case_id, "alice", 1)).status_code == 200
     await edit(c, use_case_id, "carol")
     approval_id = await sent(c, use_case_id, "carol")
@@ -688,7 +688,7 @@ async def its_test_run_fails(c: ChangeLab, use_case_id: str) -> None:
     assert (await planner.press(use_case_id)).status_code == 200
     await planner.work()
     planner.runs.fails = False
-    await c.switch.turn_on(BOB)
+    await c.control.always_ask(BOB)
 
 
 async def edited_after_a_failed_test(c: ChangeLab) -> tuple[str, str]:

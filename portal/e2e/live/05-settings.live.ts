@@ -39,7 +39,7 @@ test('Settings opens on Connections, and People lists everyone with their roles'
 
 test('while approval.switch is planned, People shows no Approval section and the old Approval address opens People', async ({ page, backend }) => {
   const registry = await backend.get<{ capabilities: { id: string; state: string }[] }>('alice', '/api/v1/capabilities')
-  test.skip(registry.capabilities.find((capability) => capability.id === 'approval.switch')?.state !== 'planned', 'the approval switch is ready on this stack')
+  test.skip(registry.capabilities.find((capability) => capability.id === 'approval.switch')?.state !== 'planned', 'the approval control is ready on this stack')
   await page.goto('/settings?tab=approval')
   await expect(settingsTab(page, 'People')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('heading', { level: 2, name: 'People' })).toBeVisible()

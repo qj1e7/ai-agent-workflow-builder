@@ -89,7 +89,7 @@ describe('drafted workflow words', () => {
 
   it('keeps reading while a deploy that began is still on its way to live, whatever the card’s own state says, until it ends', () => {
     const deploy = (state: NonNullable<DeployApprovalView['deploy']>['state'], stuck = false) => ({ ...(deployApproval.deploy as NonNullable<DeployApprovalView['deploy']>), state, stuck })
-    for (const state of ['pressed', 'approved', 'approval_off', 'moved', 'tested'] as const) expect(stillMoving({ state: 'draft', deploy: deploy(state) }), state).toBe(true)
+    for (const state of ['pressed', 'approved', 'approval_off', 'approval_not_needed', 'moved', 'tested'] as const) expect(stillMoving({ state: 'draft', deploy: deploy(state) }), state).toBe(true)
     for (const state of ['on', 'test_failed', 'failed', 'declined'] as const) expect(stillMoving({ state: 'draft', deploy: deploy(state) }), state).toBe(false)
     expect(stillMoving({ state: 'draft', deploy: deploy('moved', true) }), 'a deploy n8n didn’t take stands still').toBe(false)
   })
@@ -101,7 +101,7 @@ describe('drafted workflow words', () => {
     expect(deployMoving(approved({ state: 'testing', words: '' }))).toBe(true)
     expect(deployMoving(approved({ state: 'test_failed', words: '' }))).toBe(false)
     expect(deployMoving(approved({ state: 'live', words: '' }))).toBe(false)
-    for (const moving of ['pressed', 'approved', 'approval_off', 'moved', 'tested'] as const) expect(deployMoving(approved(null, at(moving))), moving).toBe(true)
+    for (const moving of ['pressed', 'approved', 'approval_off', 'approval_not_needed', 'moved', 'tested'] as const) expect(deployMoving(approved(null, at(moving))), moving).toBe(true)
     for (const settled of ['on', 'test_failed', 'failed', 'declined'] as const) expect(deployMoving(approved(null, at(settled))), settled).toBe(false)
     expect(deployMoving(approved(null)), 'null is not deploying').toBe(false)
   })
@@ -210,7 +210,7 @@ describe('the deploy line, a function of the deploy, the switch and the card', (
   })
 
   it('has a line for every stage of a deploy', () => {
-    const stages = ['pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on', 'test_failed', 'failed', 'declined', 'withdrawn', 'expired'] as const
+    const stages = ['pressed', 'waiting', 'approved', 'approval_off', 'approval_not_needed', 'moved', 'tested', 'on', 'test_failed', 'failed', 'declined', 'withdrawn', 'expired'] as const
     for (const state of stages) {
       const only = deployLines({ approval: null, approval_off: false, can_deploy: false, why_not_deploy: null, deploy: { ...(deployed.deploy as object), state, words: null, stuck: false } as never })
       expect(only, state).toHaveLength(1)

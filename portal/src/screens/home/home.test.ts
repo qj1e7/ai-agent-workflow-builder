@@ -289,10 +289,17 @@ describe('each item in words', () => {
     const as = (item: Partial<ConfirmationItem>) => ({ ...approver, item: { ...asked, ...item } }) as Need
     expect(wordsOf(as({ kind: 'admin', about_name: 'Carol' }), NOW)).toMatchObject({ title: 'Confirm Carol as an Admin', note: 'Admins change Settings and confirm each other’s setup changes.' })
     expect(wordsOf(as({ kind: 'operator', about_name: 'Bob', on: false }), NOW)).toMatchObject({ title: 'Confirm Bob giving up the Operator role', note: null })
-    const off = as({ kind: 'approval_off', about_name: null, on: false, summary: 'Turn approval off', asked_by_name: 'Bob' })
+    const off = as({ kind: 'approval', about_name: null, on: false, summary: 'Turn approval off', asked_by_name: 'Bob' })
     expect(wordsOf(off, NOW)).toMatchObject({ title: 'Confirm turning approval off', meta: 'Asked by Bob, Mon 9 Nov, 11:41' })
     expect(wordsOf(off, NOW).note).toBe('Deploy to live would no longer wait for an Approver. The request ends after 24 hours.')
     expect(lineOf(off, NOW)).toEqual({ tone: 'wait', subject: 'Bob', rest: 'asked to turn approval off', short: 'waits to be confirmed' })
+    const byRisk = as({ kind: 'approval', about_name: null, on: true, summary: 'Move to Ask by risk', asked_by_name: 'Bob' })
+    expect(wordsOf(byRisk, NOW)).toMatchObject({
+      title: 'Confirm moving to Ask by risk',
+      note: 'A workflow that only reads and reports could go live without an Approver. The request ends after 24 hours.',
+    })
+    expect(lineOf(byRisk, NOW)).toMatchObject({ subject: 'Bob', rest: 'asked to move approval to Ask by risk' })
+    expect(actionsOf(byRisk)).toEqual(actionsOf(off))
     expect(lineOf(as({ kind: 'admin', about_name: 'Bob', on: false }), NOW)).toMatchObject({ subject: 'Bob', rest: 'asked to give up the Admin role' })
     expect(actionsOf(off)).toEqual([{ kind: 'open', label: 'Review in Settings', to: '/settings?tab=approval' }])
     expect(actionsOf(as({ kind: 'admin' }))).toEqual([{ kind: 'open', label: 'Review in Settings', to: '/settings?tab=people' }])

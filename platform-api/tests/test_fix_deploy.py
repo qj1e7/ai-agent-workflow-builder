@@ -327,8 +327,8 @@ async def test_with_approval_off_one_press_takes_the_fix_live_in_the_presser_s_n
     fix_lab: FixLab,
 ):
     await fix_lab.set_up_and_stop()
-    assert fix_lab.lab.switch is not None
-    await support.approval_off(fix_lab.lab.switch)
+    assert fix_lab.lab.control is not None
+    await support.approval_off(fix_lab.lab.control)
     ready = await fix_lab.handed_in()
     assert (ready["state"], ready["approval_off"], ready["can_deploy"]) == ("ready", True, True)
 

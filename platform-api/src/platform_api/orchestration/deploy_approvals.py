@@ -1,5 +1,5 @@
 """Deploy approvals (ADR 0061, section 2): the yes that puts one version live, bound to that
-version's digest, while the approval switch is on.
+version's digest, while approval is on.
 
 The gate is the one every run's request goes through (approvals.py): any Approver on the team who
 is not a party decides, a party is refused as own work, and a decision on another digest is

@@ -51,7 +51,7 @@ from platform_api.builder.drafted_workflows import (
 )
 from platform_api.builder.explain import view_of
 from platform_api.builder.layout import DraftedLayout, lay_out_drafted
-from platform_api.builder.models import ApprovalStepView, HighRiskView
+from platform_api.builder.models import ApprovalStepView, RiskReasonView
 from platform_api.builder.n8n_draft import approval_steps, blocks_of
 from platform_api.builder.simulation_views import (
     SimulatedCaseView,
@@ -398,12 +398,20 @@ def _deploy(state: str, approval: str = "asked", words: str | None = None) -> De
 
 DEPLOY_ID = "dep_01JDRAFTRELEASE"
 
-# ADR 0070: a version that deletes or changes access needs two different Approvers.
-NEEDS_ONE = DeployNeedsView(approvers=1, high_risk=[])
-DELETES = [HighRiskView(block="Delete the old ticket", kind="delete", words="deletes something")]
-NEEDS_TWO = DeployNeedsView(approvers=2, high_risk=DELETES)
-NEEDS_NONE = DeployNeedsView(approvers=0, high_risk=DELETES)
-TWO_TOO_FEW = DeployNeedsView(approvers=2, high_risk=DELETES, too_few=True)
+# ADR 0070: what a version needs under each choice of the approval control.
+CHANGES = [RiskReasonView(about="Create ticket", because="change", words="changes something")]
+DELETES = [
+    RiskReasonView(about="Delete the old ticket", because="delete", words="deletes something")
+]
+NEEDS_ONE = DeployNeedsView(approvers=1, choice="always_ask", level="normal", reasons=CHANGES)
+NEEDS_ONE_BY_RISK = NEEDS_ONE.model_copy(update={"choice": "ask_by_risk"})
+READS_ONLY = DeployNeedsView(
+    approvers=0, choice="ask_by_risk", level="reads_and_reports", reasons=[]
+)
+NEEDS_TWO = DeployNeedsView(approvers=2, choice="always_ask", level="high", reasons=DELETES)
+NEEDS_NONE = DeployNeedsView(approvers=0, choice="off", level="high", reasons=DELETES)
+NORMAL_OFF = DeployNeedsView(approvers=0, choice="off", level="normal", reasons=CHANGES)
+TWO_TOO_FEW = NEEDS_TWO.model_copy(update={"too_few": True})
 
 
 def drafted_fixtures() -> dict[str, WireModel]:
@@ -681,7 +689,20 @@ def drafted_fixtures() -> dict[str, WireModel]:
         ),
         "builder/drafted.deployed.json": deployed,
         "builder/drafted.deployed-off.json": deployed.model_copy(
-            update={"approval": None, "deploy": _deploy("on", "off"), "approval_off": True}
+            update={
+                "approval": None,
+                "deploy": _deploy("on", "off"),
+                "approval_off": True,
+                "needs": NORMAL_OFF,
+            }
+        ),
+        "builder/drafted.deployed-reads.json": deployed.model_copy(
+            update={
+                "approval": None,
+                "deploy": _deploy("on", "not_needed"),
+                "needs": READS_ONLY,
+                "approval_steps": [],
+            }
         ),
         "builder/drafted.deploying.json": deployed.model_copy(
             update={
@@ -690,9 +711,20 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "deploy": _deploy("moved"),
             }
         ),
-        "builder/drafted.approval-off.json": ready.model_copy(update={"approval_off": True}),
+        "builder/drafted.approval-off.json": ready.model_copy(
+            update={"approval_off": True, "needs": NORMAL_OFF}
+        ),
+        "builder/drafted.by-risk.json": ready.model_copy(update={"needs": NEEDS_ONE_BY_RISK}),
+        "builder/drafted.reads-only.json": ready.model_copy(
+            update={"needs": READS_ONLY, "approval_steps": []}
+        ),
         "builder/drafted.waiting-approval-off.json": waiting.model_copy(
-            update={"approval_off": True, "can_deploy": True, "why_not_deploy": None}
+            update={
+                "approval_off": True,
+                "can_deploy": True,
+                "why_not_deploy": None,
+                "needs": NORMAL_OFF,
+            }
         ),
         "builder/drafted.test-failed.json": ready.model_copy(
             update={

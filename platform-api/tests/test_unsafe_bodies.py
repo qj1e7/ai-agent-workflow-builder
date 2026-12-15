@@ -66,7 +66,7 @@ ROUTES = json_body_routes()
 async def client() -> AsyncIterator[httpx.AsyncClient]:
     app = app_with(env=NODE_KEY_ENV)
     app.state.model_settings = None
-    app.state.approval_switch = None
+    app.state.approval_control = None
     app.state.system_keys = object()  # connected, so the body is read before the route runs
     app.state.team_defaults = None
     app.state.planner_deploys = object()

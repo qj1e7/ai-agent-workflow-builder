@@ -46,6 +46,7 @@ const BY_DEPLOY_STATE: Readonly<Record<DeployView['state'], BuildStage['kind']>>
   waiting: 'waiting',
   approved: 'deploying',
   approval_off: 'deploying',
+  approval_not_needed: 'deploying',
   moved: 'deploying',
   tested: 'deploying',
   on: 'on',
