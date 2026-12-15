@@ -45,6 +45,7 @@ ROUTES = {
     ("GET", "/api/v1/use-cases/{use_case_id}/versions"),
     ("POST", "/api/v1/use-cases/{use_case_id}/versions/{version}/undo"),
     ("POST", "/api/v1/use-cases/{use_case_id}/versions/{version}/rollback"),
+    ("POST", "/api/v1/use-cases/{use_case_id}/versions/{version}/change"),
     ("POST", "/api/v1/drafted-workflows"),
     ("GET", "/api/v1/drafted-workflows"),
     ("POST", "/api/v1/drafted-workflows/in-sandbox"),
