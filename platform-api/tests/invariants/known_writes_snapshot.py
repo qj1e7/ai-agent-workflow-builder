@@ -34,6 +34,9 @@ from platform_api.orchestration.workflow_check import (
 )
 
 SNAPSHOT: Final = Path(__file__).with_name("known_writes_snapshot.json.gz")
+FEWEST: Final = 500
+"""The snapshot held 573 documents on 16 Dec 2026. Fewer than this means the test sets didn't
+run as they should, so the snapshot isn't written and test 4 fails."""
 TEST_SETS: Final = (
     "tests/test_workflow_check.py",
     "tests/test_scenario_grades.py",
@@ -137,6 +140,11 @@ def main(argv: Sequence[str]) -> int:
         {"document": document, "answers": answers(document)}
         for _, document in sorted(collect.seen.items())
     ]
+    if len(entries) < FEWEST:
+        # An empty or partial snapshot would leave test 4 checking little or nothing, as on
+        # 16 Dec 2026, when one held no documents and the test passed with no cases.
+        print(f"Only {len(entries)} documents were seen, fewer than {FEWEST}. Nothing was written.")
+        return 1
     written = json.dumps(entries, sort_keys=True, ensure_ascii=False).encode()
     with SNAPSHOT.open("wb") as file, gzip.GzipFile(fileobj=file, mode="wb", mtime=0) as out:
         out.write(written)
