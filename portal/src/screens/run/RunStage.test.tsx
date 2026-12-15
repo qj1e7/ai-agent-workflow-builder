@@ -128,31 +128,96 @@ describe('a line longer than six steps', () => {
 
 describe('motion', () => {
   const stations = stationsAt(success)
+  const css = readFileSync(new URL('./RunStage.module.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const heads = (html: string) => html.match(/<path class="[^"]*\bhead\b[^"]*"|<path class="[^"]*_head_[^"]*"/g)?.length ?? 0
 
-  it('plays the hand-offs and the opening when motion is allowed', () => {
+  it('plays the hand-offs and the opening when motion is allowed, with a token on each line', () => {
     withReducedMotion(false)
     const html = stage(stations)
     expect(html).toContain('data-glow=')
     expect(html).toContain('data-opening="true"')
+    expect([...html.matchAll(/data-glow="([^"]+)"/g)].map((match) => match[1])).toEqual(['track:1', 'plan:1', 'track:2', 'plan:2', 'track:3'])
   })
 
-  it('draws no glow and no opening with reduced motion, and the same steps and words', () => {
+  it('draws no token and no opening with reduced motion, and the same steps, words and arrowheads', () => {
     withReducedMotion(false)
     const moving = stage(stations)
     withReducedMotion(true)
     const still = stage(stations)
     expect(still).not.toContain('data-glow=')
     expect(still).not.toContain('data-opening')
+    expect(still).not.toContain('data-moving')
     expect(still).not.toContain('data-ring')
+    expect(still).not.toContain('data-play')
     expect(states(still)).toEqual(states(moving))
-    expect(text(still)).toBe(text(moving))
+    expect(text(still)).toBe(text(moving.replace(/<button.*?<\/button>/, '')))
+    expect(heads(still)).toBe(5)
+    expect(heads(moving)).toBe(5)
   })
 
-  it('pulses only the waiting gate, and never under reduced motion', () => {
-    const css = readFileSync(new URL('./RunStage.module.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-    const infinite = [...css.matchAll(/([^{}]+)\{[^}]*animation:[^;}]*infinite[^}]*\}/g)].map((match) => match[1]?.trim())
-    expect(infinite).toEqual(['.node[data-ring]::after'])
-    expect(css, 'a face works a few times, then rests').toMatch(/\[data-face\][\s\S]*animation-iteration-count: 2 !important/)
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.node::after[\s\S]*animation: none !important/)
+  it('gives every line an arrowhead, whatever state it is in', () => {
+    withReducedMotion(true)
+    expect(heads(stage(line('done', 'now', 'todo', 'todo'), 'working'))).toBe(4)
+    expect(heads(stage(line('done', 'err', 'todo', 'todo'), 'failed'))).toBe(4)
+  })
+
+  it('draws the arrows into a step at work, and slower into a gate that waits, and into no other', () => {
+    withReducedMotion(false)
+    const marching = (html: string) => html.match(/<path class="[^"]*march[^"]*"/g)?.length ?? 0
+    expect(marching(stage(line('done', 'now', 'todo', 'todo'), 'working'))).toBe(1)
+    expect(marching(stage(line('done', 'done', 'wait', 'todo'), 'awaiting_approval'))).toBe(1)
+    expect(marching(stage(line('done', 'done', 'done', 'done')))).toBe(0)
+    expect(marching(stage(line('done', 'err', 'todo', 'todo'), 'failed'))).toBe(0)
+    withReducedMotion(true)
+    expect(marching(stage(line('done', 'now', 'todo', 'todo'), 'working'))).toBe(0)
+  })
+
+  it('pulses only a gate that waits, and only with motion', () => {
+    withReducedMotion(false)
+    expect(stage(line('done', 'done', 'wait', 'todo'), 'awaiting_approval').match(/data-ring/g)).toHaveLength(1)
+    expect(stage(line('done', 'now', 'todo', 'todo'), 'working')).not.toContain('data-ring')
+    expect(stage(line('done', 'done', 'done', 'done'))).not.toContain('data-ring')
+  })
+
+  it('keeps going only for a step at work or a gate that waits: the endless animations sit under those states and nowhere else', () => {
+    const infinite = [...css.matchAll(/([^{}]+)\{[^}]*animation(?:-iteration-count)?:[^;}]*infinite[^}]*\}/g)].map((match) => match[1]?.trim().replace(/\s+/g, ' '))
+    expect(infinite).toEqual([
+      '.stage[data-moving] .now .spin',
+      '.wait .pulse',
+      ".wire[data-link='flow'] .march",
+      ".wire[data-link='wait'] .march",
+      '.now :global([data-face]), .now :global([data-face]) *',
+    ])
+    expect(css, 'a face outside a step at work works a few times, then rests').toMatch(/\.stage :global\(\[data-face\]\)[\s\S]*animation-iteration-count: 2 !important/)
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*animation: none !important/)
+  })
+
+  it('animates nothing but transform, opacity, offset-distance and stroke-dashoffset', () => {
+    const keyframes = [...css.matchAll(/@keyframes [\w-]+ \{([\s\S]*?)\n\}/g)].flatMap((match) => [...(match[1] ?? '').matchAll(/^\s+([\w-]+):/gm)].map((property) => property[1]))
+    expect([...new Set(keyframes)].sort()).toEqual(['offset-distance', 'opacity', 'stroke-dashoffset', 'transform'])
+    expect(css).not.toMatch(/transition: (?!none)/)
+  })
+})
+
+describe('Replay', () => {
+  it('shows once the run is over and motion is allowed, with an icon and the word', () => {
+    withReducedMotion(false)
+    for (const [phase, stations] of [['succeeded', stationsAt(success)], ['failed', line('done', 'err', 'todo', 'todo')]] as const) {
+      const html = stage(stations, phase)
+      expect(html).toMatch(/<button[^>]*>[^]*<svg[^]*Replay<\/button>/)
+    }
+  })
+
+  it('stays away while the run is going or waiting, and with reduced motion', () => {
+    withReducedMotion(false)
+    for (const phase of ['pending', 'working', 'proposed', 'awaiting_approval', 'acting'] as const) expect(text(stage(line('done', 'now', 'todo', 'todo'), phase))).not.toContain('Replay')
+    withReducedMotion(true)
+    expect(text(stage(stationsAt(success)))).not.toContain('Replay')
+    expect(stage(stationsAt(success))).not.toContain('<button')
+  })
+
+  it('keeps clear of the Planner in a narrow stage by moving to a row of its own', () => {
+    const css = readFileSync(new URL('./RunStage.module.css', import.meta.url), 'utf8')
+    expect(css).toMatch(/@container stagewrap \(max-width: \d+px\)[^}]*\.replay[^}]*position: static/)
   })
 })

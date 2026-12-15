@@ -1,6 +1,10 @@
 /* The light stage (ADR 0052, the sketch's .stage). The wires are drawn in px from the stage's measured width, and the steps sit in equal
-   columns, so the wires meet the circles. --hub, --rise and --node come from stage.ts, the one place the numbers live. */
+   columns, so the wires meet the circles. --hub, --rise, --node and --travel come from stage.ts, the one place the numbers live.
+   Every rule below is the end state, so reduced motion shows it at once. The animations only come from how the stage got there, and
+   change only transform, opacity, offset-distance and stroke-dashoffset. */
 .wrap {
+  position: relative;
+  container: stagewrap / inline-size;
   min-width: 0;
   padding: var(--space-5);
   border: 1px solid var(--line);
@@ -24,6 +28,7 @@
 }
 
 .hub {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -70,28 +75,164 @@
   width: var(--node);
   height: var(--node);
   margin-bottom: var(--space-2);
-  border: 3px dashed var(--stage-dim);
   border-radius: 50%;
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow-1);
-  transition:
-    border-color var(--dur-panel) ease,
-    box-shadow var(--dur-panel) ease;
 }
 
 .gate .node {
   border-radius: var(--r-lg);
 }
 
-.node > svg:not([data-face]) {
+.no .node,
+.skip .node {
+  background: var(--sunk);
+}
+
+/* The ring, the halo, the tint and the ripple sit behind the picture. They are drawn again for each play, so a step restarts cleanly. */
+.fx {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.tint,
+.halo,
+.ripple {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.tint {
+  background: var(--stop-bg);
+  opacity: 0;
+}
+
+.halo {
+  opacity: 0;
+}
+
+.now .halo {
+  box-shadow: 0 0 0 8px rgb(62 111 246 / 0.18);
+  opacity: 1;
+}
+
+.wait .halo {
+  box-shadow: 0 0 0 7px var(--wait-bg);
+  opacity: 1;
+}
+
+.err .tint {
+  opacity: 1;
+}
+
+.err .halo {
+  box-shadow: 0 0 0 7px var(--stop-bg);
+  opacity: 1;
+}
+
+.ripple {
+  border: 3px solid var(--run);
+  opacity: 0;
+}
+
+.gate .ripple {
+  border-color: var(--wait-line);
+}
+
+.ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke-width: 3;
+}
+
+.dash {
+  stroke: var(--stage-dim);
+  stroke-dasharray: 6 5;
+}
+
+.now .dash,
+.wait .dash,
+.done .dash,
+.err .dash {
+  opacity: 0;
+}
+
+.no .dash,
+.skip .dash {
+  stroke: var(--muted);
+}
+
+.live,
+.spin,
+.close {
+  opacity: 0;
+}
+
+.now .live {
+  stroke: var(--run);
+  opacity: 1;
+}
+
+.wait .live {
+  stroke: var(--wait-line);
+  opacity: 1;
+}
+
+/* A step at work has a thinner ring with an arc that turns round it. Without motion the ring is whole and solid. */
+.stage[data-moving] .now .live {
+  opacity: 0.35;
+}
+
+.spin {
+  stroke: var(--run);
+  stroke-width: 4;
+  stroke-dasharray: 19 81;
+}
+
+.stage[data-moving] .now .spin {
+  opacity: 1;
+  animation: turn 1.3s linear infinite;
+}
+
+.close {
+  stroke-dasharray: 100 100;
+  transform: rotate(-90deg);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.done .close {
+  stroke: var(--ok);
+  opacity: 1;
+}
+
+.err .close {
+  stroke: var(--stop);
+  opacity: 1;
+}
+
+.picture {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.picture > svg:not([data-face]) {
   width: 30px;
   height: 30px;
 }
 
-.todo .node > svg:not([data-face]),
-.notrun .node > svg:not([data-face]),
-.skip .node > svg:not([data-face]) {
+.todo .picture > svg:not([data-face]),
+.notrun .picture > svg:not([data-face]),
+.skip .picture > svg:not([data-face]) {
   opacity: 0.6;
 }
 
@@ -113,50 +254,26 @@
   height: 12px;
 }
 
-.done .node {
-  border: 3px solid var(--ok);
-}
-
 .done .badge {
   background: var(--ok);
-}
-
-.now .node {
-  border: 3px solid var(--run);
-  box-shadow: 0 0 0 8px rgb(62 111 246 / 0.18);
-}
-
-.wait .node {
-  border: 3px solid var(--wait-line);
-  box-shadow: 0 0 0 7px var(--wait-bg);
-}
-
-/* The waiting gate pulses, and is the only thing that keeps moving. */
-.node[data-ring]::after {
-  position: absolute;
-  inset: -12px;
-  border-radius: inherit;
-  border: 2px solid var(--wait-line);
-  background: rgb(240 162 27 / 0.2);
-  content: '';
-  animation: ring var(--dur-pulse) ease-out infinite;
-  z-index: -1;
-}
-
-.err .node {
-  border: 3px solid var(--stop);
-  background: var(--stop-bg);
-  box-shadow: 0 0 0 7px var(--stop-bg);
 }
 
 .err .badge {
   background: var(--stop);
 }
 
-.no .node,
-.skip .node {
-  border-color: var(--muted);
-  background: var(--sunk);
+/* The waiting gate pulses for as long as it waits. */
+.pulse {
+  position: absolute;
+  inset: -12px;
+  border-radius: inherit;
+  border: 2px solid var(--wait-line);
+  background: rgb(240 162 27 / 0.2);
+  z-index: -1;
+}
+
+.wait .pulse {
+  animation: pulse var(--dur-pulse) ease-out var(--arrive, 0s) infinite;
 }
 
 .name {
@@ -183,156 +300,443 @@
   overflow-wrap: break-word;
 }
 
-.wire {
-  fill: none;
-  stroke-width: 2.5;
-}
-
-/* A track takes the state of the step it leads into, as the step line's links do. Dashes mark a step at work, a gate that waits and a stop. */
-.wire[data-link='solid'] {
-  stroke: var(--stage-wire);
-}
-
-.wire[data-link='flow'] {
-  stroke: var(--run);
-  stroke-dasharray: 8 6;
-}
-
-.wire[data-link='wait'] {
-  stroke: var(--wait-line);
-  stroke-dasharray: 8 6;
-}
-
-.wire[data-link='stop'] {
-  stroke: var(--stop);
-  stroke-dasharray: 6 6;
-}
-
-.wire[data-link='todo'],
-.wire[data-link='dead'] {
-  stroke: var(--stage-dim);
-  stroke-dasharray: 5 6;
-  stroke-width: 2;
-}
-
-.wire[data-link='dead'] {
-  stroke-dasharray: 2 7;
-}
-
-.ai {
-  stroke: var(--ai);
-}
-
-.wire.gate {
-  stroke: var(--wait-line);
-}
-
 /* The reason a run stopped, under the step it stopped at. */
 .why {
   color: var(--stop-text);
 }
 
-/* A face works a couple of times and then rests: after the opening only the waiting gate keeps moving (ADR 0052). */
+/* A wire. A track takes the state of the step it leads into, as the step line's links do: dashes into a stop, a step not reached yet,
+   and, without motion, a step at work or a gate that waits. Its arrowhead has the line's colour. */
+.wire {
+  --c: var(--stage-wire);
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.line,
+.head {
+  stroke: var(--c);
+  stroke-width: 2.5;
+}
+
+.wire[data-link='flow'] {
+  --c: var(--run);
+}
+
+.wire[data-link='wait'] {
+  --c: var(--wait-line);
+}
+
+.wire[data-link='stop'] {
+  --c: var(--stop);
+}
+
+.wire[data-link='todo'],
+.wire[data-link='dead'] {
+  --c: var(--stage-dim);
+}
+
+.wire[data-link='flow'] .line,
+.wire[data-link='wait'] .line {
+  stroke-dasharray: 8 6;
+}
+
+.wire[data-link='stop'] .line {
+  stroke-dasharray: 6 6;
+}
+
+.wire[data-link='todo'] .line,
+.wire[data-link='dead'] .line {
+  stroke-dasharray: 5 6;
+  stroke-width: 2;
+}
+
+.wire[data-link='dead'] .line {
+  stroke-dasharray: 2 7;
+}
+
+.wire.ai {
+  --c: var(--ai);
+}
+
+.wire.gate {
+  --c: var(--wait-line);
+}
+
+/* With motion, the arrows say a step is at work, so its line rests pale under them. */
+.stage[data-moving] .wire[data-link='flow'] .line,
+.stage[data-moving] .wire[data-link='wait'] .line {
+  stroke-dasharray: none;
+  opacity: 0.3;
+}
+
+.flowing {
+  stroke: var(--c);
+  stroke-width: 2.6;
+}
+
+.wire[data-link='flow'] .march {
+  animation: march 0.7s linear infinite;
+}
+
+.wire[data-link='wait'] .march {
+  animation: march 1.5s linear infinite;
+}
+
+/* A hand-off: the line fills behind the token at its pace, then gives way to the line as the step has it. */
+.ghost {
+  stroke: var(--stage-dim);
+  stroke-dasharray: 5 6;
+  stroke-width: 2;
+  animation: release var(--dur-small) linear var(--arrive) forwards;
+}
+
+.ridden .line,
+.ridden .flowing {
+  animation: unveil var(--dur-small) ease-out var(--arrive) backwards;
+}
+
+.ridden .head {
+  animation: unveil var(--dur-small) ease-out calc(var(--arrive) - var(--dur-panel)) backwards;
+}
+
+.fill {
+  --fill: var(--run);
+  stroke: var(--fill);
+  stroke-width: 3;
+  stroke-dasharray: 100 100;
+  animation:
+    grow var(--travel) var(--ease-move) var(--dl) backwards,
+    release var(--dur-small) linear calc(var(--dl) + var(--travel)) forwards;
+}
+
+.fill[data-tone='ai'] {
+  --fill: var(--ai);
+}
+
+.fill[data-tone='wait'] {
+  --fill: var(--wait-line);
+}
+
+/* The token rides its line from one step into the next, under the circles. It is hidden before and after. */
+.rides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.token {
+  --tone: var(--run);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--tone);
+  color: var(--on-status);
+  box-shadow:
+    0 0 0 5px color-mix(in srgb, var(--tone) 18%, transparent),
+    0 6px 16px color-mix(in srgb, var(--tone) 35%, transparent);
+  offset-rotate: 0deg;
+  offset-anchor: center;
+  offset-distance: 0%;
+  opacity: 0;
+  transform: scale(0.6);
+  animation:
+    ride var(--travel) var(--ease-move) var(--dl),
+    hold var(--travel) linear var(--dl);
+}
+
+.token[data-tone='ai'] {
+  --tone: var(--ai-text);
+}
+
+.token[data-tone='wait'] {
+  --tone: var(--wait-line);
+}
+
+/* When the run succeeds while the page watches, one green light crosses the whole line. */
+.light {
+  stroke: var(--ok);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 12 100;
+  filter: drop-shadow(0 0 6px rgb(30 158 88 / 0.7));
+  opacity: 0;
+  animation: cross calc(var(--dur-success) * 2) var(--ease-move) var(--dl);
+}
+
+/* What happens to a step. The beat picks one of two identical keyframes, so a step that plays again restarts without being drawn again. */
+.st[data-beat='0'] {
+  --bump: bump-0;
+  --shake: shake-0;
+}
+
+.st[data-beat='1'] {
+  --bump: bump-1;
+  --shake: shake-1;
+}
+
+.st[data-hand] .node {
+  animation: var(--bump) var(--dur-panel) var(--ease-out) var(--arrive) backwards;
+}
+
+.st[data-close].err .node {
+  animation: var(--shake) var(--dur-attn) ease-out calc(var(--close) + var(--dur-success)) backwards;
+}
+
+.st[data-hand][data-close].err .node {
+  animation:
+    var(--bump) var(--dur-panel) var(--ease-out) var(--arrive) backwards,
+    var(--shake) var(--dur-attn) ease-out calc(var(--close) + var(--dur-success)) backwards;
+}
+
+.st[data-hand] .ripple {
+  animation: ripple var(--dur-success) var(--ease-out) var(--arrive);
+}
+
+/* Until the work arrives the step still looks not reached: its dashes show, and then give way. */
+.st[data-arrive]:not(.no) .dash {
+  animation: release var(--dur-small) linear var(--arrive) both;
+}
+
+.st[data-arrive] .picture {
+  animation: lift var(--dur-small) ease-out var(--arrive) backwards;
+}
+
+.st[data-arrive] .work,
+.st[data-arrive] .halo {
+  animation: unveil var(--dur-small) ease-out var(--arrive) backwards;
+}
+
+.st[data-close].err .tint,
+.st[data-close].err .halo {
+  animation: unveil var(--dur-small) ease-out var(--close) backwards;
+}
+
+.st[data-close] .close {
+  animation: close var(--dur-success) var(--ease-out) var(--close) backwards;
+}
+
+.st[data-close] .badge {
+  animation: pop var(--dur-success) var(--ease-out) var(--tick) backwards;
+}
+
+/* A face works for as long as its step is at work, and otherwise a couple of times and then rests (ADR 0052). */
 .stage :global([data-face]),
 .stage :global([data-face]) * {
   animation-iteration-count: 2 !important;
 }
 
-/* A hand-off: a glowing dot runs along its wire once. It is invisible at rest. */
-.pk {
-  fill: none;
-  stroke-width: 8;
-  stroke-linecap: round;
-  stroke-dasharray: 6 200;
-  stroke-dashoffset: 7;
-  opacity: 0;
-  animation: pk 800ms cubic-bezier(0.45, 0, 0.55, 1) var(--dl, 0s) backwards;
+.now :global([data-face]),
+.now :global([data-face]) * {
+  animation-iteration-count: infinite !important;
 }
 
-.pk-ai {
-  stroke: var(--ai-text);
-  filter: drop-shadow(0 0 5px rgb(123 92 255 / 0.6));
+/* Replay sits top right of the stage. In a stage too narrow to leave the Planner clear, it takes a row of its own above. */
+.replay {
+  position: absolute;
+  top: var(--space-3);
+  inset-inline-end: var(--space-3);
+  z-index: 1;
 }
 
-.pk-track {
-  stroke: var(--ink);
-  filter: drop-shadow(0 0 4px rgb(15 26 43 / 0.35));
+@container stagewrap (max-width: 420px) {
+  .replay {
+    position: static;
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: var(--space-3);
+  }
 }
 
-.pk-gate {
-  stroke: var(--wait-line);
-  filter: drop-shadow(0 0 6px rgb(240 162 27 / 0.75));
-}
-
-/* On opening, each step turns blue as the glow reaches it. After that, a step flashes once when it is reached. */
-.st[data-play]:is(.done, .wait, .err, .no) .node {
-  animation: reach 1s linear var(--dl) backwards;
-}
-
-.st[data-flash] .node {
-  animation: flash 700ms ease-out;
-}
-
-:global([data-paused]) .node::after {
+:global([data-paused]) .spin,
+:global([data-paused]) .pulse,
+:global([data-paused]) .march {
   animation-play-state: paused;
 }
 
-@keyframes pk {
-  0% {
-    stroke-dashoffset: 7;
+@keyframes ride {
+  from {
+    offset-distance: 0%;
+    transform: scale(0.6);
+  }
+
+  to {
+    offset-distance: 100%;
+    transform: scale(1);
+  }
+}
+
+@keyframes hold {
+  from,
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes grow {
+  from {
+    stroke-dashoffset: 100;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes release {
+  from {
     opacity: 1;
   }
 
-  95% {
-    opacity: 1;
-  }
-
-  100% {
-    stroke-dashoffset: -100;
+  to {
     opacity: 0;
   }
 }
 
-@keyframes reach {
+@keyframes unveil {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes lift {
+  from {
+    opacity: 0.6;
+  }
+}
+
+@keyframes close {
+  from {
+    stroke-dashoffset: 100;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.25);
+  }
+}
+
+@keyframes ripple {
   0% {
-    border-color: var(--stage-dim);
-    box-shadow: none;
+    opacity: 0;
+    transform: scale(1);
   }
 
-  12%,
-  80% {
-    border-color: var(--run);
-    box-shadow: 0 0 0 8px rgb(62 111 246 / 0.18);
-  }
-}
-
-@keyframes flash {
-  from {
-    box-shadow: 0 0 0 0 rgb(62 111 246 / 0.35);
+  1% {
+    opacity: 0.7;
   }
 
-  to {
-    box-shadow: 0 0 0 14px rgb(62 111 246 / 0);
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
   }
 }
 
-@keyframes ring {
-  from {
+@keyframes bump-0 {
+  45% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes bump-1 {
+  45% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes shake-0 {
+  20% {
+    transform: translateX(-5px);
+  }
+
+  45% {
+    transform: translateX(5px);
+  }
+
+  70% {
+    transform: translateX(-3px);
+  }
+
+  90% {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes shake-1 {
+  20% {
+    transform: translateX(-5px);
+  }
+
+  45% {
+    transform: translateX(5px);
+  }
+
+  70% {
+    transform: translateX(-3px);
+  }
+
+  90% {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes cross {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 12;
+  }
+
+  1% {
     opacity: 1;
+  }
+
+  100% {
+    opacity: 1;
+    stroke-dashoffset: -100;
+  }
+}
+
+@keyframes turn {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+/* One flow arrow's pitch, 22 px, as stage.ts spaces them. */
+@keyframes march {
+  to {
+    transform: translateX(22px);
+  }
+}
+
+@keyframes pulse {
+  0% {
+    opacity: 0;
     transform: scale(0.9);
   }
 
-  to {
+  1% {
+    opacity: 1;
+  }
+
+  100% {
     opacity: 0;
     transform: scale(1.12);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pk,
-  .node,
-  .node::after,
-  .st .node {
+  .stage *,
+  .stage *::before,
+  .stage *::after {
     animation: none !important;
     transition: none !important;
   }

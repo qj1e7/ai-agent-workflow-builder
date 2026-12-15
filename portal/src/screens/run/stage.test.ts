@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StepState } from '../../ui/StepLine'
 import type { Station } from './runModel'
-import { geometryOf, handoffsOf, MAX_STAGE_STEPS, plannerFaceOf, stageOf, stoppedAt } from './stage'
+import { carriedBy, geometryOf, lightAfter, MAX_STAGE_STEPS, plannerFaceOf, playsOf, runIsOver, stageOf, stoppedAt, toneOf, TRAVEL } from './stage'
 
 const agent = { id: 'version_checker', display: 'Version checker' }
 
@@ -69,52 +69,122 @@ describe('the Planner face follows the run, not the steps, once the Planner took
   })
 })
 
-describe('the hand-offs that glow', () => {
-  it('plays every reached wire in order when the stage opens, each a little after the one before', () => {
-    const plays = handoffsOf(stageOf(line('done', 'done', 'wait'))!, null)
-    expect(plays.map((play) => play.id)).toEqual(['track:1', 'plan:1', 'track:2', 'plan:2'])
-    expect(plays.map((play) => play.delay)).toEqual([...plays.map((play) => play.delay)].sort((a, b) => a - b))
-    expect(new Set(plays.map((play) => play.delay)).size).toBe(plays.length)
+const play = (stations: readonly Station[], before: readonly Station[] | null = null) => playsOf(stageOf(stations)!, before === null ? null : statesOf(before), 1)
+const hands = (plays: ReturnType<typeof playsOf>) => plays.map((entry) => `${entry.node}:${entry.hands.join('+')}`)
+
+describe('what plays when the stage opens', () => {
+  it('hands the work into each reached step in order, with the Planner\'s line into the same step and not after it', () => {
+    const plays = play(line('done', 'done', 'wait'))
+    expect(hands(plays)).toEqual(['trigger:', 'agent:0:track:1+plan:1', 'gate:track:2+plan:2'])
+    const handed = plays.filter((entry) => entry.hands.length > 0)
+    expect(handed.map((entry) => entry.delay)).toEqual([...handed.map((entry) => entry.delay)].sort((a, b) => a - b))
+    expect(new Set(handed.map((entry) => entry.delay)).size).toBe(handed.length)
+    expect(handed.every((entry) => entry.arrive === entry.delay + TRAVEL)).toBe(true)
   })
 
-  it('opens in under five seconds even for six steps', () => {
+  it('closes each step that is done, as its work arrives, and lands a step at work or waiting in its live state', () => {
+    const [first, agentStep, gate] = play(line('done', 'done', 'wait'))
+    expect(first?.close).toBeGreaterThan(0)
+    expect(agentStep?.close).toBeGreaterThan(agentStep?.arrive ?? Infinity)
+    expect(gate).toMatchObject({ state: 'wait', close: null })
+    expect(play(line('done', 'now')).at(-1)).toMatchObject({ state: 'now', close: null })
+  })
+
+  it('plays nothing for a step the run has not reached', () => {
+    expect(play(line('done', 'now', 'todo', 'todo')).map((entry) => entry.node)).toEqual(['trigger', 'agent:0'])
+    expect(play(line('todo', 'todo'))).toEqual([])
+  })
+
+  it('opens in about five seconds even for six steps, and never over', () => {
     const six = [
       station('trigger', 'done', 'started'),
-      { ...station('agent:0', 'done', 'agent', agent), key: 'agent:0' },
-      { ...station('agent:1', 'done', 'agent', agent), key: 'agent:1' },
-      { ...station('agent:2', 'done', 'agent', agent), key: 'agent:2' },
+      station('agent:0', 'done', 'agent', agent),
+      station('agent:1', 'done', 'agent', agent),
+      station('agent:2', 'done', 'agent', agent),
       station('gate', 'done', 'gate'),
       station('write', 'done', 'write'),
     ]
-    const plays = handoffsOf(stageOf(six)!, null)
-    expect(plays).toHaveLength(9)
-    expect(Math.max(...plays.map((play) => play.delay)) + 0.8).toBeLessThanOrEqual(5)
-    expect(new Set(plays.map((play) => play.delay)).size).toBe(plays.length)
+    const plays = play(six)
+    const handed = plays.filter((entry) => entry.hands.length > 0)
+    expect(handed).toHaveLength(5)
+    expect(handed.flatMap((entry) => entry.hands)).toHaveLength(9)
+    expect(new Set(handed.map((entry) => entry.delay)).size).toBe(5)
+    expect(lightAfter(plays)).toBeGreaterThan(4.5)
+    expect(lightAfter(plays)).toBeLessThanOrEqual(5)
+    expect(lightAfter(play(line('done', 'done', 'done', 'done')))).toBeLessThanOrEqual(5)
   })
 
-  it('opens a stopped run with the work flowing into the stop', () => {
-    const plays = handoffsOf(stageOf(line('done', 'err'))!, null)
-    expect(plays.map((play) => play.id)).toEqual(['track:1', 'plan:1'])
+  it('opens a stopped run with the work flowing into the stop and the stop closing in red after it', () => {
+    const [, stop] = play(line('done', 'err'))
+    expect(stop).toMatchObject({ state: 'err', hands: ['track:1', 'plan:1'] })
+    expect(stop?.close).toBeGreaterThan(stop?.arrive ?? Infinity)
   })
 
-  it('opens a declined run with the work flowing into the gate, as the sketch does', () => {
-    const plays = handoffsOf(stageOf(line('done', 'done', 'no'))!, null)
-    expect(plays.map((play) => play.id)).toEqual(['track:1', 'plan:1', 'track:2', 'plan:2'])
-    expect(plays.every((play) => play.delay >= 0)).toBe(true)
+  it('opens a declined run with the work flowing into the gate, which does not close', () => {
+    const declined = play(line('done', 'done', 'no')).at(-1)
+    expect(declined).toMatchObject({ state: 'no', hands: ['track:2', 'plan:2'], close: null })
+  })
+})
+
+describe('what plays after that, for each step that changed', () => {
+  it('hands the work into a step newly at work or waiting, and plays it into a retry again', () => {
+    expect(hands(play(line('done', 'now'), line('done', 'todo')))).toEqual(['agent:0:track:1+plan:1'])
+    expect(play(line('done', 'now'), line('done', 'err'))[0]).toMatchObject({ hands: ['track:1', 'plan:1'], delay: 0, arrive: TRAVEL, close: null })
+    expect(hands(play(line('done', 'done', 'wait'), line('done', 'done', 'todo')))).toEqual(['gate:track:2+plan:2'])
   })
 
-  it('after that, glows into each step that changed, so a retry flows into the step again', () => {
-    const plays = handoffsOf(stageOf(line('done', 'done', 'wait'))!, statesOf(line('done', 'now', 'todo')))
-    expect(plays.map((play) => play.id)).toEqual(['track:1', 'plan:1', 'track:2', 'plan:2'])
-    expect(plays.every((play) => play.delay === 0)).toBe(true)
-    expect(handoffsOf(stageOf(line('done', 'now'))!, statesOf(line('done', 'err'))).map((play) => play.id)).toEqual(['track:1', 'plan:1'])
+  it('closes a step that was at work or waiting and is now done, with no new hand-off', () => {
+    expect(play(line('done', 'done'), line('done', 'now'))).toEqual([expect.objectContaining({ node: 'agent:0', hands: [], arrive: null, close: 0 })])
+    expect(play(line('done', 'done', 'done'), line('done', 'done', 'wait'))).toEqual([expect.objectContaining({ node: 'gate', hands: [], close: 0 })])
   })
 
-  it('glows nothing when nothing changed, and nothing into a stop or a decline that just happened', () => {
+  it('hands the work into a step that went to done without being seen at work, and closes it when it arrives', () => {
+    expect(play(line('done', 'done'), line('done', 'todo'))[0]).toMatchObject({ hands: ['track:1', 'plan:1'], arrive: TRAVEL, close: TRAVEL + 0.05 })
+  })
+
+  it('shakes a stop that just happened, and hands nothing into it or into a decline', () => {
+    expect(play(line('done', 'err'), line('done', 'now'))).toEqual([expect.objectContaining({ state: 'err', hands: [], close: 0 })])
+    expect(play(line('done', 'done', 'no'), line('done', 'done', 'wait'))).toEqual([])
+  })
+
+  it('plays nothing when nothing changed', () => {
     const same = line('done', 'now')
-    expect(handoffsOf(stageOf(same)!, statesOf(same))).toEqual([])
-    expect(handoffsOf(stageOf(line('done', 'err'))!, statesOf(line('done', 'now')))).toEqual([])
-    expect(handoffsOf(stageOf(line('done', 'done', 'no'))!, statesOf(line('done', 'done', 'wait')))).toEqual([])
+    expect(play(same, same)).toEqual([])
+  })
+
+  it('gives a step that plays again a key of its own', () => {
+    const next = playsOf(stageOf(line('done', 'now'))!, statesOf(line('done', 'todo')), 2)
+    expect(next[0]?.key).not.toBe(play(line('done', 'now'), line('done', 'todo'))[0]?.key)
+  })
+})
+
+describe('the token on a hand-off', () => {
+  const stage = stageOf(line('done', 'done', 'done', 'done'))!
+  const wire = (id: string) => stage.wires.find((candidate) => candidate.id === id)!
+
+  it('carries what the work leaves: a start, a read, a gate\'s yes, and the Planner\'s brief on its own line', () => {
+    expect(carriedBy(stage, wire('track:1'))).toBe('schedule')
+    expect(carriedBy(stage, wire('track:2'))).toBe('read')
+    expect(carriedBy(stage, wire('track:3'))).toBe('gate')
+    expect(carriedBy(stage, wire('plan:1'))).toBe('brief')
+    const person = stageOf([{ ...station('trigger', 'done', 'started'), icon: 'person' }, station('agent:0', 'done', 'agent', agent)])!
+    expect(carriedBy(person, person.wires[0]!)).toBe('person')
+    const write = stageOf([station('write', 'done', 'write'), station('agent:0', 'done', 'agent', agent)])!
+    expect(carriedBy(write, write.wires[0]!)).toBe('write')
+  })
+
+  it('is blue for the work, violet for the brief, and amber for anything into the gate', () => {
+    expect(toneOf(stage, wire('track:1'))).toBe('run')
+    expect(toneOf(stage, wire('plan:1'))).toBe('ai')
+    expect(toneOf(stage, wire('track:2'))).toBe('wait')
+    expect(toneOf(stage, wire('plan:2'))).toBe('wait')
+  })
+})
+
+describe('when a run is over', () => {
+  it('is once it has an ending, and not while it works or waits', () => {
+    for (const state of ['succeeded', 'failed', 'rejected', 'expired', 'lost', 'skipped'] as const) expect(runIsOver(state)).toBe(true)
+    for (const state of ['pending', 'working', 'proposed', 'awaiting_approval', 'acting'] as const) expect(runIsOver(state)).toBe(false)
   })
 })
 
@@ -132,6 +202,34 @@ describe('where the stop is', () => {
   })
 })
 
+interface Walk {
+  readonly points: readonly (readonly [number, number])[]
+  readonly end: readonly [number, number]
+  readonly corners: number
+  readonly start: readonly [number, number]
+}
+
+/** Follows a path made of M, V, H and Q, the only commands the wires use. */
+function walk(d: string): Walk {
+  let [x, y] = [0, 0]
+  let corners = 0
+  const points: [number, number][] = []
+  let start: [number, number] = [0, 0]
+  for (const [, command, rest] of d.matchAll(/([MVHQ])([^MVHQ]*)/g)) {
+    const n = (rest ?? '').match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? []
+    if (command === 'M') [x, y] = [n[0]!, n[1]!]
+    if (command === 'M') start = [x, y]
+    if (command === 'V') y = n[0]!
+    if (command === 'H') x = n[0]!
+    if (command === 'Q') {
+      corners += 1
+      ;[x, y] = [n[2]!, n[3]!]
+    }
+    points.push([x, y])
+  }
+  return { points, end: [x, y], corners, start }
+}
+
 describe('where each part sits', () => {
   it('centres each column, so the wires meet the steps', () => {
     const geometry = geometryOf(5, 1000)
@@ -145,8 +243,66 @@ describe('where each part sits', () => {
     expect(geometryOf(6, 200).node).toBe(52)
   })
 
-  it('draws a track between the edges of two circles on their centre line', () => {
+  it('draws a track from one circle\'s edge to 12 px short of the next, with its arrowhead on the end', () => {
     const geometry = geometryOf(5, 1000)
-    expect(geometry.track(1)).toBe(`M${100 + geometry.node / 2} ${geometry.centreY}H${300 - geometry.node / 2}`)
+    expect(geometry.track(1)).toBe(`M${100 + geometry.node / 2} ${geometry.centreY}H${300 - geometry.node / 2 - 12}`)
+    expect(geometry.trackHead(1)).toContain(`L${300 - geometry.node / 2 - 12} ${geometry.centreY}`)
+    expect(geometry.trackRide(1)).toBe(`M100 ${geometry.centreY}H300`)
+  })
+})
+
+describe('the Planner\'s lines', () => {
+  const widths = [260, 420, 560, 900, 1400]
+
+  it('leave from just under its name, 9 px to the side its step is on, and drop straight into the step, 12 px short of it', () => {
+    for (const count of [1, 2, 3, 4, 5, 6]) {
+      for (const width of widths) {
+        const geometry = geometryOf(count, width)
+        const top = geometry.centreY - geometry.node / 2
+        for (let to = 0; to < count; to++) {
+          const route = walk(geometry.plan(to))
+          const column = geometry.columns[to]!
+          const label = `${String(count)} steps, ${String(width)} px wide, step ${String(to)}`
+          const off = column - geometry.planner.x
+          const expectedX = geometry.planner.x + Math.max(-9, Math.min(9, off))
+          expect(route.start[0], label).toBeCloseTo(expectedX, 0)
+          expect(route.start[1], label).toBe(geometry.hubHeight - 17)
+          expect(route.end[0], label).toBeCloseTo(column, 1)
+          expect(route.end[1], label).toBe(top - 12)
+          expect(route.corners, label).toBeLessThanOrEqual(2)
+          const [low, high] = [Math.min(route.start[0], column), Math.max(route.start[0], column)]
+          for (const [x] of route.points) expect(x, `${label}: no overshoot`).toBeGreaterThanOrEqual(low - 0.1)
+          for (const [x] of route.points) expect(x, `${label}: no overshoot`).toBeLessThanOrEqual(high + 0.1)
+          expect(geometry.planHead(to), label).toContain(`${String(top - 12)}L`)
+          expect(walk(geometry.planRide(to)).end[1], label).toBe(geometry.centreY)
+        }
+      }
+    }
+  })
+
+  it('goes out to the left for a step on the left, to the right for one on the right, and straight down for one right under it', () => {
+    const four = geometryOf(4, 800)
+    expect(walk(four.plan(0)).start[0]).toBe(400 - 9)
+    expect(walk(four.plan(3)).start[0]).toBe(400 + 9)
+    const three = geometryOf(3, 900)
+    expect(three.plan(1)).toBe(`M450 ${three.hubHeight - 17}V${three.centreY - three.node / 2 - 12}`)
+  })
+
+  it('turns one rounded corner of radius 12 on each end of its run when the step is far enough away', () => {
+    const geometry = geometryOf(4, 800)
+    expect(walk(geometry.plan(0)).corners).toBe(2)
+    expect(geometry.plan(0)).toBe('M391 95V104Q391 116 379 116H112Q100 116 100 128V144')
+  })
+
+  it('shrinks its corners for a step only a little off the Planner\'s centre, and never doubles back', () => {
+    const geometry = geometryOf(2, 40)
+    const route = walk(geometry.plan(0))
+    expect(route.end[0]).toBeCloseTo(geometry.columns[0]!, 1)
+    for (const [x] of route.points) expect(x).toBeGreaterThanOrEqual(Math.min(route.start[0], route.end[0]) - 0.1)
+  })
+
+  it('draws the one light across the whole line, first step to last', () => {
+    const geometry = geometryOf(4, 800)
+    expect(geometry.span).toBe(`M100 ${geometry.centreY}H700`)
   })
 })
