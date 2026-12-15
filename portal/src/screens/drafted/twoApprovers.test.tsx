@@ -15,7 +15,7 @@ import { createDevSession } from '../../api/session'
 import type { DeployApprovalView, DraftedWorkflowView } from '../../api/types'
 import { approvesLine } from '../home/approves'
 import { DeployApproval } from './DeployApprovalPage'
-import { APPROVAL_OFF_WORDS, APPROVE_AND_DEPLOY, APPROVE_THEN_ANOTHER, deployLines, deployWords, needsWords } from './drafted'
+import { APPROVAL_OFF_WORDS, APPROVE_AND_DEPLOY, APPROVE_THEN_ANOTHER, deployLines, deployWords, needsWords, riskyWords } from './drafted'
 
 /** ADR 0070, section 3: a version that deletes something or changes who has access needs two different Approvers. */
 const DELETES = '“Delete the old ticket” deletes something'
@@ -77,15 +77,13 @@ describe('the Approves row', () => {
 describe('the Approver’s page', () => {
   it('tells the first Approver a second comes next, on the button itself', () => {
     const words = text(page(first))
-    expect(words).toContain(NEEDS_TWO)
-    expect(words).toContain(APPROVE_THEN_ANOTHER)
+    expect(words).toContain(`High risk: ${DELETES}. It needs two Approvers. ${APPROVE_THEN_ANOTHER}`)
     expect(words).not.toContain(APPROVE_AND_DEPLOY)
   })
 
   it('tells the second who approved first, and their button deploys it', () => {
     const words = text(page(second))
-    expect(words).toContain(`Dan approved it first. ${NEEDS_TWO}`)
-    expect(words).toContain(APPROVE_AND_DEPLOY)
+    expect(words).toContain(`High risk: ${DELETES}. Dan approved it first. ${APPROVE_AND_DEPLOY}`)
     expect(words).not.toContain(APPROVE_THEN_ANOTHER)
   })
 
@@ -94,6 +92,11 @@ describe('the Approver’s page', () => {
     expect(words).toContain('You approved it. It waits for a second Approver.')
     expect(words).not.toContain(APPROVE_THEN_ANOTHER)
     expect(words).not.toContain(APPROVE_AND_DEPLOY)
+  })
+
+  it('never says nothing looks risky for one that deletes, whoever reads it', () => {
+    for (const fixture of [first, second, wasFirst]) expect(text(page(fixture))).not.toContain(riskyWords(0))
+    expect(text(page(one))).toContain(riskyWords(0))
   })
 
   it('names both once it is approved', () => {

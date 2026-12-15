@@ -4158,12 +4158,12 @@ const srcFor = (src) => (W.user === 'bob' ? src.replace('your words', 'Alice’s
 let TWO = 'bob';
 const dHigh = (d) => { const h = dT(d).high; return h && has(d, h.block) ? `“${dT(d).blocks.find((b) => b.id === h.block).short}” ${h.why}` : ''; };
 const dTwo = (d) => APPR.on && dHigh(d) !== '';
-/* Said on the draft before anyone presses, and above the Approver's buttons. */
+/* Said on the draft before anyone presses. The Approver's page leads its risks with it, and says above the buttons who approved first. */
 const needLine = (d) => (dHigh(d) === '' ? '' : tooFew(d) ? `${dHigh(d)}.` : APPR.on || d.status === 'sent' ? `It needs two Approvers, because ${dHigh(d)}.` : `High risk: ${dHigh(d)}.`);
 const tooFew = (d) => d.status !== 'sent' && dTwo(d) && TWO === 'few';
 const TOO_FEW = 'This needs two Approvers who didn’t make it. Only Bob can approve it. Ask an Admin to add an Approver.';
 const YOU_FIRST = 'You approved it. It waits for a second Approver.';
-const apprWord = (d) => (dHigh(d) && !d.first ? 'Approve, then ask a second Approver' : 'Approve and deploy');
+const apprWord = (d) => (dHigh(d) && !d.first ? 'Approve and ask a second' : 'Approve and deploy');
 const canDecide = (d) => W.user === 'bob' && d.status === 'sent' && d.first !== 'Bob';
 const dLiveLine = (d) => (d.appr ? `Approved by ${d.appr}, and deployed to live` : 'Deployed to live with approval off');
 function dPill(d) {
@@ -4538,7 +4538,7 @@ function setupView(k) {
     <div class="pv-head"><div><p class="pv-kind">${nw(dFrom(d))}</p><h3>${T.name}</h3></div><span class="pill lg" data-live="d-pill" data-k="${k}"></span></div>
     ${warn}
     <dl class="pv-glance">${F.glance.map(([k2, said]) => `<div><dt>${k2}</dt><dd>${said}</dd></div>`).join('')}</dl>
-    <div class="pv-ticks" role="group" aria-label="What looks risky">${n ? risk : `<span class="tick">${ICON.check}${nw('Nothing looks risky.')}</span>`}${simTick(dChk(d))}</div>
+    <div class="pv-ticks" role="group" aria-label="What looks risky">${dHigh(d) ? `<p>${nw(`High risk: ${dHigh(d)}.`)}</p>` : ''}${n ? risk : dHigh(d) ? '' : `<span class="tick">${ICON.check}${nw('Nothing looks risky.')}</span>`}${simTick(dChk(d))}</div>
     ${dChk(d).kind === 'untried' ? simUntried(T.untried || []) : ''}
     <p class="small" data-live="s-need"></p>
     <div class="pv-foot" data-live="s-foot"></div>
@@ -4566,7 +4566,7 @@ function patchSetup(el) {
     $('.c-act', el).innerHTML = `<button class="btn ${canDecide(d) ? '' : 'ghost '}sm" type="button" data-open="setup:${d.key}">${canDecide(d) ? 'Review and decide' : 'Open'}</button>`;
     return;
   }
-  const need = d.status === 'sent' && dHigh(d) && canDecide(d) ? `${d.first ? `${d.first} approved it first. ` : ''}${needLine(d)}` : '';
+  const need = d.status === 'sent' && dHigh(d) && canDecide(d) ? (d.first ? `${d.first} approved it first.` : 'It needs two Approvers.') : '';
   $('[data-live="s-need"]', el).hidden = need === '';
   $('[data-live="s-need"]', el).innerHTML = nw(need);
   $('[data-live="s-foot"]', el).innerHTML = setupFoot(d);

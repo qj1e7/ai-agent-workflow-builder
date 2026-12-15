@@ -291,7 +291,7 @@ export const GONE_WORDS = {
 export const DEPLOY_TO_LIVE = 'Deploy to live'
 export const APPROVE_AND_DEPLOY = 'Approve and deploy'
 /** The first of two Approvers' button: their yes asks the second, and puts nothing live (ADR 0070, section 3). */
-export const APPROVE_THEN_ANOTHER = 'Approve, then ask a second Approver'
+export const APPROVE_THEN_ANOTHER = 'Approve and ask a second'
 export const WHO_APPROVES_EACH_RUN = 'Who approves each run'
 export const WHO_APPROVES_A_PROPOSAL = 'Who approves changes'
 /** What an Ask an Approver step after a proposal does, said once for the workflow page and the Approver's page (principle 7). */
@@ -349,7 +349,7 @@ export interface DeployLine {
 type Needs = DeployNeedsView | null | undefined
 
 /** Why a version is high risk, by block: “Remove the old page” deletes something. Null when it isn't. */
-function highRisk(needs: Needs): string | null {
+function riskOf(needs: Needs): string | null {
   const said = (needs?.high_risk ?? []).map((one) => `“${one.block}” ${one.words}`)
   if (said.length === 0) return null
   const rest = said.length - 3
@@ -362,17 +362,22 @@ function highRisk(needs: Needs): string | null {
  * so this says only what makes it high risk.
  */
 export function needsWords(needs: Needs): string | null {
-  const why = highRisk(needs)
+  const why = riskOf(needs)
   if (why === null) return null
   if (needs?.too_few) return `${why}.`
-  return needs?.approvers === 0 ? `High risk: ${why}.` : `It needs two Approvers, because ${why}.`
+  return needs?.approvers === 0 ? highRiskWords(needs) : `It needs two Approvers, because ${why}.`
 }
 
-/** The line above the Approver's buttons, for a version two people approve: who approved it first, then why it needs two. */
-export function decideLine(view: Pick<DeployApprovalView, 'approval' | 'needs'>): string | null {
-  const why = needsWords(view.needs)
-  const [first] = view.approval.approved_by
-  return first ? [`${first} approved it first.`, why].filter(Boolean).join(' ') : why
+/** What makes a version high risk, as the approval page leads its risks with. Null when nothing does. */
+export function highRiskWords(needs: Needs): string | null {
+  const why = riskOf(needs)
+  return why === null ? null : `High risk: ${why}.`
+}
+
+/** The line above the Approver's buttons, for a version two people approve: that it needs two, or who approved it first. */
+export function decideLine({ approval }: Pick<DeployApprovalView, 'approval'>): string | null {
+  const [first] = approval.approved_by
+  return first ? `${first} approved it first.` : approval.approvers > 1 ? 'It needs two Approvers.' : null
 }
 
 /** What the Approver's button says: the first of two asks the second, and the last puts it live. */
