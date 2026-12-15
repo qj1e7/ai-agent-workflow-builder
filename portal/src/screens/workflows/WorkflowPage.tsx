@@ -21,7 +21,7 @@ import { openedFromList } from '../../ui/fromList'
 import { IconChevronLeft, IconExternal, IconPause, IconPlay, IconTrash } from '../../ui/icons'
 import { Toast, type ToastMessage } from '../../ui/Toast'
 import { SoftwareRoute } from '../software/SoftwarePage'
-import { bannerRepeatsThePage, leadsThePage, StatusBanner } from './Banner'
+import { bannerRepeatsThePage, leadsThePage, Note, StatusBanner } from './Banner'
 import { useArrivalScroll } from './arrival'
 import { FlowDiagram } from './FlowDiagram'
 import { flowOf } from './flow'
@@ -60,6 +60,8 @@ import {
   pageOf,
   placeOf,
   CHANGE_WAITS,
+  wentLiveShort,
+  nextRunLine,
   PLACES_IN_PAGE_ORDER,
   pressChange,
   pressRunNow,
@@ -244,6 +246,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const banner = outside && !again.isError ? movedBanner(base, again.data ?? null, useCase.changed_outside ?? [], viewer) : base
   const ask = askStepOf(useCase)
   const wentLive = isDraft ? null : wentLiveWords(useCase, now, nameOf)
+  const howLive = isDraft ? null : wentLiveShort(useCase, nameOf)
   const draft = useDraft(useCase, viewer)
   // A draft that waits for an Approver says so, and an Approver who may decide it gets the way to its approval page (walk, 12 Dec 2026).
   const waitsForMe = isDraft && useCase.deploy_waiting === true && useCase.drafted_id != null && !viewer.operator
@@ -258,6 +261,8 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   // Open in n8n is the page's button when the live check says so, so it is not in More too (principle 7).
   const canOpenN8n = mayOpenN8n && button?.kind !== 'n8n'
   const mayRollBack = viewer.operator && !isDraft && useCase.version >= 2
+  // A live workflow's banner that only says it is live and when it runs gives way to this line under the title. Any other state keeps its box.
+  const nextRun = !isDraft && banner.calm === true ? nextRunLine(useCase, now) : null
 
   // Roll back goes to a version, so it opens History at the versions, where each one has its own Roll back.
   useEffect(() => {
@@ -362,16 +367,23 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const message: ToastMessage | null = said ? { id: said.id, text: said.text } : null
   // A draft keeps the banner it had. Any other workflow's one sentence is the page's line, with the banner's notes under it.
   const draftBanner = isDraft && !bannerRepeatsThePage(banner, useCase)
+  const changeBanner = offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} say={say} /> : null
+  // A change that is only open is one of the short notes under the sentence. Any other change leads the page.
+  const openChange = offer?.change?.state === 'open'
   return (
     <>
       <BackToList />
       <div className={styles['head']}>
         <div className={styles['titleBlock']}>
-          <p className={styles['kind']}>Workflow</p>
           <div className={styles['titleLine']}>
             <h1 tabIndex={-1}>{useCase.name}</h1>
             <StatusPills useCase={useCase} large />
           </div>
+          {nextRun ? (
+            <p className={styles['nextRun']} data-next-run>
+              {nextRun}
+            </p>
+          ) : null}
         </div>
         <div className={styles['titleActions']}>
           {draft?.buttons}
@@ -387,37 +399,35 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
           {items.length > 0 ? <ActionMenu label="More" items={items} buttonRef={moreButton} busy={runNow.pending} place={placeOf('delete')} /> : null}
         </div>
       </div>
-      {offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} say={say} /> : null}
+      {openChange ? null : changeBanner}
       {withdrawing && waiting ? <WithdrawChange useCaseId={id} change={waiting} say={say} onClose={() => setWithdrawing(false)} /> : null}
       {/* A waiting change's banner already says it waits, with See what changed, so the status line doesn't say that twice (principle 7). A reason that blocks the workflow still shows (ADR 0066, amended 13 Dec 2026, point 4). */}
-      {isDraft || (waiting && page.line === CHANGE_WAITS) ? null : (
+      {isDraft || page.calm || (waiting && page.line === CHANGE_WAITS) ? null : (
         <StatusBanner banner={{ ...banner, text: page.line, tone: page.tone, action: null }} resuming={false} onResume={() => undefined} />
       )}
       {/* The sentence Explain answers with, so the chat and the page say the same thing (principle 7). */}
       <p className={styles['sentence']}>{sentenceOf(useCase)}</p>
-      {leftOutWords(useCase.left_out) ? <p className={styles['leftOut']}>{leftOutWords(useCase.left_out)}</p> : null}
+      {leftOutWords(useCase.left_out) ? <Note>{leftOutWords(useCase.left_out)}</Note> : null}
       {repositoriesMoved(useCase).map((moved) => (
-        <p key={moved} className={styles['leftOut']}>
-          {moved}
-        </p>
+        <Note key={moved}>{moved}</Note>
       ))}
       {keysRenewed(useCase, now).map((key) => (
-        <p key={key.system} className={styles['leftOut']}>
+        <Note key={key.system}>
           <b>{key.system}</b> {key.words}
-        </p>
+        </Note>
       ))}
+      {openChange ? changeBanner : null}
       {viewer.operator ? null : (
         <p className={styles['opsNote']}>
           <OperatorsNote what="this workflow" />
         </p>
       )}
       {draft ? (
-        <p className={`muted ${styles['draftWords'] ?? ''}`} id={draft.wordsId}>
+        <p className={`muted ${styles['draftWords'] ?? ''}`} id={draft.wordsId} hidden={draft.words === ''}>
           {draft.words}
         </p>
       ) : null}
       {draft?.checks ? <div className={styles['draftWords']}>{draft.checks}</div> : null}
-      {wentLive ? <p className={`muted ${styles['draftWords'] ?? ''}`}>{wentLive}</p> : null}
       {draftBanner ? (
         <StatusBanner banner={{ ...banner, action: null }} resuming={false} onResume={() => undefined} />
       ) : null}
@@ -445,7 +455,11 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       <FlowDiagram flow={flow} />
       {listed ? <SoftwareRoute now={now} rowId={null} /> : null}
       <details className={styles['fold']} ref={history}>
-        <summary>History</summary>
+        <summary>
+          History
+          {howLive ? <span className={styles['foldNote']}> · {howLive}</span> : null}
+        </summary>
+        {wentLive ? <p>{wentLive}</p> : null}
         <div className={useCase.version >= 2 ? styles['duo'] : undefined}>
           {runs.data ? (
             <RecentRuns runs={recent} now={now} nameOf={nameOf} firstRun={useCase.next_run_at && !paused ? nextRunWords(useCase, now) : null} />

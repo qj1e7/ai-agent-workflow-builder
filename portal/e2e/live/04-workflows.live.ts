@@ -11,6 +11,8 @@ const heading = (page: Page) => page.getByRole('heading', { level: 1 })
 const rowOf = (page: Page, useCaseId: string) => page.locator(`li[data-workflow-id="${useCaseId}"]`)
 const ownLink = (row: Locator) => row.getByRole('link', { name: /^(?!Explain )/ })
 /** The page's one line on where the workflow stands, under the title row (ADR 0066, point 4). */
+/** The quiet line under a live workflow's title: when it runs next, or that it runs by hand. */
+const nextRun = (page: Page) => page.getByRole('main').locator('p[data-next-run]')
 const line = (page: Page) => page.getByRole('main').locator('div[data-tone]:not([data-change]) > p').first()
 /** History and Who approves are folded, so a test opens the one it reads. */
 async function open(page: Page, summary: 'History' | 'Who approves'): Promise<void> {
@@ -117,7 +119,7 @@ test('alice pauses a workflow from More, its line reads Paused with Resume as th
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)
   await expect(heading(page)).toHaveText(workflow.name)
-  await expect(line(page)).toHaveText('Live. Runs only when you press Run now.')
+  await expect(nextRun(page)).toHaveText('Runs only when you press Run now.')
   await expect(page.getByRole('heading', { name: 'Next run', exact: true }), 'the line says the next run, with no section of its own').toHaveCount(0)
 
   await pickFromMenu(page, 'Pause')
@@ -129,7 +131,7 @@ test('alice pauses a workflow from More, its line reads Paused with Resume as th
   await expect(menuItem(page, 'Run now')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Resume' }).click()
-  await expect(line(page)).toHaveText('Live. Runs only when you press Run now.')
+  await expect(nextRun(page)).toHaveText('Runs only when you press Run now.')
   await expect(moreActions(page), 'the press that took Resume away hands focus to More').toBeFocused()
   await page.keyboard.press('Enter')
   await expect(menuItem(page, 'Run now')).toBeVisible()
@@ -246,10 +248,10 @@ test('scenario H: alice opens Change, pauses and deletes through the page, every
 
   const order = await page.evaluate(() => {
     const at = (needle: string) => document.body.innerText.indexOf(needle)
-    return ['Change', 'Live. Runs only when you press Run now.', 'Steps', 'History', 'Who approves'].map(at)
+    return ['Runs only when you press Run now.', 'Change', 'Steps', 'History', 'Who approves'].map(at)
   })
   expect(order.every((place) => place >= 0), 'every part is on the page').toBe(true)
-  expect(order, 'the one button, the line, the steps, then History and Who approves folded, as the sketch orders them').toEqual([...order].sort((a, b) => a - b))
+  expect(order, 'the title with its quiet line, the one button, the steps, then History and Who approves folded, as the sketch orders them').toEqual([...order].sort((a, b) => a - b))
   await expect(page.getByRole('main').getByText('Agents', { exact: true }), 'the agents are on the step line, with no section of their own').toHaveCount(0)
   for (const gone of ['Summary', 'In n8n']) await expect(page.getByRole('button', { name: gone, exact: true }), `no ${gone} tab`).toHaveCount(0)
   await expect(page.getByRole('main')).not.toContainText(/sandbox/i)
@@ -354,7 +356,7 @@ test('alice’s schedule changes publish versions the page lists read only, an U
   await page.reload()
   await openVersions(page)
   await expect(newest).toContainText('Alice undid version 3, so it runs every weekday at 8:00 again.')
-  await expect(line(page)).toContainText('Next run')
+  await expect(nextRun(page)).toContainText('Next run')
   await expect(page.getByRole('button', { name: /^Undo/ }), 'the page only reads: Undo is on the chat’s edit card').toHaveCount(0)
 
   await saveSchedule(request, 'carol', workflow.id, { day: 'friday', at: '17:30' })

@@ -160,12 +160,6 @@
   line-height: 1.2;
 }
 
-.kind {
-  color: var(--muted);
-  font-size: var(--fs-small);
-  font-weight: var(--fw-bold);
-}
-
 .btns {
   display: flex;
   flex-wrap: wrap;
@@ -689,6 +683,29 @@ details.rule > p {
   gap: 6px 12px;
 }
 
+.nextRun {
+  margin: 0;
+  color: var(--muted);
+}
+
+.noteLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0 0 8px;
+  font-size: var(--fs-small);
+}
+
+.noteLine:not(:has(+ .noteLine)) {
+  margin-bottom: 20px;
+}
+
+.noteLine > svg {
+  flex: none;
+  color: var(--muted);
+}
+
 .titleLine h1 {
   margin-top: 0;
 }
@@ -728,9 +745,9 @@ details.rule > p {
   margin-bottom: 16px;
 }
 
-/* The Workflows table: State, Workflow, Last run, When, Next run, in one bordered block. */
+/* The Workflows table: State, Workflow, Runs, Last run, Next run, in one bordered block. */
 .table {
-  --cols: 15rem minmax(0, 1.2fr) minmax(0, 1.8fr) minmax(0, 0.9fr) minmax(0, 1.1fr);
+  --cols: 13rem minmax(0, 1.5fr) minmax(0, 0.8fr) minmax(0, 1.4fr) minmax(0, 1fr);
   border: 1px solid var(--hair);
   border-radius: var(--r-card);
   background: var(--surface);
@@ -757,7 +774,7 @@ details.rule > p {
 .tableLink {
   position: relative;
   grid-template-columns: var(--cols);
-  align-items: start;
+  align-items: center;
   gap: 16px;
 }
 
@@ -773,7 +790,7 @@ details.rule > p {
 }
 
 .cFact b {
-  font-weight: var(--fw-semi);
+  font-weight: var(--fw-regular);
   overflow-wrap: anywhere;
 }
 
@@ -783,22 +800,33 @@ details.rule > p {
   gap: 6px;
 }
 
-.cFact .sub svg {
+.lastRun {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--fs-small);
+}
+
+.lastRun svg {
   flex: none;
   margin-top: 4px;
 }
 
-.cFact[data-tone='bad'] .sub {
+.cFact[data-tone='bad'] .lastRun {
   color: var(--red-ink);
   font-weight: var(--fw-semi);
+}
+
+.dash,
+.cNone {
+  color: var(--muted);
 }
 
 .cName b {
   font-size: var(--fs-body);
 }
 
-.cDraft {
-  grid-column: 2 / -1;
+.cName {
   display: grid;
   gap: 2px;
 }
@@ -820,7 +848,8 @@ details.rule > p {
 }
 
 @media (max-width: 960px) {
-  .tableHead {
+  .tableHead,
+  .cNone {
     display: none;
   }
 
@@ -856,8 +885,7 @@ details.rule > p {
   }
 
   .cName,
-  .cState,
-  .cDraft {
+  .cState {
     grid-column: 1;
     grid-row: auto;
   }
@@ -928,12 +956,17 @@ details.rule > p {
   border-top: 1px solid var(--rule);
 }
 
+/* A list item keeps the browser's own open and closed mark. */
 .fold > summary {
-  display: flex;
-  align-items: center;
+  display: list-item;
   min-height: 44px;
+  padding-block: 10px;
   font-weight: var(--fw-semi);
   cursor: pointer;
+}
+
+.foldNote {
+  color: var(--muted);
 }
 
 .fold > p {
@@ -941,11 +974,4 @@ details.rule > p {
   margin: 0 0 12px;
   color: var(--muted);
   font-size: var(--fs-small);
-}
-
-.listHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
 }

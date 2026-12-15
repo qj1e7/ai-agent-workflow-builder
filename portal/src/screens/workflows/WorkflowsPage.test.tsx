@@ -100,8 +100,9 @@ describe('the Workflows list', () => {
     const bugs = rowOf(html, 'uc_bugs')
     expect(bugs, 'a stopped last run leaves the state Live').toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
     expect(bugs).not.toMatch(/Stopped<\/span>/)
-    expect(text(bugs), 'and the last-run line says it stopped').toContain('An agent could not finish its work')
-    expect(bugs).toMatch(/data-tone="bad"[^>]*>[\s\S]*An agent could not finish its work/)
+    expect(text(bugs), 'and the last-run line says it stopped, without the long reason').toContain('Last run Stopped today 10:14')
+    expect(text(bugs)).not.toContain('An agent could not finish its work')
+    expect(bugs).toMatch(/data-tone="bad"[^>]*>[\s\S]*Stopped today 10:14/)
     expect(text(bugs)).toContain('Morning bug report check')
     const watchlist = rowOf(html, 'uc_01JB7')
     expect(text(watchlist), 'a run waiting at Ask an Approver is said on the last-run line').toContain('Last run Today')
@@ -122,13 +123,13 @@ describe('the Workflows list', () => {
   it('shows Carol and Alice the same Live state for a stopped run, said on the last-run line', () => {
     for (const me of [CAROL, ALICE]) {
       expect(rowOf(render({ me }), 'uc_bugs')).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
-      expect(text(rowOf(render({ me }), 'uc_bugs'))).toContain('An agent could not finish its work')
+      expect(text(rowOf(render({ me }), 'uc_bugs'))).toContain('Last run Stopped today 10:14')
     }
   })
 
   it('shows an Approver a stopped workflow as Live, with the stop on its last-run line', () => {
     expect(rowOf(render({ me: BOB }), 'uc_bugs')).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
-    expect(text(rowOf(render({ me: BOB }), 'uc_bugs'))).toContain('An agent could not finish its work')
+    expect(text(rowOf(render({ me: BOB }), 'uc_bugs'))).toContain('Last run Stopped today 10:14')
   })
 
   it('filters by the four states', () => {
@@ -139,38 +140,39 @@ describe('the Workflows list', () => {
 
   it('says each row’s schedule and its last run, as the sketch does', () => {
     const html = render({ useCases: [{ ...BUGS, schedule: { day: 'every_day', at: '08:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null }, last_run: lr({ state: 'failed', at: '2026-11-04T00:00:00Z', reason: 'AgentError', stop: AGENT_STOPPED }) }] })
-    expect(rowText(html, 'uc_bugs')).toContain('Last run Today 10:14 An agent could not finish its work When Daily 8:00')
+    expect(rowText(html, 'uc_bugs')).toContain('Runs Daily 8:00 Last run Stopped today 10:14')
   })
 
   it('says why a run n8n would not start stopped, and when it last stopped, as the run and Needs you do', () => {
     const noStart = { at: '2026-11-04T04:06:57Z', what_happened: "The workflow has no Start from the Portal block, so the Portal couldn’t start it." }
     const html = render({ useCases: [{ ...BUGS, schedule: { day: 'every_day', at: '03:05', time_zone: 'Asia/Singapore', owner_name: null, held: null }, last_run: lr({ state: 'failed', at: '2026-11-02T06:53:05Z', reason: 'DispatchFailed', stop: noStart }) }] })
-    expect(rowText(html, 'uc_bugs')).toContain("Last run Today 12:06 The workflow has no Start from the Portal block, so the Portal couldn’t start it When Daily 3:05")
+    expect(rowText(html, 'uc_bugs')).toContain('Runs Daily 3:05 Last run Stopped today 12:06')
+    expect(rowText(html, 'uc_bugs'), 'the long reason stays on the workflow’s page').not.toContain('Start from the Portal')
   })
 
   it('says no schedule and no runs yet for a workflow that never ran, with only the Live or Paused pill', () => {
     const html = render({ useCases: [BUGS, LANGGRAPH] })
-    expect(rowText(html, 'uc_bugs')).toContain('Last run No runs yet When No schedule Next run Not scheduled')
+    expect(rowText(html, 'uc_bugs')).toContain('Runs – No schedule Last run – No runs yet Next run – Not scheduled')
     expect(rowOf(html, 'uc_bugs')).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
   })
 
   it('names who declined, writes no ticket claim and gives no pill for it', () => {
     const html = render({ useCases: [DECLINED_WATCHLIST] })
-    expect(rowText(html, 'uc_01JB7')).toMatch(/Last run Thu 5 Nov.* Declined by Bob\. Nothing was written\. When /)
+    expect(rowText(html, 'uc_01JB7')).toMatch(/Last run Thu 5 Nov · Declined by Bob\. Nothing was written\. Next run /)
     expect(rowOf(html, 'uc_01JB7')).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
     expect(text(rowOf(html, 'uc_01JB7'))).not.toContain('Test run')
   })
 
   it('says a test run in the last run, with no mark of its own beside the status', () => {
     const tried = { ...BUGS, last_run: lr({ state: 'awaiting_approval', test: true, proposed: 1, tickets: true }) }
-    expect(rowText(render({ useCases: [tried] }), 'uc_bugs')).toContain('Last run Today 10:14 Waiting for approval')
+    expect(rowText(render({ useCases: [tried] }), 'uc_bugs')).toContain('Last run Today 10:14 · Waiting for approval')
   })
 
   it('shows Paused for a paused workflow, whatever its last run, unless Home has a row for it, and keeps that run in the line', () => {
     const paused = { ...STOPPED_BUGS, state: 'paused' } as UseCaseView
     const html = render({ me: CAROL, useCases: [paused] })
     expect(rowOf(html, 'uc_bugs')).toMatch(/data-life="paused"[^>]*>.*Paused<\/span>/)
-    expect(rowText(html, 'uc_bugs')).toMatch(/Last run .* An agent could not finish its work When /)
+    expect(rowText(html, 'uc_bugs')).toMatch(/Last run Stopped today 10:14 Next run /)
     expect(rowOf(render({ useCases: [paused] }), 'uc_bugs'), 'Home’s Needs you is no state: the pill stays Paused').toMatch(/data-life="paused"[^>]*>.*Paused<\/span>/)
   })
 
@@ -249,33 +251,32 @@ describe('the Workflows list', () => {
 describe('the Workflows table', () => {
   const SCHEDULED_STOPPED: UseCaseView = { ...BUGS, schedule: { day: 'every_day', at: '08:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null }, next_run_at: '2026-11-05T00:00:00Z', last_run: lr({ state: 'failed', at: '2026-11-04T00:00:00Z', reason: 'AgentError', stop: AGENT_STOPPED }) }
 
-  it('heads its columns State, Workflow, Last run, When and Next run, in that order', () => {
+  it('heads its columns State, Workflow, Runs, Last run and Next run, in that order', () => {
     const html = mainOf(render({ useCases: [SCHEDULED_STOPPED] }))
     const head = /<div[^>]*data-table-head[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? ''
-    expect([...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1])).toEqual(['State', 'Workflow', 'Last run', 'When', 'Next run'])
+    expect([...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1])).toEqual(['State', 'Workflow', 'Runs', 'Last run', 'Next run'])
   })
 
   it('gives a row its last run, its schedule and its next run as separate facts', () => {
     const row = text(rowOf(render({ useCases: [SCHEDULED_STOPPED] }), 'uc_bugs'))
-    expect(row).toContain('Today 10:14')
-    expect(row).toContain('An agent could not finish its work')
     expect(row).toContain('Daily 8:00')
+    expect(row).toContain('Stopped today 10:14')
     expect(row).toContain('Thu 5 Nov, 8:00')
   })
 
   it('marks a stopped last run on the failing fact, with a mark and the red tone, not in the grey prose', () => {
     const row = rowOf(render({ useCases: [SCHEDULED_STOPPED] }), 'uc_bugs')
-    expect(row).toMatch(/data-tone="bad"[^>]*>[\s\S]*An agent could not finish its work/)
+    expect(row).toMatch(/data-tone="bad"[^>]*>[\s\S]*<svg[\s\S]*Stopped today 10:14/)
   })
 
   it('says a workflow that never ran has no runs yet and no next run', () => {
     const row = text(rowOf(render({ useCases: [BUGS] }), 'uc_bugs'))
-    expect(row).toContain('Last run No runs yet')
-    expect(row, 'a workflow with no schedule has no next run to give').toContain('Next run Not scheduled')
+    expect(row, 'a dash to the eye and the words to a screen reader').toContain('Last run – No runs yet')
+    expect(row, 'a workflow with no schedule has no next run to give').toContain('Next run – Not scheduled')
     expect(row).not.toMatch(/Next run [A-Z][a-z]{2} \d/)
   })
 
-  it('names each fact for a screen reader: the row link’s description carries Last run, When and Next run, and no label is hidden from it', () => {
+  it('names each fact for a screen reader: the row link’s description carries Runs, Last run and Next run, and no label is hidden from it', () => {
     const row = rowOf(render({ useCases: [SCHEDULED_STOPPED] }), 'uc_bugs')
     expect(row).not.toMatch(/cellLabel[^"]*"[^>]*aria-hidden/)
     const described = /<a[^>]*aria-describedby="([^"]+)"/.exec(row)?.[1] ?? ''
@@ -283,8 +284,8 @@ describe('the Workflows table', () => {
       .split(' ')
       .map((id) => text(new RegExp(`<span id="${id}"[^>]*>([\\s\\S]*?)</span></span>|<span id="${id}"[^>]*>([\\s\\S]*?)</span>`).exec(row)?.[0] ?? ''))
       .join(' ')
+    expect(said).toContain('Runs')
     expect(said).toContain('Last run')
-    expect(said).toContain('When')
     expect(said).toContain('Next run')
   })
 
@@ -369,8 +370,17 @@ describe('Workflows has no main button of its own to press', () => {
 describe('New workflow', () => {
   it('opens the Planner, which is Home, for an Operator, as a quiet link and never a second main button', () => {
     const html = mainOf(render({ me: ALICE }))
-    expect([...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>\s*New workflow\s*<\/a>/g)].map((m) => m[1])).toEqual(['/'])
+    expect([...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>(?:<svg[\s\S]*?<\/svg>)?\s*New workflow\s*<\/a>/g)].map((m) => m[1])).toEqual(['/'])
     expect(primaries(html)).toBe(0)
+  })
+
+  it('shares the heading’s row, with no All workflows sub-heading but the list still named', () => {
+    const html = mainOf(render({ me: ALICE }))
+    const head = /<div class="[^"]*_head_[^"]*">[\s\S]*?<\/h1>[\s\S]*?New workflow/.exec(html)?.[0] ?? ''
+    expect(head, 'the h1 and the button are in one head row').toContain('<h1')
+    expect(html).not.toMatch(/<h2[^>]*>All workflows/)
+    expect(html).toContain('aria-label="All workflows"')
+    expect(html).toContain('aria-label="Workflows"')
   })
 
   it('is not drawn for an Approver who is not an Operator, who sets nothing up', () => {
@@ -450,7 +460,7 @@ describe('the rest of the page under Needs you', () => {
 
   it('come in order: All workflows, Following up', () => {
     const html = mainOf(render({ home: HOME, drafts: DRAFTS }))
-    const at = ['aria-labelledby="all-workflows-h"', 'data-workflow-id="', 'data-section="following"'].map((marker) => html.indexOf(marker))
+    const at = ['aria-label="All workflows"', 'data-workflow-id="', 'data-section="following"'].map((marker) => html.indexOf(marker))
     expect(at.every((index) => index >= 0)).toBe(true)
     expect(at).toEqual([...at].sort((a, b) => a - b))
   })
@@ -481,12 +491,12 @@ describe('the rest of the page under Needs you', () => {
     const open: DraftedItemView = { ...unsent, drafted_id: 'dw_04', use_case_id: 'uc_dw04', name: 'Patch notes digest', in_n8n: true }
     const html = mainOf(render({ home: HOME, drafted: [unsent, sent, declined, open] }))
     const row = (id: string) => new RegExp(`<li[^>]*data-drafted="${id}"[\\s\\S]*?</li>`).exec(html)?.[0] ?? ''
-    expect(text(row('dw_01'))).toBe('Draft Weekly LangGraph releases to Teams Last saved Today, 14:24.')
+    expect(text(row('dw_01'))).toBe('Draft Weekly LangGraph releases to Teams Last saved Today, 14:24. – – –')
     expect(row('dw_01')).toMatch(/<a[^>]*href="\/\?drafted=dw_01"/)
     expect(row('dw_01')).not.toContain('<button')
-    expect(text(row('dw_02'))).toBe('Waiting for approval Morning Hacker News digest Sent for approval Today, 14:30.')
-    expect(text(row('dw_03')), 'a declined draft is still a Draft (W16h A2)').toBe('Draft Weekly closed tickets digest Bob declined it: Not needed.')
-    expect(text(row('dw_04'))).toBe('Draft Patch notes digest Open for editing in n8n. Last saved Today, 14:24.')
+    expect(text(row('dw_02'))).toBe('Waiting for approval Morning Hacker News digest Sent for approval Today, 14:30. – – –')
+    expect(text(row('dw_03')), 'a declined draft is still a Draft (W16h A2)').toBe('Draft Weekly closed tickets digest Bob declined it: Not needed. – – –')
+    expect(text(row('dw_04'))).toBe('Draft Patch notes digest Open for editing in n8n. Last saved Today, 14:24. – – –')
     expect(html.indexOf('data-drafted=')).toBeGreaterThan(html.indexOf('aria-label="Workflows"'))
   })
 

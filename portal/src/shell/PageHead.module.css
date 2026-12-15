@@ -1,5 +1,14 @@
 .head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 24px;
   margin-bottom: 28px;
+}
+
+.head > div {
+  flex: 1;
+  min-width: 0;
 }
 
 .head p {

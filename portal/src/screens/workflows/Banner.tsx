@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Button, ButtonLink } from '../../ui/Button'
-import { IconAlert, IconCheck, IconLock, IconPause, IconPlay, type Icon } from '../../ui/icons'
+import { IconAlert, IconCheck, IconInfo, IconLock, IconPause, IconPlay, type Icon } from '../../ui/icons'
 import { SAVE_AGAIN, UNDO } from './n8nChange'
 import { DEPLOY_AGAIN, OPEN_THE_APPROVAL } from '../drafted/drafted'
 import { putBackButton, type Banner } from './workflow'
@@ -140,5 +140,15 @@ export function StatusBanner({ banner, resuming, onResume, onRepublish = () => u
       ) : null}
       {action ? <BannerButton action={action} resuming={resuming} onResume={onResume} onRepublish={onRepublish} republishing={republishing} onPutBack={onPutBack} puttingBack={puttingBack} onDeployAgain={onDeployAgain} deployingAgain={deployingAgain} sandboxCopy={sandboxCopy} /> : null}
     </div>
+  )
+}
+
+/** A short fact about the workflow that needs no box: a small mark and one line. */
+export function Note({ children }: { children: ReactNode }) {
+  return (
+    <p className={styles['noteLine']}>
+      <IconInfo size={16} />
+      <span>{children}</span>
+    </p>
   )
 }

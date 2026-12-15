@@ -141,7 +141,9 @@ const whenOf = (useCase: UseCaseView) => [whenWords(useCase).words, whenWords(us
 const nextOf = (useCase: UseCaseView) => heldNote(useCase) ?? (runsOnlyByHand(useCase) ? '' : nextRunWords(useCase, NOW))
 /** The folded Who approves. */
 const whoOf = (html: string) => text(/<summary>Who approves<\/summary>([\s\S]*?)<\/details>/.exec(mainOf(html))?.[1] ?? '')
-/** The page's one sentence, the banner's line. */
+/** The quiet line under the title that says when a live workflow runs next. */
+const nextLineOf = (html: string) => text(/<p [^>]*data-next-run[^>]*>([\s\S]*?)<\/p>/.exec(mainOf(html))?.[1] ?? '')
+/** The page's one sentence, the banner's line, for the states that keep their box. */
 const lineOf = (html: string) => text(/<div[^>]*class="[^"]*_banner_[^"]*"[^>]*>[\s\S]*?<\/p>/.exec(mainOf(html))?.[0] ?? '')
 const MORE_FACTS: MoreFacts = { controls: [], nothingToRun: false, changeIsButton: false, mayChange: false, mayRollBack: false, canWithdraw: false, canOpenN8n: false }
 const primaries = (html: string) => mainOf(html).match(/_primary_/g) ?? []
@@ -153,10 +155,11 @@ const PUT_BACK_TO_UNDO = 'Put back the approved version to undo the change.'
 const AN_OPERATOR_PUTS_IT_BACK = 'An Operator can put back the approved version.'
 
 describe('a workflow page', () => {
-  it('shows the kind line, its name, and whether it is on', () => {
+  it('shows its name and whether it is on, with no kind line above the name', () => {
     const html = render()
     expect(text(/<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? '')).toBe('LangGraph release check')
-    expect(text(mainOf(html))).toContain('Workflow LangGraph release check')
+    expect(text(mainOf(html))).toContain('Workflows LangGraph release check')
+    expect(text(mainOf(html))).not.toContain('Workflow LangGraph release check')
     expect(mainOf(html)).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
   })
 
@@ -184,10 +187,11 @@ describe('a workflow page', () => {
     const line = text(/<ol[^>]*aria-label="Steps"[\s\S]*?<\/ol>/.exec(mainOf(render()))?.[0] ?? '')
     expect(mainOf(render())).not.toMatch(/<li [^>]*data-state=/)
     expect(mainOf(render())).toMatch(/<h2 id="flow-steps">Steps<\/h2>/)
-    expect(line).toContain('Run now No system access')
+    expect(line).toContain('Run now Check release')
     expect(line).toContain('Check release Reads only')
-    expect(line).toContain('Ask an Approver Waits for approval')
+    expect(line).toContain('Ask an Approver Create Jira tickets')
     expect(line).toContain('Create Jira tickets Writes after approval')
+    expect(line).not.toMatch(/No system access|Waits for approval/)
   })
 
   it('keeps what it was set up without as a Left out line, and none when nothing was left out', () => {
@@ -207,7 +211,8 @@ describe('a workflow page', () => {
   it('says when it runs in its one line, and who says yes in the folded Who approves', () => {
     const html = render()
     expect(whenOf(AGENTS)).toBe('Runs only when you press Run now.')
-    expect(lineOf(html)).toBe('Live. Runs only when you press Run now.')
+    expect(nextLineOf(html)).toBe('Runs only when you press Run now.')
+    expect(mainOf(html), 'a live workflow with nothing else to say has no box').not.toMatch(/class="[^"]*_banner_/)
     expect(mainOf(html), 'a workflow with no schedule has no next run to give').not.toContain('>Next run</h2>')
     expect(whoOf(html)).toBe('Any Approver but you, in the Portal. The writes after the Ask an Approver step wait for that yes on each run. Approvers get a notice in Teams. Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
   })
@@ -232,10 +237,15 @@ describe('a workflow page', () => {
     expect(said).not.toContain('Each run waits')
   })
 
-  it('says from its deploy record how its version went live, and who turned approval off (walk 4, minor 12)', () => {
-    expect(text(mainOf(render({ useCase: turnedOn as UseCaseView })))).toContain('Approved by Bob, and deployed to live.')
-    const off = text(mainOf(render({ useCase: liveApprovalOff as UseCaseView })))
+  it('says from its deploy record how its version went live, inside the History fold, and who turned approval off (walk 4, minor 12)', () => {
+    const approved = mainOf(render({ useCase: turnedOn as UseCaseView }))
+    expect(approved).toMatch(/<summary>History<span[^>]*> · approved by Bob<\/span><\/summary>/)
+    expect(text(/<details[^>]*>\s*<summary>History[\s\S]*?<\/details>/.exec(approved)?.[0] ?? '')).toContain('Approved by Bob, and deployed to live.')
+    expect(text(approved.replace(/<details[\s\S]*?<\/details>/g, ''))).not.toContain('deployed to live')
+    const offHtml = mainOf(render({ useCase: liveApprovalOff as UseCaseView }))
+    const off = text(offHtml)
     expect(off).toContain('Deployed to live with approval off. Bob turned it off today, 10:30.')
+    expect(offHtml).toMatch(/<summary>History<span[^>]*> · deployed with approval off<\/span><\/summary>/)
     expect(off).not.toContain('Approved by')
     expect(text(mainOf(render())), 'a workflow with no record of its deploy says nothing of it').not.toMatch(/deployed to live|Deployed to live/)
   })
@@ -264,7 +274,7 @@ describe('a workflow page', () => {
     const monday: UseCaseView = { ...AGENTS, next_run_at: '2026-11-09T01:00:00Z', schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Alice' } }
     expect(whenOf(monday)).toBe('Every Monday at 9:00 Singapore time (SGT).')
     expect(nextOf(monday)).toBe('Mon 9 Nov, 9:00')
-    expect(lineOf(render({ useCase: monday }))).toBe('Live. Next run Mon 9 Nov, 9:00.')
+    expect(nextLineOf(render({ useCase: monday }))).toBe('Next run Mon 9 Nov, 9:00')
   })
 
   it('for a London schedule, gives the next run in London time and says so, in the line and in Recent runs', () => {
@@ -272,7 +282,7 @@ describe('a workflow page', () => {
     const html = render({ useCase: london })
     expect(whenOf(london)).toBe('Every day at 9:00 London time.')
     expect(nextOf(london)).toBe('Today, 9:00 London time')
-    expect(lineOf(html)).toBe('Live. Next run Today, 9:00 London time.')
+    expect(nextLineOf(html)).toBe('Next run Today, 9:00 London time')
     expect(text(mainOf(html))).toContain('No runs yet First run Today, 9:00 London time.')
   })
 
@@ -365,10 +375,10 @@ describe('a workflow page', () => {
     expect(mainOf(html)).not.toContain('href="/?change=')
   })
 
-  it('orders the page as the sketch does: the title row, the one line, the steps, then History and Who approves folded, with no Agents section', () => {
+  it('orders the page as the sketch does: the title row with its next run, the steps, then History and Who approves folded, with no Agents section', () => {
     const html = mainOf(render({ runs: [{ ...(done as RunView), use_case_id: 'uc_01JD0' }], useCase: { ...AGENTS, next_run_at: '2026-11-09T01:00:00Z', schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Carol', held: null } } }))
     const at = (needle: string) => html.indexOf(needle)
-    const order = [at('<h1'), html.search(MORE), at('Live. Next run'), at('Check release'), at('<summary>History</summary>'), at('>Recent runs</h2>'), at('<summary>Who approves</summary>')]
+    const order = [at('<h1'), at('Next run'), html.search(MORE), at('Check release'), at('<summary>History</summary>'), at('>Recent runs</h2>'), at('<summary>Who approves</summary>')]
     expect(order.every((place) => place >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(html).not.toContain('Agents')
@@ -716,19 +726,22 @@ describe('the page as the sketch lays it out', () => {
   const at = (html: string, needle: string) => html.indexOf(needle)
   const DRAFT: UseCaseView = { ...AGENTS, state: 'draft' }
 
-  it('puts Change and More in the title row, before the line, and has no row of buttons at the foot', () => {
+  it('puts Change and More in the title row, after the title and its next run, and has no row of buttons at the foot', () => {
     const html = mainOf(render({ useCase: SCHEDULED }))
-    expect(at(html, 'href="/?change=')).toBeGreaterThan(at(html, '<h1'))
-    for (const needle of ['href="/?change=']) expect(at(html, needle), needle).toBeLessThan(at(html, 'Live. Next run'))
-    expect(html.search(MORE)).toBeLessThan(at(html, 'Live. Next run'))
+    expect(at(html, 'Next run')).toBeGreaterThan(at(html, '<h1'))
+    expect(at(html, 'href="/?change=')).toBeGreaterThan(at(html, 'Next run'))
+    expect(html.search(MORE)).toBeGreaterThan(at(html, 'Next run'))
+    expect(html.search(MORE)).toBeLessThan(at(html, 'Check release'))
     expect(buttons(html)).not.toContain('Pause')
     expect(html).not.toMatch(/class="[^"]*_actions_/)
   })
 
-  it('says Live once in the pill and gives one line, with no second button in it, and Open the run for a stop', () => {
+  it('says Live once in the pill and the next run quietly under the title, with no box, and keeps the box with Open the run for a stop', () => {
     const on = mainOf(render({ useCase: SCHEDULED }))
     expect(text(on)).not.toContain('On. Next run')
-    expect(text(on)).toContain('Live. Next run Mon 9 Nov, 9:00.')
+    expect(text(on)).not.toContain('Live. Next run')
+    expect(text(on)).toContain('Next run Mon 9 Nov, 9:00')
+    expect(on).not.toMatch(/class="[^"]*_banner_/)
     const stopped = render({ useCase: SCHEDULED, last: {} })
     expect(mainOf(stopped)).toMatch(/<a[^>]*href="\/runs\/run_01JB9"[^>]*>Open the run<\/a>/)
     expect(at(mainOf(stopped), 'Open the run')).toBeLessThan(at(mainOf(stopped), 'Check release'))
@@ -749,7 +762,7 @@ describe('the page as the sketch lays it out', () => {
 
   it('shows the steps, then History and Who approves folded, both closed until opened', () => {
     const html = mainOf(render({ useCase: SCHEDULED }))
-    const order = ['Live. Next run', 'Check release', '<summary>History</summary>', '<summary>Who approves</summary>'].map((needle) => at(html, needle))
+    const order = ['Next run', 'Check release', '<summary>History</summary>', '<summary>Who approves</summary>'].map((needle) => at(html, needle))
     expect(order.every((place) => place >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(html).not.toMatch(/<details[^>]*\sopen/)
@@ -761,6 +774,17 @@ describe('the page as the sketch lays it out', () => {
     expect(at(html, '>Recent runs</h2>')).toBeLessThan(at(html, '>Versions</h2>'))
     expect(html).toMatch(/class="[^"]*_duo_[^"]*"[^>]*>\s*<section[\s\S]*>Recent runs<[\s\S]*>Versions</)
     expect(text(html)).not.toMatch(/Done Open/)
+  })
+
+  it('says nothing of a draft that has no practice result yet, and leaves no description pointing at a missing line', () => {
+    const html = mainOf(render({ useCase: DRAFT, simulation: { ...(simulated as DraftedWorkflowView).simulation, state: 'not_started' } as SimulationView }))
+    expect(text(html)).not.toMatch(/A draft\. It is checked|hasn’t been tried on practice copies/)
+    const ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]))
+    for (const [, target] of html.matchAll(/aria-describedby="([^"]+)"/g)) expect(ids.has(target ?? ''), `${target ?? ''} exists`).toBe(true)
+  })
+
+  it('shows a real practice result on a draft, a failed case or one not tried included', () => {
+    expect(text(mainOf(render({ useCase: DRAFT, simulation: (simulated as DraftedWorkflowView).simulation as SimulationView })))).toContain('practice')
   })
 
   it('gives a draft no Test run, since sending it checks it first, and keeps More in the title row', () => {
