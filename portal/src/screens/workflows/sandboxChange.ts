@@ -10,6 +10,8 @@ export const FIX_IT_FOR_ME = 'Fix it for me'
 /** What Fix it for me on a change does and never does, beside the button, so nobody reads it as going live (principle 6). */
 export const FIX_NEVER = 'Nothing is written and nothing goes live. The fixed version is checked again and still needs Deploy to live.'
 export const SURE_DISCARD = 'Discard this change and its sandbox copy?'
+/** For a change that goes back to an earlier version, which has no sandbox copy (ADR 0070). */
+export const SURE_DISCARD_BACK = 'Discard this change?'
 export { DONE_IN_SANDBOX }
 
 /**

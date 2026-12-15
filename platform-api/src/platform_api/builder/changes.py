@@ -53,7 +53,7 @@ from platform_api.builder.checks_before_deploy import (
     read_writes,
     version_checks,
 )
-from platform_api.builder.deploys import Deploy, Deploys, Pressing, Stop
+from platform_api.builder.deploys import TWO, Deploy, Deploys, Pressing, Stop, counted
 from platform_api.builder.drafted_in_n8n import unheld_on_ours
 from platform_api.builder.drafted_sandbox import BackInSpace, Copying, back_in_space, findings_of
 from platform_api.builder.drafted_views import (
@@ -179,11 +179,21 @@ EXPIRED: Final = "Nobody approved it in time, so it was dropped."
 STALE: Final = (
     "The workflow changed since, so this change was dropped. Open it in n8n again to change it."
 )
+GOING_BACK: Final = "Going back to version {version}."
+GOES_BACK: Final = "Goes back to version {version}, as it was."
+"""Leads what changed, for the Operator, the Approver and the Teams card."""
+BACK_STALE: Final = (
+    "The workflow changed since, so going back was dropped. Press Roll back again if you still "
+    "want it."
+)
+FROM_VERSION_SAID: Final = "From version {version}"
+DONT_GO_BACK: Final = "Version {version} was never live before, so nothing changed."
 DISCARDED: Final = "Discarded."
 FIXING_SAID: Final = "Fixing it on practice copies."
 """What a checked change says, and why Deploy to live waits, while Fix it for me works on it."""
 KEEPS_RUNNING: Final = "Version {base} keeps running."
 KEEPS_RUNNING_UNTIL_YES: Final = "Version {base} keeps running until an Approver says yes."
+KEEPS_RUNNING_UNTIL_BOTH: Final = "Version {base} keeps running until both Approvers say yes."
 KEEPS_RUNNING_UNTIL_DEPLOYED: Final = "The live version keeps running until you deploy the copy."
 STAYS_PAUSED: Final = "The workflow stays paused."
 STAYS_TURNED_OFF: Final = "The workflow stays turned off."
@@ -203,6 +213,9 @@ NOT_OWN: Final = "This workflow has no n8n workflow of its own yet."
 GONE: Final = "This workflow was deleted in n8n, so it can’t be opened there."
 SOFTWARE_PAGE: Final = "Change the Software watchlist on the Software page."
 WAITS_NOW: Final = "A change to it is being deployed to live."
+CHANGE_OPEN: Final = (
+    "You have a change to it open. Deploy or discard that first, then press Roll back again."
+)
 ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 DONE_FIRST: Final = "Press Done first, so the platform can check your copy."
 FLAGGED: Final = "It can’t run on this platform under today’s rules, so it can’t be deployed."
@@ -310,7 +323,9 @@ class ChangeRow:
     base_digest: str
     opened_by: UserId
     opened_at: datetime
-    copy_id: str
+    copy_id: str | None
+    """Its copy in the sandbox n8n. None for one that goes back to an earlier version, until
+    someone opens it there."""
     document: dict[str, Any] | None
     digest: str | None
     grade: Grade | None
@@ -332,6 +347,9 @@ class ChangeRow:
     ended_why: EndedWhy | None
     reason: str | None
     copy_removed_at: datetime | None
+    back_to: int | None = None
+    """The earlier version it is, word for word: Roll back to a version that needs two Approvers
+    (ADR 0070, section 4). None once an edit or a fix changed it."""
     deploy: Deploy | None = None
     """Its newest deploy, which holds where it stands from Deploy to live on."""
 
@@ -408,7 +426,12 @@ it went stale or the platform kept why it was dropped."""
 
 
 def and_meanwhile(
-    words: str, life: Lifecycle | None, base: int, until_yes: bool = False, open_: bool = False
+    words: str,
+    life: Lifecycle | None,
+    base: int,
+    until_yes: bool = False,
+    open_: bool = False,
+    both: bool = False,
 ) -> str:
     """The words, then what runs meanwhile as the workflow's lifecycle says: the version in use
     keeps running only while the workflow is on."""
@@ -416,7 +439,8 @@ def and_meanwhile(
         case On() if open_:
             then = KEEPS_RUNNING_UNTIL_DEPLOYED
         case On():
-            then = (KEEPS_RUNNING_UNTIL_YES if until_yes else KEEPS_RUNNING).format(base=base)
+            until = KEEPS_RUNNING_UNTIL_BOTH if both else KEEPS_RUNNING_UNTIL_YES
+            then = (until if until_yes else KEEPS_RUNNING).format(base=base)
         case Paused():
             then = STAYS_PAUSED
         case ChangedOutside():
@@ -457,16 +481,26 @@ def said(row: ChangeRow, state: ChangeState, life: Lifecycle | None) -> str:
         case "abandoned" if row.ended_why == "abandoned" and row.reason:
             return row.reason
         case "abandoned" if row.ended_why == "stale":
-            return STALE
+            return STALE if row.back_to is None else BACK_STALE
         case "abandoned":
             words = ENDED_WORDS[row.ended_why or "abandoned"]
         case "test_failed":
             words = row.problem or TEST_FAILED
+        case "read_back" if row.back_to is not None:
+            return GOING_BACK.format(version=row.back_to)
         case _ if state in MEANWHILE:
             words = STATE_WORDS[state]
         case _:
             return STATE_WORDS[state]
-    return and_meanwhile(words, life, row.base_version, state in UNTIL_YES, state == "open")
+    both = deploy is not None and deploy.needs == TWO
+    return and_meanwhile(words, life, row.base_version, state in UNTIL_YES, state == "open", both)
+
+
+def what_changes(row: ChangeRow, base: Mapping[str, Any]) -> list[str]:
+    """What differs from the version in use, `base`, led by the version it goes back to."""
+    assert row.document is not None
+    back = [] if row.back_to is None else [GOES_BACK.format(version=row.back_to)]
+    return [*back, *changes_between(base, row.document)]
 
 
 AFTER_YES: Final[Mapping[ChangeState, AfterYes]] = {
@@ -610,6 +644,12 @@ class ChangeView(WireModel):
         description="Its deploy approval, once Deploy to live asked an Approver."
     )
     live_version: int | None = Field(description="The version it went live as.")
+    back_to: int | None = Field(
+        default=None,
+        description="The earlier version it goes back to, as it was: Roll back to a version that "
+        "needs two Approvers (ADR 0070). It has no copy in n8n until someone opens it there. Null "
+        "for any other change, and once an edit or a fix changed it.",
+    )
     reason: str | None = Field(description="Why an Approver declined it, from the short list.")
     can_done: bool = Field(description="Whether you can press Done now: you opened it.")
     can_deploy: bool = Field(description="Whether you can press Deploy to live now.")
@@ -829,9 +869,18 @@ class Changes:
                 refused = await self._not_yours(current, person)
                 if refused is not None:
                     return refused
-                held = await self._copies.read(
-                    current.change_id, current.base_digest, current.copy_id
-                )
+                copy_id = current.copy_id
+                if copy_id is None:
+                    assert current.document is not None
+                    made = await self._copies.make(
+                        current.change_id, current.base_digest, current.document
+                    )
+                    if isinstance(made, SandboxRefused):
+                        return Refused(f"{COPY_REFUSED} {findings_of(made)[0]}")
+                    if isinstance(made, SandboxDidntAnswer):
+                        return Unavailable(SandboxDown().words)
+                    copy_id = made.workflow_id
+                held = await self._copies.read(current.change_id, current.base_digest, copy_id)
                 if isinstance(held, SandboxDidntAnswer):
                     return Unavailable(NOT_OPENED)
                 if held is None:
@@ -848,7 +897,7 @@ class Changes:
                     return put
                 await uow.conn.execute(
                     "UPDATE builder.changes SET document = NULL, digest = NULL, grade = NULL,"
-                    " findings = NULL, read_back_at = NULL WHERE change_id = %s",
+                    " findings = NULL, read_back_at = NULL, back_to = NULL WHERE change_id = %s",
                     (current.change_id,),
                 )
                 change_id = current.change_id
@@ -887,6 +936,74 @@ class Changes:
                 log.info("%s opened change %s of %s", person.user_id, change_id, use_case_id)
         return await self._viewed(change_id, person)
 
+    async def go_back(
+        self, use_case_id: str, version: int, person: Principal
+    ) -> ChangeView | Refused | NotFound:
+        """Roll back through Deploy to live, for a version that needs two Approvers (ADR 0070,
+        section 4): a change that holds that earlier version, word for word, tried on practice
+        systems as Done does. It needs no sandbox copy. Deploy to live then asks its Approvers.
+        Asked again while it is open, it answers the same. Only a version that was live
+        through the platform, as Roll back itself asks."""
+        async with self._db.connection("builder") as conn:
+            before = await _open_change(conn, use_case_id)
+        if before is not None:
+            await self._settle(before)
+        team = await self._rules.todays_rules()
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"change:{use_case_id}", alone=True)
+            live = await _live(uow.conn, use_case_id)
+            if isinstance(live, NotFound | Refused):
+                return live
+            if live.draft:
+                return Refused(DRAFT_DEPLOYS_ITSELF)
+            current = await _open_change(uow.conn, use_case_id, lock=True)
+            if current is None:
+                document = await _was_live(uow.conn, use_case_id, version)
+                if document is None or version >= live.version:
+                    return Refused(DONT_GO_BACK.format(version=version))
+                candidate = pin_for_tests(document)
+                graded = grade(candidate, team.error_workflow, team.time_zone, team.known)
+                if graded.grade != "can_run":
+                    return Refused(" ".join([FLAGGED, *[f.text for f in graded.stops][:1]]))
+                change_id = new_id("chg")
+                await uow.conn.execute(
+                    "INSERT INTO builder.changes (change_id, use_case_id, name, base_version,"
+                    " base_digest, opened_by, opened_at, back_to, document, digest, grade,"
+                    " findings, read_back_at)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        change_id,
+                        use_case_id,
+                        live.name,
+                        live.version,
+                        workflow_digest(live.document),
+                        person.user_id,
+                        uow.now,
+                        version,
+                        json(candidate),
+                        workflow_digest(candidate),
+                        graded.grade,
+                        json([f.text for f in graded.findings]),
+                        uow.now,
+                    ),
+                )
+                claimed = await self._simulations.claim(uow.conn, candidate, uow.now)
+                log.info(
+                    "%s goes back to version %d of %s, as change %s",
+                    person.user_id,
+                    version,
+                    use_case_id,
+                    change_id,
+                )
+            elif current.back_to == version:
+                change_id, claimed = current.change_id, None
+            else:
+                current = await self._with_deploy(current)
+                refused = await self._not_yours(current, person)
+                return refused or Refused(CHANGE_OPEN)
+        await self._simulations.start(claimed)
+        return await self._viewed(change_id, person)
+
     async def done(
         self, change_id: str, person: Principal
     ) -> ChangeView | Refused | Forbidden | NotFound | Unavailable:
@@ -922,6 +1039,7 @@ class Changes:
                 await held_lock.aclose()
                 now = await self._settled(change_id)
                 return NotFound() if now is None else await self._view_of(now, person)
+            assert row.copy_id is not None  # Only a copy that is open takes Done.
             if not await self._copies.give_back(change_id, row.base_digest, row.copy_id):
                 return Unavailable(NOT_READ)
             held = await self._copies.read(change_id, row.base_digest, row.copy_id)
@@ -1076,7 +1194,7 @@ class Changes:
             refined = workflow_digest(candidate)
             await uow.conn.execute(
                 "UPDATE builder.changes SET document = %s, digest = %s, grade = %s,"
-                " findings = %s, read_back_at = %s WHERE change_id = %s",
+                " findings = %s, read_back_at = %s, back_to = NULL WHERE change_id = %s",
                 (
                     json(candidate),
                     refined,
@@ -1161,7 +1279,7 @@ class Changes:
             # (ADR 0061, amended for I28).
             authors = await authors_after(conn, row.use_case_id, row.base_version, row.document)
         summary = wording_of((await self._report(row)).summary)
-        changes = [*changes_between(base, row.document), *await self._fixed(row)]
+        changes = [*what_changes(row, base), *await self._fixed(row)]
         return DeployAsk(
             drafted_id=row.change_id,
             revision=row.base_version + 1,
@@ -1254,6 +1372,7 @@ class Changes:
             stopped_version=row.base_version,
             authors=await self._parties(row, deploy.pressed_by),
             made="changed",
+            back_to=row.back_to,
         )
 
     async def ask(self, deploy: Deploy) -> DeployAsk | Stop:
@@ -1328,9 +1447,10 @@ class Changes:
         row = await self._settled(change_id)
         if row is None:
             return
-        if (
-            change_state(row, False) in OVER
-            and self._copies is not None
+        if change_state(row, False) not in OVER:
+            return
+        if row.copy_id is None or (
+            self._copies is not None
             and await self._copies.remove(change_id, row.base_digest, row.copy_id)
         ):
             await self._mark(change_id, "copy_removed_at = %(now)s")
@@ -1544,6 +1664,8 @@ class Changes:
         n8n, which goes live only after a yes. Only a setting the version in use didn't have
         says it was set in the sandbox."""
         assert row.document is not None
+        back = row.back_to
+        said = IN_SANDBOX_SAID if back is None else FROM_VERSION_SAID.format(version=back)
         cards = {c.card_id: c for c in await self._cards.list()}
         team = await self._rules.todays_rules()
         async with self._db.connection("builder") as conn:
@@ -1551,7 +1673,7 @@ class Changes:
         had = {
             (s.label, s.value) for s in workflow_report(SetUp("n8n", base, cards), team).settings
         }
-        report = workflow_report(SetUp("n8n", row.document, cards, IN_SANDBOX_SAID), team)
+        report = workflow_report(SetUp("n8n", row.document, cards, said), team)
         settings = tuple(
             replace(s, said=NOT_CHANGED_SAID) if (s.label, s.value) in had else s
             for s in report.settings
@@ -1573,7 +1695,7 @@ class Changes:
             use_case_id=row.use_case_id,
             base_version=row.base_version,
             made_by=names[row.opened_by],
-            changes=changes_between(base, row.document),
+            changes=what_changes(row, base),
             fixed=await self._fixed(row),
             checks=[
                 ChangeCheckView.model_validate(
@@ -1716,7 +1838,7 @@ class Changes:
         if row.document is not None:
             async with self._db.connection("builder") as conn:
                 base = await _version_document(conn, row.use_case_id, row.base_version)
-            changes = changes_between(base, row.document)
+            changes = what_changes(row, base)
         checks = await self._checks(row, state, writes)
         why_not_deploy = await self._why_not_deploy(row, state, checks, viewer, waits)
 
@@ -1757,6 +1879,7 @@ class Changes:
             if deploy is None or deploy.approval_id is None
             else deploy.approval_id,
             live_version=row.live_version,
+            back_to=row.back_to,
             reason=row.reason if row.ended_why == "declined" else None,
             can_done=yours and state == "open",
             can_deploy=can_deploy,
@@ -1908,6 +2031,21 @@ async def _version_document(conn: Connection, use_case_id: str, version: int) ->
     return cast(dict[str, Any], row["document"])
 
 
+async def _was_live(conn: Connection, use_case_id: str, version: int) -> dict[str, Any] | None:
+    """The version as it ran, when a record says it went live through the platform."""
+    row = await (
+        await conn.execute(
+            "SELECT document FROM builder.use_case_versions"
+            " WHERE use_case_id = %s AND version = %s",
+            (use_case_id, version),
+        )
+    ).fetchone()
+    if row is None or row["document"] is None:
+        return None
+    document = cast(dict[str, Any], row["document"])
+    return None if await counted(conn, use_case_id, run_digest(document)) is None else document
+
+
 _LIFE: Final = (
     "SELECT paused_at, paused_by, deleted_at, deleted_by, draft, changed_outside_at,"
     " changed_outside FROM builder.use_cases WHERE use_case_id = %s"
@@ -1917,7 +2055,7 @@ _COLUMNS: Final = (
     "change_id, use_case_id, name, base_version, base_digest, opened_by, opened_at, copy_id,"
     " document, digest, grade, findings, read_back_at, sent_by, sent_at, approval_id,"
     " approved_at, tried_at, test_run_id, test_draft, live_at, live_version, stays_paused,"
-    " test_failed_at, problem, ended_at, ended_why, reason, copy_removed_at"
+    " test_failed_at, problem, ended_at, ended_why, reason, copy_removed_at, back_to"
 )
 
 
@@ -1980,4 +2118,5 @@ def _from(r: Mapping[str, Any]) -> ChangeRow:
         ended_why=r["ended_why"],
         reason=r["reason"],
         copy_removed_at=r["copy_removed_at"],
+        back_to=r["back_to"],
     )

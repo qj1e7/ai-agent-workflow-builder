@@ -582,6 +582,16 @@ class Deploys:
         could = await self._approvals.could_approve(await parties())
         return Needs(TWO, risky, None if len(could) >= TWO else too_few(could))
 
+    async def to_go_back(self, document: Mapping[str, Any], record: Deploy | None) -> Needs | None:
+        """What going back to an earlier version needs, when Roll back can't put it back at once:
+        approval is on, it deletes something or changes who has access, and two people never
+        approved it, as when it went live with approval off or before ADR 0070 (section 4).
+        `record` is the newest that counts for it."""
+        approvers, risky = _asks(document, await self._off())
+        if approvers < TWO or (record is not None and len(record.approvers) >= TWO):
+            return None
+        return Needs(approvers, risky)
+
     async def press(self, pressing: Pressing, person: Principal) -> Deploy | Stop:
         """Deploy to live. With the switch on it asks an Approver, or two for a version that
         deletes or changes access; off, it goes at once. A version too few people could approve

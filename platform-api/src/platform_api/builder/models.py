@@ -919,6 +919,32 @@ type VersionMade = Literal[
 ]
 
 
+class HighRiskView(WireModel):
+    """One block that makes a version high risk (ADR 0070, section 2)."""
+
+    block: str
+    kind: Literal["delete", "access"]
+    words: str = Field(description="What it does, to show after the block's name.")
+
+
+class DeployNeedsView(WireModel):
+    """How many Approvers Deploy to live asks for a version (ADR 0070, section 3)."""
+
+    approvers: int = Field(
+        description="How many different Approvers must say yes, one after the other. 0 while "
+        "approval is off."
+    )
+    high_risk: list[HighRiskView] = Field(
+        description="Each block that deletes something or changes who has access, which is why it "
+        "needs two. Empty when it is not high risk."
+    )
+    too_few: bool = Field(
+        default=False,
+        description="Fewer than two people could approve it, so it can't be sent, and "
+        "why_not_deploy says who could.",
+    )
+
+
 class VersionView(WireModel):
     version: int
     at: AwareDatetime = Field(
@@ -967,6 +993,13 @@ class VersionView(WireModel):
     )
     rolled_back_to: int | None = Field(
         default=None, description="The version a roll back put back in use. Null otherwise."
+    )
+    needs: DeployNeedsView | None = Field(
+        default=None,
+        description="Set when going back to this version goes through Deploy to live: approval is "
+        "on, it deletes something or changes who has access, and two people never approved it "
+        "(ADR 0070). Roll back then opens a change that holds it, with its own call. Null when "
+        "Roll back puts it back at once.",
     )
     publisher_unknown: bool = Field(
         default=False,

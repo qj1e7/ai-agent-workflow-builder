@@ -64,6 +64,8 @@ class Beside:
     authors: frozenset[UserId]
     """Its parties, who join its runs (ADR 0026)."""
     made: Literal["fixed", "changed"]
+    back_to: int | None = None
+    """The earlier version it is, word for word, so it goes in use as a roll back to it."""
 
 
 class Subject(Protocol):
@@ -106,6 +108,7 @@ class Tries(Protocol):
         authors: frozenset[UserId],
         stopped_version: int,
         made: Literal["fixed", "changed"] = "fixed",
+        back_to: int | None = None,
     ) -> WentLive | Stop | TryAgain: ...
 
     async def put_back_in_use(self, use_case_id: str, tried: str, deploy_id: str) -> None:
@@ -200,6 +203,7 @@ class BesideDeploys:
                 beside.authors,
                 beside.stopped_version,
                 beside.made,
+                beside.back_to,
             )
             if isinstance(put, Stop | TryAgain):
                 return put

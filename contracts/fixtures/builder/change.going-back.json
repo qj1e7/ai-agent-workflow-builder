@@ -1,0 +1,52 @@
+{
+  "change_id": "chg_01JCHANGERELEASE",
+  "use_case_id": "uc_01JDRAFTRELEASE",
+  "name": "Release check",
+  "state": "read_back",
+  "said": "Going back to version 1.",
+  "base_version": 2,
+  "opened_by": "carol",
+  "opened_by_name": "Carol",
+  "opened_at": "2026-11-19T01:03:00Z",
+  "editor_url": null,
+  "changes": [
+    "Goes back to version 1, as it was.",
+    "Now runs every Monday at 9:00."
+  ],
+  "grade": "can_run",
+  "findings": [],
+  "simulation": {
+    "state": "running",
+    "started_at": "2026-11-17T01:03:00Z",
+    "case_seconds": 120,
+    "tried": 0,
+    "passed": 0,
+    "cases": [],
+    "not_tried": [],
+    "said": null,
+    "can_try_again": false
+  },
+  "approval_id": null,
+  "live_version": null,
+  "back_to": 1,
+  "reason": null,
+  "can_done": false,
+  "can_deploy": false,
+  "why_not_deploy": "Trying it on practice copies.",
+  "approval_off": false,
+  "needs": {
+    "approvers": 2,
+    "high_risk": [
+      {
+        "block": "Delete the old ticket",
+        "kind": "delete",
+        "words": "deletes something"
+      }
+    ],
+    "too_few": false
+  },
+  "can_discard": true,
+  "checks": [],
+  "fixed": [],
+  "refinement": null
+}

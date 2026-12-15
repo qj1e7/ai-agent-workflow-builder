@@ -28,9 +28,11 @@ from platform_api.builder.checks_before_deploy import (
 from platform_api.builder.deploys import (
     AFTER_THE_MOVE,
     GOING,
+    TWO,
     Carrying,
     Deploy,
     HowLive,
+    Needs,
     NotCarried,
     Systems,
     carry,
@@ -45,6 +47,7 @@ from platform_api.builder.deploys import (
 )
 from platform_api.builder.draft_tests import NOT_STARTED, TEST_GOING, TESTS_IT_FIRST, DraftTests
 from platform_api.builder.draft_tests import Refused as DraftTestRefused
+from platform_api.builder.drafted_workflows import needs_view
 from platform_api.builder.drafts import Drafts, TooManyDrafts
 from platform_api.builder.fixes import STALE
 from platform_api.builder.held_before import HeldBefore, held_before
@@ -221,6 +224,7 @@ from platform_api.orchestration import (
     card_bindings,
     cards_policy,
     grade,
+    high_risk,
     next_run,
     pins_digest,
     platform_stops,
@@ -568,6 +572,14 @@ class WayBack(Protocol):
         ...
 
 
+class GoingBack(Protocol):
+    """What Deploy to live says of an earlier version (`deploys.Deploys`), as Roll back asks."""
+
+    async def to_go_back(self, document: Mapping[str, Any], record: Deploy | None) -> Needs | None:
+        """Set when going back to it goes through Deploy to live."""
+        ...
+
+
 type NotWritten = N8nNotReady | DraftRefused | ChangedInN8n | HeldBefore
 type InN8nRefused = NotWritten | NotCarried
 """Why a change to an own workflow was not made: n8n did not take it, the checker refused the
@@ -604,8 +616,16 @@ NO_APPROVED_RECORD = (
 NOT_PUT_BACK = "n8n didn’t take the deployed version, so it stays off. Try again."
 NOT_AS_APPROVED = "n8n didn’t keep the deployed version as written, so it stays off. Try again."
 
+
+@dataclass(frozen=True)
+class NeedsDeployToLive:
+    """Going back to this version needs two Approvers, so it goes through Deploy to live as a
+    change that holds it (`Changes.go_back`), never at once (ADR 0070, section 4)."""
+
+
 type Republished = (
     UseCaseView
+    | NeedsDeployToLive
     | NoSuchVersion
     | NotApproved
     | InUseChanged
@@ -851,6 +871,7 @@ class Builder:
         self._when_deleted: list[Callable[[str, UserId], Awaitable[None]]] = []
         self._when_draft_changed: list[Callable[[str], Awaitable[None]]] = []
         self._way_back: WayBack | None = None
+        self._going_back: GoingBack | None = None
         self._draft_tests: DraftTests | None = None
         self.sweep = (
             None
@@ -1213,6 +1234,24 @@ class Builder:
         for a workflow off for a system that moved."""
         self._way_back = way_back
 
+    def serve_going_back(self, going_back: GoingBack) -> None:
+        """Deploy to live, made after the builder, which says when going back to an earlier
+        version needs it (ADR 0070, section 4)."""
+        self._going_back = going_back
+
+    async def _needs_to_go_back(
+        self, conn: Connection, use_case_id: str, document: Mapping[str, Any]
+    ) -> Needs | None:
+        """Set when Roll back can't put this version back at once. Never at once for a high-risk
+        one while nothing says whether approval is on."""
+        risky = high_risk(document)
+        if not risky:
+            return None
+        if self._going_back is None:
+            return Needs(TWO, risky)
+        record = await counted(conn, use_case_id, run_digest(document))
+        return await self._going_back.to_go_back(document, record)
+
     async def restore_use_case(
         self, use_case_id: str, principal: Principal
     ) -> UseCaseView | TooLate | N8nNotReady | NotSafe | HeldBefore | None:
@@ -1330,13 +1369,24 @@ class Builder:
             if not isinstance(state, Draft | On | Paused | ChangedOutside):
                 return None
             versions = await versions_of(conn, use_case_id)
+            needs: dict[int, Needs] = {}
+            for version in versions[1:] if not isinstance(state, Draft) else ():
+                if version.held is None:
+                    continue
+                found = await self._needs_to_go_back(conn, use_case_id, version.held.document)
+                if found is not None:
+                    needs[version.number] = found
         # A draft runs nothing until Deploy to live puts it live, so none of its versions is in
         # use. Its versions are listed all the same, so an edit kept as one shows (walk, I1).
         running = None if isinstance(state, Draft) else row["current_version"]
         befores = [*versions[1:], None]
         return VersionList(
             versions=[
-                version_view(version, running, before)
+                version_view(version, running, before).model_copy(
+                    update={"needs": needs_view(needs[version.number])}
+                    if version.number in needs
+                    else {}
+                )
                 for version, before in zip(versions, befores, strict=True)
             ]
         )
@@ -1630,6 +1680,8 @@ class Builder:
             if not stale and held != current.held:
                 if await counted(uow.conn, use_case_id, run_digest(held.document)) is None:
                     return NotApproved()
+                if await self._needs_to_go_back(uow.conn, use_case_id, held.document) is not None:
+                    return NeedsDeployToLive()
                 if (refused := await self.why_not_live(held.document, writes=writes)) is not None:
                     return HeldBefore(refused)
                 live = is_on(state)
@@ -2812,6 +2864,7 @@ class Builder:
         authors: frozenset[UserId],
         stopped_version: int,
         made: Literal["fixed", "changed"] = "fixed",
+        back_to: int | None = None,
     ) -> WentLive | str:
         """Once its test run passed, the new version becomes the version in use: n8n publishes
         the draft the test run tried, under the version compare. Its authors are its parties and
@@ -2820,7 +2873,8 @@ class Builder:
         Operator paused stays paused, with the new version ready for when someone resumes it. One
         the versions sweep turned off because it was changed outside the platform goes back to
         how it was before, on, or paused if an Operator had paused it: an Approver's yes to a
-        version made from the approved one is the way back (ADR 0058, decision 5). Only while the
+        version made from the approved one is the way back (ADR 0058, decision 5). With `back_to`
+        it is that earlier version again, kept as a roll back to it with its authors. Only while the
         version it was made from is still in use, checked under the workflow's lock in the
         transaction that adds the version: else STALE, and nothing changes. Answers why not in
         words."""
@@ -2837,8 +2891,10 @@ class Builder:
                 return STALE
             if (held := await held_before(uow.conn, use_case_id)) is not None:
                 return held.words
-            current = (await versions_of(uow.conn, use_case_id))[0]
+            versions = await versions_of(uow.conn, use_case_id)
+            current = versions[0]
             assert current.held is not None
+            source = next((v for v in versions if v.number == back_to), current)
             after = went_live(state)
             live = is_on(after)
             expected = Expected(trying.draft, current.held.version_id if is_on(state) else None)
@@ -2852,19 +2908,21 @@ class Builder:
             if isinstance(put, ChangedInN8n):
                 return CHANGED_IN_N8N
             fixed = Held(put.version_id, put.document, "can_run")
-            also = [*(Publication(a, "portal") for a in sorted(authors)), *authors_of(current)]
+            also = [*(Publication(a, "portal") for a in sorted(authors)), *authors_of(source)]
             version = await add_version(
                 uow,
                 use_case_id,
                 current.number,
-                current.number,
+                source.number,
                 fixed,
-                Made(made, by, "page"),
+                Made(made, by, "page")
+                if back_to is None
+                else Made("rolled_back", by, "page", back_to),
                 Publication(by, "portal") if live else None,
                 list(dict.fromkeys(also)),
                 put.draft,
             )
-            await settle(uow.conn, use_case_id, version, current.number, sorted(authors))
+            await settle(uow.conn, use_case_id, version, source.number, sorted(authors))
             if after != state:
                 columns = to_columns(after)
                 await uow.conn.execute(

@@ -32,6 +32,7 @@ from platform_api.builder.service import (
     NO_APPROVED_RECORD,
     NOT_CHANGED_OUTSIDE,
     InN8nRefused,
+    NeedsDeployToLive,
     NoApprovedRecord,
     NotChangedOutside,
     NotDeployed,
@@ -68,6 +69,10 @@ IN_USE_CHANGED = "Another version is in use by now, so nothing changed."
 NOT_APPROVED = (
     "This version never went live through the platform, so it can’t be put in use again. Make "
     "a copy in n8n to change the workflow, and deploy the change to live."
+)
+NEEDS_DEPLOY_TO_LIVE = (
+    "Going back to this version needs two Approvers now, so nothing changed. Press Roll back "
+    "again to send it for approval."
 )
 DELETED_IN_N8N = "This workflow was deleted in n8n, so it can’t change there."
 CHANGED_IN_N8N = "Changed again since, in n8n. Nothing was saved."
@@ -483,6 +488,8 @@ def _republished(answer: Republished | None) -> UseCaseView:
             raise HTTPException(404, NO_SUCH_VERSION)
         case UseCaseView() as view:
             return view
+        case NeedsDeployToLive():
+            raise HTTPException(409, NEEDS_DEPLOY_TO_LIVE)
         case refused:
             raise refused_in_n8n(refused)
 
@@ -491,8 +498,8 @@ REPUBLISH_REFUSED = error_response(
     f"{IN_USE_CHANGED} Or: {CHANGED_IN_N8N} Or: {NOT_PUT_IN_USE} Or: {DELETED_IN_N8N}"
 )
 ROLLBACK_REFUSED = error_response(
-    f"{IN_USE_CHANGED} Or: {NOT_APPROVED} Or: {CHANGED_IN_N8N} Or: {NOT_PUT_IN_USE} Or: "
-    f"{DELETED_IN_N8N}"
+    f"{IN_USE_CHANGED} Or: {NOT_APPROVED} Or: {NEEDS_DEPLOY_TO_LIVE} Or: {CHANGED_IN_N8N} Or: "
+    f"{NOT_PUT_IN_USE} Or: {DELETED_IN_N8N}"
 )
 
 
@@ -506,7 +513,9 @@ ROLLBACK_REFUSED = error_response(
     "4), and that passes the safety check now, is put back. A paused workflow stays paused, and "
     "the version is in use once it is resumed. The caller is its publisher, and whoever "
     "published the version it puts back joins every run of it, so neither can approve one. "
-    "Rolling back again answers the same.",
+    "Rolling back again answers the same. A version that deletes something or changes who has "
+    "access, and that two people never approved, is refused while approval is on: it goes "
+    "through Deploy to live, as a change that holds it (ADR 0070).",
     responses={
         **OPERATORS_ONLY,
         404: error_response("No such workflow, or it is deleted, or no such version"),

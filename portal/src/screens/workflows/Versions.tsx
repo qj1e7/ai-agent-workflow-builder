@@ -1,9 +1,11 @@
 import { useId, useState } from 'react'
 import type { UseCaseView, VersionView } from '../../api/types'
 import { useErrorWords } from '../../api/context'
+import { useGoBack } from '../../api/changeQueries'
 import { useRollback, useVersions } from '../../api/workflowQueries'
 import { Button } from '../../ui/Button'
-import { backToVersionToast } from './n8nChange'
+import { needsWords } from '../drafted/drafted'
+import { backToVersionToast, goingBackToast } from './n8nChange'
 import { versionLine } from './workflow'
 import styles from './Workflows.module.css'
 
@@ -23,10 +25,15 @@ interface VersionsProps {
  * undone on the chat's edit card, so a workflow on the shared n8n workflow shows no Roll back. Nor does one someone has open in
  * n8n, where the platform would refuse it. A draft lists its versions too, so an edit kept from the sandbox shows, with none in
  * use and no Roll back, which the platform refuses for a draft (walk, 12 Dec 2026).
+ *
+ * A version that needs two Approvers says so before the press (ADR 0070). Roll back then opens a change that holds it, and the page's
+ * change banner takes it on from there. Nothing goes live on that press.
  */
 export function Versions({ useCase, now, nameOf, operator, say }: VersionsProps) {
   const versions = useVersions(useCase.use_case_id, useCase.version)
   const rollback = useRollback()
+  const goBack = useGoBack(useCase.use_case_id)
+  const busy = rollback.isPending || goBack.isPending
   const words = useErrorWords()
   const [problem, setProblem] = useState<string | null>(null)
   const [pressed, setPressed] = useState<number | null>(null)
@@ -34,8 +41,19 @@ export function Versions({ useCase, now, nameOf, operator, say }: VersionsProps)
   const draft = useCase.state === 'draft'
   if (useCase.version < 2) return null
   const rollBackTo = (version: VersionView) => {
-    if (rollback.isPending) return
+    if (busy) return
     setPressed(version.version)
+    const onError = (error: unknown) => setProblem(words(error))
+    if (version.needs) {
+      goBack.mutate(version.version, {
+        onSuccess: () => {
+          setProblem(null)
+          say(goingBackToast(version.version))
+        },
+        onError,
+      })
+      return
+    }
     rollback.mutate(
       { useCaseId: useCase.use_case_id, version: version.version, inUse: useCase.version, via: 'page' },
       {
@@ -43,7 +61,7 @@ export function Versions({ useCase, now, nameOf, operator, say }: VersionsProps)
           setProblem(null)
           say(backToVersionToast(version.version, view.version))
         },
-        onError: (error) => setProblem(words(error)),
+        onError,
       },
     )
   }
@@ -60,10 +78,11 @@ export function Versions({ useCase, now, nameOf, operator, say }: VersionsProps)
                   {version.running ? ', in use' : ''}
                 </b>
                 <span className={styles['sub']}>{versionLine(version, now, nameOf)}</span>
+                {operator && version.needs ? <span className={styles['sub']}>{needsWords(version.needs)}</span> : null}
               </span>
               {operator && !draft && !version.running && version.grade ? (
                 <span className={styles['rowBtns']}>
-                  <Button loading={rollback.isPending && pressed === version.version} onClick={() => rollBackTo(version)}>
+                  <Button loading={busy && pressed === version.version} onClick={() => rollBackTo(version)}>
                     Roll back<span className="visually-hidden"> to version {version.version}</span>
                   </Button>
                 </span>

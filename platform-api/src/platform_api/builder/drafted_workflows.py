@@ -115,7 +115,6 @@ from platform_api.builder.drafted_views import (
     DraftedState,
     DraftedWorkflowView,
     FixEvidenceView,
-    HighRiskView,
     ListedState,
     RefinementView,
     SandboxState,
@@ -125,7 +124,7 @@ from platform_api.builder.drafted_views import (
 )
 from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.layout import BUILT_IN_SANDBOX, DraftedLayout, Maker, lay_out_drafted
-from platform_api.builder.models import ApprovalStepView, DeployKind, DeploySubject
+from platform_api.builder.models import ApprovalStepView, DeployKind, DeploySubject, HighRiskView
 from platform_api.builder.n8n_draft import approval_steps, blocks_of
 from platform_api.builder.names import free_name, names_in_use
 from platform_api.builder.place_links import (

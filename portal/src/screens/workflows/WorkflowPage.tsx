@@ -221,8 +221,11 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const [said, setSaid] = useState<Said | null>(null)
   const focusAfterSwitch = useFocusAfterSwitch(useCase.state, moreButton)
   const n8nAccess = me.n8n_access === true
-  const sandbox = sandboxOf(useWorkflowChange(id))
-  const offer = sandbox.kind === 'offered' ? sandbox.offer : null
+  const newest = useWorkflowChange(id)
+  const sandbox = sandboxOf(newest)
+  // Roll back to a version that needs two Approvers opens a change with no sandbox copy (ADR 0070), so its banner shows where no sandbox is linked too.
+  const goesBack = newest.data?.change?.back_to != null ? newest.data : null
+  const offer = sandbox.kind === 'offered' ? sandbox.offer : goesBack
   const openSandbox = useOpenSandbox(id)
   useArrivalScroll()
   useSweepOnFocus(viewer.operator, id)
@@ -240,7 +243,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const outside = useCase.state === 'changed_outside'
   const again = useDeployAgain(id, outside)
   const deployAgain = useDeployAgainPress(id)
-  const base = bannerOf({ useCase, viewer, now, nameOf, sandbox: offer !== null })
+  const base = bannerOf({ useCase, viewer, now, nameOf, sandbox: sandbox.kind === 'offered' })
   const banner = outside && !again.isError ? movedBanner(base, again.data ?? null, useCase.changed_outside ?? [], viewer) : base
   const ask = askStepOf(useCase)
   const wentLive = isDraft ? null : wentLiveWords(useCase, now, nameOf)

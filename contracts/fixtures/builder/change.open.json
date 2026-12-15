@@ -15,6 +15,7 @@
   "simulation": null,
   "approval_id": null,
   "live_version": null,
+  "back_to": null,
   "reason": null,
   "can_done": true,
   "can_deploy": false,

@@ -283,6 +283,7 @@ class Tries:
         authors: frozenset[UserId],
         stopped_version: int,
         made: Literal["fixed", "changed"] = "fixed",
+        back_to: int | None = None,
     ) -> WentLive | Stop | TryAgain:
         if await self._newer(use_case_id, stopped_version):
             return Stop(NEWER_CAME_FIRST)

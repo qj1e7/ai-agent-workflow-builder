@@ -90,7 +90,7 @@ Those 303 operations belong to only ten blocks. GitLab, which Settings offers, h
 - Everything else about Deploy to live stays: the stops of ADR 0061, section 5, the practice cases, the checks before deploy, the live check, the read-back and the real test run. No Approver doesn't mean no checks.
 - The level covers every path ADR 0061, section 1, sends through Deploy to live: a draft, a Planner layout, a change, a fix, and Deploy to live again.
 - **Deploy to live again** always needs at least one Approver while approval is on, even for a version that only reads and reports. It comes after a system or the Tell flow moved, so someone other than the person who moved it looks at the new place.
-- **Roll back and Undo** still need no approval, with one exception. While approval is on, going back to a high-risk version that two people never approved goes through Deploy to live. It may have gone live while approval was off, or before this ADR. The other paths that put back the version in use, or change no step, stay as they are.
+- **Roll back and Undo** still need no approval, with one exception. While approval is on, going back to a high-risk version that two people never approved goes through Deploy to live. It may have gone live while approval was off, or before this ADR. The other paths that put back the version in use, or change no step, stay as they are. Undo is one of them, since it only puts back when a workflow runs. Roll back opens a change that holds the older version, and that change goes through Deploy to live like any other.
 
 ### 5. Many records: asked during the run
 
@@ -134,7 +134,7 @@ The step itself never changes the level. A workflow that removes access after an
   - ADR 0063, section 5: its reasons stand. Deploy to live again after a Tell flow moved still needs an Approver.
   - `AGENTS.md`, Product safety rules: the first rule names the three choices and the levels. "A run waits for Approvers only at an Ask an Approver step" adds the condition, and so does the write gateway's rule. "Log every deploy with who approved it, or that approval was off" adds "or that it needed none, and why". Principle 6, there and in `docs/design/ai-native-principles.md`, changes to match.
   - `GLOSSARY.md`: Approval switch becomes Approval control. Risk level is new. Deploy approval says one or two Approvers.
-- **Until issue #515 builds it all,** the app keeps the switch. On asks two Approvers for a version that deletes or changes access and one for any other, and Off asks none. Going back to a high-risk version through Roll back still asks nobody.
+- **Until issue #515 builds it all,** the app keeps the switch. On asks two Approvers for a version that deletes or changes access and one for any other, and Off asks none.
 - **Teams need enough Approvers.** ADR 0069 keeps at least two. If one of them makes a workflow that deletes, only one is left to approve it, so that team needs a third.
 - **The default gets stricter.** On a platform that never touches the control, a workflow that deletes or changes access needs two Approvers from the day this ships. One that is already live keeps running, and needs two at its next deploy.
 - **Screens.** The control, the level on a draft, and the page for the first and the second Approver are drawn in the chat-first sketch before they are built.

@@ -16,6 +16,8 @@ from platform_api.builder.changes import (
     CHECK_WORDS,
     DECLINED,
     DONE_FIRST,
+    GOES_BACK,
+    GOING_BACK,
     LIVE,
     OPEN,
     READ_BACK,
@@ -49,6 +51,7 @@ from platform_api.contracts.drafted_stories import (
     CAROL,
     ERROR_WORKFLOW,
     KNOWN,
+    NEEDS_TWO,
     SANDBOX_COPY,
     SANDBOX_EDITOR,
     SIMULATED,
@@ -173,7 +176,6 @@ def change_fixtures() -> dict[str, WireModel]:
             "editor_url": None,
             "changes": lines,
             "grade": report.grade,
-            "approvers": 1,
             "simulation": simulation("running"),
             "can_done": False,
             "why_not_deploy": SIMULATING,
@@ -196,6 +198,26 @@ def change_fixtures() -> dict[str, WireModel]:
             "approval_id": APPROVAL_ID,
             "can_deploy": False,
             "why_not_deploy": and_meanwhile(SENT, On(), 1, until_yes=True),
+        }
+    )
+    # Roll back to version 1 from version 2 (ADR 0070): version 1 deletes something, and it went
+    # live before two people had to approve that.
+    going_back = read_back.model_copy(
+        update={
+            "said": GOING_BACK.format(version=1),
+            "base_version": 2,
+            "back_to": 1,
+            "changes": [GOES_BACK.format(version=1), *changes_between(changed, live)],
+            "needs": NEEDS_TWO,
+        }
+    )
+    goes_back = going_back.model_copy(
+        update={
+            "state": "checked",
+            "said": checked.said,
+            "simulation": PASSED,
+            "can_deploy": True,
+            "why_not_deploy": None,
         }
     )
     approval_off = checked.model_copy(update={"approval_off": True})
@@ -333,6 +355,8 @@ def change_fixtures() -> dict[str, WireModel]:
             }
         ),
         "builder/change.waiting.json": waiting,
+        "builder/change.going-back.json": going_back,
+        "builder/change.goes-back.json": goes_back,
         "builder/change.approval-off.json": approval_off,
         "builder/change.deploying-approval-off.json": deploying_off,
         "builder/deploy-approval.change.bob.json": page,

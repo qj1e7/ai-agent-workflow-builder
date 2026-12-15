@@ -46,6 +46,7 @@ from platform_api.builder.redeploys import DEPLOYING as DEPLOYING_AGAIN
 from platform_api.builder.redeploys import WAITING as WAITS_FOR_AN_APPROVER_AGAIN
 from platform_api.contracts.cards_stories import INSTRUCTION, USE_CASE_NAME, VALUES
 from platform_api.contracts.cards_stories import USE_CASE as AGENT_USE_CASE
+from platform_api.contracts.drafted_stories import NEEDS_TWO
 from platform_api.contracts.stories import (
     ALICE,
     BOB,
@@ -211,6 +212,14 @@ VERSIONS = VersionList(versions=[CHANGED, FIRST])
 VERSIONS_UNDONE = VersionList(
     versions=[UNDONE, CHANGED.model_copy(update={"running": False}), FIRST]
 )
+VERSIONS_NEED_TWO = VersionList(
+    versions=[
+        CHANGED.model_copy(update={"grade": "can_run"}),
+        FIRST.model_copy(update={"grade": "can_run", "needs": NEEDS_TWO}),
+    ]
+)
+"""Version 1 deletes something and two people never approved it, so Roll back to it goes through
+Deploy to live (ADR 0070)."""
 SCHEDULED_BY_ALICE = USE_CASE_SCHEDULE.model_copy(
     update={"day": "monday", "at": "08:00", "owner_name": "Alice", "held": None}
 )
@@ -466,6 +475,7 @@ def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
         "builder/use-case.undone.json": UNDONE_USE_CASE,
         "builder/versions.json": VERSIONS,
         "builder/versions.undone.json": VERSIONS_UNDONE,
+        "builder/versions.needs-two.json": VERSIONS_NEED_TWO,
         "builder/agent-use-case.off.in.json": SET_UP_OFF,
         "builder/agent-use-case.off.created.json": SET_UP_IN_N8N,
         "builder/use-case.draft.json": DRAFT_USE_CASE,

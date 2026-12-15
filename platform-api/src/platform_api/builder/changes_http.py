@@ -84,6 +84,21 @@ async def open_a_change(
     return _answered(await _here(changes).open(use_case_id, principal), NO_SUCH)
 
 
+@router.post(
+    "/use-cases/{use_case_id}/versions/{version}/change",
+    description="Roll back through Deploy to live, for a version whose needs is set: it deletes "
+    "something or changes who has access, and two people never approved it (ADR 0070). It opens a "
+    "change that holds that earlier version as it was, tries it on practice copies, and answers "
+    "it. Nothing goes live: Deploy to live then asks its Approvers, as for any change. Asking "
+    "again answers the same change. 409, with words to show, while another change is open.",
+    responses={**OPERATORS_ONLY, 404: NOT_FOUND, **REFUSED},
+)
+async def go_back_through_deploy(
+    use_case_id: str, version: int, principal: WorkflowOperator, changes: CurrentChanges
+) -> ChangeView:
+    return _answered(await _here(changes).go_back(use_case_id, version, principal), NO_SUCH)
+
+
 @router.get(
     "/changes/{change_id}",
     description="A change as it stands, in one state with code's words for it, and what differs "
