@@ -6,9 +6,8 @@ import { useMarkDone, useMe, useMockJiraTickets } from '../../api/queries'
 import type { MockJiraTicket } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { useFocusWhenReady } from '../../ui/focus'
-import { createdWords, detailsId, EMPTY_WORDS, LOAD_WORDS, missingWords, newestFirst, pressMarkDone, showMarkDone } from './tickets'
+import { createdOn, detailsId, EMPTY_WORDS, LOAD_WORDS, groupTickets, missingWords, pressMarkDone, showMarkDone } from './tickets'
 import styles from './Jira.module.css'
-import { Pill } from '../../ui/Pill'
 
 const STATUS_ID = 'jira-status'
 
@@ -26,34 +25,32 @@ function TicketRow({ ticket, open, operator, marking, onToggle, onMarkDone }: Ro
   const bodyId = `ticket-body-${ticket.key}`
   return (
     <li className={styles['row']} data-ticket={ticket.key} data-open={open || undefined}>
-      <div className={styles['main']}>
-        <h2>
-          <span className={styles['key']}>{ticket.key}</span>
-          {ticket.title}
-        </h2>
-        <div className={styles['meta']}>
-          <Pill tone={done ? 'ok' : 'off'} data-done={done || undefined}>
-            {ticket.status}
-          </Pill>
-          <span>{createdWords(ticket.created_at)}</span>
-          {ticket.run_id ? (
-            <Link to={`/runs/${ticket.run_id}`}>
-              See the run
-              <span className="visually-hidden"> that created {ticket.key}</span>
-            </Link>
-          ) : null}
-        </div>
-      </div>
-      <div className={styles['acts']}>
-        <Button id={detailsId(ticket.key)} aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
-          {open ? 'Hide details' : 'Details'}
-          <span className="visually-hidden"> of {ticket.key}</span>
-        </Button>
+      <div className={styles['head']}>
+        <span className={styles['key']}>{ticket.key}</span>
+        <h3 className={styles['title']} data-done={done || undefined}>
+          {/* The button's ::after covers the row, so a click anywhere opens the details. The link and Mark done sit above it. */}
+          <button type="button" id={detailsId(ticket.key)} className={styles['toggle']} aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
+            {ticket.title}
+          </button>
+        </h3>
+        {ticket.run_id ? (
+          <Link className={styles['run']} to={`/runs/${ticket.run_id}`}>
+            from a run
+            <span className="visually-hidden"> that created {ticket.key}</span>
+          </Link>
+        ) : (
+          <span />
+        )}
+        <span className={styles['date']}>{createdOn(ticket.created_at)}</span>
         {showMarkDone(ticket, operator) ? (
-          <Button variant="primary" loading={marking} onClick={onMarkDone}>
-            Mark done<span className="visually-hidden"> {ticket.key}</span>
-          </Button>
-        ) : null}
+          <span className={styles['mark']}>
+            <Button loading={marking} onClick={onMarkDone}>
+              Mark done<span className="visually-hidden"> {ticket.key}</span>
+            </Button>
+          </span>
+        ) : (
+          <span />
+        )}
       </div>
       {open ? (
         <p className={styles['body']} id={bodyId}>
@@ -79,10 +76,10 @@ function Loaded({ tickets, operator, openKey }: LoadedProps) {
   const mark = useMarkDone()
   const latch = useLatch()
   const words = useErrorWords()
-  const rows = newestFirst(tickets)
+  const groups = groupTickets(tickets)
   const missing = openKey !== undefined && !tickets.some((ticket) => ticket.key === openKey)
 
-  // After Mark done the button is gone, so focus moves to the same ticket's Details button once the row reads Done.
+  // After Mark done the button is gone, so focus moves to the same ticket's title once it reads Done.
   const focusAfter = useFocusWhenReady(marked !== null && tickets.some((ticket) => ticket.key === marked && ticket.status === 'Done'), () =>
     document.getElementById(detailsId(marked ?? '')),
   )
@@ -124,31 +121,38 @@ function Loaded({ tickets, operator, openKey }: LoadedProps) {
           {problem}
         </p>
       ) : null}
-      {rows.length === 0 ? (
+      {groups.length === 0 ? (
         <div className={styles['empty']}>
           <b>No tickets</b>
           <span>{EMPTY_WORDS}</span>
         </div>
       ) : (
-        <ul className={styles['list']} aria-label="Tickets, newest first">
-          {rows.map((ticket) => (
-            <TicketRow
-              key={ticket.key}
-              ticket={ticket}
-              open={opened.has(ticket.key)}
-              operator={operator}
-              marking={marking === ticket.key}
-              onToggle={() =>
-                setOpened((before) => {
-                  const next = new Set(before)
-                  if (!next.delete(ticket.key)) next.add(ticket.key)
-                  return next
-                })
-              }
-              onMarkDone={() => press(ticket.key)}
-            />
-          ))}
-        </ul>
+        groups.map((group) => (
+          <section key={group.status} className={styles['group']} aria-labelledby={`jira-group-${group.status.replace(/\W+/g, '-')}`}>
+            <h2 id={`jira-group-${group.status.replace(/\W+/g, '-')}`}>
+              {group.name} <span>· {group.tickets.length}</span>
+            </h2>
+            <ul className={styles['list']}>
+              {group.tickets.map((ticket) => (
+                <TicketRow
+                  key={ticket.key}
+                  ticket={ticket}
+                  open={opened.has(ticket.key)}
+                  operator={operator}
+                  marking={marking === ticket.key}
+                  onToggle={() =>
+                    setOpened((before) => {
+                      const next = new Set(before)
+                      if (!next.delete(ticket.key)) next.add(ticket.key)
+                      return next
+                    })
+                  }
+                  onMarkDone={() => press(ticket.key)}
+                />
+              ))}
+            </ul>
+          </section>
+        ))
       )}
     </>
   )
