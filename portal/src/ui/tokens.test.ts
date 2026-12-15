@@ -92,9 +92,6 @@ const TEXT_ON: readonly (readonly [text: string, background: string])[] = [
   ['on-ink', 'rail-active'],
   ['rail-count-text', 'rail-count'],
   ['alert-text', 'alert-bg'],
-  ['mock-ink', 'mock-bg'],
-  ['mock-dim', 'mock-bg'],
-  ['mock-on-ink', 'mock-on'],
   ['on-ink', 'teams'],
   ['on-ink', 'lead'],
   ...['surface', 'bg-app'].flatMap((ground) => [
@@ -127,8 +124,6 @@ const MARK_ON: readonly (readonly [mark: string, background: string])[] = [
   ...['surface', 'bg-app', 'sunk'].map((ground) => ['focus', ground] as const),
   ['focus-on-rail', 'rail-bg'],
   ['focus-on-rail', 'rail-active'],
-  ['mock-ink', 'rail-bg'],
-  ['mock-ink', 'mock-bg'],
   ['edge', 'surface'],
   ['edge', 'bg-app'],
   ...['ok', 'wait-line', 'stop', 'run', 'off'].flatMap((mark) => [
