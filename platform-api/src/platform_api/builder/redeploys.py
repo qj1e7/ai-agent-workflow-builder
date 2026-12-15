@@ -267,7 +267,7 @@ class Redeploys:
             if going is not None and await self._out_of_date(going):
                 await self._approvals.withdraw_waiting(again_of(use_case_id))
                 await self._deploys.withdraw(going, person.user_id)
-            await self._deploys.press(
+            pressed = await self._deploys.press(
                 Pressing(
                     use_case_id=use_case_id,
                     subject_id=again_of(use_case_id),
@@ -278,6 +278,8 @@ class Redeploys:
                 ),
                 person,
             )
+            if isinstance(pressed, Stop):
+                return Refused(pressed.words)
         found = await self.view(use_case_id)
         assert found is not None
         return found

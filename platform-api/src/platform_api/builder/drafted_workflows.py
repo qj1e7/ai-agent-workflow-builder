@@ -1410,7 +1410,7 @@ class DraftedWorkflows:
                     "drafted %s revision %d no longer matches its digest", drafted_id, revision
                 )
                 return Refused(COULDNT_DRAFT)
-            await self._deploys.press(
+            pressed = await self._deploys.press(
                 Pressing(
                     use_case_id=kept.use_case_id,
                     subject_id=drafted_id,
@@ -1421,6 +1421,8 @@ class DraftedWorkflows:
                 ),
                 person,
             )
+            if isinstance(pressed, Stop):
+                return Refused(pressed.words)
         return await self._viewed(drafted_id, person)
 
     async def answer(

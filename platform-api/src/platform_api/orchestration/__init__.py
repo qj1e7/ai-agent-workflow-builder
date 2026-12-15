@@ -279,6 +279,7 @@ from platform_api.orchestration.repository_pins import (
     pins_json,
     pins_of,
 )
+from platform_api.orchestration.risk_level import Reason, high_risk
 from platform_api.orchestration.run_gist import RunGist
 from platform_api.orchestration.runs import state_name
 from platform_api.orchestration.sandbox import (
@@ -677,6 +678,8 @@ __all__ = [
     "Deployed",
     "RanVersion",
     "RanWith",
+    "Reason",
+    "high_risk",
     "SettingsCheck",
     "Linked",
     "ReadFailed",

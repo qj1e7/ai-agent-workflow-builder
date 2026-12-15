@@ -220,6 +220,10 @@ class SetUpNotice:
     link: str
     open_url: str
     not_deciding: tuple[str, ...] = ()
+    approvers: int = 1
+    """How many Approvers it asks, one after the other."""
+    approved_first: tuple[str, ...] = ()
+    """Who approved it already, when it came to need one more."""
 
 
 Identity = NewType("Identity", str)

@@ -1399,7 +1399,7 @@ class Fixes:
             again = await self._reread(row)
             if fix_state(again, uow.now) == "dropped":
                 return Refused(said(again, "dropped"))
-            await self._deploys.press(
+            pressed = await self._deploys.press(
                 Pressing(
                     use_case_id=row.use_case_id,
                     subject_id=fix_id,
@@ -1410,6 +1410,8 @@ class Fixes:
                 ),
                 person,
             )
+            if isinstance(pressed, Stop):
+                return Refused(pressed.words)
         log.info("%s pressed Deploy to live on fix %s", person.user_id, fix_id)
         return await self._viewed(fix_id)
 

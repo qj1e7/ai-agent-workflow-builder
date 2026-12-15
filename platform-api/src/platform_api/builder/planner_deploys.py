@@ -256,7 +256,7 @@ class PlannerDeploys:
                 return Refused(view.why_not_deploy or DEPLOYING)
             if drawn is not None and drawn != workflow_digest(layout.document):
                 return Refused(NOT_AS_DRAWN)
-            await self._deploys.press(
+            pressed = await self._deploys.press(
                 Pressing(
                     use_case_id=use_case_id,
                     subject_id=use_case_id,
@@ -267,6 +267,8 @@ class PlannerDeploys:
                 ),
                 person,
             )
+            if isinstance(pressed, Stop):
+                return Refused(pressed.words)
         found = await self.view(use_case_id, person)
         assert found is not None
         return found

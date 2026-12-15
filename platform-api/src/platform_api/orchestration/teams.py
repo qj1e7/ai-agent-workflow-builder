@@ -13,7 +13,7 @@ TextBlock. The card holds only what the notice holds, so no token or key can rea
 import re
 import unicodedata
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any, Final, Literal, cast
 
@@ -298,6 +298,12 @@ def approval_card(notice: ApprovalNotice) -> AdaptiveCard:
 def _decided(outcome: ApprovalOutcome) -> str:
     if outcome.verdict == "approved":
         return f"Approved by {listed(outcome.by)}"
+    if outcome.approved_first and outcome.verdict != "declined":
+        # The first of two Approvers said yes, and it ended before the second one did.
+        ended = _decided(replace(outcome, approved_first=()))
+        ended = ended.removesuffix(" before an answer").replace("Nobody", "Nobody else")
+        first = ", then ".join(outcome.approved_first)
+        return f"Approved by {first}, then {ended[0].lower()}{ended[1:]}"
     if outcome.verdict == "cancelled":
         return "Deleted before an answer"
     if outcome.verdict == "closed":
@@ -336,11 +342,24 @@ def _outcome_blocks(outcome: ApprovalOutcome) -> list[CardElement]:
 
 
 WHO_CAN_DECIDE: Final = "Any Approver who is not part of this workflow"
+ONE_DECIDES: Final = "Nothing goes live until an Approver approves it."
+TWO_DECIDE: Final = (
+    "It deletes something or changes who has access, so two different Approvers decide, one after"
+    " the other. Nothing goes live until both approve it."
+)
+
+
+def _who_decides(notice: SetUpNotice) -> str:
+    if notice.approvers == 1:
+        return ONE_DECIDES
+    if not notice.approved_first:
+        return TWO_DECIDE
+    return f"{listed(notice.approved_first)} approved it. {TWO_DECIDE}"
 
 
 def deploy_card(notice: SetUpNotice) -> AdaptiveCard:
-    """A deploy approval: code's own In short, then who can decide. Nothing goes live until an
-    Approver approves it on the page the button opens."""
+    """A deploy approval: how many Approvers decide, code's own In short, then who can. Nothing
+    goes live until they approve it on the page the button opens."""
     not_deciding: list[CardElement] = (
         [
             _runs(
@@ -363,9 +382,7 @@ def deploy_card(notice: SetUpNotice) -> AdaptiveCard:
                 _plain(notice.sent_by, weight="bolder"),
                 TextRun(text="."),
             ),
-            *_asking(
-                "wait", [_runs(TextRun(text="Nothing goes live until an Approver approves it."))]
-            ),
+            *_asking("wait", [_runs(_plain(_who_decides(notice)))]),
             _runs(_plain(notice.in_short, SUMMARY_LIMIT)),
             *_asking(
                 "who",
@@ -383,7 +400,7 @@ def deploy_card(notice: SetUpNotice) -> AdaptiveCard:
 def practice_deploy_text(notice: SetUpNotice) -> str:
     return (
         f"Deploy to live: {notice.name}, from {notice.sent_by}. "
-        "Open the approval page to decide. Nothing goes live until an Approver approves it."
+        f"Open the approval page to decide. {_who_decides(notice)}"
     )
 
 
@@ -561,12 +578,14 @@ class TeamsStub:
         return MessageRef(channel=row["channel"], id=row["id"], identity=self.identity)
 
     async def announce_set_up(self, notice: SetUpNotice) -> MessageRef:
+        """One message per request. A request that now asks one more Approver shows so on it."""
         card = deploy_card(notice).as_json()
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(
                 "INSERT INTO orchestration.teams_stub_messages "
                 "(id, ts, channel, text, link, run_id, approval_id, card) "
-                "VALUES (%s, %s, %s, %s, %s, NULL, %s, %s) ON CONFLICT (approval_id) DO NOTHING",
+                "VALUES (%s, %s, %s, %s, %s, NULL, %s, %s) ON CONFLICT (approval_id) DO UPDATE"
+                " SET card = EXCLUDED.card, text = EXCLUDED.text, outcome = NULL",
                 (
                     new_id("tm"),
                     uow.now,

@@ -1113,7 +1113,7 @@ class Changes:
             if workflow_digest(locked.document) != locked.digest:
                 log.error("change %s no longer matches its digest", change_id)
                 return Refused(COPY_GONE)
-            await self._deploys.press(
+            pressed = await self._deploys.press(
                 Pressing(
                     use_case_id=locked.use_case_id,
                     subject_id=change_id,
@@ -1124,6 +1124,8 @@ class Changes:
                 ),
                 person,
             )
+            if isinstance(pressed, Stop):
+                return Refused(pressed.words)
         log.info("%s pressed Deploy to live on change %s", person.user_id, change_id)
         return await self._viewed(change_id, person)
 
