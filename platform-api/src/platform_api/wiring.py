@@ -469,10 +469,11 @@ class BuilderTries:
         authors: frozenset[UserId],
         stopped_version: int,
         made: Literal["fixed", "changed"] = "fixed",
+        back_to: int | None = None,
     ) -> WentLive | Stop | TryAgain:
         return _as_step(
             await self._builder.put_tried_live(
-                use_case_id, trying, document, by, authors, stopped_version, made
+                use_case_id, trying, document, by, authors, stopped_version, made, back_to
             )
         )
 
@@ -1279,6 +1280,7 @@ async def build(settings: Settings) -> Services:
     )
     drafted.serve_side(redeploys.side)
     builder.serve_way_back(redeploys)
+    builder.serve_going_back(deploys)
     fixes = Fixes(
         db,
         activity,

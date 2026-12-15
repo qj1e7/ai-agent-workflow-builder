@@ -9,6 +9,7 @@ import type { N8nBlockView, UseCaseView, VersionView } from '../../api/types'
 import { StatusBanner } from './Banner'
 import { backToVersionToast, madeWords, needsFix } from './n8nChange'
 import { StatusPills } from './Status'
+import needsTwo from '@contracts/fixtures/builder/versions.needs-two.json'
 import { Versions } from './Versions'
 import { setTeamZone } from './times'
 import { bannerOf, versionLine, type Viewer } from './workflow'
@@ -190,6 +191,16 @@ describe('Roll back in the versions list', () => {
 
   it('shows none on a workflow that runs on the shared n8n workflow', () => {
     expect(rollBacks(draw(true, versions.map((row) => ({ ...row, grade: null }))))).toEqual([])
+  })
+
+  it('says before the press that a version needs two Approvers, to an Operator only (ADR 0070)', () => {
+    const two = needsTwo.versions.map((row) => ({ ...row, version: row.version + 1 })) as VersionView[]
+    const said = 'It needs two Approvers, because “Delete the old ticket” deletes something.'
+    const html = draw(true, two)
+    expect(rollBacks(html)).toEqual(['2'])
+    expect(text(html).split(said)).toHaveLength(2)
+    expect(text(draw(false, two))).not.toContain(said)
+    expect(text(draw(true))).not.toContain('It needs')
   })
 
   it('says what made each version', () => {

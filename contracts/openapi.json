@@ -4045,6 +4045,18 @@
             "title": "Approval Off",
             "type": "boolean"
           },
+          "back_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The earlier version it goes back to, as it was: Roll back to a version that needs two Approvers (ADR 0070). It has no copy in n8n until someone opens it there. Null for any other change, and once an edit or a fix changed it.",
+            "title": "Back To"
+          },
           "base_version": {
             "description": "The version in use it was made from.",
             "title": "Base Version",
@@ -21987,6 +21999,17 @@
             ],
             "description": "How a version that is not a change of when it runs came about: published_in_n8n by a person in n8n's editor; settings_changed_in_n8n, the same version in n8n with its settings saved there and nothing published, which n8n runs with the new settings at once (both only on versions kept before the drift check, which never keeps a change made in n8n, ADR 0058); rolled_back to an earlier version; yes_put_back, which put Ask an Approver back before each write; moved_to_n8n, the version that moved it from the shared n8n workflow to its own; fixed, a fix an Approver approved that passed its check (ADR 0055); or changed, a change made in n8n that an Approver approved and that passed its check (ADR 0058). Null otherwise."
           },
+          "needs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployNeedsView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when going back to this version goes through Deploy to live: approval is on, it deletes something or changes who has access, and two people never approved it (ADR 0070). Roll back then opens a change that holds it, with its own call. Null when Roll back puts it back at once."
+          },
           "publisher_unknown": {
             "default": false,
             "description": "True for a version published in n8n by someone the People list can't match. Its runs stop at their first block until an Operator matches the person.",
@@ -34971,9 +34994,122 @@
         ]
       }
     },
+    "/api/v1/use-cases/{use_case_id}/versions/{version}/change": {
+      "post": {
+        "description": "Roll back through Deploy to live, as a version whose needs is set must: it deletes something or changes who has access, and two people never approved it (ADR 0070). Any earlier version that was live may go back this way. It opens a change that holds that earlier version as it was, tries it on practice copies, and answers it. Nothing goes live: Deploy to live then asks its Approvers, as for any change. Asking again answers the same change. 409, with words to show, while another change is open.",
+        "operationId": "go_back_through_deploy_api_v1_use_cases__use_case_id__versions__version__change_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "use_case_id",
+            "required": true,
+            "schema": {
+              "title": "Use Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such workflow, or it is deleted"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Why not now, in words to show"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "n8n didn't do it, so nothing changed"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Go Back Through Deploy",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/use-cases/{use_case_id}/versions/{version}/rollback": {
       "post": {
-        "description": "Puts an earlier version back in use, as a new version, so the list only grows (ENGINE-PLAN 2.5). n8n publishes the version it still holds, or, after the day n8n keeps history for, the workflow the platform kept for it, each under the version compare: anything changed in n8n since the platform last looked answers 409 with \"Changed again since, in n8n.\" and changes nothing. Only a version an Approver approved (ADR 0058, point 4), and that passes the safety check now, is put back. A paused workflow stays paused, and the version is in use once it is resumed. The caller is its publisher, and whoever published the version it puts back joins every run of it, so neither can approve one. Rolling back again answers the same.",
+        "description": "Puts an earlier version back in use, as a new version, so the list only grows (ENGINE-PLAN 2.5). n8n publishes the version it still holds, or, after the day n8n keeps history for, the workflow the platform kept for it, each under the version compare: anything changed in n8n since the platform last looked answers 409 with \"Changed again since, in n8n.\" and changes nothing. Only a version an Approver approved (ADR 0058, point 4), and that passes the safety check now, is put back. A paused workflow stays paused, and the version is in use once it is resumed. The caller is its publisher, and whoever published the version it puts back joins every run of it, so neither can approve one. Rolling back again answers the same. A version that deletes something or changes who has access, and that two people never approved, is refused while approval is on: it goes through Deploy to live, as a change that holds it (ADR 0070).",
         "operationId": "rollback_version_api_v1_use_cases__use_case_id__versions__version__rollback_post",
         "parameters": [
           {
@@ -35056,7 +35192,7 @@
                 }
               }
             },
-            "description": "Another version is in use by now, so nothing changed. Or: This version never went live through the platform, so it can\u2019t be put in use again. Make a copy in n8n to change the workflow, and deploy the change to live. Or: Changed again since, in n8n. Nothing was saved. Or: This version did not pass the safety check, so it was not put in use. Or: This workflow was deleted in n8n, so it can\u2019t change there."
+            "description": "Another version is in use by now, so nothing changed. Or: This version never went live through the platform, so it can\u2019t be put in use again. Make a copy in n8n to change the workflow, and deploy the change to live. Or: Going back to this version needs two Approvers now, so nothing changed. Press Roll back again to send it for approval. Or: Changed again since, in n8n. Nothing was saved. Or: This version did not pass the safety check, so it was not put in use. Or: This workflow was deleted in n8n, so it can\u2019t change there."
           },
           "422": {
             "content": {

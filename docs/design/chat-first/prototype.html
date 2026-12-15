@@ -1268,6 +1268,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>Set “Dan first” and play it again. Bob reads that Dan approved it first, and his button is “Approve and deploy”.</li>
       <li>With “Only Bob can”, it can’t be sent, and the card says so in place of the button.</li>
       <li>With approval off nobody is asked, and the card still says what makes it high risk.</li>
+      <li>Open “FastAPI release check” and its versions. Version 2 deletes something, and two people never approved it, so its row says it needs two Approvers. Roll back then opens a change that goes back to it, and nothing is live until it is sent and both approve. With approval off, or for any other version, Roll back is one press as before.</li>
     </ul>
   </section>
 
@@ -1602,7 +1603,7 @@ const WORLD = {
     swl: { name: 'Software watchlist', list: true, sched: wl9, then: 'jira', ver: 1, yes: true, by: 'Alice', on: '20 Oct' },
   },
   hist: {
-    fastapi: [{ v: 3, what: 'Moved the run to 8:00', by: 'Alice', on: '2 Nov', sched: d8, yes: true }, { v: 2, what: 'Added a check on practice Jira', by: 'Alice', on: '28 Oct', sched: d9, yes: true }, { v: 1, what: 'Built by the Planner', by: 'Alice', on: '20 Oct', sched: d9, yes: true }],
+    fastapi: [{ v: 3, what: 'Moved the run to 8:00 and deleted “Remove the old page”', by: 'Alice', on: '2 Nov', sched: d8, yes: true }, { v: 2, what: 'Added “Remove the old page”', by: 'Alice', on: '28 Oct', sched: d9, yes: true, high: '“Remove the old page” deletes something' }, { v: 1, what: 'Built by the Planner', by: 'Alice', on: '20 Oct', sched: d9, yes: true }],
     react: [{ v: 2, what: 'Moved the run to 8:00', by: 'Alice', on: '30 Oct', sched: d8, yes: true }, { v: 1, what: 'Built by the Planner', by: 'Alice', on: '22 Oct', sched: d9, yes: true }],
     swl: [{ v: 1, what: 'Built by the Planner', by: 'Alice', on: '20 Oct', sched: wl9, yes: true }],
   },
@@ -2320,7 +2321,10 @@ function whenHTML(id) {
   if (W.schedEdit === id) return `<div class="sched"><select id="sdDay" aria-label="Day">${dayOpts(W.sd.day)}</select><select id="sdTime" aria-label="Time">${timeOpts(W.sd.time)}</select><button class="btn sm" type="button" data-sched-save="${id}">Save</button><button class="btn ghost sm" type="button" data-sched-cancel>Cancel</button></div>`;
   return `<div class="when-row"><span>${long(f.sched)}</span>${canEdit() ? `<button class="linkbtn" type="button" data-sched-edit="${id}">Change</button>` : ''}</div>`;
 }
-const versRows = (id) => W.hist[id].map((h, i) => `<li><span><b>Version ${h.v}${i === 0 ? ', in use' : ''}</b><span class="s">${h.what}. ${h.by}, ${h.on}.</span></span>${i === 0 || !canEdit() ? '<span></span>' : `<button class="btn ghost sm" type="button" data-rollback="${id}:${h.v}">Roll back</button>`}</li>`).join('');
+/* ADR 0070: going back to a version that deletes or changes access, and that two people never approved, goes through Deploy to live while
+   approval is on. The row says so before the press, and Roll back then opens a change that holds that version. */
+const backNeeds = (h) => APPR.on && !!h.high && !h.two;
+const versRows = (id) => W.hist[id].map((h, i) => `<li><span><b>Version ${h.v}${i === 0 ? ', in use' : ''}</b><span class="s">${h.what}. ${h.by}, ${h.on}.</span>${canEdit() && i > 0 && backNeeds(h) ? `<span class="s">${nw(`It needs two Approvers, because ${h.high}.`)}</span>` : ''}</span>${i === 0 || !canEdit() ? '<span></span>' : `<button class="btn ghost sm" type="button" data-rollback="${id}:${h.v}">Roll back</button>`}</li>`).join('');
 const lastRun = (id) => (rnLast(id) ? `Today: ${lower(runFound(rnLast(id)).replace(/\.$/, ''))}` : id === 'fastapi' ? `Today 8:00: ${lower(TODAY[W.stage])}` : W.hist[id].length === 1 && W.hist[id][0].on === 'just now' ? 'No runs yet' : id === 'swl' ? 'Mon 9:00: nothing new' : 'Today 8:00: nothing new');
 const lastWhen = (id) => { const m = /^(Today(?: \d+:\d\d)?|\w{3} \d+:\d\d)(?=:)/.exec(lastRun(id)); return m ? lower(m[1]) : ''; };
 const nextRun = (id) => (W.paused[id] ? 'Paused' : cap(firstRun(W.wf[id].sched)));
@@ -2631,8 +2635,16 @@ function newVersion(id, snap, what) {
 function rollback(id, v) {
   const h = W.hist[id].find((x) => x.v === v);
   if (!h) return;
+  if (backNeeds(h)) { goBack(id, h); return; }
   newVersion(id, h, `Rolled back to version ${v}`);
   toast(`Back to version ${v}, saved as version ${W.wf[id].ver}.`);
+}
+async function goBack(id, h) {
+  const n = W.wf[id];
+  W.chg = { id, status: 'checked', sched: { ...h.sched }, yes: h.yes, parts: [`Rolled back to version ${h.v}`], back: h.v, high: h.high, lines: [['Goes back', `to version ${h.v}, as it was.`], ...chgLines(n, h.sched, h.yes)] };
+  await showChat();
+  await fold();
+  chgCard(id, 'Nothing is live yet. Here is what goes back.');
 }
 /* No new version: n8n runs the approved one again, and a workflow an Operator paused stays paused. */
 function putBack(id) {
@@ -2653,16 +2665,18 @@ function chgView(id) {
   const n = W.wf[id];
   if (!c || c.id !== id) return '<div class="pv"><p class="muted">Nothing is waiting for approval.</p></div>';
   const noYes = !c.yes && n.then === 'jira';
-  const [pt, ps] = c.status === 'approved' ? ['Approved', 'ok'] : c.status === 'declined' ? ['Declined', 'idle'] : [W.user === 'bob' ? NEEDS : 'Waiting', 'wait'];
-  const foot = c.status === 'approved' ? `<span class="c-left okline done-line">${ICON.check}Approved by Bob. Version ${n.ver} is live.</span>`
+  const mine = W.user === 'bob' && c.first !== 'Bob';
+  const [pt, ps] = c.status === 'approved' ? ['Approved', 'ok'] : c.status === 'declined' ? ['Declined', 'idle'] : [mine ? NEEDS : 'Waiting', 'wait'];
+  const foot = c.status === 'approved' ? `<span class="c-left okline done-line">${ICON.check}Approved by ${c.first === 'Bob' ? 'Bob and Dan' : c.first ? `${c.first} and Bob` : 'Bob'}. Version ${n.ver} is live.</span>`
     : c.status === 'declined' ? '<span class="c-left">Declined by Bob. Version ' + n.ver + ' keeps running.</span>'
-    : W.user === 'bob' ? `<button class="btn ghost" type="button" data-chgno>Decline</button><span class="c-act"><button class="btn" type="button" data-chgok>${nw('Approve and deploy')}</button></span>`
+    : mine ? `${c.high ? `<span class="c-left">${nw(c.first ? `${c.first} approved it first.` : 'It needs two Approvers.')}</span>` : ''}<button class="btn ghost" type="button" data-chgno>Decline</button><span class="c-act"><button class="btn" type="button" data-chgok>${nw(c.high && !c.first ? 'Approve and ask a second' : 'Approve and deploy')}</button></span>`
+    : W.user === 'bob' ? `<span class="c-left">${nw(YOU_FIRST)}</span>`
     : `<span class="c-left">${nw('You can’t approve your own change. You made it and deployed it.')}</span>`;
-  const risk = noYes ? `<ul class="parts"><li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${nw('Creates each ticket with no approval on each run')}</b></span><span class="s">${nw('Without “Ask an Approver”, nobody sees a ticket before it is made.')}</span></span></li></ul>` : `<p>${nw('Nothing looks risky.')}</p>`;
+  const risk = noYes ? `<ul class="parts"><li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${nw('Creates each ticket with no approval on each run')}</b></span><span class="s">${nw('Without “Ask an Approver”, nobody sees a ticket before it is made.')}</span></span></li></ul>` : c.high ? '' : `<p>${nw('Nothing looks risky.')}</p>`;
   return `<div class="pv" data-live="chgp" data-wf="${id}">
-    <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, a change from Alice’s copy in n8n')}</p><h3>${n.name}</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
-    <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${[...c.lines, ...fixLines(c)].map(([k, t]) => `<li><b>${k}</b> ${t}</li>`).join('')}</ul><p class="small muted">${nw(`Version ${n.ver} keeps running until an Approver says yes.`)}</p></div>
-    <div class="pv-sec"><h4>${nw('What looks risky')}</h4>${risk}</div>
+    <div class="pv-head"><div><p class="pv-kind">${nw(c.back ? `Deploy to live, back to version ${c.back}, from Alice` : 'Deploy to live, a change from Alice’s copy in n8n')}</p><h3>${n.name}</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
+    <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${[...c.lines, ...fixLines(c)].map(([k, t]) => `<li><b>${k}</b> ${t}</li>`).join('')}</ul><p class="small muted">${nw(`Version ${n.ver} keeps running until ${c.high ? 'both Approvers say' : 'an Approver says'} yes.`)}</p></div>
+    <div class="pv-sec"><h4>${nw('What looks risky')}</h4>${c.high ? `<p>${nw(`High risk: ${c.high}.`)}</p>` : ''}${risk}</div>
     <!-- 12 Dec walk: the practice result sits above the buttons, as on a draft's page, so a failed case is read before the yes. -->
     <div class="pv-ticks" role="group" aria-label="Practice check">${simTick(chkSeen(c.chk, [], stepsOf(id).at(-1).short))}</div>
     <div class="pv-foot">${foot}</div>
@@ -2671,11 +2685,17 @@ function chgView(id) {
 }
 function chgDecide(ok) {
   const c = W.chg;
-  if (!c || c.status !== 'sent' || W.user !== 'bob') return;
-  c.status = ok ? 'approved' : 'declined';
-  if (ok) newVersion(c.id, { sched: c.sched, yes: c.yes }, `${c.parts.join(' and ')} through n8n`);
+  if (!c || c.status !== 'sent' || W.user !== 'bob' || c.first === 'Bob') return;
+  if (ok && c.high && !c.first) c.first = 'Bob';
+  else chgEnds(c, ok);
   if (paging) renderPage();
   refresh();
+}
+function chgEnds(c, ok) {
+  c.status = ok ? 'approved' : 'declined';
+  if (!ok) return;
+  newVersion(c.id, { sched: c.sched, yes: c.yes }, c.back ? c.parts[0] : `${c.parts.join(' and ')} through n8n`);
+  if (c.high) W.hist[c.id].filter((h, i) => i === 0 || h.v === c.back).forEach((h) => Object.assign(h, { high: c.high, two: true }));
 }
 /* A mock of the sandbox n8n’s editor. Every block works there, and it has only practice keys (ADR 0058, ADR 0061). */
 let E = null;
@@ -2728,10 +2748,14 @@ async function publishEdit() {
   W.chg = { id, status: 'checked', sched, yes, parts, lines: chgLines(n, sched, yes) };
   await showChat();
   await fold();
-  return pushCard(`<div class="card" data-chgcard="${id}"><div class="c-head"><b>${n.name}</b><span class="pill" data-s="on">${stw('Live')}</span></div><dl class="kv4" data-chgrows>${chgRows(W.chg, n)}</dl><p class="small muted">${nw(`Version ${n.ver} keeps running until the change is live.`)}</p><div class="c-foot"><span class="c-left" data-chgleft></span><span class="c-act" data-chgact><button class="btn" type="button" data-chgdeploy="${id}">${nw(sendWord())}</button></span></div></div>`, 'safety', nw('Here is what changed in n8n.'));
+  return chgCard(id, 'Here is what changed in n8n.');
+}
+function chgCard(id, lead) {
+  const n = W.wf[id];
+  return pushCard(`<div class="card" data-chgcard="${id}"><div class="c-head"><b>${n.name}</b><span class="pill" data-s="on">${stw('Live')}</span></div><dl class="kv4" data-chgrows>${chgRows(W.chg, n)}</dl><p class="small muted">${nw(`Version ${n.ver} keeps running until the change is live.`)}</p><div class="c-foot"><span class="c-left" data-chgleft></span><span class="c-act" data-chgact><button class="btn" type="button" data-chgdeploy="${id}">${nw(sendWord())}</button></span></div></div>`, 'safety', nw(lead));
 }
 /* The change's card names the workflow, so its pill is the workflow's state, Live, and the foot says where the change stands (13 Dec 2026). */
-const chgRows = (g, n) => `${[...g.lines, ...fixLines(g)].map(([verb, rest]) => `<dt>${nw(verb)}</dt><dd>${nw(rest)}</dd>`).join('')}<dt>${nw('Approves')}</dt><dd>${nw(approvesLine(g.yes && n.then === 'jira' ? PER_TICKET : ''))}</dd>`;
+const chgRows = (g, n) => `${[...g.lines, ...fixLines(g)].map(([verb, rest]) => `<dt>${nw(verb)}</dt><dd>${nw(rest)}</dd>`).join('')}<dt>${nw('Approves')}</dt><dd>${nw(`${approvesLine(g.yes && n.then === 'jira' ? PER_TICKET : '', !!g.high)}${g.high && APPR.on ? ` It needs two, because ${g.high}.` : ''}`)}</dd>`;
 /* The foot once the change's check stopped, or while Fix it for me runs: the one button by stopActs, and Send anyway in More. */
 function paintChg(c) {
   const g = W.chg;
@@ -2764,12 +2788,13 @@ async function deployChange(id, anyway = false) {
   const said = (t) => { const ok = g.chk.kind === 'ok'; left.className = ok ? 'c-left okline' : 'c-left'; left.innerHTML = `${ok ? ICON.check : ''}${nw(chkSaid(g.chk, t))}`; };
   if (APPR.on) {
     g.status = 'sent';
+    if (g.high && TWO === 'dan') g.first = 'Dan';
     said(chkStops(g.chk) ? 'Sent to Approvers anyway.' : 'Sent to Approvers.');
     refresh();
     return null;
   }
   const { sched, yes, parts } = g;
-  newVersion(id, { sched, yes }, `${parts.join(' and ')} in n8n`);
+  newVersion(id, { sched, yes }, g.back ? parts[0] : `${parts.join(' and ')} in n8n`);
   W.chg = null;
   said(`Version ${n.ver} is live now.`);
   return null;
@@ -4736,8 +4761,8 @@ function sApprove(k) {
   refresh();
 }
 /* The second Approver, whom the sketch has no screen for, presses Approve and deploy. */
-const danWaits = () => Object.values(W.dw).filter((d) => d.status === 'sent' && d.first === 'Bob');
-function danApproves() { danWaits().forEach((d) => dWent(d, 'Bob and Dan', '9:40')); refresh(); }
+const danWaits = () => [...Object.values(W.dw), W.chg].filter((d) => d && d.status === 'sent' && d.first === 'Bob');
+function danApproves() { danWaits().forEach((d) => (d === W.chg ? chgEnds(d, true) : dWent(d, 'Bob and Dan', '9:40'))); if (paging) renderPage(); refresh(); }
 function sDecline(k) { const d = W.dw[k]; if (!canDecide(d) || !d.declWhy) return; Object.assign(d, { status: 'declined', declUI: false }); refresh(); }
 
 /* ---------- The drafted workflow's page and its deploy log ---------- */

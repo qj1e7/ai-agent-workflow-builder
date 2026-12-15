@@ -1,0 +1,57 @@
+{
+  "versions": [
+    {
+      "version": 2,
+      "at": "2026-11-04T01:10:00Z",
+      "by": "alice",
+      "via": "chat",
+      "change": {
+        "schedule": {
+          "before": {
+            "day": "weekdays",
+            "at": "08:00",
+            "time_zone": "Asia/Singapore"
+          },
+          "after": {
+            "day": "monday",
+            "at": "08:00",
+            "time_zone": "Asia/Singapore"
+          }
+        }
+      },
+      "undid": null,
+      "running": true,
+      "made": null,
+      "grade": "can_run",
+      "changes": [],
+      "rolled_back_to": null,
+      "needs": null,
+      "publisher_unknown": false
+    },
+    {
+      "version": 1,
+      "at": "2026-11-04T09:30:00Z",
+      "by": null,
+      "via": null,
+      "change": null,
+      "undid": null,
+      "running": false,
+      "made": null,
+      "grade": "can_run",
+      "changes": [],
+      "rolled_back_to": null,
+      "needs": {
+        "approvers": 2,
+        "high_risk": [
+          {
+            "block": "Delete the old ticket",
+            "kind": "delete",
+            "words": "deletes something"
+          }
+        ],
+        "too_few": false
+      },
+      "publisher_unknown": false
+    }
+  ]
+}

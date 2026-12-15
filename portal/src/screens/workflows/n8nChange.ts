@@ -14,6 +14,9 @@ export const needsFix = (useCase: Pick<UseCaseView, 'grade'> & Partial<Pick<UseC
 
 export const backToVersionToast = (version: number, saved: number): string => `Back to version ${version}, saved as version ${saved}.`
 
+/** Said once Roll back opened a change, since the version needs two Approvers first (ADR 0070). */
+export const goingBackToast = (version: number): string => `Checking version ${version}. Nothing is live yet. Deploy it to live from the top of this page.`
+
 /** What a version made in n8n, by a roll back, or by a fix or a change an Approver approved says it was, or null for a version the schedule changes made. */
 export function madeWords(version: Pick<VersionView, 'made' | 'changes' | 'rolled_back_to'>): string | null {
   switch (version.made) {

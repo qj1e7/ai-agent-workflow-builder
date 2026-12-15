@@ -11,7 +11,11 @@ from pydantic import Field
 from platform_api.builder.checks_before_deploy import Check, CheckState
 from platform_api.builder.drafted_settings import Asking, How, SettingNow, asking, shown
 from platform_api.builder.explain import Segment, WorkflowExplained, segments
-from platform_api.builder.models import ApprovalStepView, N8nBlockView
+from platform_api.builder.models import (
+    ApprovalStepView,
+    DeployNeedsView,
+    N8nBlockView,
+)
 from platform_api.builder.place_links import LINKED
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.workflow_report import (
@@ -30,32 +34,6 @@ type DraftedState = Literal[
     "drafting", "not_drafted", "draft", "waiting", "deploying", "deployed", "declined", "discarded"
 ]
 type ListedState = Literal["drafting", "draft", "waiting", "deploying", "declined"]
-
-
-class HighRiskView(WireModel):
-    """One block that makes a version high risk (ADR 0070, section 2)."""
-
-    block: str
-    kind: Literal["delete", "access"]
-    words: str = Field(description="What it does, to show after the block's name.")
-
-
-class DeployNeedsView(WireModel):
-    """How many Approvers Deploy to live asks for a version (ADR 0070, section 3)."""
-
-    approvers: int = Field(
-        description="How many different Approvers must say yes, one after the other. 0 while "
-        "approval is off."
-    )
-    high_risk: list[HighRiskView] = Field(
-        description="Each block that deletes something or changes who has access, which is why it "
-        "needs two. Empty when it is not high risk."
-    )
-    too_few: bool = Field(
-        default=False,
-        description="Fewer than two people could approve it, so it can't be sent, and "
-        "why_not_deploy says who could.",
-    )
 
 
 class DraftedApprovalView(WireModel):

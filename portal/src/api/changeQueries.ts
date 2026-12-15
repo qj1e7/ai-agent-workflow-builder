@@ -56,6 +56,17 @@ export function useOpenChange(useCaseId: string) {
   })
 }
 
+/** Roll back to a version that needs two Approvers (ADR 0070): opens a change that holds that version, which goes live only through Deploy to live. */
+export function useGoBack(useCaseId: string) {
+  const client = useApiClient()
+  const keep = useKeepChange(useCaseId)
+  return useMutation({
+    mutationFn: async (version: number) =>
+      unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/versions/{version}/change', { params: { path: { use_case_id: useCaseId, version } } })),
+    onSuccess: keep,
+  })
+}
+
 type Press = 'done' | 'deploy' | 'discard' | 'fix' | 'practice'
 
 /** Done, Deploy to live, Discard, Fix it for me and Try again on practice systems on one change. */

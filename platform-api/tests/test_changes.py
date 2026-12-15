@@ -262,6 +262,7 @@ def lab_of(
     trials = Trials(lab.builder, lab.h.orchestrator)
     deploys = Deploys(db, approvals, switch, people, trials, lab.builder, HeldNow(HELD))
     drafted.serve_deploys(deploys)
+    lab.builder.serve_going_back(deploys)
     simulations = Simulations(db, driver)
     changes = Changes(
         db,

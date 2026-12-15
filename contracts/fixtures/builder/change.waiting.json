@@ -63,6 +63,7 @@
   },
   "approval_id": "apr_01JCHANGERELEASE",
   "live_version": null,
+  "back_to": null,
   "reason": null,
   "can_done": false,
   "can_deploy": false,

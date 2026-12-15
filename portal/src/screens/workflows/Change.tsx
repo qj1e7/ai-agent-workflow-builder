@@ -9,7 +9,7 @@ import { roundWords } from '../drafted/Refinement'
 import { NO_TRY_AGAIN, SimulationResult, TryAgainButton } from '../drafted/SimulationResult'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
 import { curly, EDIT_IN_SANDBOX, KEEP_THE_CHANGE, needsWords, WHAT_CHANGED, YES_DISCARD } from '../drafted/drafted'
-import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, FIX_IT_FOR_ME, FIX_NEVER, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, showsChange, SURE_DISCARD } from './sandboxChange'
+import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, FIX_IT_FOR_ME, FIX_NEVER, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, showsChange, SURE_DISCARD, SURE_DISCARD_BACK } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
 import { WithN8nLogin } from './N8nLoginHint'
 import styles from './Workflows.module.css'
@@ -312,7 +312,7 @@ function ChangeButtons({ useCaseId, change, lead, say }: ButtonsProps) {
       ) : null}
       {change.can_discard && change.state !== 'sent' && asking ? (
         <>
-          <span>{SURE_DISCARD}</span>
+          <span>{change.back_to == null ? SURE_DISCARD : SURE_DISCARD_BACK}</span>
           <Button variant="danger-outline" loading={pending('discard')} onClick={() => go('discard')}>
             {YES_DISCARD}
           </Button>

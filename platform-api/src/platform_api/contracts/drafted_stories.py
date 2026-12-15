@@ -33,7 +33,6 @@ from platform_api.builder.drafted_views import (
     DraftedItemView,
     DraftedListView,
     DraftedSandboxView,
-    HighRiskView,
     PlaceChoicesOut,
 )
 from platform_api.builder.drafted_workflows import (
@@ -52,7 +51,7 @@ from platform_api.builder.drafted_workflows import (
 )
 from platform_api.builder.explain import view_of
 from platform_api.builder.layout import DraftedLayout, lay_out_drafted
-from platform_api.builder.models import ApprovalStepView
+from platform_api.builder.models import ApprovalStepView, HighRiskView
 from platform_api.builder.n8n_draft import approval_steps, blocks_of
 from platform_api.builder.simulation_views import (
     SimulatedCaseView,

@@ -25,6 +25,7 @@
       "grade": null,
       "changes": [],
       "rolled_back_to": null,
+      "needs": null,
       "publisher_unknown": false
     },
     {
@@ -39,6 +40,7 @@
       "grade": null,
       "changes": [],
       "rolled_back_to": null,
+      "needs": null,
       "publisher_unknown": false
     }
   ]
