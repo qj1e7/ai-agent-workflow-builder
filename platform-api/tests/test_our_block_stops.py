@@ -104,8 +104,7 @@ def test_a_read_our_platform_refused_says_a_retry_won_t_help_and_to_change_it():
         assert what_happened(failure) == HEADLINE
         found = answers(failure)
         assert found.safe_to_retry == (
-            "No. This kind of stop can’t be retried. Change the query or setting through a "
-            "sandbox copy."
+            "No. This kind of stop can’t be retried. Change the query or setting with Open in n8n."
         )
         assert (found.retry.possible, found.next) == (False, "change")
         advice = explain_failure(failure)

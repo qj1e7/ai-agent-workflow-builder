@@ -141,6 +141,7 @@ from platform_api.orchestration.connections import (
     ConnectionId,
     Connections,
     ConnectionState,
+    calls_failing,
 )
 from platform_api.orchestration.deploy_approvals import (
     DECLINE_REASONS,
@@ -170,6 +171,16 @@ from platform_api.orchestration.key_shapes import (
     KEY_SHAPE_SOURCES,
     RUNTIME_KEY_SHAPES,
     shaped_like_a_key,
+)
+from platform_api.orchestration.live_check_daily import (
+    LiveCheckDue,
+    LiveCheckFixBy,
+    LiveCheckFound,
+    LiveCheckRow,
+    LiveCheckState,
+    after_reading,
+    live_check_json,
+    live_check_state,
 )
 from platform_api.orchestration.n8n import (
     ChangedInN8n,
@@ -440,6 +451,14 @@ from platform_api.orchestration.workflow_check import (
 from platform_api.orchestration.write_actions import Binding, listed
 
 __all__ = [
+    "LiveCheckDue",
+    "LiveCheckFixBy",
+    "LiveCheckFound",
+    "LiveCheckRow",
+    "LiveCheckState",
+    "after_reading",
+    "live_check_json",
+    "live_check_state",
     "GitHubRepositoryIds",
     "RepositoryPin",
     "RepositoryPins",
@@ -776,6 +795,7 @@ __all__ = [
     "ConnectionId",
     "ConnectionState",
     "Connections",
+    "calls_failing",
     "DeclinedTest",
     "DraftResult",
     "Drafted",

@@ -104,10 +104,14 @@ export function wordsOnly(reply: PlannerReply, asker: Asker): boolean {
 /** Who fronts an answer: the AI troubleshooter owns the run card, and the Planner every other answer. */
 export const whoOf = (reply: PlannerReply): 'planner' | 'troubleshooter' => (reply.answer === 'why_stopped' ? 'troubleshooter' : 'planner')
 
-/** The offline answer to someone who isn’t an Operator: one line, with no place to start and nothing only an Operator can do. */
-const APPROVER_OFFLINE: Readonly<Record<OfflineReply['why'], string>> = {
-  no_model: 'I can’t answer questions until an AI model is connected. An Operator can connect one in Settings.',
-  model_refused: 'The AI model refused the call, so I can’t answer questions just now. An Operator can check it in Settings.',
+/**
+ * The offline answer to someone who isn’t an Operator: one line, with no place to start and nothing only an Operator can do. Only an
+ * Admin changes Settings (ADR 0069), so it names an Admin. While the provider fails the model’s calls, the platform words it for
+ * whoever asked, in what Settings, AI model says (#476).
+ */
+const APPROVER_OFFLINE: Readonly<Record<Exclude<OfflineReply['why'], 'model_failing'>, string>> = {
+  no_model: 'I can’t answer questions until an AI model is connected. An Admin can connect one in Settings.',
+  model_refused: 'The AI model refused the call, so I can’t answer questions just now. An Admin can check it in Settings.',
   too_slow: 'The Planner took too long to read your question. Try again in a moment.',
   trouble: 'The Planner couldn’t read your question just now. Try again in a moment.',
 }
@@ -328,7 +332,7 @@ export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: Car
     case 'didnt_follow':
       return null
     case 'offline':
-      return asker === 'operator' ? reply.message : APPROVER_OFFLINE[reply.why]
+      return asker === 'operator' || reply.why === 'model_failing' ? reply.message : APPROVER_OFFLINE[reply.why]
     case 'question':
     case 'reply':
       return reply.text

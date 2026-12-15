@@ -26,7 +26,7 @@ from platform_api.monitoring.troubleshooter import (
     explain_failure,
 )
 from platform_api.settings import Settings
-from platform_api.shared import RunId, TaskId
+from platform_api.shared import RunId, TaskId, may_act_as
 from platform_api.wire import WireModel, error_response
 
 logger = logging.getLogger(__name__)
@@ -107,6 +107,8 @@ router = APIRouter()
         "`id: <seq>`, `event: activity`, `data: <ActivityEvent>`. The server replays from "
         "the event after `Last-Event-ID` and then waits for new ones. Every minute it checks "
         "the person is still on the People list, and closes the stream when they are not. "
+        "While an Admin acts as someone, it also checks the Admin is still on the list and an "
+        "Admin, and closes the stream when either fails. "
         "Otherwise it returns the events after `after` as one JSON page."
     ),
     response_model=EventPage,
@@ -137,7 +139,13 @@ async def run_events(
     start = int(last_event_id) if last_event_id is not None and last_event_id.isdigit() else after
 
     async def still_listed() -> bool:
-        return await people.person(principal.user_id) is not None
+        if await people.person(principal.user_id) is None:
+            return False
+        if principal.real is None:
+            return True
+        # While acting, the real person must still be on the list and an Admin (ADR 0069).
+        real = await people.person(principal.real.user_id)
+        return real is not None and may_act_as(real.roles)
 
     return StreamingResponse(
         _frames(log, run_id, start, keep_alive, still_listed, recheck),

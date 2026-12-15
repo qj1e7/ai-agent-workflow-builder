@@ -174,13 +174,13 @@ describe('a guess, and a setting that waits', () => {
       question: 'Which key should it write with?',
       choices: [],
       typed: null,
-      waits: 'Waits until an Operator adds a Jira write key in Settings.',
+      waits: 'Waits until an Admin adds a Jira write key in Settings.',
       how: null,
       name: null,
       linkable: false,
     }
     const html = card({ ...READY, settings: [...READY.settings, key], question: null, needed: 1, can_deploy: false, why_not_deploy: 'Waiting for an Operator to add a key' })
-    expect(text(html)).toContain('Key “The Jira write key” Waits until an Operator adds a Jira write key in Settings.')
+    expect(text(html)).toContain('Key “The Jira write key” Waits until an Admin adds a Jira write key in Settings.')
     expect(text(html)).toContain('Waiting for an Operator to add a key')
     expect(buttons(html)).not.toContain('Send for approval')
   })
@@ -192,13 +192,11 @@ describe('Edit in the sandbox', () => {
     expect(buttons(card({ ...READY, can_edit_in_n8n: false }))).not.toContain('Edit in the sandbox')
   })
 
-  it('shows the person who opened it a link to the sandbox editor, Done in the sandbox and, last, Stop editing, in place of Send and Ask for a change', () => {
+  it('shows the person who opened it Done as the one button, with the editor link and Stop editing in More, in place of Send and Ask for a change', () => {
     const html = card(IN_N8N)
     expect(text(html)).toContain('Revision 2 Draft')
-    expect(text(html)).toContain('Open in the sandbox editor, with practice keys only.')
-    expect(html).toContain('href="http://sandbox.localhost:5690/workflow/wfSandboxCopy01"')
-    expect(html).toContain('target="_blank"')
-    expect(buttons(html)).toEqual(['Edit in the sandbox (opens in a new tab)', 'Done in the sandbox', 'Stop editing'])
+    expect(text(html)).toContain('Carol has it open in n8n, with practice keys only.')
+    expect(buttons(html)).toEqual(['Done in n8n', 'More'])
     expect(text(html)).not.toContain('Answer')
   })
 
@@ -210,7 +208,7 @@ describe('Edit in the sandbox', () => {
     expect(text(html)).toContain('Opens in n8n as dana.n8ntest@example.test.')
     queryClient.setQueryData(['n8n-login', scope], null)
     const unknown = within(<DraftedCard draftedId={IN_N8N.drafted_id} revision={IN_N8N.card_revision} />, queryClient)
-    expect(unknown).toContain('Edit in the sandbox')
+    expect(unknown).toContain('Done in n8n')
     expect(text(unknown)).not.toMatch(/Opens in n8n as/)
   })
 

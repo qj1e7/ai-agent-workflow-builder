@@ -1,0 +1,21 @@
+{
+  "on": true,
+  "last_change": {
+    "by": "alice",
+    "by_name": "Alice",
+    "at": "2026-12-02T01:30:00Z",
+    "confirmed_by": null,
+    "confirmed_by_name": null
+  },
+  "you_can_change": true,
+  "waiting": {
+    "confirmation_id": "cfm_01JOFF",
+    "digest": "sha256:d3b561e2eab9818621542d3c226fced78ac0c21b1762b8a1cba22c05b6d9363f",
+    "asked_by": "bob",
+    "asked_by_name": "Bob",
+    "asked_at": "2026-12-03T01:50:00Z",
+    "ends_at": "2026-12-04T01:50:00Z",
+    "you_can_decide": false,
+    "why_not": "you_asked"
+  }
+}

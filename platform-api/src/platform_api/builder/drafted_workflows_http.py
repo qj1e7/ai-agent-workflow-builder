@@ -72,7 +72,7 @@ def _refused(answer: object) -> None:
     "kept or sent. The same Idempotency-Key answers the drafted workflow it started.",
     responses={
         **OPERATORS_ONLY,
-        409: error_response("Don't paste keys here. An Operator adds keys in Settings."),
+        409: error_response("Don't paste keys here. An Admin adds keys in Settings."),
     },
 )
 async def start_drafting(
@@ -92,19 +92,19 @@ async def start_drafting(
 @router.post(
     "/drafted-workflows/in-sandbox",
     status_code=201,
-    description="Build it in the sandbox (ADR 0058, point 6): makes a drafted workflow from "
-    "nothing, with one Manual Trigger, and opens it at once in your own space in the sandbox "
-    "n8n, as Edit in n8n opens a draft. It answers where it is in the sandbox n8n's editor. "
-    "Done in n8n reads it back as a new revision, checked and tried on practice systems as any "
+    description="Start a draft in n8n (ADR 0058, point 6): makes a drafted workflow from "
+    "nothing, with one Manual Trigger, and opens it at once in your own space in n8n "
+    "n8n, as Edit in n8n opens a draft. It answers where it is in n8n's editor. "
+    "Done in n8n reads it back as a new revision, checked and tried on practice copies as any "
     "drafted workflow is, and it goes live through the same Deploy to live. Only an Operator with "
     "n8n "
-    "access and a ready account in the sandbox n8n can. The same Idempotency-Key answers the "
+    "access and a ready account in n8n can. The same Idempotency-Key answers the "
     "drafted workflow it made, opened again. 403 without n8n access, 409 while your account "
-    "there isn't ready, n8n's error workflow isn't loaded, or there is no sandbox n8n here, 503 "
-    "when the sandbox n8n didn't answer. The platform's own n8n never takes it.",
+    "there isn't ready, n8n's error workflow isn't loaded, or there is no practice n8n here, 503 "
+    "when n8n didn't answer. The platform's own n8n never takes it.",
     responses={
         **OPERATORS_ONLY,
-        503: error_response("The sandbox n8n didn't answer"),
+        503: error_response("n8n didn't answer"),
     },
 )
 async def build_in_sandbox(
@@ -206,7 +206,7 @@ async def change_drafted(
 @router.post(
     "/drafted-workflows/{drafted_id}/deploy",
     description="Deploy to live (ADR 0061): moves the newest revision into the platform's n8n, "
-    "runs the real test run, which writes nothing, and turns it on once the test passes. With "
+    "runs the real check, which writes nothing, and turns it on once the test passes. With "
     "the approval switch on, it first waits for any Approver who is not a party: the person who "
     "described it, everyone who changed it or answered its questions, and the person who pressed. "
     "The request goes to the Teams channel with a link to the approval page. With the switch "
@@ -249,19 +249,19 @@ async def answer_drafted(
 
 @router.post(
     "/drafted-workflows/{drafted_id}/n8n",
-    description="Edit in n8n: opens the newest revision's copy in the sandbox n8n, in your own "
-    "space there, without the platform's keys, and answers where it is in the sandbox n8n's "
+    description="Edit in n8n: opens the newest revision's copy in n8n, in your own "
+    "space there, without the platform's keys, and answers where it is in n8n's "
     "editor (ADR 0058, decision 3). The copy is made, or changed back to the revision should "
     "anyone have changed it since. Only an Operator with n8n access and a ready account in the "
-    "sandbox n8n can. Nothing else changes it until Done in n8n reads it back or you stop "
+    "practice n8n can. Nothing else changes it until Done in n8n reads it back or you stop "
     "editing. Opening it again "
-    "changes nothing. 403 without n8n access, 409 while it isn't a draft, the sandbox refused "
-    "it, your account there isn't ready, or there is no sandbox n8n here, 503 when the sandbox "
+    "changes nothing. 403 without n8n access, 409 while it isn't a draft, n8n refused "
+    "it, your account there isn't ready, or there is no practice n8n here, 503 when n8n "
     "n8n didn't answer. The platform's own n8n never takes a draft.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_DRAFT),
-        503: error_response("The sandbox n8n didn't answer"),
+        503: error_response("n8n didn't answer"),
     },
 )
 async def edit_drafted_in_n8n(
@@ -275,17 +275,17 @@ async def edit_drafted_in_n8n(
 
 @router.post(
     "/drafted-workflows/{drafted_id}/n8n/done",
-    description="Done in n8n: reads the copy you edited in the sandbox n8n back as a new "
+    description="Done in n8n: reads the copy you edited in n8n back as a new "
     "revision, laid out again with the platform's keys and checked again, and tries it on "
-    "practice systems again. Your copy becomes the new revision's copy. A value typed there "
+    "practice copies again. Your copy becomes the new revision's copy. A value typed there "
     "counts as filled once it passes the same check as in the chat, and a placeholder left there "
     "is still needed. Only the person who opened it can. 409, with what the copy holds that the "
     "platform can't read back, such as something shaped like a key, and it stays open to put "
-    "right. 503 when the sandbox n8n didn't show it.",
+    "right. 503 when n8n didn't show it.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_DRAFT),
-        503: error_response("The sandbox n8n didn't show it"),
+        503: error_response("n8n didn't show it"),
     },
 )
 async def done_drafted_in_n8n(
@@ -299,15 +299,15 @@ async def done_drafted_in_n8n(
 
 @router.post(
     "/drafted-workflows/{drafted_id}/n8n/stop",
-    description="Stop editing in n8n: what you changed in the sandbox n8n is not kept. Your copy "
+    description="Stop editing in n8n: what you changed in n8n is not kept. Your copy "
     "is changed back to the revision and leaves your space there, and the drafted workflow can "
     "be changed, opened again or turned on. Only the person who opened it can. Stopping one "
-    "nobody has open changes nothing. 503 when the sandbox n8n didn't take the copy back, and it "
+    "nobody has open changes nothing. 503 when n8n didn't take the copy back, and it "
     "stays open.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_DRAFT),
-        503: error_response("The sandbox n8n didn't take the copy back"),
+        503: error_response("n8n didn't take the copy back"),
     },
 )
 async def stop_drafted_in_n8n(
@@ -322,10 +322,10 @@ async def stop_drafted_in_n8n(
 @router.post(
     "/drafted-workflows/{drafted_id}/discard",
     description="Discard: the drafted workflow leaves Workflows and Home for good, and its "
-    "copies in the sandbox n8n are removed. A deploy approval still waiting is withdrawn, so no "
+    "copies in n8n are removed. A deploy approval still waiting is withdrawn, so no "
     "Approver can approve it, and its Teams card says so. The record stays, with who discarded "
     "it and when. Only the Operator who drafted it can. 409, with words to show, while it is "
-    "drafting, open in the sandbox, being deployed or deployed. Discarding it again changes "
+    "drafting, open in n8n, being deployed or deployed. Discarding it again changes "
     "nothing.",
     responses={
         **OPERATORS_ONLY,
@@ -343,12 +343,12 @@ async def discard_drafted(
 
 @router.post(
     "/drafted-workflows/{drafted_id}/simulation",
-    description="Tries the newest revision on practice systems again (ADR 0054, PR 7), once its "
+    description="Tries the newest revision on practice copies again (ADR 0054, PR 7), once its "
     "last try wasn't run or didn't finish, and a draft's once its try finished too. It answers "
     "at once with the simulation running. A simulation is not a run: it is never in Recent runs "
-    "or the activity log, and never stands in for the test run Turn on starts. 409, with words "
+    "or the activity log, and never stands in for the check Turn on starts. 409, with words "
     "to show, where there is no simulation n8n, while it is being tried, while a deploy of the "
-    "draft is on its way or once its deploy's test run failed, or when the revision named is "
+    "draft is on its way or once its deploy's check failed, or when the revision named is "
     "not the newest.",
     responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
 )
@@ -363,7 +363,7 @@ async def simulate_drafted_again(
 
 @router.post(
     "/drafted-workflows/{drafted_id}/refinements",
-    description="Starts refining the newest revision's Check on practice systems (ADR 0054, "
+    description="Starts refining the newest revision's Check on practice copies (ADR 0054, "
     "section 7), once its simulation failed a case or no case reached a block. The coordinator "
     "of Fix it for me drafts a change, and code decides when it is done. A refined draft is a new "
     "revision that goes through the normal Check. Nothing turns on and nothing is written. Only "
@@ -417,7 +417,7 @@ async def read_deploy_approval(
     description="An Approver's Approve and deploy, or Decline, for the version with this digest. "
     "One Approver who is not a party decides. A decline needs a reason from the short list. Once "
     "approved, the deploy goes on: the platform moves the version into n8n, read back and "
-    "compared by digest, runs the real test run and turns it on. Approval is refused while "
+    "compared by digest, runs the real check and turns it on. Approval is refused while "
     "today's rules find a flag in the version or a setting still needed. 200 when the same "
     "decision was recorded before.",
     responses={

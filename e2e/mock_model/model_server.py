@@ -840,7 +840,8 @@ def run_step(body: dict[str, Any]) -> dict[str, Any]:
     offered = {str(tool.get("name")) for tool in body.get("tools", [])}
     calls, seen = history(body)
     planted = PLANTED.search(seen)
-    tag = VERSION.search(seen)
+    # A reading names the repository's other packages before its main releases, which "data" holds.
+    tag = VERSION.search(seen, max(seen.find('"data"'), 0))
     version = tag.group(0) if tag else "unknown"
     number = sum(calls.values())
     if "github_read_releases" in offered and "github_read_releases" not in calls:

@@ -348,7 +348,7 @@ def test_the_changes_are_a_plain_comparison_of_blocks_the_schedule_and_settings(
         "Now runs every Monday at 7:30.",
         "Deleted “Ask an Approver”.",
         "Added “Tell you”.",
-        "Changed its settings: keeping its test runs.",
+        "Changed its settings: keeping its checks.",
     ]
     rewired = {**before, "connections": {"Daily 8:00": {"main": [[{"node": "Create ticket"}]]}}}
     assert changes_between(before, rewired) == ["Changed how the blocks connect."]
@@ -869,7 +869,7 @@ def settings_saved_in_n8n(n8n: FakeN8n, workflow_id: str) -> None:
     ("change", "said"),
     [
         (published_without_yes, ("Deleted “Ask an Approver”.",)),
-        (settings_saved_in_n8n, ("Changed its settings: keeping its test runs.",)),
+        (settings_saved_in_n8n, ("Changed its settings: keeping its checks.",)),
     ],
 )
 async def test_safety_a_version_kept_before_digests_changed_in_n8n_before_its_first_look_is_flagged(

@@ -1633,7 +1633,7 @@ def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
             assert "fix_rel_c1" in said and "fix_rel_d1" in said
             assert "fix_rel_c2" not in said and "fix_rel_d2" not in said
             assert conn.execute("SELECT version_num FROM builder.alembic_version").fetchone() == (
-                "0063",
+                "0065",
             )
             assert conn.execute(
                 "SELECT count(*) FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'"
@@ -1699,3 +1699,195 @@ def test_builder_migration_0060_reads_who_asked_a_fix_from_the_record_and_goes_b
             conn.execute("DELETE FROM builder.change_refinements WHERE fix_id = 'fix_asked'")
             conn.execute("DELETE FROM builder.changes WHERE change_id = 'chg_asked'")
             conn.execute("DELETE FROM builder.use_cases WHERE use_case_id = 'uc_asked'")
+
+
+def test_orchestration_migration_0047_adds_the_admin_role_off_and_a_downgrade_drops_it(
+    postgres: PostgresUrls,
+):
+    def columns(conn: psycopg.Connection[tuple[object, ...]]) -> list[object]:
+        rows = conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = "
+            "'orchestration' AND table_name = 'people' AND column_name = 'is_admin'"
+        ).fetchall()
+        return [r[0] for r in rows]
+
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("DELETE FROM orchestration.people")
+        try:
+            downgrade("orchestration", postgres.owner, "0046")
+            assert columns(conn) == []
+            conn.execute(
+                "INSERT INTO orchestration.people (id, email, display, is_operator, is_approver, "
+                "added_by, added_at) VALUES ('carol', 'carol@example.test', 'Carol', true, "
+                "false, 'deploy', %s)",
+                (NOW,),
+            )
+            upgrade("orchestration", postgres.owner)
+            assert columns(conn) == ["is_admin"]
+            assert conn.execute("SELECT id, is_admin FROM orchestration.people").fetchall() == [
+                ("carol", False)
+            ]
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.people")
+
+
+def test_orchestration_migration_0048_adds_the_real_people_empty_and_a_downgrade_drops_them(
+    postgres: PostgresUrls,
+):
+    def columns(conn: psycopg.Connection[tuple[object, ...]]) -> list[object]:
+        rows = conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = "
+            "'orchestration' AND table_name = 'settings_changes' AND column_name LIKE '%_real'"
+            " ORDER BY column_name"
+        ).fetchall()
+        return [r[0] for r in rows]
+
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("DELETE FROM orchestration.settings_changes")
+        try:
+            downgrade("orchestration", postgres.owner, "0047")
+            assert columns(conn) == []
+            conn.execute(
+                "INSERT INTO orchestration.settings_changes (changed_at, area, changed_by,"
+                " summary) VALUES (%s, 'people', 'alice', 'Alice added Dave.')",
+                (NOW,),
+            )
+            upgrade("orchestration", postgres.owner)
+            assert columns(conn) == ["changed_by_real", "confirmed_by_real"]
+            assert conn.execute(
+                "SELECT changed_by, changed_by_real, confirmed_by_real"
+                " FROM orchestration.settings_changes"
+            ).fetchall() == [("alice", None, None)]
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(
+                    "INSERT INTO orchestration.settings_changes (changed_at, area, changed_by,"
+                    " summary, confirmed_by_real) VALUES (%s, 'people', 'alice', 'x', 'bob')",
+                    (NOW,),
+                )
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.settings_changes")
+
+
+def test_orchestration_migration_0049_closes_every_waiting_confirmation_once(
+    postgres: PostgresUrls,
+):
+    """The switch-over (ADR 0069, section 6): Admins confirm from now on, so each confirmation
+    still waiting, asked by an Operator and meant for an Approver, is closed by the deploy."""
+    tables = ("settings_changes", "confirmations", "model_setting", "approval_switch", "people")
+
+    def clear(conn: psycopg.Connection[tuple[object, ...]]) -> None:
+        for table in tables:
+            conn.execute(f"DELETE FROM orchestration.{table}")
+
+    def history(conn: psycopg.Connection[tuple[object, ...]]) -> list[tuple[object, ...]]:
+        return conn.execute(
+            "SELECT area, changed_by, confirmation_id, summary FROM orchestration.settings_changes"
+            " ORDER BY id"
+        ).fetchall()
+
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        clear(conn)
+        try:
+            downgrade("orchestration", postgres.owner, "0048")
+            people = [
+                ("alice", True, True),
+                ("bob", False, True),
+                ("carol", True, False),
+                ("dave", False, False),
+            ]
+            for person, operator, approver in people:
+                conn.execute(
+                    "INSERT INTO orchestration.people (id, email, display, is_operator, "
+                    "is_approver, added_by, added_at) VALUES (%s, %s, %s, %s, %s, 'deploy', %s)",
+                    (person, f"{person}@example.test", person.title(), operator, approver, NOW),
+                )
+            asked = [
+                ("cfm_dave", "approver", "dave", {"person_id": "dave", "role": "approver"}),
+                ("cfm_model", "model_address", None, {"model": "m-small", "host": "gw.example"}),
+                ("cfm_done", "approver", "carol", {"person_id": "carol", "role": "approver"}),
+            ]
+            for confirmation, kind, about, change in asked:
+                conn.execute(
+                    "INSERT INTO orchestration.confirmations (id, kind, about, change, digest, "
+                    "asked_by, asked_at) VALUES (%s, %s, %s, %s, 'sha256:x', 'carol', %s)",
+                    (confirmation, kind, about, Jsonb(change), NOW),
+                )
+            conn.execute(
+                "UPDATE orchestration.confirmations SET decided_by = 'bob', decision = 'not_now',"
+                " decided_at = %s WHERE id = 'cfm_done'",
+                (NOW,),
+            )
+            conn.execute(
+                "INSERT INTO orchestration.model_setting (slot, provider, style, base_url, model,"
+                " sealed_key, key_hint, test_seconds, saved_by, saved_by_name, saved_at) VALUES "
+                "('pending', 'openai', 'openai', 'https://gw.example/v1', 'm-small', 'sealed', "
+                "'…x', 1.0, 'carol', 'Carol', %s)",
+                (NOW,),
+            )
+            conn.execute(
+                "INSERT INTO orchestration.approval_switch (id, is_on, changed_by, changed_at) "
+                "VALUES (true, false, 'bob', %s)",
+                (NOW,),
+            )
+            upgrade("orchestration", postgres.owner)
+            assert conn.execute(
+                "SELECT id, decided_by, decision FROM orchestration.confirmations ORDER BY id"
+            ).fetchall() == [
+                ("cfm_dave", "deploy", "closed"),
+                ("cfm_done", "bob", "not_now"),
+                ("cfm_model", "deploy", "closed"),
+            ]
+            closed = [
+                (
+                    "people",
+                    "deploy",
+                    "cfm_dave",
+                    "The deploy closed Carol’s request to make Dave an Approver, because Admins "
+                    "now confirm setup changes. An Admin can ask again.",
+                ),
+                (
+                    "model",
+                    "deploy",
+                    "cfm_model",
+                    "The deploy closed Carol’s request to use m-small at gw.example, because "
+                    "Admins now confirm setup changes. Its key was deleted.",
+                ),
+                (
+                    "people",
+                    "deploy",
+                    None,
+                    "Dave was removed from the list, because Dave has no other role.",
+                ),
+                (
+                    "approval",
+                    "deploy",
+                    None,
+                    "The deploy turned approval back on, because one Approver turned it off "
+                    "under the old rules. Turning it off now takes two Admins.",
+                ),
+            ]
+            assert history(conn) == closed
+            assert conn.execute("SELECT slot FROM orchestration.model_setting").fetchall() == []
+            assert conn.execute(
+                "SELECT id FROM orchestration.people WHERE removed_at IS NOT NULL"
+            ).fetchall() == [("dave",)]
+            assert conn.execute(
+                "SELECT is_on, changed_by, confirmed_by FROM orchestration.approval_switch"
+            ).fetchall() == [(True, None, None)], "a switch one Approver turned off is on again"
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(
+                    "UPDATE orchestration.approval_switch SET changed_by = NULL, "
+                    "confirmed_by = 'alice', is_on = true"
+                )
+
+            downgrade("orchestration", postgres.owner, "0048")
+            upgrade("orchestration", postgres.owner)
+            assert history(conn) == closed, "running the switch-over again changes nothing"
+            assert conn.execute(
+                "SELECT count(*) FROM orchestration.confirmations WHERE decided_at IS NULL"
+            ).fetchall() == [(0,)]
+        finally:
+            upgrade("orchestration", postgres.owner)
+            clear(conn)

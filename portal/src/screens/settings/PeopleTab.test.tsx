@@ -8,8 +8,8 @@ import { ConfirmLine } from '../../ui/ConfirmLine'
 import { testHooks } from '../../ui/testHooks'
 import { buttonIn, elementsOf, press, pressKey, wordsOf, type Drawn } from '../../ui/testing'
 import { WaitingAddress } from './ModelTab'
-import { PeoplePanel, PersonRow, type RowProps } from './PeopleTab'
-import { approverConfirmationsByPerson } from './settings'
+import { PeoplePanel, PersonRow, WaitingRole, type RowProps } from './PeopleTab'
+import { confirmationsById } from './settings'
 
 vi.mock('react', async (importOriginal) => (await import('../../ui/testHooks')).withTestHooks(await importOriginal<object>()))
 
@@ -33,8 +33,7 @@ vi.mock('../../api/settingsQueries', async (importOriginal) => {
   return {
     ...(await importOriginal<object>()),
     useSetOperator: mutation('operator'),
-    useAskApprover: mutation('ask approver'),
-    useRemoveApprover: mutation('remove approver'),
+    useChangeRole: mutation('role'),
     useSetN8nAccess: mutation('n8n access'),
     useDecideConfirmation: mutation('decide'),
   }
@@ -46,8 +45,9 @@ vi.mock('./SettingsParts', async (importOriginal) => ({
   useSettingsWords: () => () => 'The platform said no.',
 }))
 
-const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'], on_list: true }
-const BOB_ME: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
+const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver', 'admin'], on_list: true }
+const BOB_ME: Me = { id: 'bob', display: 'Bob', roles: ['approver', 'admin'], on_list: true }
+const CAROL_ME: Me = { id: 'carol', display: 'Carol', roles: ['operator'], on_list: true }
 const PEOPLE = list.people as PersonOut[]
 const person = (id: string) => {
   const found = PEOPLE.find((one) => one.id === id)
@@ -57,13 +57,14 @@ const person = (id: string) => {
 const DAVE = person('per_01JD4VE')
 const withBob = (change: Partial<PersonOut>) => PEOPLE.map((one) => (one.id === 'bob' ? { ...one, ...change } : one))
 
-const QUESTION = 'Remove Bob as an Approver? Another Approver has to confirm before they can approve again.'
+const QUESTION = 'Remove Bob as an Approver? It ends now. Making them an Approver again needs a second Admin.'
 const BOB_BOX = 'person-bob-approver'
-const DRAWN_OUT = [PersonRow, ConfirmLine, Button]
+const DRAWN_OUT = [PersonRow, WaitingRole, ConfirmLine, Button]
+const REMOVE_BOB = 'role {"personId":"bob","role":"approver","on":false}'
 
-function panel(people: readonly PersonOut[] = PEOPLE): Drawn[] {
+function panel(people: readonly PersonOut[] = PEOPLE, me: Me = ALICE, confirmations: readonly ConfirmationOut[] = []): Drawn[] {
   return elementsOf(
-    testHooks.draw(() => PeoplePanel({ people, confirmations: [], me: ALICE })),
+    testHooks.draw(() => PeoplePanel({ people, confirmations, me })),
     DRAWN_OUT,
   )
 }
@@ -139,7 +140,7 @@ describe('removing an Approver on People and permissions', () => {
     const yes = buttonIn(rowOf(panel(), 'Bob'), 'Yes, remove Approver')
     press(yes)
     press(yes)
-    expect(platform.sent).toEqual(['remove approver "bob"'])
+    expect(platform.sent).toEqual([REMOVE_BOB])
     expect(platform.focused).toEqual([BOB_BOX])
     const bob = rowOf(panel(), 'Bob')
     expect(questionIn(bob)).toBeUndefined()
@@ -164,13 +165,79 @@ describe('removing an Approver on People and permissions', () => {
     platform.answers[0]?.onSuccess?.()
     platform.answers[0]?.onSettled?.()
     press(buttonIn(rowOf(panel(), 'Bob'), 'Yes, remove Approver'))
-    expect(platform.sent).toEqual(['operator {"personId":"carol","operator":false}', 'remove approver "bob"'])
+    expect(platform.sent).toEqual(['operator {"personId":"carol","operator":false}', REMOVE_BOB])
   })
 
   it('still asks for a new Approver at once when the box is ticked', () => {
     box(panel(), 'person-carol-approver').change(true)
-    expect(platform.sent).toEqual(['ask approver "carol"'])
+    expect(platform.sent).toEqual(['role {"personId":"carol","role":"approver","on":true}'])
     expect(questionIn(rowOf(panel(), 'Carol'))).toBeUndefined()
+  })
+})
+
+describe('the Admin role and your own roles (ADR 0069, section 3)', () => {
+  it('asks a second Admin when the Admin box is ticked, and asks first before ending someone else’s', () => {
+    box(panel(), 'person-alice-admin').change(true)
+    expect(platform.sent).toEqual(['role {"personId":"alice","role":"admin","on":true}'])
+    platform.answers[0]?.onSettled?.()
+    box(panel(), 'person-bob-admin').change(false)
+    const bob = rowOf(panel(), 'Bob')
+    expect(wordsOf(questionIn(bob))).toContain('Remove Bob as an Admin? It ends now. Making them an Admin again needs a second Admin.')
+    press(buttonIn(bob, 'Yes, remove Admin'))
+    expect(platform.sent.at(-1)).toBe('role {"personId":"bob","role":"admin","on":false}')
+  })
+
+  it('asks before you give up your own Approver role, and says a second Admin must confirm it', () => {
+    box(panel(), 'person-alice-approver').change(false)
+    const alice = rowOf(panel(), 'Alice')
+    expect(wordsOf(questionIn(alice))).toContain('Ask to give up your Approver role? A second Admin has to confirm it.')
+    press(buttonIn(alice, 'Yes, ask'))
+    expect(platform.sent).toEqual(['role {"personId":"alice","role":"approver","on":false}'])
+    platform.answers[0]?.onSuccess?.()
+    expect(wordsOf(rowOf(panel(), 'Alice'))).toContain('A second Admin must confirm before you give up the Approver role.')
+  })
+
+  it('sends your own Operator change at once but says it waits, with no Undo', () => {
+    box(panel(), 'person-alice-operator').change(false)
+    expect(platform.sent).toEqual(['operator {"personId":"alice","operator":false}'])
+    platform.answers[0]?.onSuccess?.()
+    const alice = rowOf(panel(), 'Alice')
+    expect(wordsOf(alice)).toContain('A second Admin must confirm before you give up the Operator role.')
+    expect(alice.some((element) => element.type === 'button' && wordsOf(element) === 'Undo')).toBe(false)
+  })
+
+  it('keeps Undo on someone else’s Operator change, which is at once', () => {
+    box(panel(), 'person-carol-operator').change(false)
+    platform.answers[0]?.onSuccess?.()
+    expect(rowOf(panel(), 'Carol').some((element) => element.type === 'button' && wordsOf(element) === 'Undo')).toBe(true)
+  })
+
+  it('shows a waiting change on its box, which can’t be changed until it is decided', () => {
+    const carol = rowOf(panel(), 'Carol')
+    expect(box(carol, 'person-carol-admin').checked).toBe(true)
+    const admin = carol.find((element) => element.type === 'input' && element.props['id'] === 'person-carol-admin')
+    expect(admin?.props['disabled']).toBe(true)
+    expect(wordsOf(carol)).toContain('Admin: waiting for a second Admin to confirm')
+    const ending = PEOPLE.map((one) => (one.id === 'bob' ? { ...one, pending_roles: [{ role: 'admin' as const, on: false, confirmation_id: 'cfm_x', asked_by: 'bob', asked_at: '2026-11-09T03:41:00Z' }] } : one))
+    const bob = rowOf(panel(ending), 'Bob')
+    expect(box(bob, 'person-bob-admin').checked).toBe(false)
+    expect(wordsOf(bob)).toContain('Ending Admin: waiting for a second Admin to confirm')
+  })
+
+  it('shows roles as words, with no boxes, to an Operator who is no Admin', () => {
+    const carol = panel(PEOPLE, CAROL_ME)
+    expect(carol.some((element) => element.type === 'input')).toBe(false)
+    expect(wordsOf(rowOf(carol, 'Alice'))).toContain('Operator, Approver and Admin')
+    expect(carol.some((element) => wordsOf(element) === 'Only Admins change settings.')).toBe(true)
+  })
+
+  it('lets an Admin who did not ask confirm a waiting change, and names the change', () => {
+    const confirmations = confirmationsBob.confirmations as ConfirmationOut[]
+    const dave = rowOf(panel(PEOPLE, BOB_ME, confirmations), 'Dave')
+    press(buttonIn(dave, 'Confirm Dave as an Approver'))
+    expect(platform.sent).toEqual([`decide {"confirmationId":"cfm_01JD4VE","verdict":"confirm","digest":"${confirmations[0]?.digest ?? ''}"}`])
+    platform.answers[0]?.onSuccess?.()
+    expect(wordsOf(rowOf(panel(PEOPLE, BOB_ME, confirmations), 'Dave'))).toContain('Dave is now an Approver.')
   })
 })
 
@@ -240,23 +307,23 @@ describe('Not now', () => {
     const props: RowProps = {
       person: DAVE,
       me: BOB_ME,
-      operator: false,
-      confirmation: approverConfirmationsByPerson(confirmationsBob.confirmations as ConfirmationOut[]).get(DAVE.id),
-      askedByName: 'Alice',
+      admin: true,
+      confirmations: confirmationsById(confirmationsBob.confirmations as ConfirmationOut[]),
+      names: new Map([['alice', 'Alice']]),
       busy: null,
       changeInFlight: false,
       problem: null,
       notice: null,
       asking: null,
       onOperator: vi.fn(),
-      onApprover: vi.fn(),
+      onRole: vi.fn(),
       onN8nAccess: vi.fn(),
       onDecide: vi.fn(),
       onAsk: vi.fn(),
       onKeep: vi.fn(),
     }
-    const drawn = elementsOf(PersonRow(props), [])
-    expect(variantOf(drawn, 'Not now for Dave')).toBe('secondary')
+    const drawn = elementsOf(PersonRow(props), [WaitingRole])
+    expect(variantOf(drawn, 'Not now to Dave as an Approver')).toBe('secondary')
     expect(variantOf(drawn, 'Confirm Dave as an Approver')).toBe('approve')
   })
 

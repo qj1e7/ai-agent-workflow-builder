@@ -1,26 +1,40 @@
 import re
 from collections.abc import Callable, Iterator, Mapping
-from typing import Any, cast
+from typing import Annotated, Any, cast
 
 import pytest
-from fastapi import APIRouter, FastAPI, Header
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 
-from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.auth import (
+    ONLY_ADMINS_CHANGE_SETTINGS,
+    OPERATORS_ONLY,
+    SETTINGS_EDITORS_ONLY,
+    SIGNED_IN,
+    CurrentPrincipal,
+    require_settings_editor,
+)
 from platform_api.builder.http import Operator, operators_only
 from platform_api.db import Database
 from platform_api.orchestration.http import require_operator
-from platform_api.orchestration.settings_http import Approver
 from platform_api.practice_jira import PracticeJira
 from platform_api.practice_jira.http import _operator as practice_jira_operator
-from tests.declared import BOB, app_with
+from platform_api.shared import Principal, Role
+from tests.declared import BOB, CAROL, app_with
 from tests.support import TestClient
 
 CHANGES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 OPERATOR_CHECKS = frozenset(
-    check.__code__ for check in (operators_only(""), require_operator, practice_jira_operator)
+    check.__code__
+    for check in (
+        operators_only(""),
+        require_operator,
+        require_settings_editor,
+        practice_jira_operator,
+    )
 )
+SETTINGS_PREFIXES = ("/api/v1/settings", "/api/v1/people")
 # platform-api is reachable from the internet in Azure. Outside /api/v1 there are only n8n's and
 # the agent runtime's calls, each keyed by a header, the practice Jira with its own token,
 # health and the docs. A new prefix, such as /api/v2, fails until someone judges it.
@@ -32,8 +46,8 @@ SERVICE_KEYS = frozenset({"X-Step-Key", "X-Callback-Token", "X-Wab-Node-Key", "X
 LEAST_CHANGES = 43
 
 # Who else may call a route that changes something, and why. Every other change needs an
-# Operator, as in the prototype's OPEN_TO table, so a new route is an Operator's until it is
-# added here. Reads are not walked, and two of them write our own row: GET
+# Operator, or, for a change to Settings, an Admin (ADR 0069), so a new route is one of theirs
+# until it is added here. Reads are not walked, and two of them write our own row: GET
 # /api/v1/settings/connections and GET /api/v1/capabilities check a connection never checked
 # with what it uses now, as Check now does. That only reads Jira or GitHub and keeps the result
 # in connection_checks, so it is not a write action under the approval gate.
@@ -68,16 +82,9 @@ OPEN_TO: dict[tuple[str, str], str] = {
         "else, and any answer once the request is decided. An answer decides nothing (ADR 0043)."
     ),
     ("POST", "/api/v1/confirmations/{confirmation_id}/decisions"): (
-        "Approvers confirm a new Approver or a new AI model address. The domain refuses "
-        "anyone else, the person who asked, and the person it is about."
-    ),
-    ("POST", "/api/v1/settings/model/address-decision"): (
-        "Approvers confirm a new AI model address. The route refuses anyone else, and the "
-        "person who entered it."
-    ),
-    ("PUT", "/api/v1/settings/approval"): (
-        "Only an Approver turns the approval switch off or on (ADR 0061, section 2). The domain "
-        "refuses anyone else with the role read again as the flip commits."
+        "A second Admin confirms a change that waits: a new Admin or Approver, a change to "
+        "someone's own roles, a new AI model address, or turning approval off (ADR 0069). The "
+        "domain refuses anyone who is not an Admin now, and the person who asked."
     ),
     ("POST", "/api/v1/planner/answer"): (
         "Anyone signed in asks the Planner, and it keeps nothing. Someone who isn't an Operator "
@@ -118,6 +125,10 @@ def needs_an_operator(route: RouteContext) -> bool:
     )
 
 
+def needs_an_admin(route: RouteContext) -> bool:
+    return require_settings_editor in set(calls(route.dependant))
+
+
 def unchecked(app: FastAPI) -> list[str]:
     return [
         f"{method} {path}"
@@ -127,10 +138,13 @@ def unchecked(app: FastAPI) -> list[str]:
 
 
 def undeclared(app: FastAPI) -> list[str]:
+    def declared(route: RouteContext) -> Any:
+        return (SETTINGS_EDITORS_ONLY if needs_an_admin(route) else OPERATORS_ONLY)[403]
+
     return [
         f"{method} {path}"
         for method, path, route in changes(app)
-        if needs_an_operator(route) and route.responses.get(403) != OPERATORS_ONLY[403]
+        if needs_an_operator(route) and route.responses.get(403) != declared(route)
     ]
 
 
@@ -144,19 +158,37 @@ def stale(app: FastAPI, open_to: Mapping[tuple[str, str], str] = OPEN_TO) -> lis
 
 
 def not_refused(app: FastAPI) -> dict[str, int]:
+    """Bob, an Approver and Admin who is no Operator, is refused every Operator's change. Carol,
+    an Operator who is no Admin, is refused every change to Settings (ADR 0069)."""
     client = TestClient(app, raise_server_exceptions=False)
     answered = {
-        f"{method} {path}": client.request(
-            method, re.sub(r"\{\w+\}", "x", path), headers={**BOB, "Idempotency-Key": "k"}, json={}
+        f"{method} {path}": (
+            client.request(
+                method,
+                re.sub(r"\{\w+\}", "x", path),
+                headers={**(CAROL if needs_an_admin(route) else BOB), "Idempotency-Key": "k"},
+                json={},
+            ),
+            ONLY_ADMINS_CHANGE_SETTINGS if needs_an_admin(route) else "Only an Operator",
         )
-        for method, path, _ in changes(app)
+        for method, path, route in changes(app)
         if (method, path) not in OPEN_TO
     }
     return {
         change: response.status_code
-        for change, response in answered.items()
-        if response.status_code != 403 or "Only an Operator" not in response.json()["detail"]
+        for change, (response, words) in answered.items()
+        if response.status_code != 403 or words not in response.json()["detail"]
     }
+
+
+def settings_changes_without_the_settings_check(app: FastAPI) -> list[str]:
+    return [
+        f"{method} {path}"
+        for method, path, route in changes(app)
+        if path.startswith(SETTINGS_PREFIXES)
+        and (method, path) not in OPEN_TO
+        and require_settings_editor not in set(calls(route.dependant))
+    ]
 
 
 def outside_the_known_prefixes(app: FastAPI) -> list[str]:
@@ -211,8 +243,24 @@ def test_the_allow_list_names_only_changes_that_need_no_operator(app: FastAPI):
     assert stale(app) == []
 
 
-def test_an_approver_is_refused_every_change_not_open_to_others(app: FastAPI):
+def test_an_approver_is_refused_every_change_and_an_operator_every_settings_change(app: FastAPI):
     assert not_refused(app) == {}
+
+
+def test_every_settings_change_asks_who_may_change_settings(app: FastAPI):
+    assert len([path for _, path, _ in changes(app) if path.startswith(SETTINGS_PREFIXES)]) >= 19
+    assert settings_changes_without_the_settings_check(app) == []
+
+
+def test_the_approval_switch_and_the_address_decision_need_an_admin(app: FastAPI):
+    routes = {(method, path): route for method, path, route in changes(app)}
+    for change in (
+        ("PUT", "/api/v1/settings/approval"),
+        ("POST", "/api/v1/settings/model/address-decision"),
+        ("POST", "/api/v1/people/{person_id}/admin"),
+        ("DELETE", "/api/v1/people/{person_id}/admin"),
+    ):
+        assert needs_an_admin(routes[change]), change
 
 
 def test_every_route_outside_api_v1_is_a_service_call_health_or_the_docs(app: FastAPI):
@@ -249,10 +297,16 @@ def test_the_walk_names_a_change_with_no_check():
     assert not_refused(app) == {"POST /api/v1/use-cases/{use_case_id}/fake-change": 200}
 
 
+def only_an_approver(principal: CurrentPrincipal) -> Principal:
+    if Role.APPROVER not in principal.roles:
+        raise HTTPException(status_code=403, detail="Only an Approver can do this.")
+    return principal
+
+
 def test_the_walk_names_a_change_only_an_approver_passes():
     def add(router: APIRouter) -> None:
         @router.patch("/fake-approver-change", responses=SIGNED_IN)
-        def fake(principal: Approver) -> None: ...
+        def fake(principal: Annotated[Principal, Depends(only_an_approver)]) -> None: ...
 
     assert unchecked(with_route(add)) == ["PATCH /api/v1/fake-approver-change"]
 

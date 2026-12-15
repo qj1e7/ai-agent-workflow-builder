@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0070
 ---
 
 # Every write is checked when it is made, so n8n may hold the wait
+
+> Amended by ADR 0070 (15 Dec 2026): the gateway also takes our API's own record that an Ask an Approver step was at or under its number of records, bound to the digest of what the step saw.
 
 > Amended by ADR 0045 (14 Nov 2026): n8n's own nodes may read and post notices with credentials the platform owns; a write by one of n8n's own nodes may happen only through the platform's write proxy, which checks our records at the moment of writing, and no such node is on the list yet.
 

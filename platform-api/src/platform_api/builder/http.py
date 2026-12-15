@@ -139,7 +139,7 @@ NO_SUCH = "No such workflow"
 NOT_FOUND = error_response("No such workflow, or it is deleted")
 NO_MODEL = "Connect an AI model in Settings first."
 NO_MODEL_TO_RUN = "Connect an AI model in Settings to run agents."
-NOT_ON_YET = "This workflow isn’t on yet. Do a test run, or turn it on to run it."
+NOT_ON_YET = "This workflow isn’t on yet. Do a check, or turn it on to run it."
 NOT_OFFERED = {
     SOFTWARE_WATCHLIST.key: "Add software on the Software page",
     AGENT_CARDS.key: "Describe the task on the Builder page",
@@ -178,7 +178,7 @@ def _after(after: str | None, lists: tuple[str, ...]) -> dict[str, Place] | None
     "/home/needs",
     responses=PAGED,
     description="A page of the parts of Needs you that can run long: runs waiting for this "
-    "person's approval, stopped runs, declined test runs and questions, each the newest first. "
+    "person's approval, stopped runs, declined checks and questions, each the newest first. "
     "Home answers the first page. Each total counts every row, so the pages reach every one.",
 )
 async def home_needs(
@@ -264,11 +264,11 @@ async def get_use_case(
 @router.get(
     "/use-cases/{use_case_id}/simulation",
     responses={**SIGNED_IN, 404: NOT_FOUND},
-    description="The current version tried on practice systems, by its digest (ADR 0054), for "
+    description="The current version tried on practice copies, by its digest (ADR 0054), for "
     "a workflow the Planner built from our blocks. Its try starts where the safety checker "
     "grades the version, never here: this only reads. simulation is null when the version has "
     "nothing to try. A simulation is not a run: it is never in Recent runs or the activity log, "
-    "a pass turns nothing on, and Turn on still runs the real test run.",
+    "a pass turns nothing on, and Turn on still runs the real check.",
 )
 async def get_use_case_simulation(
     use_case_id: str, principal: CurrentPrincipal, simulations: CurrentUseCaseSimulations
@@ -282,11 +282,11 @@ async def get_use_case_simulation(
 @router.post(
     "/use-cases/{use_case_id}/simulation",
     responses={**OPERATORS_ONLY, 404: NOT_FOUND, 409: error_response(SIMULATING)},
-    description="Tries the current version on practice systems again, once it was never tried, "
+    description="Tries the current version on practice copies again, once it was never tried, "
     "its last try wasn't run or it didn't finish, and a draft's once its try finished too. It "
     "answers at once with the simulation running. 409, with words to show, where there is no "
     "simulation n8n, while it is being tried, when it has nothing to try, while a deploy of the "
-    "draft is on its way or once its deploy's test run failed, or when the version named is not "
+    "draft is on its way or once its deploy's check failed, or when the version named is not "
     "the current one.",
 )
 async def simulate_use_case_again(
@@ -314,13 +314,13 @@ async def simulate_use_case_again(
         409: error_response(
             "The watchlist is empty, so there is nothing to check, an agent use case has no "
             "AI model connected, the workflow is paused, or it is a draft and this is not a "
-            "test run. A draft in the platform's n8n has no test run but its deploy's. A test "
-            "run also waits while someone holds the workflow in n8n, or while its n8n draft has "
+            "check. A draft in the platform's n8n has no check but its deploy's. A "
+            "check also waits while someone holds the workflow in n8n, or while its n8n draft has "
             "a block the platform can't check. Neither starts a workflow with no Start from the "
             "Portal block"
         ),
     },
-    description="Starts a run. On a draft only a test run starts, and it stops at the approval "
+    description="Starts a run. On a draft only a check starts, and it stops at the approval "
     "gate: it asks nobody for approval and writes nothing (ADR 0044).",
 )
 async def start_run(

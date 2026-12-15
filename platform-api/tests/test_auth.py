@@ -144,7 +144,7 @@ def test_dev_mode_on_localhost_lists_users_and_signs_in():
     client = TestClient(create_app(LOCAL))
     users = client.get("/api/v1/dev/users").json()["users"]
     assert [u["id"] for u in users] == ["alice", "bob", "carol"]
-    assert users[0]["roles"] == ["operator", "approver"]
+    assert users[0]["roles"] == ["operator", "approver", "admin"]
     assert client.get("/api/v1/dev/users", headers={"X-Dev-User": "alice"}).status_code == 200
 
 
@@ -165,11 +165,13 @@ def test_dev_mode_rejects_missing_or_unknown_user(headers: dict[str, str]):
             {
                 "id": "alice",
                 "display": "Alice",
-                "roles": ["operator", "approver"],
+                "roles": ["operator", "approver", "admin"],
                 "on_list": True,
                 "n8n_access": False,
                 "time_zone": "Asia/Singapore",
                 "approval_off": None,
+                "real_person": None,
+                "can_act_as": False,
             },
         ),
         (
@@ -177,11 +179,13 @@ def test_dev_mode_rejects_missing_or_unknown_user(headers: dict[str, str]):
             {
                 "id": "bob",
                 "display": "Bob",
-                "roles": ["approver"],
+                "roles": ["approver", "admin"],
                 "on_list": True,
                 "n8n_access": False,
                 "time_zone": "Asia/Singapore",
                 "approval_off": None,
+                "real_person": None,
+                "can_act_as": False,
             },
         ),
     ],

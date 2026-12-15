@@ -5,10 +5,24 @@
       "area": "approval",
       "by": "bob",
       "by_name": "Bob",
+      "confirmed_by": "alice",
+      "confirmed_by_name": "Alice",
+      "confirmation_id": "cfm_01JOFF",
+      "summary": "Alice confirmed turning approval off, as Bob asked. Deploy to live no longer waits for an Approver.",
+      "by_real": null,
+      "confirmed_by_real": null
+    },
+    {
+      "at": "2026-12-03T01:50:00Z",
+      "area": "approval",
+      "by": "bob",
+      "by_name": "Bob",
       "confirmed_by": null,
       "confirmed_by_name": null,
-      "confirmation_id": null,
-      "summary": "Bob turned approval off."
+      "confirmation_id": "cfm_01JOFF",
+      "summary": "Bob asked to turn approval off. Another Admin must confirm within 24 hours.",
+      "by_real": null,
+      "confirmed_by_real": null
     },
     {
       "at": "2026-12-02T01:30:00Z",
@@ -18,17 +32,9 @@
       "confirmed_by": null,
       "confirmed_by_name": null,
       "confirmation_id": null,
-      "summary": "Alice turned approval on."
-    },
-    {
-      "at": "2026-11-09T03:40:00Z",
-      "area": "approval",
-      "by": "bob",
-      "by_name": "Bob",
-      "confirmed_by": null,
-      "confirmed_by_name": null,
-      "confirmation_id": null,
-      "summary": "Bob turned approval off."
+      "summary": "Alice turned approval on.",
+      "by_real": null,
+      "confirmed_by_real": null
     }
   ]
 }

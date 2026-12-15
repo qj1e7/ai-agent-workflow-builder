@@ -13,7 +13,7 @@ import {
   hostOf,
   keyHint,
   NO_KEY_IN_HISTORY_WORDS,
-  ONLY_OPERATORS_WORDS,
+  ONLY_ADMINS_WORDS,
   OTHER_ADDRESS,
   savedKeyFits,
   secondsWords,
@@ -64,15 +64,15 @@ export function notNowWords(active: ModelOut | null): string {
   return `You said not now. ${then.charAt(0).toUpperCase()}${then.slice(1)}.`
 }
 
-export const MODEL_READ_ONLY_WORDS = `${ONLY_OPERATORS_WORDS} Approvers confirm a new address before runs use it.`
+export const MODEL_READ_ONLY_WORDS = `${ONLY_ADMINS_WORDS} A second Admin confirms a new address before runs use it.`
 
 type Errors = Partial<Record<ModelField, string>>
 
 const describedBy = (...ids: (string | false | undefined)[]) => ids.filter(Boolean).join(' ') || undefined
 
 /**
- * What the saved model's real calls found, when that isn't that it works: the platform's words for a model that refuses its calls or
- * that nobody answers, as Home and How it works say them. Its test when saved stays history, never a claim that it works now.
+ * What the saved model's real calls found, when that isn't that it works: the platform's words for a model that refuses or fails its
+ * calls, or that nobody answers, as Home and How it works say them. Its test when saved is then left out, as no claim that it works now (#476).
  */
 export function modelTrouble(connection: ConnectionOut | undefined, now: Date): ConnectionWords | null {
   if (connection?.state !== 'needs_attention' && connection?.state !== 'not_answering') return null
@@ -183,7 +183,7 @@ function CurrentModel({ active, trouble, said }: { active: ModelOut | null; trou
               {active.provider} · {active.model}
             </b>
             {trouble ? <span>{trouble.text}</span> : null}
-            <span className={styles['small']}>{activeModelWords(active)}</span>
+            <span className={styles['small']}>{activeModelWords(active, trouble !== null)}</span>
           </div>
         </>
       ) : (
@@ -213,12 +213,12 @@ export function WaitingAddress({ pending, active, pressed, problem, onDecide }: 
     <div id={MODEL_IDS.waiting} tabIndex={-1} className={styles['waiting']}>
       <ShieldMark size={20} />
       <div>
-        <b>A new address is waiting for an Approver</b>
+        <b>A new address is waiting for a second Admin</b>
         <span>
           {pending.base_url} · {pending.model}. Entered by {pending.by_name}. It answered the test in {secondsWords(pending.test_seconds)}. Agents
           send their prompts to this address, so someone else must confirm it. Until then, {untilThenWords(active)}.
         </span>
-        {pending.you_can_decide ? null : <span>{pending.why_not ?? 'Waiting for an Approver.'}</span>}
+        {pending.you_can_decide ? null : <span>{pending.why_not ?? 'Waiting for a second Admin.'}</span>}
         <FieldError id="model-waiting-error" words={problem ?? undefined} />
       </div>
       {pending.you_can_decide ? (
@@ -331,7 +331,7 @@ function ModelForm({ view, onSaved, announce }: FormProps) {
           startOver()
           const secs = secondsWords(result.seconds)
           if (result.status === 'saved') onSaved(`Saved. ${model} answered in ${secs}. Agents use it from their next run.`, 'now')
-          else onSaved(`${model} answered in ${secs}. An Approver must confirm the new address before runs use it.`, 'waiting')
+          else onSaved(`${model} answered in ${secs}. A second Admin must confirm the new address before runs use it.`, 'waiting')
         },
         onError: (error) => fail({ model: words(error, 'address') }),
         onSettled: () => {
@@ -429,7 +429,7 @@ function ModelForm({ view, onSaved, announce }: FormProps) {
               aria-describedby={describedBy('model-address-help', errors.address && ERROR_IDS.address)}
             />
             <span className={styles['help']} id="model-address-help">
-              An Approver must confirm a new address once before runs use it.
+              A second Admin must confirm a new address once before runs use it.
             </span>
             <FieldError id={ERROR_IDS.address} words={errors.address} />
           </div>

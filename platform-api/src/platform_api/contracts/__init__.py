@@ -10,6 +10,7 @@ from platform_api.contracts.drafted_stories import drafted_fixtures
 from platform_api.contracts.explain_stories import explain_fixtures
 from platform_api.contracts.home_stories import home_fixtures
 from platform_api.contracts.lifecycle_stories import lifecycle_fixtures
+from platform_api.contracts.live_check_stories import live_check_fixtures
 from platform_api.contracts.n8n_access_stories import n8n_access_fixtures
 from platform_api.contracts.n8n_wait_stories import n8n_wait_fixtures
 from platform_api.contracts.people_stories import people_fixtures
@@ -75,6 +76,7 @@ def write_all(root: Path) -> list[Path]:
     for relative, value in {
         **fixtures(),
         **n8n_wait_fixtures(),
+        **live_check_fixtures(),
         **settings_fixtures(),
         **watchlist_fixtures(),
         **watchlist_run_fixtures(),

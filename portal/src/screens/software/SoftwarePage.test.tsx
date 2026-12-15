@@ -46,7 +46,6 @@ function render(view: unknown, me: Me, runs: readonly { run_id: string }[] = [],
   if (n8nLogin !== undefined) queryClient.setQueryData(['n8n-login', session.cacheScope()], n8nLogin)
   queryClient.setQueryData(['watchlist', session.cacheScope()], view)
   for (const run of runs) queryClient.setQueryData(['run', session.cacheScope(), run.run_id], run)
-  queryClient.setQueryData(['dev-users'], [ALICE, BOB])
   queryClient.setQueryData(['people', session.cacheScope()], TEAM)
   if (capabilities !== null) queryClient.setQueryData(['capabilities', session.cacheScope()], capabilities)
   return renderToStaticMarkup(

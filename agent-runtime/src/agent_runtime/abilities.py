@@ -368,11 +368,12 @@ CAPABILITIES: Final = (
         instead="I can create a Jira ticket.",
     ),
     # The approval switch (ADR 0061): every way to go live reads it since DG6, so the Portal
-    # shows its tab in Settings and the banner while it is off. A platform duty, since an Approver
-    # flips it in Settings, never in the chat, and no short words, so What I can do is unchanged.
+    # shows its tab in Settings and the banner while it is off. A platform duty, since an Admin
+    # changes it in Settings, never in the chat (ADR 0069), and no short words, so What I can do
+    # is unchanged.
     _ready(
         "approval.switch",
-        "Only an Approver turns approval for Deploy to live off or on, in Settings, Approval",
+        "Only an Admin turns approval for Deploy to live off or on, in Settings, Approval",
         "none",
         None,
         None,

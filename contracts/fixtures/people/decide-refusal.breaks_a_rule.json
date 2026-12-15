@@ -1,0 +1,5 @@
+{
+  "refusal": "breaks_a_rule",
+  "message": "At least two people must stay Admins.",
+  "rule": "two_admins"
+}

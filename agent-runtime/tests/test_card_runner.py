@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from agent_runtime.card_runner import (
     MAX_TURNS,
+    OTHER_RELEASES_NOTE,
     READ_FIRST,
     TASK_BUDGET_SECONDS,
     CardRunner,
@@ -746,6 +747,33 @@ def test_the_releases_the_model_sees_are_the_newest_ten_without_drafts():
     Room(chat, source=source, jira=FakeJira()).run()
     seen = [r["tag"] for r in tool_answers(chat)[0]["data"]]
     assert seen == tags[1:11]
+
+
+def _given_to_the_model(source: FakeSource) -> dict[str, Any]:
+    script = [asks(call("github_read_releases", {"repo": REPO}, "t1")), AIMessage("Read.")]
+    chat = ScriptedChat(script=script)
+    Room(chat, source=source, jira=FakeJira()).run()
+    return tool_answers(chat)[0]
+
+
+def test_the_model_is_given_the_main_releases_the_run_page_counts():
+    """A run proposed a ticket for langgraph-checkpoint-conformance 0.0.3, the repository's newest
+    release of any kind, while its page said LangGraph 1.3.3 is out."""
+    side = [f"checkpoint==4.{n}.0" for n in range(12, 0, -1)]
+    source = FakeSource([*side, "1.4.0", "1.3.3", "1.3.2"])
+    source.releases[12] = Release(tag="1.4.0", prerelease=True)
+    answer = _given_to_the_model(source)
+    assert [r["tag"] for r in answer["data"]] == ["1.3.3", "1.3.2"]
+    assert answer["other_tags"] == side[:10]
+    assert answer["note"] == OTHER_RELEASES_NOTE
+    assert list(answer) == ["note", "other_tags", "data"], "a long answer is cut from its end"
+
+
+def test_a_repository_with_no_main_release_gives_the_model_every_release():
+    source = FakeSource(["sdk==0.4.12", "cli==0.4.37"])
+    answer = _given_to_the_model(source)
+    assert [r["tag"] for r in answer["data"]] == ["sdk==0.4.12", "cli==0.4.37"]
+    assert list(answer) == ["data"]
 
 
 def test_the_prompt_lists_the_card_the_values_and_the_rules():

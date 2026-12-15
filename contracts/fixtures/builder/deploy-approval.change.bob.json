@@ -315,7 +315,7 @@
       },
       {
         "rule": "test_runs_not_kept",
-        "words": "n8n keeps its test runs."
+        "words": "n8n keeps its checks."
       },
       {
         "rule": "progress_not_saved",
@@ -440,7 +440,7 @@
         "said": "Set in n8n"
       }
     ],
-    "approval": "It goes live only after an Approver approves it and its test run passes.",
+    "approval": "It goes live only after an Approver approves it and its check passes.",
     "needs_an_answer": 0
   },
   "you_can_decide": true,
@@ -468,7 +468,7 @@
       {
         "check": "every_scenario_passed",
         "passed": false,
-        "words": "All practice cases passed."
+        "words": "All cases passed."
       },
       {
         "check": "safety_check",

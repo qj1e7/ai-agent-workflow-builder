@@ -348,7 +348,7 @@ async def test_a_refusal_goes_back_to_the_drafter_once_and_the_next_one_is_kept(
     assert await lab.sent_back(drafted_id) == 1
     assert (view["revision"], view["state"], view["words"]) == (2, "draft", sent_back)
     assert (view["can_deploy"], view["why_not_deploy"]) == (False, "Answer 1 question first"), (
-        "a question comes before the sandbox's hold, as on the card"
+        "a question comes before n8n's hold, as on the card"
     )
     assert view["sandbox"] == {
         "state": "refused",
@@ -1053,7 +1053,7 @@ async def test_a_refused_done_leaves_stop_editing_which_gives_the_draft_its_ways
     assert {k: after[k] for k in ways} == {k: before[k] for k in ways}
     assert lab.sandbox.spaces == {}, "the copy went back to the gateway's own space"
     held = lab.sandbox.held[workflow_id]
-    assert "<<nowhere>>" not in json.dumps(held), "nothing changed in the sandbox is kept"
+    assert "<<nowhere>>" not in json.dumps(held), "nothing changed in n8n is kept"
     again = await lab.call("alice", "POST", stop)
     assert again.status_code == 200, "stopping a draft nobody has open changes nothing"
 
@@ -1203,7 +1203,7 @@ async def test_a_workflow_built_in_the_sandbox_says_so_on_its_note_and_takes_a_f
         held = lab.sandbox.held[view["sandbox"]["workflow_id"]]
         [note] = [n for n in held["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]
         content = note["parameters"]["content"]
-        assert "Built by hand in the sandbox." in content
+        assert "Built by hand in n8n." in content
         assert "Workflow drafter" not in content
 
 
@@ -1282,7 +1282,7 @@ async def test_done_keeps_a_wire_drawn_from_start_from_the_portal_and_the_note_s
     }
     assert "Edit Fields" in led | onward, kept["connections"]
     [note] = [n for n in kept["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]
-    assert "Built by hand in the sandbox." in note["parameters"]["content"]
+    assert "Built by hand in n8n." in note["parameters"]["content"]
     assert "Workflow drafter" not in note["parameters"]["content"]
     copy = lab.sandbox.held[after["sandbox"]["workflow_id"]]
     [note] = [n for n in copy["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]

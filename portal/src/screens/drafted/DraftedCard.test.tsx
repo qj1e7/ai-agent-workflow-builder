@@ -250,7 +250,7 @@ describe('the drafted workflow card', () => {
 
   it('after a test run that did not pass, it says why and that nothing went live, and offers Deploy to live again', () => {
     const html = card(testFailed as DraftedWorkflowView)
-    expect(text(html)).toContain('The test run stopped, so it never went live.')
+    expect(text(html)).toContain('The check stopped, so it never went live.')
     expect(text(html)).not.toContain('The workflow stays as it was.')
     expect(buttons(html), 'no Discard once a deploy moved it: Delete on its page removes it (W16h A1)').toEqual(['Ask for a change', 'Send for approval'])
     expect(buttons(card({ ...(testFailed as DraftedWorkflowView), can_edit_in_n8n: true }))).toEqual(['Ask for a change', 'Edit in the sandbox', 'Send for approval'])
@@ -317,18 +317,19 @@ describe('a flag for a key the platform does not hold', () => {
     ...base,
     report: base.report && {
       ...base.report,
-      flags: [{ rule: 'no_platform_key', block: 'Make the ticket', what: 'Zendesk isn’t added', why: 'The platform holds no key for it.', clears: 'needs_a_setting', takes: 'An Operator adds it in Settings.' } as const],
+      flags: [{ rule: 'no_platform_key', block: 'Make the ticket', what: 'Zendesk isn’t added', why: 'The platform holds no key for it.', clears: 'needs_a_setting', takes: 'An Admin adds it in Settings.' } as const],
     },
   } as DraftedWorkflowView
-  const ALICE: Me = { id: 'u_alice', display: 'Alice', roles: ['operator', 'approver'] }
+  const ALICE: Me = { id: 'u_alice', display: 'Alice', roles: ['operator', 'approver', 'admin'] }
+  const CAROL: Me = { id: 'u_carol', display: 'Carol', roles: ['operator'] }
 
-  it('offers an Operator the way to add the system, and opens the picker there', () => {
+  it('offers an Admin the way to add the system, and opens the picker there', () => {
     const html = render(<DraftedCard draftedId={view.drafted_id} revision={view.card_revision} />, { view, me: ALICE })
     expect(html).toMatch(/<a [^>]*href="\/settings\?tab=systems&amp;add=1"[^>]*>Add it in Settings, Systems<\/a>/)
   })
 
-  it('offers it to nobody who cannot add a system', () => {
-    expect(render(<DraftedCard draftedId={view.drafted_id} revision={view.card_revision} />, { view, me: BOB })).not.toContain('Add it in Settings, Systems')
+  it('offers it to nobody who cannot add a system, an Operator who is no Admin included (ADR 0069)', () => {
+    for (const me of [BOB, CAROL]) expect(render(<DraftedCard draftedId={view.drafted_id} revision={view.card_revision} />, { view, me })).not.toContain('Add it in Settings, Systems')
   })
 })
 
@@ -401,6 +402,11 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
       expect(buttons(html)).not.toContain('Send for approval')
       expect(text(html)).toMatch(/Check failed at [^.]+\./)
       expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length).toBe(1)
+    })
+
+    it('offers no Send anyway while the platform says it can’t deploy, since it skips only the practice result (amended 13 Dec, point 3)', () => {
+      const html = card({ ...(simulated as DraftedWorkflowView), can_deploy: false, why_not_deploy: 'Only an Operator can deploy this.' })
+      expect(buttons(html)).not.toContain('More')
     })
 
     it('is Fix it, not Refine it, when a case failed and a fix is offered, and the section keeps its words', () => {

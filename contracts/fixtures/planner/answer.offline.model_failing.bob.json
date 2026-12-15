@@ -1,0 +1,14 @@
+{
+  "parts": [],
+  "trace_id": null,
+  "answer": "offline",
+  "why": "model_failing",
+  "message": "I can\u2019t answer questions just now. AI Singapore gateway answered 400 to the last call. Ask an Admin to fix the AI model in Settings.",
+  "starters": [
+    {
+      "name": "Keep our software up to date",
+      "what": "Add the software your team runs. The Software watchlist checks each one for new releases, with one approval for all the upgrade tickets.",
+      "opens": "software_watchlist"
+    }
+  ]
+}

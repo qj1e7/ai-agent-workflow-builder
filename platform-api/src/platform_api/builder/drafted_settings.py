@@ -94,7 +94,7 @@ TYPE_ONE: Final = "Type one"
 KEYS_LATER: Final = "It needs a write key. Write keys come in a later step."
 NO_CHANNEL: Final = (
     "The platform’s Slack key can’t see any channel yet, so there is nothing to pick. An "
-    "Operator can check the Slack connection in Settings."
+    "Admin can check the Slack connection in Settings."
 )
 UNREAD: Final[Mapping[Kind, str]] = {
     "run_time": "I couldn’t read a time in that. Try 7:45 or 6pm.",

@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from platform_api.auth import ApprovalSwitchChange, Me
+from platform_api.auth import ApprovalSwitchChange, Me, RealPerson
 from platform_api.builder.drafted_settings import ANY_APPROVER, TWO_APPROVERS
 from platform_api.builder.team_defaults_http import (
     ASKED as ASKED_EACH_TIME,
@@ -15,8 +15,15 @@ from platform_api.builder.team_defaults_http import (
     TeamDefaultsOut,
 )
 from platform_api.orchestration.agents import Connected, FoundModel, ModelProblem
-from platform_api.orchestration.approval_switch import Flip, Off, On
-from platform_api.orchestration.confirmations import SettingsChange
+from platform_api.orchestration.approval_switch import Flip, Off, OffRequest, On, SwitchNow
+from platform_api.orchestration.confirmations import (
+    Confirmation,
+    ConfirmationId,
+    ConfirmationKind,
+    DecideRefusal,
+    SettingsChange,
+    digest_of,
+)
 from platform_api.orchestration.model_settings import (
     ModelChange,
     SettingsState,
@@ -54,11 +61,13 @@ from platform_api.orchestration.systems_http import (
     system_out,
 )
 from platform_api.orchestration.systems_http import SavedOut as SystemSavedOut
-from platform_api.shared import Principal, Role, UserId
+from platform_api.shared import Principal, Role, UserId, may_change_settings
 from platform_api.wire import WireModel
 
-ALICE = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER}), "Alice")
-BOB = Principal(UserId("bob"), frozenset({Role.APPROVER}), "Bob")
+# As the dev seed has them (ADR 0069): Alice and Bob are Admins, and Carol is an Operator who is
+# no Admin, so she reads Settings only.
+ALICE = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER, Role.ADMIN}), "Alice")
+BOB = Principal(UserId("bob"), frozenset({Role.APPROVER, Role.ADMIN}), "Bob")
 CAROL = Principal(UserId("carol"), frozenset({Role.OPERATOR}), "Carol")
 TURNED_ON = datetime(2026, 11, 2, 6, 2, tzinfo=UTC)
 ASKED = datetime(2026, 11, 9, 3, 40, tzinfo=UTC)
@@ -97,7 +106,7 @@ ASKED_CHANGE = ModelChange(
     ASKED,
     ALICE.user_id,
     "Alice asked to use ncs-llm-small at ai-gateway.ncs.example. "
-    "An Approver must confirm the new address.",
+    "Another Admin must confirm the new address.",
 )
 ACTIVE_STATE = SettingsState(True, ACTIVE, None, [TURNED_ON_CHANGE])
 PENDING_STATE = SettingsState(True, ACTIVE, PENDING, [ASKED_CHANGE, TURNED_ON_CHANGE])
@@ -107,20 +116,58 @@ CHECKED = datetime(2026, 11, 9, 1, 0, tzinfo=UTC)
 
 APPROVAL_ON = datetime(2026, 12, 2, 1, 30, tzinfo=UTC)
 APPROVAL_OFF = datetime(2026, 12, 3, 2, 12, tzinfo=UTC)
-BOB_TURNED_IT_OFF = Flip(BOB.user_id, BOB.display, APPROVAL_OFF)
+BOB_TURNED_IT_OFF = Flip(BOB.user_id, BOB.display, APPROVAL_OFF, ALICE.user_id, ALICE.display)
+"""Bob asked to turn approval off, and Alice, a second Admin, confirmed it (ADR 0069)."""
+OFF_CHANGE = {"on": False}
+OFF_ASKED_AT = datetime(2026, 12, 3, 1, 50, tzinfo=UTC)
+OFF_ASKED = Confirmation(
+    id=ConfirmationId("cfm_01JOFF"),
+    kind=ConfirmationKind.APPROVAL_OFF,
+    about=None,
+    change=OFF_CHANGE,
+    digest=digest_of(ConfirmationKind.APPROVAL_OFF, None, BOB.user_id, OFF_ASKED_AT, OFF_CHANGE),
+    asked_by=BOB.user_id,
+    asked_at=OFF_ASKED_AT,
+)
+FLIPPED_ON = Flip(ALICE.user_id, ALICE.display, APPROVAL_ON)
 
 
 def approval_history() -> list[HistoryLine]:
-    flips = [(APPROVAL_OFF, BOB, "off"), (APPROVAL_ON, ALICE, "on"), (ASKED, BOB, "off")]
+    """Newest first: Bob asked to turn approval off and Alice confirmed it, after Alice had
+    turned it on again."""
     return [
         HistoryLine(
             SettingsChange(
-                at, "approval", who.user_id, None, None, f"{who.display} turned approval {to}."
+                APPROVAL_OFF,
+                "approval",
+                BOB.user_id,
+                ALICE.user_id,
+                OFF_ASKED.id,
+                "Alice confirmed turning approval off, as Bob asked. Deploy to live no longer "
+                "waits for an Approver.",
             ),
-            who.display,
+            BOB.display,
+            ALICE.display,
+        ),
+        HistoryLine(
+            SettingsChange(
+                OFF_ASKED_AT,
+                "approval",
+                BOB.user_id,
+                None,
+                OFF_ASKED.id,
+                "Bob asked to turn approval off. Another Admin must confirm within 24 hours.",
+            ),
+            BOB.display,
             None,
-        )
-        for at, who, to in flips
+        ),
+        HistoryLine(
+            SettingsChange(
+                APPROVAL_ON, "approval", ALICE.user_id, None, None, "Alice turned approval on."
+            ),
+            ALICE.display,
+            None,
+        ),
     ]
 
 
@@ -320,7 +367,7 @@ def systems_view(principal: Principal) -> SystemsView:
             )
             for system in CATALOGUE.values()
         ],
-        you_can_change=Role.OPERATOR in principal.roles,
+        you_can_change=may_change_settings(principal.roles),
         approved_changes=approved_changes_out(APPROVED_CHANGES),
     )
 
@@ -334,9 +381,9 @@ DEFAULT_CHANGED = datetime(2026, 12, 4, 2, 5, tzinfo=UTC)
 
 
 def team_defaults(principal: Principal) -> TeamDefaultsOut:
-    """The team's defaults as an Operator, Alice, or an Approver, Bob, reads them (DG14): the
-    Jira project from the watchlist's, who approves asked each time."""
-    can = Role.OPERATOR in principal.roles
+    """The team's defaults as an Admin, Alice, or an Operator who is no Admin, Carol, reads them
+    (DG14): the Jira project from the watchlist's, who approves asked each time."""
+    can = may_change_settings(principal.roles)
     projects = [("MOCK", "Practice board"), ("SUP", "Support"), ("OPS", "Operations")]
     return TeamDefaultsOut(
         rows=[
@@ -389,11 +436,11 @@ def team_defaults(principal: Principal) -> TeamDefaultsOut:
 def settings_fixtures() -> dict[str, WireModel]:
     return {
         "settings/team-defaults.alice.json": team_defaults(ALICE),
-        "settings/team-defaults.bob.json": team_defaults(BOB),
+        "settings/team-defaults.carol.json": team_defaults(CAROL),
         "settings/team-default.in.json": TeamDefaultIn(value="OPS"),
         "settings/team-default.ask.in.json": TeamDefaultIn(value=None),
         "settings/systems.alice.json": systems_view(ALICE),
-        "settings/systems.bob.json": systems_view(BOB),
+        "settings/systems.carol.json": systems_view(CAROL),
         "settings/system.form.zendesk.json": form_out(system_form("zendesk")),
         "settings/system.form.postgres.json": form_out(system_form("postgres")),
         "settings/system.form.pagerduty.json": form_out(system_form("pagerduty")),
@@ -418,17 +465,41 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/model.active.json": view_of(ACTIVE_STATE, ALICE),
         "settings/model.pending.alice.json": view_of(PENDING_STATE, ALICE),
         "settings/model.pending.bob.json": view_of(PENDING_STATE, BOB),
-        "settings/approval.on.carol.json": approval_view(On(None), CAROL),
-        "settings/approval.off.bob.json": approval_view(Off(BOB_TURNED_IT_OFF), BOB),
-        "settings/approval.off.carol.json": approval_view(Off(BOB_TURNED_IT_OFF), CAROL),
+        "settings/approval.on.carol.json": approval_view(SwitchNow(On(None), None), CAROL),
+        "settings/approval.waiting.alice.json": approval_view(
+            SwitchNow(On(FLIPPED_ON), OffRequest(OFF_ASKED, BOB.display, None)), ALICE
+        ),
+        "settings/approval.waiting.bob.json": approval_view(
+            SwitchNow(On(FLIPPED_ON), OffRequest(OFF_ASKED, BOB.display, DecideRefusal.YOU_ASKED)),
+            BOB,
+        ),
+        "settings/approval.off.bob.json": approval_view(
+            SwitchNow(Off(BOB_TURNED_IT_OFF), None), BOB
+        ),
+        "settings/approval.off.carol.json": approval_view(
+            SwitchNow(Off(BOB_TURNED_IT_OFF), None), CAROL
+        ),
         "settings/approval.off.in.json": ApprovalSwitchIn(on=False, confirmed=True),
         "settings/approval.on.in.json": ApprovalSwitchIn(on=True),
         "settings/history.approval.json": history_out(approval_history()),
         "settings/me.approval_off.json": Me(
             id=ALICE.user_id,
             display=ALICE.display,
-            roles=[Role.OPERATOR, Role.APPROVER],
-            approval_off=ApprovalSwitchChange(by=BOB.user_id, by_name=BOB.display, at=APPROVAL_OFF),
+            roles=[Role.OPERATOR, Role.APPROVER, Role.ADMIN],
+            approval_off=ApprovalSwitchChange(
+                by=BOB.user_id,
+                by_name=BOB.display,
+                at=APPROVAL_OFF,
+                confirmed_by=ALICE.user_id,
+                confirmed_by_name=ALICE.display,
+            ),
+        ),
+        "settings/me.acting.json": Me(
+            id=CAROL.user_id,
+            display=CAROL.display,
+            roles=[Role.OPERATOR],
+            real_person=RealPerson(id=ALICE.user_id, display=ALICE.display),
+            can_act_as=True,
         ),
         "settings/connections.json": connections_view(),
         "settings/connection.checked.json": connections_view().connections[0],

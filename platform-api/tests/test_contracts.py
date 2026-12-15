@@ -46,7 +46,12 @@ from platform_api.builder.redeploys import DeployAgainView
 from platform_api.builder.simulation_views import UseCaseSimulationView
 from platform_api.builder.team_defaults_http import TeamDefaultIn, TeamDefaultsOut
 from platform_api.monitoring.agent_events import AgentEventPost
-from platform_api.monitoring.events import DeniedReason, WireVerdict, activity_events_adapter
+from platform_api.monitoring.events import (
+    DeniedReason,
+    RunFailedData,
+    WireVerdict,
+    activity_events_adapter,
+)
 from platform_api.monitoring.http import TroubleshootingOut
 from platform_api.orchestration.agents import (
     AgentCards,
@@ -127,6 +132,7 @@ from platform_api.orchestration.systems_http import (
 )
 from platform_api.orchestration.write_actions import DenyReason
 from platform_api.practice_jira.http import MockJiraTicket, MockJiraTickets
+from platform_api.shared import Role
 from platform_api.wire import FailureReason as WireFailureReason
 from platform_api.wire import FailureStage, RunOutcome
 from platform_api.wire import Leg as WireLeg
@@ -146,6 +152,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "runs/lost.json": activity_events_adapter,
     "runs/watchlist.json": activity_events_adapter,
     "runs/card.json": activity_events_adapter,
+    "runs/live-check.json": activity_events_adapter,
     "cards/tools.json": TypeAdapter(ToolList),
     "cards/list.json": TypeAdapter(CardList),
     "cards/check.json": TypeAdapter(CardChecked),
@@ -224,6 +231,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "approvals/question.answered.json": TypeAdapter(QuestionView),
     "approvals/decision.approved.json": TypeAdapter(DecisionOut),
     "approvals/refusal.own_work.json": TypeAdapter(RefusalOut),
+    "approvals/refusal.live_check.json": TypeAdapter(RefusalOut),
     "approvals/decisions.bob.json": TypeAdapter(DecisionsView),
     "approvals/decisions.none.json": TypeAdapter(DecisionsView),
     "builder/templates.json": TypeAdapter(TemplateList),
@@ -280,6 +288,8 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "planner/answer.edit.how_often.json": TypeAdapter(PlannerReply),
     "planner/answer.offline.json": TypeAdapter(PlannerReply),
     "planner/answer.offline.too_slow.json": TypeAdapter(PlannerReply),
+    "planner/answer.offline.model_failing.json": TypeAdapter(PlannerReply),
+    "planner/answer.offline.model_failing.bob.json": TypeAdapter(PlannerReply),
     "planner/check-part.in.json": TypeAdapter(CheckPartIn),
     "planner/check-part.cant.json": TypeAdapter(PartChecked),
     "planner/check-part.fits.json": TypeAdapter(PartChecked),
@@ -311,6 +321,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/home.alice.json": TypeAdapter(HomeOut),
     "builder/home.alice.declined-test.json": TypeAdapter(HomeOut),
     "builder/home.alice.question.json": TypeAdapter(HomeOut),
+    "builder/home.alice.live-check.json": TypeAdapter(HomeOut),
     "builder/home.day-one.json": TypeAdapter(HomeOut),
     "internal/step-responses.json": TypeAdapter(list[StepResponseOut]),
     "stubs/dev-users.json": TypeAdapter(DevUsers),
@@ -353,16 +364,19 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/approval.on.carol.json": TypeAdapter(ApprovalSwitchView),
     "settings/approval.off.bob.json": TypeAdapter(ApprovalSwitchView),
     "settings/approval.off.carol.json": TypeAdapter(ApprovalSwitchView),
+    "settings/approval.waiting.alice.json": TypeAdapter(ApprovalSwitchView),
+    "settings/approval.waiting.bob.json": TypeAdapter(ApprovalSwitchView),
     "settings/approval.off.in.json": TypeAdapter(ApprovalSwitchIn),
     "settings/approval.on.in.json": TypeAdapter(ApprovalSwitchIn),
     "settings/history.approval.json": TypeAdapter(SettingsHistoryOut),
     "settings/me.approval_off.json": TypeAdapter(Me),
+    "settings/me.acting.json": TypeAdapter(Me),
     "settings/team-defaults.alice.json": TypeAdapter(TeamDefaultsOut),
-    "settings/team-defaults.bob.json": TypeAdapter(TeamDefaultsOut),
+    "settings/team-defaults.carol.json": TypeAdapter(TeamDefaultsOut),
     "settings/team-default.in.json": TypeAdapter(TeamDefaultIn),
     "settings/team-default.ask.in.json": TypeAdapter(TeamDefaultIn),
     "settings/systems.alice.json": TypeAdapter(SystemsView),
-    "settings/systems.bob.json": TypeAdapter(SystemsView),
+    "settings/systems.carol.json": TypeAdapter(SystemsView),
     "settings/system.form.zendesk.json": TypeAdapter(SystemFormOut),
     "settings/system.form.postgres.json": TypeAdapter(SystemFormOut),
     "settings/system.form.pagerduty.json": TypeAdapter(SystemFormOut),
@@ -387,12 +401,13 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "people/person.pending.json": TypeAdapter(PersonOut),
     "people/person.approver.json": TypeAdapter(PersonOut),
     "people/refusal.two_approvers.json": TypeAdapter(PeopleRefusalOut),
-    "people/refusal.own_operator_role.json": TypeAdapter(PeopleRefusalOut),
+    "people/refusal.two_admins.json": TypeAdapter(PeopleRefusalOut),
     "people/confirmations.alice.json": TypeAdapter(ConfirmationsOut),
     "people/confirmations.bob.json": TypeAdapter(ConfirmationsOut),
     "people/decision.in.json": TypeAdapter(ConfirmationDecisionIn),
     "people/decision.confirmed.json": TypeAdapter(ConfirmationDecidedOut),
     "people/decide-refusal.you_asked.json": TypeAdapter(DecideRefusalOut),
+    "people/decide-refusal.breaks_a_rule.json": TypeAdapter(DecideRefusalOut),
     "settings/history.json": TypeAdapter(SettingsHistoryOut),
     "people/person.n8n-access.json": TypeAdapter(PersonOut),
     "people/refusal.n8n_operators_only.json": TypeAdapter(PeopleRefusalOut),
@@ -458,6 +473,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "link",
             "checks",
             "check-not-found",
+            "check-writes",
         )
     },
     "builder/drafted.answer.link.json": TypeAdapter(DraftAnswerIn),
@@ -529,9 +545,10 @@ def test_the_watchlist_sends_the_tag_pattern_the_agent_api_was_recorded_with():
 
 
 def test_every_fixture_file_has_a_parser():
-    # jira/ holds Jira's own answers, not ours. test_jira_fixtures.py reads each of them.
+    # jira/ and jira-createmeta/ hold Jira's own answers, not ours. test_jira_fixtures.py and
+    # test_practice_jira_createmeta.py read each of them.
     files = [p.relative_to(FIXTURES) for p in FIXTURES.rglob("*.json")]
-    on_disk = {p.as_posix() for p in files if p.parts[0] != "jira"}
+    on_disk = {p.as_posix() for p in files if p.parts[0] not in {"jira", "jira-createmeta"}}
     assert on_disk == set(PARSERS)
 
 
@@ -541,7 +558,9 @@ def test_every_jira_answer_is_read_by_the_jira_fixture_tests():
     assert names and all(f'"{name}"' in read for name in names)
 
 
-@pytest.mark.parametrize("story", ["success", "failure", "rejected", "watchlist", "card"])
+@pytest.mark.parametrize(
+    "story", ["success", "failure", "rejected", "watchlist", "card", "live-check"]
+)
 def test_run_events_are_gapless_and_in_time_order(story: str):
     events = activity_events_adapter.validate_python(load(f"runs/{story}.json"))
     assert [e.seq for e in events] == list(range(1, len(events) + 1))
@@ -589,6 +608,11 @@ def test_stories_end_as_their_names_say():
     rejected = activity_events_adapter.validate_python(load("runs/rejected.json"))[-1]
     assert rejected.kind == "run_rejected"
     assert rejected.data.by == "bob"
+    live = activity_events_adapter.validate_python(load("runs/live-check.json"))
+    assert [e.kind for e in live][-3:] == ["live_check_asked", "live_check_stopped", "run_failed"]
+    stopped = live[-1].data
+    assert isinstance(stopped, RunFailedData)
+    assert (stopped.reason, stopped.retryable) == ("LiveCheck", True)
 
 
 def test_the_watchlist_fixtures_show_a_moved_and_a_not_found_repository():
@@ -673,6 +697,21 @@ def test_home_fixtures_follow_the_own_work_rule():
     assert (ask.started_by, waits.because) == ("alice", "started")
     assert alice.approvals == []
     assert (bob.stopped, bob.drafts) == ([], [])
+
+
+def test_a_run_the_live_check_stopped_is_one_item_with_its_workflow_s_row():
+    home = HomeOut.model_validate(load("builder/home.alice.live-check.json"))
+    (row,) = home.live_checks
+    assert row.run_stopped and row.live_check.stopped_run_id is not None
+    assert (home.stopped, home.stopped_total) == ([], 0)
+
+
+def test_a_yes_the_live_check_kept_out_names_the_field_and_says_it_wasn_t_taken():
+    refused = RefusalOut.model_validate(load("approvals/refusal.live_check.json"))
+    assert refused.refusal is Refusal.LIVE_CHECK
+    assert refused.message == (
+        "Jira project MOCK now needs Component/s on new tickets, so your yes wasn’t taken."
+    )
 
 
 def _literal_values(alias: TypeAliasType) -> set[str]:
@@ -768,16 +807,23 @@ def test_the_card_use_case_draws_agents_then_the_gate_then_the_write():
 def test_the_people_fixtures_follow_the_second_person_rule():
     alice = ConfirmationsOut.model_validate(load("people/confirmations.alice.json"))
     bob = ConfirmationsOut.model_validate(load("people/confirmations.bob.json"))
-    assert [(c.you_can_decide, c.why_not) for c in alice.confirmations] == [
-        (False, DecideRefusal.YOU_ASKED),
-        (False, DecideRefusal.YOU_ASKED),
+    assert [(c.kind.value, c.you_can_decide, c.why_not) for c in alice.confirmations] == [
+        ("approver", False, DecideRefusal.YOU_ASKED),
+        ("admin", True, None),
+        ("model_address", False, DecideRefusal.YOU_ASKED),
     ]
-    assert all(c.you_can_decide for c in bob.confirmations)
-    assert [c.kind.value for c in bob.confirmations] == ["approver", "model_address"]
+    assert [(c.kind.value, c.you_can_decide, c.why_not) for c in bob.confirmations] == [
+        ("approver", True, None),
+        ("admin", False, DecideRefusal.YOU_ASKED),
+        ("model_address", True, None),
+    ]
     people = PeopleOut.model_validate(load("people/list.json"))
     dave = next(p for p in people.people if p.display == "Dave")
-    assert dave.approver is False and dave.pending_approver is not None
-    assert dave.pending_approver.confirmation_id == bob.confirmations[0].confirmation_id
+    assert dave.approver is False
+    assert [w.confirmation_id for w in dave.pending_roles] == [bob.confirmations[0].confirmation_id]
+    carol = next(p for p in people.people if p.display == "Carol")
+    assert carol.admin is False
+    assert [(w.role, w.on) for w in carol.pending_roles] == [(Role.ADMIN, True)]
     history = SettingsHistoryOut.model_validate(load("settings/history.json"))
     assert (history.changes[0].by, history.changes[0].confirmed_by) == ("alice", "bob")
 

@@ -1,11 +1,16 @@
+import asyncio
 import json
+import socket
+from typing import Any
 
 import httpx
 import pytest
+import uvicorn
 
 from platform_api.orchestration.agents import (
     AgentRejected,
     AgentUnavailable,
+    CallsFailed,
     Connected,
     ConnectRequest,
     GitHubProblem,
@@ -141,10 +146,10 @@ class Watch:
     """What the client tells about the connected model's calls."""
 
     def __init__(self, fails: bool = False) -> None:
-        self.seen: list[tuple[ModelAccess, str]] = []
+        self.seen: list[tuple[ModelAccess, str | CallsFailed]] = []
         self.fails = fails
 
-    async def seen_calls(self, access: ModelAccess, found: str) -> None:
+    async def seen_calls(self, access: ModelAccess, found: str | CallsFailed) -> None:
         self.seen.append((access, found))
         if self.fails:
             raise RuntimeError("the store is down")
@@ -196,7 +201,63 @@ async def test_a_call_with_no_model_or_no_word_about_it_tells_nothing():
     assert watch.seen == []
 
 
+async def test_a_call_the_provider_failed_is_told_with_its_status_and_model():
+    """#476: the runtime says the status and the model of a call the provider failed, as a 400
+    it called invalid. Anything else after `failed` is never read."""
+    watch = Watch()
+    for calls in (
+        "failed 400 claude-haiku-5-5",
+        "failed 400",
+        "failed 200 claude-haiku-5-5",
+        "failed 400 claude haiku",
+        "failed 400 claude-haiku-5-5; the provider said: invalid",
+    ):
+        agents = answering(TESTED, calls)
+        agents.watch_model_calls(watch)
+        await agents.test_model(ACCESS)
+    assert watch.seen == [(ACCESS, CallsFailed(400, "claude-haiku-5-5"))]
+
+
 async def test_a_watch_that_fails_never_fails_the_call():
     agents = answering(TESTED, "answered")
     agents.watch_model_calls(Watch(fails=True))
     assert isinstance(await agents.test_model(ACCESS), ModelTestPassed)
+
+
+async def test_an_idle_connection_is_let_go_well_before_the_runtime_closes_it():
+    """#494: uvicorn in the agent runtime closes a connection after 5 idle seconds, its default,
+    and this client kept one for 5 too. A call sent on it just as the runtime closed it got no
+    answer, and saving the AI model answered 502. The client now lets an idle connection go
+    while the runtime still holds it open, so it never sends on one the runtime is closing."""
+    clients: list[object] = []
+
+    async def runtime_app(scope: Any, receive: Any, send: Any) -> None:
+        assert scope["type"] == "http"
+        clients.append(scope["client"])
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-type", b"application/json")],
+            }
+        )
+        await send({"type": "http.response.body", "body": json.dumps(TESTED).encode()})
+
+    listener = socket.create_server(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    config = uvicorn.Config(runtime_app, lifespan="off", log_level="warning")
+    server = uvicorn.Server(config)
+    serving = asyncio.create_task(server.serve(sockets=[listener]))
+    agents = HttpAgentRuntime(f"http://127.0.0.1:{port}", "agent-key-not-real")
+    try:
+        while not server.started:
+            await asyncio.sleep(0.01)
+        assert isinstance(await agents.test_model(ACCESS), ModelTestPassed)
+        # Idle for 2 seconds less than the runtime keeps a connection, so it is still open there.
+        await asyncio.sleep(config.timeout_keep_alive - 2)
+        assert isinstance(await agents.test_model(ACCESS), ModelTestPassed)
+    finally:
+        await agents.close()
+        server.should_exit = True
+        await serving
+    assert clients[0] != clients[1], "the call went on a connection the runtime was soon to close"

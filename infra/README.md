@@ -2,7 +2,7 @@
 
 This folder holds the Terraform code for the walking skeleton on Azure (ADR 0004, ADR 0013). It is written so it also runs under OpenTofu. Nothing here has been applied yet. Every check so far ran offline, without an Azure account.
 
-> **The first deploy needs Entra ID sign-in and the first people.** platform-api runs with `AUTH_MODE=oidc` on Azure, so the deploy needs two Entra ID app registrations. [docs/auth/entra-setup.md](../docs/auth/entra-setup.md) has the steps, and the values it produces go into the variables below. Who is an Operator or an Approver lives in the platform's People list, and the first deploy names the first people with `FIRST_OPERATOR` and `FIRST_APPROVERS` (ADR 0030). The `AUTH_MODE=dev` guard stays as it is: dev sign-in only runs on localhost, so it can never reach a shared deployment. [docs/evidence/deploy/README.md](../docs/evidence/deploy/README.md) is the runbook for the rebuilt app's deploy.
+> **The first deploy needs Entra ID sign-in and the first people.** platform-api runs with `AUTH_MODE=oidc` on Azure, so the deploy needs two Entra ID app registrations. [docs/auth/entra-setup.md](../docs/auth/entra-setup.md) has the steps, and the values it produces go into the variables below. Who is an Operator or an Approver lives in the platform's People list, and the first deploy names the first people with `FIRST_OPERATOR` and `FIRST_APPROVERS` (ADR 0030). The deploy that brings the Admin role must also set `FIRST_ADMINS` to two people's work emails (ADR 0069), or platform-api won't start. The `AUTH_MODE=dev` guard stays as it is: dev sign-in only runs on localhost, so it can never reach a shared deployment. [docs/evidence/deploy/README.md](../docs/evidence/deploy/README.md) is the runbook for the rebuilt app's deploy.
 
 ## What gets created
 
@@ -111,6 +111,8 @@ infra/
 | `MAX_BODY_BYTES` | not set, so 2 MiB (2097152). platform-api refuses a larger request body with 413 | not set, so the same 2 MiB |
 | `SETTINGS_ENCRYPTION_KEY` | `.env` | a generated Key Vault secret. If it is lost, an Operator pastes the model key again |
 | `FIRST_OPERATOR`, `FIRST_APPROVERS` | `.env`, empty by default | from `first_operator` and `first_approvers`, only when they are set |
+| `FIRST_ADMINS` | `.env`, empty by default. Dev mode makes alice and bob Admins | from `first_admins`, whenever it is set. The deploy that brings the Admin role must set it, or platform-api won't start. It is read only while nobody holds the Admin role (ADR 0069) |
+| `ACT_AS` | on in `deploy/compose.yaml`, so an Admin can switch people locally. Set `ACT_AS=off` when `PUBLIC_BASE_URL` isn't localhost | `on` only when `act_as` is true, which the deploy workflow sets for the Azure test environment. platform-api refuses to start with it on unless the Portal's host is on its list in code (ADR 0069) |
 | n8n database settings | `postgres` host, password from `.env` | the server's host name, TLS on, password from Key Vault |
 | `N8N_ENCRYPTION_KEY` | `.env` | Key Vault secret. It must never change |
 | `N8N_SECURE_COOKIE` | `false`, for plain HTTP | not set, so n8n's default `true` applies over HTTPS |
@@ -366,6 +368,7 @@ If the repository is made public later, add required reviewers and "Prevent self
    | `N8N_OWNER_EMAIL` | the email for the n8n owner account |
    | `FIRST_OPERATOR` | the work email of the first Operator. Needed on the first deploy |
    | `FIRST_APPROVERS` | the work emails of the first two Approvers, separated by a comma. Two different people. The first Operator may be one of them |
+   | `FIRST_ADMINS` | the work emails of two different Admins, separated by a comma. Needed on the deploy that brings the Admin role, or platform-api won't start. A named person who is not on the People list is added as an Admin (ADR 0069) |
    | `N8N_EDITOR_ALLOWED_IPS` | optional. Public IPv4 addresses or ranges that may reach n8n, separated by commas, such as `203.0.113.7,198.51.100.0/24`. Used only while `N8N_EDITOR_EXTERNAL` is `true`. Unset lets every address reach n8n's sign-in page ([n8n's editor](#n8ns-editor)) |
 
    | Variable | Value |

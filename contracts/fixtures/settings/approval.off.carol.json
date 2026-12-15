@@ -3,7 +3,10 @@
   "last_change": {
     "by": "bob",
     "by_name": "Bob",
-    "at": "2026-12-03T02:12:00Z"
+    "at": "2026-12-03T02:12:00Z",
+    "confirmed_by": "alice",
+    "confirmed_by_name": "Alice"
   },
-  "you_can_change": false
+  "you_can_change": false,
+  "waiting": null
 }

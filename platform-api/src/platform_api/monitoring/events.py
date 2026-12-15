@@ -21,13 +21,14 @@ from platform_api.monitoring.fix_events import (
     FixStartedData,
     FixTriedData,
 )
-from platform_api.shared import ApprovalId, ProposalId, RunId, UserId
+from platform_api.shared import ApprovalId, Principal, ProposalId, RunId, UserId, acting_name
 from platform_api.wire import (
     ApprovalStepView,
     ApproverRef,
     FailureReason,
     FailureStage,
     Leg,
+    LiveCheckStop,
     OwnError,
     RunOutcome,
     StepName,
@@ -60,10 +61,29 @@ type ToldStatus = Literal[
 ]
 
 
+class RealActor(WireModel):
+    """The person really signed in, while an Admin acts as the actor on a test environment."""
+
+    id: UserId
+    display: str
+
+
 class Actor(WireModel):
     kind: ActorKind
     id: str
     display: str
+    real: RealActor | None = Field(
+        default=None,
+        description="The person really signed in, while they acted as this person on a test "
+        "environment (ADR 0069, section 5). Null otherwise. The summary then names both, as "
+        '"Alice, acting as Carol, ...".',
+    )
+
+    @property
+    def subject(self) -> str:
+        """Who did it, as a summary starts: "Alice, acting as Carol," while acting."""
+        real = None if self.real is None else self.real.display
+        return acting_name(self.display, real) + ("" if real is None else ",")
 
 
 class ActionLine(WireModel):
@@ -196,6 +216,12 @@ class RunFailedData(WireModel):
         "platform refused, or the one n8n says failed. Null when no block is known, such as when "
         "n8n never took the start, and on runs from before.",
     )
+    live_check: LiveCheckStop | None = Field(
+        default=None,
+        description="What the live check found when it stopped the run (reason LiveCheck): a "
+        "write that no longer fits, a key the system refused, or no answer. Null for any other "
+        "stop, and on runs from before.",
+    )
     own_error: OwnError | None = Field(
         default=None,
         description="Where n8n says the block stopped on its own error: in its code, or in one "
@@ -219,6 +245,26 @@ class KeyRenewedData(WireModel):
     system: str = Field(description="As the version's deploy record names it.")
     by: str = Field(description="Who renewed the system's key last, by name.")
     at: datetime = Field(description="When that renewal was saved.")
+
+
+class LiveCheckAskedData(WireModel):
+    systems: list[str] = Field(
+        description="The systems the live check asked at the run's start, such as Jira, "
+        "as the account that makes each write (ADR 0067, section 5)."
+    )
+
+
+class LiveCheckStoppedData(WireModel):
+    result: LiveCheckStop = Field(
+        description="Why the live check stopped the run before any block of the workflow ran: "
+        "a write that doesn't fit, a key the system refused, or a system that didn't answer."
+    )
+    words: str = Field(description="The check's own line, as the run's stop says it.")
+    fields: list[str] = Field(
+        default_factory=list[str],
+        description="The required fields the write doesn't send, by the names Jira's create "
+        "metadata gave them, each capped. Empty when the stop isn't about a field.",
+    )
 
 
 class RunSkippedData(WireModel):
@@ -249,7 +295,7 @@ class ToldData(WireModel):
     block: str = Field(description="The Tell block, by its name in the workflow.")
     status: ToldStatus = Field(
         description="sent, or not_confirmed when Teams' answer didn't say. Nothing was "
-        "sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the "
+        "sent otherwise: would_have_sent in a check, nothing_to_report, or not_set_up when the "
         "Teams isn't connected, so the practice copy kept the notice. posted_in_practice when the "
         "practice Teams copy shows the card, and nothing reached the real Teams."
     )
@@ -403,6 +449,20 @@ class KeyRenewed(_Envelope):
     data: KeyRenewedData
 
 
+class LiveCheckAsked(_Envelope):
+    """The live check at the run's start asked the systems its writes go to (ADR 0067)."""
+
+    kind: Literal["live_check_asked"] = "live_check_asked"
+    data: LiveCheckAskedData
+
+
+class LiveCheckStopped(_Envelope):
+    """The live check stopped the run before any block of the workflow ran (ADR 0067)."""
+
+    kind: Literal["live_check_stopped"] = "live_check_stopped"
+    data: LiveCheckStoppedData
+
+
 class RunSkipped(_Envelope):
     kind: Literal["run_skipped"] = "run_skipped"
     data: RunSkippedData
@@ -501,6 +561,8 @@ type ActivityEvent = Annotated[
     | RunRetried
     | ExecutionLinked
     | KeyRenewed
+    | LiveCheckAsked
+    | LiveCheckStopped
     | RunSkipped
     | RunExpired
     | ExecutionResumed
@@ -541,6 +603,17 @@ COORDINATOR = Actor(kind="agent", id="coordinator", display="AI troubleshooter")
 
 def user_actor(user_id: UserId, display: str) -> Actor:
     return Actor(kind="user", id=user_id, display=display)
+
+
+def person_actor(person: Principal) -> Actor:
+    """The person a request works as, with the person really signed in beside them while acting."""
+    real = person.real
+    return Actor(
+        kind="user",
+        id=person.user_id,
+        display=person.display,
+        real=None if real is None else RealActor(id=real.user_id, display=real.display),
+    )
 
 
 def agent_actor(agent_id: str, display: str) -> Actor:

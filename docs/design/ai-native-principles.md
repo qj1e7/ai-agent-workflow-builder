@@ -57,12 +57,12 @@ One capability registry decides what every screen says the platform can do. A ca
 
 - **Check:** for each claim on the screen, name the code or registry entry that makes it true.
 
-### 6. People approve each deploy to live, unless an Approver turned approval off
+### 6. People approve each deploy to live, as much as its risk needs
 
 These are the product's safety rules, and no design may weaken them (AGENTS.md, ADR 0061):
-- A workflow goes live only through Deploy to live. With the approval switch on, the default, an Approver who is not a party approves that exact version first. While it is off, every screen says so.
-- A run waits for an Approver only at an Ask an Approver step the workflow has. The Operator chooses the step, and the switch never turns it off.
-- Nobody approves their own work, a deploy included. Two Approvers, one after the other, come through the step, as in the access review.
+- A workflow goes live only through Deploy to live. Code sets the version's risk level, and Admins choose Always ask, the default, Ask by risk or Off (ADR 0070). An Approver who is not a party approves that exact version first, and a version that deletes or changes access needs two. Only Ask by risk lets a version go live without one, when code can show it only reads and reports, and the page says why. Moving to Ask by risk or Off waits for a second Admin (ADR 0069). While approval is off, every screen says so.
+- A run waits for an Approver only at an Ask an Approver step the workflow has. The Operator chooses the step, and the approval control never turns it off.
+- Nobody approves their own work, a deploy included. Two Approvers, one after the other, come at a high-risk deploy, and through the step, as in the access review.
 - A deploy may be decided in Teams. Approve and deploy shows only to an Approver who may decide, and posts the same decision as the approval page. Any other Teams card only carries the request, and its button opens the approval page.
 - The deploy approval page shows what the workflow reads, what it changes and what looks risky, in code's words. A run's approval page shows exactly what will be written, taken from the server.
 - **The AI's summary is help for the reader, never the check.** A person approves only what they can judge.

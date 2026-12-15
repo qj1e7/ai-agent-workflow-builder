@@ -139,7 +139,6 @@ function render(situation: Situation, runs: readonly Run[], home: HomeOut, path:
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   const useCases: UseCaseView[] = Array.from({ length: situation.workflows }, (_, n) => ({ ...(agentUseCase as UseCaseView), use_case_id: workflowId(n), name: `Workflow ${n}`, last_run: lastRunOf(latestOf(runs).get(workflowId(n)), situation.me) }))
   queryClient.setQueryData(['me', scope], situation.me)
-  queryClient.setQueryData(['dev-users'], Object.values(PEOPLE))
   queryClient.setQueryData(['runs', scope], runs.map((run) => run.view))
   queryClient.setQueryData(['home', scope], home)
   queryClient.setQueryData(['use-cases', scope], useCases)

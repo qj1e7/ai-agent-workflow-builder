@@ -73,7 +73,7 @@ function draw(given: Given = {}): string {
 }
 
 const CAN = { can: true, why_not: null }
-const OPERATOR = { id: 'alice', display: 'Alice', roles: ['operator'], on_list: true }
+const OPERATOR = { id: 'alice', display: 'Alice', roles: ['operator', 'admin'], on_list: true }
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
 const links = (html: string) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], text(m[2] ?? '')])

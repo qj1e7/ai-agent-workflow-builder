@@ -4,11 +4,11 @@ import { useSearchParams } from 'react-router'
 import { useCacheScope } from '../../api/context'
 import { useDrafted } from '../../api/draftedQueries'
 import { useHome, type Pager } from '../../api/homeQueries'
-import { isOperator } from '../../api/me'
+import { canChangeSettings, isOperator } from '../../api/me'
 import { useCapabilities, useDrafts } from '../../api/plannerQueries'
 import { useSweepOnFocus } from '../../api/workflowQueries'
 import { useMe, useModelSettings, useUseCase, useWatchlist } from '../../api/queries'
-import type { HomeOut, PlannerReply } from '../../api/types'
+import type { HomeOut, Me, PlannerReply } from '../../api/types'
 import { PageHead } from '../../shell/PageHead'
 import { Button, ButtonLink } from '../../ui/Button'
 import { useMediaQuery } from '../../ui/media'
@@ -72,9 +72,9 @@ export function HomePage({ greeting, today, now }: HomePageProps) {
  * Each person gets their own Home, so nothing one person had on a card is ever drawn, or saved, for the next.
  */
 export function HomeBody({ greeting, home, now }: { greeting: string; home: HomeOut; now: Date }) {
-  const operator = isOperator(useMe().data)
+  const me = useMe().data
   const person = useCacheScope()
-  return <PlannerHome key={person} greeting={greeting} home={home} now={now} operator={operator} />
+  return <PlannerHome key={person} greeting={greeting} home={home} now={now} operator={isOperator(me)} admin={canChangeSettings(me)} roles={me?.roles ?? []} />
 }
 
 const PHONE = '(max-width: 600px)'
@@ -91,8 +91,28 @@ const OFFLINE_HEADING = 'I can’t read new requests until an AI model is connec
 const OFFLINE_LEAD =
   'Without an AI model, the Planner can’t answer questions. The Software watchlist keeps checking for new releases.'
 const APPROVER_OFFLINE_HEADING = 'I can’t answer questions until an AI model is connected'
-const APPROVER_OFFLINE_LEAD = 'An Operator can connect one in Settings.'
-const APPROVER_NOTE = 'You’re an Approver, so you decide on requests. Operators set up workflows.'
+/** Only an Admin changes Settings (ADR 0069), so anyone else is told who connects a model. */
+export const ADMIN_CONNECTS = 'An Admin can connect one in Settings.'
+const ADMIN_OFFLINE_LEAD = 'You can connect one in Settings.'
+
+/** The note under an offline Home for someone who isn't an Operator, naming the roles they really hold. `admin` is canChangeSettings. */
+export function roleNote(roles: Me['roles'], admin: boolean): string | null {
+  const approver = roles.includes('approver')
+  if (approver && admin) return 'You’re an Approver and an Admin, so you decide on requests and change Settings. Operators set up workflows.'
+  if (approver) return 'You’re an Approver, so you decide on requests. Operators set up workflows.'
+  if (admin) return 'You’re an Admin, so you change Settings. Operators set up workflows.'
+  return null
+}
+
+function ConnectModel({ primary }: { primary: boolean }) {
+  return (
+    <div className={styles['buttons']}>
+      <ButtonLink variant={primary ? 'primary' : 'secondary'} to="/settings?tab=model">
+        Connect a model
+      </ButtonLink>
+    </div>
+  )
+}
 
 /** The fold's view transition: the box and its chips glide to the bottom. None when motion is reduced or the browser has none. */
 function viewTransition(): Transition | null {
@@ -105,7 +125,7 @@ function viewTransition(): Transition | null {
  * the box for questions only, their three questions as suggestions and Needs you in full (spec 5.3). The server refuses them every
  * change, so the Portal only draws no control that changes anything.
  */
-function PlannerHome({ greeting, home, now, operator }: { greeting: string; home: HomeOut; now: Date; operator: boolean }) {
+function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting: string; home: HomeOut; now: Date; operator: boolean; admin: boolean; roles: Me['roles'] }) {
   const model = useModelSettings()
   const capabilities = useCapabilities({ enabled: operator })
   const chat = useChat()
@@ -266,17 +286,20 @@ function PlannerHome({ greeting, home, now, operator }: { greeting: string; home
   const toast = <Toast inline message={chat.note} onDismiss={chat.readNote} focusAfter={() => boxRef.current ?? document.querySelector<HTMLElement>('main h1')} />
 
   if (offline && !operator) {
+    const note = roleNote(roles, admin)
     return (
       <div className={styles['planner']}>
         <div className={`${styles['welcome']} ${styles['offline']}`}>
           <PlannerBot state="sorry" size={phone ? 96 : 128} />
           <h1 tabIndex={-1}>{APPROVER_OFFLINE_HEADING}</h1>
           <p className={styles['lead']}>
-            {APPROVER_OFFLINE_LEAD} {approverLine(home)}
+            {admin ? ADMIN_OFFLINE_LEAD : ADMIN_CONNECTS} {approverLine(home)}
           </p>
+          {/* A decision on Needs you stays the one main button, so an Admin's Connect a model is secondary here. */}
+          {admin ? <ConnectModel primary={false} /> : null}
         </div>
-        {needs.shown.length > 0 ? <NeedsHere needs={needs} now={now} arrival={arrival} pager={pager} /> : null}
-        <p className={`muted ${styles['centred']}`}>{APPROVER_NOTE}</p>
+        {needs.shown.length > 0 ? <NeedsHere needs={needs} now={now} arrival={arrival} pager={pager} connectAbove={admin} /> : null}
+        {note ? <p className={`muted ${styles['centred']}`}>{note}</p> : null}
       </div>
     )
   }
@@ -287,14 +310,10 @@ function PlannerHome({ greeting, home, now, operator }: { greeting: string; home
         <div className={`${styles['welcome']} ${styles['offline']}`}>
           <PlannerBot state="sorry" size={phone ? 96 : 128} />
           <h1 tabIndex={-1}>{OFFLINE_HEADING}</h1>
-          <p className={styles['lead']}>{OFFLINE_LEAD}</p>
-          <div className={styles['buttons']}>
-            <ButtonLink variant="primary" to="/settings?tab=model">
-              Connect a model
-            </ButtonLink>
-          </div>
+          <p className={styles['lead']}>{admin ? OFFLINE_LEAD : `${OFFLINE_LEAD} ${ADMIN_CONNECTS}`}</p>
+          {admin ? <ConnectModel primary /> : null}
         </div>
-        {needs.shown.length > 0 ? <NeedsHere needs={needs} now={now} arrival={arrival} pager={pager} quiet connectAbove /> : null}
+        {needs.shown.length > 0 ? <NeedsHere needs={needs} now={now} arrival={arrival} pager={pager} quiet connectAbove={admin} /> : null}
         {capabilities.data ? <CapabilityLists view={capabilities.data} /> : null}
       </div>
     )

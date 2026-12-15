@@ -7,6 +7,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type BrowserContext, type Page, type Response } from '@playwright/test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { actAs, personMenuButton } from '../live/support/ui'
 
 const EVID = process.env['EVID'] ?? '/tmp/swarm-p1'
 const AUTH = process.env['E2E_AUTH'] ?? 'dev'
@@ -426,21 +427,20 @@ test('@lane8 bob opens Settings from the gear', async ({ browser }) => {
   await banner.getByRole('link', { name: 'Settings' }).click()
   await expect(page).toHaveURL(/\/settings$/)
   await expect(h1(page)).toHaveText('Settings')
-  await expect(page.getByRole('main')).toContainText('Only Operators change settings.')
+  await expect(page.getByRole('main')).toContainText('Any Admin can add, update or fix a system.')
   await expect(banner.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
   await shotTo(page, path.join(laneDir(8), 'p1-settings-approver.png'))
   save(8, 'p1-settings-approver.json', { url: page.url(), heading: await h1(page).innerText(), main: await page.getByRole('main').innerText(), banner: await banner.innerText() })
-  // The other way in: Test controls, Act as Bob, from alice.
+  // The other way in: the person menu, Act as Bob, from alice.
   const second = await devContext(browser, 'alice')
   const alice = await second.newPage()
   await alice.goto('/')
-  await alice.getByRole('button', { name: 'Test controls' }).click()
-  await alice.getByRole('region', { name: 'Test controls' }).getByRole('button', { name: 'Bob' }).click()
+  await actAs(alice, 'Bob')
   await expect(h1(alice)).toHaveText(GREETING('Bob'))
   await alice.getByRole('banner').getByRole('link', { name: 'Settings' }).click()
   await expect(h1(alice)).toHaveText('Settings')
-  await expect(alice.getByRole('main')).toContainText('Only Operators change settings.')
-  await shotTo(alice, path.join(laneDir(8), 'p1-settings-approver-via-test-controls.png'))
+  await expect(alice.getByRole('main')).toContainText('Any Admin can add, update or fix a system.')
+  await shotTo(alice, path.join(laneDir(8), 'p1-settings-approver-via-act-as.png'))
   await second.close()
   await context.close()
 })
@@ -597,8 +597,8 @@ test('@lane10 no retired name in any page a person can see', async ({ browser })
     }
     await page.goto('/')
     await expect(h1(page)).toBeVisible()
-    await page.getByRole('button', { name: 'Test controls' }).click()
-    await read(page, width, '/', 'test controls open')
+    await personMenuButton(page).click()
+    await read(page, width, '/', 'person menu open')
     await page.getByRole('button', { name: 'Teams, practice copy' }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await read(page, width, '/', 'Teams open')
@@ -669,7 +669,7 @@ test('@lane2 alice signs in through the mock identity provider and no X-Dev-User
   await expect(page.getByRole('banner')).toContainText('Alice')
   await expect(page.getByRole('banner')).toContainText('Operator and Approver')
   await expect(mainMenu(page).getByRole('link')).toHaveText(OPERATOR_MENU)
-  await expect(page.getByRole('button', { name: /Test controls/ }), 'real sign-in hides the test controls').toHaveCount(0)
+  await expect(page.getByText('Act as'), 'real sign-in has no way to act as someone else').toHaveCount(0)
   await shotTo(page, path.join(dir, 'p1-oidc-sign-in.png'))
   for (const label of ['Workflows', 'Watchlist', 'Chat']) {
     await mainMenu(page).getByRole('link', { name: label, exact: true }).click()
@@ -725,9 +725,9 @@ test('@perf largest contentful paint of Home', async ({ browser }) => {
   await context.close()
 })
 
-// A walk-through for a person to watch: sign in, the menu, Teams, Test controls, Settings, then the phone width.
+// A walk-through for a person to watch: sign in, the menu, Teams, Act as, Settings, then the phone width.
 // Writes $EVID/p1-review.webm. Run with --grep @review-video.
-test('@review-video alice walks the menu, Teams, Test controls and Settings, then the phone width', async ({ browser }) => {
+test('@review-video alice walks the menu, Teams, Act as and Settings, then the phone width', async ({ browser }) => {
   onlyDev()
   test.setTimeout(120_000)
   const pause = (page: Page, ms = 2500) => page.waitForTimeout(ms)
@@ -757,9 +757,9 @@ test('@review-video alice walks the menu, Teams, Test controls and Settings, the
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
   await pause(page, 1000)
 
-  await page.getByRole('button', { name: 'Test controls' }).click()
+  await personMenuButton(page).click()
   await pause(page, 2200)
-  await page.getByRole('region', { name: 'Test controls' }).getByRole('button', { name: 'Bob' }).click()
+  await page.getByRole('menuitem', { name: /^Bob\b/ }).click()
   await expect(h1(page)).toHaveText(GREETING('Bob'))
   await pause(page, 2500)
 

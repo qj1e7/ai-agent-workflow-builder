@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Final, cast
@@ -61,8 +61,8 @@ from agent_runtime.release_source import (
     MovableSource,
     ReleasesFor,
     RetryPolicy,
-    candidates,
     could_not_check,
+    main_releases,
     read_releases,
 )
 from agent_runtime.summary import ChatFor
@@ -91,6 +91,11 @@ SAYING_LENGTH: Final = 80
 READ_FIRST = (
     "Read the releases first, and wait for what comes back. A ticket can only name releases "
     "you have read."
+)
+OTHER_RELEASES_NOTE: Final = (
+    "data holds the stable releases of the main product, newest first. other_tags names the "
+    "pre-releases and other packages in the same repository. Never call one of those the newest "
+    "release. Use one only when your task asks for it by name."
 )
 JIRA_OFF: Final = TaskError(
     type="JiraNotConnected", message="Jira is not connected.", retryable=False
@@ -527,9 +532,14 @@ class _AgentRun:
                 {"source": SOURCE_NAME, "repo": args.repo},
             )
         self._read = True
-        shown = [r for r in found if not r.draft][:RELEASES_SHOWN]
-        # The run page names the newest release, so only stable ones the tag rule takes count.
-        tags = candidates(found, RELEASE_TAG_PATTERN)[:RELEASES_SHOWN]
+        # The run page names the newest release, so only stable ones the tag rule takes count. The
+        # model is given the same ones, so its ticket names the release the page does. A
+        # repository with none of them gives the model every release.
+        counted = main_releases(found, RELEASE_TAG_PATTERN)
+        tags = [r.tag for r in counted[:RELEASES_SHOWN]]
+        published = [r for r in found if not r.draft]
+        shown = (counted or published)[:RELEASES_SHOWN]
+        others = [r.tag for r in published if r not in counted] if counted else []
         newest = f" The newest is {tags[0]}." if tags else ""
         result: dict[str, object] = {
             "releases": len(tags),
@@ -558,7 +568,10 @@ class _AgentRun:
                     "notes": r.notes,
                 }
                 for r in shown
-            ]
+            ],
+            first={"note": OTHER_RELEASES_NOTE, "other_tags": others[:RELEASES_SHOWN]}
+            if others
+            else None,
         )
 
     def _jira_search(self, tool: Tool, args: JiraSearchArguments, write: Emit) -> str | TaskError:
@@ -832,9 +845,11 @@ def _offer(tool: Tool) -> dict[str, Any]:
     }
 
 
-def _result(value: object, cut_off: bool | None = None) -> str:
-    """`cut_off` goes first so cutting a long answer short never loses it."""
-    answer: dict[str, object] = {}
+def _result(
+    value: object, cut_off: bool | None = None, first: Mapping[str, object] | None = None
+) -> str:
+    """`first` and `cut_off` go first so cutting a long answer short never loses them."""
+    answer: dict[str, object] = dict(first or {})
     if cut_off is not None:
         answer["cut_off"] = cut_off
         if cut_off:

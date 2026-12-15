@@ -40,7 +40,8 @@ export function connectionWords(connection: ConnectionItem, now: Date): Connecti
   if (connection.state === 'not_checked') {
     return { label: 'Not checked', health: 'off', text: dot(connection.problem ?? `${connection.name} has not been checked yet.`), note: null, checked }
   }
-  const last = connection.state === 'not_answering' && connection.last_ok_at ? ` Last seen working ${when(connection.last_ok_at, now)}.` : ''
+  // When it last worked says when the trouble started, as Home and How it works say it (#476).
+  const last = connection.last_ok_at ? ` Last seen working ${when(connection.last_ok_at, now)}.` : ''
   return { ...SAYS[connection.state], text: `${problem}${last}${fix}`, note: null, checked }
 }
 
@@ -81,8 +82,8 @@ export const iconOf = (system: SystemId): SystemIcon => ICON[system]
 export const SYSTEMS_PATH = '/settings?tab=systems'
 export const ADD_SYSTEM_PATH = `${SYSTEMS_PATH}&add=1`
 
-export const OPERATORS_WORDS = 'Any Operator can add, update or fix a system. Nobody sees a key after it is saved.'
-export const READ_ONLY_WORDS = 'Everyone can see if a system works. Operators add, update and fix them.'
+export const OPERATORS_WORDS = 'Any Admin can add, update or fix a system. Nobody sees a key after it is saved.'
+export const READ_ONLY_WORDS = 'Everyone can see if a system works. Admins add, update and fix them.'
 export const CHECK_READS_WORDS = 'A check only reads, so it never changes anything.'
 export const VAULT_WORDS = 'It goes straight to the platform’s vault. Nobody sees it again, not even you.'
 export const STOP_ANYTIME_WORDS = 'You can stop at any step. Nothing changes until the test passes.'

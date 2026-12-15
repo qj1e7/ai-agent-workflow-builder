@@ -26,7 +26,7 @@ import heldSchedule from '../../../../contracts/fixtures/watchlist/schedule.held
 import { ApiError } from '../../api/client'
 import { errorWords } from '../../api/errors'
 import { createLatch } from '../../api/latch'
-import type { DeployAgainView, RunView, ScheduleHold, ScheduleView, UseCaseView, VersionSchedule, VersionView, WatchlistView, WorkflowChangeOut } from '../../api/types'
+import type { DeployAgainView, LiveCheckView, RunView, ScheduleHold, ScheduleView, UseCaseView, VersionSchedule, VersionView, WatchlistView, WorkflowChangeOut } from '../../api/types'
 import { placeAfterRedraw } from '../../ui/focus'
 import { nextCheckWords } from '../software/software'
 import {
@@ -1191,7 +1191,7 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
   it('says why a test run that failed left it off, and offers the button again', () => {
     const banner = of(againTestFailed, OPERATOR)
     expect(banner.action).toEqual({ kind: 'deployagain' })
-    expect(banner.notes).toEqual([{ tone: 'said', words: 'The test run stopped, so it never went live. The workflow stays as it was.' }])
+    expect(banner.notes).toEqual([{ tone: 'said', words: 'The check stopped, so it never went live. The workflow stays as it was.' }])
   })
 
   it('says the press goes live with no Approver while approval is off, to an Operator only', () => {
@@ -1200,7 +1200,7 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
   })
 
   it('gives one next step, a change through a sandbox copy, when n8n holds another version too, and no button', () => {
-    const SANDBOX = 'Jira’s address or account changed. n8n holds another version of it now, so it can’t go live again as it was. Change it through a sandbox copy, then deploy the change to live.'
+    const SANDBOX = 'Jira’s address or account changed. n8n holds another version of it now, so it can’t go live again as it was. Change it with Open in n8n, then deploy the change to live.'
     expect(of(againChangedInN8n, OPERATOR)).toEqual({ tone: 'bad', text: SANDBOX, action: null, moved: [LINE], notes: [], link: null })
     expect(of(againChangedInN8n, APPROVER).text).toBe(SANDBOX)
   })
@@ -1243,7 +1243,7 @@ describe('the one next step for a workflow turned off because a system it uses m
 
   it('is the platform’s reason it can’t be pressed, which names what works instead', () => {
     expect(movedStep(againRefused)).toBe(REFUSED)
-    expect(movedStep(againChangedInN8n as DeployAgainView)).toBe('n8n holds another version of it now, so it can’t go live again as it was. Change it through a sandbox copy, then deploy the change to live.')
+    expect(movedStep(againChangedInN8n as DeployAgainView)).toBe('n8n holds another version of it now, so it can’t go live again as it was. Change it with Open in n8n, then deploy the change to live.')
   })
 
   it('is none until the platform has answered', () => {
@@ -1331,5 +1331,34 @@ describe('the More menu of a workflow page', () => {
   it('leaves Run now out for a watchlist with nothing to check, and Pause out for a paused workflow', () => {
     expect(moreOf({ ...facts, nothingToRun: true })).not.toContain('run')
     expect(moreOf({ ...facts, controls: ['resume', 'delete'] })).toEqual(['change', 'roll', 'withdraw', 'n8n', 'delete'])
+  })
+})
+
+describe('the page of a live workflow whose write no longer fits (ADR 0067)', () => {
+  const live = { tone: 'ok', text: 'Live. Next run Mon 9 Nov, 9:00.', action: null } as const
+  const check: LiveCheckView = { words: 'Jira project SUP now needs Component on new tickets.', fields: ['Component'], fix_by: 'jira_admin', first_seen_at: '2026-12-14T01:00:00Z', confirmed_at: '2026-12-14T01:05:00Z', checked_at: '2026-12-14T01:05:00Z', stopped_run_id: null }
+  const page = (liveCheck: LiveCheckView, mayOpenN8n = false, state: 'on' | 'paused' = 'on') =>
+    pageOf({ banner: live, viewer: ALICE, state, mayChange: true, changeWaits: null, liveCheck, mayOpenN8n })
+
+  it('says what no longer fits and who can fix our block, with no button', () => {
+    expect(page(check)).toEqual({ line: 'Jira project SUP now needs Component on new tickets. A Jira admin can give Component a default or take it off the create screen.', tone: 'wait', button: null })
+    expect(page({ ...check, fields: [], fix_by: 'platform_team' }).line).toBe('Jira project SUP now needs Component on new tickets. The platform team can fix it.')
+  })
+
+  it('gives n8n’s block Open in n8n where the copy opens, and else no button and who can help', () => {
+    const n8n: LiveCheckView = { ...check, fix_by: 'n8n_copy' }
+    expect(page(n8n, true)).toEqual({ line: 'Jira project SUP now needs Component on new tickets.', tone: 'wait', button: { kind: 'n8n' } })
+    expect(page(n8n)).toEqual({ line: 'Jira project SUP now needs Component on new tickets. Someone with n8n access can change the step.', tone: 'wait', button: null })
+  })
+
+  it('starts with the stop when the check stopped a run, then what no longer fits and who can fix it', () => {
+    const stopped = page({ ...check, stopped_run_id: 'run_1' })
+    expect(stopped.line).toBe('Last run stopped before anything ran. Jira project SUP now needs Component on new tickets. A Jira admin can give Component a default or take it off the create screen.')
+    expect(page({ ...check, fix_by: 'n8n_copy', stopped_run_id: 'run_1' }, true).line).toBe('Last run stopped before anything ran. Jira project SUP now needs Component on new tickets.')
+  })
+
+  it('is red when the check stopped a run, and says nothing while the workflow is paused', () => {
+    expect(page({ ...check, stopped_run_id: 'run_1' }).tone).toBe('bad')
+    expect(page(check, false, 'paused').line).toBe(live.text)
   })
 })

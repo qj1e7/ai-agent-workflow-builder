@@ -402,6 +402,13 @@ services:
       # with real sign-in; dev mode seeds alice, bob and carol instead.
       FIRST_OPERATOR: ${FIRST_OPERATOR:-}
       FIRST_APPROVERS: ${FIRST_APPROVERS:-}
+      # The first two Admins (ADR 0069), read only while nobody is an Admin. platform-api refuses
+      # to start without an Admin. Dev mode makes alice and bob Admins.
+      FIRST_ADMINS: ${FIRST_ADMINS:-}
+      # Act as (ADR 0069, section 5): an Admin switches people from the person menu. On here,
+      # because PUBLIC_BASE_URL is localhost. With another PUBLIC_BASE_URL, set ACT_AS=off, as
+      # platform-api refuses to start with it on off its short list of hosts.
+      ACT_AS: ${ACT_AS:-on}
       # The practice Jira's own pages are served while this is on (ADR 0035).
       PRACTICE_SYSTEMS: ${PRACTICE_SYSTEMS:-on}
       # A real Jira (ADR 0035). With JIRA_BASE_URL unset, platform-api serves and calls its own

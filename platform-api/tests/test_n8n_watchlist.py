@@ -33,7 +33,7 @@ from platform_api.orchestration.service import DecisionRefused
 from platform_api.orchestration.spec import CardsTask, WatchlistTask
 from platform_api.orchestration.watch import Given
 from platform_api.orchestration.watch_store import WatchFacts, WatchlistStanding
-from platform_api.shared import Principal
+from platform_api.shared import Principal, Role
 from tests.conftest import PostgresUrls
 from tests.support import (
     BOB,
@@ -253,10 +253,11 @@ async def test_a_schedule_whose_owner_left_the_list_starts_no_run_until_it_is_ta
     why. Dave takes it over while that slot's execution is still going, and its later blocks
     still end quietly, so no run starts from the middle of it. The next slot is Dave's work,
     which they can't approve."""
-    await schedule_owners_listed(wl.h.db, CAROL, DAVE)
+    dave_admin = replace(DAVE, roles=DAVE.roles | {Role.ADMIN})
+    await schedule_owners_listed(wl.h.db, CAROL, dave_admin)
     schedules = ScheduleBook(wl.h.db)
     await schedules.save(SPEC.use_case_id, Schedule("tuesday", "07:30", TEAM_ZONE), CAROL)
-    await People(wl.h.db).remove(DAVE, CAROL.user_id)
+    await People(wl.h.db).remove(dave_admin, CAROL.user_id)
     left = await schedules.get(SPEC.use_case_id)
     assert left is not None and left.held == "owner_removed"
     wl.started("101")

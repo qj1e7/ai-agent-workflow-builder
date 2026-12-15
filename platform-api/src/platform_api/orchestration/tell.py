@@ -280,9 +280,7 @@ def sent_line(reach: Reach, channel: str) -> str:
     return f"{line[0].upper()}{line[1:]}."
 
 
-def would_have_line(
-    reach: Reach, channel: str, why: str = "Nothing was sent in a test run."
-) -> str:
+def would_have_line(reach: Reach, channel: str, why: str = "Nothing was sent in a check.") -> str:
     posted, emailed = _where(reach, channel)
     said = [f"posted to {posted}" if posted else "", f"emailed {emailed}" if emailed else ""]
     return f"Would have {' and '.join(s for s in said if s)}. {why}"

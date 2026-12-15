@@ -45,6 +45,7 @@ export const refusalLabel: Record<Refusal, string> = {
   not_open: 'This request is not open for a decision.',
   stale_digest: 'The request changed after you opened this page. Reload to see what will be written.',
   invalid_decisions: 'This approval has a problem. Ask a maintainer.',
+  live_check: 'The live check didn’t pass, so nothing was approved. The request stays open.',
 }
 
 export const approvalStepStatusLabel: Record<ApprovalStepStatus, string> = {
@@ -72,6 +73,7 @@ export const runOutcomeLabel: Record<RunOutcome, string> = {
 export const roleLabel: Record<Role, string> = {
   operator: 'Operator',
   approver: 'Approver',
+  admin: 'Admin',
 }
 
 const connectorNames: Record<string, string> = {
@@ -124,8 +126,11 @@ export function objectNoun(operation: string): string {
   return parts.length > 1 ? (parts.at(-1) ?? '') : ''
 }
 
+/** "Operator", "Operator and Approver" or "Operator, Approver and Admin". */
 export function rolesLabel(roles: readonly Role[]): string {
-  return roles.map((role) => roleLabel[role]).join(' and ')
+  const names = roles.map((role) => roleLabel[role])
+  const last = names.pop()
+  return names.length > 0 ? `${names.join(', ')} and ${last}` : (last ?? '')
 }
 
 const plumbingKinds: ReadonlySet<ActivityKind> = new Set<ActivityKind>([

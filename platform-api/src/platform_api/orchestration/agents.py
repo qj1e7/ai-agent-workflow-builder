@@ -1,4 +1,5 @@
 import logging
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal, Protocol, Self
@@ -1432,23 +1433,37 @@ class AgentRuntime(Protocol):
 AGENT_KEY_HEADER = "X-Agent-Key"
 MODEL_CALLS_HEADER: Final = "X-Model-Calls"
 """What the model calls of one request found, which the agent runtime says on its answer
-(`agent_runtime/model_calls.py`): one of `CALLS_FOUND`, or nothing when it made no call that
-says anything about the connection."""
+(`agent_runtime/model_calls.py`): one of `CALLS_FOUND`, `failed` with a status and a model's
+name, or nothing when it made no call that says anything about the connection."""
 type CallsFound = Literal["answered", "key_refused", "out_of_credit", "unreachable"]
 CALLS_FOUND: Final[frozenset[CallsFound]] = frozenset(
     {"answered", "key_refused", "out_of_credit", "unreachable"}
 )
+FAILED_CALL: Final = re.compile(r"failed ([45]\d\d) ([A-Za-z0-9._:/@+-]{1,200})")
+
+
+@dataclass(frozen=True)
+class CallsFailed:
+    """A call the provider answered with an error status the runtime has no plain reason for, as
+    a 400 for a request it calls invalid (#476), and the model it was made with."""
+
+    status: int
+    model: str
 
 
 class ModelCallWatch(Protocol):
     """Told what a request's model calls found, with the model access the request carried."""
 
-    async def seen_calls(self, access: ModelAccess, found: CallsFound) -> None: ...
+    async def seen_calls(self, access: ModelAccess, found: CallsFound | CallsFailed) -> None: ...
 
 
-def calls_found(response: httpx.Response) -> CallsFound | None:
-    """The header's word, when it is one of the four. Anything else is never read further."""
+def calls_found(response: httpx.Response) -> CallsFound | CallsFailed | None:
+    """The header's word, when it is one of the four, or a failed call's status and model.
+    Anything else is never read further."""
     said = response.headers.get(MODEL_CALLS_HEADER)
+    failed = FAILED_CALL.fullmatch(said or "")
+    if failed is not None:
+        return CallsFailed(int(failed[1]), failed[2])
     return next((found for found in CALLS_FOUND if found == said), None)
 
 
@@ -1460,13 +1475,24 @@ RUNTIME_ANSWERS_IN_SECONDS = 1.0
 """Past the time a cause request gives the runtime, for its answer to come back."""
 DRAFT_WAIT_SECONDS = 200.0
 """The drafter stops itself at 170 seconds (ADR 0051, amended for step 5), with room to answer."""
+IDLE_CONNECTION_SECONDS = 2.0
+"""How long an idle connection to the agent runtime is kept for the next call. uvicorn there
+closes one after 5 idle seconds, its default, and a call sent on it just then gets no answer
+(#494). So the client lets it go first, with room for a slow event loop."""
 
 
 class HttpAgentRuntime:
     def __init__(self, base_url: str, api_key: str, client: httpx.AsyncClient | None = None):
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
-        self._client = client or httpx.AsyncClient(timeout=AGENT_TIMEOUT_SECONDS)
+        self._client = client or httpx.AsyncClient(
+            timeout=AGENT_TIMEOUT_SECONDS,
+            limits=httpx.Limits(
+                max_connections=100,
+                max_keepalive_connections=20,
+                keepalive_expiry=IDLE_CONNECTION_SECONDS,
+            ),
+        )
         self._watch: ModelCallWatch | None = None
 
     def watch_model_calls(self, watch: ModelCallWatch) -> None:
@@ -1641,6 +1667,8 @@ class HttpAgentRuntime:
                 timeout=timeout,
             )
         except httpx.HTTPError as error:
+            # Only the type: the error can quote the body, which holds a key.
+            log.warning("the agent runtime did not answer %s: %s", path, type(error).__name__)
             return AgentUnavailable(f"The agent runtime did not answer: {type(error).__name__}")
         if response.status_code >= 500:
             return AgentUnavailable(f"The agent runtime answered {response.status_code}")

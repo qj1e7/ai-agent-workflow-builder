@@ -5,7 +5,7 @@ import { expect, test } from './support/test'
 import { connectAndSave, everythingOnThePage, MOCK_MODEL, openSettings, personRow, roleBox, settingsTab, SettingsApi, signedInAs } from './support/settings'
 import { OUT, shot } from './support/ui'
 
-const ONLY_OPERATORS = 'Only Operators change settings.'
+const ONLY_ADMINS = 'Only Admins change settings.'
 
 let api: SettingsApi
 
@@ -32,6 +32,7 @@ test('Settings opens on Connections, and People lists everyone with their roles'
     await expect(personRow(page, email)).toContainText(name)
   }
   await expect(roleBox(page, 'Approver', 'Bob')).toBeChecked()
+  await expect(roleBox(page, 'Admin', 'Bob')).toBeChecked()
   await expect(roleBox(page, 'Operator', 'Bob')).not.toBeChecked()
   await shot(page, info, 'p10-01-people')
 })
@@ -45,7 +46,7 @@ test('while approval.switch is planned, People shows no Approval section and the
   await expect(page.getByRole('heading', { level: 2, name: 'Approval', exact: true })).toHaveCount(0)
 })
 
-test('an Operator adds a person, asks for them as an Approver, and another Approver confirms it', async ({ browser }, info) => {
+test('an Admin adds a person, asks for them as an Approver, and a second Admin confirms it', async ({ browser }, info) => {
   const suffix = Date.now().toString(36)
   const email = `mei.${suffix}@example.test`
   const name = `Mei ${suffix}`
@@ -59,7 +60,7 @@ test('an Operator adds a person, asks for them as an Approver, and another Appro
     await expect(page.locator('#people-notice')).toContainText(`Added ${name}.`)
     await expect(personRow(page, email)).toContainText('Hasn’t signed in yet')
     await roleBox(page, 'Approver', name).click()
-    await expect(personRow(page, email)).toContainText('Approver: waiting for another Approver to confirm')
+    await expect(personRow(page, email)).toContainText('Approver: waiting for a second Admin to confirm')
     await expect(personRow(page, email).getByRole('button')).toHaveCount(0)
     await shot(page, info, 'p10-02-asked')
 
@@ -68,7 +69,9 @@ test('an Operator adds a person, asks for them as an Approver, and another Appro
     await openSettings(bobPage, 'people')
     await personRow(bobPage, email).getByRole('button', { name: `Confirm ${name} as an Approver` }).click()
     await expect(bobPage.locator('#people-notice')).toContainText(`${name} is now an Approver.`)
-    await expect(personRow(bobPage, email).getByText('Operator and Approver', { exact: true })).toBeVisible()
+    // Bob is an Admin, so he sees the roles as boxes he can change (ADR 0069).
+    await expect(roleBox(bobPage, 'Operator', name)).toBeChecked()
+    await expect(roleBox(bobPage, 'Approver', name)).toBeChecked()
     await shot(bobPage, info, 'p10-03-confirmed')
     await bob.close()
     expect((await api.person(email))?.approver).toBe(true)
@@ -126,39 +129,39 @@ test('an Operator adds Zendesk from the picker, and a wrong key shows the platfo
   expect(await everythingOnThePage(page)).not.toContain('not-a-real-token')
 })
 
-test('Team defaults lists the four defaults for an Operator, and gives an Approver no button to change them', async ({ page, browser }) => {
+test('Team defaults lists the four defaults for an Admin, and gives an Operator who is no Admin no button to change them', async ({ page, browser }) => {
   await openSettings(page, 'defaults')
   await expect(settingsTab(page, 'Advanced')).toHaveAttribute('aria-pressed', 'true')
   const rows = page.getByRole('list', { name: 'Team defaults' }).getByRole('listitem')
   await expect(rows).toHaveCount(4)
   await expect(page.getByRole('main')).toContainText('It never guesses a time to run.')
-  const bob = await signedInAs(browser, 'bob')
-  const bobPage = await bob.newPage()
-  await openSettings(bobPage, 'defaults')
-  await expect(bobPage.getByRole('main')).toContainText('Operators change these.')
-  await expect(bobPage.getByRole('list', { name: 'Team defaults' }).getByRole('button')).toHaveCount(0)
-  await bob.close()
+  const carol = await signedInAs(browser, 'carol')
+  const carolPage = await carol.newPage()
+  await openSettings(carolPage, 'defaults')
+  await expect(carolPage.getByRole('main')).toContainText('Admins change these.')
+  await expect(carolPage.getByRole('list', { name: 'Team defaults' }).getByRole('button')).toHaveCount(0)
+  await carol.close()
 })
 
-test('an Approver who is not an Operator sees every tab read-only', async ({ browser }, info) => {
-  const bob = await signedInAs(browser, 'bob')
-  const page = await bob.newPage()
+test('an Operator who is not an Admin sees every tab read-only', async ({ browser }, info) => {
+  const carol = await signedInAs(browser, 'carol')
+  const page = await carol.newPage()
   for (const tab of ['systems', 'model', 'people'] as const) {
     await openSettings(page, tab)
-    await expect(page.getByRole('main')).toContainText(tab === 'systems' ? 'Everyone can see if a system works. Operators add, update and fix them.' : ONLY_OPERATORS)
+    await expect(page.getByRole('main')).toContainText(tab === 'systems' ? 'Everyone can see if a system works. Admins add, update and fix them.' : ONLY_ADMINS)
     await expect(page.getByRole('main').locator('form')).toHaveCount(0)
     const editable = await page.getByRole('main').locator('input:not([disabled]), select:not([disabled]), textarea:not([disabled])').count()
-    expect(editable, `${tab}: fields bob could change`).toBe(0)
+    expect(editable, `${tab}: fields carol could change`).toBe(0)
     await expect(page.getByRole('main').locator(':is(button, input, select, textarea):disabled, [aria-disabled="true"]'), `${tab}: no dead control`).toHaveCount(0)
   }
   await expect(page.getByRole('main').getByRole('checkbox')).toHaveCount(0)
-  await expect(personRow(page, 'alice@example.test').getByText('Operator and Approver', { exact: true })).toBeVisible()
-  await expect(personRow(page, 'bob@example.test').getByText('Approver', { exact: true })).toBeVisible()
+  await expect(personRow(page, 'alice@example.test').getByText('Operator, Approver and Admin', { exact: true })).toBeVisible()
+  await expect(personRow(page, 'bob@example.test').getByText('Approver and Admin', { exact: true })).toBeVisible()
   await shot(page, info, 'p10-04-read-only')
-  await bob.close()
+  await carol.close()
 })
 
-const REMOVE_BOB = 'Remove Bob as an Approver? Another Approver has to confirm before they can approve again.'
+const REMOVE_BOB = 'Remove Bob as an Approver? It ends now. Making them an Approver again needs a second Admin.'
 
 /** Records each request that would change Bob's Approver role, by method. */
 function bobApproverRequests(page: Page): string[] {
@@ -211,7 +214,7 @@ test('removing an Approver when only two are left explains the rule and changes 
   expect(sent).toEqual(['DELETE'])
 })
 
-test('an Operator connects the mock model, and only the key’s last two characters ever show', async ({ page }, info) => {
+test('an Admin connects the mock model, and only the key’s last two characters ever show', async ({ page }, info) => {
   const before = await api.model()
   const key = `live-${Date.now().toString(36)}-not-a-real-key-zq`
   try {

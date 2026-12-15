@@ -65,7 +65,7 @@ from platform_api.settings import GITHUB_API, settings_from_env
 from platform_api.shared import ApprovalId, UserId
 from platform_api.wiring import TELL_SYSTEMS, deploy_systems
 from tests.conftest import PostgresUrls
-from tests.support import ALICE, BOB, LOCAL_ENV, NOW, TEAM_ZONE
+from tests.support import ALICE, BOB, LOCAL_ENV, NOW, TEAM_ZONE, approval_off
 from tests.test_access_review import access_review
 from tests.test_drafted_layout import block, release_check
 from tests.test_drafted_workflows import HELD, WORDS, Lab, Rules, drafted, lab, without_an_ask
@@ -78,7 +78,7 @@ __all__ = ["lab"]
 
 async def turned_off(lab: Lab) -> None:
     assert lab.switch is not None
-    await lab.switch.turn_off(BOB, confirmed=True)
+    await approval_off(lab.switch)
 
 
 async def record(lab: Lab, drafted_id: str) -> Any:

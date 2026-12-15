@@ -22,6 +22,7 @@ from platform_api.orchestration import (
     Day,
     Grade,
     InputKind,
+    LiveCheckFixBy,
     RowKind,
     RowState,
     ScheduleHold,
@@ -229,7 +230,7 @@ class UseCaseSchedule(WireModel):
     time_zone: str
     owner_name: str | None = Field(
         description="The name of the schedule owner, who last saved it in the Portal or changed "
-        "its time in the sandbox. Every scheduled run is their work too, so they can never "
+        "its time in n8n. Every scheduled run is their work too, so they can never "
         "approve one. Null for a schedule nobody saved in the Portal, such as one set in n8n's "
         "editor."
     )
@@ -267,7 +268,7 @@ class LastRunView(WireModel):
     state: RunStateName
     at: AwareDatetime = Field(description="When the run started.")
     test: bool = Field(
-        description="True when a person started it with Do a test run. False for Run now, a "
+        description="True when a person started it with Do a check. False for Run now, a "
         "check of the watchlist and a run its schedule started."
     )
     declined_by: UserId | None = Field(
@@ -304,7 +305,7 @@ class LastRunView(WireModel):
     outcome: RunOutcomeName | None = Field(
         default=None,
         description="How a finished run ended: written, nothing_to_write, test_passed for a "
-        "test run that stopped before the approval step and wrote nothing, or may_have_changed "
+        "check that stopped before the approval step and wrote nothing, or may_have_changed "
         "when n8n's own blocks that could change data in another system ran, or the platform "
         "can't tell which ran, and the platform wrote nothing itself. Null until it succeeded.",
     )
@@ -333,6 +334,39 @@ class WentLiveView(WireModel):
     )
 
 
+class LiveCheckView(WireModel):
+    """A live workflow's write that no longer fits the real system, which a second reading a few
+    minutes after the first confirmed (ADR 0067, section 4)."""
+
+    words: str = Field(
+        description="What no longer fits, in the words a run the check stops says: "
+        '"Jira project SUP now needs Component on new tickets."'
+    )
+    fields: list[str] = Field(
+        description="The required fields the write doesn't send, by the names Jira's answer gave "
+        "them, each on one line and at most 60 characters. Text from Jira, for people to read. "
+        "Empty when the problem isn't a field."
+    )
+    fix_by: LiveCheckFixBy = Field(
+        description="Who can fix it (ADR 0067, section 8, as ADR 0066's 13 Dec amendment changed "
+        "it). jira_admin: our own block, whose fields are set in code, so no change to the "
+        "workflow can fix it; a Jira admin gives the field a default, takes it off the create "
+        "screen, or lets the account create tickets there. platform_team: our own block, and "
+        "Jira has no issue type by the name the platform's settings give. n8n_copy: one of n8n's "
+        "own blocks, changed in the workflow's copy in n8n by someone the platform lets open it."
+    )
+    first_seen_at: AwareDatetime = Field(description="When a reading first found it.")
+    confirmed_at: AwareDatetime = Field(
+        description="When a second reading agreed, which put the row on Needs you."
+    )
+    checked_at: AwareDatetime = Field(description="When the reading these words are from was made.")
+    stopped_run_id: RunId | None = Field(
+        description="The run the live check stopped at its start, before anything ran. Home shows "
+        "it as part of this row while it is in the person's stopped runs. Null when it stopped "
+        "none since the last reading that fit."
+    )
+
+
 class UseCaseView(WireModel):
     use_case_id: str
     version: int
@@ -347,9 +381,9 @@ class UseCaseView(WireModel):
         "it on (ADR 0044), or changed_outside: someone changed it in the platform's n8n outside "
         "the platform, so the platform turned it off (ADR 0058, decision 5). A paused workflow "
         "starts no run, on its schedule or by hand. A draft never runs on its schedule, and by "
-        "hand only a test run, which stops before the approval step and writes nothing. One "
+        "hand only a check, which stops before the approval step and writes nothing. One "
         "changed outside starts no run, and Resume does not turn it on: only a change through "
-        "a sandbox copy, once an Approver says yes, does. A deleted workflow is not shown."
+        "a copy in n8n, once an Approver says yes, does. A deleted workflow is not shown."
     )
     next_run_at: datetime | None = Field(
         description="When the workflow next runs on its own. Null while it is a draft, while it "
@@ -376,7 +410,7 @@ class UseCaseView(WireModel):
     needs_you: Literal["approval", "stopped", "declined", "question", "fix"] | None = Field(
         default=None,
         description="Why this workflow is in the Needs you of the person asking, or null when it "
-        "is not: an approval they may give, a run of theirs that stopped, a test run an Approver "
+        "is not: an approval they may give, a run of theirs that stopped, a check an Approver "
         "declined, a question to answer, or a workflow that can't run and needs a fix. It holds "
         "exactly when their Home has a row for the workflow.",
     )
@@ -422,21 +456,21 @@ class UseCaseView(WireModel):
     )
     start_refused: str | None = Field(
         default=None,
-        description="Why neither Run now nor a test run can start it, in words to show: the "
+        description="Why neither Run now nor a check can start it, in words to show: the "
         "version in use has no Start from the Portal block. Null when they can.",
     )
     test_run_refused: str | None = Field(
         default=None,
-        description="For a draft, why Test run would make no run, in words to show, as the press "
+        description="For a draft, why check would make no run, in words to show, as the press "
         "would answer: the reason first, then what to do. A draft is test-run by Deploy to live, "
-        "and again by an Operator for 7 days after that deploy's test run failed (ADR 0061, "
-        "amended 6 Dec 2026). Null when Test run would start, and for a workflow that isn't a "
-        "draft. The Portal offers Test run only when this is null, and Deploy to live otherwise.",
+        "and again by an Operator for 7 days after that deploy's check failed (ADR 0061, "
+        "amended 6 Dec 2026). Null when check would start, and for a workflow that isn't a "
+        "draft. The Portal offers check only when this is null, and Deploy to live otherwise.",
     )
     test_run_passed: str | None = Field(
         default=None,
-        description="For a draft whose newest test run by an Operator passed, after its "
-        "deploy's test run failed, what to show in place of the failed deploy's words: a pass "
+        description="For a draft whose newest check by an Operator passed, after its "
+        "deploy's check failed, what to show in place of the failed deploy's words: a pass "
         "puts nothing live (ADR 0061, amended 6 Dec 2026). Null otherwise.",
     )
     made_in_n8n_by: UserId | None = Field(
@@ -448,7 +482,7 @@ class UseCaseView(WireModel):
     made_words: str | None = Field(
         default=None,
         description="Who made it, in the words the line under its note's heading in n8n says it "
-        "with, for a workflow a person built in the sandbox editor, where nobody asked for "
+        "with, for a workflow a person built in n8n's editor, where nobody asked for "
         "anything. Null for one made from someone's words, whose page shows those words.",
     )
     changed_outside: list[str] = Field(
@@ -462,7 +496,7 @@ class UseCaseView(WireModel):
     drafted_id: str | None = Field(
         default=None,
         description="While it is a draft that a drafted workflow set up, as one whose deploy's "
-        "test run failed: that drafted workflow, whose Deploy to live "
+        "check failed: that drafted workflow, whose Deploy to live "
         "(POST /api/v1/drafted-workflows/{drafted_id}/deploy) puts it live. Null otherwise, as "
         "for a Planner layout, whose Deploy to live is "
         "POST /api/v1/use-cases/{use_case_id}/deploy.",
@@ -480,12 +514,18 @@ class UseCaseView(WireModel):
         "react/react.\" It still reads the same repository, by GitHub's id (ADR 0065). Empty "
         "otherwise.",
     )
+    live_check: LiveCheckView | None = Field(
+        default=None,
+        description="While it is on, a write of its version in use that the daily live check "
+        "found no longer fits, confirmed by a second reading (ADR 0067, section 4), with who can "
+        "fix it. A reading that fits clears it. Null otherwise.",
+    )
     turned_off: OffBecause | None = Field(
         default=None,
         description="While state is changed_outside, why the platform turned it off: "
         "system_moved, a system its deploy record names has another address or account now, so "
         "GET /api/v1/use-cases/{use_case_id}/deploy-again names the way back, Deploy to live "
-        "again or a change through a sandbox copy; or changed_in_n8n, someone changed it in n8n, "
+        "again or a change with Open in n8n; or changed_in_n8n, someone changed it in n8n, "
         "so Put back does. Either way it needs an Operator (needs_you). Null otherwise.",
     )
     deployed_with_approval_off: bool = Field(
@@ -537,7 +577,7 @@ class UseCaseDeleted(WireModel):
 class StartRunIn(WireIn):
     test: bool = Field(
         default=False,
-        description="True for Do a test run, which tries a workflow once. Run now and a check "
+        description="True for Do a check, which tries a workflow once. Run now and a check "
         "of the watchlist send nothing.",
     )
 
@@ -905,8 +945,8 @@ class VersionView(WireModel):
         "a change made in n8n, ADR 0058); rolled_back to an earlier version; yes_put_back, "
         "which put Ask an Approver back before each write; moved_to_n8n, the version that "
         "moved it from the shared n8n workflow to its own; fixed, a fix an Approver approved "
-        "that passed its test run (ADR 0055); or changed, a change made in the sandbox n8n that "
-        "an Approver approved and that passed its test run (ADR 0058). Null otherwise.",
+        "that passed its check (ADR 0055); or changed, a change made in n8n that "
+        "an Approver approved and that passed its check (ADR 0058). Null otherwise.",
     )
     grade: Grade | None = Field(
         default=None,
@@ -938,7 +978,7 @@ class SweepOut(WireModel):
 
 class VersionList(WireModel):
     versions: list[VersionView] = Field(
-        description="Newest first. A draft's too, such as one kept from its sandbox copy, with "
+        description="Newest first. A draft's too, such as one kept from its copy in n8n, with "
         "none running: a draft runs nothing until Deploy to live puts it live."
     )
 

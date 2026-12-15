@@ -294,6 +294,7 @@ def test_failing_keeps_where_to_resume(state, stage, resume):
         "retryable": True,
         "message": "GitHub was unavailable",
         "block": None,
+        "live_check": None,
         "own_error": None,
     }
 
@@ -440,4 +441,4 @@ def test_a_test_run_n8n_ran_to_its_end_never_says_it_reached_an_approval_step():
     moved = PENDING.passed_test()
 
     assert moved.state == Succeeded(RUN, Outcome.TEST_PASSED, ())
-    assert [e.summary for e in moved.events] == ["Test run passed. Changed nothing."]
+    assert [e.summary for e in moved.events] == ["Check passed. Changed nothing."]

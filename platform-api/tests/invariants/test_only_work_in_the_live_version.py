@@ -70,6 +70,8 @@ async def test_a_roll_back_s_runs_are_the_work_of_who_took_its_time_over_in_a_la
     change = await c.open(use_case_id, "carol")
     c.edit(change, renamed_read)
     await c.done(change, "carol")
+    # Done starts the change's practice trial, and Deploy to live waits for it (#489).
+    await c.simulations.settle()
     deployed = await c.deploy(change, "carol")
     assert (await c.decide(deployed["approval_id"], "bob")).status_code == 201
     c.trials.answer = Passed()
@@ -106,6 +108,7 @@ async def test_who_took_a_time_over_and_whose_time_it_was_approve_no_deploy_that
     change = await c.open(use_case_id, "carol")
     c.edit(change, renamed_read)
     await c.done(change, "carol")
+    await c.simulations.settle()
     deployed = await c.deploy(change, "carol")
     for person in ("alice", "dave"):
         await now_an_approver(c, person)
@@ -206,6 +209,7 @@ async def test_who_only_deleted_a_block_approves_no_scheduled_run_of_the_version
     change = await c.open(use_case_id, "alice")
     c.edit(change, without_start_from_the_portal)
     await c.done(change, "alice")
+    await c.simulations.settle()
     deployed = await c.deploy(change, "carol")
     assert (await c.decide(deployed["approval_id"], "bob")).status_code == 201
     c.trials.answer = Passed()

@@ -8,7 +8,7 @@ import styles from './Settings.module.css'
 import own from './TeamDefaultsTab.module.css'
 
 export const DEFAULTS_LEAD = 'The Planner fills these in when it drafts a workflow. Each one shows on the draft as a guess you can change. It never guesses a time to run.'
-export const OPERATORS_CHANGE_WORDS = 'Operators change these.'
+export const OPERATORS_CHANGE_WORDS = 'Admins change these.'
 export const ASK_EACH_TIME = 'Ask each time'
 export const DEFAULTS_HISTORY_TITLE = 'Changes to these defaults'
 export const NO_DEFAULT_CHANGES = 'No changes yet.'
@@ -57,7 +57,7 @@ function DefaultRow({ row, open, busy, onOpen, onSet }: { row: TeamDefaultOut; o
   )
 }
 
-/** The rows, what can be changed on them and the changes made, newest first. Only an Operator sees Change, and only on a row the platform lets change. */
+/** The rows, what can be changed on them and the changes made, newest first. Only an Admin sees Change, and only on a row the platform lets change. */
 export function TeamDefaultsPanel({ view, open, busy, problem, onOpen, onSet }: PanelProps) {
   const can = view.you_can_change
   const rows = can ? view.rows : view.rows.map((row) => ({ ...row, can_change: false }))

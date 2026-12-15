@@ -8,7 +8,7 @@ from typing import Any, Final, Literal
 import httpx
 from fastapi import FastAPI
 
-from platform_api.auth import DEV_PEOPLE, DevAuth, OidcAuth
+from platform_api.auth import DEV_PEOPLE, ConfigError, DevAuth, OidcAuth
 from platform_api.builder import Builder, Home, PlannerFront, TeamRequests, Watchlist
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, BesideDeploys, Trying, WentLive
 from platform_api.builder.change_refinements import ChangeRefinements
@@ -38,6 +38,7 @@ from platform_api.builder.fix_parts import FixLayouts, FixParts
 from platform_api.builder.fixes import STALE, Fixes, FixSettings
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.key_sweep import KeySweep
+from platform_api.builder.live_check_rows import LiveCheckRows
 from platform_api.builder.models import UseCaseView
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.n8n_view import InN8nViews
@@ -61,7 +62,7 @@ from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
 from platform_api.builder.workflow_report import TellReach
 from platform_api.db import Database
-from platform_api.key_places import KeyPlaces
+from platform_api.key_places import KeyPlaces, LiveWrites
 from platform_api.legacy_n8n_drain import LegacyN8nDrain
 from platform_api.monitoring import (
     ActivityLog,
@@ -118,10 +119,13 @@ from platform_api.orchestration.dispatch import (
     identity_of,
 )
 from platform_api.orchestration.ended_tests import EndedTestRuns, KeptExecutions
-from platform_api.orchestration.jira import JiraWriteConnector, jira_site
+from platform_api.orchestration.jira import JiraUnavailable, JiraWriteConnector, jira_site
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
 from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, SettingsKeys
+from platform_api.orchestration.live_check_daily import DailyLiveChecks
+from platform_api.orchestration.live_check_run_start import RunStartChecks
+from platform_api.orchestration.live_checks import JiraAccount, LiveChecks
 from platform_api.orchestration.model_settings import KeyBox, ModelSettings
 from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
 from platform_api.orchestration.n8n_call_service import NodeCalls
@@ -242,6 +246,10 @@ class Services:
     deploys: Deploys
     planner_deploys: PlannerDeploys
     redeploys: Redeploys
+    live_checks: LiveChecks
+    """The live check (ADR 0067): checks before deploy and the daily check call it."""
+    live_check_daily: DailyLiveChecks
+    """Once a day for each live workflow (ADR 0067, section 4), beside the connection checks."""
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
     waker: N8nWaker | None = None
@@ -399,6 +407,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.teams_setup = services.teams_setup
     app.state.jira = services.jira_reads
     app.state.practice_jira = services.practice_jira
+    app.state.live_check_daily = services.live_check_daily
     app.state.model_settings = services.model_settings
     app.state.connections = services.connections
     app.state.people = services.people
@@ -875,17 +884,7 @@ def connections_for(
     read with (DG13), and Jira also with `jira`, the write connector's account for approved
     changes."""
     jira_settings = settings.jira
-    writer_identity = (
-        PRACTICE
-        if jira_settings.base_url is None
-        else identity_of(
-            "jira",
-            jira_settings.base_url,
-            jira_settings.flavor,
-            jira_settings.email or "",
-            jira_settings.token or "",
-        )
-    )
+    writer = writer_identity(settings)
     practice_jira = jira_address(settings) if jira_settings.practice else None
     teams = Entry(
         "teams",
@@ -900,7 +899,7 @@ def connections_for(
             Entry(
                 "jira",
                 "Jira",
-                system_identity("jira", reads, writer_identity, practice_jira),
+                system_identity("jira", reads, writer, practice_jira),
                 Checked(system_jira_probe(reads, jira, key_hint(jira_settings.token), key_hint)),
             ),
             Entry(
@@ -915,6 +914,51 @@ def connections_for(
         ],
     )
     return connections, WatchedChannel(channel, connections)
+
+
+def writer_identity(settings: Settings) -> Identity:
+    """The write connector's account: the practice copy, or a one-way fingerprint of
+    JIRA_BASE_URL and its account and token."""
+    jira = settings.jira
+    if jira.base_url is None:
+        return PRACTICE
+    return identity_of("jira", jira.base_url, jira.flavor, jira.email or "", jira.token or "")
+
+
+def live_checks_for(
+    settings: Settings,
+    db: Database,
+    writer: JiraRestAdapter,
+    reads: SystemJira,
+    confluence: ConfluencePages,
+) -> LiveChecks:
+    """The live check (ADR 0067). It asks as the account that makes each write: the write
+    connector's for our block, and Jira's System key now for n8n's Jira block, with the identity
+    connection checks give that key. Confluence is asked with the platform's own Confluence key,
+    the only one it has. Checks before deploy call it (`LiveWrites`)."""
+    writer_id = writer_identity(settings)
+    practice_at = jira_address(settings) if settings.jira.practice else None
+    key_identity = system_identity("jira", reads, writer_id, practice_at)
+
+    async def system_key() -> JiraAccount | None:
+        try:
+            jira = await reads.now()
+        except JiraUnavailable:
+            return None
+        return JiraAccount(await key_identity(), jira)
+
+    return LiveChecks(db, JiraAccount(writer_id, writer), system_key, confluence.rest)
+
+
+NO_ADMIN = (
+    "Nobody holds the Admin role. Set FIRST_ADMINS to two work emails and start platform-api again."
+)
+"""ADR 0069, section 6: platform-api doesn't start without an Admin."""
+ADMINS_ALONE = (
+    "The People list is empty. Set FIRST_OPERATOR and FIRST_APPROVERS with FIRST_ADMINS, so "
+    "the platform has an Operator and two Approvers, and start platform-api again."
+)
+"""Admins alone would fill the list, and FIRST_OPERATOR is only read while it is empty."""
 
 
 async def build(settings: Settings) -> Services:
@@ -935,6 +979,11 @@ async def build(settings: Settings) -> Services:
             await people.seed_dev(DEV_PEOPLE)
         case OidcAuth():
             await people.seed_first(settings.first_people)
+            if settings.first_admins is not None and await people.empty():
+                raise ConfigError(ADMINS_ALONE)
+    await people.seed_admins(settings.first_admins)
+    if not await people.has_admin():
+        raise ConfigError(NO_ADMIN)
     jira_client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
     jira, practice_jira = jira_for(settings, db, jira_client)
     site = jira_site(settings.jira.base_url)
@@ -1052,6 +1101,9 @@ async def build(settings: Settings) -> Services:
             follow_redirects=False,
         ),
     )
+    # ADR 0067: one live check for checks before deploy and, in later steps, a run's start, the
+    # daily check and an Approver's yes.
+    live_checks = live_checks_for(settings, db, jira, jira_reads, confluence)
     places = KeyPlaces(
         jira_reads,
         confluence,
@@ -1060,6 +1112,7 @@ async def build(settings: Settings) -> Services:
         system_keys,
         systems.held,
         practice=None if simulation_client is None else simulation_client.practice_hosts,
+        writes=LiveWrites(live_checks, settings.jira.issue_type),
     )
     builder = Builder(
         db,
@@ -1143,7 +1196,9 @@ async def build(settings: Settings) -> Services:
     trace_scores = trace_scores_for(settings)
     # One fact for the card, the capabilities and the Planner's prompts (ADR 0054, PR 7).
     ready_here: tuple[PlatformReady, ...] = ("workflows.simulate",) if simulations.available else ()
-    team_defaults = TeamDefaults(db, places, jira_projects(settings), settings.team_time_zone.key)
+    team_defaults = TeamDefaults(
+        db, places, jira_projects(settings), settings.team_time_zone.key, people=people
+    )
     await team_defaults.seed(settings.watchlist_jira_project)
     drafted = DraftedWorkflows(
         db,
@@ -1180,8 +1235,18 @@ async def build(settings: Settings) -> Services:
         builder,
         systems,
         repository_ids=GitHubRepositoryIds(github),
+        writes=places,
     )
     drafted.serve_deploys(deploys)
+    live_check_rows = LiveCheckRows(db, deploys)
+    live_check_daily = DailyLiveChecks(live_checks, live_check_rows, db.clock)
+    # ADR 0067, sections 5 and 6: a run's first call, Run now before its start goes, and an
+    # Approver's yes on a waiting run ask the live check of the record the run runs under.
+    run_start_checks = RunStartChecks(live_checks, live_check_rows, db.clock)
+    node_calls.check_writes_with(run_start_checks)
+    if starts is not None:
+        starts.check_writes_with(run_start_checks)
+    orchestrator.check_writes_with(run_start_checks)
     draft_tests = DraftTests(
         db, deploys, approval_switch, systems, BuilderTrials(builder, orchestrator)
     )
@@ -1350,6 +1415,8 @@ async def build(settings: Settings) -> Services:
         deploys=deploys,
         planner_deploys=planner_deploys,
         redeploys=redeploys,
+        live_checks=live_checks,
+        live_check_daily=live_check_daily,
         copier=copier,
         cosmos=cosmos,
         waker=waker,
@@ -1416,6 +1483,9 @@ class Runner:
             self._tasks.append(asyncio.create_task(drain.drain_forever(self._stop)))
         self._tasks.append(
             asyncio.create_task(self._services.connections.check_forever(self._stop))
+        )
+        self._tasks.append(
+            asyncio.create_task(self._services.live_check_daily.check_forever(self._stop))
         )
         self._tasks.append(
             asyncio.create_task(self._services.deploy_approvals.work_forever(self._stop))

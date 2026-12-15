@@ -37,7 +37,8 @@ from platform_api.orchestration.runs import AwaitingApproval, Leg, Outcome, Step
 from platform_api.shared import N8nExecutionId, RunId
 from tests import test_builder_lifecycle
 from tests.fake_n8n import FakeN8n
-from tests.support import BOB, NOW
+from tests.held_connections import tracked
+from tests.support import NOW, approval_off
 from tests.test_builder_lifecycle import (
     ALICE_ID,
     VALUES,
@@ -47,7 +48,7 @@ from tests.test_builder_lifecycle import (
     versions,
 )
 from tests.test_card_runs import output, ticket
-from tests.test_checks_before_deploy import REPO, FakePlaces
+from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, fitting, unfit
 from tests.test_n8n_builder import Drafts, LabLike, Planner, planner_for, with_n8n
 
 pytestmark = pytest.mark.anyio
@@ -57,8 +58,8 @@ lab = test_builder_lifecycle.lab
 TURN_ON_PATH = "/api/v1/use-cases/{use_case_id}/turn-on"
 RUNS_PATH = "/api/v1/use-cases/{use_case_id}/runs"
 EVERY_MONDAY = {"day": "monday", "at": "09:00"}
-TEST_PASSED = "Test run passed up to the approval step. Changed nothing."
-NOT_ON_YET = {"detail": "This workflow isn’t on yet. Do a test run, or turn it on to run it."}
+TEST_PASSED = "Check passed up to the approval step. Changed nothing."
+NOT_ON_YET = {"detail": "This workflow isn’t on yet. Do a check, or turn it on to run it."}
 
 
 def test_a_draft_is_not_on_and_turning_it_on_puts_it_on():
@@ -444,7 +445,7 @@ async def test_with_approval_on_bob_approves_and_it_moves_tests_and_goes_on(plan
 
 
 async def test_with_approval_off_one_press_takes_it_to_on(planner: Planner):
-    await planner.switch.turn_off(BOB, confirmed=True)
+    await approval_off(planner.switch)
     use_case_id = await set_up_in(planner)
     assert (await planner.read(use_case_id))["approval_off"] is True
 
@@ -466,7 +467,7 @@ async def test_with_approval_off_one_press_takes_it_to_on(planner: Planner):
 
 
 async def test_pause_and_resume_of_a_deployed_layout_need_no_new_deploy(planner: Planner):
-    await planner.switch.turn_off(BOB, confirmed=True)
+    await approval_off(planner.switch)
     use_case_id = await set_up_in(planner)
     await planner.press(use_case_id)
     await planner.work()
@@ -500,7 +501,7 @@ async def test_a_layout_laid_out_in_n8n_before_dg5_is_adopted_and_goes_on(planne
             "UPDATE builder.use_case_versions SET n8n_version_id = %s WHERE use_case_id = %s",
             (saved.version_id, use_case_id),
         )
-    await planner.switch.turn_off(BOB, confirmed=True)
+    await approval_off(planner.switch)
 
     await planner.press(use_case_id)
     await planner.work()
@@ -513,7 +514,7 @@ async def test_a_layout_laid_out_in_n8n_before_dg5_is_adopted_and_goes_on(planne
 
 
 async def test_a_try_cut_off_after_n8n_made_the_workflow_takes_it_on_the_next_try(planner: Planner):
-    await planner.switch.turn_off(BOB, confirmed=True)
+    await approval_off(planner.switch)
     use_case_id = await set_up_in(planner)
     await planner.press(use_case_id)
     deploy = await planner.deploys.latest(use_case_id)
@@ -720,3 +721,47 @@ async def test_deploy_to_live_on_a_layout_waits_until_every_check_passes(lab: La
     assert pressed.status_code == 200, pressed.text
     assert pressed.json()["checks"] == [], "nothing to check once its deploy is on its way"
     await planner.drafted.settle()
+
+
+async def test_deploy_to_live_on_a_layout_waits_while_a_write_doesn_t_fit(lab: Lab):
+    """ADR 0067, section 7: its write gets a line, asked before the press takes the workflow's
+    lock or a connection (#495)."""
+    n8n, places = FakeN8n(), FakePlaces()
+    with_n8n(lab, Drafts(n8n, lab.h.db))
+    planner = planner_for(lab, n8n, places=places)
+    use_case_id = await set_up_in(planner)
+    asked = unfit(places)
+
+    with tracked():
+        view = await planner.read(use_case_id)
+        refused = await planner.press(use_case_id)
+
+    assert (view["checks"][-1]["state"], view["checks"][-1]["words"]) == ("doesnt_fit", UNFIT.words)
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, "Fix 1 check first")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert len(asked.asked) == 2
+
+
+async def test_a_press_with_approval_off_while_a_layout_waits_runs_its_write_lines(lab: Lab):
+    """A press that replaces the Approver's yes runs the checks a first press runs, so a field
+    that became required while the request waited keeps it waiting."""
+    n8n, places = FakeN8n(), FakePlaces()
+    with_n8n(lab, Drafts(n8n, lab.h.db))
+    planner = planner_for(lab, n8n, places=places)
+    use_case_id = await set_up_in(planner)
+    fitting(places)
+    pressed = await planner.press(use_case_id)
+    assert pressed.status_code == 200, pressed.text
+    asked = unfit(places)
+    await approval_off(planner.switch)
+
+    with tracked():
+        view = await planner.read(use_case_id)
+        refused = await planner.press(use_case_id)
+
+    assert (view["checks"][-1]["state"], view["checks"][-1]["words"]) == ("doesnt_fit", UNFIT.words)
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, "Fix 1 check first")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    going = await planner.deploys.going(use_case_id)
+    assert going is not None and going.state == "waiting", "the request stays"
+    assert asked.asked

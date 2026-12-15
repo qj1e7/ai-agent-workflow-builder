@@ -9,7 +9,7 @@ Each result belongs to one identity: the practice copy, or the adapter with a on
 of the address and the key it used. Only results of the identity in use now are read, so a new
 address or a new key starts with no history, and no screen shows what another copy found. Jira
 and GitHub are checked with the System keys our blocks and the agents read with (DG13), which an
-Operator can change on Settings, Systems while the platform runs, so their identity is read at
+Admin can change on Settings, Systems while the platform runs, so their identity is read at
 each check and view.
 
 The AI model is set up or not as its settings say on every view. Once set up, it is known from
@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
 
 from platform_api.db import Database, UnitOfWork
-from platform_api.orchestration.agents import CallsFound, ModelAccess
+from platform_api.orchestration.agents import CallsFailed, CallsFound, ModelAccess
 from platform_api.orchestration.confluence_rest import ConfluenceReach
 from platform_api.orchestration.dispatch import (
     PRACTICE,
@@ -78,6 +78,10 @@ KEY_UNUSABLE: Final = (
 FOR_APPROVED_CHANGES: Final = "Jira, for approved changes,"
 USED_UP: Final = "your credit or quota is used up."
 MODEL_USED_UP: Final = "{name} refused the last call: " + USED_UP
+TO_THE_LAST_CALL: Final = " to the last call."
+MODEL_ANSWERED: Final = "{name} answered {status}" + TO_THE_LAST_CALL
+"""The provider's answer to a call it failed, as a 400 (#476): only its status, since its own
+words can quote the key."""
 
 
 @dataclass(frozen=True)
@@ -214,6 +218,18 @@ class ConnectionCheck:
         )
 
 
+def calls_failing(check: ConnectionCheck) -> bool:
+    """Whether this is the AI model, and its calls are ones the provider failed with a status,
+    as Settings shows them (#476): needs attention for a 4xx, not working right now for a 5xx
+    or a 429. Its problem then says only the status, never the provider's own words."""
+    return (
+        check.id == "model"
+        and check.state in ("needs_attention", "not_answering")
+        and check.problem is not None
+        and check.problem.endswith(TO_THE_LAST_CALL)
+    )
+
+
 def fix_for(
     entry: Entry, state: ConnectionState, *, expiring: bool, problem: str | None = None
 ) -> str | None:
@@ -226,6 +242,10 @@ def fix_for(
             )
         case "model", "needs_attention" if problem is not None and problem.endswith(USED_UP):
             return "Add credit with the provider, then try again."
+        case "model", "needs_attention" if problem is not None and problem.endswith(
+            TO_THE_LAST_CALL
+        ):
+            return "Connect again under Settings, AI model, and save to test it."
         case "model", "needs_attention":
             return "Paste a new key under Settings, AI model."
         case "model", "not_answering":
@@ -234,8 +254,7 @@ def fix_for(
             return "Add an AI model under Settings, AI model."
         case "teams", "not_answering":
             return (
-                "An Operator can check the flow, or paste its address again under Settings, "
-                "Systems."
+                "An Admin can check the flow, or paste its address again under Settings, Systems."
             )
         case _, "needs_attention":
             return f"Ask whoever set up {entry.name} for a new key."
@@ -696,18 +715,28 @@ class ModelUse:
     (`X-Model-Calls`), kept as the AI model's result for the saved model they were made with. A
     call made with any other model or key is not the one Settings shows, so it changes nothing.
     A refusal and an answer each settle it at once: a provider that refuses the key or the
-    account refuses every call. Nobody answering needs two calls in a row, as a tick does."""
+    account refuses every call. Nobody answering, or a call the provider failed (#476), needs two
+    calls in a row, as a tick does, since one request can fail alone. A 4xx says the request
+    as made is wrong, so it needs attention. A 5xx or a 429 is the provider's own trouble."""
 
     def __init__(self, connections: Connections, models: ModelInUse) -> None:
         self._connections = connections
         self._models = models
 
-    async def seen_calls(self, access: ModelAccess, found: CallsFound) -> None:
+    async def seen_calls(self, access: ModelAccess, found: CallsFound | CallsFailed) -> None:
         active = await self._models.in_use(access)
         if active is None:
             return
         name = active.provider
         match found:
+            case CallsFailed(model=model) if model != active.model:
+                # The drafter calls its own model with the saved key.
+                return
+            case CallsFailed(status=status):
+                busy = status >= 500 or status == 429
+                problem = MODEL_ANSWERED.format(name=name, status=status)
+                reading = Reading("not_answering" if busy else "needs_attention", problem)
+                at_once = False
             case "answered":
                 reading, at_once = Reading("working"), True
             case "key_refused":

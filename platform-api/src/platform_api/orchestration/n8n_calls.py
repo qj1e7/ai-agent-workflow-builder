@@ -1086,9 +1086,9 @@ DELETED_BEFORE = Refused(403, DELETED_BEFORE_WORDS)
 NOT_ON = Refused(409, "This workflow is not on, so its schedule does not run it.")
 START_UNKNOWN = Refused(403, "This start is not one our platform made.")
 START_USED = Refused(403, "This start was already used.")
-TEST_START_NOT_BY_HAND = Refused(403, "This test start isn’t from a test run.")
+TEST_START_NOT_BY_HAND = Refused(403, "This test start isn’t from a check.")
 """A test start item in an execution that isn't a run by hand, where pins don't hold."""
-NOT_BOUND_YET = TryLater("Our platform is still starting this test run.")
+NOT_BOUND_YET = TryLater("Our platform is still starting this check.")
 START_OTHER_WORKFLOW = Refused(403, "This start was made for another workflow.")
 START_EXPIRED = Refused(403, "This start has expired.")
 START_TOO_LATE = Refused(409, "The run this start was made for is no longer waiting to start.")
@@ -1097,12 +1097,16 @@ NO_EXECUTION = TryLater("n8n has no record of this execution yet.")
 ANOTHER_EXECUTION = Refused(409, "Another execution of this run is live.")
 CHANGED_CALL = Refused(409, "This block already called with other content in this execution.")
 BUSY = TryLater("Our platform is still answering this block.")
+STILL_CHECKING = TryLater("Our platform is still checking that this workflow’s writes fit.")
+"""A first call whose execution would run under a deploy record the live check didn't ask about
+before the call took its transaction, as when the record changed meanwhile. The call is asked
+again, and checks again first (ADR 0067, section 5)."""
 TEST_RUN_STOPS = Refused(409, TEST_PASSED)
 """A test run ends at Ask for a yes, with no exit taken (ENGINE-PLAN 2.3.3)."""
 NO_YES = Refused(403, "No approval for this run.")
 """A write that its deploy record asks an Approver for on every path, or whose proposal has a
 request, with no approved request (ADR 0061, section 4)."""
-TEST_RUN_WRITES_NOTHING = Refused(403, "A test run never writes.")
+TEST_RUN_WRITES_NOTHING = Refused(403, "A check never writes.")
 NOT_THE_RUNNING_BLOCK = Refused(
     403, "This block isn’t the one n8n is running, so our platform doesn’t answer it."
 )

@@ -1006,7 +1006,7 @@ def test_a_post_to_a_place_the_run_s_data_picks_names_no_place() -> None:
     assert "notice_place_expression" in {f.rule for f in report.flags}
 
 
-def test_a_system_an_operator_can_add_says_so_and_one_nobody_can_says_that() -> None:
+def test_a_system_an_admin_can_add_says_so_and_one_nobody_can_says_that() -> None:
     """Walk 4, minor 8: "Nobody can clear it in the app" sat next to Add Slack."""
     no_slack = Team(ERROR_WORKFLOW, TEAM_ZONE, replace(KNOWN, keys={}), tell_flow=True)
     takes = {
@@ -1015,7 +1015,7 @@ def test_a_system_an_operator_can_add_says_so_and_one_nobody_can_says_that() -> 
         if f.rule == "no_platform_key" and f.block
     }
     assert takes["Post summary"] == (
-        "An Operator adds Slack on Settings, Systems. No approval clears it."
+        "An Admin adds Slack on Settings, Systems. No approval clears it."
     )
     teams = react()
     node(teams, "Tell #releases").update(

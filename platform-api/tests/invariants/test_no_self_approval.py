@@ -49,7 +49,7 @@ from platform_api.orchestration.people_store import People
 from platform_api.orchestration.service import Decided, DecisionRefused
 from platform_api.shared import N8nExecutionId
 from tests.conftest import PostgresUrls
-from tests.support import ALICE, BOB, CAROL, LOCAL_ENV
+from tests.support import ALICE, BOB, CAROL, LOCAL_ENV, approval_off
 from tests.test_change_refinements import Lab as RefineLab
 from tests.test_change_refinements import fixed_change, made_on
 from tests.test_drafted_workflows import WORDS, Lab, lab
@@ -351,7 +351,7 @@ async def test_with_the_switch_off_no_request_is_made_and_the_record_says_approv
     lab: Lab,
 ):
     assert lab.switch is not None and lab.deploys is not None
-    await lab.switch.turn_off(BOB, confirmed=True)
+    await approval_off(lab.switch)
     started = await lab.start(user="alice")
 
     pressed = await lab.deploy(started["drafted_id"], started["revision"], user="alice")

@@ -18,7 +18,14 @@ import httpx
 from pydantic import Field
 
 from platform_api.builder.card_store import CardLibrary
-from platform_api.builder.checks_before_deploy import Check, Places, refusal, version_checks
+from platform_api.builder.checks_before_deploy import (
+    Check,
+    Places,
+    WritesRead,
+    read_writes,
+    refusal,
+    version_checks,
+)
 from platform_api.builder.deploys import (
     AGAIN,
     GONE,
@@ -123,10 +130,10 @@ class DeployAgainView(WireModel):
     changed_in_n8n: bool = Field(
         description="n8n holds another version of it than the one in use, so it can't go live "
         "again as it was, and Put back can't either. The one way back is a change through a "
-        "sandbox copy, which why_not_deploy says."
+        "copy in n8n, which why_not_deploy says."
     )
     through_sandbox: bool = Field(
-        description="The one way back is a change through a sandbox copy, deployed to live, which "
+        description="The one way back is a change with Open in n8n, deployed to live, which "
         "why_not_deploy says: n8n holds another version of it (changed_in_n8n), or a check "
         "refuses the version as it is, for a place it names that isn't found or a practice "
         "address it calls. False while Deploy to live again may be pressed, while one is on its "
@@ -210,20 +217,33 @@ class Redeploys:
         self.side = AgainApprovals(self)
         deploys.serve(self, turns_on, tests_marked=True)
 
-    async def view(self, use_case_id: str) -> DeployAgainView | None:
-        """None for a workflow the platform's n8n doesn't carry, or one that is deleted."""
+    async def view(
+        self, use_case_id: str, writes: WritesRead | None = None
+    ) -> DeployAgainView | None:
+        """None for a workflow the platform's n8n doesn't carry, or one that is deleted. `writes`
+        is what a caller that holds a lock read of its version's writes before it took it. With
+        none, they are read here before the connection is taken (#495)."""
+        if writes is None:
+            writes = await self.writes_before(use_case_id)
         async with self._db.connection("builder") as conn:
             in_use = await _in_use(conn, use_case_id)
             if in_use is None:
                 return None
-            return await self._viewed(conn, in_use)
+            return await self._viewed(conn, in_use, writes)
 
-    async def way_back(self, use_case_id: str) -> str | None:
+    async def writes_before(self, use_case_id: str) -> WritesRead:
+        """The writes of the version in use, asked about before any connection is taken."""
+        async with self._db.connection("builder") as conn:
+            in_use = await _in_use(conn, use_case_id)
+        return await read_writes(self._places, [None if in_use is None else in_use.document])
+
+    async def way_back(self, use_case_id: str, writes: WritesRead) -> str | None:
         """The one next step for a workflow off for a system that moved, from this answer, as Put
         back's refusal names it: Deploy to live again while it may be pressed, else why it can't
         be, which names what works instead, such as a change through a sandbox copy or waiting for
-        the deploy on its way. None for a workflow this answer doesn't cover."""
-        view = await self.view(use_case_id)
+        the deploy on its way. None for a workflow this answer doesn't cover. Put back asks it
+        under the workflow's lock, with the writes it read before it took the lock."""
+        view = await self.view(use_case_id, writes)
         if view is None:
             return None
         return TURN_BACK_ON if view.can_deploy else view.why_not_deploy
@@ -233,12 +253,14 @@ class Redeploys:
     ) -> DeployAgainView | Refused | NotFound:
         """Deploy to live again, while the workflow is off for a system that moved. Its parties
         are the person who pressed, the version's authors and whoever last saved the key of a
-        system that moved, whose change is all it deploys."""
+        system that moved, whose change is all it deploys. Its writes are asked about before the
+        lock, and the checks inside only look them up (#495)."""
+        writes = await self.writes_before(use_case_id)
         async with self._db.holding("builder", use_case_id) as uow:
             in_use = await _in_use(uow.conn, use_case_id)
             if in_use is None:
                 return NotFound()
-            view = await self._viewed(uow.conn, in_use)
+            view = await self._viewed(uow.conn, in_use, writes)
             if not view.can_deploy:
                 return Refused(view.why_not_deploy or DEPLOYING)
             going = await self._deploys.going(use_case_id)
@@ -276,7 +298,7 @@ class Redeploys:
             moved_places(deploy.described, await self._systems.held())
         )
 
-    async def _viewed(self, conn: Connection, in_use: InUse) -> DeployAgainView:
+    async def _viewed(self, conn: Connection, in_use: InUse, writes: WritesRead) -> DeployAgainView:
         subject = again_of(in_use.use_case_id)
         latest = await self._deploys.of_subject(subject)
         going = await self._deploys.going(in_use.use_case_id)
@@ -307,7 +329,7 @@ class Redeploys:
         through_sandbox = changed_in_n8n
         if marked and why_not is None:
             report = await self._report(in_use)
-            checks = await version_checks(self._places, in_use.document, report)
+            checks = await version_checks(self._places, in_use.document, report, writes=writes)
             why_not = refused_again(checks)
             through_sandbox = why_not is not None and as_it_is(checks)
         waiting = going if going is not None and going.state == "waiting" else None

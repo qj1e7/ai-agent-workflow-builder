@@ -55,6 +55,7 @@ expect accepted - "the first people, the Operator also an Approver" \
   -var first_operator=op@example.test -var first_approvers=op@example.test,ap@example.test
 expect accepted - "the first people with spaces and capitals" \
   -var 'first_operator= Op@Example.test ' -var 'first_approvers=Op@Example.test , ap@example.test'
+expect accepted - "the first Admins on their own" -var 'first_admins=ad@example.test, Op@Example.test '
 expect accepted - "n8n's editor open to every address" -var n8n_editor_external=true
 expect accepted - "n8n's editor open to one address" \
   -var n8n_editor_external=true -var n8n_editor_allowed_ips=203.0.113.7
@@ -127,6 +128,10 @@ expect refused first_approvers "an Approver that is not an email" \
   -var first_operator=op@example.test -var first_approvers=a@example.test,bob
 expect refused first_operator "an Operator that is not an email" \
   -var first_operator=alice -var first_approvers=a@example.test,b@example.test
+expect refused first_admins "one Admin" -var first_admins=a@example.test
+expect refused first_admins "three Admins" -var first_admins=a@example.test,b@example.test,c@example.test
+expect refused first_admins "the same Admin twice" -var first_admins=a@example.test,A@Example.test
+expect refused first_admins "an Admin that is not an email" -var first_admins=a@example.test,bob
 
 expect refused n8n_editor_allowed_ips "an n8n editor address that is a name" -var n8n_editor_allowed_ips=my-laptop
 expect refused n8n_editor_allowed_ips "an n8n editor address past 255" -var n8n_editor_allowed_ips=203.0.113.256

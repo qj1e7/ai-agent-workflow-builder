@@ -14,8 +14,10 @@ Use the names in `GLOSSARY.md`. Never use the old themed names (Flint, Forge, St
 
 ## Current focus
 
-As of 8 Nov 2026, phase 1, before the presentation, is software versioning only. Home is its front door.
-The general workflow builder is frozen. It keeps working but gets no new general abilities, agent library features, team requests or set-up card changes until the access review starts.
+As of 14 Dec 2026, work runs in four lanes, each owned by one teammate: Connections, Smarter approvals, Fix without a technical person, and Platform, access and rubric. Small ideas sit in a shared pool. The general workflow builder is open for this work.
+
+- Each lane's GitHub issue is its brief: its scope, its first deliverable, its reserved ADR number, and the rules while the lanes run in parallel. Work inside your issue's scope.
+- ADR 0069 (Admin role and Act as) is built. ADR 0070 (approval control) is accepted, and #515 builds it. Until then the app has the approval switch: On asks one Approver for every version, and Off asks none. The rules below name the approval control.
 
 ## Architecture
 
@@ -47,18 +49,18 @@ Do not assume an answer. Ask, or propose an ADR.
 
 ## Product safety rules
 
-These come from our October feasibility test and from ADR 0061. ADR 0061 made the sponsor's approval rules into options a team chooses, the approval switch and the Ask an Approver step, so they never limit what a workflow may do. Change a rule only through an ADR.
+These come from our October feasibility test and from ADR 0061. ADR 0061 made the sponsor's approval rules into options a team chooses, the approval control and the Ask an Approver step, so they never limit what a workflow may do. Change a rule only through an ADR.
 
-- A new version reaches the platform's n8n through Deploy to live, or through a path on ADR 0058's point 4 list, such as Save schedule, that makes it from a deployed version and records which. With the approval switch on, the default, one Approver who is not a party approves each Deploy to live first. Only an Approver turns the switch off. Each flip is logged, and every screen shows a banner while it is off.
+- A new version reaches the platform's n8n through Deploy to live, or through a path on ADR 0058's point 4 list, such as Save schedule, that makes it from a deployed version and records which. Code sets each version's risk level, never a model, and Admins choose how approval works (ADR 0070). Under Always ask, the default, an Approver who is not a party approves each Deploy to live first. Under Ask by risk, a version that code can show only reads and reports goes live without one. Under both, a version that deletes or changes access needs two different Approvers. Under Off, nobody is asked. Moving to Ask by risk or Off waits for a second Admin (ADR 0069). Each change is logged, and every screen shows a banner while approval is off.
 - Only a deployed version runs in the platform's n8n. A version is deployed when its run digest matches a deploy record of its workflow, and each system that record names keeps its address and account. The drift check turns off any other.
 - The safety checker explains what a workflow reads, changes and risks. It refuses only what would open the platform or can't run as written, as ADR 0061, section 5, lists it. Among them are a block n8n never loads, a held block, one of our steps set to go on past a stop, an address of the platform's own services, and a value shaped like a key.
-- An Approver never approves their own work, a deploy included. A run waits for Approvers only at an Ask an Approver step the workflow has, such as the access review's two Approvers, one after the other.
+- An Approver never approves their own work, a deploy included, except as section 5 of ADR 0069 allows on a test environment. A run waits for Approvers only at an Ask an Approver step the workflow has, such as the access review's two Approvers, one after the other. The step may ask only above a set number of records, which our API counts (ADR 0070).
 - Approval tokens key off our own request ID, never n8n's execution ID.
 - n8n error workflows must be active, or n8n skips them.
 - Wait a short delay before a retry.
-- Log every action with who did it, and every deploy with who deployed it and who approved it, or that approval was off.
+- Log every action with who did it and, with Act as on, who was really acting. Log every deploy with who deployed it, its risk level, and who approved it, or why nobody had to.
 - Real keys never go into the sandbox n8n. The platform alone creates credentials in its own n8n, from the keys on Settings, Systems, when a system is added. n8n lets any workflow there use any key there, so the guard is that only a deployed version runs there. Until the write proxy is built, n8n holds the real key for every system, GitLab and Jira Data Center included. A change to a system's address or account pauses each live workflow that uses it until it is deployed again.
-- Our own blocks write through the write gateway. Today their only write is a new Jira ticket. At the moment of writing, the gateway checks that the run is of a deployed version, and, for a write the deploy recorded with an Ask an Approver step before it on every path, that an Approver approved it (ADR 0026).
+- Our own blocks write through the write gateway. Today their only write is a new Jira ticket. At the moment of writing, the gateway checks that the run is of a deployed version, and, for a write the deploy recorded with an Ask an Approver step before it on every path, that an Approver approved it (ADR 0026), or that our API recorded the step as at or under its number (ADR 0070).
 - A live check asks the real systems whether each write of a live workflow still fits, once a day and at the start of each run (ADR 0067). It only reads, and it asks as the account that makes the write. When a write doesn't fit, the system refuses the key or doesn't answer, the run stops before any block runs, an Approver's yes isn't taken, and Deploy to live waits.
 - n8n loads all its built-in blocks except those that reach its own secrets, disk or host (Execute Command, Local File Trigger, Function, Function Item, LangChain Code and Git), and no community nodes. It runs a workflow's code only in its external task runner, which holds none of n8n's secrets, and bootstrap refuses to start the platform without the settings that keep it so (ADR 0051). A block reaches none of the platform's own services except the routes our blocks call (ADR 0059, ADR 0061).
 - A test run writes nothing and posts nothing. Code pins every block that isn't ours and isn't known to only read, and a test run doesn't start while one is unpinned.
@@ -80,7 +82,7 @@ Every new or changed screen, component or flow follows `docs/design/ai-native-pr
 3. **One primary action per state.** A destructive action sits last and always asks to confirm.
 4. **Infer, but show it.** Every guess is visible and can be changed. A time is never guessed, and no part of a request is dropped.
 5. **Never claim more than the platform can do.** One capability registry decides what every screen says. Nothing unbuilt is shown as working.
-6. **People approve each deploy to live, unless an Approver turned approval off.** The AI's summary is help for the reader, never the check.
+6. **People approve each deploy to live, as much as its risk needs.** Admins choose Always ask, Ask by risk or Off. The AI's summary is help for the reader, never the check.
 7. **Honest states, one source per fact.** The same words mean the same state everywhere, and counts never disagree.
 8. **Show what the AI is doing.** Plain step names, and the live activity view while a run is going.
 9. **The person stays in control.** They can review, correct, pause, retry, discard and delete, and no button is shown dead.

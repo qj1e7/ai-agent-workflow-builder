@@ -42,7 +42,7 @@ from platform_api.shared import (
     named,
     stop_advice,
 )
-from platform_api.wire import ApprovalStepView, OwnError, StepOutcome, Trigger
+from platform_api.wire import ApprovalStepView, LiveCheckStop, OwnError, StepOutcome, Trigger
 from platform_api.wire import RunState as RunStateName
 
 
@@ -74,6 +74,9 @@ class FailureReason(Enum):
     UNBOUND_INTENT = "UnboundIntent"
     OUT_OF_ORDER_STEP = "OutOfOrderStep"
     STOPPED_BY_UPDATE = "StoppedByUpdate"
+    LIVE_CHECK = "LiveCheck"
+    """The live check at the run's start found a write that doesn't fit, a refused key, or no
+    answer, so no block of the workflow ran (ADR 0067, section 5). It can be retried."""
 
 
 class Stage(Enum):
@@ -92,9 +95,9 @@ class Outcome(Enum):
     nobody can tell which ran. The platform made no write of its own, and saw none."""
 
 
-TEST_PASSED = "Test run passed up to the approval step. Changed nothing."
+TEST_PASSED = "Check passed up to the approval step. Changed nothing."
 """A test run that stopped at its approval step, which asks nobody."""
-TESTED = "Test run passed. Changed nothing."
+TESTED = "Check passed. Changed nothing."
 """A test run that reached no approval step."""
 NO_APPROVAL_ON_THIS_RUN = "It writes with no approval on this run, as {who} deployed it to live."
 SKIPPED = "An earlier run is still waiting for approval."
@@ -136,6 +139,8 @@ class Failure:
     n8n says which block failed."""
     own_error: OwnError | None = None
     """Where n8n says that block's own error is, when it stopped on one."""
+    live_check: LiveCheckStop | None = None
+    """What the live check found, when it stopped the run (reason LiveCheck)."""
 
 
 @dataclass(frozen=True)
@@ -310,6 +315,7 @@ def failed_data(stage: Stage, failure: Failure) -> RunFailedData:
         message=failure.message,
         block=failure.block,
         own_error=failure.own_error,
+        live_check=failure.live_check,
     )
 
 
@@ -355,7 +361,7 @@ class Failed:
         return PendingEvent(
             by,
             "run_retried",
-            f"{by.display} retried the run. n8n picks it up at the block that stopped.",
+            f"{by.subject} retried the run. n8n picks it up at the block that stopped.",
             RunRetriedData(leg=leg.value, attempt=self.resume.attempt),
         )
 
@@ -368,7 +374,7 @@ class Failed:
                 retried = PendingEvent(
                     by,
                     "run_retried",
-                    f"{by.display} retried the run. It starts again in n8n.",
+                    f"{by.subject} retried the run. It starts again in n8n.",
                     RunRetriedData(leg=Leg.WORK.value, attempt=attempt),
                 )
                 return Moved(pending, (retried,))
@@ -380,7 +386,7 @@ def _retried(by: Actor, leg: Leg, attempt: int) -> tuple[PendingEvent, ...]:
     retried = PendingEvent(
         by,
         "run_retried",
-        f"{by.display} retried the run. The {leg.value} leg starts again (attempt {attempt}).",
+        f"{by.subject} retried the run. The {leg.value} leg starts again (attempt {attempt}).",
         RunRetriedData(leg=leg.value, attempt=attempt),
     )
     return (retried, _leg_dispatched(leg, attempt))
@@ -612,6 +618,8 @@ class AwaitingApproval:
     def reject(
         self, by: UserId, by_display: str, step: int, reason: str | None = None
     ) -> Moved[Rejected]:
+        """by_display names the decliner as the summary starts, "Alice, acting as Bob," while
+        Alice acts as Bob."""
         because = f" Reason: {sentence(reason)}" if reason else ""
         rejected = PendingEvent(
             PLATFORM,
@@ -669,7 +677,7 @@ class Proposed:
                     self.execution,
                     1,
                     "test_passed",
-                    "A test run of a draft asks nobody for approval",
+                    "A check of a draft asks nobody for approval",
                 ),
                 _test_passed(),
             ),
@@ -1015,7 +1023,7 @@ def run_created(
     trigger: Trigger = "person",
 ) -> PendingEvent:
     summary = (
-        f"{by.display} started a run of the {use_case_name}."
+        f"{by.subject} started a run of the {use_case_name}."
         if trigger == "person"
         else f"{by.display}’s schedule started a check of the {use_case_name}."
     )
@@ -1112,7 +1120,7 @@ def _workflow_proposed(
 
 def would_make_words(count: int) -> str:
     return (
-        f"Test run passed. It would make {count} change{'' if count == 1 else 's'}. "
+        f"Check passed. It would make {count} change{'' if count == 1 else 's'}. "
         "Nothing was written."
     )
 

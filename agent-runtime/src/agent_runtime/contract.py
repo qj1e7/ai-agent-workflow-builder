@@ -2263,7 +2263,7 @@ type SettingMark = Literal["filled", "guessed", "needed"]
 
 
 class WriteKeyFact(WireModel):
-    """A write key an Operator added in Settings: its name and the system it writes to. Never its
+    """A write key an Admin added in Settings: its name and the system it writes to. Never its
     secret."""
 
     name: str = Field(min_length=1, max_length=80)
@@ -2399,7 +2399,7 @@ class SentBack(WireModel):
 
 
 COULDNT_DRAFT: Final = "I couldn’t draft that."
-KEY_PASTED: Final = "Don’t paste keys here. An Operator adds keys in Settings."
+KEY_PASTED: Final = "Don’t paste keys here. An Admin adds keys in Settings."
 
 
 class WorkflowDrafted(WireModel):

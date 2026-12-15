@@ -328,7 +328,7 @@ async def test_with_approval_off_one_press_takes_the_fix_live_in_the_presser_s_n
 ):
     await fix_lab.set_up_and_stop()
     assert fix_lab.lab.switch is not None
-    await fix_lab.lab.switch.turn_off(support.BOB, confirmed=True)
+    await support.approval_off(fix_lab.lab.switch)
     ready = await fix_lab.handed_in()
     assert (ready["state"], ready["approval_off"], ready["can_deploy"]) == ("ready", True, True)
 
@@ -336,7 +336,7 @@ async def test_with_approval_off_one_press_takes_the_fix_live_in_the_presser_s_n
     assert pressed.status_code == 202, pressed.text
     assert pressed.json()["approval_id"] is None
     await fix_lab.work()
-    assert fix_lab.tries.done == ["test run"], "it goes at once, and waits for its test run"
+    assert fix_lab.tries.done == ["check"], "it goes at once, and waits for its check"
     fix_lab.trials.answer = Passed()
     await fix_lab.work()
 

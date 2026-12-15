@@ -156,9 +156,13 @@ async def test_reading_the_check_never_starts_a_try(tried: Tried, postgres: Post
     assert (bob["state"], bob["can_try_again"]) == ("not_started", False)
     assert await tried.digests() == []
     assert len(tried.driver.versions) == 1, "only Set up's try"
+    # Held, so the try is still running when the answer is read, however fast CI is.
+    tried.driver.hold = asyncio.Event()
     r = await tried.again(use_case_id, 1)
     assert r.status_code == 200, r.text
     assert r.json()["simulation"]["state"] == "running"
+    tried.driver.hold.set()
+    await tried.simulations.settle()
 
 
 async def test_a_new_schedule_of_a_draft_is_graded_again_and_tried_by_its_new_digest(

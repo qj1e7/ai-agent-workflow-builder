@@ -26,12 +26,20 @@ from platform_api.orchestration.workflow_check import (
 from platform_api.orchestration.workflow_check import grade as check
 from platform_api.shared import N8nExecutionId
 from tests.fake_n8n import FakeN8n
-from tests.invariants.known_writes_snapshot import answers, load
+from tests.invariants.known_writes_snapshot import FEWEST, answers, load
 from tests.test_n8n_api import failures_for
 from tests.test_scenario_grades import execution, simulated, staged
 from tests.test_scenarios import GITHUB_URL, START, block, ours, to
 
 SNAPSHOT = load()
+
+
+def test_4_the_snapshot_keeps_its_documents():
+    """An empty snapshot gives test 4 below no cases, and pytest passes it without a word."""
+    assert len(SNAPSHOT) >= FEWEST, (
+        f"The known-writes snapshot holds {len(SNAPSHOT)} documents, fewer than {FEWEST}. "
+        "Take it again with `uv run python -m tests.invariants.known_writes_snapshot`."
+    )
 
 
 @pytest.mark.parametrize(

@@ -6,7 +6,8 @@
     "actor": {
       "kind": "user",
       "id": "alice",
-      "display": "Alice"
+      "display": "Alice",
+      "real": null
     },
     "summary": "Alice started a run of the Software watchlist.",
     "kind": "run_created",
@@ -24,7 +25,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The work leg was queued for the workflow engine (attempt 1).",
     "kind": "leg_dispatched",
@@ -40,7 +42,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step run_agents started (n8n execution 43).",
     "kind": "step_started",
@@ -57,7 +60,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "Planner brought in Version checker to read the source of LangGraph.",
     "kind": "agent_joined",
@@ -76,7 +80,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "Planner asked Version checker to check LangGraph for new releases.",
     "kind": "agent_message",
@@ -100,7 +105,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker is reading the releases of LangGraph.",
     "kind": "agent_step_started",
@@ -115,7 +121,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker reported that GitHub had a problem (try 1 of 3).",
     "kind": "agent_message",
@@ -137,7 +144,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker reported that GitHub had a problem (try 2 of 3).",
     "kind": "agent_message",
@@ -159,7 +167,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker reported that GitHub had a problem (try 3 of 3).",
     "kind": "agent_message",
@@ -181,7 +190,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker could not read LangGraph.",
     "kind": "agent_step_finished",
@@ -204,7 +214,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker could not check LangGraph.",
     "kind": "agent_message",
@@ -226,7 +237,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker failed: LangGraph could not be checked.",
     "kind": "agent_failed",
@@ -244,7 +256,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step run_agents finished with a failure.",
     "kind": "step_finished",
@@ -263,7 +276,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The run failed while the agents were working. GitHub was unavailable. You can retry.",
     "kind": "run_failed",
@@ -273,6 +287,7 @@
       "retryable": true,
       "message": "UpstreamUnavailable: Could not check LangGraph: GitHub had a problem three times in a row",
       "block": null,
+      "live_check": null,
       "own_error": null
     }
   }

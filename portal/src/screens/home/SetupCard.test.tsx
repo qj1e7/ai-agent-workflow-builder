@@ -726,7 +726,7 @@ describe('the set-up card after Set up', () => {
   it('stays a Draft when the deploy’s check didn’t pass, says nothing went live, and the one button is Check again (ADR 0066)', () => {
     const html = building({ planner: view(testFailed) })
     expect(pill(html)).toBe('Draft')
-    expect(text(html)).toContain('The test run stopped, so it never went live.')
+    expect(text(html)).toContain('The check stopped, so it never went live.')
     expect(buttons(html)).toEqual(['Check again'])
   })
 
@@ -760,13 +760,14 @@ describe('the set-up card after Set up', () => {
     expect(buttons(html)).toEqual([])
   })
 
-  it('gives an Operator Add Slack from a check, the same button the drafted card has, and an Approver only words', () => {
+  it('gives an Admin Add Slack from a check, the same button the drafted card has, and anyone else only words (ADR 0069)', () => {
     const slack = { state: 'not_added', words: 'Slack isn’t added yet, so the workflow can’t reach it.', system: 'Slack', system_id: 'slack', setting: null } as const
     const no = { ...READY, can_deploy: false, why_not_deploy: 'Fix 1 check first', checks: [slack] }
-    expect(buttons(building({ planner: no }))).toEqual(['Add Slack'])
+    expect(buttons(building({ planner: no, who: { ...ALICE, roles: ['operator', 'admin'] } }))).toEqual(['Add Slack'])
+    expect(buttons(building({ planner: no }))).toEqual([])
     const bob = building({ planner: no, who: { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true } })
     expect(buttons(bob)).toEqual([])
-    expect(text(bob)).toContain('Operators add, update and fix systems.')
+    expect(text(bob)).toContain('Admins add, update and fix systems.')
   })
 
   it('draws no checks once the deploy is on its way or on', () => {
@@ -839,16 +840,15 @@ describe('the set-up card tried on practice copies (ADR 0054)', () => {
       expect(text(html)).toContain('Practice copies aren’t set up here.')
     })
 
-    it('is Change, with Send anyway in More and the line leading, when a case failed', () => {
+    it('has no Change when a case failed, only Send anyway in More, and the line says the platform team must fix it (amended 13 Dec, point 1)', () => {
       const html = building({ simulation: tried(DONE) })
-      expect(buttons(html)).toEqual(['Change', 'More'])
-      expect(text(html)).toMatch(/Check failed at [^.]+\./)
-      expect(html.match(/class="[^"]*_primary_[^"]*"/g)?.length).toBe(1)
+      expect(buttons(html)).toEqual(['More'])
+      expect(text(html)).toMatch(/Check failed at [^.]+\. The platform team needs to fix it\./)
     })
 
-    it('is Deploy to live while approval is off, and a failed case leaves Change with Deploy anyway in More', () => {
+    it('is Deploy to live while approval is off, and a failed case leaves only Deploy anyway in More', () => {
       expect(buttons(building({ planner: view(approvalOff), simulation: tried(clear) }))).toEqual(['Deploy to live'])
-      expect(buttons(building({ planner: view(approvalOff), simulation: tried(DONE) }))).toEqual(['Change', 'More'])
+      expect(buttons(building({ planner: view(approvalOff), simulation: tried(DONE) }))).toEqual(['More'])
     })
   })
 })

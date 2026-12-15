@@ -37,6 +37,18 @@
         },
         "kind": {
           "$ref": "#/$defs/ActorKind"
+        },
+        "real": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RealActor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The person really signed in, while they acted as this person on a test environment (ADR 0069, section 5). Null otherwise. The summary then names both, as \"Alice, acting as Carol, ...\"."
         }
       },
       "required": [
@@ -1111,7 +1123,8 @@
         "SafetyDenied",
         "UnboundIntent",
         "OutOfOrderStep",
-        "StoppedByUpdate"
+        "StoppedByUpdate",
+        "LiveCheck"
       ],
       "type": "string"
     },
@@ -1728,7 +1741,7 @@
             }
           ],
           "default": null,
-          "description": "The change whose deploy's test run the fix starts from, when it fixes one (ADR 0055, amended 6 Dec 2026). None for a fix of a version that ran live.",
+          "description": "The change whose deploy's check the fix starts from, when it fixes one (ADR 0055, amended 6 Dec 2026). None for a fix of a version that ran live.",
           "title": "Change Id"
         },
         "ends_by": {
@@ -2019,6 +2032,152 @@
       "title": "LegDispatchedData",
       "type": "object"
     },
+    "LiveCheckAsked": {
+      "additionalProperties": false,
+      "description": "The live check at the run's start asked the systems its writes go to (ADR 0067).",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "data": {
+          "$ref": "#/$defs/LiveCheckAskedData"
+        },
+        "kind": {
+          "const": "live_check_asked",
+          "default": "live_check_asked",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "actor",
+        "summary",
+        "data"
+      ],
+      "title": "LiveCheckAsked",
+      "type": "object"
+    },
+    "LiveCheckAskedData": {
+      "additionalProperties": false,
+      "properties": {
+        "systems": {
+          "description": "The systems the live check asked at the run's start, such as Jira, as the account that makes each write (ADR 0067, section 5).",
+          "items": {
+            "type": "string"
+          },
+          "title": "Systems",
+          "type": "array"
+        }
+      },
+      "required": [
+        "systems"
+      ],
+      "title": "LiveCheckAskedData",
+      "type": "object"
+    },
+    "LiveCheckStop": {
+      "enum": [
+        "doesnt_fit",
+        "key_refused",
+        "no_answer"
+      ],
+      "type": "string"
+    },
+    "LiveCheckStopped": {
+      "additionalProperties": false,
+      "description": "The live check stopped the run before any block of the workflow ran (ADR 0067).",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "data": {
+          "$ref": "#/$defs/LiveCheckStoppedData"
+        },
+        "kind": {
+          "const": "live_check_stopped",
+          "default": "live_check_stopped",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "actor",
+        "summary",
+        "data"
+      ],
+      "title": "LiveCheckStopped",
+      "type": "object"
+    },
+    "LiveCheckStoppedData": {
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "description": "The required fields the write doesn't send, by the names Jira's create metadata gave them, each capped. Empty when the stop isn't about a field.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "result": {
+          "$ref": "#/$defs/LiveCheckStop",
+          "description": "Why the live check stopped the run before any block of the workflow ran: a write that doesn't fit, a key the system refused, or a system that didn't answer."
+        },
+        "words": {
+          "description": "The check's own line, as the run's stop says it.",
+          "title": "Words",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result",
+        "words"
+      ],
+      "title": "LiveCheckStoppedData",
+      "type": "object"
+    },
     "OwnError": {
       "enum": [
         "code",
@@ -2126,6 +2285,26 @@
         "key"
       ],
       "title": "ReadItem",
+      "type": "object"
+    },
+    "RealActor": {
+      "additionalProperties": false,
+      "description": "The person really signed in, while an Admin acts as the actor on a test environment.",
+      "properties": {
+        "display": {
+          "title": "Display",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "display"
+      ],
+      "title": "RealActor",
       "type": "object"
     },
     "RoomAddressee": {
@@ -2334,6 +2513,18 @@
           "default": null,
           "description": "The block the run stopped at, by its name in n8n: the block whose call the platform refused, or the one n8n says failed. Null when no block is known, such as when n8n never took the start, and on runs from before.",
           "title": "Block"
+        },
+        "live_check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveCheckStop"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the live check found when it stopped the run (reason LiveCheck): a write that no longer fits, a key the system refused, or no answer. Null for any other stop, and on runs from before."
         },
         "message": {
           "title": "Message",
@@ -3095,7 +3286,7 @@
         },
         "status": {
           "$ref": "#/$defs/ToldStatus",
-          "description": "sent, or not_confirmed when Teams' answer didn't say. Nothing was sent otherwise: would_have_sent in a test run, nothing_to_report, or not_set_up when the Teams isn't connected, so the practice copy kept the notice. posted_in_practice when the practice Teams copy shows the card, and nothing reached the real Teams."
+          "description": "sent, or not_confirmed when Teams' answer didn't say. Nothing was sent otherwise: would_have_sent in a check, nothing_to_report, or not_set_up when the Teams isn't connected, so the practice copy kept the notice. posted_in_practice when the practice Teams copy shows the card, and nothing reached the real Teams."
         }
       },
       "required": [
@@ -3391,6 +3582,8 @@
       "fix_tried": "#/$defs/FixTried",
       "key_renewed": "#/$defs/KeyRenewed",
       "leg_dispatched": "#/$defs/LegDispatched",
+      "live_check_asked": "#/$defs/LiveCheckAsked",
+      "live_check_stopped": "#/$defs/LiveCheckStopped",
       "read": "#/$defs/Read",
       "run_created": "#/$defs/RunCreated",
       "run_expired": "#/$defs/RunExpired",
@@ -3483,6 +3676,12 @@
     },
     {
       "$ref": "#/$defs/KeyRenewed"
+    },
+    {
+      "$ref": "#/$defs/LiveCheckAsked"
+    },
+    {
+      "$ref": "#/$defs/LiveCheckStopped"
     },
     {
       "$ref": "#/$defs/RunSkipped"

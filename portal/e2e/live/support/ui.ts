@@ -32,6 +32,23 @@ export async function devContext(browser: Browser, user: string, { phone = false
   return context
 }
 
+/** The round initial at the rail's foot, which opens the person menu (not the other menus on a page). */
+export function personMenuButton(page: Page): Locator {
+  return page.locator('button[aria-haspopup="menu"]').filter({ hasText: /, (Operator|Approver|Admin|No role)/ })
+}
+
+/** Act as someone from the person menu: an Admin stays signed in as themselves and the page becomes that person's (ADR 0069). */
+export async function actAs(page: Page, who: string): Promise<void> {
+  await personMenuButton(page).click()
+  await page.getByRole('menuitem', { name: new RegExp(`^${who}\\b`) }).click()
+}
+
+/** Back to me, from the person menu, while acting as someone. */
+export async function backToMe(page: Page): Promise<void> {
+  await personMenuButton(page).click()
+  await page.getByRole('menuitem', { name: 'Back to me' }).click()
+}
+
 /** Saves a shot of the viewport under e2e/out/live/shots, after a pause for CSS transitions. */
 export async function shot(page: Page, info: TestInfo, name: string): Promise<void> {
   const dir = path.join(OUT, 'shots')

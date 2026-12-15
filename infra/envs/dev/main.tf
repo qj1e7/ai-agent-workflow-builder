@@ -96,10 +96,18 @@ locals {
   tell_email_domains = trimspace(var.tell_email_domains)
 
   # The first people's addresses are not secret, and the app table's for_each needs plain values.
-  first_people = trimspace(nonsensitive(var.first_operator)) == "" ? {} : {
-    FIRST_OPERATOR  = trimspace(nonsensitive(var.first_operator))
-    FIRST_APPROVERS = trimspace(nonsensitive(var.first_approvers))
-  }
+  first_people = merge(
+    trimspace(nonsensitive(var.first_operator)) == "" ? {} : {
+      FIRST_OPERATOR  = trimspace(nonsensitive(var.first_operator))
+      FIRST_APPROVERS = trimspace(nonsensitive(var.first_approvers))
+    },
+    # ADR 0069: set on its own, as the deploy that brings the Admin role has people already.
+    trimspace(nonsensitive(var.first_admins)) == "" ? {} : {
+      FIRST_ADMINS = trimspace(nonsensitive(var.first_admins))
+    },
+    # ADR 0069, section 5: only where the deploy turns it on.
+    var.act_as ? { ACT_AS = "on" } : {},
+  )
 
   # n8n runs our own image, built on the n8n pin in public-images.json with our node pack inside.
   public_images = jsondecode(file("${path.module}/../../public-images.json"))

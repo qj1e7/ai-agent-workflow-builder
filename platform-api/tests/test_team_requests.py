@@ -142,12 +142,12 @@ class StopsOnce:
         self.stop = True
 
     async def note_support_report(
-        self, run_id: RunId, request_id: str, reported_by: UserId, display: str
+        self, run_id: RunId, request_id: str, reporter: Principal
     ) -> None:
         if self.stop:
             self.stop = False
             raise RuntimeError("stopped before the event was written")
-        await self.log.note_support_report(run_id, request_id, reported_by, display)
+        await self.log.note_support_report(run_id, request_id, reporter)
 
 
 async def test_a_repeat_writes_the_event_a_stop_before_it_left_out(lab: Lab):

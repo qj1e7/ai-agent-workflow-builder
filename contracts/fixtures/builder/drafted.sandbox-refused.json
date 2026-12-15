@@ -5,7 +5,7 @@
   "made_by": "drafter",
   "name": "Release check",
   "state": "draft",
-  "words": "The sandbox n8n refused this draft. n8n said: Could not find property option \"every\" for the block \"Every Monday\". Change the plan so n8n takes it, and keep the rest as it is.",
+  "words": "n8n refused this draft. n8n said: Could not find property option \"every\" for the block \"Every Monday\". Change the plan so n8n takes it, and keep the rest as it is.",
   "said": null,
   "instead": null,
   "started_at": "2026-11-17T01:00:00Z",
@@ -339,7 +339,7 @@
       },
       {
         "rule": "test_runs_not_kept",
-        "words": "Turned on keeping test runs."
+        "words": "Turned on keeping checks."
       },
       {
         "rule": "progress_not_saved",

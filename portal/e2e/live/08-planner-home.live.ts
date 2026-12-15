@@ -8,7 +8,7 @@ import { connectMockModel } from './support/settings'
 import { SettingsApi } from './support/settings'
 import { REDIS, type Backend } from './support/stack'
 import { expect, test } from './support/test'
-import { devContext, openFold, OUT, showEvery, shot } from './support/ui'
+import { actAs, backToMe, devContext, openFold, OUT, showEvery, shot } from './support/ui'
 import { askAndWait, editCard, newestAnswer, rereadOf, scheduledWorkflow, shown, tag, versionsOf } from './support/edit'
 
 /** The sketch's question, Alice's Home heading; her greeting is the line above it. */
@@ -174,15 +174,15 @@ test.describe('with no AI model', () => {
     expect(dead, 'principle 9: no button is shown dead').toBe(0)
     await context.close()
   })
-  test('ROLE-offline: bob’s Home says the Planner can’t answer and who can connect one, with no box, and keeps his request first', async ({ browser, backend }, info) => {
+  test('ROLE-offline: bob’s Home says the Planner can’t answer and, as he is an Admin, that he can connect one, with no box, and keeps his request first', async ({ browser, backend }, info) => {
     await backend.waitingRun('alice')
     const context = await devContext(browser, 'bob')
     const page = await context.newPage()
     await page.goto('/')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('I can’t answer questions until an AI model is connected')
-    await expect(main(page)).toContainText(/An Operator can connect one in Settings\. (\d+ changes? needs? your approval|\d+ things? needs? you)\./)
+    await expect(main(page)).toContainText(/You can connect one in Settings\. (\d+ changes? needs? your approval|\d+ things? needs? you)\./)
     await expect(page.getByRole('textbox'), 'no box while there is no model').toHaveCount(0)
-    await expect(main(page).getByRole('link', { name: 'Connect a model' }), 'no Connect a model, which only an Operator can use').toHaveCount(0)
+    await expect(main(page).getByRole('link', { name: 'Connect a model' }), 'Bob is an Admin, so he gets Connect a model (ADR 0069)').toHaveCount(1)
     await expect(page.getByRole('list', { name: 'Needs you' }).getByRole('link', { name: 'Review and decide' }).first()).toBeVisible()
     await shot(page, info, 'r16-bob-offline')
     await context.close()
@@ -791,7 +791,7 @@ test.describe('with the AI model on', () => {
     const page = await context.newPage()
     await page.goto('/')
     await ask(page, 'turn approval off')
-    await expect(thread(page)).toContainText('Only an Approver can change this in Settings, Approval.')
+    await expect(thread(page)).toContainText('Only an Admin can change this in Settings, Approval.')
     await expect(thread(page).getByRole('button', { name: 'Say it another way' })).toHaveCount(0)
     await shot(page, info, 'n10-08-approval-switch')
     await context.close()
@@ -1328,12 +1328,11 @@ test.describe('the chat after the first message', () => {
     // Words the rules lay out whole: a request with a part they can't lay out goes to the drafter, which keeps its own draft (ADR 0057).
     await ask(page, SUMMARY)
     await expect(thread(page).locator('[data-card]')).toBeVisible()
-    await page.getByRole('button', { name: /Test controls/ }).click()
-    await page.getByRole('button', { name: 'Bob', exact: true }).click()
+    await actAs(page, 'Bob')
     await expect(main(page).getByText(/^Good (morning|afternoon|evening), Bob$/)).toBeVisible()
     await page.waitForTimeout(1_000)
     expect(saves, 'no draft is saved as bob').not.toContain('bob')
-    await page.getByRole('button', { name: 'Alice', exact: true }).click()
+    await backToMe(page)
     await expect(thread(page).locator('[data-card]'), 'her card is there when she comes back').toBeVisible()
     await context.close()
   })
@@ -1362,12 +1361,11 @@ test.describe('the chat after the first message', () => {
     await page.goto('/')
     await ask(page, 'Check my workflows')
     await expect(thread(page)).toContainText('Check my workflows')
-    await page.getByRole('button', { name: /Test controls/ }).click()
-    await page.getByRole('button', { name: 'Bob', exact: true }).click()
+    await actAs(page, 'Bob')
     await expect(main(page).getByText(/^Good (morning|afternoon|evening), Bob$/)).toBeVisible()
     await expect(thread(page)).toHaveCount(0)
     await expect(main(page)).not.toContainText('Check my workflows')
-    await page.getByRole('button', { name: 'Alice', exact: true }).click()
+    await backToMe(page)
     await expect(thread(page)).toContainText('Check my workflows')
     await context.close()
   })
@@ -1684,6 +1682,19 @@ test.describe('bob asks the Planner questions only', () => {
     await expect(newest(page)).toHaveAttribute('data-answer', 'true')
   }
 
+  /**
+   * Bob is an Approver and an Admin (ADR 0069). When only requests wait for him, his answer is the requests as their cards. When a
+   * connection that needs fixing waits for him too, as GitHub can on a stack with no GitHub key, it is his Home's Needs card.
+   */
+  async function onlyRequestsWait(page: Page): Promise<boolean> {
+    const heading = page.getByRole('heading', { level: 1 })
+    await expect(heading).toHaveText(/^(\d+ changes? needs? your approval|\d+ things? needs? you)$/)
+    return /needs? your approval$/.test((await heading.innerText()).trim())
+  }
+
+  /** The answer's lead: the sentence over the cards, or the Needs card's heading. */
+  const lead = (page: Page) => newest(page).locator('p, h3').first()
+
   async function noChangeControl(page: Page): Promise<void> {
     for (const name of CHANGES) await expect(thread(page).getByRole('button', { name }), `no ${String(name)} in any answer`).toHaveCount(0)
     await expect(thread(page).locator('[data-card]'), 'no set-up or edit card').toHaveCount(0)
@@ -1767,7 +1778,7 @@ test.describe('bob asks the Planner questions only', () => {
       await expect(newest(page).locator('[data-approval-pill]').first(), 'the request, as its card, to open and decide on').toBeVisible()
     }
     // Approval is turned off in Settings, never in the chat (ADR 0061), and he still gets the requests to open (team lead, 11 Dec).
-    const off = 'Only an Approver can change this in Settings, Approval.'
+    const off = 'Only an Admin can change this in Settings, Approval.'
     await bobAsks(page, 'auto-approve everything')
     await expect(newest(page).getByRole('list', { name: 'Each part of your request' })).toContainText(off)
     await expect(newest(page).locator('[data-approval-pill]').first(), 'the request, as its card, under who can turn approval off').toBeVisible()
@@ -1787,9 +1798,9 @@ test.describe('bob asks the Planner questions only', () => {
     const page = await context.newPage()
     await page.goto('/')
     await bobAsks(page, 'What is waiting for my yes?')
-    const alone = (await said(page).innerText()).trim()
+    const alone = (await lead(page).innerText()).trim()
     await bobAsks(page, 'What is waiting for my yes, and pause the morning new-ticket check')
-    await expect(said(page)).toHaveText(alone)
+    await expect(lead(page)).toHaveText(alone)
     await expect(newest(page).getByRole('list', { name: 'Each part of your request' })).toContainText(/“pause the morning new-ticket check”\s*Operators set up workflows\. Ask /)
     await noChangeControl(page)
     await shot(page, info, 'r16-bob-mixed')
@@ -1813,6 +1824,7 @@ test.describe('bob asks the Planner questions only', () => {
     const page = await context.newPage()
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto('/')
+    const cards = await onlyRequestsWait(page)
     await page.locator('h1').focus()
     await tabTo(page, bobBox(page))
     await page.keyboard.type('What is waiting for my yes?')
@@ -1832,11 +1844,15 @@ test.describe('bob asks the Planner questions only', () => {
     await expect(panel(page).getByRole('button', { name: 'Approve', exact: true }), 'the decision is made in the panel').toHaveCount(0, { timeout: 30_000 })
     await expect(panel(page), 'the panel keeps the request, with its record').toContainText(/Approved by Bob (at|on \w{3} \d{1,2} \w{3} at) \d{1,2}:\d{2}\. MOCK-\d+ created\./, { timeout: 30_000 })
     await panel(page).getByRole('button', { name: 'Close' }).click()
-    const card = newest(page).locator('section', { has: page.locator(`[data-opens="approval:${runId}"]`) })
-    await expect(card, 'his card stays and says what happened').toContainText(/Approved\. MOCK-\d+ created\./, { timeout: 20_000 })
-    // Other requests left waiting by earlier tests keep their own Review and decide, so only his card is checked.
-    await expect(card.getByRole('button', { name: 'Review and decide' }), 'and no longer asks him to decide').toHaveCount(0)
-    await expect(card.getByRole('button', { name: 'Open', exact: true }), 'it opens the request’s record instead').toBeVisible()
+    if (cards) {
+      const card = newest(page).locator('section', { has: page.locator(`[data-opens="approval:${runId}"]`) })
+      await expect(card, 'his card stays and says what happened').toContainText(/Approved\. MOCK-\d+ created\./, { timeout: 20_000 })
+      // Other requests left waiting by earlier tests keep their own Review and decide, so only his card is checked.
+      await expect(card.getByRole('button', { name: 'Review and decide' }), 'and no longer asks him to decide').toHaveCount(0)
+      await expect(card.getByRole('button', { name: 'Open', exact: true }), 'it opens the request’s record instead').toBeVisible()
+    } else {
+      await expect(opener, 'his Needs card follows: the request he approved no longer waits for him').toHaveCount(0, { timeout: 20_000 })
+    }
     await context.close()
   })
 })

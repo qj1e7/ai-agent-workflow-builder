@@ -88,7 +88,7 @@ describe('the thread', () => {
 })
 
 describe('an ask to turn approval off', () => {
-  const SWITCH = 'Only an Approver can change this in Settings, Approval.'
+  const SWITCH = 'Only an Admin can change this in Settings, Approval.'
   const reply = refusedSwitch as PlannerReply
   const home = { ...(bobHome as HomeOut), deploy_approvals: [] }
 

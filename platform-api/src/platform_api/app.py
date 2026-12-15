@@ -30,6 +30,7 @@ from platform_api.builder import (
 from platform_api.builder import http as builder_http
 from platform_api.builder.answer_limit import AnswerLimit
 from platform_api.db import Database
+from platform_api.dev_live_check import dev_router as live_check_dev_router
 from platform_api.monitoring import Copier
 from platform_api.monitoring import http as monitoring_http
 from platform_api.n8n_door import OnlyN8nRoutes, door_for
@@ -116,6 +117,10 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     settings = settings_from_env(os.environ if env is None else env)
     if (editor_off := sandbox_editor_off_warning(settings)) is not None:
         logging.getLogger("platform_api").warning(editor_off)
+    if settings.act_as:
+        logging.getLogger("platform_api").warning(
+            "ACT_AS is on: an Admin may act as anyone on the People list (ADR 0069, section 5)."
+        )
     app = FastAPI(
         title="AI workflow builder platform API",
         version="0.1.0",
@@ -198,6 +203,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
             app.include_router(auth.dev_router)
             if settings.practice_systems and settings.jira.practice:
                 app.include_router(practice_jira_dev_router)
+                app.include_router(live_check_dev_router)
         case auth.OidcAuth():
             pass
     return app

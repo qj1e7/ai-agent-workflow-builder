@@ -1,5 +1,5 @@
 """Team defaults (DG14): copied into a draft's plan when it is made, as guesses the card shows,
-and read by nothing at run time. Operators change them with no approval, and each change is kept
+and read by nothing at run time. Admins change them with no approval, and each change is kept
 with who made it. A run time is never filled from a default."""
 
 from typing import Any
@@ -14,8 +14,10 @@ from platform_api.builder.drafted_settings import (
     as_read_back,
     counted,
 )
-from platform_api.builder.team_defaults import DefaultKey, copied_into
+from platform_api.builder.team_defaults import DefaultKey, NotAnAdmin, copied_into
+from platform_api.db import Database
 from platform_api.orchestration import TYPE_OF, DrafterFacts, WorkflowPlan, guarded_by_asks
+from tests.support import ALICE
 from tests.test_checks_before_deploy import PlacesLab, places_lab
 from tests.test_drafted_layout import hacker_news, release_check
 from tests.test_drafted_workflows import Lab, drafted
@@ -73,8 +75,8 @@ async def change(lab: PlacesLab, user: str, key: str, value: str | None) -> Any:
     )
 
 
-async def test_an_operator_changes_a_default_and_it_is_kept_with_who(places_lab: PlacesLab):
-    read = await places_lab.lab.call("bob", "GET", "/api/v1/settings/team-defaults")
+async def test_an_admin_changes_a_default_and_it_is_kept_with_who(places_lab: PlacesLab):
+    read = await places_lab.lab.call("carol", "GET", "/api/v1/settings/team-defaults")
     assert read.status_code == 200, read.text
     rows = {row["key"]: row for row in read.json()["rows"]}
     assert rows["jira_project"]["value"] == "MOCK"
@@ -87,8 +89,8 @@ async def test_an_operator_changes_a_default_and_it_is_kept_with_who(places_lab:
 
     assert changed.status_code == 200, changed.text
     assert changed.json()["changes"][0]["summary"] == "Alice set the Jira project to SUP."
-    asked = await change(places_lab, "carol", "jira_project", None)
-    assert asked.json()["changes"][0]["summary"] == "Carol set the Jira project to Ask each time."
+    asked = await change(places_lab, "bob", "jira_project", None)
+    assert asked.json()["changes"][0]["summary"] == "Bob set the Jira project to Ask each time."
 
 
 async def test_picking_the_value_a_default_already_has_logs_no_change(places_lab: PlacesLab):
@@ -102,8 +104,8 @@ async def test_picking_the_value_a_default_already_has_logs_no_change(places_lab
     assert still.json()["changes"] == asked.json()["changes"]
 
 
-async def test_an_approver_only_reads_and_a_value_must_be_a_choice(places_lab: PlacesLab):
-    assert (await change(places_lab, "bob", "approvers", ANY_APPROVER)).status_code == 403
+async def test_an_operator_only_reads_and_a_value_must_be_a_choice(places_lab: PlacesLab):
+    assert (await change(places_lab, "carol", "approvers", ANY_APPROVER)).status_code == 403
     refused = await change(places_lab, "alice", "jira_project", "NOPE")
     assert (refused.status_code, refused.json()["detail"]) == (
         409,
@@ -203,7 +205,7 @@ def test_a_step_a_person_lowered_in_n8n_stays_lowered_and_the_card_asks_again():
     assert as_read_back(asking_two(release_check()), two) == two
 
 
-async def test_two_approvers_is_a_default_an_operator_sets_and_it_is_kept_with_who(
+async def test_two_approvers_is_a_default_an_admin_sets_and_it_is_kept_with_who(
     places_lab: PlacesLab,
 ):
     read = await places_lab.lab.call("alice", "GET", "/api/v1/settings/team-defaults")
@@ -278,3 +280,18 @@ def test_the_filled_in_line_does_not_repeat_the_tab_s_lead():
     from platform_api.builder.team_defaults_http import FILLED_IN
 
     assert FILLED_IN == "Filled in on every new draft."
+
+
+async def test_an_admin_whose_role_ended_before_the_write_cannot_change_a_default(
+    places_lab: PlacesLab, db: Database
+):
+    """The roles are read again at the moment of writing, not as the request came in (ADR
+    0069): Alice's request read her as an Admin, and her role ended before the write."""
+    async with db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.people SET is_admin = false WHERE id = 'alice'"
+        )
+    defaults = places_lab.defaults
+    before = await defaults.values()
+    assert await defaults.change("approvers", TWO_APPROVERS, ALICE) == NotAnAdmin()
+    assert await defaults.values() == before

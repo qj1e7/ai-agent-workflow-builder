@@ -6,7 +6,8 @@
     "actor": {
       "kind": "user",
       "id": "alice",
-      "display": "Alice"
+      "display": "Alice",
+      "real": null
     },
     "summary": "Alice started a run of the LangGraph release check.",
     "kind": "run_created",
@@ -24,7 +25,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The work leg was queued for the workflow engine (attempt 1).",
     "kind": "leg_dispatched",
@@ -40,7 +42,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step run_agents started (n8n execution 61).",
     "kind": "step_started",
@@ -57,7 +60,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "Planner brought in Version checker.",
     "kind": "agent_joined",
@@ -76,7 +80,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "Planner asked Version checker to do its part of the task.",
     "kind": "agent_message",
@@ -100,7 +105,8 @@
     "actor": {
       "kind": "agent",
       "id": "crd_version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker reads the releases of langchain-ai/langgraph.",
     "kind": "agent_step_started",
@@ -115,7 +121,8 @@
     "actor": {
       "kind": "agent",
       "id": "crd_version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker read 8 releases of langchain-ai/langgraph. The newest is 1.2.16.",
     "kind": "agent_step_finished",
@@ -146,7 +153,8 @@
     "actor": {
       "kind": "agent",
       "id": "crd_version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker searches MOCK for tickets with \"1.2.16\" in the title or body.",
     "kind": "agent_step_started",
@@ -161,7 +169,8 @@
     "actor": {
       "kind": "agent",
       "id": "crd_version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker found no tickets in MOCK.",
     "kind": "agent_step_finished",
@@ -180,7 +189,8 @@
     "actor": {
       "kind": "agent",
       "id": "crd_version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker drafts a Jira ticket for approval: Upgrade LangGraph to 1.2.16",
     "kind": "agent_step_started",
@@ -195,7 +205,8 @@
     "actor": {
       "kind": "agent",
       "id": "crd_version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker proposed a ticket for approval: Upgrade LangGraph to 1.2.16",
     "kind": "agent_step_finished",
@@ -213,7 +224,8 @@
     "actor": {
       "kind": "agent",
       "id": "crd_version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker reported to the room: LangGraph 1.2.16 is the newest release and MOCK has no ticket for it, so I proposed one ticket for an Approver to check.",
     "kind": "agent_message",
@@ -235,7 +247,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "Planner agreed and will propose the ticket for approval.",
     "kind": "agent_message",
@@ -259,7 +272,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "The agents proposed 1 write action: Create Jira ticket in MOCK: Upgrade LangGraph to 1.2.16.",
     "kind": "write_action_proposed",
@@ -282,7 +296,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step run_agents finished: LangGraph 1.2.16 is the newest release and MOCK has no ticket for it, so I proposed one ticket for an Approver to check.",
     "kind": "step_finished",
@@ -301,7 +316,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step ask_approval started (n8n execution 61).",
     "kind": "step_started",
@@ -318,7 +334,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "Approval requested. Waiting for the Team approver.",
     "kind": "approval_requested",
@@ -347,7 +364,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step ask_approval finished. The work leg ends here.",
     "kind": "step_finished",
@@ -366,7 +384,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The approval request was posted to the Teams channel CODESparks Ops.",
     "kind": "approval_announced",
@@ -392,7 +411,8 @@
     "actor": {
       "kind": "user",
       "id": "bob",
-      "display": "Bob"
+      "display": "Bob",
+      "real": null
     },
     "summary": "Bob approved the request (Team approver).",
     "kind": "approval_decided",
@@ -411,7 +431,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The act leg was queued for the workflow engine (attempt 1).",
     "kind": "leg_dispatched",
@@ -427,7 +448,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step write_action started (n8n execution 62).",
     "kind": "step_started",
@@ -444,7 +466,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "Jira ticket MOCK-150 was created, approved by Bob.",
     "kind": "write_action_done",
@@ -466,7 +489,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step write_action finished: created MOCK-150.",
     "kind": "step_finished",
@@ -485,7 +509,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The run succeeded. 1 write action was done.",
     "kind": "run_succeeded",

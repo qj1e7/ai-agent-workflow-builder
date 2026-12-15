@@ -8,6 +8,8 @@ import ownTime from '../../../../contracts/fixtures/planner/answer.watchlist.own
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import heldSchedule from '../../../../contracts/fixtures/watchlist/schedule.held.json'
 import offline from '../../../../contracts/fixtures/planner/answer.offline.json'
+import modelFailing from '../../../../contracts/fixtures/planner/answer.offline.model_failing.json'
+import modelFailingBob from '../../../../contracts/fixtures/planner/answer.offline.model_failing.bob.json'
 import part from '../../../../contracts/fixtures/planner/answer.part.json'
 import question from '../../../../contracts/fixtures/planner/answer.question.json'
 import refused from '../../../../contracts/fixtures/planner/answer.refused.json'
@@ -59,8 +61,12 @@ const PAGE: Page = { ask: () => undefined, edit: () => undefined, box: () => und
 /** The fixture's set-up card, as it is when they have no workflow of that name yet. */
 const SETUP: SetupCardReply = { ...(setupCard as SetupCardReply), similar: null }
 
-function draw(reply: PlannerReply, { typed = 'Every Friday, sum up the tickets we closed this week', leftovers = false, registry, watched, useCase }: { typed?: string; leftovers?: boolean; registry?: CapabilitiesView; watched?: WatchlistView; useCase?: UseCaseView } = {}): string {
+/** Alice, an Operator who is also an Admin, as the dev seed has her (ADR 0069). */
+const OPERATOR_ADMIN: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver', 'admin'], on_list: true }
+
+function draw(reply: PlannerReply, { typed = 'Every Friday, sum up the tickets we closed this week', leftovers = false, registry, watched, useCase, me = OPERATOR_ADMIN }: { typed?: string; leftovers?: boolean; registry?: CapabilitiesView; watched?: WatchlistView; useCase?: UseCaseView; me?: Me } = {}): string {
   const queryClient = new QueryClient()
+  queryClient.setQueryData(['me', createDevSession(null).cacheScope()], me)
   if (registry) queryClient.setQueryData(['capabilities', createDevSession(null).cacheScope()], registry)
   if (watched) queryClient.setQueryData(['watchlist', createDevSession(null).cacheScope()], watched)
   if (useCase) queryClient.setQueryData(['use-case', createDevSession(null).cacheScope(), useCase.use_case_id], useCase)
@@ -620,7 +626,7 @@ describe('a refusal', () => {
   it('sends the person to Settings for the approval switch once, with no button (walk 5, B4-02)', () => {
     const reply = refusedSwitch as PlannerReply
     const said = `${text(draw(reply, { leftovers: true }))} ${text(draw(reply))}`
-    expect(said.split('Only an Approver can change this in Settings, Approval.'), 'the crossed part says it, so the card does not again').toHaveLength(2)
+    expect(said.split('Only an Admin can change this in Settings, Approval.'), 'the crossed part says it, so the card does not again').toHaveLength(2)
     expect(buttons(draw(reply))).toEqual([])
   })
 
@@ -664,6 +670,21 @@ describe('the offline answer', () => {
     expect(buttons(refused)).toEqual(['Open the Software watchlist', 'Check the AI model'])
     expect(refused).toMatch(/<a[^>]*href="\/settings\?tab=model"[^>]*>Check the AI model<\/a>/)
     for (const why of ['too_slow', 'trouble'] as const) expect(buttons(draw({ ...(offline as OfflineReply), why }))).toEqual(['Open the Software watchlist'])
+  })
+
+  it('gives an Operator who is no Admin no Settings button, since only an Admin changes Settings (ADR 0069)', () => {
+    const carol: Me = { id: 'carol', display: 'Carol', roles: ['operator'], on_list: true }
+    for (const why of ['no_model', 'model_refused', 'model_failing'] as const) {
+      expect(buttons(draw({ ...(offline as OfflineReply), why }, { me: carol }))).toEqual(['Open the Software watchlist'])
+    }
+  })
+
+  it('while the provider fails the model’s calls, says what Settings says and sends an Admin there to fix it (#476)', () => {
+    const failing = modelFailing as OfflineReply
+    expect(sayOf(failing)).toBe('The Planner can’t read your task. AI Singapore gateway answered 400 to the last call. Connect again under Settings, AI model, and save to test it.')
+    const html = draw(failing)
+    expect(buttons(html)).toEqual(['Open the Software watchlist', 'Check the AI model'])
+    expect(html).toMatch(/<a[^>]*href="\/settings\?tab=model"[^>]*>Check the AI model<\/a>/)
   })
 })
 
@@ -711,7 +732,6 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
     const scope = session.cacheScope()
     const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
     client.setQueryData(['me', scope], BOB)
-    client.setQueryData(['dev-users'], [BOB])
     client.setQueryData(['home', scope], seed.home ?? HOME)
     for (const request of (seed.home ?? HOME).approvals) {
       client.setQueryData(['approval', scope, request.approval_id], { ...(bobApproval as ApprovalView), approval_id: request.approval_id, run_id: request.run_id })
@@ -856,13 +876,19 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
   it('answers in one line when the model is slow or missing, with no starting points and no Connect a model', () => {
     for (const [why, said] of [
       ['too_slow', 'The Planner took too long to read your question. Try again in a moment.'],
-      ['no_model', 'I can’t answer questions until an AI model is connected. An Operator can connect one in Settings.'],
-      ['model_refused', 'The AI model refused the call, so I can’t answer questions just now. An Operator can check it in Settings.'],
+      ['no_model', 'I can’t answer questions until an AI model is connected. An Admin can connect one in Settings.'],
+      ['model_refused', 'The AI model refused the call, so I can’t answer questions just now. An Admin can check it in Settings.'],
     ] as const) {
       const html = ask({ ...(offline as OfflineReply), why })
       expect(answerOf(html)).toBe(said)
       expect(buttons(html)).toEqual([])
     }
+  })
+
+  it('says what Settings says while the provider fails the model’s calls, and to ask an Admin, with nothing to press (#476)', () => {
+    const html = ask(modelFailingBob as OfflineReply)
+    expect(answerOf(html)).toBe('I can’t answer questions just now. AI Singapore gateway answered 400 to the last call. Ask an Admin to fix the AI model in Settings.')
+    expect(buttons(html)).toEqual([])
   })
 
   it('offers the newest three requests to open, and says how many more, never the whole of Needs you (fix 7)', () => {
@@ -1012,7 +1038,6 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
       const scope = session.cacheScope()
       const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
       client.setQueryData(['me', scope], ALICE)
-      client.setQueryData(['dev-users'], [ALICE])
       client.setQueryData(['home', scope], { ...(bobHome as HomeOut), stopped: [] })
       client.setQueryData(['people', scope], people.people)
       client.setQueryData(['use-cases', scope], [])

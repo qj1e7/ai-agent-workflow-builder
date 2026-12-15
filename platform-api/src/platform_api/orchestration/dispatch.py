@@ -31,7 +31,9 @@ class RetryPolicy:
     lease: timedelta = timedelta(minutes=1)
     """How long a tick holds an outbox row, so another replica does not send it too. Each row's
     lease is renewed just before it is sent, and one send takes far less: every client's
-    timeout is 10 seconds. A row a stopped replica held is sent once its lease runs out."""
+    timeout is 10 seconds, and a start's live check ends within 10 seconds too. A start is sent
+    in a task of its own, so its check holds no other row. A row a stopped replica held is sent
+    once its lease runs out."""
     batch: int = 10
     """The most rows one tick takes, so a tick with a slow Teams does not hold many for long."""
 
@@ -266,7 +268,7 @@ class ApprovalOutcome:
 
 class ApprovalChannel(Protocol):
     """Teams, or its practice copy. An adapter raises DispatchFailure when the post fails. Its
-    name and identity are read when asked, since an Operator may change the channel on Settings
+    name and identity are read when asked, since an Admin may change the channel on Settings
     while the platform runs (ADR 0063)."""
 
     async def name_now(self) -> str: ...

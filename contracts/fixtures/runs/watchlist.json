@@ -6,7 +6,8 @@
     "actor": {
       "kind": "user",
       "id": "alice",
-      "display": "Alice"
+      "display": "Alice",
+      "real": null
     },
     "summary": "Alice started a run of the Software watchlist.",
     "kind": "run_created",
@@ -24,7 +25,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The work leg was queued for the workflow engine (attempt 1).",
     "kind": "leg_dispatched",
@@ -40,7 +42,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step run_agents started (n8n execution 51).",
     "kind": "step_started",
@@ -57,7 +60,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "Planner brought in Version checker to read the sources of 6 watched software.",
     "kind": "agent_joined",
@@ -76,7 +80,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "Planner asked Version checker to check 6 watched software for new releases.",
     "kind": "agent_message",
@@ -100,7 +105,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker is reading the releases of n8n.",
     "kind": "agent_step_started",
@@ -115,7 +121,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker read n8n. Nothing is newer than 2.42.6.",
     "kind": "agent_step_finished",
@@ -137,7 +144,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker is reading the releases of LangGraph.",
     "kind": "agent_step_started",
@@ -152,7 +160,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker read LangGraph. 2 releases newer than 1.2.14.",
     "kind": "agent_step_finished",
@@ -174,7 +183,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker is reading the releases of Redis.",
     "kind": "agent_step_started",
@@ -189,7 +199,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker read Redis. 1 release newer than 8.2.0.",
     "kind": "agent_step_finished",
@@ -211,7 +222,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker is reading the releases of PostgreSQL.",
     "kind": "agent_step_started",
@@ -226,7 +238,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker read PostgreSQL. 1 release newer than 17.2.0.",
     "kind": "agent_step_finished",
@@ -248,7 +261,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker is reading the releases of FastAPI.",
     "kind": "agent_step_started",
@@ -263,7 +277,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker could not read FastAPI.",
     "kind": "agent_step_finished",
@@ -286,7 +301,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker could not check FastAPI and carried on.",
     "kind": "agent_message",
@@ -308,7 +324,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker is reading the releases of Terraform.",
     "kind": "agent_step_started",
@@ -323,7 +340,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker read Terraform. No version was given, so 1.9.8 is the starting point.",
     "kind": "agent_step_finished",
@@ -345,7 +363,8 @@
     "actor": {
       "kind": "agent",
       "id": "version_checker",
-      "display": "Version checker"
+      "display": "Version checker",
+      "real": null
     },
     "summary": "Version checker reported 3 of 6 watched software behind and suggested 3 tickets.",
     "kind": "agent_message",
@@ -367,7 +386,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "Planner agreed and will propose 3 tickets for approval.",
     "kind": "agent_message",
@@ -391,7 +411,8 @@
     "actor": {
       "kind": "agent",
       "id": "planner",
-      "display": "Planner"
+      "display": "Planner",
+      "real": null
     },
     "summary": "The agents proposed 3 write actions: Create Jira ticket in MOCK: Upgrade LangGraph from 1.2.14 to 1.2.16; Create Jira ticket in MOCK: Upgrade Redis from 8.2.0 to 8.2.1; Create Jira ticket in MOCK: Upgrade PostgreSQL from 17.2.0 to 17.3.0.",
     "kind": "write_action_proposed",
@@ -424,7 +445,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step run_agents finished: 3 of 6 watched software have new releases: LangGraph 1.2.16, Redis 8.2.1 and PostgreSQL 17.3.0. FastAPI could not be checked.",
     "kind": "step_finished",
@@ -443,7 +465,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step ask_approval started (n8n execution 51).",
     "kind": "step_started",
@@ -460,7 +483,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "Approval requested. Waiting for the Team approver.",
     "kind": "approval_requested",
@@ -489,7 +513,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step ask_approval finished. The work leg ends here.",
     "kind": "step_finished",
@@ -508,7 +533,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The approval request was posted to the Teams channel CODESparks Ops.",
     "kind": "approval_announced",
@@ -534,7 +560,8 @@
     "actor": {
       "kind": "user",
       "id": "bob",
-      "display": "Bob"
+      "display": "Bob",
+      "real": null
     },
     "summary": "Bob approved the request (Team approver).",
     "kind": "approval_decided",
@@ -553,7 +580,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The act leg was queued for the workflow engine (attempt 1).",
     "kind": "leg_dispatched",
@@ -569,7 +597,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step write_action started (n8n execution 52).",
     "kind": "step_started",
@@ -586,7 +615,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "Jira ticket MOCK-143 was created, approved by Bob.",
     "kind": "write_action_done",
@@ -608,7 +638,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "Jira ticket MOCK-144 was created, approved by Bob.",
     "kind": "write_action_done",
@@ -630,7 +661,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "Jira ticket MOCK-145 was created, approved by Bob.",
     "kind": "write_action_done",
@@ -652,7 +684,8 @@
     "actor": {
       "kind": "workflow",
       "id": "n8n",
-      "display": "Workflow engine"
+      "display": "Workflow engine",
+      "real": null
     },
     "summary": "Workflow step write_action finished: created MOCK-143, MOCK-144, MOCK-145.",
     "kind": "step_finished",
@@ -671,7 +704,8 @@
     "actor": {
       "kind": "platform",
       "id": "platform",
-      "display": "Platform"
+      "display": "Platform",
+      "real": null
     },
     "summary": "The run succeeded. 3 write actions were done.",
     "kind": "run_succeeded",

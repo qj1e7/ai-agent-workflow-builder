@@ -594,7 +594,7 @@ async def test_a_first_post_teams_refuses_shows_not_answering_without_its_error(
         None,
     )
     assert teams.fix == (
-        "An Operator can check the flow, or paste its address again under Settings, Systems."
+        "An Admin can check the flow, or paste its address again under Settings, Systems."
     )
     assert "secret" not in repr(teams)
     assert "500" not in f"{teams.problem} {teams.fix}"

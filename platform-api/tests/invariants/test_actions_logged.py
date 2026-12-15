@@ -38,7 +38,7 @@ from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.shared import N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
-from tests.support import ALICE, BOB, LOCAL_ENV
+from tests.support import ALICE, LOCAL_ENV, approval_off
 from tests.test_builder_http import NothingLearned, SecondCallRepeats
 from tests.test_builder_lifecycle import Lab as BuilderLab
 from tests.test_builder_lifecycle import ModelConnected
@@ -205,34 +205,35 @@ async def model_saved_by_alice(lab: Lab) -> str:
     return "alice"
 
 
-async def approval_turned_off_by_bob(lab: Lab) -> str:
+async def approval_off_asked_by_bob(lab: Lab) -> str:
+    """ADR 0069: Bob asks, and the history names him before a second Admin confirms."""
     body = {"on": False, "confirmed": True}
     off = await lab.call("bob", "PUT", "/api/v1/settings/approval", body)
     assert off.status_code == 200, off.text
     return "bob"
 
 
-async def system_added_by_carol(lab: Lab) -> str:
-    """DG9: any Operator adds a system on Settings, Systems, with no approval."""
+async def system_added_by_bob(lab: Lab) -> str:
+    """DG9: any Admin (ADR 0069) adds a system on Settings, Systems, with no approval."""
     body = {"fields": {"subdomain": "acme", "email": "ops@example.test", "apiToken": "zen-1234"}}
-    added = await lab.call("carol", "PUT", "/api/v1/settings/systems/zendesk", body)
+    added = await lab.call("bob", "PUT", "/api/v1/settings/systems/zendesk", body)
     assert added.status_code == 200, added.text
-    return "carol"
+    return "bob"
 
 
 async def jira_default_set_by_alice(lab: Lab) -> str:
-    """DG14: any Operator changes a team default, with no approval."""
+    """DG14: any Admin changes a team default, with no approval."""
     body = {"value": "MOCK"}
     changed = await lab.call("alice", "PUT", "/api/v1/settings/team-defaults/jira_project", body)
     assert changed.status_code == 200, changed.text
     return "alice"
 
 
-async def approvers_default_set_by_carol(lab: Lab) -> str:
+async def approvers_default_set_by_bob(lab: Lab) -> str:
     body = {"value": "2 Approvers, one after the other"}
-    changed = await lab.call("carol", "PUT", "/api/v1/settings/team-defaults/approvers", body)
+    changed = await lab.call("bob", "PUT", "/api/v1/settings/team-defaults/approvers", body)
     assert changed.status_code == 200, changed.text
-    return "carol"
+    return "bob"
 
 
 async def schedule_saved_by_carol(v: Versions) -> str:
@@ -280,7 +281,7 @@ async def deploy_declined_by_bob(lab: DraftedLab) -> str:
 
 async def deployed_by_alice_with_approval_off(lab: DraftedLab) -> str:
     assert lab.switch is not None
-    await lab.switch.turn_off(BOB, confirmed=True)
+    await approval_off(lab.switch)
     await pressed(lab, "alice")
     await lab.work()
     return "alice"
@@ -289,7 +290,7 @@ async def deployed_by_alice_with_approval_off(lab: DraftedLab) -> str:
 async def deploy_withdrawn_by_carol_s_second_press(lab: DraftedLab) -> str:
     first = await pressed(lab)
     assert lab.switch is not None
-    await lab.switch.turn_off(BOB, confirmed=True)
+    await approval_off(lab.switch)
     again = await lab.deploy(first["drafted_id"], first["revision"], user="carol")
     assert again.status_code == 200, again.text
     return "carol"
@@ -313,10 +314,10 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "fix_tried": ByPerson("fix_lab", fix_deployed_by_carol, data("pressed_by")),
     "settings.people": ByPerson("settings", person_added_by_alice, changed_by),
     "settings.model": ByPerson("settings", model_saved_by_alice, changed_by),
-    "settings.approval": ByPerson("settings", approval_turned_off_by_bob, changed_by),
-    "settings.systems": ByPerson("settings", system_added_by_carol, changed_by),
+    "settings.approval": ByPerson("settings", approval_off_asked_by_bob, changed_by),
+    "settings.systems": ByPerson("settings", system_added_by_bob, changed_by),
     "defaults.jira_project": ByPerson("settings", jira_default_set_by_alice, changed_by),
-    "defaults.approvers": ByPerson("settings", approvers_default_set_by_carol, changed_by),
+    "defaults.approvers": ByPerson("settings", approvers_default_set_by_bob, changed_by),
     "deploy.pressed": ByPerson("lab", deploy_pressed_by_carol, by),
     "deploy.approval_off": ByPerson("lab", deployed_by_alice_with_approval_off, by),
     "deploy.approved": ByPerson("lab", deploy_approved_by_bob, by),
@@ -364,6 +365,10 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "key_renewed": ByThePlatform(
         "a note at a run's first call of a renewal, which settings.systems logs with who made it"
     ),
+    "live_check_asked": ByThePlatform(
+        "the live check at a run's start, which only reads, as the account that makes the write"
+    ),
+    "live_check_stopped": ByThePlatform("the live check at a run's start"),
     "fix_handoff": ByThePlatform(FIX_AGENT),
     "fix_round": ByThePlatform(FIX_AGENT),
     "fix_proposed": ByThePlatform(FIX_AGENT),

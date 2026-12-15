@@ -1,5 +1,6 @@
+import logging
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
@@ -10,6 +11,7 @@ from pydantic import Field
 
 from platform_api.oidc import OidcAuth, OidcAuthenticator, is_trusted_url, origin_of
 from platform_api.shared import (
+    PERSON_ID_PATTERN,
     TEAM_TIME_ZONE,
     DevIdentity,
     ExternalIdentity,
@@ -18,8 +20,12 @@ from platform_api.shared import (
     Role,
     SeedPerson,
     UserId,
+    may_act_as,
+    may_change_settings,
 )
 from platform_api.wire import Responses, WireModel, error_response
+
+log = logging.getLogger(__name__)
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
 # Entra's issuers that serve every tenant at once. A user name is only unique within one tenant.
@@ -153,11 +159,15 @@ class DevUsers(WireModel):
     users: list[DevUser]
 
 
+# Two Admins, as ADR 0069 asks, and carol stays an Operator who is no Admin, which tests need.
 DEV_PEOPLE: tuple[SeedPerson, ...] = (
     SeedPerson(
-        UserId("alice"), "alice@example.test", "Alice", frozenset({Role.OPERATOR, Role.APPROVER})
+        UserId("alice"),
+        "alice@example.test",
+        "Alice",
+        frozenset({Role.OPERATOR, Role.APPROVER, Role.ADMIN}),
     ),
-    SeedPerson(UserId("bob"), "bob@example.test", "Bob", frozenset({Role.APPROVER})),
+    SeedPerson(UserId("bob"), "bob@example.test", "Bob", frozenset({Role.APPROVER, Role.ADMIN})),
     SeedPerson(UserId("carol"), "carol@example.test", "Carol", frozenset({Role.OPERATOR})),
 )
 
@@ -174,9 +184,7 @@ def dev_users(people: Iterable[Principal]) -> DevUsers:
 DEV_USERS = dev_users(Principal(p.id, p.roles, p.display) for p in DEV_PEOPLE)
 
 DEV_USER_HEADER = "X-Dev-User"
-NOT_ON_THE_LIST = (
-    "You are signed in, but you are not on the People list. Ask an Operator to add you."
-)
+NOT_ON_THE_LIST = "You are signed in, but you are not on the People list. Ask an Admin to add you."
 
 
 def _unknown_dev_user() -> HTTPException:
@@ -230,6 +238,10 @@ class InMemoryPeople:
     def remove(self, person_id: UserId) -> None:
         self._people.pop(person_id, None)
 
+    def put(self, person: Principal) -> None:
+        """Adds the person, or changes their roles, as a change on the People list would."""
+        self._people[person.user_id] = person
+
 
 def people_for(config: AuthConfig) -> PeopleDirectory:
     match config:
@@ -245,6 +257,21 @@ dev_user_scheme = APIKeyHeader(
     description=(
         "Dev-only sign-in for local mode. Send one of the ids from GET /api/v1/dev/users. "
         "A deployment with real sign-in does not use it."
+    ),
+    auto_error=False,
+)
+
+
+ACT_AS_HEADER = "X-Act-As"
+act_as_scheme = APIKeyHeader(
+    name=ACT_AS_HEADER,
+    scheme_name="ActAs",
+    description=(
+        "Act as, on a test environment only (ADR 0069, section 5). It signs nobody in: send it "
+        "beside a sign-in, with the id of a person on the People list, and the request works as "
+        "that person. Only an Admin may, and only where the platform turns Act as on. Otherwise "
+        "the request is refused with 403, never answered as the person signed in. Naming "
+        "yourself changes nothing."
     ),
     auto_error=False,
 )
@@ -266,21 +293,87 @@ oidc_bearer_scheme = HTTPBearer(
 class SignedIn:
     identity: Identity
     person: Principal | None
-    """None when the sign-in is good but the person is not on the People list."""
+    """Who the request works as: the chosen person while an Admin acts as them, else the person
+    signed in. None when the sign-in is good but the person is not on the People list."""
+
+
+ACT_AS_OFF = "Act as is off here."
+ONLY_ADMINS_ACT_AS = "Only an Admin can act as someone."
+NOT_LISTED_TO_ACT_AS = "That person isn’t on the People list."
+ONE_ACT_AS = "Send one X-Act-As header, with a person’s id."
+
+
+def act_as_on(request: Request) -> bool:
+    on: bool = request.app.state.settings.act_as
+    return on
+
+
+async def _acting_as(
+    request: Request, directory: PeopleDirectory, real: Principal | None, chosen: str
+) -> Principal:
+    """The chosen person, with the real one beside them, or 403. Never the real person alone."""
+    if not act_as_on(request):
+        raise HTTPException(status_code=403, detail=ACT_AS_OFF)
+    if real is None:
+        raise HTTPException(status_code=403, detail=NOT_ON_THE_LIST)
+    if not may_act_as(real.roles):
+        raise HTTPException(status_code=403, detail=ONLY_ADMINS_ACT_AS)
+    if not PERSON_ID_PATTERN.match(chosen):
+        raise HTTPException(status_code=403, detail=NOT_LISTED_TO_ACT_AS)
+    person = await directory.person(UserId(chosen))
+    if person is None:
+        raise HTTPException(status_code=403, detail=NOT_LISTED_TO_ACT_AS)
+    return replace(person, real=real)
 
 
 async def current_sign_in(
     request: Request,
     dev_declared: Annotated[str | None, Security(dev_user_scheme)],
     bearer_declared: Annotated[HTTPAuthorizationCredentials | None, Security(oidc_bearer_scheme)],
+    act_as_declared: Annotated[str | None, Security(act_as_scheme)],
 ) -> SignedIn:
     authenticator: Authenticator = request.app.state.authenticator
     identity = await authenticator(request)
     directory: PeopleDirectory = request.app.state.people
+    # resolve reads the People list on every request, so the real person's roles are current.
     person = await directory.resolve(identity)
     if person is None and isinstance(identity, DevIdentity):
         raise _unknown_dev_user()
-    return SignedIn(identity, person)
+    # Every copy of the header, as the declared one drops an empty value and all but the first.
+    # A blank or second header is refused, so the request never quietly answers as the real person.
+    sent = request.headers.getlist(ACT_AS_HEADER)
+    if not sent:
+        return SignedIn(identity, person)
+    if len(sent) != 1 or not sent[0].strip():
+        raise HTTPException(status_code=403, detail=ONE_ACT_AS)
+    chosen = sent[0]
+    if person is not None and chosen == person.user_id:
+        return SignedIn(identity, person)
+    acting = await _acting_as(request, directory, person, chosen)
+    _log_an_acted_change(request, acting)
+    return SignedIn(identity, acting)
+
+
+CHANGES: frozenset[str] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+"""The methods that change something, so an acted request of one is logged."""
+
+
+def _log_an_acted_change(request: Request, acting: Principal) -> None:
+    """One line for each request that changes something while an Admin acts as someone (ADR
+    0069, section 5; AGENTS.md: log who was really acting). It names the two people's ids, the
+    method and the route's path as the code declares it, never the body, the query or the ids
+    in the address."""
+    if request.method not in CHANGES or acting.real is None:
+        return
+    route = request.scope.get("route")
+    path = getattr(route, "path", None)
+    log.info(
+        "Act as: %s, acting as %s, sent %s %s",
+        acting.real.user_id,
+        acting.user_id,
+        request.method,
+        path if isinstance(path, str) else "an unknown route",
+    )
 
 
 CurrentSignIn = Annotated[SignedIn, Depends(current_sign_in)]
@@ -294,19 +387,45 @@ async def current_principal(signed_in: CurrentSignIn) -> Principal:
 
 CurrentPrincipal = Annotated[Principal, Depends(current_principal)]
 
+ACT_AS_REFUSED = (
+    "Act as was refused: it is off here, the person signed in is no Admin on the People list, or "
+    f"the person named in {ACT_AS_HEADER} is not on it"
+)
 SIGNED_IN: Responses = {
     401: error_response(
         f"Not signed in: no valid access token, or in local mode no known {DEV_USER_HEADER}"
     ),
-    403: error_response("Signed in, but not on the People list. Ask an Operator to add you"),
+    403: error_response(
+        "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
+    ),
     503: error_response(
         "Sign-in could not be checked because the identity provider's keys are unavailable"
     ),
 }
 OPERATORS_ONLY: Responses = {
     **SIGNED_IN,
-    403: error_response("Only an Operator can do this, or the person is not on the People list"),
+    403: error_response(
+        "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+    ),
 }
+SETTINGS_EDITORS_ONLY: Responses = {
+    **SIGNED_IN,
+    403: error_response(
+        "Only an Admin can change Settings, the person is not on the People list, or Act as was "
+        "refused"
+    ),
+}
+ONLY_ADMINS_CHANGE_SETTINGS = "Only an Admin can change Settings."
+"""What a refused Settings change says (ADR 0069, Consequences)."""
+
+
+def require_settings_editor(principal: CurrentPrincipal) -> Principal:
+    if not may_change_settings(principal.roles):
+        raise HTTPException(status_code=403, detail=ONLY_ADMINS_CHANGE_SETTINGS)
+    return principal
+
+
+SettingsEditor = Annotated[Principal, Depends(require_settings_editor)]
 
 
 def _without_default(schema: dict[str, Any]) -> None:
@@ -316,9 +435,16 @@ def _without_default(schema: dict[str, Any]) -> None:
 
 
 class ApprovalSwitchChange(WireModel):
-    by: UserId
+    by: UserId = Field(description="Who turned it on, or who asked to turn it off.")
     by_name: str
     at: datetime
+    confirmed_by: UserId | None = Field(
+        default=None,
+        json_schema_extra=_without_default,
+        description="The second Admin who confirmed turning it off (ADR 0069, section 4). Null "
+        "for turning it on, and for a switch an Approver turned off alone before then.",
+    )
+    confirmed_by_name: str | None = Field(default=None, json_schema_extra=_without_default)
 
 
 class TurnedOff(Protocol):
@@ -328,10 +454,19 @@ class TurnedOff(Protocol):
     def by_name(self) -> str: ...
     @property
     def at(self) -> datetime: ...
+    @property
+    def confirmed_by(self) -> UserId | None: ...
+    @property
+    def confirmed_by_name(self) -> str | None: ...
 
 
 class ApprovalNow(Protocol):
     async def turned_off(self) -> TurnedOff | None: ...
+
+
+class RealPerson(WireModel):
+    id: UserId
+    display: str
 
 
 class Me(WireModel):
@@ -341,13 +476,13 @@ class Me(WireModel):
     on_list: bool = Field(
         default=True,
         json_schema_extra=_without_default,
-        description="False when the sign-in is good but no Operator has added this person yet.",
+        description="False when the sign-in is good but no Admin has added this person yet.",
     )
     n8n_access: bool = Field(
         default=False,
         json_schema_extra=_without_default,
-        description="Whether this person may edit in n8n here: an Operator gave them n8n access, "
-        "and the platform has an n8n for people to edit in, the sandbox n8n where one is linked "
+        description="Whether this person may edit in n8n here: an Admin gave them n8n access, "
+        "and the platform has an n8n for people to edit in, n8n where one is linked "
         "(ADR 0058). False where it has none. GET /api/v1/me/n8n says whether it can be opened "
         "now.",
     )
@@ -360,8 +495,22 @@ class Me(WireModel):
     approval_off: ApprovalSwitchChange | None = Field(
         default=None,
         json_schema_extra=_without_default,
-        description="Who turned the approval switch off and when, while it is off, so every "
-        "screen can say so. Null while it is on.",
+        description="Who asked to turn the approval switch off, the second Admin who confirmed "
+        "it, and when, while it is off, so every screen can say so. Null while it is on.",
+    )
+    real_person: RealPerson | None = Field(
+        default=None,
+        json_schema_extra=_without_default,
+        description="The person really signed in, while they act as this one (ADR 0069, section "
+        "5). Every other field describes the person acted as, whom the rules see. Null while "
+        "nobody is acting.",
+    )
+    can_act_as: bool = Field(
+        default=False,
+        json_schema_extra=_without_default,
+        description="Whether the person really signed in may act as someone here: Act as is on "
+        "on this platform and they hold the Admin role now. It stays true while they act as "
+        "someone who isn't an Admin.",
     )
 
 
@@ -370,10 +519,12 @@ me_router = APIRouter(tags=["sign-in"])
 
 @me_router.get(
     "/api/v1/me",
-    responses={status: body for status, body in SIGNED_IN.items() if status != 403},
+    responses={**SIGNED_IN, 403: error_response(ACT_AS_REFUSED)},
     description=(
         "Who the platform thinks you are. Someone signed in but not on the People list gets "
-        "`on_list: false` and no roles; every other route answers them 403."
+        "`on_list: false` and no roles; every other route answers them 403. While an Admin acts "
+        f"as someone with {ACT_AS_HEADER}, it describes that person and names the Admin in "
+        "`real_person`."
     ),
 )
 async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
@@ -395,6 +546,7 @@ async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
     offered = bool(editing is not None and editing.offered)
     switch: ApprovalNow | None = getattr(request.app.state, "approval_switch", None)
     off = None if switch is None else await switch.turned_off()
+    real = principal.real
     return Me(
         id=principal.user_id,
         display=principal.display,
@@ -403,7 +555,15 @@ async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
         time_zone=zone,
         approval_off=None
         if off is None
-        else ApprovalSwitchChange(by=off.by, by_name=off.by_name, at=off.at),
+        else ApprovalSwitchChange(
+            by=off.by,
+            by_name=off.by_name,
+            at=off.at,
+            confirmed_by=off.confirmed_by,
+            confirmed_by_name=off.confirmed_by_name,
+        ),
+        real_person=None if real is None else RealPerson(id=real.user_id, display=real.display),
+        can_act_as=act_as_on(request) and may_act_as((real or principal).roles),
     )
 
 

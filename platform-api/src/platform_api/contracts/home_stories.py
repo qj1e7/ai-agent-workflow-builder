@@ -14,10 +14,12 @@ from platform_api.builder.home import (
     DeployApprovalItem,
     DraftItem,
     HomeOut,
+    LiveCheckItem,
     QuestionItem,
     StoppedItem,
     WaitingItem,
 )
+from platform_api.builder.models import LiveCheckView
 from platform_api.builder.team_requests import FollowingUpItem, ReplyView
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.contracts.drafted_stories import APPROVAL_ID, DRAFTED_ID, SENT
@@ -77,6 +79,7 @@ def home_for_bob() -> HomeOut:
                 kind=ConfirmationKind.APPROVER,
                 summary="Make Dave an Approver",
                 about_name="Dave",
+                on=True,
                 asked_by_name="Alice",
                 asked_at=CONFIRMATIONS_ASKED,
             ),
@@ -85,6 +88,7 @@ def home_for_bob() -> HomeOut:
                 kind=ConfirmationKind.MODEL_ADDRESS,
                 summary="Use ncs-llm-small at ai-gateway.ncs.example",
                 about_name=None,
+                on=True,
                 asked_by_name="Alice",
                 asked_at=CONFIRMATIONS_ASKED,
             ),
@@ -120,6 +124,7 @@ def home_for_bob() -> HomeOut:
         workflows=1,
         fixes=[],
         repositories_moved=[],
+        live_checks=[],
         addresses=[],
         connections=[],
     )
@@ -199,6 +204,7 @@ def home_for_alice(failure: Timeline) -> HomeOut:
         workflows=1,
         fixes=[],
         repositories_moved=[],
+        live_checks=[],
         addresses=[
             AddressItem(
                 software_id="sw_01JC2A3B4C5D6E7F8G9H0J1K2M",
@@ -266,6 +272,7 @@ DAY_ONE = HomeOut(
     workflows=0,
     fixes=[],
     repositories_moved=[],
+    live_checks=[],
     addresses=[],
     connections=[],
 )
@@ -314,11 +321,38 @@ QUESTION_FOR_ALICE = DAY_ONE.model_copy(
 )
 
 
+# The daily live check found, and a second reading 5 minutes later confirmed, that Jira project
+# SUP now needs a Component on new tickets. It then stopped the workflow's next run at its start,
+# which shows as part of the workflow's one row, not as a stopped run too (ADR 0067, section 4).
+LIVE_CHECK_STOPPED = DAY_ONE.model_copy(
+    update={
+        "live_checks": [
+            LiveCheckItem(
+                use_case_id=USE_CASE_ID,
+                use_case_name=USE_CASE_NAME,
+                live_check=LiveCheckView(
+                    words="Jira project SUP now needs Component/s on new tickets.",
+                    fields=["Component/s"],
+                    fix_by="jira_admin",
+                    first_seen_at=datetime(2026, 12, 14, 1, 0, tzinfo=UTC),
+                    confirmed_at=datetime(2026, 12, 14, 1, 5, tzinfo=UTC),
+                    checked_at=datetime(2026, 12, 14, 1, 5, tzinfo=UTC),
+                    stopped_run_id=RunId("run_01JLC0STOP"),
+                ),
+                run_stopped=True,
+            )
+        ],
+        "workflows": 1,
+    }
+)
+
+
 def home_fixtures() -> dict[str, WireModel]:
     return {
         "builder/home.bob.json": home_for_bob(),
         "builder/home.alice.json": home_for_alice(failure_events()),
         "builder/home.alice.declined-test.json": DECLINED_TEST,
         "builder/home.alice.question.json": QUESTION_FOR_ALICE,
+        "builder/home.alice.live-check.json": LIVE_CHECK_STOPPED,
         "builder/home.day-one.json": DAY_ONE,
     }

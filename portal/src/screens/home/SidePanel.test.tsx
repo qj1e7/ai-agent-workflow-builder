@@ -55,7 +55,6 @@ function draw(
   const scope = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', scope], me)
-  queryClient.setQueryData(['dev-users'], [ALICE, BOB])
   queryClient.setQueryData(['watchlist', scope], WATCHLIST)
   queryClient.setQueryData(['capabilities', scope], REGISTRY)
   queryClient.setQueryData(['home', scope], home)

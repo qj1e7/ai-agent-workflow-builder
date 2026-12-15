@@ -31,7 +31,7 @@ from pydantic import TypeAdapter
 
 from platform_api.builder.asked_steps import ask_steps, write_approvers
 from platform_api.builder.card_store import CardLibrary
-from platform_api.builder.checks_before_deploy import places_named
+from platform_api.builder.checks_before_deploy import LiveLine, WriteLines, places_named
 from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, same_settings
 from platform_api.builder.workflow_report import (
     EachRun,
@@ -53,6 +53,7 @@ from platform_api.orchestration import (
     DeployAsk,
     Ended,
     Linked,
+    LiveCheckRow,
     RanWith,
     RepositoryPins,
     RetryPolicy,
@@ -62,6 +63,7 @@ from platform_api.orchestration import (
     TryAgain,
     asked_before_writes,
     fed_by,
+    live_check_state,
     moved,
     pins_json,
     pins_of,
@@ -142,12 +144,12 @@ TWO_ASKED_WORDS: Final = "waits for 2 Approvers on each run, one after the other
 SKIPPED_WORDS: Final = "skips the Ask an Approver step on some paths"
 NO_STEP_WORDS: Final = "runs with no approval on each run"
 """Each reads after the write's quoted name, as one sentence on the approval page (W16h A3)."""
-TEST_FAILED: Final = "The test run stopped, so it never went live. The workflow stays as it was."
+TEST_FAILED: Final = "The check stopped, so it never went live. The workflow stays as it was."
 TEST_DIDNT_START: Final = (
-    "The test run didn’t start, so it never went live. The workflow stays as it was."
+    "The check didn’t start, so it never went live. The workflow stays as it was."
 )
 TEST_NEEDS_A_MODEL: Final = (
-    "The test run needs an AI model, and none is connected, so it never went live. The workflow "
+    "The check needs an AI model, and none is connected, so it never went live. The workflow "
     "stays as it was. Connect one in Settings, then press Deploy to live again."
 )
 """An agent workflow's test run asks the model, so with none connected it can't start (I17)."""
@@ -320,6 +322,10 @@ class Deploy:
     repositories: RepositoryPins | None = None
     """GitHub's id for each repository the version reads (ADR 0065). None until the worker records
     them, which the move waits for."""
+    live_lines: tuple[LiveLine, ...] | None = None
+    """The version's write lines as the live check made them at the press (ADR 0067), which every
+    later check reads. None for a record from before, and a carried one, until a check first
+    needs them (`Deploys.live_lines`)."""
 
 
 @dataclass(frozen=True)
@@ -491,6 +497,7 @@ class Deploys:
         systems: Systems,
         retry: RetryPolicy = RETRY_POLICY,
         repository_ids: RepositoryIds | None = None,
+        writes: WriteLines | None = None,
     ) -> None:
         self._db = db
         self._approvals = approvals
@@ -502,6 +509,8 @@ class Deploys:
         self._retry = retry
         self._repository_ids = repository_ids
         """With none, the platform reads no GitHub repository by its id, as before ADR 0065."""
+        self._writes = writes
+        """What makes a version's write lines (ADR 0067). With none, a record keeps none."""
         self._cards = CardLibrary(db)
         self._targets: list[_Served] = []
         self._wake = asyncio.Event()
@@ -546,7 +555,10 @@ class Deploys:
                 going = None
             if going is None:
                 described = await self._describe(pressing.document)
-                await _insert(uow, deploy_id, pressing, person, off, described)
+                lines = (
+                    None if self._writes is None else self._writes.write_lines(pressing.document)
+                )
+                await _insert(uow, deploy_id, pressing, person, off, described, lines)
             elif going.gave_up or going.held_for_a_press:
                 await _again(uow.conn, going, person.user_id, uow.now)
         self.nudge()
@@ -563,6 +575,24 @@ class Deploys:
         if off is None:
             deploy = await self._send(deploy, pressing.ask)
         return deploy
+
+    async def live_lines(self, deploy: Deploy) -> tuple[LiveLine, ...]:
+        """The write lines the record keeps, made at its press (ADR 0067). A record from before
+        keeps none, nor does a carried one, so the first check that needs them makes them from
+        the version the record names and keeps them. None to check when that version can't be
+        read again, as the move then stops it."""
+        if deploy.live_lines is not None:
+            return deploy.live_lines
+        if self._writes is None or (document := await self._document(deploy)) is None:
+            return ()
+        lines = self._writes.write_lines(document)
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.deploys SET live_lines = %s"
+                " WHERE deploy_id = %s AND live_lines IS NULL",
+                (json(lines), deploy.deploy_id),
+            )
+        return tuple(lines)
 
     async def decided(self, approval_id: ApprovalId) -> None:
         """The deploy approval has an answer, or ended: the deploy follows it now."""
@@ -1349,6 +1379,74 @@ async def repositories_moved(conn: Connection, use_case_ids: Sequence[str]) -> d
     return found
 
 
+async def live_check_rows(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, LiveCheckRow]:
+    """For each workflow whose record in use has a live check row, a Doesn't fit a second reading
+    confirmed (ADR 0067, section 4), that row."""
+    found: dict[str, LiveCheckRow] = {}
+    for row in await (await conn.execute(_IN_USE, (list(use_case_ids),))).fetchall():
+        state = live_check_state(row["live_check"])
+        if state is not None and (raised := state.row) is not None:
+            found[row["use_case_id"]] = raised
+    return found
+
+
+_LIVE_DUE: Final = """
+    WITH in_use AS (
+        SELECT DISTINCT ON (u.use_case_id) d.deploy_id FROM builder.use_cases u
+        JOIN builder.use_case_versions v
+          ON v.use_case_id = u.use_case_id AND v.version = u.current_version
+        JOIN builder.deploys d ON d.use_case_id = u.use_case_id AND d.state IN ('on', 'carried')
+          AND (d.run_digest = v.digest OR d.run_digest IS NULL AND d.version = u.current_version)
+        WHERE NOT u.draft AND u.paused_at IS NULL AND u.changed_outside_at IS NULL
+          AND u.deleted_at IS NULL AND u.deleted_in_n8n_at IS NULL
+        ORDER BY u.use_case_id, d.pressed_at DESC, d.deploy_id DESC
+    )
+    SELECT d.* FROM builder.deploys d JOIN in_use USING (deploy_id)
+    WHERE COALESCE((d.live_check->>'due_at')::timestamptz, '-infinity') <= %(now)s
+    ORDER BY COALESCE((d.live_check->>'due_at')::timestamptz, '-infinity'), d.deploy_id
+    LIMIT %(limit)s
+    FOR UPDATE OF d SKIP LOCKED
+"""
+"""The records in use of live workflows whose daily live check is due, as `_IN_USE` finds the
+record in use. One another replica holds is skipped."""
+
+
+async def live_checks_due(
+    conn: Connection, now: datetime, until: datetime, limit: int
+) -> list[tuple[Deploy, object]]:
+    """At most `limit` records in use of live workflows whose daily live check is due at `now`,
+    with the state each keeps, claimed until `until`: their due time moves there in the same
+    transaction, so another replica takes none of them meanwhile (ADR 0067, section 4)."""
+    rows = await (await conn.execute(_LIVE_DUE, {"now": now, "limit": limit})).fetchall()
+    if rows:
+        await conn.execute(
+            "UPDATE builder.deploys SET live_check = COALESCE(live_check, '{}'::jsonb)"
+            " || jsonb_build_object('due_at', %s::text) WHERE deploy_id = ANY(%s)",
+            (until.isoformat(), [row["deploy_id"] for row in rows]),
+        )
+    return [(_deploy(row), row["live_check"]) for row in rows]
+
+
+async def live_check_of_use_case(
+    conn: Connection, use_case_id: str, until: datetime
+) -> tuple[Deploy, object] | None:
+    """The record in use of one live workflow, with the state it keeps, claimed until `until`
+    as `live_checks_due` claims it, whether or not its reading is due. None when it has none."""
+    one = _LIVE_DUE.replace(
+        "WHERE COALESCE((d.live_check->>'due_at')::timestamptz, '-infinity') <= %(now)s",
+        "WHERE d.use_case_id = %(use_case_id)s",
+    ).replace("LIMIT %(limit)s", "LIMIT 1")
+    row = await (await conn.execute(one, {"use_case_id": use_case_id})).fetchone()
+    if row is None:
+        return None
+    await conn.execute(
+        "UPDATE builder.deploys SET live_check = COALESCE(live_check, '{}'::jsonb)"
+        " || jsonb_build_object('due_at', %s::text) WHERE deploy_id = %s",
+        (until.isoformat(), row["deploy_id"]),
+    )
+    return _deploy(row), row["live_check"]
+
+
 async def how_live(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, HowLive]:
     """For each workflow whose version in use a record counts for, how that version went live,
     from the press the record was made by (`pressed_for`): approved by an Approver, or with
@@ -1838,12 +1936,13 @@ async def _insert(
     person: Principal,
     off: ApprovalOffFlip | None,
     described: Described,
+    live_lines: Sequence[LiveLine] | None,
 ) -> None:
     await uow.conn.execute(
         "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, revision,"
         " digest, state, pressed_by, pressed_at, approval, approval_off_by,"
-        " approval_off_at, systems, writes, asks, next_at)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        " approval_off_at, systems, writes, asks, next_at, live_lines)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (
             deploy_id,
             pressing.use_case_id,
@@ -1860,6 +1959,7 @@ async def _insert(
             _writes_json(described.writes),
             _asks_json(described.asks),
             None if off is None else uow.now,
+            None if live_lines is None else json(list(live_lines)),
         ),
     )
     await _log(uow.conn, deploy_id, "pressed", person.user_id, uow.now)
@@ -2087,4 +2187,5 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
         systems_before=None if row["systems_before"] is None else _places(row["systems_before"]),
         press_again=row["press_again"],
         repositories=pins_of(row["repositories"]),
+        live_lines=None if row["live_lines"] is None else tuple(row["live_lines"]),
     )

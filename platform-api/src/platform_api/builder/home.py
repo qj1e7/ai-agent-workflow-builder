@@ -1,4 +1,5 @@
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Protocol
 
@@ -9,6 +10,7 @@ from platform_api.builder.models import (
     DeploySubject,
     DraftView,
     FixReason,
+    LiveCheckView,
     UseCaseView,
     WatchedSoftwareView,
     fix_of,
@@ -42,8 +44,8 @@ from platform_api.orchestration import (
     deploy_link,
     without_stops_of,
 )
-from platform_api.shared import ApprovalId, Principal, Role, RunId, UserId
-from platform_api.wire import FailureReason, RepoName, Trigger, WireModel
+from platform_api.shared import ApprovalId, Principal, Role, RunId, UserId, may_change_settings
+from platform_api.wire import FailureReason, LiveCheckStop, RepoName, Trigger, WireModel
 
 SHOWN = 10
 """Each part of Needs you sends this many rows a page."""
@@ -83,7 +85,10 @@ class ConfirmationItem(WireModel):
     confirmation_id: str
     kind: ConfirmationKind
     summary: str
-    about_name: str | None = Field(description="The person a new Approver role is about.")
+    about_name: str | None = Field(description="The person a role change is about.")
+    on: bool = Field(
+        description="False when the request ends a role or turns approval off, else true."
+    )
     asked_by_name: str
     asked_at: datetime
 
@@ -101,6 +106,17 @@ class StoppedItem(WireModel):
         "workflow's row and its run say."
     )
     advice: Advice = Field(description="The AI troubleshooter's reason and what to do.")
+    live_check_words: str | None = Field(
+        default=None,
+        description="When the live check stopped the run (reason LiveCheck), the check's own "
+        "words for the stop, as the run page leads with them (ADR 0067). Else null.",
+    )
+    live_check_result: LiveCheckStop | None = Field(
+        default=None,
+        description="What the check found when it stopped the run, so the lead is chosen from "
+        "it and never from the words: a write that no longer fits, a key refused, or no answer "
+        "(a check that couldn't finish is no answer). Null when the check didn't stop the run.",
+    )
 
 
 class WaitingItem(WireModel):
@@ -132,7 +148,7 @@ class DeclinedItem(WireModel):
     )
     test_refused: str | None = Field(
         default=None,
-        description="For a draft, why Do a test run again would make no run, in words to show, "
+        description="For a draft, why Do a check again would make no run, in words to show, "
         "as the press would answer (ADR 0061, amended 6 Dec 2026). Null when it would start, "
         "and for a workflow that isn't a draft. The Portal offers it only when this is null.",
     )
@@ -256,6 +272,57 @@ def moved_items(use_cases: Sequence[UseCaseView], operator: bool) -> list[Reposi
     ]
 
 
+class LiveCheckItem(WireModel):
+    use_case_id: str
+    use_case_name: str
+    live_check: LiveCheckView = Field(description="As the workflow's page has it.")
+    run_stopped: bool = Field(
+        description="The run the live check stopped at its start (live_check.stopped_run_id) is "
+        "one of this person's stopped runs, so it shows here, as part of this row, and not as a "
+        "stopped run of its own: one item for the workflow (ADR 0066)."
+    )
+
+
+def stops_in_rows(
+    use_cases: Sequence[UseCaseView], runs: PersonRuns, operator: bool
+) -> frozenset[RunId]:
+    """The stopped runs an Operator's live check rows show as part of them, which Needs you then
+    lists only there (ADR 0067, section 4: a run the check stopped and the row are one item)."""
+    if not operator:
+        return frozenset()
+    stopped = {s.run.run_id for s in runs.stopped}
+    return frozenset(
+        run
+        for u in use_cases
+        if u.live_check is not None
+        and (run := u.live_check.stopped_run_id) is not None
+        and run in stopped
+    )
+
+
+def without_runs(runs: PersonRuns, in_rows: Collection[RunId]) -> PersonRuns:
+    return replace(runs, stopped=tuple(s for s in runs.stopped if s.run.run_id not in in_rows))
+
+
+def live_check_items(
+    use_cases: Sequence[UseCaseView], in_rows: Collection[RunId], operator: bool
+) -> list[LiveCheckItem]:
+    """For an Operator, each live workflow whose write no longer fits, confirmed by a second
+    reading, with who can fix it (ADR 0067, section 8)."""
+    if not operator:
+        return []
+    return [
+        LiveCheckItem(
+            use_case_id=u.use_case_id,
+            use_case_name=u.name,
+            live_check=check,
+            run_stopped=check.stopped_run_id is not None and check.stopped_run_id in in_rows,
+        )
+        for u in use_cases
+        if (check := u.live_check) is not None
+    ]
+
+
 class AddressItem(WireModel):
     software_id: str
     name: str
@@ -283,7 +350,7 @@ class NeedsPage(WireModel):
     )
     stopped_total: int
     declined: list[DeclinedItem] = Field(
-        description="An Operator's own test runs that an Approver declined, while each is the "
+        description="An Operator's own checks that an Approver declined, while each is the "
         "newest run of its workflow, the newest decline first. One leaves when the workflow "
         "runs again. 10 a page."
     )
@@ -333,7 +400,7 @@ class HomeOut(WireModel):
         "when all are here."
     )
     declined: list[DeclinedItem] = Field(
-        description="An Operator's own test runs that an Approver declined, while each is the "
+        description="An Operator's own checks that an Approver declined, while each is the "
         "newest run of its workflow, the newest decline first. They are part of Needs you, and "
         "one leaves when the workflow runs again. The first 10."
     )
@@ -379,6 +446,13 @@ class HomeOut(WireModel):
         "repository that moved since it was approved, in the words its page says. It still "
         "reads the same repository, by GitHub's id (ADR 0065). Part of Needs you.",
     )
+    live_checks: list[LiveCheckItem] = Field(
+        description="For an Operator, each live workflow whose write the daily live check found "
+        "no longer fits, confirmed by a second reading a few minutes later, with who can fix it "
+        "(ADR 0067). One row for each workflow: a run the check stopped that is one of this "
+        "person's stopped runs is part of its row, and not in stopped or stopped_total. Part of "
+        "Needs you.",
+    )
     fixes: list[FixItem] = Field(
         description="Workflows that can't run, which this person has a button for: a version "
         "that needs a fix, or, for an Operator, one the platform turned off. They are part of "
@@ -390,9 +464,9 @@ class HomeOut(WireModel):
         "rows the Software page lists under Needs attention."
     )
     connections: list[ConnectionItem] = Field(
-        description="For an Operator, the connections that do not work and the keys that run "
-        "out soon, as the last check left them, and the AI model while none is set up, as its "
-        "settings say now. Home never starts a check."
+        description="For an Admin, who fixes them in Settings (ADR 0069), the connections that "
+        "do not work and the keys that run out soon, as the last check left them, and the AI "
+        "model while none is set up, as its settings say now. Home never starts a check."
     )
 
 
@@ -481,6 +555,8 @@ def _stopped(stop: Stopped) -> StoppedItem:
         retryable=stop.retryable,
         what_happened=what_happened(stop.failure),
         advice=explain_failure(stop.failure, stop.retry),
+        live_check_words=stop.failure.message if stop.failure.reason == "LiveCheck" else None,
+        live_check_result=stop.failure.live_check if stop.failure.reason == "LiveCheck" else None,
     )
 
 
@@ -534,6 +610,7 @@ def _confirmation(row: ConfirmationRow) -> ConfirmationItem:
         kind=c.kind,
         summary=confirmation_summary(c, row.about),
         about_name=row.about.display if row.about is not None else None,
+        on=c.gives,
         asked_by_name=row.asked_by_name,
         asked_at=c.asked_at,
     )
@@ -722,6 +799,8 @@ class Home:
         use_cases = (await self._builder.list_use_cases()).use_cases
         live = {u.use_case_id for u in use_cases}
         runs = without_stops_of(await self._runs.runs_for(viewer), stops_wait_in(use_cases))
+        operator = Role.OPERATOR in viewer.roles
+        runs = without_runs(runs, stops_in_rows(use_cases, runs, operator))
         return await self._tested_again(
             _needs_page(runs, live, await self._names(), after), use_cases
         )
@@ -756,9 +835,12 @@ class Home:
             reverse=True,
         )
         use_cases = (await self._builder.list_use_cases()).use_cases
+        operator = Role.OPERATOR in viewer.roles
+        shown = without_stops_of(runs, stops_wait_in(use_cases))
+        in_rows = stops_in_rows(use_cases, shown, operator)
         needs = await self._tested_again(
             _needs_page(
-                without_stops_of(runs, stops_wait_in(use_cases)),
+                without_runs(shown, in_rows),
                 {u.use_case_id for u in use_cases},
                 names,
                 None,
@@ -766,10 +848,11 @@ class Home:
             use_cases,
         )
         waiting = _waiting_page(runs, None)
-        operator = Role.OPERATOR in viewer.roles
         drafts = (await self._builder.list_drafts(viewer)).drafts if operator else []
         following = await self._requests.following_up(viewer, None)
-        connections = await self._connections.needing_attention() if operator else []
+        # Only an Admin can fix a connection in Settings (ADR 0069), so only an Admin is asked to.
+        admin = may_change_settings(viewer.roles)
+        connections = await self._connections.needing_attention() if admin else []
         addresses = await self._addresses.needing_attention() if operator else []
         replied = await self._requests.replied(viewer)
         # Workflows shows drafted rows to an Operator only (I12).
@@ -798,6 +881,7 @@ class Home:
             workflows=len(use_cases) + drafted,
             fixes=fix_items(use_cases, operator),
             repositories_moved=moved_items(use_cases, operator),
+            live_checks=live_check_items(use_cases, in_rows, operator),
             addresses=[_address(a) for a in addresses],
             connections=[_connection(c) for c in connections],
         )

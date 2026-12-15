@@ -16,7 +16,7 @@ from pydantic import Field, StringConstraints, model_validator
 from platform_api.builder.paging import Place, cursor_text
 from platform_api.db import Database, UnitOfWork, json
 from platform_api.orchestration import RequestKind, RequestNotice, TeamsPost
-from platform_api.shared import Principal, RunId, UserId, new_id
+from platform_api.shared import Principal, RunId, new_id
 from platform_api.wire import WireIn, WireModel
 
 NOTE_LIMIT = 1000
@@ -188,7 +188,7 @@ class RequestChannel(Protocol):
 
 class SupportReports(Protocol):
     async def note_support_report(
-        self, run_id: RunId, request_id: str, reported_by: UserId, display: str
+        self, run_id: RunId, request_id: str, reporter: Principal
     ) -> None: ...
 
 
@@ -319,7 +319,7 @@ class TeamRequests:
         so the repeat writes nothing the second time."""
         if row["kind"] == "support":
             await self._reports.note_support_report(
-                RunId(row["about"]["run_id"]), row["request_id"], asker.user_id, asker.display
+                RunId(row["about"]["run_id"]), row["request_id"], asker
             )
 
     async def _take_over_stale(self, request_id: str) -> bool:

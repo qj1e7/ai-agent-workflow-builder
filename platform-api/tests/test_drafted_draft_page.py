@@ -48,8 +48,8 @@ async def test_a_draft_that_never_was_live_does_not_say_the_workflow_stays_as_it
 
     mine = await lab.mine(set_up["drafted_id"])
 
-    assert mine["deploy"]["words"] == "The test run stopped, so it never went live."
-    assert never_live(TEST_FAILED) == "The test run stopped, so it never went live."
+    assert mine["deploy"]["words"] == "The check stopped, so it never went live."
+    assert never_live(TEST_FAILED) == "The check stopped, so it never went live."
     assert never_live("It never went live. The workflow stays as it was. Press again.") == (
         "It never went live. Press again."
     )
@@ -158,7 +158,7 @@ async def test_w16h_a1_a_draft_whose_test_stopped_changes_in_the_sandbox_and_dep
         stopped, _ = await newest_and_going(conn, use_case["use_case_id"])
     assert stopped is not None and lab.deploys is not None
     assert await lab.deploys.still_newest(stopped) is False, (
-        "a new revision ends the draft's test runs (ADR 0061, amended 6 Dec 2026)"
+        "a new revision ends the draft's checks (ADR 0061, amended 6 Dec 2026)"
     )
     await lab.drafted.copies.sweep()
     assert (await lab.mine(drafted_id))["sandbox"]["state"] == "built", "the sweep keeps it"
@@ -174,7 +174,7 @@ async def test_w16h_a1_a_draft_whose_test_stopped_changes_in_the_sandbox_and_dep
         f"/api/v1/deploy-approvals/{asked}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
     )
-    assert own.status_code == 403, "Alice changed it in the sandbox, so she can't approve it"
+    assert own.status_code == 403, "Alice changed it in n8n, so she can't approve it"
     assert (await lab.approve(asked)).status_code == 201
     await lab.work()
 

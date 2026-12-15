@@ -10,6 +10,7 @@ from platform_api.settings import (
     LangfuseSettings,
     SimulationSettings,
     bootstrap_settings_from_env,
+    first_admins_from_env,
     sandbox_editor_off_warning,
     settings_from_env,
 )
@@ -46,6 +47,37 @@ def test_activity_reader_cosmos_moves_the_readers():
 def test_bad_activity_settings_refuse_to_start(env: dict[str, str], reason: str):
     with pytest.raises(ConfigError, match=reason):
         settings_from_env({**LOCAL_ENV, **env})
+
+
+@pytest.mark.parametrize("raw", [None, "", "  ", " , "])
+def test_first_admins_unset_or_blank_names_nobody(raw: str | None):
+    env = {} if raw is None else {"FIRST_ADMINS": raw}
+    assert first_admins_from_env(env) is None
+    assert settings_from_env({**LOCAL_ENV, **env}).first_admins is None
+
+
+def test_first_admins_names_two_people():
+    env = {"FIRST_ADMINS": " Jo.Tan@ncs.example , mei@ncs.example "}
+    assert first_admins_from_env(env) == ("Jo.Tan@ncs.example", "mei@ncs.example")
+    assert settings_from_env({**LOCAL_ENV, **env}).first_admins == (
+        "Jo.Tan@ncs.example",
+        "mei@ncs.example",
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [
+        pytest.param("jo@ncs.example", "two different people", id="one"),
+        pytest.param("a@ncs.example,b@ncs.example,c@ncs.example", "two different", id="three"),
+        pytest.param("jo@ncs.example,JO@ncs.example", "two different people", id="same twice"),
+        pytest.param("jo@ncs.example,mei", "'mei' in FIRST_ADMINS is not an email", id="no @"),
+        pytest.param("jo@ncs.example,mei@ncs", "is not an email", id="no dot"),
+    ],
+)
+def test_first_admins_that_cannot_work_refuse_to_start(raw: str, reason: str):
+    with pytest.raises(ConfigError, match=reason):
+        settings_from_env({**LOCAL_ENV, "FIRST_ADMINS": raw})
 
 
 def test_teams_stays_the_practice_copy_until_a_webhook_is_set():
@@ -346,6 +378,54 @@ def test_fix_it_for_me_stays_off_unless_its_setting_is_on():
         settings_from_env({**LOCAL_ENV, "FIX_MODEL": "yes"})
 
 
+AZURE_TEST_PORTAL = "https://portal.grayforest-1e5c8193.eastasia.azurecontainerapps.io"
+OIDC = {**LOCAL_ENV, "AUTH_MODE": "oidc", "OIDC_ISSUER": "https://idp.test", "OIDC_AUDIENCE": "a"}
+
+
+@pytest.mark.parametrize("raw", [None, "", "  ", "off", "OFF"])
+def test_act_as_is_off_unless_its_setting_is_on(raw: str | None):
+    env = {} if raw is None else {"ACT_AS": raw}
+    assert settings_from_env({**LOCAL_ENV, **env}).act_as is False
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        pytest.param(LOCAL_ENV, id="dev on localhost"),
+        pytest.param({**LOCAL_ENV, "PUBLIC_BASE_URL": "http://127.0.0.1:8080"}, id="127.0.0.1"),
+        pytest.param({**OIDC, "PUBLIC_BASE_URL": "http://localhost:8080"}, id="oidc locally"),
+        pytest.param({**OIDC, "PUBLIC_BASE_URL": AZURE_TEST_PORTAL}, id="the Azure test portal"),
+        pytest.param({**OIDC, "PUBLIC_BASE_URL": AZURE_TEST_PORTAL + "/"}, id="with a slash"),
+    ],
+)
+def test_act_as_turns_on_where_the_portal_is_a_test_environment(env: dict[str, str]):
+    assert settings_from_env({**env, "ACT_AS": "on"}).act_as is True
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        pytest.param("https://portal.example.test", id="another portal"),
+        pytest.param(
+            "https://platform-api.grayforest-1e5c8193.eastasia.azurecontainerapps.io",
+            id="the API's host, not the Portal's",
+        ),
+        pytest.param(AZURE_TEST_PORTAL.replace("grayforest", "greenfield"), id="a new environment"),
+        pytest.param(AZURE_TEST_PORTAL + ".evil.test", id="a longer host"),
+        pytest.param("https://evil.test/portal.grayforest-1e5c8193", id="the host in the path"),
+    ],
+)
+def test_act_as_on_refuses_to_start_where_the_portal_is_no_test_environment(url: str):
+    with pytest.raises(ConfigError, match="ACT_AS=on only works"):
+        settings_from_env({**OIDC, "PUBLIC_BASE_URL": url, "ACT_AS": "on"})
+
+
+@pytest.mark.parametrize("raw", ["yes", "true", "1", "on please"])
+def test_act_as_takes_only_on_or_off(raw: str):
+    with pytest.raises(ConfigError, match="ACT_AS takes on or off"):
+        settings_from_env({**LOCAL_ENV, "ACT_AS": raw})
+
+
 def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
     env = {
         **LOCAL_ENV,
@@ -390,12 +470,12 @@ def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
         pytest.param(
             {"SIMULATION_URL": "http://gateway:8600", "SIMULATION_START_SECRET": SIM_SECRET},
             "SANDBOX_ROUTES_SECRET go together",
-            id="no sandbox routes secret",
+            id="no n8n routes secret",
         ),
         pytest.param(
             {"SANDBOX_ROUTES_SECRET": SANDBOX_SECRET},
             "go together",
-            id="a sandbox routes secret alone",
+            id="a n8n routes secret alone",
         ),
         pytest.param(
             {
@@ -404,7 +484,7 @@ def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
                 "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET[:31],
             },
             "SANDBOX_ROUTES_SECRET.*32",
-            id="a sandbox routes secret shorter than 32 characters",
+            id="a n8n routes secret shorter than 32 characters",
         ),
         pytest.param(
             {
@@ -413,7 +493,7 @@ def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
                 "SANDBOX_ROUTES_SECRET": SIM_SECRET,
             },
             "must differ",
-            id="the start secret as the sandbox routes secret",
+            id="the start secret as n8n routes secret",
         ),
     ],
 )
@@ -458,9 +538,7 @@ def test_the_app_logs_that_warning_at_start(caplog: pytest.LogCaptureFixture):
 
     with caplog.at_level("WARNING", logger="platform_api"):
         create_app({**LOCAL_ENV, **SANDBOX_ENV})
-    assert [r.levelname for r in caplog.records if "Editing in the sandbox" in r.message] == [
-        "WARNING"
-    ]
+    assert [r.levelname for r in caplog.records if "Editing in n8n" in r.message] == ["WARNING"]
 
 
 @pytest.mark.parametrize(
@@ -494,7 +572,7 @@ def test_a_sandbox_editor_at_localhost_or_an_ip_address_is_refused(url: str):
                 "SANDBOX_ROUTES_SECRET": "",
             },
             "needs SIMULATION_URL",
-            id="no sandbox",
+            id="no n8n",
         ),
         pytest.param(
             {"SANDBOX_EDITOR_URL": "http://sandbox.localhost:5690", "SETTINGS_ENCRYPTION_KEY": ""},

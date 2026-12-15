@@ -10,12 +10,19 @@ and names where it moved to (I10). A system's line says whether it is added on
 Settings, Systems and its key works. A system that isn't added names the System form that adds
 it, so the card opens that form where the person is.
 
+A write's line says whether it still fits the real system, as the live check asks it, as the
+account that makes the write (ADR 0067, section 7). Doesn't fit, a key refused and no answer
+wait, and Not checked passes. The live check waits up to 8 seconds on the systems, so a way to
+live that takes a connection, a transaction or the workflow's lock asks first (`read_writes`) and
+inside only looks its lines up (#495).
+
 Pure, but for the ports the platform fills in."""
 
 import asyncio
+import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final, Literal, Protocol, cast
 
 from platform_api.builder.drafted_settings import PAGE_ID, SettingNow
@@ -34,8 +41,29 @@ from platform_api.orchestration import called_hosts
 from platform_api.shared import JIRA_PROJECT_PATTERN
 from platform_api.wire import REPO_PATTERN
 
-type CheckState = Literal["passed", "not_found", "not_added", "not_working", "no_answer"]
+type CheckState = Literal[
+    "passed", "not_found", "not_added", "not_working", "no_answer", "doesnt_fit", "not_checked"
+]
 type SystemState = Literal["working", "not_working", "not_added"]
+type WriteOutcome = Literal["fits", "doesnt_fit", "key_refused", "no_answer", "not_checked"]
+type LiveLine = Mapping[str, Any]
+"""One write of a version, as orchestration's live check makes it and a deploy record keeps it
+(`builder.deploys.live_lines`). The use case builder reads only its "system"."""
+
+PASSES: Final[frozenset[CheckState]] = frozenset({"passed", "not_checked"})
+"""A write line that says Not checked passes: nothing claims a check that didn't happen, and
+nothing waits on one that can't be made first (ADR 0067, section 2)."""
+WRITE_STATES: Final[Mapping[WriteOutcome, CheckState]] = {
+    "fits": "passed",
+    "doesnt_fit": "doesnt_fit",
+    "key_refused": "not_working",
+    "no_answer": "no_answer",
+    "not_checked": "not_checked",
+}
+WRITES_CHANGED: Final = (
+    "The workflow changed while I checked what it writes to {system}. Try again."
+)
+"""A line no read before the lock covered: the version changed between the two."""
 
 WAITS: Final = 3.0
 """The longest one check waits on its system, in seconds."""
@@ -43,9 +71,9 @@ REPO_WAITS: Final = 3 * WAITS + 1
 """The longest a repository's check waits. GitHub gets WAITS to answer, and when it says the
 repository moved, its new address gets twice that (system_github.FOLLOWS_FOR). GitHub's reader ends
 each read itself, a second before this does, so the line always knows whether GitHub answered."""
-SANDBOX: Final = "Sandbox"
+SANDBOX: Final = "practice n8n"
 SANDBOX_WAITS: Final = (
-    "The sandbox didn’t answer, so I can’t tell a practice address from a real one, and Deploy "
+    "n8n didn’t answer, so I can’t tell a practice address from a real one, and Deploy "
     "to live waits until I can."
 )
 KIND_OF: Final[Mapping[str, PlaceKind]] = {name: kind for kind, name in SYSTEM_OF.items()}
@@ -63,7 +91,7 @@ watchlist's own list or the id n8n's block picked a channel by, is left to the c
 class SystemNow:
     state: SystemState
     system_id: str | None
-    """The system Settings, Systems adds or fixes it as, or None when no Operator can there."""
+    """The system Settings, Systems adds or fixes it as, or None when no Admin can there."""
 
 
 class SystemsNow(Protocol):
@@ -80,9 +108,34 @@ class PracticeHosts(Protocol):
         ...
 
 
-class Places(Reach, SystemsNow, PracticeHosts, Protocol):
-    """What the team's keys reach, the state of each system, and the sandbox's practice
-    addresses, as the platform reads them."""
+@dataclass(frozen=True)
+class WriteReading:
+    outcome: WriteOutcome
+    words: str
+    """The line's words beside Deploy to live, from the live check."""
+    system: str
+
+
+class WriteLines(Protocol):
+    def write_lines(self, document: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """Each write of the version, as its deploy record keeps it. Asks no system."""
+        ...
+
+
+class WriteChecks(WriteLines, Protocol):
+    async def check_writes(
+        self, lines: Sequence[LiveLine], *, fresh: bool = False
+    ) -> Sequence[WriteReading]:
+        """Whether each line still fits the real system, in its order (ADR 0067). It only reads,
+        calls no AI model and waits up to 8 seconds, so never while a connection is held.
+        `fresh` takes no Fits read before it began, where the live check would reuse one from
+        the last 10 minutes."""
+        ...
+
+
+class Places(Reach, SystemsNow, PracticeHosts, WriteChecks, Protocol):
+    """What the team's keys reach, the state of each system, the sandbox's practice addresses,
+    and whether each write still fits, as the platform reads them."""
 
 
 @dataclass(frozen=True)
@@ -108,7 +161,73 @@ class Check:
 
     @property
     def passed(self) -> bool:
-        return self.state == "passed"
+        return self.state in PASSES
+
+
+@dataclass(frozen=True)
+class AskNow:
+    """Ask the systems about a version's writes as its checks run: only for a caller that holds
+    no connection, transaction or lock (#495)."""
+
+
+ASK_NOW: Final = AskNow()
+
+
+@dataclass(frozen=True)
+class WritesRead:
+    """Each write line of some versions with its check, asked before a way to live takes a
+    connection or the workflow's lock. Inside, a version's lines are only looked up."""
+
+    checks: Mapping[str, Check] = field(default_factory=dict[str, Check])
+
+    def of(self, lines: Sequence[LiveLine]) -> tuple[Check, ...]:
+        """Each line's check. A line no read covered says to try again."""
+        return tuple(self.checks.get(line_key(line)) or _unread(line) for line in lines)
+
+
+NOTHING_READ: Final = WritesRead()
+type Writes = WritesRead | AskNow
+
+
+def line_key(line: LiveLine) -> str:
+    return json.dumps(line, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def write_check(reading: WriteReading) -> Check:
+    """A write's line: Key refused is a key that isn't working, as a system's line says it."""
+    return Check(WRITE_STATES[reading.outcome], reading.words, reading.system, None, None)
+
+
+def _unread(line: LiveLine) -> Check:
+    system = line.get("system")
+    named = system if isinstance(system, str) and system else "Jira"
+    return Check("no_answer", WRITES_CHANGED.format(system=named), named, None, None)
+
+
+async def lines_checked(
+    writes: WriteChecks | None, lines: Sequence[LiveLine], *, fresh: bool = False
+) -> tuple[Check, ...]:
+    """Each line's check, asked now: only where no connection, transaction or lock is held."""
+    if writes is None or not lines:
+        return ()
+    return tuple(write_check(r) for r in await writes.check_writes(lines, fresh=fresh))
+
+
+async def read_writes(
+    writes: WriteChecks | None, documents: Iterable[Mapping[str, Any] | None]
+) -> WritesRead:
+    """Asks once about every write line of these versions. Call it before taking a connection, a
+    transaction or a lock, then pass what it read to the checks inside (#495)."""
+    if writes is None:
+        return NOTHING_READ
+    lines = {
+        line_key(line): line
+        for document in documents
+        if document is not None
+        for line in writes.write_lines(document)
+    }
+    checks = await lines_checked(writes, list(lines.values()))
+    return WritesRead(dict(zip(lines, checks, strict=True)))
 
 
 def places_of(settings: Sequence[SettingNow]) -> list[PlaceToCheck]:
@@ -226,15 +345,26 @@ async def version_checks(
     document: Mapping[str, Any],
     report: WorkflowReport,
     settings: Sequence[SettingNow] | None = None,
+    *,
+    writes: Writes,
 ) -> tuple[Check, ...]:
     """Every check of a version: the places its settings name, or the places code's report names
-    for one with no settings, and each system n8n's own blocks call. None while the platform
-    reads no system."""
+    for one with no settings, each system n8n's own blocks call, and each write. None while the
+    platform reads no system. `writes` is what a read before the caller's lock found, or ASK_NOW
+    for a caller that holds no connection."""
     if places is None:
         return ()
     named = places_of(settings) if settings is not None else places_named(report.touches)
-    lines = await checks_for(places, places, named, n8n_systems(document, report.touches))
-    return (*lines, *practice_checks(called_hosts(document), await places.practice_hosts()))
+    used = n8n_systems(document, report.touches)
+    if isinstance(writes, AskNow):
+        lines, writes = await asyncio.gather(
+            checks_for(places, places, named, used), read_writes(places, [document])
+        )
+    else:
+        lines = await checks_for(places, places, named, used)
+    wrote = writes.of(places.write_lines(document))
+    practice = practice_checks(called_hosts(document), await places.practice_hosts())
+    return (*lines, *wrote, *practice)
 
 
 def refusal(checks: Sequence[Check]) -> str | None:
@@ -246,11 +376,11 @@ def refusal(checks: Sequence[Check]) -> str | None:
 
 
 async def why_not_live(
-    places: Places | None, document: Mapping[str, Any], report: WorkflowReport
+    places: Places | None, document: Mapping[str, Any], report: WorkflowReport, *, writes: Writes
 ) -> str | None:
     """The checks before deploy of a version that goes live some other way than Deploy to live,
     as one refusal."""
-    return refusal(await version_checks(places, document, report))
+    return refusal(await version_checks(places, document, report, writes=writes))
 
 
 def practice_checks(
@@ -272,12 +402,12 @@ def practice_checks(
 def _practice(block: str, host: str) -> str:
     return (
         f"“{block}” calls {host}, a practice address that live runs can’t reach. Change it to the "
-        "real address through a sandbox copy."
+        "real address with Open in n8n."
     )
 
 
 def _unsure(block: str) -> str:
-    return f"The sandbox didn’t answer, so I can’t check that “{block}” calls a real address."
+    return f"n8n didn’t answer, so I can’t check that “{block}” calls a real address."
 
 
 async def _find(reach: Reach, place: PlaceToCheck) -> Found:

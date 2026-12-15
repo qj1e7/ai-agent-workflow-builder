@@ -59,7 +59,7 @@ async def test_its_drafter_sees_discard_on_a_draft_and_nobody_else_does(lab: Lab
 async def test_a_discarded_draft_leaves_the_list_and_the_sandbox_but_its_record_stays(lab: Lab):
     view = await lab.mine((await lab.start())["drafted_id"])
     drafted_id = view["drafted_id"]
-    assert lab.sandbox.n8n, "its copy is in the sandbox"
+    assert lab.sandbox.n8n, "its copy is in n8n"
 
     r = await discard(lab, drafted_id)
 
@@ -70,7 +70,7 @@ async def test_a_discarded_draft_leaves_the_list_and_the_sandbox_but_its_record_
         False,
     )
     assert await listed(lab, "alice") == []
-    assert lab.sandbox.n8n == {}, "every copy is removed from the sandbox"
+    assert lab.sandbox.n8n == {}, "every copy is removed from n8n"
     assert (await lab.read(drafted_id))["state"] == "discarded"
     row = await kept_row(lab, drafted_id)
     assert row["discarded_by"] == "alice" and row["discarded_at"] is not None
@@ -117,7 +117,7 @@ async def test_a_draft_open_in_the_sandbox_is_not_discarded_until_it_is_closed(l
     r = await discard(lab, view["drafted_id"])
 
     assert r.status_code == 409
-    assert r.json()["detail"].startswith("Carol has it open in the sandbox since ")
+    assert r.json()["detail"].startswith("Carol has it open in n8n since ")
     assert (await lab.read(view["drafted_id"]))["state"] == "draft"
     assert lab.sandbox.n8n, "Carol's copy stays"
 
@@ -197,7 +197,7 @@ async def test_a_copy_the_sandbox_kept_at_discard_goes_on_the_next_sweep(lab: La
     lab.sandbox.keeps_copies = True
 
     assert (await discard(lab, view["drafted_id"])).status_code == 200
-    assert lab.sandbox.n8n, "the sandbox didn't let it go"
+    assert lab.sandbox.n8n, "n8n didn't let it go"
     lab.sandbox.keeps_copies = False
     await lab.drafted.copies.sweep()
 

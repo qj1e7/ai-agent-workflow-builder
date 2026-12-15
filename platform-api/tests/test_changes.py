@@ -80,17 +80,19 @@ from platform_api.orchestration.teams import SUMMARY_LIMIT
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
 from platform_api.wiring import BuilderTrials, BuilderTries
 from tests.conftest import PostgresUrls
+from tests.held_connections import tracked
 from tests.support import (
     BOB,
     PRESSES_AT_ONCE,
     RESENT,
     TEAM_ZONE,
+    approval_off,
     deploy_requests,
     deploys_of,
     pressed_at_once,
     stopped_before_it_was_kept,
 )
-from tests.test_checks_before_deploy import REPO, FakePlaces
+from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, fitting, unfit
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
 from tests.test_drafted_simulations import READER_CARD, Cards, Driver, case, simulated
@@ -309,7 +311,7 @@ async def test_a_copy_of_the_version_in_use_opens_in_the_person_s_own_sandbox_sp
 
     assert (change["state"], change["base_version"]) == ("open", 1)
     assert change["said"] == (
-        "Open in your sandbox copy. The live version keeps running until you deploy the copy."
+        "Open in n8n. The live version keeps running until you deploy the copy."
     )
     copy_id = change["editor_url"].rsplit("/", 1)[-1]
     assert c.sandbox.held[copy_id] == sandbox_form(first["document"]), "the live version, no keys"
@@ -321,7 +323,7 @@ async def test_a_copy_of_the_version_in_use_opens_in_the_person_s_own_sandbox_sp
 
     carol = await c.call("carol", "POST", f"/api/v1/use-cases/{use_case_id}/changes")
     assert carol.status_code == 409
-    assert carol.json()["detail"].startswith("Alice is changing it in the sandbox since ")
+    assert carol.json()["detail"].startswith("Alice is changing it in n8n since ")
     shown = (await c.call("carol", "GET", f"/api/v1/use-cases/{use_case_id}/change")).json()
     assert (shown["can_change"], shown["change"]["editor_url"]) == (False, None)
     bob = await c.call("bob", "POST", f"/api/v1/use-cases/{use_case_id}/changes")
@@ -612,7 +614,7 @@ async def test_the_words_follow_what_its_scenarios_found_on_practice_systems(v: 
     await c.simulations.settle()
     shown = await c.change(change["change_id"])
 
-    assert shown["said"] == "Some practice cases failed."
+    assert shown["said"] == "Some cases failed."
     assert [(x["kind"], x["verdict"]) for x in shown["simulation"]["cases"]] == [
         ("happy_path", "failed")
     ]
@@ -629,7 +631,7 @@ async def test_the_words_follow_what_its_scenarios_found_on_practice_systems(v: 
     await c.done(again)
     await c.simulations.settle()
     assert (await c.change(again["change_id"]))["said"] == (
-        "Checked on practice systems. Deploy it to live when it’s ready."
+        "Checked on practice copies. Deploy it to live when it’s ready."
     )
 
 
@@ -678,7 +680,7 @@ async def test_a_change_with_a_stop_says_why_and_the_next_step_for_whoever_reads
     assert note not in done["why_not_deploy"], "a risk note never stops it"
     carol = (await c.call("carol", "GET", f"/api/v1/use-cases/{use_case_id}/change")).json()
     assert carol["change"]["why_not_deploy"] == " ".join(
-        [FLAGGED, *stops, "Only Alice can edit it in the sandbox."]
+        [FLAGGED, *stops, "Only Alice can edit it in n8n."]
     ), "not her copy, so she reads who can fix it"
 
 
@@ -782,7 +784,7 @@ async def test_only_a_setting_the_sandbox_copy_changed_says_it_was_set_there(c: 
     settings = (await c.page(sent["approval_id"], "bob"))["report"]["settings"]
 
     said = {"".join(part["text"] for part in s["label"]): s["said"] for s in settings}
-    assert said.pop("Run time") == "Set in the sandbox"
+    assert said.pop("Run time") == "Set in n8n"
     assert said, "the workflow has settings the change left alone"
     assert set(said.values()) == {"Not changed"}, said
 
@@ -799,7 +801,7 @@ async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_it
     assert tried["state"] == "tried"
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live, "still the old one live"
     deploy = await c.deploy_of(sent["change_id"])
-    assert deploy.state == "moved", "its test run hasn't ended"
+    assert deploy.state == "moved", "its check hasn't ended"
     run = await c.v.own.lab.h.orchestrator.get_run(RunId(deploy.test_run_id))
     assert run is not None and (run.record.spec.test, run.record.spec.beside) == (True, True)
     assert (await c.v.view(use_case_id))["version"] == 1
@@ -1168,7 +1170,7 @@ async def test_its_words_say_the_live_version_keeps_running_only_while_the_workf
     await c.work()
     c.trials.answer = Stop(DEPLOY_TEST_FAILED)
     await c.work()
-    failed = "The test run stopped, so the change didn’t go live."
+    failed = "The check stopped, so the change didn’t go live."
     assert (await c.change(sent["change_id"]))["said"] == f"{failed} The workflow stays paused."
 
     assert (await c.v.own.lab.move("alice", "resume", use_case_id)).status_code == 200
@@ -1341,7 +1343,7 @@ def test_a_change_s_note_says_who_made_the_workflow_and_who_changed_it():
     candidate = candidate_of(copy, live, {}, "uc1", NoteLine("person", "Carol Lim"))
 
     lines = _note_of(candidate).split("\n")
-    assert lines[1] == ("Built by hand in the sandbox. Changed by Carol Lim in a sandbox copy.")
+    assert lines[1] == ("Built by hand in n8n. Changed by Carol Lim in n8n.")
     assert lines[-1] == "Walk 10 note edit.", "the person's own words stay"
     assert changes_between(live, candidate) == ["Changed the note."]
 
@@ -1354,7 +1356,7 @@ def test_a_change_s_note_keeps_who_made_it_as_it_says_when_the_platform_doesn_t_
     candidate = candidate_of(copy, live, {}, "uc1", NoteLine(None, "Carol Lim"))
 
     assert _note_of(candidate) == (
-        "## Digest\nLaid out by the Planner. Changed by Carol Lim in a sandbox copy.\n\nOurs."
+        "## Digest\nLaid out by the Planner. Changed by Carol Lim in n8n.\n\nOurs."
     )
     assert "Changed the note." not in changes_between(live, candidate)
 
@@ -1390,7 +1392,7 @@ def test_the_candidate_pins_each_block_a_test_run_would_run_for_real_before_it_i
 
     assert candidate["pinData"] == {
         "Hook": [{"json": {"kept": True}}],
-        "Run code": [{"json": {"skipped": "Run code skipped in the test run."}}],
+        "Run code": [{"json": {"skipped": "Run code skipped in the check."}}],
     }
     assert unpinned_for_tests(candidate) == []
 
@@ -1451,7 +1453,7 @@ async def test_safety_done_refuses_one_of_ours_set_to_go_on_and_the_copy_stays_o
     assert refused.status_code == 409, "read back and graded"
     assert refused.json()["detail"] == (
         f"“{READ_RELEASE}” has {field} set in n8n, which the platform can’t read back yet. "
-        "Undo it in the sandbox, then press Done in the sandbox again."
+        "Undo it in n8n, then press Done in n8n again."
     )
     assert (await c.open(use_case_id))["state"] == "open"
 
@@ -1697,7 +1699,7 @@ async def test_with_approval_off_one_press_puts_the_change_live_in_the_presser_s
     c: ChangeLab,
 ):
     use_case_id, workflow_id = await c.live()
-    await c.switch.turn_off(BOB, confirmed=True)
+    await approval_off(c.switch)
     change = await c.open(use_case_id)
     c.edit(change, at_seven_thirty)
     done = await c.done(change)
@@ -1800,7 +1802,7 @@ async def test_deploy_to_live_on_a_change_waits_until_every_check_passes(v: Vers
         ("passed", "Jira project MOCK found"),
     ]
     assert (done["can_deploy"], done["why_not_deploy"]) == (False, "Fix 1 check first")
-    assert done["said"] == "Checked on practice systems.", "not ready while a check fails"
+    assert done["said"] == "Checked on practice copies.", "not ready while a check fails"
     refused = await c.press(change)
     assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
     assert await c.deploys.of_subject(change["change_id"]) is None
@@ -1808,7 +1810,7 @@ async def test_deploy_to_live_on_a_change_waits_until_every_check_passes(v: Vers
     places.places[("repository", REPO)] = Named(REPO, REPO)
     ready = await c.change(change["change_id"])
     assert ready["can_deploy"] is True
-    assert ready["said"] == "Checked on practice systems. Deploy it to live when it’s ready."
+    assert ready["said"] == "Checked on practice copies. Deploy it to live when it’s ready."
     assert (await c.press(change)).status_code == 200
 
 
@@ -1845,3 +1847,77 @@ async def test_presses_at_the_same_moment_are_each_answered_and_make_one_request
     db = c.v.own.lab.h.db
     assert len(await deploy_requests(db, change["change_id"])) == 1
     assert await deploys_of(db, change["change_id"]) == 1
+
+
+async def test_deploy_to_live_on_a_change_waits_while_a_write_doesn_t_fit(v: Versions):
+    """ADR 0067, section 7: the changed version's write gets a line, asked before the press
+    takes the change's lock or a connection (#495)."""
+    places = FakePlaces()
+    c = lab_of(v, Sandbox(), places=places)
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    asked = unfit(places)
+
+    with tracked():
+        done = await c.done(change)
+        refused = await c.press(change)
+
+    assert (done["checks"][-1]["state"], done["checks"][-1]["words"]) == ("doesnt_fit", UNFIT.words)
+    assert (done["can_deploy"], done["why_not_deploy"]) == (False, "Fix 1 check first")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert await c.deploys.of_subject(change["change_id"]) is None
+    assert asked.asked
+
+
+async def test_a_press_with_approval_off_while_a_change_waits_runs_its_write_lines(v: Versions):
+    """A press that replaces the Approver's yes withdraws the request and goes (`ends_at_a_press`),
+    so it runs the checks a first press runs. Here a field became required while the request
+    waited, and the press waits with the line that names it."""
+    places = FakePlaces()
+    c = lab_of(v, Sandbox(), places=places)
+    fitting(places)
+    _, _, sent = await c.sent()
+    asked = unfit(places)
+    await approval_off(c.switch)
+
+    with tracked():
+        shown = await c.change(sent["change_id"])
+        refused = await c.press(sent)
+
+    assert (shown["checks"][-1]["state"], shown["checks"][-1]["words"]) == (
+        "doesnt_fit",
+        UNFIT.words,
+    )
+    assert (shown["state"], shown["can_deploy"], shown["why_not_deploy"]) == (
+        "sent",
+        False,
+        "Fix 1 check first",
+    )
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert (await c.deploy_of(sent["change_id"])).state == "waiting", "the request stays"
+    assert asked.asked
+
+
+async def test_a_done_that_waited_for_another_draws_the_change_with_its_write_lines(v: Versions):
+    """Two Dones at the same moment. The one that waits for the change's lock finds it read back,
+    and draws its page once it lets go of the lock, so its checks ask about its write (#495)
+    rather than say the workflow changed while they were checked."""
+    places = FakePlaces()
+    c = lab_of(v, Sandbox(), places=places)
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    unfit(places)
+    path = f"/api/v1/changes/{change['change_id']}/done"
+
+    with tracked():
+        answers = await asyncio.gather(*(c.call("alice", "POST", path) for _ in range(2)))
+
+    for answer in answers:
+        assert answer.status_code == 200, answer.text
+        shown = answer.json()
+        assert shown["state"] == "checked"
+        assert [(x["state"], x["words"]) for x in shown["checks"]][-1:] == [
+            ("doesnt_fit", UNFIT.words)
+        ]

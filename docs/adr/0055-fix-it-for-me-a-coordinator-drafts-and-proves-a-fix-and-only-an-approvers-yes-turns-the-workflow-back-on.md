@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0070
 ---
 
 # Fix it for me: a coordinator drafts and proves a fix, and only an Approver's yes turns the workflow back on
+
+> Amended by ADR 0070 (15 Dec 2026): a fix gets the Approvers its risk level needs: none under Ask by risk when the workflow only reads and reports, and two when it deletes or changes access.
 
 > Amended by ADR 0061 (3 Dec 2026): a fix goes live through Deploy to live and follows the approval switch, with one Approver. Turn back on is part of Deploy to live.
 

@@ -55,6 +55,7 @@ from platform_api.builder.fixes import (
     READY,
     SETTING,
     STALE,
+    STOPPED_BEFORE_ANY_STEP,
     TEST_FAILED,
     TESTING,
     VERSION_UNKNOWN,
@@ -96,9 +97,10 @@ from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, RunId, SeedPerson, UserId
 from tests.conftest import PostgresUrls
-from tests.support import FIXTURES, LOCAL_ENV
+from tests.held_connections import tracked
+from tests.support import FIXTURES, LOCAL_ENV, approval_off
 from tests.test_block_errors import expression_stop, record_of, spike_cases, stop_of
-from tests.test_checks_before_deploy import REPO, FakePlaces
+from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, fitting, unfit
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
 from tests.test_drafted_workflows import (
@@ -259,7 +261,7 @@ class Tries:
             raise RuntimeError("the builder broke")
         if await self._newer(use_case_id, stopped_version):
             return Stop(NEWER_CAME_FIRST)
-        self.done.append("test run")
+        self.done.append("check")
         self.tried.append(document)
         self.keys.append(key)
         self.beside.append(stopped_version)
@@ -961,13 +963,13 @@ async def test_a_yes_runs_the_test_run_before_the_fix_goes_live(fix_lab: FixLab)
     await fix_lab.work()
     testing = await fix_lab.view(drafting["fix_id"])
     assert (testing["state"], testing["said"]) == ("testing", TESTING)
-    assert fix_lab.tries.done == ["test run"], "nothing turns on before the test run passed"
+    assert fix_lab.tries.done == ["check"], "nothing turns on before the check passed"
     page = await fix_lab.page(approval_id)
     assert [workflow_digest_of(d) for d in fix_lab.tries.tried] == [page["digest"]]
 
     fix_lab.trials.answer = Passed()
     await fix_lab.work()
-    assert fix_lab.tries.done == ["test run", "turned on"]
+    assert fix_lab.tries.done == ["check", "turned on"]
     assert (await fix_lab.view(drafting["fix_id"]))["state"] == "on"
 
 
@@ -976,7 +978,7 @@ async def test_a_test_run_that_doesn_t_pass_leaves_the_workflow_as_it_was(fix_la
     view = await approved(fix_lab)
     fix_lab.trials.answer = Stop(DEPLOY_TEST_FAILED)
     await fix_lab.work()
-    assert fix_lab.tries.done == ["test run"]
+    assert fix_lab.tries.done == ["check"]
     after = await fix_lab.view(view["fix_id"])
     assert (after["state"], after["said"], after["can_deploy"]) == (
         "test_failed",
@@ -1050,7 +1052,7 @@ async def test_a_replayed_approval_is_refused(fix_lab: FixLab):
     await fix_lab.work()
     pressed_again = await fix_lab.deploy(second["fix_id"])
     assert (pressed_again.status_code, pressed_again.json()["detail"]) == (409, TESTING)
-    assert fix_lab.tries.done == ["test run"]
+    assert fix_lab.tries.done == ["check"]
 
 
 async def test_a_new_version_of_the_workflow_drops_a_fix_that_still_waits(fix_lab: FixLab):
@@ -1125,11 +1127,11 @@ async def test_a_hand_back_asks_for_the_setting_a_fix_may_not_change(fix_lab: Fi
     assert not await readable(), "a fix waiting for its yes adds nothing"
     assert (await fix_lab.decide(pressed.json()["approval_id"], "bob")).status_code == 201
     await fix_lab.work()
-    assert fix_lab.tries.done == ["test run"]
-    assert await readable(), "its test run may read it"
+    assert fix_lab.tries.done == ["check"]
+    assert await readable(), "its check may read it"
     fix_lab.trials.answer = Stop(DEPLOY_TEST_FAILED)
     await fix_lab.work()
-    assert not await readable(), "a fix whose test run failed adds nothing"
+    assert not await readable(), "a fix whose check failed adds nothing"
 
 
 async def test_only_the_fix_s_own_start_is_written_by_the_platform(fix_lab: FixLab):
@@ -1181,7 +1183,7 @@ async def test_a_version_a_person_made_while_the_fix_is_tried_keeps_it_from_goin
     await bump(fix_lab, use_case_id)
     fix_lab.trials.answer = Passed()
     await fix_lab.work()
-    assert fix_lab.tries.done == ["test run"]
+    assert fix_lab.tries.done == ["check"]
     after = await fix_lab.view(during["fix_id"])
     assert (after["state"], after["said"]) == ("dropped", STALE)
 
@@ -1383,7 +1385,7 @@ async def test_a_builder_that_breaks_as_it_tries_the_fix_gives_up_and_a_press_tr
     again = await fix_lab.deploy(view["fix_id"], user="carol")
     assert again.status_code == 202, again.text
     await fix_lab.work()
-    assert fix_lab.tries.done == ["test run"]
+    assert fix_lab.tries.done == ["check"]
     deploy = await fix_lab.deploys.of_subject(view["fix_id"])
     assert deploy is not None
     assert fix_lab.tries.keys == [f"deploy-test:{deploy.deploy_id}"], "keyed by its deploy"
@@ -1457,7 +1459,7 @@ async def test_a_run_stopped_by_the_safety_check_of_its_version_names_the_step_t
     await fix_lab.set_up_and_stop(failed=stop)
     offer = await fix_lab.fixes.offer(RUN)
     assert (offer.can, offer.why_not, offer.instead) == (False, FAILED_THE_CHECK, "change")
-    assert "sandbox copy" in FAILED_THE_CHECK and "isn’t in the workflow" not in FAILED_THE_CHECK
+    assert "Open in n8n" in FAILED_THE_CHECK and "isn’t in the workflow" not in FAILED_THE_CHECK
 
 
 @pytest.mark.parametrize(
@@ -1495,6 +1497,34 @@ async def test_a_stop_outside_the_workflow_is_offered_no_fix_and_a_start_is_refu
     # Where it is off, a stop it couldn't fix anyway is told why, not that it's off.
     fix_lab.fixes.settings = FixSettings(on=False, signing_key=KEY, platform_url="http://x")
     assert (await fix_lab.fixes.offer(RUN)).why_not == NOT_IN_THE_WORKFLOW
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Jira project MOCK now needs Component/s on new tickets.",
+        "Jira refused the key. An Admin checks it on Settings, Systems.",
+        "Jira didn’t answer, so nothing ran.",
+    ],
+)
+async def test_a_live_check_stop_is_offered_no_fix_since_no_step_ran(fix_lab: FixLab, message: str):
+    """ADR 0067, section 8: Fix it for me needs a block that failed, and the live check stopped
+    the run before any block ran."""
+    stop = RunFailedData.model_validate(
+        {
+            "stage": "working",
+            "reason": "LiveCheck",
+            "retryable": True,
+            "message": message,
+            "block": "Record the run",
+        }
+    )
+    await fix_lab.set_up_and_stop(failed=stop)
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not, offer.instead) == (False, STOPPED_BEFORE_ANY_STEP, None)
+    refused = await fix_lab.ask(status=409)
+    assert refused["detail"] == STOPPED_BEFORE_ANY_STEP
+    assert fix_lab.runtime.started == []
 
 
 async def test_a_refused_fix_keeps_the_draft_its_cause_and_why_and_says_one_reason(
@@ -1716,9 +1746,7 @@ async def test_a_run_whose_n8n_version_can_t_be_read_offers_no_fix(fix_lab: FixL
                 (use_case_id,),
             )
     offer = await fix_lab.fixes.offer(RUN)
-    assert (offer.can, offer.why_not) == (False, VERSION_UNKNOWN), (
-        "never says test run of a live run"
-    )
+    assert (offer.can, offer.why_not) == (False, VERSION_UNKNOWN), "never says check of a live run"
     assert (await fix_lab.ask(status=409))["detail"] == VERSION_UNKNOWN
     assert fix_lab.runtime.started == []
 
@@ -1893,3 +1921,53 @@ def workflow_digest_of(document: dict[str, Any]) -> str:
     from platform_api.orchestration import workflow_digest
 
     return workflow_digest(document)
+
+
+async def test_deploy_to_live_on_a_fix_waits_while_a_write_doesn_t_fit(fix_lab: FixLab):
+    """ADR 0067, section 7: the fixed version's write gets a line, asked before the press takes
+    the fix's lock or a connection (#495)."""
+    await fix_lab.set_up_and_stop()
+    ready = await fix_lab.handed_in()
+    asked = unfit(fix_lab.places)
+
+    with tracked():
+        shown = await fix_lab.view(ready["fix_id"])
+        refused = await fix_lab.deploy(ready["fix_id"])
+
+    assert (shown["checks"][-1]["state"], shown["checks"][-1]["words"]) == (
+        "doesnt_fit",
+        UNFIT.words,
+    )
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, "Fix 1 check first")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert asked.asked
+
+
+async def test_a_press_with_approval_off_while_a_fix_waits_runs_its_write_lines(fix_lab: FixLab):
+    """A press that replaces the Approver's yes runs the checks a first press runs, so a field
+    that became required while the request waited keeps it waiting."""
+
+    await fix_lab.set_up_and_stop()
+    fitting(fix_lab.places)
+    waiting = await fix_lab.pressed()
+    asked = unfit(fix_lab.places)
+    assert fix_lab.lab.switch is not None
+    await approval_off(fix_lab.lab.switch)
+
+    with tracked():
+        shown = await fix_lab.view(waiting["fix_id"])
+        refused = await fix_lab.deploy(waiting["fix_id"])
+
+    assert (shown["checks"][-1]["state"], shown["checks"][-1]["words"]) == (
+        "doesnt_fit",
+        UNFIT.words,
+    )
+    assert (shown["state"], shown["can_deploy"], shown["why_not_deploy"]) == (
+        "waiting",
+        False,
+        "Fix 1 check first",
+    )
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    deploy = await fix_lab.deploys.of_subject(waiting["fix_id"])
+    assert deploy is not None and deploy.state == "waiting", "the request stays"
+    assert asked.asked

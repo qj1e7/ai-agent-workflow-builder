@@ -8,8 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field, SecretStr
 
-from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
-from platform_api.orchestration.http import Operator
+from platform_api.auth import SETTINGS_EDITORS_ONLY, SIGNED_IN, CurrentPrincipal, SettingsEditor
 from platform_api.orchestration.teams_setup import (
     KINDS,
     AskFirst,
@@ -31,7 +30,7 @@ router = APIRouter()
 
 NOT_CONNECTED = "Teams posts can’t be read now."
 STATUS: dict[RefusedWhy, int] = {
-    "not_operator": 403,
+    "not_admin": 403,
     "cant_keep": 503,
     "no_hosts": 409,
     "refused": 422,
@@ -144,7 +143,7 @@ def _row(kind: PostsKind, posting: Posting, now: TeamsNow) -> TeamsPostOut:
 async def teams_view(setup: TeamsSetup, principal: Principal) -> TeamsPostsView:
     now = await setup.now()
     return TeamsPostsView(
-        can_change=await setup.is_operator(principal),
+        can_change=await setup.may_change_settings_now(principal),
         hosts_named=setup.hosts_named,
         can_keep=setup.keeps,
         rows=[_row(kind, now.of(kind), now) for kind in KINDS],
@@ -166,7 +165,7 @@ async def get_teams_posts(principal: CurrentPrincipal, setup: CurrentTeamsSetup)
     "/api/v1/settings/teams/{kind}",
     tags=["settings"],
     responses={
-        **OPERATORS_ONLY,
+        **SETTINGS_EDITORS_ONLY,
         409: error_response("No host is listed for the team's environment yet"),
         422: error_response("The address, the list or the test post was refused"),
         429: error_response("One test post a minute"),
@@ -174,7 +173,7 @@ async def get_teams_posts(principal: CurrentPrincipal, setup: CurrentTeamsSetup)
     },
 )
 async def put_teams_post(
-    kind: PostsKind, body: TeamsPostIn, principal: Operator, request: Request
+    kind: PostsKind, body: TeamsPostIn, principal: SettingsEditor, request: Request
 ) -> TeamsSaveOut:
     """Saves the address once the flow takes a test post, or says first what the save would
     pause or leave waiting. The route lets only an Operator in, and the save reads the person's
@@ -201,10 +200,10 @@ async def put_teams_post(
 @router.delete(
     "/api/v1/settings/teams/{kind}",
     tags=["settings"],
-    responses={**OPERATORS_ONLY, 503: error_response(NOT_CONNECTED)},
+    responses={**SETTINGS_EDITORS_ONLY, 503: error_response(NOT_CONNECTED)},
 )
 async def disconnect_teams_post(
-    kind: PostsKind, principal: Operator, request: Request
+    kind: PostsKind, principal: SettingsEditor, request: Request
 ) -> TeamsPostsView:
     """Disconnect. It pauses nothing, and the deploy's own address doesn't come back."""
     setup = current_teams_setup(request)

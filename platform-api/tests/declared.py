@@ -36,6 +36,7 @@ STALE = 0
 
 ALICE = {"X-Dev-User": "alice"}
 BOB = {"X-Dev-User": "bob"}
+CAROL = {"X-Dev-User": "carol"}
 STEP_KEY = {"X-Step-Key": LOCAL_ENV["STEP_KEY"]}
 NODE_KEY_ENV = {"WAB_NODE_KEY": "test-node-key"}
 NODE_KEY = {"X-Wab-Node-Key": NODE_KEY_ENV["WAB_NODE_KEY"]}

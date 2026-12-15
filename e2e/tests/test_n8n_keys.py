@@ -82,30 +82,30 @@ def test_foreign_credential_is_removed(api: Api):
 MOCK_GITHUB_IN_N8N = "http://mock-github:8200"
 
 
-def test_an_operator_renews_a_system_and_its_key_reaches_only_its_own_host(api: Api):
-    """DG9 on the real n8n: Carol renews GitHub on Settings, Systems. n8n tests it first, it keeps
-    the platform's id, and its allowed domains are GitHub's host alone (spike DG-S1, Q6). A
-    renewal keeps the address and account the stack started with (no user), as a new account
-    would rightly take every live workflow that reads GitHub off (ADR 0061, section 4) and fail
-    the tests after it."""
+def test_an_admin_renews_a_system_and_its_key_reaches_only_its_own_host(api: Api):
+    """DG9 on the real n8n: Alice, an Admin (ADR 0069), renews GitHub on Settings, Systems. n8n
+    tests it first, it keeps the platform's id, and its allowed domains are GitHub's host alone
+    (spike DG-S1, Q6). A renewal keeps the address and account the stack started with (no
+    user), as a new account would rightly take every live workflow that reads GitHub off (ADR
+    0061, section 4) and fail the tests after it."""
     platform_keys(api)
     body = {"fields": {"server": MOCK_GITHUB_IN_N8N, "accessToken": "mock-github-reader"}}
     saved = api.request(
-        "carol", "PUT", "/api/v1/settings/systems/github", expect=(200,), json_body=body
+        "alice", "PUT", "/api/v1/settings/systems/github", expect=(200,), json_body=body
     ).json()
     observed("a renewed GitHub key", saved)
-    assert (saved["test"], saved["system"]["updated_by"]) == ("passed", "carol")
+    assert (saved["test"], saved["system"]["updated_by"]) == ("passed", "alice")
     key = keys_in_n8n()["wab-github-read"]
     observed("the renewed key in n8n", {k: key[k] for k in ("id", "type", "updatedAt")})
-    listed = api.get("bob", "/api/v1/settings/systems")
-    assert listed["you_can_change"] is False
+    listed = api.get("carol", "/api/v1/settings/systems")
+    assert listed["you_can_change"] is False, "an Operator who is no Admin reads Settings only"
 
 
 def test_settings_systems_refuses_the_platform_s_own_addresses(api: Api):
     for server in ("http://postgres:5432", "http://169.254.169.254", "http://n8n:5678"):
         body = {"fields": {"server": server, "accessToken": "glpat-e2e"}}
         refused = api.request(
-            "carol", "PUT", "/api/v1/settings/systems/gitlab", expect=(422,), json_body=body
+            "alice", "PUT", "/api/v1/settings/systems/gitlab", expect=(422,), json_body=body
         )
         observed(f"GitLab at {server}", refused.json()["detail"])
     assert not [k for k in keys_in_n8n() if k.startswith("wab-t-")], "n8n tested none of them"

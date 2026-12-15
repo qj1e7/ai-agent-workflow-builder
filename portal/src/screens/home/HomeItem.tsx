@@ -7,16 +7,21 @@ import { useLatch } from '../../api/latch'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { RetriedFirst, useMe, useModelOff, useRetry, useStartRun, type RetryAfter } from '../../api/queries'
 import { useDisplayName } from '../../api/people'
-import type { DraftItem, WaitingItem } from '../../api/types'
+import { useWorkflowChange } from '../../api/changeQueries'
+import type { DraftItem, LiveCheckItem, Me, WaitingItem } from '../../api/types'
 import { AgentFace } from '../../ui/AgentFace'
 import { Button, ButtonLink } from '../../ui/Button'
 import { cx } from '../../ui/cx'
-import { IconAlert, IconChevronRight, IconInfo, IconShield, IconX, type Icon } from '../../ui/icons'
+import { IconAlert, IconChevronRight, IconExternal, IconInfo, IconShield, IconX, type Icon } from '../../ui/icons'
 import { OpenButton, OpenLink } from '../../ui/OpenItem'
 import { useAfterPanelAction, useShownInPanel } from '../../ui/sidePanel'
 import { useRunPlace } from '../run/place'
 import { pressTestAgain } from '../run/testAgain'
-import { movedPress, movedStep } from '../workflows/workflow'
+import { liveCheckLine, mayOpenInN8n } from '../liveCheckWords'
+import { useOpenSandbox } from '../workflows/Change'
+import { sandboxOf } from '../workflows/sandboxChange'
+import { WithN8nLogin } from '../workflows/N8nLoginHint'
+import { movedPress, movedStep, viewerOf } from '../workflows/workflow'
 import { draftPath } from './card'
 import { useNote } from './ChatProvider'
 import { actionsOf, CONNECT_ABOVE, draftWords, isModelNeed, lineOf, movedStepOf, NO_MODEL_TITLE, openPathOf, panelItemOf, retriedFirstWords, retryProblem, waitingWords, wordsOf, type Action, type Need, type Tone } from './home'
@@ -112,7 +117,28 @@ export function TestAgainButton({ useCaseId, label, primary, describedBy }: { us
   )
 }
 
+/** Opens the workflow's copy in n8n, in a new tab, for the row of a write in n8n's block that no longer fits. */
+export function OpenInN8nButton({ useCaseId, label, primary, describedBy }: { useCaseId: string; label: string; primary: boolean; describedBy: string }) {
+  const open = useOpenSandbox(useCaseId)
+  return (
+    <>
+      <WithN8nLogin>
+        <Button variant={primary ? 'primary' : 'secondary'} icon={IconExternal} loading={open.pending} onClick={open.press} aria-describedby={describedBy}>
+          {label}
+          <span className="visually-hidden"> (opens in a new tab)</span>
+        </Button>
+      </WithN8nLogin>
+      {open.problem ? (
+        <p className={styles['problem']} role="alert">
+          {open.problem}
+        </p>
+      ) : null}
+    </>
+  )
+}
+
 function ActionButton({ action, primary, describedBy }: { action: Action; primary: boolean; describedBy: string }) {
+  if (action.kind === 'n8n') return <OpenInN8nButton useCaseId={action.useCaseId} label={action.label} primary={primary} describedBy={describedBy} />
   if (action.kind === 'retry') return <RetryButton runId={action.runId} label={action.label} primary={primary} describedBy={describedBy} />
   if (action.kind === 'test') return <TestAgainButton useCaseId={action.useCaseId} label={action.label} primary={primary} describedBy={describedBy} />
   if (action.item) {
@@ -157,13 +183,32 @@ interface NeedProps {
   readonly motion: Motion
 }
 
+/** Whether this person may open the workflow's copy in n8n, by the rule the workflow's page uses. Only asked for a live check row of n8n's block. */
+export function useMayOpenInN8n(useCaseId: string | null, me: Me | undefined): boolean {
+  const n8nAccess = me?.n8n_access === true
+  const operator = me ? viewerOf(me).operator : false
+  const sandbox = sandboxOf(useWorkflowChange(useCaseId ?? '', { enabled: useCaseId !== null && n8nAccess && operator }))
+  return mayOpenInN8n({ n8nAccess, operator, canChange: sandbox.kind === 'offered' && sandbox.offer.can_change })
+}
+
+/**
+ * Under a live check's tile, what no longer fits and who can fix it (ADR 0067), the sentence the workflow's page and the row in a list
+ * say, by the same rule for who may open the copy in n8n. The tile is a link to the workflow's page, where its button is.
+ */
+function LiveCheckNext({ item }: { item: LiveCheckItem }) {
+  const mayOpenN8n = useMayOpenInN8n(item.live_check.fix_by === 'n8n_copy' ? item.use_case_id : null, useMe().data)
+  return <span className={styles['needNext']}>{liveCheckLine(item.live_check, mayOpenN8n)}</span>
+}
+
 export function NeedItem({ need, card, quiet = false, connectAbove = false, now, motion }: NeedProps) {
   const titleId = useId()
   const modelOff = useModelOff()
+  const me = useMe().data
+  const mayOpenN8n = useMayOpenInN8n(need.kind === 'live_check' && need.item.live_check.fix_by === 'n8n_copy' ? need.item.use_case_id : null, me)
   const pointsUp = connectAbove && modelOff && isModelNeed(need)
-  const words = pointsUp ? { ...wordsOf(need, now, modelOff), title: NO_MODEL_TITLE, meta: CONNECT_ABOVE, note: null } : wordsOf(need, now, modelOff)
+  const words = pointsUp ? { ...wordsOf(need, now, modelOff, mayOpenN8n), title: NO_MODEL_TITLE, meta: CONNECT_ABOVE, note: null } : wordsOf(need, now, modelOff, mayOpenN8n)
   const moved = useMovedPress(need)
-  const actions = pointsUp ? [] : actionsOf(need, modelOff, moved)
+  const actions = pointsUp ? [] : actionsOf(need, modelOff, moved, mayOpenN8n)
   const Icon = TONE_ICON[words.tone]
   const { className, ...moving } = motionProps(motion)
   const icon = (
@@ -254,6 +299,7 @@ export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; ti
             <MovedStep need={need} />
           </span>
         ) : null}
+        {tile && need.kind === 'live_check' ? <LiveCheckNext item={need.item} /> : null}
       </span>
       <IconChevronRight size={16} aria-hidden="true" />
     </>

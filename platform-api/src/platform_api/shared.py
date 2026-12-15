@@ -1,7 +1,7 @@
 import re
 import secrets
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from datetime import time as clock_time
@@ -56,12 +56,12 @@ NO_START_BLOCK = "the workflow has no Start from the Portal block to start it"
 """Why n8n can't take a start from the Portal. The run stops at once, since trying again can't
 start it, and the troubleshooter names the block."""
 DRAFT_CHANGED = (
-    "The workflow changed in n8n after the platform checked it, so the test run didn’t start."
+    "The workflow changed in n8n after the platform checked it, so the check didn’t start."
 )
 """A test run runs only the draft the platform checked (ADR 0045, as amended). A retry would
 compare the same check again, so the run stops at once and a new test run checks it anew."""
-WOULD_RUN_FOR_REAL = "would run for real in a test run, so the test run did not start."
-GONE_FROM_N8N = "n8n no longer has the workflow, so the test run didn’t start."
+WOULD_RUN_FOR_REAL = "would run for real in a check, so the check did not start."
+GONE_FROM_N8N = "n8n no longer has the workflow, so the check didn’t start."
 FINISHED_WITHOUT_THE_CHANGE = (
     "n8n finished the run, but no step made the change it was waiting for."
 )
@@ -121,6 +121,27 @@ def stop_advice(at_write_step: bool) -> str:
 class Role(Enum):
     OPERATOR = "operator"
     APPROVER = "approver"
+    ADMIN = "admin"
+    """Owns Settings (ADR 0069, section 2): people and roles, systems and their keys, the AI
+    model, Teams posts, team defaults and the approval switch. Where Act as is on, an Admin may
+    act as someone."""
+
+
+def may_change_settings(roles: Collection[Role]) -> bool:
+    """Who may change Settings: an Admin (ADR 0069, section 2). Every Settings route, flag and
+    re-check asks this one rule."""
+    return Role.ADMIN in roles
+
+
+def may_act_as(roles: Collection[Role]) -> bool:
+    """Who may act as someone where Act as is on (ADR 0069, section 5): an Admin, read again on
+    every request and every stream re-check."""
+    return Role.ADMIN in roles
+
+
+PERSON_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}\Z")
+"""A person's id as the platform makes it, new_id("per"), or as the dev seed names it, such as
+alice. A value of another shape names nobody, so it is refused before any lookup."""
 
 
 @dataclass(frozen=True)
@@ -132,6 +153,21 @@ class Principal:
     display: str
     n8n_access: bool = False
     """Only an Operator who is no Approver holds it (ENGINE-PLAN 2.9)."""
+    real: Principal | None = None
+    """The person really signed in, while they act as this one (ADR 0069, section 5). The rules
+    read the fields above, which are the chosen person's."""
+
+
+def real_of(person: Principal) -> UserId | None:
+    """The id of the person really signed in while they act as this one, else None. A record
+    keeps it beside the chosen person's id (ADR 0069, section 5)."""
+    return None if person.real is None else person.real.user_id
+
+
+def acting_name(display: str, real_display: str | None) -> str:
+    """A name as a record shows it: "Alice, acting as Carol" while Alice acts as Carol, else the
+    name alone."""
+    return display if real_display is None else f"{real_display}, acting as {display}"
 
 
 @dataclass(frozen=True)

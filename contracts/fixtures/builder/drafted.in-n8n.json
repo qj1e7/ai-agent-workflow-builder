@@ -339,7 +339,7 @@
       },
       {
         "rule": "test_runs_not_kept",
-        "words": "Turned on keeping test runs."
+        "words": "Turned on keeping checks."
       },
       {
         "rule": "progress_not_saved",
@@ -657,7 +657,7 @@
   "can_edit_in_n8n": false,
   "can_deploy": false,
   "can_discard": false,
-  "why_not_deploy": "It\u2019s open in the sandbox. Press Done in the sandbox first.",
+  "why_not_deploy": "It\u2019s open in n8n. Press Done in n8n first.",
   "checks": [],
   "replaced_waiting": false,
   "approval": null,

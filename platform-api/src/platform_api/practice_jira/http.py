@@ -11,6 +11,8 @@ which a person does in Jira's own screens.
 import base64
 import binascii
 import hmac
+import re
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
@@ -20,6 +22,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.jira_format import from_adf, from_wiki, json_list, json_object, to_adf, to_wiki
+from platform_api.practice_jira import createmeta
 from platform_api.practice_jira.jql import JqlError, ordered, parse
 from platform_api.practice_jira.store import (
     PRACTICE_ACCOUNT,
@@ -171,7 +174,7 @@ async def create_issue(version: str, request: Request, practice: Practice) -> Re
     fields = json_object(json_object(body).get("fields"))
     problems: dict[str, str] = {}
     project = json_object(fields.get("project")).get("key")
-    if not isinstance(project, str) or JIRA_PROJECT_PATTERN.match(project) is None:
+    if not isinstance(project, str) or not _exists(practice, project):
         problems["project"] = "valid project is required"
         project = ""
     summary = fields.get("summary")
@@ -199,6 +202,8 @@ async def create_issue(version: str, request: Request, practice: Practice) -> Re
         if description is not None and not isinstance(description, str):
             problems["description"] = "Operation value must be a string."
         text = from_wiki(description)
+    if not problems:
+        problems = _off_the_screen(practice, version, project, issue_type, fields)
     if problems:
         return _errors(400, [], problems)
     ticket = await practice.create(project, summary, text, labels, issue_type)
@@ -206,6 +211,137 @@ async def create_issue(version: str, request: Request, practice: Practice) -> Re
     return JSONResponse(
         {"id": issue["id"], "key": issue["key"], "self": issue["self"]}, status_code=201
     )
+
+
+FILLED_BY_JIRA = frozenset({"reporter"})
+"""A field Jira fills with the account making the ticket when a create leaves it out."""
+
+
+def _flavor(version: str) -> createmeta.Flavor:
+    return "cloud" if version == "3" else "datacenter"
+
+
+def _off_the_screen(
+    practice: PracticeJira, version: str, project: str, issue_type: str, sent: Mapping[str, object]
+) -> dict[str, str]:
+    """What Jira says about a create that doesn't fit the project's create screen: an issue type
+    the project lacks, a field that is not on the screen, or a required field left out."""
+    flavor = _flavor(version)
+    found = next(
+        (t for t in practice.issue_types(flavor, project) if t["name"] == issue_type), None
+    )
+    if found is None:
+        return {"issuetype": "Specify a valid issue type"}
+    screen = {field["fieldId"]: field for field in practice.fields(flavor, project, found)}
+    problems = {
+        name: f"Field '{name}' cannot be set. It is not on the appropriate screen, or unknown."
+        for name in sent
+        if name not in screen
+    }
+    for field_id, field in screen.items():
+        needed = field.get("required") is True and field.get("hasDefaultValue") is not True
+        if needed and field_id not in sent and field_id not in FILLED_BY_JIRA:
+            problems[field_id] = f"{field.get('name') or field_id} is required."
+    return problems
+
+
+def _older_than_createmeta(practice: PracticeJira, version: str) -> bool:
+    """Whether the practice Jira plays a Data Center older than 8.4, which has no createmeta for
+    one issue type."""
+    numbers = [int(n) for n in (practice.server_version or "").split(".")[:2] if n.isdigit()]
+    return version == "2" and len(numbers) == 2 and (numbers[0], numbers[1]) < (8, 4)
+
+
+def _paging(request: Request, version: str, practice: PracticeJira) -> tuple[int, int] | Response:
+    try:
+        start = int(request.query_params.get("startAt", "0"))
+        size = int(request.query_params.get("maxResults", "50"))
+    except ValueError:
+        return _errors(400, ["startAt and maxResults must be whole numbers."])
+    if start < 0 or size < 0:
+        return _errors(400, ["startAt and maxResults may not be below 0."])
+    if version == "3" and size > 200:
+        return _errors(400, ["Parameter 'maxResults' must not exceed the limit '200'"])
+    if practice.createmeta_page_limit is not None:
+        size = min(size, practice.createmeta_page_limit)
+    return start, size
+
+
+def _sent(answer: createmeta.Answer) -> JSONResponse:
+    return JSONResponse(dict(answer.body), status_code=answer.status)
+
+
+def _exists(practice: PracticeJira, project: str) -> bool:
+    """Every project whose key Jira would allow exists, but those a test took away."""
+    return (
+        JIRA_PROJECT_PATTERN.match(project) is not None and project not in practice.dropped_projects
+    )
+
+
+def _reader(request: Request, practice: PracticeJira) -> bool:
+    return _signed_in(practice, request.headers.get("authorization", "")) == "reader"
+
+
+@router.get(API + "/issue/createmeta/{project}/issuetypes", include_in_schema=False)
+async def createmeta_issue_types(
+    version: str, project: str, request: Request, practice: Practice
+) -> Response:
+    """The issue types the account may create in the project, a page at a time (ADR 0067)."""
+    if (refused := _gate(request, practice, version)) is not None:
+        return refused
+    if _older_than_createmeta(practice, version):
+        return Response(status_code=404)
+    paging = _paging(request, version, practice)
+    if isinstance(paging, Response):
+        return paging
+    sample = createmeta.sample(_flavor(version))
+    if _reader(request, practice):
+        return _sent(sample.browse_only_issue_types)
+    if not _exists(practice, project):
+        return _sent(sample.unknown_project)
+    listed = practice.issue_types(_flavor(version), project)
+    return JSONResponse(createmeta.page(sample.issue_types.body, listed, *paging))
+
+
+@router.get(API + "/issue/createmeta/{project}/issuetypes/{issue_type_id}", include_in_schema=False)
+async def createmeta_fields(
+    version: str, project: str, issue_type_id: str, request: Request, practice: Practice
+) -> Response:
+    """The project's create screen for one issue type, a page at a time (ADR 0067)."""
+    if (refused := _gate(request, practice, version)) is not None:
+        return refused
+    if _older_than_createmeta(practice, version):
+        return Response(status_code=404)
+    paging = _paging(request, version, practice)
+    if isinstance(paging, Response):
+        return paging
+    flavor = _flavor(version)
+    sample = createmeta.sample(flavor)
+    if _reader(request, practice):
+        return _sent(sample.browse_only_fields)
+    listed = practice.issue_types(flavor, project) if _exists(practice, project) else []
+    found = next((t for t in listed if t.get("id") == issue_type_id), None)
+    if found is None:
+        return _sent(sample.unknown_project)
+    screen = practice.fields(flavor, project, found)
+    return JSONResponse(createmeta.page(sample.fields_of(found).body, screen, *paging))
+
+
+@router.get(API + "/serverInfo", include_in_schema=False)
+async def server_info(version: str, request: Request, practice: Practice) -> Response:
+    """Data Center's version, from the sample, or the one a test set."""
+    if (refused := _gate(request, practice, version)) is not None:
+        return refused
+    info = createmeta.sample("datacenter").server_info
+    if version != "2" or info is None:
+        return _errors(404, ["The practice Jira answers serverInfo only as Data Center."])
+    answer = dict(info)
+    if practice.server_version is not None:
+        answer["version"] = practice.server_version
+        answer["versionNumbers"] = [
+            int(n) for n in practice.server_version.split(".") if n.isdigit()
+        ]
+    return JSONResponse(answer)
 
 
 @router.get(API + "/issue/{key}", include_in_schema=False)
@@ -420,7 +556,7 @@ async def get_project(version: str, key: str, request: Request, practice: Practi
     """The practice Jira has every project whose key Jira would allow."""
     if (refused := _gate(request, practice, version)) is not None:
         return refused
-    if JIRA_PROJECT_PATTERN.match(key) is None:
+    if not _exists(practice, key):
         return _errors(404, [f"No project could be found with key '{key}'."])
     return JSONResponse({"id": key, "key": key, "name": key})
 
@@ -521,3 +657,56 @@ async def set_practice_jira_answering(
 ) -> Answering:
     practice.answering = body.answering
     return Answering(answering=practice.answering)
+
+
+type FieldChange = Literal[
+    "required", "required_with_default", "off_screen", "issue_type_dropped", "reset"
+]
+_FIELD_ID = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}\Z")
+_ISSUE_TYPE = re.compile(r"^[^\x00-\x1f]{1,60}\Z")
+
+
+class PracticeFieldsIn(WireIn):
+    change: FieldChange
+    project: str | None = None
+    issue_type: str | None = None
+    field: str | None = None
+
+
+def _wrong(detail: str) -> HTTPException:
+    return HTTPException(status_code=422, detail=detail)
+
+
+@dev_router.post(
+    "/api/v1/dev/practice-jira/fields",
+    description=(
+        "Dev sign-in only. Changes a project's create screen in the practice Jira, so a browser "
+        "lane can show a write that no longer fits (ADR 0067): a field made required, with or "
+        "without a default, a field taken off the screen, an issue type dropped, or all of it "
+        "put back. Only an Operator may use it."
+    ),
+    responses=OPERATORS_ONLY,
+    status_code=204,
+    response_class=Response,
+    include_in_schema=False,
+)
+async def change_practice_jira_fields(
+    body: PracticeFieldsIn, principal: Annotated[Principal, Depends(_operator)], practice: Practice
+) -> None:
+    if body.change == "reset":
+        practice.reset_fields()
+        return
+    if body.project is None or JIRA_PROJECT_PATTERN.match(body.project) is None:
+        raise _wrong("project must be a Jira project key, such as MOCK.")
+    if body.issue_type is None or _ISSUE_TYPE.match(body.issue_type) is None:
+        raise _wrong("issue_type must be an issue type name of 60 characters or fewer.")
+    if body.change == "issue_type_dropped":
+        practice.drop_issue_type(body.project, body.issue_type)
+        return
+    if body.field is None or _FIELD_ID.match(body.field) is None:
+        raise _wrong("field must be a Jira field id, such as components or customfield_10050.")
+    if body.change == "off_screen":
+        practice.off_screen(body.project, body.issue_type, body.field)
+    else:
+        default = body.change == "required_with_default"
+        practice.require_field(body.project, body.issue_type, body.field, default=default)

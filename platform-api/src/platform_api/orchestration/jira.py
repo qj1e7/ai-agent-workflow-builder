@@ -89,6 +89,84 @@ class SearchResult:
     can be true even when every ticket that matches was returned."""
 
 
+@dataclass(frozen=True)
+class MetaIssueType:
+    """An issue type the account may create in a project, as Jira's create metadata lists it."""
+
+    id: str
+    name: str
+
+
+@dataclass(frozen=True)
+class MetaField:
+    """A field on a project's create screen for one issue type (ADR 0067)."""
+
+    field_id: str
+    name: str
+    required: bool
+    has_default: bool
+    """Jira fills the field when a create leaves it out."""
+    operations: tuple[str, ...] = ()
+    schema_type: str | None = None
+    system: str | None = None
+    """A system field's own name, such as reporter. None for a custom field."""
+    custom: str | None = None
+    """A custom field's type, such as com.pyxis.greenhopper.jira:gh-sprint."""
+
+
+@dataclass(frozen=True)
+class CreateMeta:
+    """What Jira's create metadata says about new tickets of one issue type in one project.
+    `issue_type` is None when the project's list has no issue type by that name or id, and
+    `fields` is then empty. An account that may not create there may see an empty list."""
+
+    issue_types: tuple[MetaIssueType, ...]
+    issue_type: MetaIssueType | None
+    fields: tuple[MetaField, ...]
+
+
+@dataclass(frozen=True)
+class MetaRefused:
+    """Jira refused the key (401)."""
+
+
+@dataclass(frozen=True)
+class MetaForbidden:
+    """Jira answered 403: the account may not ask, or may not create tickets there."""
+
+
+@dataclass(frozen=True)
+class MetaGone:
+    """Jira can't find the project or the issue type for this account (400, 404 or 410)."""
+
+    status: int
+
+
+type MetaNoAnswerWhy = Literal["timeout", "unreachable", "busy", "down", "unreadable"]
+
+
+@dataclass(frozen=True)
+class MetaNoAnswer:
+    """No answer that can be read in time: a timeout, no connection, a 429 (busy), a 5xx (down),
+    or an answer that isn't create metadata."""
+
+    why: MetaNoAnswerWhy
+    status: int | None = None
+
+
+@dataclass(frozen=True)
+class MetaNotOffered:
+    """A Jira Data Center older than 8.4, which has no create metadata call for one issue type,
+    so the check can't be made (ADR 0067, section 2)."""
+
+    version: str
+
+
+type CreateMetaResult = (
+    CreateMeta | MetaRefused | MetaForbidden | MetaGone | MetaNoAnswer | MetaNotOffered
+)
+
+
 PRACTICE_SITE = Site(PRACTICE, "the practice Jira")
 
 

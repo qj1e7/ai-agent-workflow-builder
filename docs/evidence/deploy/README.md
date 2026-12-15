@@ -50,6 +50,7 @@ Once the setup is done, the `deploy` workflow runs only on `main`, because the `
    |---|---|
    | `FIRST_OPERATOR` | the Operator test account's email |
    | `FIRST_APPROVERS` | the Operator's and the Approver's emails, separated by a comma |
+   | `FIRST_ADMINS` | two test accounts' emails, separated by a comma. Needed on the deploy that brings the Admin role (ADR 0069), or platform-api won't start |
 
    | Variable | Value |
    |---|---|

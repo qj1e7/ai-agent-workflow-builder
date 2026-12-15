@@ -1,0 +1,16 @@
+{
+  "id": "carol",
+  "display": "Carol",
+  "roles": [
+    "operator"
+  ],
+  "on_list": true,
+  "n8n_access": false,
+  "time_zone": "Asia/Singapore",
+  "approval_off": null,
+  "real_person": {
+    "id": "alice",
+    "display": "Alice"
+  },
+  "can_act_as": true
+}

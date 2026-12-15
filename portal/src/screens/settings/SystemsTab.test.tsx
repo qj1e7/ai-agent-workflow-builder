@@ -3,17 +3,17 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import systemsAlice from '../../../../contracts/fixtures/settings/systems.alice.json'
-import systemsBob from '../../../../contracts/fixtures/settings/systems.bob.json'
+import systemsCarol from '../../../../contracts/fixtures/settings/systems.carol.json'
 import zendeskForm from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { Me, SystemFormOut, SystemOut, SystemsView } from '../../api/types'
 import { SystemCard, SystemsTab } from './SystemsTab'
 
-const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'], on_list: true }
-const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
+const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver', 'admin'], on_list: true }
+const CAROL: Me = { id: 'carol', display: 'Carol', roles: ['operator'], on_list: true }
 const ALICE_SYSTEMS = systemsAlice as SystemsView
-const BOB_SYSTEMS = systemsBob as SystemsView
+const CAROL_SYSTEMS = systemsCarol as SystemsView
 const withSystem = (id: string, change: Partial<SystemOut>): SystemsView => ({ ...ALICE_SYSTEMS, added: ALICE_SYSTEMS.added.map((s) => (s.system === id ? { ...s, ...change } : s)) })
 
 function render({ me = ALICE, systems = ALICE_SYSTEMS, address = '/settings?tab=systems' }: { me?: Me; systems?: SystemsView; address?: string } = {}): string {
@@ -100,7 +100,7 @@ describe('the Systems tab', () => {
     expect(card).not.toMatch(/data-tone=/)
     expect(html.indexOf('data-system="approved_changes"')).toBeGreaterThan(html.indexOf('data-system="jira"'))
     expect(html.indexOf('data-system="approved_changes"')).toBeLessThan(html.indexOf('data-system="slack"'))
-    expect(text(cardOf(render({ me: BOB, systems: BOB_SYSTEMS }), 'approved_changes'))).toContain('Changes Create a Jira ticket')
+    expect(text(cardOf(render({ me: CAROL, systems: CAROL_SYSTEMS }), 'approved_changes'))).toContain('Changes Create a Jira ticket')
   })
 
   it('says on Jira’s card that its key changes nothing, and where approved changes go instead', () => {
@@ -139,19 +139,19 @@ describe('the Systems tab', () => {
     expect(pagerduty).toMatch(/data-tone="off"/)
   })
 
-  it('offers an Operator Add a system, Check now and Update on each card, and says who can change what', () => {
+  it('offers an Admin Add a system, Check now and Update on each card, and says who can change what', () => {
     expect(buttonsIn(html)).toContain('Add a system')
     expect(buttonsIn(html).filter((b) => b.startsWith('Check now'))).toEqual(['Check now for Jira', 'Check now for Slack', 'Check now for Zendesk', 'Check now for PagerDuty'])
     expect(buttonsIn(html).filter((b) => b.startsWith('Update'))).toEqual(['Update Jira', 'Update Slack', 'Update Zendesk', 'Update PagerDuty'])
-    expect(text(html)).toContain('Any Operator can add, update or fix a system. Nobody sees a key after it is saved.')
+    expect(text(html)).toContain('Any Admin can add, update or fix a system. Nobody sees a key after it is saved.')
   })
 
-  it('is read only for an Approver who is not an Operator, with no Check now, since a check calls out to the system', () => {
-    const forBob = render({ me: BOB, systems: BOB_SYSTEMS })
-    expect(buttonsIn(forBob)).toEqual([])
-    expect(text(forBob)).toContain('Everyone can see if a system works. Operators add, update and fix them.')
-    expect(forBob).not.toMatch(/disabled=""|aria-disabled="true"/)
-    expect(forBob).not.toContain('<input')
+  it('is read only for an Operator who is not an Admin, with no Check now, since a check calls out to the system', () => {
+    const forCarol = render({ me: CAROL, systems: CAROL_SYSTEMS })
+    expect(buttonsIn(forCarol)).toEqual([])
+    expect(text(forCarol)).toContain('Everyone can see if a system works. Admins add, update and fix them.')
+    expect(forCarol).not.toMatch(/disabled=""|aria-disabled="true"/)
+    expect(forCarol).not.toContain('<input')
   })
 
   it('counts from the same states the pills show, with one dot for each system', () => {
@@ -163,7 +163,7 @@ describe('the Systems tab', () => {
     const picker = render({ systems: ALICE_SYSTEMS, address: '/settings?tab=systems&add=1' })
     expect(text(picker)).toContain('Pick the one you want workflows to use. n8n tells us what it needs.')
     expect(buttonsIn(picker)).not.toContain('Add a system')
-    expect(text(render({ me: BOB, systems: BOB_SYSTEMS, address: '/settings?tab=systems&add=1' }))).not.toContain('Pick the one you want')
+    expect(text(render({ me: CAROL, systems: CAROL_SYSTEMS, address: '/settings?tab=systems&add=1' }))).not.toContain('Pick the one you want')
   })
 
   it('lists every offered system in the picker: pickable ones as buttons, added ones as Added, ones n8n needs something for with the reason', () => {

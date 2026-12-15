@@ -15,7 +15,6 @@ import { howItWorksPath } from '../screens/agents/agents'
 import { needsTotal } from '../screens/home/home'
 import { focusMovedOutside } from './PersonChip'
 import { TEAMS_TITLE } from './TeamsPanel'
-import { TEST_NOTE } from './TestControls'
 import { oldAgentsDestination, oldExplainDestination, oldDeployApprovalDestination, PAGES, railCountFor, railCurrent, railNameFor, RAIL_PAGE_IDS, softwareDestination } from './routes'
 
 const ORIGIN = 'http://portal.test'
@@ -53,7 +52,6 @@ function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = nul
   const key = ['me', session.cacheScope()]
   if (meError === undefined) queryClient.setQueryData(key, me)
   else queryClient.getQueryCache().build(queryClient, { queryKey: key }).setState({ status: 'error', error: meError, fetchStatus: 'idle' })
-  queryClient.setQueryData(['dev-users'], [ALICE, BOB])
   if (approvalReady) {
     const ready = capabilities.capabilities.map((capability) => (capability.id === 'approval.switch' ? { ...capability, state: 'ready' } : capability))
     queryClient.setQueryData(['capabilities', session.cacheScope()], { ...capabilities, capabilities: ready })
@@ -345,18 +343,6 @@ describe('the person chip panel', () => {
   })
 })
 
-describe('the test controls', () => {
-  it('are offered with the dev sign-in', () => {
-    expect(render()).toContain('Test controls')
-  })
-
-  it('are not offered with real sign-in', () => {
-    const html = render({ oidc: true })
-    expect(html).not.toContain('Test controls')
-    expect(html).not.toContain(TEST_NOTE)
-  })
-})
-
 describe('the Teams button', () => {
   it('is named the practice copy, and its panel is a dialog of the same name that stays empty until opened', () => {
     const html = render()
@@ -397,10 +383,6 @@ describe('when the platform is down', () => {
     const html = render({ meError: new ApiError(403, null), home: BOB_HOME })
     expect(headings(html)).toEqual(['3 things need you'])
     expect(text(mainOf(html))).toContain('Good morning 3 things need you')
-  })
-
-  it('keeps the test controls, so a stale person can be swapped', () => {
-    expect(render({ meError: new ApiError(401, null) })).toContain('Test controls')
   })
 })
 

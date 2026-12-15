@@ -102,7 +102,7 @@ PRACTICE_JIRA_PROJECT = "MOCK"
 
 type KeySystem = Literal["jira", "github", "slack"]
 """The systems whose key Key Vault can give through the platform's settings, the N8N_KEY_ secrets.
-Each becomes that system's System key at start, unless an Operator added the system on Settings,
+Each becomes that system's System key at start, unless an Admin added the system on Settings,
 Systems (DG9, orchestration/n8n_credentials.py)."""
 
 
@@ -209,6 +209,9 @@ class Settings:
     the domains of people who signed in through the organisation's sign-in (ADR 0063)."""
     settings_encryption_key: str | None = field(default=None, repr=False)
     first_people: FirstPeople | None = None
+    first_admins: tuple[str, str] | None = None
+    """FIRST_ADMINS, two different people's emails. Applied only while nobody on the People list
+    is an Admin (ADR 0069, section 6)."""
     activity_reader: ActivityReader = "postgres"
     cosmos: CosmosSettings | None = None
     max_body_bytes: int = MAX_BODY_BYTES_DEFAULT
@@ -254,6 +257,9 @@ class Settings:
     """EXECUTIONS_DATA_MAX_AGE, in hours, as n8n reads it: how long n8n keeps an execution, and
     so how long the platform keeps its copy of an ended test run's execution it deleted in n8n
     (ADR 0061, amended 6 Dec 2026, B1). n8n's own default, 336, when unset."""
+    act_as: bool = False
+    """ACT_AS. On, an Admin may act as anyone on the People list (ADR 0069, section 5). It turns
+    on only where PUBLIC_BASE_URL's host is in ACT_AS_HOSTS."""
     platform_services: tuple[str, ...] = ()
     """PLATFORM_SERVICES, the names of the stack's other services that no setting names, such
     as the Portal and Langfuse's stores, so the platform's own addresses hold them too (DG-NET).
@@ -283,10 +289,36 @@ def first_people_from_env(env: Mapping[str, str]) -> FirstPeople | None:
             "has to approve their own work."
         )
     for email in (operator, *approvers):
-        local, at, domain = email.partition("@")
-        if not (at and local and "." in domain):
+        if not _email_shaped(email):
             raise ConfigError(f"{email!r} in FIRST_OPERATOR or FIRST_APPROVERS is not an email.")
     return FirstPeople(operator, (approvers[0], approvers[1]))
+
+
+def first_admins_from_env(env: Mapping[str, str]) -> tuple[str, str] | None:
+    admins = [a.strip() for a in env.get("FIRST_ADMINS", "").split(",") if a.strip()]
+    if not admins:
+        return None
+    if len(admins) != 2 or admins[0].lower() == admins[1].lower():
+        raise ConfigError(
+            "FIRST_ADMINS must name two different people, separated by a comma, because at "
+            "least two people must be Admins."
+        )
+    for email in admins:
+        if not _email_shaped(email):
+            raise ConfigError(f"{email!r} in FIRST_ADMINS is not an email.")
+    return (admins[0], admins[1])
+
+
+def _email_shaped(email: str) -> bool:
+    """The People list's own checks, so a first person is one it would also accept."""
+    local, at, domain = email.partition("@")
+    return (
+        bool(at and local and "." in domain)
+        and not domain.startswith(".")
+        and not domain.endswith(".")
+        and " " not in email
+        and len(email) <= 254
+    )
 
 
 def cosmos_from_env(env: Mapping[str, str]) -> CosmosSettings | None:
@@ -398,6 +430,33 @@ def practice_systems_from_env(env: Mapping[str, str]) -> bool:
             return False
         case other:
             raise ConfigError(f"PRACTICE_SYSTEMS takes on or off, not {other!r}.")
+
+
+ACT_AS_HOSTS: Final = frozenset(
+    {"localhost", "127.0.0.1", "portal.grayforest-1e5c8193.eastasia.azurecontainerapps.io"}
+)
+"""The hosts of PUBLIC_BASE_URL, the Portal's address, where ACT_AS may be on: this machine and
+the Azure test environment's Portal. A deploy can't add one, since each Container Apps
+environment gets its own host and a new one, production included, must never get Act as by its
+settings alone. Adding a host is a change in code on purpose (ADR 0069, section 5)."""
+
+
+def act_as_from_env(env: Mapping[str, str], public_base_url: str) -> bool:
+    """Off unless ACT_AS is on, and on only on a test environment's host, never by its name."""
+    match env.get("ACT_AS", "").strip().lower() or "off":
+        case "off":
+            return False
+        case "on":
+            host = urlsplit(public_base_url).hostname
+            if host not in ACT_AS_HOSTS:
+                raise ConfigError(
+                    "ACT_AS=on only works where the host of PUBLIC_BASE_URL is a test "
+                    f"environment, one of {', '.join(sorted(ACT_AS_HOSTS))}, not {host!r}. Adding "
+                    "a host is a change in code (ADR 0069, section 5)."
+                )
+            return True
+        case other:
+            raise ConfigError(f"ACT_AS takes on or off, not {other!r}.")
 
 
 def watchlist_jira_project_from_env(env: Mapping[str, str]) -> str:
@@ -638,6 +697,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
     return Settings(
         auth=auth,
         first_people=first_people_from_env(env),
+        first_admins=first_admins_from_env(env),
         public_base_url=public_base_url,
         database=DatabaseUrls(
             builder=_required(env, "DATABASE_URL_BUILDER"),
@@ -679,6 +739,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         platform_services=platform_services_from_env(env),
         private_system_hosts=private_system_hosts_from_env(env),
         n8n_execution_age=n8n_execution_age_from_env(env),
+        act_as=act_as_from_env(env, public_base_url),
     )
 
 
@@ -752,7 +813,7 @@ def simulation_with_its_editor(env: Mapping[str, str]) -> SimulationSettings | N
     if simulation is not None and simulation.editor_url and not env.get("SETTINGS_ENCRYPTION_KEY"):
         raise ConfigError(
             "SANDBOX_EDITOR_URL needs SETTINGS_ENCRYPTION_KEY, which seals each person’s "
-            "password link for the sandbox n8n."
+            "password link for n8n."
         )
     return simulation
 
@@ -772,7 +833,7 @@ def simulation_from_env(env: Mapping[str, str]) -> SimulationSettings | None:
             raise ConfigError("SIMULATION_MODEL=on needs SIMULATION_URL and its start secret.")
         if env.get("SANDBOX_EDITOR_URL", "").strip():
             raise ConfigError(
-                "SANDBOX_EDITOR_URL needs SIMULATION_URL, as the sandbox n8n is reached only "
+                "SANDBOX_EDITOR_URL needs SIMULATION_URL, as n8n is reached only "
                 "through the simulation gateway."
             )
         return None
@@ -792,7 +853,7 @@ def simulation_from_env(env: Mapping[str, str]) -> SimulationSettings | None:
             )
     if sandbox_secret == secret:
         raise ConfigError(
-            "SANDBOX_ROUTES_SECRET must differ from SIMULATION_START_SECRET, which the sandbox "
+            "SANDBOX_ROUTES_SECRET must differ from SIMULATION_START_SECRET, which n8n "
             "n8n holds. Run deploy/make-env.sh for a new one."
         )
     url = _stack_or_https("SIMULATION_URL", raw_url)
@@ -806,9 +867,9 @@ def sandbox_editor_off_warning(settings: Settings) -> str | None:
     if simulation is None or simulation.editor_url:
         return None
     return (
-        "Editing in the sandbox is off: SIMULATION_URL is set but SANDBOX_EDITOR_URL is empty, so "
+        "Editing in n8n is off: SIMULATION_URL is set but SANDBOX_EDITOR_URL is empty, so "
         "Settings shows no password link and nobody can open a draft in n8n. Set "
-        "SANDBOX_EDITOR_URL (http://sandbox.localhost:5690 on a laptop) and restart platform-api "
+        "SANDBOX_EDITOR_URL (http://n8n.localhost:5690 on a laptop) and restart platform-api "
         "to turn it on. scripts/local-up.sh checks this."
     )
 
@@ -832,7 +893,7 @@ def sandbox_editor_url(env: Mapping[str, str]) -> str | None:
         )
     if host in SHARED_HOSTS or _is_ip_address(host):
         raise ConfigError(
-            "SANDBOX_EDITOR_URL needs a host name of its own, such as sandbox.localhost, so a "
+            "SANDBOX_EDITOR_URL needs a host name of its own, such as n8n.localhost, so a "
             "browser never sends it the real n8n’s sign-in for localhost or an IP address."
         )
     return raw

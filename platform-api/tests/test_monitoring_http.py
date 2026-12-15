@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -252,6 +253,37 @@ async def test_the_stream_closes_once_the_person_leaves_the_list(app: FastAPI):
             while True:
                 await stream.frame()
     assert (await app.state.people.person(UserId("alice"))) is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(
+            lambda people: people.put(
+                Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER}), "Alice")
+            ),
+            id="the real person is no Admin",
+        ),
+        pytest.param(lambda people: people.remove(UserId("alice")), id="the real person left"),
+        pytest.param(lambda people: people.remove(UserId("carol")), id="the chosen person left"),
+    ],
+)
+async def test_a_stream_acted_as_someone_closes_once_any_check_fails(
+    app: FastAPI, change: Callable[[InMemoryPeople], None]
+):
+    app.state.settings = replace(app.state.settings, act_as=True)
+    app.state.person_recheck_seconds = KEEPALIVE / 2
+    await append(app, RUN, pending(1))
+    headers = {**ALICE, "X-Act-As": "carol", "Accept": "text/event-stream"}
+    async with SseConnection(app, f"/api/v1/runs/{RUN}/events", headers) as stream:
+        assert (await stream.event())[0] == 1
+        await asyncio.sleep(KEEPALIVE)
+        await append(app, RUN, pending(2))
+        assert (await stream.event())[0] == 2, "it stays open while every check passes"
+        change(app.state.people)
+        with pytest.raises(EOFError), anyio.fail_after(KEEPALIVE * 10):
+            while True:
+                await stream.frame()
 
 
 async def test_a_disconnected_stream_stops_the_handler(app: FastAPI):
@@ -565,6 +597,6 @@ async def test_troubleshoot_fits_its_advice_to_whoever_reads_it(
     app.dependency_overrides[current_principal] = lambda: carol
     theirs = (await client.get(f"/api/v1/runs/{RUN}/troubleshoot", headers=ALICE)).json()
 
-    assert "sandbox copy" in others["answers"]["safe_to_retry"]
+    assert "Open in n8n" in others["answers"]["safe_to_retry"]
     assert "someone with n8n access" not in json.dumps(theirs)
-    assert "in n8n" not in theirs["answers"]["safe_to_retry"]
+    assert theirs["answers"]["safe_to_retry"] == others["answers"]["safe_to_retry"]

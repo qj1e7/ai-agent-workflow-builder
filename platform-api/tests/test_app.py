@@ -179,6 +179,8 @@ ROUTES = {
     ("PUT", "/api/v1/people/{person_id}/operator"),
     ("POST", "/api/v1/people/{person_id}/approver"),
     ("DELETE", "/api/v1/people/{person_id}/approver"),
+    ("POST", "/api/v1/people/{person_id}/admin"),
+    ("DELETE", "/api/v1/people/{person_id}/admin"),
     ("DELETE", "/api/v1/people/{person_id}"),
     ("GET", "/api/v1/confirmations"),
     ("POST", "/api/v1/confirmations/{confirmation_id}/decisions"),
