@@ -301,7 +301,7 @@ async def test_a_write_puts_the_pins_its_document_holds_on_the_workflow_and_keep
     n8n = FakeN8n()
     api = api_for(n8n)
     created = await api.create(DOCUMENT)
-    pins = {"Hook": [{"json": {"skipped": "Hook skipped in the test run."}}]}
+    pins = {"Hook": [{"json": {"skipped": "Hook skipped in the check."}}]}
 
     written = await api.write(
         created.id, created.version_id, lambda d: {**d, "pinData": pins}, publish=False
@@ -319,7 +319,7 @@ def with_a_hook(document: dict[str, Any]) -> dict[str, Any]:
     return {**document, "nodes": [*document["nodes"], hook]}
 
 
-SKIPPED_HOOK = {"Hook": [{"json": {"skipped": "Hook skipped in the test run."}}]}
+SKIPPED_HOOK = {"Hook": [{"json": {"skipped": "Hook skipped in the check."}}]}
 
 
 async def test_each_version_the_platform_writes_to_its_n8n_carries_the_pins_a_test_needs() -> None:

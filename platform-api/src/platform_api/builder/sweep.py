@@ -232,7 +232,7 @@ def said_now(changes: Sequence[str]) -> list[str]:
     return [change.removesuffix(OLD_STEP) for change in changes]
 
 
-CHANGE_THROUGH_SANDBOX: Final = "Change it through a sandbox copy, then deploy the change to live."
+CHANGE_THROUGH_SANDBOX: Final = "Change it with Open in n8n, then deploy the change to live."
 """The way back for a version that can't go live again as it is."""
 
 CHANGED_IN_N8N_TOO: Final = (

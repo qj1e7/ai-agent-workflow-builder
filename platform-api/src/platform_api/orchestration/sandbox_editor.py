@@ -275,14 +275,14 @@ def _check_path(path: str) -> None:
     ):
         raise bad("The path holds a part this editor doesn’t take.")
     if parts[1].lower() not in EDITOR_PATHS:
-        raise Refused(404, "Not Found", "The sandbox n8n’s editor doesn’t serve this.")
+        raise Refused(404, "Not Found", "n8n’s editor doesn’t serve this.")
 
 
 def _check_key_write(method: str, path: str) -> None:
     parts = {part.lower() for part in unquote(path).split("/")}
     if method in WRITES and parts & KEY_PARTS:
         raise Refused(
-            403, "Forbidden", "The sandbox holds practice keys only, so no key can be added here."
+            403, "Forbidden", "n8n holds practice keys only, so no key can be added here."
         )
 
 
@@ -452,7 +452,7 @@ async def _run(listen: Address, target: Address, host: str) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -I -m platform_api.orchestration.sandbox_editor",
-        description="Passes checked requests for the sandbox n8n's editor, and nothing else.",
+        description="Passes checked requests for n8n's editor, and nothing else.",
     )
     parser.add_argument("--listen", type=address, required=True, help="host:port to listen at")
     parser.add_argument("--to", type=address, required=True, help="n8n’s editor, host:port")

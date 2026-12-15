@@ -208,7 +208,7 @@ def test_a_draft_is_never_edited_in_the_platforms_n8n(api: Api, mock_model: None
         {"revision": view["revision"]},
         expect=(409,),
     )
-    assert refused.json()["detail"] == "Editing a draft in the sandbox isn’t available here."
+    assert refused.json()["detail"] == "Editing a draft in n8n isn’t available here."
     assert api.get(erin, f"/api/v1/drafted-workflows/{drafted_id}")["in_n8n"] is None
     built = api.post(erin, "/api/v1/drafted-workflows/in-sandbox", expect=(409,))
-    assert built.json()["detail"] == "Editing a draft in the sandbox isn’t available here."
+    assert built.json()["detail"] == "Editing a draft in n8n isn’t available here."

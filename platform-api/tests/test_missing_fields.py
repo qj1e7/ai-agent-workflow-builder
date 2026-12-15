@@ -131,7 +131,7 @@ def test_nothing_read_from_a_made_up_output_is_judged() -> None:
     """A test run uses a block's pinned output in place of running it, so its fields, and those
     of the blocks after it, aren't the real ones. n8n 2.42.6 keeps the pins a run used in its
     resultData, also while it runs, and none in its workflowData (seen live, 11 Dec 2026)."""
-    skipped = {"skipped": "Post skipped in the test run."}
+    skipped = {"skipped": "Post skipped in the check."}
     run = {
         READ: ran(RELEASE),
         "Post": ran(skipped, after=READ),

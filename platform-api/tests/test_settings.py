@@ -422,12 +422,12 @@ def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
         pytest.param(
             {"SIMULATION_URL": "http://gateway:8600", "SIMULATION_START_SECRET": SIM_SECRET},
             "SANDBOX_ROUTES_SECRET go together",
-            id="no sandbox routes secret",
+            id="no n8n routes secret",
         ),
         pytest.param(
             {"SANDBOX_ROUTES_SECRET": SANDBOX_SECRET},
             "go together",
-            id="a sandbox routes secret alone",
+            id="a n8n routes secret alone",
         ),
         pytest.param(
             {
@@ -436,7 +436,7 @@ def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
                 "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET[:31],
             },
             "SANDBOX_ROUTES_SECRET.*32",
-            id="a sandbox routes secret shorter than 32 characters",
+            id="a n8n routes secret shorter than 32 characters",
         ),
         pytest.param(
             {
@@ -445,7 +445,7 @@ def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
                 "SANDBOX_ROUTES_SECRET": SIM_SECRET,
             },
             "must differ",
-            id="the start secret as the sandbox routes secret",
+            id="the start secret as n8n routes secret",
         ),
     ],
 )
@@ -490,9 +490,7 @@ def test_the_app_logs_that_warning_at_start(caplog: pytest.LogCaptureFixture):
 
     with caplog.at_level("WARNING", logger="platform_api"):
         create_app({**LOCAL_ENV, **SANDBOX_ENV})
-    assert [r.levelname for r in caplog.records if "Editing in the sandbox" in r.message] == [
-        "WARNING"
-    ]
+    assert [r.levelname for r in caplog.records if "Editing in n8n" in r.message] == ["WARNING"]
 
 
 @pytest.mark.parametrize(
@@ -526,7 +524,7 @@ def test_a_sandbox_editor_at_localhost_or_an_ip_address_is_refused(url: str):
                 "SANDBOX_ROUTES_SECRET": "",
             },
             "needs SIMULATION_URL",
-            id="no sandbox",
+            id="no n8n",
         ),
         pytest.param(
             {"SANDBOX_EDITOR_URL": "http://sandbox.localhost:5690", "SETTINGS_ENCRYPTION_KEY": ""},

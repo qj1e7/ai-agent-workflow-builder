@@ -198,7 +198,7 @@ async def keep_refused(
     responses={
         **REFUSED,
         422: error_response("The version can't be simulated"),
-        503: error_response("The practice systems didn't answer"),
+        503: error_response("The practice copies didn't answer"),
     },
 )
 async def fix_scenarios(
@@ -211,13 +211,13 @@ async def fix_scenarios(
 @router.post(
     "/simulations",
     response_model=FixSimulationOut,
-    description="Runs a plan in the scenarios given on practice systems, and grades each run, "
+    description="Runs a plan in the scenarios given on practice copies, and grades each run, "
     "with what it reached. The explainer picks why each failed only when its model is on and the "
     "fix can pay for it.",
     responses={
         **REFUSED,
         422: error_response("The version or a scenario can't be simulated"),
-        503: error_response("The practice systems didn't answer"),
+        503: error_response("The practice copies didn't answer"),
     },
 )
 async def fix_simulation(

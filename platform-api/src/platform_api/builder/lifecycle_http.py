@@ -67,7 +67,7 @@ NO_REPUBLISH_BODY = RepublishIn()
 IN_USE_CHANGED = "Another version is in use by now, so nothing changed."
 NOT_APPROVED = (
     "This version never went live through the platform, so it can’t be put in use again. Make "
-    "a sandbox copy to change the workflow, and deploy the change to live."
+    "a copy in n8n to change the workflow, and deploy the change to live."
 )
 DELETED_IN_N8N = "This workflow was deleted in n8n, so it can’t change there."
 CHANGED_IN_N8N = "Changed again since, in n8n. Nothing was saved."
@@ -157,7 +157,7 @@ async def resume_use_case(
     "the drift check turned off because it was changed outside the platform. n8n runs the version "
     "in use again, the one deployed to live, approved or with approval off (ADR 0061), written "
     "over what n8n holds and read back by its run digest. The workflow is on again, or stays "
-    "paused if an Operator had paused it. It makes no new version and needs no sandbox n8n. "
+    "paused if an Operator had paused it. It makes no new version and needs no practice n8n. "
     "Asked again once done, it answers the same. 409 when the workflow wasn't changed outside, "
     "when the version in use never went live through the platform, when the platform has no "
     "copy of it it can write, or when that version doesn't pass the safety check now.",
@@ -239,7 +239,7 @@ async def get_planner_deploy(
     description="Deploy to live, for a workflow the Planner laid out (ADR 0061, section 1). With "
     "the approval switch on, an Approver who didn't set it up or press it approves first. With "
     "it off, it goes at once, and a press while an Approver's approval is awaited withdraws that "
-    "request. Then the platform moves the version into its n8n, runs the real test run, which "
+    "request. Then the platform moves the version into its n8n, runs the real check, which "
     "writes nothing, and turns it on in the presser's name if the test passes. Pressing again "
     "while a deploy is on its way answers the same. The page sends the digest of the version it "
     "drew, and the press goes only with that version. 409 when it can't be pressed now, with the "
@@ -299,7 +299,7 @@ async def get_deploy_again(
     description="Deploy to live again, for a workflow a changed system turned off. It moves "
     "nothing: the version in use, as n8n holds it, is recorded with the address and account "
     "each system has now. With the approval switch on, an Approver who didn't press it and "
-    "isn't an author of the version approves first. Then the real test run, which writes "
+    "isn't an author of the version approves first. Then the real check, which writes "
     "nothing, and the turn on, which clears the mark, in the presser's name. 409 when it can't "
     "be pressed now, with the words to show.",
     responses={

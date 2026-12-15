@@ -275,7 +275,7 @@ async def test_its_deploy_tries_it_beside_the_version_the_change_was_made_from_t
     await fix_lab.work()
     page = await fix_lab.page(pressed["approval_id"])
 
-    assert (fix_lab.tries.done, fix_lab.tries.beside) == (["test run"], [1])
+    assert (fix_lab.tries.done, fix_lab.tries.beside) == (["check"], [1])
     assert await change_reads(fix_lab) == (
         "test_failed",
         f"{CHANGE_TEST_FAILED} Version 1 keeps running.",
@@ -283,11 +283,11 @@ async def test_its_deploy_tries_it_beside_the_version_the_change_was_made_from_t
     assert [workflow_digest_of(d) for d in fix_lab.tries.tried] == [page["digest"]]
     assert subject_of(fixed(fix_lab.stopped())) == CAROLS_SUBJECT
     deploy = await fix_lab.deploys.of_subject(fix_id)
-    assert deploy is not None and deploy.test_run_id == "run_01TEST", "bound to its own test run"
+    assert deploy is not None and deploy.test_run_id == "run_01TEST", "bound to its own check"
 
     fix_lab.trials.answer = Passed()
     await fix_lab.work()
-    assert fix_lab.tries.done == ["test run", "turned on"]
+    assert fix_lab.tries.done == ["check", "turned on"]
     assert (await fix_lab.view(fix_id))["state"] == "on"
     async with fix_lab.db.connection("builder") as conn:
         kept = await (
@@ -340,7 +340,7 @@ async def test_the_page_leads_with_the_change_and_marks_the_fix_s_part(fix_lab: 
     of_change = evidence["of_a_change"]
     assert (of_change["change_id"], of_change["words"], of_change["made_by"]) == (
         CHANGE,
-        "Fixes a change that didn’t pass its test run.",
+        "Fixes a change that didn’t pass its check.",
         "Carol",
     )
     assert len(of_change["changes"]) == 1 and ASK in of_change["changes"][0]
@@ -353,13 +353,13 @@ async def test_the_page_leads_with_the_change_and_marks_the_fix_s_part(fix_lab: 
     )
     assert words["inside_the_failed_part"] == (
         True,
-        "The fix stays inside the blocks where the change’s test run stopped.",
+        "The fix stays inside the blocks where the change’s check stopped.",
     )
     assert words["settings_unchanged"] == (True, "No setting a person filled changed.")
     state = await fix_lab.lab.approvals.latest(pressed["fix_id"])
     assert state is not None
     assert state.request.in_short == (
-        f"A fix for a change that didn’t pass its test run. {of_change['changes'][0]}"
+        f"A fix for a change that didn’t pass its check. {of_change['changes'][0]}"
     )
 
 
@@ -622,7 +622,7 @@ async def test_a_draft_s_test_run_after_the_workflow_went_live_is_refused_in_wor
 
     assert (offer.can, offer.why_not, offer.instead) == (False, DRAFT_RAN_LIVE_NOW, "change")
     assert DRAFT_RAN_LIVE_NOW == (
-        "This test ran a draft. The workflow is live now, so change it through a sandbox copy."
+        "This test ran a draft. The workflow is live now, so change it with Open in n8n."
     )
     assert (await fix_lab.ask(status=409))["detail"] == DRAFT_RAN_LIVE_NOW
 
@@ -742,7 +742,7 @@ async def test_a_change_whose_deploy_is_still_on_its_way_is_asked_to_wait(
     offer = await fix_lab.fixes.offer(RUN)
 
     assert (offer.can, offer.why_not, offer.instead) == (False, STILL_ENDING, None)
-    assert STILL_ENDING == "Its test run is still ending. Try again in a moment."
+    assert STILL_ENDING == "Its check is still ending. Try again in a moment."
     assert (await fix_lab.ask(status=409))["detail"] == STILL_ENDING
     assert fix_lab.runtime.started == []
 

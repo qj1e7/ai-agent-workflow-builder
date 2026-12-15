@@ -18,15 +18,15 @@ STAYS = "The workflow stays as it was."
 WORDS = {
     "deploys.TEST_FAILED": (
         deploys.TEST_FAILED,
-        f"The test run stopped, so it never went live. {STAYS}",
+        f"The check stopped, so it never went live. {STAYS}",
     ),
     "deploys.TEST_DIDNT_START": (
         deploys.TEST_DIDNT_START,
-        f"The test run didn’t start, so it never went live. {STAYS}",
+        f"The check didn’t start, so it never went live. {STAYS}",
     ),
     "deploys.TEST_NEEDS_A_MODEL": (
         deploys.TEST_NEEDS_A_MODEL,
-        "The test run needs an AI model, and none is connected, so it never went live. "
+        "The check needs an AI model, and none is connected, so it never went live. "
         f"{STAYS} Connect one in Settings, then press Deploy to live again.",
     ),
     "deploys.NOT_SAFE_NOW": (
