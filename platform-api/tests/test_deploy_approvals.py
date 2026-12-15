@@ -254,6 +254,20 @@ async def test_one_yes_of_two_doesn_t_keep_a_request_from_ending(lab: Lab):
     assert lab.setups.asked == []
 
 
+async def test_the_card_of_a_request_that_ended_half_approved_says_who_approved_it(lab: Lab):
+    request = await lab.approvals.send(TWO, PRESS)
+    await lab.approvals.work_once()
+    await lab.approvals.decide(request.id, DAN, Verdict.APPROVE, DIGEST, None)
+    await lab.approvals.work_once()
+    assert request.expires_at is not None
+    late = request.expires_at + timedelta(seconds=1)
+    await lab.approvals.work_once(late)
+    await lab.approvals.work_once(late)
+
+    outcome = lab.channel.updated[-1]
+    assert (outcome.verdict, outcome.by, outcome.approved_first) == ("expired", (), ("Dan",))
+
+
 async def test_a_request_that_came_to_need_a_second_approver_keeps_the_yes_it_has(
     lab: Lab, db: Database
 ):

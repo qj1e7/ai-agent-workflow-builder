@@ -2,16 +2,23 @@
 (ADR 0070, sections 3 and 4). Carol makes and sends each draft here, so only Alice and Bob could
 approve it."""
 
+from datetime import timedelta
 from typing import Any
 
 import psycopg
 import pytest
 
-from platform_api.builder.deploys import how_live
+from platform_api.builder.deploys import (
+    CONNECTED_IT_SINCE,
+    NOT_THE_MOVED_VERSION,
+    TELL_NONE,
+    how_live,
+)
+from platform_api.db import json
 from platform_api.orchestration import Reason, WorkflowPlan
 from platform_api.shared import ApprovalId
 from tests.conftest import PostgresUrls
-from tests.support import BOB
+from tests.support import BOB, NOW
 from tests.test_deploys import record, turned_off
 from tests.test_drafted_layout import block, release_check, wire
 from tests.test_drafted_workflows import Lab, drafted, lab
@@ -185,6 +192,55 @@ async def test_a_change_after_the_first_yes_ends_the_request_and_its_yes(lab: La
     assert again.status_code == 200, again.text
     fresh = await lab.approvals.get(await approval_of(lab, view))
     assert fresh is not None and fresh.decisions == (), "the first yes doesn't carry over"
+
+
+async def test_the_first_yes_stops_counting_once_its_approver_connects_the_tell_flow(
+    lab: Lab, postgres: PostgresUrls
+):
+    view = await sent(lab, deletes())
+    approval = await approval_of(lab, view)
+    deploy = await record(lab, view["drafted_id"])
+    assert (await lab.approve(approval, "bob")).status_code == 201
+    first = {"mark": "flow:aaaaaaaaaaaaaaaa", "end": "a1b2", "by": "bob", "by_name": "Bob"}
+    connected = first | {"at": (NOW + timedelta(hours=1)).isoformat()}
+    named_none = {"system": "Teams", "address": TELL_NONE, "account": None, "first": connected}
+    with psycopg.connect(postgres.owner) as conn:
+        conn.execute(
+            "UPDATE builder.deploys SET systems = %s, writes = coalesce(writes, '[]')"
+            " WHERE deploy_id = %s",
+            (json([named_none]), deploy.deploy_id),
+        )
+
+    assert (await lab.approve(approval, "alice")).status_code == 201
+    await lab.work()
+
+    stopped = await record(lab, view["drafted_id"])
+    assert (stopped.state, stopped.words) == ("failed", CONNECTED_IT_SINCE.format(who="Bob"))
+    assert lab.n8n.saved == []
+
+
+async def test_a_version_that_can_t_be_read_again_never_moves(
+    lab: Lab, postgres: PostgresUrls, monkeypatch: pytest.MonkeyPatch
+):
+    """Nobody can say how many Approvers it needs, so the move isn't even tried."""
+    view = await sent(lab, deletes())
+    approval = await approval_of(lab, view)
+    with psycopg.connect(postgres.owner) as conn:
+        conn.execute("UPDATE builder.deploys SET needs = NULL, high_risk = NULL")
+        conn.execute(
+            'UPDATE orchestration.setup_requests SET policy = \'[{"label": "Any Approver"}]\''
+        )
+
+    async def unread(deploy: object) -> None:
+        return None
+
+    monkeypatch.setattr(lab.deploys, "_document", unread)
+    assert (await lab.approve(approval, "bob")).status_code == 201
+    await lab.work()
+
+    stopped = await record(lab, view["drafted_id"])
+    assert (stopped.state, stopped.words) == ("failed", NOT_THE_MOVED_VERSION)
+    assert lab.n8n.saved == []
 
 
 async def test_a_draft_says_how_many_approvers_it_needs_before_anyone_presses(lab: Lab):

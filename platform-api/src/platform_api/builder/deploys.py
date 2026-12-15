@@ -177,6 +177,12 @@ NOT_THE_MOVED_VERSION: Final = (
     "A newer version was saved meanwhile, so it never went live. The workflow stays as it "
     "was. Press Deploy to live again."
 )
+CONNECTED_IT_SINCE: Final = (
+    "{who} connected its Teams flow after approving it, so that approval doesn’t count and it "
+    "never went live. The workflow stays as it was. Press Deploy to live again."
+)
+"""An Approver who became a party after their yes. With two Approvers, days may pass between the
+first yes and the move (ADR 0070, section 3)."""
 NO_LONGER_AN_OPERATOR: Final = (
     "The person who pressed Deploy to live is no longer an Operator, so it never went live. The "
     "workflow stays as it was. An Operator can press Deploy to live again."
@@ -824,7 +830,8 @@ class Deploys:
         the request asks for the rest. None when it may move."""
         document = await self._document(deploy)
         if document is None:
-            return None  # The move stops it: it isn't the version pressed.
+            # It can't be counted, so it never moves.
+            return Reached("failed", {"words": NOT_THE_MOVED_VERSION})
         approvers, risky = _asks(document, await self._off())
         if len(deploy.approvers) >= approvers:
             return None
@@ -839,7 +846,19 @@ class Deploys:
         await self._approvals.ask_more(deploy.approval_id, approvers)
         return Reached("waiting", fields)
 
+    async def _a_party_now(self, deploy: Deploy) -> Step | None:
+        """Why a yes the version has no longer counts: its Approver connected the Tell flow after
+        it, so is a party. The next press asks again, with that person among its parties."""
+        since = await self.tell_connectors(deploy)
+        who = next((a for a in deploy.approvers if a in since), None)
+        if who is None:
+            return None
+        names = await self._approvals.names([who])
+        return Reached("failed", {"words": CONNECTED_IT_SINCE.format(who=names[who])})
+
     async def _move(self, deploy: Deploy, presser: Principal) -> Step:
+        if (party := await self._a_party_now(deploy)) is not None:
+            return party
         if (more := await self._needs_more(deploy)) is not None:
             return more
         unpinned = deploy.repositories is None and self._repository_ids is not None

@@ -736,6 +736,7 @@ class DeployApprovals:
             case _:
                 assert request.ended is not None
                 verdict = set_up_ended(request.ended)
+                first = tuple(state.names[d.by] for d in state.decisions)
         return ApprovalOutcome(
             verdict=verdict,
             by=by,
