@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { useActAs, useSession } from '../api/context'
+import { isOperator } from '../api/me'
 import { rolesLabel } from '../api/labels'
 import { usePeopleList } from '../api/settingsQueries'
 import type { Me, PersonOut, Role } from '../api/types'
 import type { OidcSession } from '../api/session'
+import { WHAT_IT_CAN_DO_PATH } from '../screens/agents/agents'
 import { focusAfter } from '../ui/ActionMenu'
 import { cx } from '../ui/cx'
 import { personTone } from '../ui/personTone'
@@ -65,11 +67,13 @@ interface PanelProps {
   readonly people: readonly Pick<PersonOut, 'id' | 'display' | 'operator' | 'approver' | 'admin'>[] | null
   readonly failed: boolean
   readonly onActAs: (id: string | null) => void
+  /** What it can do, for an Operator only. */
+  readonly onWhatItCanDo: (() => void) | null
   readonly onSignOut: (() => void) | null
 }
 
-/** The person menu: who you are, Act as for an Admin, then Sign out. My notifications and Help and tour join when they are built. */
-export function PersonMenu({ id, person, people, failed, onActAs, onSignOut }: PanelProps) {
+/** The person menu: who you are, What it can do for an Operator, Act as for an Admin, then Sign out. My notifications and the tour join when they are built. */
+export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo, onSignOut }: PanelProps) {
   const groupLabel = `${id}-act-as`
   const acting = person.real_person != null
   const others = (people ?? []).filter((one) => one.id !== person.id)
@@ -83,6 +87,14 @@ export function PersonMenu({ id, person, people, failed, onActAs, onSignOut }: P
           {person.real_person ? <span className={styles['small']}>{`${person.real_person.display}, acting as ${person.display}`}</span> : null}
         </span>
       </div>
+      {onWhatItCanDo ? (
+        <>
+          <span className={styles['sep']} role="separator" />
+          <button type="button" role="menuitem" className={styles['item']} onClick={onWhatItCanDo}>
+            What it can do
+          </button>
+        </>
+      ) : null}
       {person.can_act_as === true ? (
         <>
           <span className={styles['sep']} role="separator" />
@@ -172,6 +184,11 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
     session?.signOut().catch(() => setFailed(true))
   }
 
+  function openWhatItCanDo() {
+    setOpen(false)
+    void navigate(WHAT_IT_CAN_DO_PATH)
+  }
+
   function chooseActAs(id: string | null) {
     setOpen(false)
     button.current?.focus()
@@ -203,7 +220,7 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
         <Initial name={person.display} />
         <span className={styles['who']}>{chipName(person)}</span>
       </button>
-      {open ? <PersonMenu id={panelId} person={person} people={people.data ?? null} failed={failed} onActAs={chooseActAs} onSignOut={session ? signOut : null} /> : null}
+      {open ? <PersonMenu id={panelId} person={person} people={people.data ?? null} failed={failed} onActAs={chooseActAs} onWhatItCanDo={isOperator(person) ? openWhatItCanDo : null} onSignOut={session ? signOut : null} /> : null}
     </div>
   )
 }

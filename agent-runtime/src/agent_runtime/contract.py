@@ -664,7 +664,7 @@ class CapabilitySpec(WireModel):
     )
     focus: bool = Field(
         description="True for what the lists of what the platform can do show: Home's lists, "
-        "Settings' How it works, the chat's What I can do and the Planner's \"I can\". Every "
+        "What it can do, the chat's What I can do and the Planner's \"I can\". Every "
         "read our blocks make, summing up, the one write, approval in Teams, the drafter, which "
         "builds any other task (ADR 0057), and explaining and changing workflows."
     )
@@ -1141,8 +1141,8 @@ type PlatformReady = Literal["workflows.simulate"]
 """A planned capability the platform turns on where it has what it needs, as Simulation mode
 where there is a simulation n8n (ADR 0054)."""
 NOT_READY_HERE: Final = (
-    "The registry's Ready lines that aren't ready where the platform runs, as Settings' How it "
-    "works shows them: a connection they use isn't set up or isn't answering. The Planner never "
+    "The registry's Ready lines that aren't ready where the platform runs, as What it can do "
+    "shows them: a connection they use isn't set up or isn't answering. The Planner never "
     "says it can do one."
 )
 

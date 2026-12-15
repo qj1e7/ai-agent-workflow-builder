@@ -4,14 +4,14 @@ import { emptyModel, planOf, stationsOf, type Station } from '../run/runModel'
 import { scheduleShort } from '../run/words'
 import { cardsOf } from './workflow'
 
-/** What each kind of step can touch, in a few words under it. A step that writes says it waits for a yes only where a gate stands before it (see `tagOf`). A step drawn from an n8n block has its own words. */
+/** What each kind of step can touch, in a few words under it. A step that touches nothing, or only waits for a yes, says nothing. A step that writes says it waits for a yes only where a gate stands before it (see `tagOf`). A step drawn from an n8n block has its own words. */
 const TAGS: Record<Exclude<Station['spot']['at'], 'step'>, string> = {
-  started: 'No system access',
-  planner: 'No system access',
+  started: '',
+  planner: '',
   agent: 'Reads only',
-  gate: 'Waits for approval',
+  gate: '',
   write: 'Writes',
-  done: 'No system access',
+  done: '',
 }
 
 /**

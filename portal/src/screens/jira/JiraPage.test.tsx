@@ -75,28 +75,46 @@ const rowOf = (html: string, key: string) =>
   [...html.matchAll(/<li\b[^>]*data-ticket="([^"]*)"[^>]*>([\s\S]*?)<\/li>/g)].find((match) => match[1] === key)?.[2] ?? ''
 
 describe('the practice Jira page', () => {
-  it('lists every ticket newest first with key, title, status, when it was made and a link to its run', () => {
+  it('lists tickets in a To do box and a Done box, newest first, with no status chip on a row', () => {
     const html = render()
     const keys = [...html.matchAll(/data-ticket="([^"]*)"/g)].map((match) => match[1])
     expect(keys).toEqual(['OPS-142', 'OPS-141'])
+    const headings = [...html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/g)].map((match) => text(match[1] ?? ''))
+    expect(headings).toEqual(['To do · 1', 'Done · 1'])
     const first = text(rowOf(html, 'OPS-142'))
+    expect(first).toContain('OPS-142')
     expect(first).toContain('Upgrade LangGraph from 1.2.14 to 1.2.16')
-    expect(first).toContain('To Do')
-    expect(first).toContain('Created Tue 3 Nov, 10:20')
+    expect(first).toContain('from a run')
+    expect(first).toContain('3 Nov')
+    expect(first).not.toContain('To Do')
+    expect(text(rowOf(html, 'OPS-141'))).not.toMatch(/Done\b(?! OPS)/)
     expect(rowOf(html, 'OPS-142')).toContain('href="/runs/run_01JB8"')
     expect(rowOf(html, 'OPS-141')).toContain('href="/runs/run_00A"')
-    expect(text(rowOf(html, 'OPS-141'))).toContain('Done')
+  })
+
+  it('leaves out a box with no tickets', () => {
+    const headings = (html: string) => [...html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/g)].map((match) => text(match[1] ?? ''))
+    expect(headings(render({ tickets: [FIRST] }))).toEqual(['To do · 1'])
+    expect(headings(render({ tickets: [OLDER] }))).toEqual(['Done · 1'])
+  })
+
+  it('opens from the title, a real button, with no Details button and no control inside another', () => {
+    const html = render()
+    const row = rowOf(html, 'OPS-142')
+    expect(buttons(row)).not.toContain('Details of OPS-142')
+    expect(row).toMatch(/<button\b[^>]*aria-expanded="false"[^>]*>Upgrade LangGraph/)
+    expect(row).not.toMatch(/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*<(a|button)\b/)
   })
 
   it('shows no run link for a ticket that no run made, such as one made through the API by hand', () => {
     const byHand: MockJiraTicket = { ...FIRST, key: 'OPS-143', run_id: null, proposal_id: null }
     const html = render({ tickets: [byHand, FIRST] })
     expect(rowOf(html, 'OPS-143')).not.toContain('href="/runs/')
-    expect(text(rowOf(html, 'OPS-143'))).not.toContain('See the run')
+    expect(text(rowOf(html, 'OPS-143'))).not.toContain('from a run')
     expect(rowOf(html, 'OPS-142')).toContain('href="/runs/run_01JB8"')
   })
 
-    it('shows Mark done on tickets that are not Done for an Operator', () => {
+  it('shows Mark done on tickets that are not Done for an Operator', () => {
     const html = render()
     expect(buttons(rowOf(html, 'OPS-142'))).toContain('Mark done OPS-142')
     expect(buttons(rowOf(html, 'OPS-141')).join(' ')).not.toContain('Mark done')
@@ -115,6 +133,7 @@ describe('the practice Jira page', () => {
   it('opens the ticket a link names, with its description, and says the toggle is expanded', () => {
     const html = render({ path: '/jira/OPS-142' })
     expect(text(rowOf(html, 'OPS-142'))).toContain('Proposed by the AI workflow builder')
+    expect(text(rowOf(html, 'OPS-142'))).toMatch(/Created \w+ 3 Nov, \d\d?:\d\d/)
     expect(rowOf(html, 'OPS-142')).toContain('aria-expanded="true"')
     expect(rowOf(html, 'OPS-141')).toContain('aria-expanded="false"')
   })
@@ -141,8 +160,9 @@ describe('the practice Jira page', () => {
     expect(render()).toMatch(/<p[^>]*role="status"[^>]*><\/p>/)
   })
 
-  it('has a level 2 heading for each ticket, under the page’s level 1 heading', () => {
+  it('has a level 3 heading for each ticket, under its box’s level 2 heading', () => {
     const html = render()
     expect([...html.matchAll(/<h2\b/g)]).toHaveLength(2)
+    expect([...html.matchAll(/<h3\b/g)]).toHaveLength(2)
   })
 })

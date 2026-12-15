@@ -7,7 +7,8 @@ import { WorkflowRoute } from '../screens/workflows/WorkflowPage'
 import { WorkflowsPage } from '../screens/workflows/WorkflowsPage'
 import { useWatchlist } from '../api/queries'
 import { WATCHLIST_PATH } from '../screens/software/software'
-import { howItWorksPath } from '../screens/agents/agents'
+import { WhatItCanDoPage } from '../screens/agents/WhatItCanDoPage'
+import { WHAT_IT_CAN_DO_PATH, whatItCanDoPath } from '../screens/agents/agents'
 import { JIRA_PATH } from '../screens/jira/tickets'
 import { HomeIcon, SettingsIcon, TicketIcon, WorkflowsIcon } from './icons'
 import { NotFoundPage } from './NotFoundPage'
@@ -163,9 +164,9 @@ function OldNewAddress() {
   return <Navigate to={draft ? `${PAGES.home.path}?draft=${encodeURIComponent(draft)}` : PAGES.home.path} replace />
 }
 
-/** The Agent library is now How it works in Settings. An agent's address and tab carry over for an Operator, and anyone else goes Home. */
+/** The Agent library is now What it can do. An agent's address and tab carry over for an Operator, and anyone else goes Home. */
 export function oldAgentsDestination(operator: boolean, agentId: string | null, tab: string | null): string {
-  return operator ? howItWorksPath({ show: tab, agent: agentId }) : PAGES.home.path
+  return operator ? whatItCanDoPath({ show: tab, agent: agentId }) : PAGES.home.path
 }
 
 /** Where an old Explain address leads: the workflow's own page, since the Explain page is gone. */
@@ -198,6 +199,7 @@ export function AppRoutes({ context }: { context: PageContext }) {
         path={PAGES.workflows.path}
         element={<WorkflowsPage heading={wordsOf(PAGES.workflows.heading, context)} now={context.now} />}
       />
+      <Route path={WHAT_IT_CAN_DO_PATH} element={<WhatItCanDoPage now={context.now} />} />
       <Route path={`${PAGES.workflows.path}/:useCaseId`} element={<WorkflowRoute now={context.now} />} />
       <Route path={`${PAGES.workflows.path}/:useCaseId/explain`} element={<OldExplainAddress />} />
       <Route path={PAGES.home.path} element={<HomePage greeting={wordsOf(PAGES.home.heading, context)} today={wordsOf(PAGES.home.lead, context)} now={context.now} />} />

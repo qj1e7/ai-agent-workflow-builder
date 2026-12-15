@@ -1,7 +1,7 @@
 import { ApiError } from '../../api/client'
 import { pressOnce, type Latch, type Outcome } from '../../api/latch'
 import type { MockJiraTicket } from '../../api/types'
-import { dateAndClock } from '../workflows/times'
+import { dateAndClock, inTeamZone } from '../workflows/times'
 
 export const JIRA_PATH = '/jira'
 export const EMPTY_WORDS = 'No tickets yet. When a run creates one, it shows here.'
@@ -9,7 +9,14 @@ export const LOAD_WORDS = 'The tickets could not be loaded.'
 
 export const ticketPath = (key: string) => `${JIRA_PATH}/${encodeURIComponent(key)}`
 export const detailsId = (key: string) => `ticket-details-${key}`
+/** In a ticket's details: "Created Tue 3 Nov, 10:20". */
 export const createdWords = (iso: string) => `Created ${dateAndClock(iso)}`
+const dayOf = inTeamZone({ day: 'numeric', month: 'short' })
+/** "7 Dec", in the team time zone, as the row says when a ticket was made. */
+export const createdOn = (iso: string) => {
+  const at = new Date(iso)
+  return Number.isNaN(at.getTime()) ? '' : dayOf().format(at)
+}
 
 export interface TicketHref {
   readonly href: string
@@ -44,6 +51,27 @@ const number = (key: string) => Number(key.slice(key.lastIndexOf('-') + 1)) || 0
 
 export function newestFirst(tickets: readonly MockJiraTicket[]): MockJiraTicket[] {
   return [...tickets].sort((a, b) => b.created_at.localeCompare(a.created_at) || number(b.key) - number(a.key))
+}
+
+export interface TicketGroup {
+  readonly status: string
+  readonly name: string
+  readonly tickets: MockJiraTicket[]
+}
+
+const GROUP_NAMES: Readonly<Record<string, string>> = { 'To Do': 'To do', Done: 'Done' }
+
+/** To do, then Done, then any other status the platform sends under its own name, so no ticket drops out. A group with no tickets is left out. */
+export function groupTickets(tickets: readonly MockJiraTicket[]): TicketGroup[] {
+  const groups = new Map<string, MockJiraTicket[]>([
+    ['To Do', []],
+    ['Done', []],
+  ])
+  for (const ticket of newestFirst(tickets)) {
+    const status: string = ticket.status
+    groups.set(status, [...(groups.get(status) ?? []), ticket])
+  }
+  return [...groups].filter(([, held]) => held.length > 0).map(([status, held]) => ({ status, name: GROUP_NAMES[status] ?? status, tickets: held }))
 }
 
 export function showMarkDone(ticket: MockJiraTicket, operator: boolean): boolean {

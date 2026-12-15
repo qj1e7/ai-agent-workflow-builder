@@ -3,7 +3,7 @@ import { showHistory } from './ui'
 
 /**
  * Each link of the run line, in order: the state it draws, with "+" when it marches. The run page draws its links as the stage's
- * tracks, which never march: the glow on a hand-off is a dot, not dashes. The side panel's small line sits in Run history, so this
+ * tracks, whose flow arrows are not the side panel's dashes. The side panel's small line sits in Run history, so this
  * opens the history first when there is one.
  */
 export async function runLinks(scope: Page | Locator): Promise<string[]> {
@@ -32,7 +32,7 @@ export async function holdRunAtWork(page: Page, runId: string): Promise<void> {
   })
 }
 
-/** The CSS properties each animation on the run line's links changes, and on the stage's glowing hand-offs. A cheap march changes only transform. */
+/** The CSS properties each running animation on the run line's links changes, and on the stage's tokens. The flow arrows change only transform. */
 export function linkAnimations(page: Page): Promise<string[][]> {
   return page
     .locator('[data-link], [data-glow]')
@@ -47,8 +47,8 @@ export function linkAnimations(page: Page): Promise<string[][]> {
 }
 
 /**
- * Starts counting each animation the page starts, by name, from the first paint. A glowing hand-off is a dot that runs for under a second
- * and then rests, so a check that looks afterwards cannot tell it ran. Call this before `page.goto`.
+ * Starts counting each animation the page starts, by name, from the first paint. A hand-off is a token that rides for under a second
+ * and then is gone, so a check that looks afterwards cannot tell it ran. Call this before `page.goto`.
  */
 export async function watchGlows(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -58,9 +58,9 @@ export async function watchGlows(page: Page): Promise<void> {
   })
 }
 
-/** How many hand-off dots (the stage's `pk` animation) the page has started since `watchGlows`. */
+/** How many hand-off tokens (the stage's `ride` animation, which the build names `_ride_` and a hash) the page has started since `watchGlows`. */
 export function glowsStarted(page: Page): Promise<number> {
-  return page.evaluate(() => ((window as unknown as { animationsStarted?: string[] }).animationsStarted ?? []).filter((name) => /pk/.test(name)).length)
+  return page.evaluate(() => ((window as unknown as { animationsStarted?: string[] }).animationsStarted ?? []).filter((name) => /(^|_)ride(_|$)/.test(name)).length)
 }
 
 /** The waiting gate's ring: whether its pulse runs now, or is paused (the tab is hidden or the stage is out of view). */
@@ -68,7 +68,7 @@ export function ringState(page: Page): Promise<string[]> {
   return page.evaluate(() =>
     document
       .getAnimations()
-      .filter((animation) => (animation.effect as KeyframeEffect | null)?.pseudoElement === '::after' && (animation.effect as KeyframeEffect).target?.hasAttribute('data-ring') === true)
+      .filter((animation) => (animation.effect as KeyframeEffect | null)?.target?.hasAttribute('data-ring') === true)
       .map((animation) => animation.playState),
   )
 }

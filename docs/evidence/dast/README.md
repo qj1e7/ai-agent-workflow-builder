@@ -9,11 +9,11 @@
 
 It starts the real stack (PostgreSQL, n8n, agent runtime, platform-api, Portal) with a fake GitHub, as its own compose project. Nothing is published on the host. It makes one use case and one run that waits at the approval gate, so ZAP calls real ids. Then ZAP joins the project's own Docker network and scans three targets. It never targets anything outside that network.
 
-| Scan | Target | Kind | Rules checked | Result |
-|---|---|---|---|---|
-| `api` | platform-api, from its OpenAPI document (21 routes) | Active scan | 112 pass, 0 warn, 0 fail | PASS |
-| `api-via-portal` | The same `/api/` routes through the Portal's nginx | Active scan | 112 pass, 0 warn, 0 fail, 1 ignored | PASS |
-| `portal` | The Portal's static files through nginx | Passive baseline | 60 pass, 0 warn, 0 fail, 1 ignored | PASS |
+| Scan             | Target                                              | Kind             | Rules checked                       | Result |
+| ---------------- | --------------------------------------------------- | ---------------- | ----------------------------------- | ------ |
+| `api`            | platform-api, from its OpenAPI document (21 routes) | Active scan      | 112 pass, 0 warn, 0 fail            | PASS   |
+| `api-via-portal` | The same `/api/` routes through the Portal's nginx  | Active scan      | 112 pass, 0 warn, 0 fail, 1 ignored | PASS   |
+| `portal`         | The Portal's static files through nginx             | Passive baseline | 60 pass, 0 warn, 0 fail, 1 ignored  | PASS   |
 
 The reports are `api.html`, `api-via-portal.html` and `portal.html`, each with a `.json` beside it. The active scans sent about 7,000 requests to platform-api between them.
 
@@ -30,7 +30,7 @@ Dev sign-in reads an `X-Dev-User` header. ZAP adds `X-Dev-User: alice` to every 
 | **A Client Error response code was returned** (ZAP 100000, Info). | Both API scans | **Not a weakness.** ZAP sends bad input on purpose, so the API answers 4xx. That is the API refusing it. ZAP's scan script drops Info alerts before it reads the rules, so these never count. |
 | **A Server Error response code was returned** (ZAP 100000, Low). Added 14 Dec 2026. | Any scan | **Fails the run.** ZAP gives 4xx and 5xx answers the same rule id, so the old IGNORE line for client errors only ever hid server errors. Main's run 49105469670 hid one: a 502 from `PUT /api/v1/settings/model` through nginx, filed as #494. The rule is now FAIL. |
 | **Unexpected Content-Type** (ZAP 100001, Low). 94 instances. | Scan through nginx only | **False positive, recorded.** ZAP probes paths such as `/.env` that are not in the API document. nginx answers every unknown path with the Portal's `index.html`, which is how a single-page app works. The page is public and holds no data. The direct scan keeps this rule on and found nothing. |
-| **Cross Site Scripting (DOM Based)** (ZAP 40026). | Both API scans | **Not run, recorded.** This rule drives a headless browser. On this machine's 8 GB Docker VM it ran the scan container out of memory on 3 of 3 runs. The API only returns JSON, so there is no page for a browser to run script in. The Portal's DOM is a gap (see below). |
+| **Cross Site Scripting (DOM Based)** (ZAP 40026). | Both API scans | **Not run, recorded.** This rule drives a headless browser. On this machine's 8 GB Docker VM it ran the scan container out of memory on 3 of 3 runs. The API only returns JSON, so there is no page for a browser to run script in. Portal DOM XSS and CSP are now covered by Playwright in `portal/e2e/live/14-xss.live.ts`.|
 | **Modern Web Application** (ZAP 10109, Info). | Portal | **Not a weakness, recorded.** ZAP's hint that the Portal is a single-page app and its plain spider sees little. It is a coverage note. |
 
 The rules and the reason for each are in `dast/zap-rules.conf` and `dast/zap-rules-via-portal.conf` in the repository. Nothing else is ignored. A rule that is not listed fails the run. A request ZAP gives up on gets no status code, so no rule sees it (#495).

@@ -41,10 +41,11 @@ const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;'
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
 
 describe('a draft on its page and in the panel', () => {
-  it('has no button before the platform says it can be sent, and says what checking does', () => {
+  it('has no button before the platform says it can be sent, and no line either, so nothing is left to describe a button', () => {
     const html = draw(DRAFT)
     expect(buttons(html)).toEqual([])
-    expect(text(html)).toContain('A draft. It is checked before it goes live, and the check writes nothing.')
+    expect(text(html)).toBe('')
+    expect(html).not.toContain('A draft. It is checked')
   })
 
   it('offers Send for approval for a workflow the Planner laid out, and never Turn it on', () => {

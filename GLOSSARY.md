@@ -33,7 +33,7 @@ _Avoid_: Summary by AI (retired from the run page), agent chatter
 A run page's folded history: plain steps built by code from the run's events, each with its time, such as Checked GitHub: found 0.165.0, Drafted 1 Jira ticket, Asked an Approver in Teams, Bob approved and Created MOCK-1. It replaces Step by step.
 
 **Agent library**:
-The agent cards a team has saved. The Planner chooses from it. It lives under How it works, in Settings (ADR 0043).
+The agent cards a team has saved. The Planner chooses from it. It lives under What it can do (ADR 0043).
 _Avoid_: Agent hub (NCS's agent hub is a separate thing)
 
 **Use case**:

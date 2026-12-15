@@ -104,12 +104,10 @@ describe('the Settings tabs', () => {
     expect(render({ tab: 'people' })).toMatch(/<button type="button" aria-pressed="true">People/)
     expect(render({ tab: 'model' })).toMatch(/<button type="button" aria-pressed="true">Advanced/)
     expect(render({ tab: 'defaults' })).toMatch(/<button type="button" aria-pressed="true">Advanced/)
-    expect(render({ tab: 'how' })).toMatch(/<button type="button" aria-pressed="true">Advanced/)
   })
 
-  it('keep How it works as one link from Advanced, for an Operator only', () => {
-    expect(render({ tab: 'model' })).toMatch(/<a href="\/settings\?tab=how"[^>]*>How it works<\/a>/)
-    expect(render({ me: BOB, tab: 'model' })).not.toContain('How it works')
+  it('keep no link to What it can do, which the person menu opens', () => {
+    expect(render({ tab: 'advanced' })).not.toMatch(/How it works|What it can do/)
   })
 
   it('keep the AI model and the team defaults on Advanced, and the approval switch with the people', () => {
@@ -119,17 +117,16 @@ describe('the Settings tabs', () => {
     expect(render({ tab: 'people' })).toMatch(/id="people-heading"/)
   })
 
-  it('leave How it works to Operators, and open Connections if the address asks for it', () => {
+  it('leave What it can do to Operators, and open Connections if the address asks for it', () => {
     const html = render({ me: BOB, tab: 'how' })
     expect(buttonsIn(html).slice(0, 3)).toEqual(['Connections', 'People', 'Advanced'])
-    expect(html).toContain('How it works is for Operators, so this shows Connections.')
+    expect(html).toContain('What it can do is for Operators, so this shows Connections.')
     expect(html).toMatch(/<button type="button" aria-pressed="true">Connections/)
   })
 
-  it('put the Agent library’s tabs inside How it works', () => {
-    const html = render({ tab: 'how' })
-    expect(html).toContain('aria-label="Show"')
-    expect(text(html)).toContain('What it can do')
+  it('leaves the page for an Operator who opens the old How it works address, to What it can do', () => {
+    // A Navigate draws nothing, so the Settings tabs are gone.
+    expect(render({ tab: 'how' })).not.toContain('aria-label="Settings sections"')
   })
 
   it('mark the tabs that need the viewer', () => {

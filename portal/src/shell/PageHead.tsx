@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import styles from './PageHead.module.css'
 
-export function PageHead({ heading, lead, movesFocus = false, children }: { heading: string; lead: ReactNode; movesFocus?: boolean; children?: ReactNode }) {
+export function PageHead({ heading, lead, movesFocus = false, action, children }: { heading: string; lead: ReactNode; movesFocus?: boolean; /** A button that shares the heading's row. */ action?: ReactNode; children?: ReactNode }) {
   return (
     <div className={styles['head']}>
       <div>
@@ -11,6 +11,7 @@ export function PageHead({ heading, lead, movesFocus = false, children }: { head
         {lead ? <p>{lead}</p> : null}
         {children}
       </div>
+      {action}
     </div>
   )
 }

@@ -12,9 +12,7 @@ import { ApiError } from '../../api/client'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { CapabilitiesView, CardView, Me, ToolView } from '../../api/types'
-import { SettingsPage } from '../settings/SettingsPage'
-import { SettingsTabs } from '../settings/SettingsTabs'
-import { CARDS_UNAVAILABLE_WORDS, NOT_FOUND_WORDS } from './HowItWorksTab'
+import { CARDS_UNAVAILABLE_WORDS, NOT_FOUND_WORDS, WhatItCanDoPage } from './WhatItCanDoPage'
 import { CHANGE_LATER_NOTE, PLATFORM_NOTE, toolsUnavailableWords, WATCHLIST_NOTE } from './agents'
 import { CAPABILITIES_UNAVAILABLE_WORDS } from './capabilities'
 
@@ -25,9 +23,9 @@ const TROUBLE = troubleFixture as unknown as CapabilitiesView
 const ALICE: Me = { id: '0a11ce00-0000-4000-8000-000000000001', display: 'Alice', roles: ['operator', 'approver'] }
 const BOB: Me = { id: '0b0b0000-0000-4000-8000-000000000002', display: 'Bob', roles: ['approver'] }
 
-const HOW = '/settings?tab=how'
-const HOW_AGENTS = '/settings?tab=how&show=agents'
-const agentAt = (id: string) => `/settings?tab=how&show=agents&agent=${id}`
+const HOW = '/what-it-can-do'
+const HOW_AGENTS = '/what-it-can-do?show=agents'
+const agentAt = (id: string) => `/what-it-can-do?show=agents&agent=${id}`
 
 interface Setup {
   readonly path?: string
@@ -53,7 +51,7 @@ function render({ path = HOW_AGENTS, me = ALICE, cards = CARDS, tools = TOOLS, c
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
         <MemoryRouter initialEntries={[path]}>
           <main>
-            <SettingsTabs now={new Date('2026-11-09T03:00:00Z')} />
+            <WhatItCanDoPage now={new Date('2026-11-09T03:00:00Z')} />
           </main>
         </MemoryRouter>
       </ApiProvider>
@@ -67,54 +65,92 @@ const dialogOf = (html: string) => /<dialog\b[\s\S]*<\/dialog>/.exec(/<main\b[\s
 const tileNames = (html: string) => [...html.matchAll(/<h3><a id="agent-tile-[^"]*"[^>]*>(.*?)<\/a>/g)].map((match) => match[1])
 const down = new ApiError(503, { message: 'The agent runtime is down.' })
 
-describe('the What it can do tab', () => {
-  const main = mainOf(render({ path: HOW }))
+/** The page's one line under its title, with the tags taken out and nothing put between the pieces. */
+const leadOf = (html: string) => (/<\/h1><p>([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '').replace(/<[^>]*>/g, '')
+const boxOf = (html: string, title: string) => text(new RegExp(`<section[^>]*>\\s*<h2[^>]*>${title}</h2>[\\s\\S]*?</section>`).exec(html)?.[0] ?? '')
 
-  it('opens first, with what the platform can do grouped as I can, the drafter too, and no Not yet group', () => {
-    expect(main).toContain('What the platform can do. An agent can use only what is listed under I can.')
+describe('What it can do', () => {
+  const html = render({ path: HOW })
+  const main = mainOf(html)
+
+  it('opens with its title, one line with the real counts as links, and two boxes', () => {
+    expect(/<h1\b[^>]*>(.*?)<\/h1>/.exec(html)?.[1]).toBe('What it can do')
+    expect(leadOf(html)).toBe('6 agents and 7 tools. An agent uses only what is listed here.')
+    expect(html).toMatch(/<a href="\/what-it-can-do\?show=agents"[^>]*>6 agents<\/a>/)
+    expect(html).toMatch(/<a href="\/what-it-can-do\?show=tools"[^>]*>7 tools<\/a>/)
     expect(main).not.toContain('software versioning')
-    expect(main.indexOf('I can')).toBeGreaterThan(-1)
-    for (const line of ['Read Jira tickets', 'Read Confluence pages', 'Sum up what I find', 'Check software for new releases on GitHub', 'Create a Jira ticket', 'Ask an Approver at an Ask an Approver step, with a notice in Teams', 'Draft an n8n workflow from your words']) expect(main).toContain(line)
-    const html = render({ path: HOW })
+    expect(main).toMatch(/Agents can .*Every workflow can/)
     expect(html).not.toContain('<details')
-    expect(main).not.toMatch(/Posts in Teams|Post messages in Teams|Close, edit, move|Not yet|can’t I do yet|Ask the team/)
     expect(tileNames(html)).toEqual([])
   })
 
-  it('names the agents that use a line by their card name, and says the platform does its own', () => {
-    expect(main).toContain('Used by Version checker.')
-    expect(main).toContain('Ask an Approver at an Ask an Approver step, with a notice in Teams The platform does this for every workflow.')
-    expect(main, 'the drafter drafts only what is asked').not.toContain('for an Approver to check The platform does this')
+  it('leaves a count out when it can’t be read, and never guesses one', () => {
+    expect(leadOf(render({ path: HOW, tools: down }))).toBe('6 agents. An agent uses only what is listed here.')
+    expect(leadOf(render({ path: HOW, tools: down, cards: down }))).toBe('An agent uses only what is listed here.')
+    expect(mainOf(render({ path: HOW, tools: down, cards: down }))).not.toMatch(/\d+ agents/)
   })
 
-  it('puts no Planned or roadmap words on any line', () => {
-    expect(main).not.toMatch(/\bPlanned\b|roadmap|ADR/i)
+  it('puts what agents do in Agents can, with the agent’s name on its line, the drafter too', () => {
+    const agents = boxOf(html, 'Agents can')
+    for (const line of ['Read Jira tickets', 'Check software for new releases on GitHub', 'Sum up what I find', 'Create a Jira ticket', 'Draft an n8n workflow from your words']) expect(agents).toContain(line)
+    expect(agents).toContain('Read Jira tickets Version checker')
+    expect(agents).not.toContain('Ask an Approver')
   })
 
-  it('says what is down or needs setup, with where to fix it', () => {
-    const html = render({ path: HOW, capabilities: TROUBLE })
-    const words = mainOf(html)
-    expect(words).toContain('Not working right now')
+  it('puts what the platform does for every workflow in its own box, with no sentence repeated on each line', () => {
+    const everyone = boxOf(html, 'Every workflow can')
+    expect(everyone).toContain('Ask an Approver at an Ask an Approver step, with a notice in Teams')
+    expect(everyone).toContain('Explain any workflow')
+    expect(everyone).not.toContain('Draft an n8n workflow')
+    expect(main).not.toContain('The platform does this for every workflow.')
+    expect(main).not.toContain('Used by')
+  })
+
+  it('puts no Planned, Not yet or roadmap words on the page', () => {
+    expect(main).not.toMatch(/\bPlanned\b|roadmap|ADR|Not yet|can’t I do yet|Posts in Teams|Close, edit, move/i)
+  })
+
+  it('draws a line that is not ready in a box of its own with its reason and fix, never as ready', () => {
+    const trouble = render({ path: HOW, capabilities: TROUBLE })
+    const words = mainOf(trouble)
+    expect(words).toContain('Not working right now.')
     expect(words).toContain('Last seen working today, 9:00')
     expect(words).toContain('Try again in a minute.')
-    expect(words).toContain('Needs setup')
-    expect(words).toContain('Draft an n8n workflow from your words No AI model is connected.')
-    expect(html).toContain('href="/settings?tab=systems"')
-    expect(html).toContain('href="/settings?tab=model"')
+    expect(words).toContain('No AI model is connected.')
+    expect(trouble).toContain('href="/settings?tab=systems"')
+    expect(trouble).toContain('href="/settings?tab=model"')
+    const lines = [...trouble.matchAll(/<(?:li|section)\b[^>]*data-capability="([^"]*)"[^>]*data-state="([^"]*)"/g)].map((match) => [match[1], match[2]])
+    expect(lines.length).toBeGreaterThan(0)
+    expect(boxOf(trouble, 'Agents can')).not.toContain('Draft an n8n workflow from your words')
+    for (const [, state] of lines) expect(['ready', 'needs_setup', 'down']).toContain(state)
+    const ready = new Set([...trouble.matchAll(/<li\b[^>]*data-capability="([^"]*)"/g)].map((match) => match[1]))
+    for (const [id, state] of lines) if (state !== 'ready') expect(ready.has(id), `${id} is not drawn as ready`).toBe(false)
   })
 
-  it('says it is not available when the registry is, and keeps the tabs', () => {
+  it('says it is not available when the registry is, and still gives the links', () => {
     const words = mainOf(render({ path: HOW, capabilities: down }))
     expect(words).toContain(CAPABILITIES_UNAVAILABLE_WORDS)
-    expect(words).toContain('Agents')
+    expect(leadOf(render({ path: HOW, capabilities: down }))).toContain('6 agents and 7 tools')
   })
 
-  it('opens an agent’s own address on the Agents tab', () => {
-    expect(tileNames(render({ path: '/settings?tab=how&agent=crd_version_checker' }))).toContain('Version checker')
+  it('opens an agent’s own address on the Agents view', () => {
+    expect(tileNames(render({ path: '/what-it-can-do?agent=crd_version_checker' }))).toContain('Version checker')
+  })
+
+  it('has a way back from the Agents and Tools views, and none on the page itself', () => {
+    expect(html).not.toMatch(/<a [^>]*href="\/what-it-can-do"/)
+    for (const path of [HOW_AGENTS, `${HOW}?show=tools`]) expect(render({ path })).toMatch(/<a [^>]*href="\/what-it-can-do"[^>]*>(?:<svg[\s\S]*?<\/svg>)?What it can do<\/a>/)
+  })
+
+  it('is not offered to an Approver who is not an Operator, who is sent Home', () => {
+    const forBob = render({ me: BOB })
+    expect(tileNames(forBob)).toEqual([])
+    expect(mainOf(forBob)).not.toContain('Platform agents')
+    expect(mainOf(forBob)).not.toContain('Agents can')
   })
 })
 
-describe('the Agents tab list', () => {
+describe('the Agents view', () => {
   it('shows the four platform agents and every card once, each with its tool count', () => {
     const html = render()
     expect(tileNames(html)).toEqual(['Planner', 'AI troubleshooter', 'Fix drafter', 'Scenario writer', 'Version checker', 'Weekly summary'])
@@ -129,19 +165,12 @@ describe('the Agents tab list', () => {
 
   it('links each tile to its own address', () => {
     const html = render()
-    expect(html).toContain('href="/settings?tab=how&amp;show=agents&amp;agent=crd_version_checker"')
-    expect(html).toContain('href="/settings?tab=how&amp;show=agents&amp;agent=planner"')
+    expect(html).toContain('href="/what-it-can-do?show=agents&amp;agent=crd_version_checker"')
+    expect(html).toContain('href="/what-it-can-do?show=agents&amp;agent=planner"')
   })
 
   it('is read only for an Operator, with no change controls', () => {
     expect(mainOf(render())).not.toMatch(/Suggest a change|Save as version|What should change/)
-  })
-
-  it('is not offered to an Approver who is not an Operator, who gets Connections instead', () => {
-    const forBob = render({ me: BOB })
-    expect(tileNames(forBob)).toEqual([])
-    expect(mainOf(forBob)).not.toContain('Platform agents')
-    expect(mainOf(forBob)).toContain('Connections')
   })
 })
 
@@ -172,7 +201,7 @@ describe('a card', () => {
     const dialog = dialogOf(render({ path: agentAt('crd_version_checker') }))
     expect(dialog).toMatch(/<h3>How it works<\/h3><ol\b[^>]*class="[^"]*steps[^"]*"[^>]*><li>/)
     // Vitest blanks a CSS import, so the rules are read from the file. base.css takes every list's numbers away.
-    const css = readFileSync(new URL('./HowItWorks.module.css', import.meta.url), 'utf8')
+    const css = readFileSync(new URL('./WhatItCanDo.module.css', import.meta.url), 'utf8')
     const rule = (selector: string) => new RegExp(`(^|\\n)${selector.replace(/[.:]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[2] ?? ''
     expect(rule('.steps')).toMatch(/list-style:\s*decimal;/)
     expect(rule('.steps li::marker')).toMatch(/color:\s*var\(--muted\);/)
@@ -189,31 +218,11 @@ describe('a card', () => {
   })
 
   it('tells the shell that the page moves focus itself once an agent that exists is asked for, and not otherwise', () => {
-    const heading = (path: string, me: Me = ALICE) => {
-      const session = createDevSession(null)
-      const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
-      queryClient.setQueryData(['me', session.cacheScope()], me)
-      queryClient.setQueryData(['agent-cards', session.cacheScope()], CARDS)
-      return (
-        /<h1\b[^>]*>/.exec(
-          renderToStaticMarkup(
-            <QueryClientProvider client={queryClient}>
-              <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
-                <MemoryRouter initialEntries={[path]}>
-                  <SettingsPage heading="Settings" lead="" now={new Date('2026-11-09T03:00:00Z')} />
-                </MemoryRouter>
-              </ApiProvider>
-            </QueryClientProvider>,
-          ),
-        )?.[0] ?? ''
-      )
-    }
+    const heading = (path: string, me: Me = ALICE) => /<h1\b[^>]*>/.exec(render({ path, me }))?.[0] ?? ''
     expect(heading(HOW)).not.toContain('data-page-moves-focus')
     expect(heading(agentAt('crd_version_checker'))).toContain('data-page-moves-focus')
     expect(heading(agentAt('planner'))).toContain('data-page-moves-focus')
     expect(heading(agentAt('crd_nothing')), 'a missing agent opens no dialog, so the heading takes focus').not.toContain('data-page-moves-focus')
-    expect(heading(agentAt('planner'), BOB), 'an Approver has no How it works').not.toContain('data-page-moves-focus')
-    expect(heading('/settings?tab=people&agent=planner'), 'another tab').not.toContain('data-page-moves-focus')
   })
 
   it('labels the dialog with its title', () => {
@@ -249,9 +258,9 @@ describe('a card', () => {
   })
 })
 
-describe('the Tools tab', () => {
+describe('the Tools view', () => {
   it('lists the focus tools by name and system, marks Create a Jira ticket as a write that waits for a yes, and names who uses each', () => {
-    const html = render({ path: `${HOW}&show=tools` })
+    const html = render({ path: `${HOW}?show=tools` })
     const main = mainOf(html)
     expect((html.match(/<li class="[^"]*" data-tool-id=/g) ?? []).length).toBe(7)
     expect(main).toContain('Tools that change data 1')
@@ -265,12 +274,12 @@ describe('the Tools tab', () => {
   })
 
   it('shows the tools behind every focus capability, the Jira and Confluence reads too', () => {
-    const html = render({ path: `${HOW}&show=tools` })
+    const html = render({ path: `${HOW}?show=tools` })
     for (const id of ['jira.search', 'jira.read_ticket', 'confluence.read_page', 'github.read_releases', 'jira.create_ticket']) expect(html).toContain(`data-tool-id="${id}"`)
   })
 
   it('lists the Maven Central, npm and vulnerability reads the Version checker does on the Software watchlist', () => {
-    const main = mainOf(render({ path: `${HOW}&show=tools` }))
+    const main = mainOf(render({ path: `${HOW}?show=tools` }))
     expect(main).toContain('Tools are how agents reach GitHub, Maven Central, npm, OSV, NVD, Jira and Confluence.')
     expect(main).toContain('Read Maven Central and npm Maven Central and npm')
     expect(main).toContain('Look up known vulnerabilities in packages OSV and NVD')
@@ -278,21 +287,21 @@ describe('the Tools tab', () => {
   })
 
   it('gives each tool its health from the registry, and says what is down', () => {
-    const ok = mainOf(render({ path: `${HOW}&show=tools` }))
+    const ok = mainOf(render({ path: `${HOW}?show=tools` }))
     expect(ok).toContain('Ready. Last seen working today, 9:00.')
     expect(ok).not.toContain('Not working right now')
-    const bad = mainOf(render({ path: `${HOW}&show=tools`, capabilities: TROUBLE }))
+    const bad = mainOf(render({ path: `${HOW}?show=tools`, capabilities: TROUBLE }))
     // The registry's own words, which name the AI model when its calls fail rather than the system the tool reads (#476).
     expect(bad).toContain('Not working right now. Jira is not answering. Last seen working today, 9:00.')
   })
 
   it('offers no Draft button and no request for new tools', () => {
-    const html = render({ path: `${HOW}&show=tools` })
+    const html = render({ path: `${HOW}?show=tools` })
     expect(mainOf(html)).not.toMatch(/Draft|Ask the team|new tools/)
   })
 
   it('leaves out a health line while the registry is not there', () => {
-    expect(mainOf(render({ path: `${HOW}&show=tools`, capabilities: down }))).not.toContain('Ready.')
+    expect(mainOf(render({ path: `${HOW}?show=tools`, capabilities: down }))).not.toContain('Ready.')
   })
 })
 
@@ -306,7 +315,7 @@ describe('when the agent runtime is down', () => {
   })
 
   it('says it on the Tools tab too, with no tool rows and no cards below to point at', () => {
-    const html = render({ path: `${HOW}&show=tools`, tools: down })
+    const html = render({ path: `${HOW}?show=tools`, tools: down })
     const main = mainOf(html)
     expect(main).toContain(toolsUnavailableWords(false))
     expect(main).not.toContain('below')
