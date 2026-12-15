@@ -1513,7 +1513,7 @@ const sbxOn = () => SBX !== 'none';
    for a second Admin, whom the sketch has no screen for: "Erin confirms" in the bar. */
 const CHOICES = {
   always: ['Always ask', 'An Approver checks every workflow before it goes live.'],
-  risk: ['Ask by risk', 'A workflow that only reads and reports goes live without an Approver. Any other waits for one.'],
+  risk: ['Ask by risk', 'A workflow that only reads and reports can go live without an Approver. Any other waits for one.'],
   off: ['Off', 'Workflows go live as soon as an Operator deploys them, and nobody else looks first.'],
 };
 const apprIs = (choice, over = {}) => ({ choice, on: choice !== 'off', pick: null, wait: false, log: [], ...over });

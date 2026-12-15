@@ -476,8 +476,12 @@ async def test_whoever_chose_where_a_tell_goes_counts_as_connecting_it(
     assert "Teams" not in await systems.connectors()
     await p.connect("tell", flow(B), email_to=ben, by=BOB)
     assert await chose() == {"alice", "bob", "carol"}, "the list is still the one Carol set"
+    await p.connect("tell", flow(A), email_to=["dan@example.test", "BEN@example.test"], by=BOB)
+    assert await chose() == {"alice", "bob", "carol"}, "one Carol added is still on it"
+    await p.connect("tell", flow(B), email_to=["dan@example.test"], by=ALICE)
+    assert await chose() == {"alice", "bob", "carol"}, "one saved with her is still on it"
     await p.connect("tell", flow(A), email_to=ana, by=BOB)
-    assert await chose() == {"bob"}, "a new flow and a new list, both Bob's"
+    assert await chose() == {"bob"}, "a new flow, and nobody from the list before"
 
 
 async def test_a_tell_saved_before_that_was_kept_names_everyone_it_still_knows(

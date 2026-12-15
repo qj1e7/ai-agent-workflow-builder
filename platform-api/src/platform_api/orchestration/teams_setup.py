@@ -148,8 +148,8 @@ class Connected:
     renewed_by_name: str | None = None
     renewed_at: datetime | None = None
     chosen_by: frozenset[UserId] = frozenset()
-    """Everyone who chose where its posts go: who saved it since the flow or the email list last
-    changed (ADR 0070, section 2)."""
+    """Everyone who chose where its posts go: who saved it since the flow changed and nobody on
+    the email list before was left (ADR 0070, section 2)."""
 
 
 type NotConnectedWhy = Literal["none", "cant_open", "host_not_listed"]
@@ -684,8 +684,10 @@ class TeamsSetup:
             kept = same and row is not None
             renewed = same and isinstance(was, Connected) and was.url != address.url
             connected = (row["connected_by"], row["connected_at"]) if kept and row else None
-            # A new flow with the list it had before still goes to whoever put people on that list.
-            stays = row is not None and (same or email_to == was.email_to)
+            # A new flow still sends to anyone left on the list it had, so whoever put them there
+            # counts until nobody on it is left.
+            listed = {e.lower() for e in (row["email_to"] if row else ())}
+            stays = same or not listed.isdisjoint(e.lower() for e in email_to)
             chosen_by = sorted({*(row["chosen_by"] if stays and row else ()), person.user_id})
             renewal = (
                 (person.user_id, uow.now)

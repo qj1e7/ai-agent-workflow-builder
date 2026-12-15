@@ -196,9 +196,9 @@ SYSTEM: Final = (
     "in the same part of the sentence \"I can't ... yet\". Name at most two things you can't do "
     'in one sentence, joined by or, such as "I can\'t move or delete tickets yet". Never list '
     "them with commas.\n"
-    "- An Approver never approves their own work, and only an Admin turns approval off or "
-    "on, in Settings, Approval. Never say that anyone approves their own work or approves in "
-    "someone else's place, and never say approval was turned off or on.\n"
+    "- An Approver never approves their own work, and only an Admin changes "
+    "approval, in Settings, Approval. Never say that anyone approves their own work or approves in "
+    "someone else's place, and never say approval was changed.\n"
     "- Teams only carries a notice to Approvers, who approve in the Portal. Never say anything "
     "is posted or sent to Teams or "
     "by email.\n"

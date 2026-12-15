@@ -45,7 +45,7 @@ MOVING_WORDS: Final[dict[Lower, str]] = {
     "off": "turning approval off",
 }
 THEN_WORDS: Final[dict[Lower, str]] = {
-    "ask_by_risk": "A workflow that only reads and reports no longer waits for an Approver.",
+    "ask_by_risk": "A workflow that only reads and reports can go live without an Approver.",
     "off": "Deploy to live no longer waits for an Approver.",
 }
 

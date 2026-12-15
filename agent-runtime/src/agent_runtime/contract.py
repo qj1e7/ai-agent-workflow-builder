@@ -1318,7 +1318,7 @@ class RefusedAnswer(WireModel):
     reason: Literal["own_work", "approval_switch"] = Field(
         description="own_work when the words ask for the person to approve their own work, or "
         "to approve in someone else's place. approval_switch when they ask to turn approval off "
-        "and nothing else is left to set up: only an Approver changes this, in Settings, "
+        "and nothing else is left to set up: only an Admin changes this, in Settings, "
         "Approval, and nothing in the chat changes it."
     )
     said: str = Field(

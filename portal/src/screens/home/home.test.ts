@@ -296,7 +296,7 @@ describe('each item in words', () => {
     const byRisk = as({ kind: 'approval', about_name: null, on: true, summary: 'Move to Ask by risk', asked_by_name: 'Bob' })
     expect(wordsOf(byRisk, NOW)).toMatchObject({
       title: 'Confirm moving to Ask by risk',
-      note: 'A workflow that only reads and reports would go live without an Approver. The request ends after 24 hours.',
+      note: 'A workflow that only reads and reports could go live without an Approver. The request ends after 24 hours.',
     })
     expect(lineOf(byRisk, NOW)).toMatchObject({ subject: 'Bob', rest: 'asked to move approval to Ask by risk' })
     expect(actionsOf(byRisk)).toEqual(actionsOf(off))

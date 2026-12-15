@@ -11,7 +11,7 @@ import styles from './Settings.module.css'
 /** The three choices in the order a person reads them, from the most asked to the least (ADR 0070, section 1). */
 export const CHOICES: readonly { readonly id: ApprovalChoice; readonly name: string; readonly does: string }[] = [
   { id: 'always_ask', name: 'Always ask', does: 'An Approver checks every workflow before it goes live.' },
-  { id: 'ask_by_risk', name: 'Ask by risk', does: 'A workflow that only reads and reports goes live without an Approver. Any other waits for one.' },
+  { id: 'ask_by_risk', name: 'Ask by risk', does: 'A workflow that only reads and reports can go live without an Approver. Any other waits for one.' },
   { id: 'off', name: 'Off', does: 'Workflows go live as soon as an Operator deploys them, and nobody else looks first.' },
 ]
 export const CONTROL_NAME = 'Approval before a workflow goes live'

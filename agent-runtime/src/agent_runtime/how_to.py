@@ -20,10 +20,13 @@ HOW_TO: Final = (
     "A card you leave stays as a draft by itself. It shows on Workflows marked Draft, and "
     "opening it brings the card back to the chat.",
     "A workflow goes live only through Send for approval, which asks an Approver who didn't "
-    "make it. While approval is off, the button reads Deploy to live.",
+    "make it. When it needs no Approver, the button reads Deploy to live.",
+    "Settings, Approval has three choices. Always ask has an Approver check every workflow "
+    "before it goes live. Under Ask by risk, one that only reads and reports can go live without "
+    "an Approver. Off asks nobody.",
     "A run waits for an Approver only at an Ask an Approver step. The card puts one before each "
     "write unless you ask for none.",
-    "An Approver never approves their own work, and only an Admin turns approval off or on, in "
+    "An Approver never approves their own work, and only an Admin changes approval, in "
     "Settings, Approval.",
     "Operators set up and change workflows, and Approvers approve or decline requests.",
     "The rail on the left opens Chat, Workflows and the Watchlist.",

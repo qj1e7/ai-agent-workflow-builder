@@ -236,7 +236,7 @@ function confirmationWords(item: ConfirmationItem, now: Date): ItemWords {
       title: item.on ? 'Confirm moving to Ask by risk' : 'Confirm turning approval off',
       meta,
       lines: [],
-      note: `${item.on ? 'A workflow that only reads and reports would go live without an Approver.' : 'Deploy to live would no longer wait for an Approver.'} The request ends after 24 hours.`,
+      note: `${item.on ? 'A workflow that only reads and reports could go live without an Approver.' : 'Deploy to live would no longer wait for an Approver.'} The request ends after 24 hours.`,
       why: null,
     }
   }

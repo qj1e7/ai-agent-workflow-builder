@@ -1938,12 +1938,29 @@ def test_orchestration_migration_0050_keeps_on_and_off_and_a_waiting_request(
                 ]
             upgrade("orchestration", postgres.owner)
             conn.execute("UPDATE orchestration.approval_control SET choice = 'ask_by_risk'")
+            conn.execute(
+                "INSERT INTO orchestration.confirmations (id, kind, change, digest, asked_by,"
+                " asked_at) VALUES ('cfm_risk', 'approval', '{\"choice\": \"ask_by_risk\"}',"
+                " 'sha256:seen', 'bob', %s)",
+                (NOW,),
+            )
+            conn.execute(
+                "INSERT INTO orchestration.settings_changes (changed_at, area, changed_by,"
+                " confirmation_id, summary) VALUES (%s, 'approval', 'bob', 'cfm_risk', 'Both.')",
+                (NOW,),
+            )
             downgrade("orchestration", postgres.owner, "0049")
+            kept = "SELECT confirmation_id FROM orchestration.settings_changes WHERE summary = %s"
+            assert conn.execute(kept, ("Both.",)).fetchall() == [(None,)], (
+                "the history still says who chose it"
+            )
+            assert conn.execute(read.format("id", "confirmations")).fetchall() == [("cfm_off",)]
             assert conn.execute(read.format("is_on", "approval_switch")).fetchall() == [(True,)], (
                 "Ask by risk goes back to on, the safe side"
             )
         finally:
             upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.settings_changes WHERE summary = 'Both.'")
             conn.execute("DELETE FROM orchestration.approval_control")
             conn.execute("DELETE FROM orchestration.confirmations")
 

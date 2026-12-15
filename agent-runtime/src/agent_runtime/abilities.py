@@ -367,13 +367,13 @@ CAPABILITIES: Final = (
         short="Confluence changes",
         instead="I can create a Jira ticket.",
     ),
-    # The approval switch (ADR 0061): every way to go live reads it since DG6, so the Portal
-    # shows its tab in Settings and the banner while it is off. A platform duty, since an Admin
+    # The approval control (ADR 0070): every way to go live reads it, so the Portal shows its
+    # tab in Settings and the banner while it is off. A platform duty, since an Admin
     # changes it in Settings, never in the chat (ADR 0069), and no short words, so What I can do
     # is unchanged.
     _ready(
         "approval.switch",
-        "Only an Admin turns approval for Deploy to live off or on, in Settings, Approval",
+        "Only an Admin chooses how approval for Deploy to live works, in Settings, Approval",
         "none",
         None,
         None,

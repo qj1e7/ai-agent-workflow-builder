@@ -406,7 +406,7 @@ async def test_ask_by_risk_takes_two_admins_and_shows_no_banner(lab: Lab):
     assert (await lab.call("carol", "GET", "/api/v1/me")).json()["approval_off"] is None
     assert [c["summary"] for c in await lab.history()] == [
         "Alice confirmed moving to Ask by risk, as Bob asked. A workflow that only reads and "
-        "reports no longer waits for an Approver.",
+        "reports can go live without an Approver.",
         "Bob asked to move to Ask by risk. Another Admin must confirm within 24 hours.",
     ]
 
