@@ -58,9 +58,9 @@ export async function watchGlows(page: Page): Promise<void> {
   })
 }
 
-/** How many hand-off tokens (the stage's `ride` animation) the page has started since `watchGlows`. */
+/** How many hand-off tokens (the stage's `ride` animation, which the build names `_ride_` and a hash) the page has started since `watchGlows`. */
 export function glowsStarted(page: Page): Promise<number> {
-  return page.evaluate(() => ((window as unknown as { animationsStarted?: string[] }).animationsStarted ?? []).filter((name) => name === 'ride').length)
+  return page.evaluate(() => ((window as unknown as { animationsStarted?: string[] }).animationsStarted ?? []).filter((name) => /(^|_)ride(_|$)/.test(name)).length)
 }
 
 /** The waiting gate's ring: whether its pulse runs now, or is paused (the tab is hidden or the stage is out of view). */

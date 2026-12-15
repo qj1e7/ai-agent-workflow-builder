@@ -23,8 +23,8 @@ const REACHED: ReadonlySet<StepState> = new Set(['now', 'wait', 'done', 'err', '
 export const reached = (state: StepState): boolean => REACHED.has(state)
 
 /**
- * A wire: the track between two steps, or the Planner's hand-off to an agent (violet) or to the gate (amber). A track to a step not
- * reached is dashed.
+ * A wire: the track between two steps, or the Planner's hand-off to an agent (violet) or to the gate (amber). A wire to a step not
+ * reached is dashed, and nothing rides it.
  */
 export type WireKind = 'track' | 'ai' | 'gate' | 'todo'
 
@@ -79,16 +79,19 @@ export function plannerFaceOf(phase: Phase['state'], tookPart: boolean): FaceSta
 }
 
 function wireOf(station: Station, index: number): Wire | null {
-  if (!reached(station.state) || index === 0) return null
+  if (station.state === 'skip' || index === 0) return null
   const gate = station.spot.at === 'gate'
   const agent = station.spot.at === 'agent' && station.agent !== null && station.agent.id !== 'planner'
   if (!gate && !agent) return null
-  const kind: WireKind = gate ? 'gate' : 'ai'
+  const kind: WireKind = !reached(station.state) ? 'todo' : gate ? 'gate' : 'ai'
   return { id: `plan:${index}`, kind, from: 'planner', to: index }
 }
 
-/** The stage for a run line, or null when the line is empty or too long and the plain step line draws it. */
-export function stageOf(stations: readonly Station[]): StageModel | null {
+/**
+ * The stage for a run line, or null when the line is empty or too long and the plain step line draws it. A run the Planner took no part
+ * in has no wires from it, since it handed nothing on.
+ */
+export function stageOf(stations: readonly Station[], plannerTookPart = true): StageModel | null {
   if (stations.length === 0 || stations.length > MAX_STAGE_STEPS) return null
   const nodes = stations.map(
     (station): StageNode => ({
@@ -106,7 +109,7 @@ export function stageOf(stations: readonly Station[]): StageModel | null {
   const wires = stations.flatMap((station, index): Wire[] => {
     if (index === 0) return []
     const track: Wire = { id: `track:${index}`, kind: reached(station.state) ? 'track' : 'todo', from: index - 1, to: index }
-    const plan = wireOf(station, index)
+    const plan = plannerTookPart ? wireOf(station, index) : null
     return plan ? [track, plan] : [track]
   })
   return { nodes, wires }
@@ -149,24 +152,25 @@ export interface Play {
   readonly delay: number
   /** When the work is in the step, after the ride. Null when no work was handed on. */
   readonly arrive: number | null
-  /** When the ring starts to close, for a step that is done or stopped. */
+  /** When the ring starts to close, for a step that is done or stopped. Between `arrive` and `close` the step shows it is at work. */
   readonly close: number | null
 }
 
 /** The time a hand-off takes, token and line together. */
 export const TRAVEL = 0.6
-/** The ring closes this long after the work arrives, for as long as the sketch's one-off reactions take (--dur-success), and the tick follows. */
+/** When a step ends as the page hears of it, its ring closes this long after the work arrives. */
 const CLOSE_AFTER = 0.05
+/** The ring takes as long to close as the sketch's one-off reactions (--dur-success), and the tick follows. */
 export const CLOSE = 0.56
 export const TICK_AFTER = 0.35
 
-/** The stage plays once when it opens, in about five seconds however many steps there are: the pace slows down to fit six. */
-const OPENING = 5
+/** The stage plays once when it opens, in about five seconds however many steps there are: a step works for less time when there are more. */
+const OPENING = 5.5
 const FIRST_STEP_CLOSES = 0.2
 const FIRST_HAND_OFF = 0.8
 const PERIOD_MAX = 1.2
-/** After the last hand-off leaves: its ride, the ring closing and the tick. */
-const SETTLE = TRAVEL + CLOSE_AFTER + CLOSE + 0.2
+/** After the last step's work: its ring closing and the tick. */
+const SETTLE = CLOSE + 0.2
 
 const AT_WORK: ReadonlySet<StepState> = new Set(['now', 'wait'])
 const closes = (state: StepState): boolean => state === 'done' || state === 'err'
@@ -184,7 +188,9 @@ function handsInto(stage: StageModel, index: number): string[] {
 export function playsOf(stage: StageModel, before: Readonly<Record<string, StepState>> | null, epoch: number): Play[] {
   const opening = before === null
   const reachedAfter = stage.nodes.filter((node, index) => index > 0 && reached(node.state)).length
-  const period = reachedAfter > 1 ? Math.min(PERIOD_MAX, (OPENING - FIRST_HAND_OFF - SETTLE) / (reachedAfter - 1)) : PERIOD_MAX
+  const period = Math.min(PERIOD_MAX, (OPENING - FIRST_HAND_OFF - SETTLE) / Math.max(1, reachedAfter))
+  // Each ring closes as the work leaves for the next step.
+  const work = opening ? period - TRAVEL : CLOSE_AFTER
   let leave = 0
   return stage.nodes.flatMap((node, index): Play[] => {
     const prior = before?.[node.key]
@@ -198,7 +204,7 @@ export function playsOf(stage: StageModel, before: Readonly<Record<string, StepS
     const hands = handed ? handsInto(stage, index) : []
     const delay = opening && hands.length > 0 ? FIRST_HAND_OFF + leave++ * period : 0
     const arrive = hands.length > 0 ? delay + TRAVEL : null
-    const close = !closes(node.state) ? null : arrive === null ? 0 : arrive + CLOSE_AFTER
+    const close = !closes(node.state) ? null : arrive === null ? 0 : arrive + work
     if (arrive === null && close === null) return []
     return [{ key, node: node.key, state: node.state, hands, delay, arrive, close }]
   })
@@ -215,8 +221,6 @@ export function stoppedAt(stations: readonly Station[]): number | null {
   const index = stations.findIndex((station) => station.state === 'err')
   return index < 0 ? null : (index + 0.5) / stations.length
 }
-
-
 
 const HUB = 112
 const RISE = 44

@@ -162,7 +162,7 @@ function Node({ node, size, play, beat, moving, stopNote }: NodeProps) {
   const Picture = STEP_ICON[node.icon]
   const mark = node.state === 'done' || node.state === 'err'
   const face = useAfter<FaceState>(node.face, moving ? faceDelay(play, node.state) : 0, 'idle')
-  const times = play ? ({ '--arrive': seconds(play.arrive ?? 0), '--close': seconds(play.close ?? 0), '--tick': seconds((play.close ?? 0) + TICK_AFTER) } as CSSProperties) : undefined
+  const times = play ? ({ '--arrive': seconds(play.arrive ?? 0), '--close': seconds(play.close ?? 0), '--work': seconds(Math.max(0, (play.close ?? 0) - (play.arrive ?? 0))), '--tick': seconds((play.close ?? 0) + TICK_AFTER) } as CSSProperties) : undefined
   const fx = play?.key ?? 'rest'
   return (
     <li
@@ -222,8 +222,12 @@ interface WireProps {
 function WireDraw({ wire, stage, geometry, play, moving, clip }: WireProps) {
   const planner = wire.from === 'planner'
   const into = stage.nodes[wire.to]
+  const line = planner ? geometry.plan(wire.to) : geometry.track(wire.to)
+  const head = planner ? geometry.planHead(wire.to) : geometry.trackHead(wire.to)
   const ridden = moving && play !== null && play.hands.includes(wire.id)
-  const flowing = moving && !planner && (into?.state === 'now' || into?.state === 'wait')
+  // Arrows flow into a step for as long as it is at work or waits, and for the moment it works while the stage plays a step that has ended.
+  const worked = ridden && !planner && play.close !== null
+  const flowing = moving && !planner && (into?.state === 'now' || into?.state === 'wait' || worked)
   const flow = flowing ? geometry.flow(wire.to) : null
   const shows = planner ? geometry.planShows : geometry.trackShows(wire.to)
   return (
@@ -231,11 +235,17 @@ function WireDraw({ wire, stage, geometry, play, moving, clip }: WireProps) {
       className={cx(styles['wire'], planner && styles[wire.kind], ridden && styles['ridden'])}
       data-link={planner ? undefined : LINK_INTO[into?.state ?? 'todo']}
       data-hand={planner ? wire.kind : undefined}
-      style={ridden && play ? ({ '--arrive': seconds(play.arrive ?? 0) } as CSSProperties) : undefined}
+      data-worked={worked || undefined}
+      style={ridden && play ? ({ '--arrive': seconds(play.arrive ?? 0), '--work': seconds((play.close ?? 0) - (play.arrive ?? 0)), '--tone': toneOf(stage, wire) === 'wait' ? 'var(--wait-line)' : 'var(--run)' } as CSSProperties) : undefined}
     >
-      {ridden && !planner ? <path className={styles['ghost']} d={geometry.track(wire.to)} /> : null}
-      <path className={styles['line']} d={planner ? geometry.plan(wire.to) : geometry.track(wire.to)} />
-      <path className={styles['head']} d={planner ? geometry.planHead(wire.to) : geometry.trackHead(wire.to)} />
+      {ridden ? (
+        <g className={styles['ghost']}>
+          <path d={line} />
+          <path d={head} />
+        </g>
+      ) : null}
+      <path className={styles['line']} d={line} />
+      <path className={styles['head']} d={head} />
       {flow ? (
         <g className={styles['flowing']}>
           <clipPath id={`${clip}f`}>
@@ -269,7 +279,7 @@ function WireDraw({ wire, stage, geometry, play, moving, clip }: WireProps) {
 interface RunStageProps {
   /** The run's own state, the one its pill says. The Planner's face follows it. */
   readonly phase: Phase['state']
-  /** Whether the Planner took part in the run. When it did not, its face shows no state, so it never contradicts the steps. Defaults to true. */
+  /** Whether the Planner took part in the run. When it did not, its face shows no state and no line leaves it, so it claims no work it never did. Defaults to true. */
   readonly plannerTookPart?: boolean
   /** One sentence under the stopped step. The run page leaves it out, since the AI troubleshooter's card under the stage says why. */
   readonly stopNote?: string | null
@@ -287,7 +297,7 @@ interface RunStageProps {
  * and after that only what changed moves. With reduced motion nothing moves and the same words and shapes say the same.
  */
 export function RunStage({ stations, arrivedLive, phase, stopNote, plannerTookPart = true }: RunStageProps) {
-  const stage = stageOf(stations)
+  const stage = stageOf(stations, plannerTookPart)
   const sig = sigOf(stations, phase)
   const [seen, setSeen] = useState<Seen>(() => seenOf(stations, stage, phase, null))
   if (seen.sig !== sig) setSeen(seenOf(stations, stage, phase, seen))
@@ -321,7 +331,7 @@ export function RunStage({ stations, arrivedLive, phase, stopNote, plannerTookPa
       >
         <svg className={styles['wires']} width={width} height={geometry.height} aria-hidden="true" focusable="false">
           {stage.wires.map((wire) => (
-            <WireDraw key={wire.id} wire={wire} stage={stage} geometry={geometry} play={playOf(stage.nodes[wire.to]?.key ?? '')} moving={moving} clip={`${base}${wire.id.replace(':', '')}`} />
+            <WireDraw key={`${wire.id}:${String(seen.run)}`} wire={wire} stage={stage} geometry={geometry} play={playOf(stage.nodes[wire.to]?.key ?? '')} moving={moving} clip={`${base}${wire.id.replace(':', '')}`} />
           ))}
           {moving && seen.light ? <path key={seen.light.key} className={styles['light']} d={geometry.span} pathLength={100} style={{ '--dl': seconds(seen.light.delay) } as CSSProperties} /> : null}
         </svg>

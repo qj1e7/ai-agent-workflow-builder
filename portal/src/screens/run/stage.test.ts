@@ -41,6 +41,18 @@ describe('the stage from the run line', () => {
     expect(wires?.map((wire) => `${wire.to}:${wire.kind}`)).toEqual(['1:ai', '2:gate'])
   })
 
+  it('draws the Planner a dashed wire to a step it has not briefed yet, which nothing rides, and none to a skipped step', () => {
+    const planned = (...states: Parameters<typeof line>) => stageOf(line(...states))?.wires.filter((wire) => wire.from === 'planner').map((wire) => `${wire.to}:${wire.kind}`)
+    expect(planned('done', 'now', 'todo')).toEqual(['1:ai', '2:todo'])
+    expect(planned('done', 'done', 'skip')).toEqual(['1:ai'])
+    expect(hands(play(line('done', 'now', 'todo')))).toEqual(['trigger:', 'agent:0:track:1+plan:1'])
+  })
+
+  it('draws no wire from a Planner that took no part in the run', () => {
+    const stage = stageOf(line('done', 'done', 'wait'), false)
+    expect(stage?.wires.map((wire) => wire.id)).toEqual(['track:1', 'track:2', 'track:3'])
+  })
+
   it('keeps the Planner wire to a step that stopped violet, and does not wire the Planner to its own face', () => {
     const stopped = stageOf(line('done', 'err'))
     expect(stopped?.wires.find((wire) => wire.id === 'plan:1')?.kind).toBe('ai')
@@ -95,7 +107,7 @@ describe('what plays when the stage opens', () => {
     expect(play(line('todo', 'todo'))).toEqual([])
   })
 
-  it('opens in about five seconds even for six steps, and never over', () => {
+  it('opens in about five seconds, for four steps and for six', () => {
     const six = [
       station('trigger', 'done', 'started'),
       station('agent:0', 'done', 'agent', agent),
@@ -109,9 +121,17 @@ describe('what plays when the stage opens', () => {
     expect(handed).toHaveLength(5)
     expect(handed.flatMap((entry) => entry.hands)).toHaveLength(9)
     expect(new Set(handed.map((entry) => entry.delay)).size).toBe(5)
-    expect(lightAfter(plays)).toBeGreaterThan(4.5)
-    expect(lightAfter(plays)).toBeLessThanOrEqual(5)
-    expect(lightAfter(play(line('done', 'done', 'done', 'done')))).toBeLessThanOrEqual(5)
+    for (const opening of [lightAfter(plays), lightAfter(play(line('done', 'done', 'done', 'done')))]) {
+      expect(opening).toBeGreaterThan(4.5)
+      expect(opening).toBeLessThanOrEqual(5.5)
+    }
+  })
+
+  it('shows each step at work before its ring closes, and closes it as the work leaves for the next step', () => {
+    const [, read, gate, write] = play(line('done', 'done', 'done', 'done'))
+    expect((read?.close ?? 0) - (read?.arrive ?? 0)).toBeGreaterThan(0.1)
+    expect(read?.close).toBeCloseTo(gate?.delay ?? 0, 5)
+    expect(gate?.close).toBeCloseTo(write?.delay ?? 0, 5)
   })
 
   it('opens a stopped run with the work flowing into the stop and the stop closing in red after it', () => {

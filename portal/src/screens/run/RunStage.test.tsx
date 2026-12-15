@@ -157,17 +157,20 @@ describe('motion', () => {
 
   it('gives every line an arrowhead, whatever state it is in', () => {
     withReducedMotion(true)
-    expect(heads(stage(line('done', 'now', 'todo', 'todo'), 'working'))).toBe(4)
-    expect(heads(stage(line('done', 'err', 'todo', 'todo'), 'failed'))).toBe(4)
+    expect(heads(stage(line('done', 'now', 'todo', 'todo'), 'working'))).toBe(5)
+    expect(heads(stage(line('done', 'err', 'todo', 'todo'), 'failed'))).toBe(5)
   })
 
-  it('draws the arrows into a step at work, and slower into a gate that waits, and into no other', () => {
+  it('keeps arrows flowing into a step at work and a gate that waits, and shows them for a moment into a step that has ended', () => {
     withReducedMotion(false)
     const marching = (html: string) => html.match(/<path class="[^"]*march[^"]*"/g)?.length ?? 0
-    expect(marching(stage(line('done', 'now', 'todo', 'todo'), 'working'))).toBe(1)
-    expect(marching(stage(line('done', 'done', 'wait', 'todo'), 'awaiting_approval'))).toBe(1)
-    expect(marching(stage(line('done', 'done', 'done', 'done')))).toBe(0)
-    expect(marching(stage(line('done', 'err', 'todo', 'todo'), 'failed'))).toBe(0)
+    const worked = (html: string) => html.match(/data-worked/g)?.length ?? 0
+    const keepFlowing = (html: string) => marching(html) - worked(html)
+    expect(keepFlowing(stage(line('done', 'now', 'todo', 'todo'), 'working'))).toBe(1)
+    expect(keepFlowing(stage(line('done', 'done', 'wait', 'todo'), 'awaiting_approval'))).toBe(1)
+    expect(keepFlowing(stage(line('done', 'done', 'done', 'done')))).toBe(0)
+    expect(worked(stage(line('done', 'done', 'done', 'done')))).toBe(3)
+    expect(keepFlowing(stage(line('done', 'err', 'todo', 'todo'), 'failed'))).toBe(0)
     withReducedMotion(true)
     expect(marching(stage(line('done', 'now', 'todo', 'todo'), 'working'))).toBe(0)
   })

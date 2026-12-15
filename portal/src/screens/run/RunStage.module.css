@@ -332,6 +332,7 @@
   --c: var(--stop);
 }
 
+.wire.todo,
 .wire[data-link='todo'],
 .wire[data-link='dead'] {
   --c: var(--stage-dim);
@@ -346,6 +347,7 @@
   stroke-dasharray: 6 6;
 }
 
+.wire.todo .line,
 .wire[data-link='todo'] .line,
 .wire[data-link='dead'] .line {
   stroke-dasharray: 5 6;
@@ -387,18 +389,39 @@
 /* A hand-off: the line fills behind the token at its pace, then gives way to the line as the step has it. */
 .ghost {
   stroke: var(--stage-dim);
-  stroke-dasharray: 5 6;
   stroke-width: 2;
   animation: release var(--dur-small) linear var(--arrive) forwards;
 }
 
+.ghost > :first-child {
+  stroke-dasharray: 5 6;
+}
+
+/* While the stage plays a step that has ended, the arrows flow only between the work arriving and the ring closing. */
+.wire[data-worked] .flowing {
+  stroke: var(--tone);
+  opacity: 0;
+  animation: hold var(--work) linear var(--arrive);
+}
+
+.wire[data-worked] .march {
+  animation: march 0.7s linear var(--arrive) 2;
+}
+
 .ridden .line,
-.ridden .flowing {
+.ridden:not([data-worked]) .flowing {
   animation: unveil var(--dur-small) ease-out var(--arrive) backwards;
 }
 
 .ridden .head {
   animation: unveil var(--dur-small) ease-out calc(var(--arrive) - var(--dur-panel)) backwards;
+}
+
+/* A line into a stop turns red when the step stops, not while it still works. */
+.wire[data-worked][data-link='stop'] .line,
+.wire[data-worked][data-link='stop'] .head,
+.wire[data-worked][data-link='stop'] .ghost {
+  animation-delay: calc(var(--arrive) + var(--work));
 }
 
 .fill {
@@ -511,6 +534,40 @@
 .st[data-arrive] .work,
 .st[data-arrive] .halo {
   animation: unveil var(--dur-small) ease-out var(--arrive) backwards;
+}
+
+/* The same moment on the step itself: its ring turns, or the gate's shows amber, until the ring closes. */
+.st[data-arrive][data-close] .work {
+  opacity: 0;
+  animation: hold var(--work) linear var(--arrive);
+}
+
+.st[data-arrive][data-close] .live {
+  stroke: var(--run);
+  opacity: 0.35;
+}
+
+.st[data-arrive][data-close] .spin {
+  opacity: 1;
+  animation: turn 1.3s linear var(--arrive);
+}
+
+.gate[data-arrive][data-close] .live {
+  stroke: var(--wait-line);
+  opacity: 1;
+}
+
+.gate[data-arrive][data-close] .spin {
+  opacity: 0;
+}
+
+/* What a step found, wrote or waits for shows once the work is there. */
+.st[data-arrive] .under {
+  animation: unveil var(--dur-small) ease-out var(--arrive) backwards;
+}
+
+.st[data-close] .under {
+  animation: unveil var(--dur-small) ease-out var(--tick) backwards;
 }
 
 .st[data-close].err .tint,
