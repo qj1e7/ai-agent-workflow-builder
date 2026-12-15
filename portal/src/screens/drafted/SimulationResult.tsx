@@ -127,7 +127,16 @@ export function SimulationResult({ simulation, tryAgain = null, onWorkflowPage =
     case 'not_started':
       return (
         <div className={styles['simulation']} data-simulation>
-          <p className={styles['said']}>{NOT_STARTED}</p>
+          {line ? (
+            <p className={styles['untriedLine']}>
+              <svg className={styles['openCircle']} viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+                <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              </svg>
+              {NOT_STARTED}
+            </p>
+          ) : (
+            <p className={styles['said']}>{NOT_STARTED}</p>
+          )}
           {again('Try it now')}
         </div>
       )

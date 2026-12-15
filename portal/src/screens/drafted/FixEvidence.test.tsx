@@ -156,7 +156,7 @@ describe('the approval page for a fix', () => {
     const waits = draw({ ...approved, after_yes: { state: 'approved', words: 'An Approver approved it. Deploy it to live to try the fix with a test run, which writes nothing.' } })
     expect(text(waits)).toContain('Approved by Bob. An Approver approved it. Deploy it to live to try the fix with a test run, which writes nothing.')
     expect(text(waits)).not.toContain('Setting it up')
-    expect(links(waits), 'Deploy to live is on the run’s page').toEqual([['Open the run', `/runs/${EVIDENCE.run_id}`]])
+    expect(links(waits), 'Deploy to live is on the run’s page').toEqual([['Workflows', '/workflows'], ['Open the run', `/runs/${EVIDENCE.run_id}`]])
   })
 
   it('shows the pill of where the fix stands after the yes, never Approved once the test run failed, and never Back on, which the workflow may have left', () => {

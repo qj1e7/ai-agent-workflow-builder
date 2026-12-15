@@ -477,7 +477,7 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     const view = simulating as DraftedWorkflowView
     const never = { ...view.simulation!, state: 'not_started' as const, started_at: null, can_try_again: true }
     const html = card({ ...view, simulation: never })
-    expect(text(html)).toContain('It hasn’t been tried on practice copies yet.')
+    expect(text(html)).toContain('Not tried on practice copies yet.')
     expect(buttons(html)).toContain('Send for approval')
     expect(buttons(html)).not.toContain('Try it now')
     expect(buttons(html)).not.toContain('Try again')

@@ -22,7 +22,7 @@ const planner = rules(readFileSync(new URL('./Planner.module.css', import.meta.u
 const sheets = [...SHEETS.map((file) => ({ file, css: strip(readFileSync(new URL(file, import.meta.url), 'utf8')) })), { file: './Planner.module.css (card rules)', css: planner }]
 
 /** The card surfaces: the one card, the left-out words above a card and a starter. Each may have a shadow, and nothing inside them may. */
-const SURFACES = ['.card', '.leftovers', '.starter']
+const SURFACES = ['.card', '.leftovers', '.starter', '.box']
 
 /** The controls that keep an edge: a chip, a choice, a field and the spinner, by exact selector. A focus or hover state is always allowed. */
 const EDGED = new Set(['.chip', 'button.chip', '.choice', '.value', '.editor input', '.editor select', '.field input', '.field select', '.another input', '.input', '.spin', '.ask textarea'])
