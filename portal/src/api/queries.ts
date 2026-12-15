@@ -114,6 +114,13 @@ export function useUseCases(options?: QueryOptions) {
   })
 }
 
+/**
+ * Whether a read is still waiting for its first answer. A read that failed starts again each time another part of the page asks for it,
+ * and `isLoading` says so every time. A page that goes back to Loading for that takes the part away and then brings it back, which asks
+ * again, and so on without end.
+ */
+export const awaitsFirstAnswer = (query: { readonly isLoading: boolean; readonly isFetched: boolean }): boolean => query.isLoading && !query.isFetched
+
 export function useUseCase(useCaseId: string, enabled = true, options?: Pick<QueryOptions, 'poll'>) {
   const client = useApiClient()
   const user = useCacheScope()

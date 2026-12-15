@@ -27,7 +27,7 @@ export interface RunStory {
   readonly model: RunModel
   readonly me: Me | undefined
   readonly nameOf: NameOf
-  readonly useCase: { readonly data: UseCaseView | undefined; readonly isLoading: boolean }
+  readonly useCase: { readonly data: UseCaseView | undefined; readonly isLoading: boolean; readonly isFetched: boolean }
   readonly approvalId: string | null
   readonly approval: ApprovalView | undefined
   /** Where the run stands, for its pill and every word about its state. */
