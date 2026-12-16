@@ -429,8 +429,8 @@ class DraftedWorkflowView(WireModel):
     asks_above: int | None = Field(
         default=None,
         description="Its Ask an Approver steps ask only above this many records in a run (ADR "
-        "0070, section 5). The highest number, when the steps differ. Null when a step asks on "
-        "each run, or it has none.",
+        "0070, section 5). The highest number in use, when the steps differ, so another step may "
+        "still ask at fewer records or every time. Null when no step uses a number.",
     )
     asks_note: str | None = Field(
         default=None,

@@ -96,6 +96,7 @@ from platform_api.shared import (
     VERSION_FAILED_CHECK,
     VERSION_NOT_DEPLOYED,
     WRITE_STOP_ADVICE,
+    WRITE_STOP_ADVICE_UNASKED,
     ApprovalId,
     Digest,
     N8nExecutionId,
@@ -1501,8 +1502,11 @@ def unless_uncounted(
     state: RunState | None, found: RetryFrom | CannotRetry
 ) -> RetryFrom | CannotRetry:
     """Refuses n8n's own retry of a run its count let go on where a block that stopped could make
-    its changes again. A run that starts again from its trigger calls the step, which counts."""
+    its changes again. A run that starts again from its trigger calls the step, which counts. A
+    refusal of such a run names no approval, since nobody was asked."""
     match state, found:
+        case Failed(resume=ResumeAct(proof=ByCount())), CannotRetry(why=why):
+            return replace(found, why=why.replace(WRITE_STOP_ADVICE, WRITE_STOP_ADVICE_UNASKED))
         case Failed(resume=ResumeAct(proof=ByCount())), FromTheTrigger() as carried if (
             carried.runs_again_in_n8n() != ()
         ):
