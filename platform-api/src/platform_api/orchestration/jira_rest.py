@@ -57,6 +57,8 @@ KEYS_PER_SEARCH: Final = 50
 _RETRY_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
 _STRANGERS_STATUSES: Final = frozenset({400, 403, 404})
 """What Cloud may answer a key it doesn't accept, besides a 401."""
+_KEY_REFUSED_STATUSES: Final = frozenset({401, 403})
+"""What /myself answers a key Jira refuses."""
 META_CALL_SECONDS: Final = 3.0
 """The longest one create metadata call may take (ADR 0067). The live check gives up after it."""
 META_PAGE_SIZE: Final = 50
@@ -255,23 +257,34 @@ class JiraRestAdapter:
         params: Mapping[str, str | int] | None = None,
         repeatable: bool = True,
     ) -> httpx.Response:
-        """One call to Jira, and what Jira says of the key when the answer may be a stranger's."""
+        """One call to Jira, and what Jira says of the key when the answer may be a stranger's.
+
+        A write that Jira refused keeps Jira's answer, which names what to fix, unless /myself
+        refuses the key. A read with no word on the key fails, as it can be asked again."""
         response = await self._tried(method, path, json=json, params=params, repeatable=repeatable)
         if response.status_code not in _STRANGERS_STATUSES:
             return response
-        problem = await self._key_problem()
-        return response if problem is None else problem
+        try:
+            problem = await self._key_problem(repeatable=repeatable)
+        except JiraUnreached:
+            if repeatable:
+                raise
+            return response
+        if problem is None or not (repeatable or problem.status_code in _KEY_REFUSED_STATUSES):
+            return response
+        return problem
 
-    async def _key_problem(self) -> httpx.Response | None:
+    async def _key_problem(self, *, repeatable: bool = True) -> httpx.Response | None:
         """What /myself answers when it isn't 200, on Cloud.
 
         Cloud doesn't refuse a wrong or expired key on a call anyone may make. It answers as it
         would a stranger: no such ticket, no projects, or a search that found nothing, with a 200
         (JRACLOUD-97088). Only /myself says 401. So on Cloud an answer that nothing is there
-        counts only once /myself has answered."""
+        counts only once /myself has answered. After a write that Jira refused, a /myself that is
+        down is asked once, so the refusal gets out inside the connector's deadline."""
         if self.flavor != "cloud":
             return None
-        who = await self._tried("GET", "/myself")
+        who = await self._tried("GET", "/myself", repeatable=repeatable)
         return None if who.status_code == 200 else who
 
     async def _tried(
@@ -348,7 +361,7 @@ class JiraRestAdapter:
             )
         except httpx.HTTPError, httpx.InvalidURL:
             return "not_answering"
-        if response.status_code in {401, 403}:
+        if response.status_code in _KEY_REFUSED_STATUSES:
             return "token_refused"
         if response.status_code == 200 and self._account(_body(response)) is not None:
             return "working"
