@@ -392,6 +392,28 @@ def test_safety_an_edit_in_n8n_never_leaves_the_usual_number_before_our_own_chan
     assert number_in(without_usual_numbers(asks_above(10, after), kept, steps)) == [10]
 
 
+def test_safety_a_copy_made_in_n8n_never_carries_the_usual_number_before_our_own_changes():
+    """The step copied is still there, or one a person typed the same number on is gone too."""
+    copy = asks_above(20, asking_as("Ask an Approver1", release_check()))
+    steps = steps_of(laid(copy))
+    first = next(b for b in asks_above(20).blocks if b.name == ASK)
+    still_there = copy.model_copy(update={"blocks": [*copy.blocks, first]})
+    typed_too = asks_above(20)
+    typed_too = typed_too.model_copy(
+        update={"blocks": [first.model_copy(update={"name": "Ask Dan"}), *typed_too.blocks]}
+    )
+    typed = {number_id("Ask Dan"): Source("20", "typed", CAROL), NUMBER: GUESS}
+
+    for before, after, sources in (
+        (asks_above(20), still_there, {NUMBER: GUESS}),
+        (typed_too, copy, typed),
+    ):
+        kept = numbers_read_back(before, after, sources, CAROL, steps)
+        assert number_id("Ask an Approver1") not in kept
+        numbers = number_in(without_usual_numbers(after, kept, steps))
+        assert numbers[0] is None
+
+
 def test_safety_a_number_nobody_is_named_for_is_asked_about_at_the_next_change():
     """A draft from before this change may hold one, or one a fix lowered."""
     for given in ({}, {NUMBER: Source("80", "typed", CAROL)}):

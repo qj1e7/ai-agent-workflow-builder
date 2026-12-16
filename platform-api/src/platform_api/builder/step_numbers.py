@@ -263,8 +263,16 @@ def numbers_read_back(
     included. The usual number has no giver on a step that now guards our own changes."""
     earlier, now = _written(before), _written(plan)
     ours = {step.name for step in steps if step.ours}
+    guessed = {
+        had
+        for name, had in earlier.items()
+        if (given := sources.get(number_id(name))) is not None and given.how == "default"
+    }
     kept = _others(sources)
     for step, number in now.items():
+        if step in ours and step not in earlier and number in guessed:
+            # A copy of the step, or that step renamed. Nobody chose the number for it.
+            continue
         gone = (name for name, had in earlier.items() if name not in now and had == number)
         was = step if step in earlier else next(gone, None)
         if was is not None and earlier[was] == number:
