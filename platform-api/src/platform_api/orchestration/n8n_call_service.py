@@ -219,6 +219,7 @@ from platform_api.orchestration.service import (
 )
 from platform_api.orchestration.spec import CardsTask, Task, WatchlistTask
 from platform_api.orchestration.step_counts import StepCall, StepCounts, counted_at, records_at
+from platform_api.orchestration.stop_cards import StopCards
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.system_keys import renewals_in
 from platform_api.orchestration.teams_setup import TELL_SYSTEMS, tell_renewed
@@ -455,7 +456,9 @@ class NodeCalls:
         switch: N8nSwitch | None = None,
         nudge: Callable[[], None] | None = None,
         pinned: PinnedReads | None = None,
+        stop_cards: StopCards | None = None,
     ) -> None:
+        self._stop_cards = stop_cards
         self._pinned = pinned
         """GitHub read by each repository's id (ADR 0065). With none, every read is by name."""
         self._db = db
@@ -2179,6 +2182,8 @@ class NodeCalls:
         saved = await self._store.save_run(uow, record, moved.state, joined=joined)
         await self._activity.append(uow, record.run_id, moved.events)
         await self._watch.run_moved(uow, record, moved.state)
+        if self._stop_cards is not None:
+            await self._stop_cards.run_moved(uow, record, moved.state)
         return saved
 
 

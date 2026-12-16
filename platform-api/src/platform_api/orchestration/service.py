@@ -171,12 +171,14 @@ from platform_api.orchestration.spec import (
     RunStarted,
     WatchlistTask,
 )
+from platform_api.orchestration.stop_cards import StopCards, still_running
 from platform_api.orchestration.store import (
     ANNOUNCE,
     RETRY,
     SHOW_OUTCOME,
     START,
     START_LEG,
+    TELL_STOPPED,
     WAKE,
     DecisionConflict,
     OutboxRow,
@@ -787,8 +789,10 @@ class Orchestrator:
         wake_policy: WakePolicy = WAKE_POLICY,
         landing: WakeLanding | None = None,
         starts: RunStarts | None = None,
+        stop_cards: StopCards | None = None,
     ) -> None:
         self._db = db
+        self._stop_cards = stop_cards
         self._public_base_url = public_base_url.rstrip("/")
         self._time_zone = time_zone
         self._models = models
@@ -1786,6 +1790,8 @@ class Orchestrator:
                 await self._dispatch_start(row)
             elif row.kind == RETRY:
                 await self._dispatch_retry(row)
+            elif row.kind == TELL_STOPPED:
+                await self._dispatch_stopped(row)
             else:
                 raise DispatchFailure(f"unknown outbox kind {row.kind}")
         except DispatchFailure as error:
@@ -2011,6 +2017,18 @@ class Orchestrator:
             uow.now,
         )
 
+    async def _dispatch_stopped(self, row: OutboxRow) -> None:
+        """The stop as it stands now. A run that goes on again has nothing to tell. While n8n
+        still runs the run, the card waits for the answer, and its last try says what is known."""
+        detail = await self.get_run(row.run_id)
+        stop = None if detail is None else detail.record.state
+        if self._stop_cards is not None and detail is not None and isinstance(stop, Failed):
+            if still_running(detail.retry) and row.attempt < len(self._retry.delays):
+                raise DispatchFailure("n8n is still running the stopped run")
+            await _through_channel(self._stop_cards.post(detail.record, stop, detail.retry))
+        async with self._db.transaction("orchestration") as uow:
+            await self._store.outbox_sent(uow, row.id)
+
     async def _dispatch_outcome(self, row: OutboxRow) -> None:
         approval_id = ApprovalId(row.payload["approval_id"])
         async with self._db.transaction("orchestration") as uow:
@@ -2167,6 +2185,11 @@ class Orchestrator:
             async with self._db.transaction("orchestration") as uow:
                 await self._store.outbox_give_up(uow, row.id, error)
             log.warning("gave up showing the outcome of %s in Teams: %s", row.payload, error)
+            return
+        if row.kind == TELL_STOPPED:
+            async with self._db.transaction("orchestration") as uow:
+                await self._store.outbox_give_up(uow, row.id, error)
+            log.warning("gave up telling Teams that %s stopped: %s", row.run_id, said)
             return
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_give_up(uow, row.id, error)
@@ -2380,6 +2403,8 @@ class Orchestrator:
         saved = await self._store.save_run(uow, record, moved.state, retried_by=retried_by)
         await self._activity.append(uow, record.run_id, moved.events)
         await self._watch.run_moved(uow, record, moved.state)
+        if self._stop_cards is not None:
+            await self._stop_cards.run_moved(uow, record, moved.state)
         return saved
 
     async def _enqueue_start(

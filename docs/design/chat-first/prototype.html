@@ -5367,7 +5367,7 @@ function tpRow(k, label) {
 function tpCard() {
   const can = canEdit();
   const note = !TP.hosts ? `<p class="callout">${ICON.alert}<span>${nw('Ask whoever runs the platform to name your Power Automate environment first.')}</span></p>` : '';
-  return `<article class="conn tp" aria-label="Teams posts"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.msg}</span><div><h4 class="conn-name">${nw('Teams posts')}</h4><p class="conn-when">${nw('The platform’s own cards in Teams. A workflow’s own Teams steps use their own Microsoft Teams key, set in Systems.')}</p></div></div>
+  return `<article class="conn tp" aria-label="Teams posts"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.msg}</span><div><h4 class="conn-name">${nw('Teams posts')}</h4><p class="conn-when">${nw('The platform’s own cards in Teams. Stopped runs go to the approval requests channel. A workflow’s own Teams steps use their own Microsoft Teams key, set in Systems.')}</p></div></div>
     ${note}<ul class="rows">${TP_ROWS.map(([k, label]) => tpRow(k, label)).join('')}</ul>
     <p class="small muted">${nw(can ? 'Any Operator can connect these. Each save sends a test post first. Nobody sees an address after it is saved.' : 'Operators connect these.')}</p></article>`;
 }

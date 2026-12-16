@@ -183,6 +183,7 @@ from platform_api.orchestration.simulation_driver import SimulationClient, Simul
 from platform_api.orchestration.simulation_model import SimulationModel, connected_model
 from platform_api.orchestration.slack_channels import WAITS as SLACK_WAITS
 from platform_api.orchestration.slack_channels import SlackChannels
+from platform_api.orchestration.stop_cards import StopCards
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.orchestration.system_keys import ApprovedChanges, SystemKeys
 from platform_api.orchestration.teams import TeamsStub
@@ -1050,6 +1051,9 @@ async def build(settings: Settings) -> Services:
         if n8n.api is None
         else N8nStarts(db, n8n.api, settings.n8n_base_url, settings.start_secret, _n8n_http())
     )
+    stop_cards = StopCards(
+        teams_channel, settings.public_base_url, time_zone=settings.team_time_zone
+    )
     orchestrator = Orchestrator(
         db,
         activity,
@@ -1065,6 +1069,7 @@ async def build(settings: Settings) -> Services:
         waker=waker,
         landing=n8n.landing,
         starts=starts,
+        stop_cards=stop_cards,
     )
     schedules = ScheduleBook(db)
     watch_facts = WatchFacts(db, jira, site.identity)
@@ -1192,6 +1197,7 @@ async def build(settings: Settings) -> Services:
         switch=n8n.drafts,
         nudge=orchestrator.nudge,
         pinned=facts,
+        stop_cards=stop_cards,
     )
     orchestrator.serve_retries(node_calls)
     sandbox_lists = sandbox_lists_for(catalog, simulation_client, editing)
@@ -1312,6 +1318,7 @@ async def build(settings: Settings) -> Services:
         stopped,
     )
     drafted.serve_side(fixes)
+    stop_cards.serve_fixes(fixes)
     BesideDeploys(db, fixes, BuilderTries(builder), deploys)
     # A live workflow changes only through a sandbox copy n8n and Deploy to live (ADR 0058, decision
     # 5, and ADR 0061), so only where the sandbox's editor is linked.

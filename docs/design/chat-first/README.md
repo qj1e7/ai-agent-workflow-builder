@@ -17,9 +17,22 @@
 - The lists under the window say what each flow is meant to show. The first, "Redrawn on 22 Nov 2026", covers the new look. "What's new in version 3" covers the flows, and its second part covers the workflow drafter screens from ADR 0051, added on 16 Nov 2026.
 - The sketch uses sample data only. The demo bar, Play, Speed, Tracing and New words are for the sketch, not the app.
 
-## A stopped run in Teams, 16 Dec 2026 (proposed, issue #516)
+## A stopped run in Teams, 16 Dec 2026 (issue #516)
 
-When a run stops, Teams gets a card in plain words with one button, so an Operator can act without opening n8n. The team lead hasn't agreed it yet, and nothing here is built.
+When a run stops, Teams gets a card in plain words with one button, so an Operator can act without opening n8n.
+
+**Built on 16 Dec 2026, as the team lead chose: the channel's card.** Its one button, "Open in AI Workflow Builder", opens that run in the app, where the person is signed in and their role is checked before they press anything. The card in an Operator's own chat, with Retry, Fix it for me or Pause on it, isn't built, because it needs a way to know who pressed.
+
+How the built card works:
+
+- **It goes to the approval requests channel,** or to the practice copy when none is connected. Settings, Teams posts says so.
+- **It says the next step** the app offers for that run: "An Operator can ask for a fix." only where Fix it for me could start, then "An Operator can change it in the app.", "An Operator can retry it.", or the run page's own advice, such as "Check GitHub’s key on Settings, Systems."
+- **The same stop posts once a day** until the workflow works again or a new version goes live. A workflow that runs every 5 minutes would fill the channel otherwise.
+- **A test run posts nothing.** The person who started it is watching.
+- **A run that goes on again before the card is posted** posts nothing.
+- **A run a live check stopped** (ADR 0067) posts the same card, with its own words.
+
+The rest of this section describes the whole sketch, the unbuilt chat card included.
 
 - **What it says.** What happened, whether anything was written, and whether a retry helps. These are the run page's own words, from one place in the code.
 - **The one button.** It is the one next step, picked by why the run stopped:
@@ -36,8 +49,7 @@ When a run stops, Teams gets a card in plain words with one button, so an Operat
 - **After a press,** the same card says what became of it, such as "It ran, and now waits for an Approver." Where a person has something to do in the app, the button becomes "Open in AI Workflow Builder".
 - **Who sees the button.** Only an Operator's own chat with the platform has it. The channel's card has only "Open in AI Workflow Builder", because Teams doesn't tell the platform who pressed there. A deploy's card works the same way (ADR 0061).
 - **Where it differs from the run page.** When the AI model refused the call, the run page keeps Retry, for once the model works again. The card offers Pause, because a retry at that moment would be refused.
-- **The app can't do all of this yet.** Today Fix it for me isn't offered when a field moved (ADR 0064), and a GitHub outage reads as our platform's fault. The real card must show Fix it for me only where the platform offers it. `docs/evidence/fix-it-for-me/` has the runs that show both.
-- **Not drawn.** A run that a live check stopped (ADR 0067) has no card here yet.
+- **Not drawn.** A run that a live check stopped (ADR 0067) has no card in the sketch.
 
 Where to click: play "A run stops, in Teams". "Why it stopped" picks the button, and "Fix it for me" set to Handed back shows a fix that needs an answer.
 

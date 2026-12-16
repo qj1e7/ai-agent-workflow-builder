@@ -228,6 +228,20 @@ class SetUpNotice:
     """Who approved it already, when it came to need one more."""
 
 
+@dataclass(frozen=True)
+class StopNotice:
+    """What the card for a live workflow that stopped shows, in the run page's own words."""
+
+    run_id: RunId
+    name: str
+    """The workflow's name."""
+    what_happened: str
+    what_affected: str
+    next_step: str
+    link: str
+    open_url: str
+
+
 Identity = NewType("Identity", str)
 PRACTICE: Final = Identity("practice")
 

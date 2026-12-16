@@ -74,10 +74,16 @@ def reported(n8n_public: httpx.Client, reporter: str, execution: str) -> Json | 
     return None
 
 
+def stop_cards(api: Api, run_id: str) -> list[Json]:
+    messages = api.get("alice", "/api/v1/teams-stub/messages")["messages"]
+    return [m for m in messages if m["run_id"] == run_id]
+
+
 def test_failure_reported(api: Api, mock_model: None, github: MockGithub, n8n_public: httpx.Client):
     """A Read that fails ends as a failed run with the block's words, and n8n's own record shows
     the error workflow handed that execution to Report a failure, which our API took. The sweep
-    may settle the run first; the report must still reach our API."""
+    may settle the run first; the report must still reach our API. Teams then gets one card that
+    says so, with a button that opens the run (#516)."""
     reporter = loaded_workflow("run_failure_reporter")
     use_case_id = set_up(api, "e2e failure reported", on=True)["use_case_id"]
     github.set_mode("unavailable")
@@ -97,6 +103,17 @@ def test_failure_reported(api: Api, mock_model: None, github: MockGithub, n8n_pu
         lambda: reported(n8n_public, reporter, execution),
     )
     assert report["status"] == "success", "Report a failure got an answer from our API"
+
+    [card] = api.poll("the stopped run's card in Teams", lambda: stop_cards(api, run_id))
+    assert (card["approval_id"], card["link"]) == (None, f"/runs/{run_id}")
+    title, said = (
+        "".join(run["text"] for run in block["inlines"]) for block in card["card"]["body"]
+    )
+    assert title == "e2e failure reported stopped"
+    assert "GitHub didn’t answer, so “Read release” stopped" in said
+    assert said.endswith("An Operator can retry it."), said
+    [button] = card["card"]["actions"]
+    assert button["type"] == "Action.OpenUrl" and button["url"].endswith(f"/runs/{run_id}")
     github.set_mode("ok")
     tidy(api, use_case_id)
 

@@ -154,6 +154,9 @@ OLD_ENGINE_RUNS = """
 """Runs on the shared run workflow that have not ended. From E11 nothing can carry them on."""
 """Shows a decided request's outcome on its Teams card. The outcome holds however the run ends,
 so cancelling a run's outbox leaves these rows."""
+TELL_STOPPED = "tell_stopped"
+"""The card that tells the team a live run stopped. The stop cancels the run's other rows, not
+this one, and the post itself leaves out a run that goes on again."""
 WAKE = "wake"
 """Tells the n8n execution that waits for a request what the records decided. One per request."""
 START = "start"
@@ -792,8 +795,8 @@ class Store:
     async def cancel_outbox(self, uow: UnitOfWork, run_id: RunId) -> None:
         await uow.conn.execute(
             "UPDATE orchestration.outbox SET status = 'cancelled' "
-            "WHERE run_id = %s AND status = 'pending' AND kind <> %s",
-            (run_id, SHOW_OUTCOME),
+            "WHERE run_id = %s AND status = 'pending' AND kind <> ALL(%s)",
+            (run_id, [SHOW_OUTCOME, TELL_STOPPED]),
         )
 
     async def retry_asked(

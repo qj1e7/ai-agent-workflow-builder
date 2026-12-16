@@ -591,14 +591,21 @@ def _field_missing(stop: OurBlockStop) -> Advice:
     )
 
 
+CHECK_THE_KEY: Final = re.compile(r"Check \w+’s key on Settings, Systems\.")
+"""What a refusal of the key itself says to do, as `system_github.REFUSED` does."""
+
+
 def _read_refused(stop: OurBlockStop) -> Advice:
     """One of our blocks whose read our platform refused, as when its source refused the query
-    (`block_failure`). A retry asks the same and is refused again, so the read must change."""
+    (`block_failure`). A retry asks the same and is refused again, so the read must change, or
+    the key, when the refusal itself says to check it on Settings."""
     return Advice(
         explanation=stop.headline,
         likely_cause="A retry would be refused the same way.",
         suggested_action="change_it",
-        suggestion="Change the query or setting with Open in n8n.",
+        suggestion=stop.rest
+        if CHECK_THE_KEY.fullmatch(stop.rest)
+        else "Change the query or setting with Open in n8n.",
     )
 
 
