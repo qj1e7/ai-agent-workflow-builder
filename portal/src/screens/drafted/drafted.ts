@@ -163,12 +163,15 @@ export function inN8nWords(view: Pick<DraftedWorkflowView, 'state' | 'in_n8n'>):
 export const questionOf = (view: DraftedWorkflowView): DraftSettingView | null => view.settings.find((setting) => setting.id === view.question) ?? null
 
 /** Guesses the Planner made itself. A team default is a guess too, but it gathers into the Defaults row. */
-export const guessesOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed' && setting.how !== 'default')
+export const guessesOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed' && setting.how !== 'default' && setting.kind !== 'ask_above')
 
-export const defaultsOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed' && setting.how === 'default')
+export const defaultsOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed' && setting.how === 'default' && setting.kind !== 'ask_above')
+
+/** The Approval step rows: when each Ask an Approver step asks (ADR 0070, section 5). The one the platform asks now is the question, not a row. */
+export const askRowsOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.kind === 'ask_above' && setting.id !== view.question)
 
 /** Places the person pasted a link to. Each is filled in from the link and can be changed. */
-export const linksOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'filled' && setting.how === 'link')
+export const linksOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'filled' && setting.how === 'link' && setting.kind !== 'ask_above')
 
 /** What a place is called in words, and what a link to one looks like. Only these three can be pasted. */
 export const PLACE_WORDS: Readonly<Partial<Record<DraftSettingView['kind'], { readonly noun: string; readonly example: string }>>> = {
@@ -184,7 +187,7 @@ export const DEFAULTS_WORDS = 'Filled in from your team’s defaults. Change any
 export const FROM_YOUR_LINK = 'From your link.'
 
 /** Needed settings that cannot be answered now, such as a write key an Admin adds later. */
-export const waitingOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'needed' && setting.waits !== null)
+export const waitingOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'needed' && setting.waits !== null && setting.kind !== 'ask_above')
 
 export const typedPlaceholder = (kind: DraftSettingView['kind']): string => (kind === 'run_time' ? 'Like 7:45 or 6pm' : 'Type it here')
 
