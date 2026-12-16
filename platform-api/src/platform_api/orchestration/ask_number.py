@@ -43,7 +43,6 @@ ASK_ABOVE: Final = "askAbove"
 """The block's setting for the number. 0, or none written, asks every time."""
 MERGE: Final = "n8n-nodes-base.merge"
 
-
 UNREADABLE: Final = "has a number that isn’t a whole number from 1 to 100"
 LOOPS_BACK: Final = "can run again, as the steps after Yes loop back"
 RUNS_AGAIN: Final = "can run more than once in a run"

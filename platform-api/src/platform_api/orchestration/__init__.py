@@ -125,11 +125,7 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.ask_number import number_of
 from platform_api.orchestration.ask_steps import APPROVERS as STEP_APPROVERS
-from platform_api.orchestration.ask_steps import (
-    approvers_of,
-    fewest_approvers,
-    guarded_by_asks,
-)
+from platform_api.orchestration.ask_steps import approvers_of, fewest_approvers, guarded_by_asks
 from platform_api.orchestration.block_sources import CODE, HTTP_REQUEST, written_host
 from platform_api.orchestration.cards import (
     INPUT_KINDS,
