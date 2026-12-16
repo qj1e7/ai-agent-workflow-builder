@@ -5,7 +5,9 @@ The form is n8n's own description of the system's credential type, cached for th
 last bootstrap read. What a person fills in is held to it, and the address it names must be no
 address of the platform's own, read as written and as it resolves now, before n8n is asked to
 test anything (DG-NET). n8n then tries the key under an id of its own, and only a key that passes,
-or one n8n can't test, becomes the system's key (`PlatformKeys.put`). The key is never shown back.
+or one nothing can test, becomes the system's key (`PlatformKeys.put`). For a system n8n has no
+test for, or too loose a one, our API tests it instead (orchestration/key_tests.py). The key is
+never shown back.
 
 `places` is each system's address and account as its key holds them, which deploy records keep.
 A change to either pauses the live workflows that use the system (builder/sweep.py), and their
@@ -23,21 +25,13 @@ from typing import Any, Final, Literal, Protocol, cast
 import httpx
 
 from platform_api.db import Connection, Database
+from platform_api.orchestration.key_tests import NoTest, NotPassed, Passed, TryLater
 from platform_api.orchestration.n8n import N8nError
-from platform_api.orchestration.n8n_credentials import (
-    KeyState,
-    NoTest,
-    NotPassed,
-    Passed,
-    PlatformKeys,
-    Putting,
-    TryLater,
-)
+from platform_api.orchestration.n8n_credentials import KeyState, PlatformKeys, Putting
 from platform_api.orchestration.platform_addresses import PlatformAddresses
 from platform_api.orchestration.service import RolesNow
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
-    Form,
     NeedsSetup,
     Place,
     Refused,
@@ -112,7 +106,6 @@ class Offered:
     system: System
     added: bool
     needs_setup: str | None
-    tested: bool
 
 
 @dataclass(frozen=True)
@@ -197,12 +190,7 @@ class SystemKeys:
         rows = await self._rows()
         added = {row.system.id for row in rows}
         offered = tuple(
-            Offered(
-                system,
-                system.id in added,
-                self._needs_setup(system),
-                isinstance(system.setup, Form) and system.setup.tested,
-            )
+            Offered(system, system.id in added, self._needs_setup(system))
             for system in CATALOGUE.values()
         )
         return SystemsNow(tuple(rows), offered, self._approved_changes)
@@ -289,7 +277,7 @@ class SystemKeys:
         return replace(drawn, fields=fields)
 
     async def save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
-        """The key a person filled in becomes the system's, once n8n's test passes. A person
+        """The key a person filled in becomes the system's, once its test passes. A person
         who is no Operator now, by the People list, is refused (ADR 0029). Each try that changes
         nothing is logged with who made it."""
         saving = await self._save(system_id, given, person)
@@ -365,7 +353,6 @@ class SystemKeys:
                 data,
                 place.address,
                 place.account,
-                drawn.form.tested,
                 person.user_id,
                 real_of(person),
             )
@@ -379,7 +366,7 @@ class SystemKeys:
                 return Saved(row, "passed" if isinstance(tested, Passed) else "not_available")
 
     async def check(self, system_id: str) -> SystemRow | TryLater | None:
-        """n8n's test of the key a system has now. It only reads."""
+        """A test of the key a system has now. It only reads."""
         tested = await self._keys.check(system_id)
         if tested is None:
             return None

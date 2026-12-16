@@ -126,6 +126,7 @@ from platform_api.orchestration.ended_tests import EndedTestRuns, KeptExecutions
 from platform_api.orchestration.jira import JiraUnavailable, JiraWriteConnector, jira_site
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
+from platform_api.orchestration.key_tests import WAITS_SECONDS as KEY_TEST_WAITS
 from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, SettingsKeys
 from platform_api.orchestration.live_check_daily import DailyLiveChecks
 from platform_api.orchestration.live_check_run_start import RunStartChecks
@@ -1030,7 +1031,21 @@ async def build(settings: Settings) -> Services:
     teams = TeamsStub(db, settings.teams_channel, shows_notices=PracticeShows(teams_setup))
     channel = teams_channel = approval_channel(teams_setup, teams)
     n8n_api = n8n_api_of(settings)
-    keys = None if n8n_api is None else PlatformKeys(db, n8n_api, n8n_keys(settings), box)
+    keys = (
+        None
+        if n8n_api is None
+        else PlatformKeys(
+            db,
+            n8n_api,
+            n8n_keys(settings),
+            box,
+            outside=httpx.AsyncClient(
+                transport=VettedTransport(platform_addresses(settings)),
+                timeout=KEY_TEST_WAITS,
+                follow_redirects=False,
+            ),
+        )
+    )
     jira_reads = system_jira(settings, keys, jira, platform_addresses(settings))
     editing = n8n_editing_of(settings)
     in_sandbox = editing == "sandbox"

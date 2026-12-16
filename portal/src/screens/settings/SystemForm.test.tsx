@@ -23,10 +23,10 @@ const text = (html: string) =>
     .trim()
 const buttonsIn = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) => text(match[1] ?? ''))
 
-function draw(form: SystemFormOut, { values, phase = 'edit', problem = null, onBack }: { values?: FieldValues; phase?: FormPhase; problem?: string | null; onBack?: () => void } = {}): string {
+function draw(form: SystemFormOut, { values, phase = 'edit', problem = null, checked = null, onBack }: { values?: FieldValues; phase?: FormPhase; problem?: string | null; checked?: string | null; onBack?: () => void } = {}): string {
   const noop = () => undefined
   return renderToStaticMarkup(
-    <SystemFormView form={form} values={values ?? initialValues(form.fields)} phase={phase} problem={problem} onChange={noop} onTest={noop} onDone={noop} onCancel={noop} onBack={onBack} firstField={null} />,
+    <SystemFormView form={form} values={values ?? initialValues(form.fields)} phase={phase} problem={problem} checked={checked} onChange={noop} onTest={noop} onDone={noop} onCancel={noop} onBack={onBack} firstField={null} />,
   )
 }
 
@@ -109,11 +109,10 @@ describe('the system form, step 2', () => {
     expect(buttonsIn(html)).toEqual(['Test connection', 'Cancel'])
   })
 
-  it('says a system n8n cannot test has no test, and offers Save, not a test it cannot run', () => {
-    const html = draw(PD, { values: { apiToken: 'k' } })
-    expect(text(html)).toContain('Test connection: Not available for this system')
-    expect(buttonsIn(html)).toEqual(['Save', 'Cancel'])
-    expect(text(html)).not.toMatch(/answered|Working/)
+  it('tests a system n8n cannot test as any other, then says what the check could not tell', () => {
+    const checked = 'The check only reads, so it can’t say if this key may also make changes.'
+    expect(buttonsIn(draw(PD, { values: { apiToken: 'k' } }))).toEqual(['Test connection', 'Cancel'])
+    expect(text(draw(PD, { values: { apiToken: '' }, phase: 'pass', checked }))).toContain(`PagerDuty answered. It is Working. ${checked}`)
   })
 
   it('says the person can stop at any step', () => {
