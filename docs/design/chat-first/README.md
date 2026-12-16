@@ -54,6 +54,26 @@ This replaces the On and Off switch in every section below. Where one of them sa
 
 Where to click: play "Alice moves to Ask by risk", then press "Erin confirms".
 
+## Ask above a number, 16 Dec 2026 (ADR 0070, section 5)
+
+An Ask an Approver step may ask every time, or only above a number of records. Our API counts them. At or under the number the run goes on and says nobody was asked.
+
+The number counts only when code can show that each item changes at most one record, as n8n's Jira block does when it closes one ticket. An HTTP Request, a Code block or clearing a sheet can change many records at once, so a step before one of those asks every time and offers no number.
+
+One example workflow carries the number everywhere: "Close old Jira tickets". Every Monday at 9:00 it reads the open tickets in MOCK that haven't changed for 90 days, asks an Approver above 20 records, and closes each one with n8n's own Jira block.
+
+- **A draft.** Play "Ask above a number". The set-up card's "Approval step" row has "Every time" and "Only above [20] records". The 20 is the team's usual number, marked as a guess until it is changed. The Approves row says the number: "Then any Approver except you, only above 20 records." Type 0 or 150 to see "Use a whole number from 1 to 100.", and the button reads "Fix the number first".
+- **When the count can't be trusted.** Play "Count can’t be trusted". This draft, "Send leavers to the HR API", changes data with an HTTP Request. Its row has no number: "Asks every time, because “Send to the HR API” can change many records at once."
+- **Deploy to live.** Play "Bob approves above a number". For "Close old Jira tickets", "Asks an Approver" reads "Above 20 records. At 20 or fewer, nobody is asked."
+- **A workflow's page.** Set "Close old Jira tickets" in the demo bar to "Live, asks above 20 records". Under Workflows the step reads "Bob or Dan, above 20 records". The Software watchlist is as before: it writes through our own block, so its step asks every time and shows no number (ADR 0061, section 6).
+- **Runs.** Open History on that page. The run of Mon 7 Dec, 9:00 closed 12 tickets. The step passes with "Nobody was asked. 12 records, and it asks above 20.", drawn grey and dashed with "Not asked", never a green tick, and the lines into and out of it are solid because the run did go that way. The run of Mon 14 Dec, 9:00 has 37 records and waits.
+- **The approval page for 37.** As Bob, "Needs you" and the run's "Review and decide" open it: "37 records. This step asks above 20." Below it, every ticket is shown in full, the way an access review shows its accounts. The 37 tickets are built by a small helper from a few lists, so each is different.
+- **Settings, Advanced** (Team defaults) has "Records before an Approver is asked", with Change. A change adds a line under "Changes", the one list for all team defaults.
+- Run pages between 641 and 1240 px wide draw their steps a little narrower so they fit.
+- A step that was passed without asking (`.fn.skip`) joins its neighbours with solid lines. A done step has its green border again, and "Closes Jira tickets" no longer has a green box of its own.
+
+New words: "Only above", "records", "Use a whole number from 1 to 100.", "Fix the number first", "Asks every time, because “Send to the HR API” can change many records at once.", "Bob or Dan, above 20 records", "Nobody was asked. 12 records, and it asks above 20.", "37 records. This step asks above 20.", "Above 20 records. At 20 or fewer, nobody is asked.", "Not asked", "Each ticket, in full.", "Asks an Approver", "Records before an Approver is asked" and "Changes".
+
 ## Less words, 15 Dec 2026 (ADRs 0052 and 0066, amended)
 
 The team lead approved the drawings of four pages and of the run page's motion. The sketch now draws them. Turn on New words to see each new label marked in place. Where an older section below disagrees, this section wins.
