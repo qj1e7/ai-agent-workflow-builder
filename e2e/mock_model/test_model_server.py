@@ -793,6 +793,37 @@ class FixTest(unittest.TestCase):
         self.assertEqual(name, "ModelCause")
         self.assertEqual(found["failed_part"], [NEWER])
 
+    def test_a_shape_offered_as_the_only_tool_is_answered_as_a_forced_one(self) -> None:
+        text = "Where the run stopped:\n- Newer?\n"
+        asked = forced("ModelCause", text)
+        offered = {"messages": asked["messages"], "tools": [{"name": "ModelCause"}]}
+        self.assertEqual(tool_use(post(offered)), tool_use(post(asked)))
+
+    def test_a_test_may_give_the_fix_and_take_it_back(self) -> None:
+        ask = drafter_ask(plan_with("false"), {NEWER: [OPERATION_ALLOWED]})
+        own = tool_use(post(ask))
+        change = {"block": "Propose a ticket", "path": "title", "value": "={{ $json.id }}"}
+        status, _ = server.answer("POST", "/_admin/fix", {"changes": [change]})
+        self.assertEqual(status, 200)
+        given = {"changes": [{**change, "value": '"={{ $json.id }}"'}]}
+        self.assertEqual(tool_use(post(ask)), ("submit_changes", given))
+        server.answer("POST", "/_admin/fix", {"changes": None})
+        self.assertEqual(tool_use(post(ask)), own)
+
+    def test_a_test_may_give_the_plan_a_draft_submits_and_take_it_back(self) -> None:
+        found: list[Turn] = [("find_blocks", {}, "[]"), ("describe_block", {}, "{}")]
+        turns = fix_turns([{"name": "submit_plan"}], *found)
+        own = tool_use(post(turns))
+        blocks = [{"name": "Set", "type": "n8n-nodes-base.set", "parameters": {"mode": "raw"}}]
+        plan = {"name": "A given plan", "blocks": blocks, "wires": [], "settings": []}
+        status, _ = server.answer("POST", "/_admin/plan", {"plan": plan})
+        self.assertEqual(status, 200)
+        name, given = tool_use(post(turns))
+        self.assertEqual((name, given["name"]), ("submit_plan", "A given plan"))
+        self.assertEqual(json.loads(given["blocks"][0]["parameters"]), {"mode": "raw"})
+        server.answer("POST", "/_admin/plan", {"plan": None})
+        self.assertEqual(tool_use(post(turns)), own)
+
     def test_the_scenario_writer_picks_each_kind_once(self) -> None:
         text = (
             "The kinds of scenario to write:\n- happy_path\n- odd_data\n\n"

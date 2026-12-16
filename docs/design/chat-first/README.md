@@ -36,6 +36,7 @@ When a run stops, Teams gets a card in plain words with one button, so an Operat
 - **After a press,** the same card says what became of it, such as "It ran, and now waits for an Approver." Where a person has something to do in the app, the button becomes "Open in AI Workflow Builder".
 - **Who sees the button.** Only an Operator's own chat with the platform has it. The channel's card has only "Open in AI Workflow Builder", because Teams doesn't tell the platform who pressed there. A deploy's card works the same way (ADR 0061).
 - **Where it differs from the run page.** When the AI model refused the call, the run page keeps Retry, for once the model works again. The card offers Pause, because a retry at that moment would be refused.
+- **The app can't do all of this yet.** Today Fix it for me isn't offered when a field moved (ADR 0064), and a GitHub outage reads as our platform's fault. The real card must show Fix it for me only where the platform offers it. `docs/evidence/fix-it-for-me/` has the runs that show both.
 - **Not drawn.** A run that a live check stopped (ADR 0067) has no card here yet.
 
 Where to click: play "A run stops, in Teams". "Why it stopped" picks the button, and "Fix it for me" set to Handed back shows a fix that needs an answer.

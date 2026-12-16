@@ -141,6 +141,15 @@ services:
       E2E_SEED: ${E2E_SEED:-}
       # on when platform-api is linked to the simulation gateway, so the test of the link runs.
       E2E_SIMULATION: ${E2E_SIMULATION:-}
+      # rehearsal or real measures Fix it for me on the fixed set of broken runs (issue #516).
+      # Real calls the model named here and costs money. The key is only ever passed through.
+      BROKEN_RUNS: ${BROKEN_RUNS:-}
+      BROKEN_RUNS_TRIES: ${BROKEN_RUNS_TRIES:-}
+      BROKEN_RUNS_DOLLARS: ${BROKEN_RUNS_DOLLARS:-}
+      BROKEN_RUNS_MODEL: ${BROKEN_RUNS_MODEL:-}
+      BROKEN_RUNS_MODEL_STYLE: ${BROKEN_RUNS_MODEL_STYLE:-}
+      BROKEN_RUNS_MODEL_URL: ${BROKEN_RUNS_MODEL_URL:-}
+      BROKEN_RUNS_MODEL_KEY: ${BROKEN_RUNS_MODEL_KEY:-}
       # Only to read the drafts the platform saves in n8n, as the platform itself does.
       N8N_BASE_URL: http://n8n:5678
       N8N_OWNER_EMAIL: ${N8N_OWNER_EMAIL:?run deploy/make-env.sh}

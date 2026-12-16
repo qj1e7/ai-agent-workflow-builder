@@ -224,6 +224,33 @@ class MockGithubTest(unittest.TestCase):
             status, _ = call(base, "/repos/tiangolo/fastapi")
             self.assertEqual(status, 404)
 
+    def test_a_repository_renamed_later_keeps_its_id_and_releases_under_its_new_name(self) -> None:
+        with running() as base:
+            _, before = call(base, "/repos/langchain-ai/langgraph")
+            _, releases = call(base, RELEASES_URL)
+            call(base, "/_admin/mode", {"mode": "renamed", "repo": "langchain-ai/langgraph"})
+            for path in ("/repos/langchain-ai/langgraph", f"/repositories/{before['id']}"):
+                _, now = call(base, path)
+                self.assertEqual(
+                    (now["id"], now["full_name"]), (before["id"], "langchain-ai/langgraph-renamed")
+                )
+                self.assertEqual(call(base, f"{path}/releases"), (200, releases))
+
+    def test_a_replaced_repository_s_name_leads_to_a_different_one(self) -> None:
+        with running() as base:
+            _, before = call(base, "/repos/langchain-ai/langgraph")
+            call(base, "/_admin/mode", {"mode": "replaced", "repo": "langchain-ai/langgraph"})
+            _, now = call(base, "/repos/langchain-ai/langgraph")
+            self.assertEqual(now["full_name"], "encode/httpx")
+            self.assertNotEqual(now["id"], before["id"])
+            self.assertEqual(call(base, RELEASES_URL), call(base, "/repos/encode/httpx/releases"))
+
+    def test_a_move_needs_the_repository_that_moved_and_a_refused_key_answers_401(self) -> None:
+        with running() as base:
+            self.assertEqual(call(base, "/_admin/mode", {"mode": "renamed"})[0], 400)
+            call(base, "/_admin/mode", {"mode": "refused"})
+            self.assertEqual(call(base, "/repos/langchain-ai/langgraph/releases")[0], 401)
+
     def test_every_repository_answers_at_its_id_as_at_its_name(self) -> None:
         """A live workflow reads its repository's releases by GitHub's id (ADR 0065), and GitHub
         answers every repository there, with what its name answers."""
