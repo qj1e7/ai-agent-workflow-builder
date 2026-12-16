@@ -30,6 +30,20 @@ This replaces the On and Off switch in every section below. Where one of them sa
 
 Where to click: play "Alice moves to Ask by risk", then press "Erin confirms".
 
+## Ask above a number, 16 Dec 2026 (ADR 0070, section 5)
+
+An Ask an Approver step may ask every time, or only above a number of records. Our API counts them. At or under the number the run goes on and says nobody was asked.
+
+- **A draft.** Play "Ask above a number". The set-up card's "Approval step" row has "Every time" and "Only above [20] records". The 20 is the team's usual number, marked as a guess until it is changed. Type 0 or 150 to see "Use a whole number from 1 to 100.", and the button reads "Fix the number first".
+- **When the count can't be trusted.** Set "Ask step" to "Count can’t be trusted". The row has no number, and says which block can change many records at once.
+- **A workflow's page.** Set "Ask step" to "Above 20 records". Under Workflows, "Software watchlist", the step reads "Bob or Dan, above 20 records". The sketch draws this workflow as writing with n8n's own block in that state. A step before our own writes keeps asking every time (ADR 0061, section 6).
+- **A run.** Open History on that page. The 12 record run passes the step with "Nobody was asked." and a grey, dashed step, never a green tick. The 37 record run waits. As Bob, "Review and decide" opens its approval page: "37 records. This step asks above 20."
+- **Deploy to live.** Play "Bob approves above a number": "Asks an Approver" reads "Above 20 records. At 20 or fewer, nobody is asked."
+- **Settings, Advanced** (Team defaults) has "Records before an Approver is asked", with Change. A change adds a line under "Changes to the usual number".
+- Run pages between 641 and 1240 px wide draw their steps a little narrower so five fit.
+
+New words: "Only above", "records", "Use a whole number from 1 to 100.", "Fix the number first", "Asks every time, because “Send to the HR API” can change many records at once.", "Bob or Dan, above 20 records", "Nobody was asked. 12 records, and it asks above 20.", "37 records. This step asks above 20.", "Asks an Approver", "Records before an Approver is asked" and "Changes to the usual number".
+
 ## Less words, 15 Dec 2026 (ADRs 0052 and 0066, amended)
 
 The team lead approved the drawings of four pages and of the run page's motion. The sketch now draws them. Turn on New words to see each new label marked in place. Where an older section below disagrees, this section wins.

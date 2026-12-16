@@ -579,6 +579,8 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .fn.wait { border: 2px solid var(--wait-line); box-shadow: 0 0 0 5px var(--wait-bg); }
 .fn.err { border: 2px solid var(--stop); background: #fff8f7; }
 .fn.no { border: 1.5px dashed var(--muted); }
+.fn.skip { border: 1.5px dashed var(--muted); }
+@media (min-width: 641px) and (max-width: 1240px) { .flow-card .fn { width: 124px; } .flow-card .fn + .fn { margin-inline-start: 22px; } .flow-card .fn + .fn::before { width: 22px; } }
 .fn.added { border-color: var(--ai); }
 .fn-badge { position: absolute; top: -11px; inset-inline-end: -11px; display: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; border: 2px solid var(--surface); }
 .fn-badge svg { width: 12px; height: 12px; }
@@ -1119,6 +1121,12 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .dchips .dk { color: var(--text-2); font-weight: 400; margin-inline-end: 4px; }
 .rows.defs li { grid-template-columns: minmax(0, 1fr) auto auto; }
 .rows.defs .pick { grid-column: 1 / -1; padding-bottom: 4px; }
+.rows.defs .askf { grid-column: 1 / -1; padding-bottom: 4px; }
+.asks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.askn { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.askn input { width: 5.5em; min-height: 36px; padding: 6px 10px; border: 1.5px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); font: inherit; font-weight: 600; }
+.askn input[aria-invalid="true"] { border-color: var(--stop); }
+.pt .s.bad, .rows .s.bad { color: var(--stop-text); font-weight: 600; }
 .rows.defs .defv { justify-self: end; }
 @media (hover: hover) and (pointer: fine) { .dchips button:hover { background: var(--n-200); } }
 
@@ -1195,13 +1203,14 @@ label.ap-opt { cursor: pointer; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in n8n</button><button type="button" data-t="tidychg">Tidy a live workflow in n8n</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in n8n</button><button type="button" data-t="zone">Set a time zone in n8n</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setuptwo">Bob approves, two needed</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Alice moves to Ask by risk</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button><button type="button" data-t="lcheck">A Jira project changed</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in n8n</button><button type="button" data-t="tidychg">Tidy a live workflow in n8n</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in n8n</button><button type="button" data-t="zone">Set a time zone in n8n</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setuptwo">Bob approves, two needed</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Alice moves to Ask by risk</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button><button type="button" data-t="lcheck">A Jira project changed</button><button type="button" data-t="askabove">Ask above a number</button><button type="button" data-t="askbob">Bob approves above a number</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button><button type="button" data-cause="taken">Name taken</button></div></div>
     <div class="ctl"><span class="lbl" id="rmv-l">React’s repository</span><div class="seg" id="rmvSeg" role="group" aria-labelledby="rmv-l"><button type="button" data-rmv="same">In place</button><button type="button" data-rmv="moved">Moved</button></div></div>
     <div class="ctl"><span class="lbl" id="lc-l">Live check of MOCK</span><div class="seg" id="lcSeg" role="group" aria-labelledby="lc-l"><button type="button" data-lc="fits">Fits</button><button type="button" data-lc="found">Doesn’t fit, found today</button><button type="button" data-lc="nofit">Doesn’t fit, run stopped</button><button type="button" data-lc="refused">Key refused</button><button type="button" data-lc="silent">No answer</button></div></div>
     <div class="ctl"><span class="lbl" id="lcb-l">React writes with</span><div class="seg" id="lcbSeg" role="group" aria-labelledby="lcb-l"><button type="button" data-lcb="ours">Our block</button><button type="button" data-lcb="n8n">n8n’s block</button></div></div>
+    <div class="ctl"><span class="lbl" id="ask-l">Ask step</span><div class="seg" id="askSeg" role="group" aria-labelledby="ask-l"><button type="button" data-ask="every">Every time</button><button type="button" data-ask="above">Above 20 records</button><button type="button" data-ask="cant">Count can’t be trusted</button></div></div>
     <div class="ctl"><span class="lbl" id="fixp-l">Fix it for me</span><div class="seg" id="fixSeg" role="group" aria-labelledby="fixp-l"><button type="button" data-fixplan="ready">Ready</button><button type="button" data-fixplan="fails">Test fails</button><button type="button" data-fixplan="back">Handed back</button><button type="button" data-fixplan="change">Of a change</button><button type="button" data-fixplan="off">Off here</button></div></div>
     <button class="btn ghost sm" id="reset" type="button">Start over</button>
   </div>
@@ -1640,6 +1649,7 @@ const W = {};
 function resetWorld(over = {}) {
   Object.keys(W).forEach((k) => delete W[k]);
   Object.assign(W, clone(WORLD), { soft: clone(SOFT0) }, clone(over));
+  if (askAbove()) Object.assign(W.runs, askRuns());
   if (['nofit', 'refused', 'silent'].includes(LC.mode) && !over.cause) W.runs.lcSeed = { wf: 'react', rn: true, ...lcFields(lcRes()) };
 }
 const canEdit = () => W.user !== 'bob';
@@ -1664,6 +1674,21 @@ const lcRes = () => (LC.mode === 'found' || LC.mode === 'nofit' ? 'nofit' : LC.m
 const lcOn = () => LC.mode !== 'fits';
 const lcRow = () => LC.mode === 'found' || LC.mode === 'nofit';
 const lcOurs = () => LC.block === 'ours';
+/* 16 Dec 2026 (ADR 0070, section 5): an Ask an Approver step may ask only above a number of records. The demo bar's "Ask step":
+   every = it asks every time, above = the Software watchlist's step asks above 20 records, cant = code can't trust the count, so a draft's step asks every time. */
+const ASK = { mode: 'every', n: 20 };
+const askAbove = () => ASK.mode === 'above';
+const askBad = (t) => !/^\d+$/.test(t.trim()) || +t < 1 || +t > 100;
+const ASK_BAD = 'Use a whole number from 1 to 100.';
+const askWhy = (name) => `Asks every time, because “${name}” can change many records at once.`;
+const askRuns = () => ({
+  askSmall: { wf: 'swl', kind: 'Wednesday’s run, 9:00', state: 'done', ask: 'small', pill: ['Done', 'ok'], first: short(W.wf.swl.sched), steps: WL_STEPS.map((x) => (x.id === 'yes' ? { ...x, tag: nw('Not asked') } : x.id === 'write' ? { ...x, tag: 'Changes Jira' } : x)), states: { when: 'done', read: 'done', compare: 'done', yes: 'skip', write: 'done' },
+    lead: 'Created 12 tickets in MOCK.', notes: { yes: { tone: 'quiet', text: nw(`Nobody was asked. 12 records, and it asks above ${ASK.n}.`) } },
+    log: [['9:00:00', 'Started on schedule.'], ['9:00:03', 'Found 12 new releases.'], ['9:00:04', `Nobody was asked. 12 records, and the step asks above ${ASK.n}.`], ['9:00:06', 'Created 12 tickets in MOCK.']] },
+  askBig: { wf: 'swl', kind: 'Today’s run, 9:00', state: 'done', ask: 'big', pill: ['Waiting for approval', 'wait'], first: short(W.wf.swl.sched), steps: WL_STEPS, states: { when: 'done', read: 'done', compare: 'done', yes: 'wait' },
+    lead: 'Waiting for an Approver. Nothing was created yet.', notes: { yes: { tone: 'wait', text: nw(`37 records. This step asks above ${ASK.n}.`) } },
+    log: [['9:00:00', 'Started on schedule.'], ['9:00:03', 'Found 37 new releases.'], ['9:00:04', `37 records, above ${ASK.n}. Sent to Bob in Teams.`]] },
+});
 const LC_FIELD = 'Jira project MOCK now needs Component on new tickets.';
 const LC_FIX = 'A Jira admin can give Component a default or take it off the create screen.';
 const LC_N8N_FIX = 'Someone with n8n access can change the step.';
@@ -1818,8 +1843,8 @@ const CANT = [
 
 /* ---------- Line of steps ---------- */
 /* A workflow page draws its steps as boxes, with the last run on them. */
-const FN = { done: 'done', now: 'now', wait: 'wait', err: 'err', no: 'no' };
-const FN_SAY = { done: 'Done', now: 'At work', wait: 'Waits for a person', err: 'Stopped here', no: 'Declined', '': 'Not reached' };
+const FN = { done: 'done', now: 'now', wait: 'wait', err: 'err', no: 'no', skip: 'skip' };
+const FN_SAY = { done: 'Done', now: 'At work', wait: 'Waits for a person', err: 'Stopped here', no: 'Declined', skip: 'Passed, nobody was asked', '': 'Not reached' };
 /* An Ask an Approver step on a workflow's page names who can approve (16 Dec 2026). Alice owns these, so she is never one of them. */
 const whoCan = () => (W.user === 'bob' ? 'You or Dan' : 'Bob or Dan');
 const whoInTurn = () => (W.user === 'bob' ? 'You and Dan, in turn' : 'Bob and Dan, in turn');
@@ -1828,7 +1853,7 @@ function flowHTML(steps, st = {}, o = {}) {
     const c = FN[st[s.id]] || '';
     const n = o.notes ? o.notes[s.id] : o.note && o.note.id === s.id ? o.note : null;
     const note = n ? `<p class="fn-note ${n.tone}">${n.tone === 'err' ? ICON.x : n.tone === 'quiet' ? '' : ICON.gate}<span>${n.text}</span></p>` : '';
-    return `<li class="fn k-${s.kind}${c ? ` ${c}` : ''}${s.added ? ' added' : ''}" data-id="${s.id}"><span class="fn-top"><span class="fn-ico${s.agent ? ' agent' : ''}">${s.agent ? fw(s.agent, 28) : ICON[s.icon]}</span><span class="fn-name">${s.id === 'when' && o.first ? o.first : s.short}</span></span>${o.who && s.kind === 'gate' ? `<span class="fn-kind who">${nw(/2 Approvers/.test(s.short) ? whoInTurn() : whoCan())}</span>` : `<span class="fn-kind">${s.tag || KIND[s.kind]}</span>`}<span class="fn-badge" aria-hidden="true">${c === 'err' ? ICON.x : c === 'wait' ? ICON.gate : ICON.check}</span>${o.run ? `<span class="vh">${FN_SAY[c]}.</span>` : ''}${note}</li>`;
+    return `<li class="fn k-${s.kind}${c ? ` ${c}` : ''}${s.added ? ' added' : ''}" data-id="${s.id}"><span class="fn-top"><span class="fn-ico${s.agent ? ' agent' : ''}">${s.agent ? fw(s.agent, 28) : ICON[s.icon]}</span><span class="fn-name">${s.id === 'when' && o.first ? o.first : s.short}</span></span>${o.who && s.kind === 'gate' ? `<span class="fn-kind who">${nw(/2 Approvers/.test(s.short) ? whoInTurn() : `${whoCan()}${o.ask ? `, above ${o.ask} records` : ''}`)}</span>` : `<span class="fn-kind">${s.tag || KIND[s.kind]}</span>`}<span class="fn-badge" aria-hidden="true">${c === 'err' ? ICON.x : c === 'wait' ? ICON.gate : ICON.check}</span>${o.run ? `<span class="vh">${FN_SAY[c]}.</span>` : ''}${note}</li>`;
   }).join('')}</ol></div>`;
 }
 function flowKey(st, steps) {
@@ -2418,9 +2443,10 @@ function moreMenu(id, s) {
   if (s.del) { it.push('<hr>'); it.push(`<button type="button" role="menuitem" class="danger" data-del="${id}">${nw('Delete')}</button>`); }
   return it.length ? `<span class="menu-wrap"><button class="btn ghost" type="button" data-menu aria-haspopup="menu" aria-expanded="false">${nw('More')}</button><div class="menu" role="menu" aria-label="More" hidden><div data-items>${it.join('')}</div></div></span>` : '';
 }
+const askRows = () => `<li><span><b>Today, 9:00</b><span class="s">${nw(`37 records. This step asks above ${ASK.n}.`)}</span></span><span class="pill" data-s="wait">Waiting for approval</span><button class="btn ghost sm" type="button" data-open="lrun:askBig">Open</button></li><li><span><b>Wed, 9:00</b><span class="s">${nw(`12 records. Nobody was asked.`)}</span></span><span class="pill" data-s="ok">Done</span><button class="btn ghost sm" type="button" data-open="lrun:askSmall">Open</button></li>`;
 const wfHist = (id) => {
   const f = W.wf[id];
-  const runs = f.list ? `${rnRows('swl')}<li><span><b>Mon, 9:00</b><span class="s">No new release</span></span><span class="pill">Nothing new</span><button class="btn ghost sm" type="button" data-open="lrun:swlMon">Open</button></li><li><span><b>Last Mon, 9:00</b><span class="s">1 ticket, approved by Bob</span></span><span class="pill" data-s="ok">Done</span><span></span></li>`
+  const runs = f.list ? `${askAbove() ? askRows() : ''}${rnRows('swl')}<li><span><b>Mon, 9:00</b><span class="s">No new release</span></span><span class="pill">Nothing new</span><button class="btn ghost sm" type="button" data-open="lrun:swlMon">Open</button></li><li><span><b>Last Mon, 9:00</b><span class="s">1 ticket, approved by Bob</span></span><span class="pill" data-s="ok">Done</span><span></span></li>`
     : id === 'fastapi'
       ? `${rnRows(id)}<li><span><b>Today, 8:00</b><span class="s">${TODAY[W.stage]}</span></span><span class="pill" data-s="${RUNPILL[W.stage][1]}">${RUNPILL[W.stage][0]}</span><button class="btn ghost sm" type="button" data-open="run">Open</button></li><li><span><b>Yesterday, 8:00</b><span class="s">No new release</span></span><span class="pill">Nothing new</span><span></span></li><li><span><b>Tue, 8:00</b><span class="s">1 ticket, approved by Bob</span></span><span class="pill" data-s="ok">Done</span><span></span></li>`
       : W.hist[id].length === 1 && W.hist[id][0].on === 'just now'
@@ -2462,14 +2488,22 @@ const lrunView = (k) => `<div class="pv" data-live="lrun" data-k="${k}"><div cla
     <div class="st-act" data-live="lrun-act"></div>
     <section class="pcard flow-card"><div data-live="lrun-flow"></div></section>
     <details class="d-fold"><summary data-live="lrun-sum"></summary><ol class="log" aria-label="Run history" data-live="lrun-log"></ol></details></div>`;
+/* The approval page of a run above the number: it shows the count and the number (ADR 0070, section 5). */
+const askApprView = () => {
+  const bob = W.user === 'bob';
+  return `<div class="pv" data-live="askappr"><div class="pv-head"><div><p class="pv-kind">${nw('Approval, from Alice’s Software watchlist')}</p><h3>${nw('Create 37 Jira tickets')}</h3></div><span class="pill lg" data-s="wait">${bob ? NEEDS : 'Waiting for approval'}</span></div>
+  <p class="d-found">${nw(`37 records. This step asks above ${ASK.n}.`)}</p><p class="d-wants">${nw('This run wants to create 37 Jira tickets in MOCK.')}</p>
+  <div class="pv-foot">${bob ? `<span class="c-act"><button class="btn ghost" type="button" data-toast="In the app, Decline stops the run.">Decline</button><button class="btn approve" type="button" data-toast="In the app, Approve lets the run create the tickets.">Approve</button></span>` : '<span class="c-left">Waiting for an Approver. You can’t approve your own work.</span>'}</div></div>`;
+};
 function patchLrun(el) {
+  if (W.runs[el.dataset.k]?.ask && askAbove()) Object.assign(W.runs, askRuns());
   const r = W.runs[el.dataset.k];
   const [t, s] = r.pill || RUN_PILL[r.state];
   const p = $('[data-live="lrun-pill"]', el);
   p.textContent = t;
   p.dataset.s = s;
-  if (r.lc) $('[data-live="lrun-found"]', el).innerHTML = nw(r.lead); else $('[data-live="lrun-found"]', el).textContent = r.lead || runFound(r);
-  $('[data-live="lrun-act"]', el).innerHTML = r.lc ? lcRunBtns(r) : '';
+  if (r.lc || r.ask) $('[data-live="lrun-found"]', el).innerHTML = nw(r.lead); else $('[data-live="lrun-found"]', el).textContent = r.lead || runFound(r);
+  $('[data-live="lrun-act"]', el).innerHTML = r.lc ? lcRunBtns(r) : r.ask === 'big' && W.user === 'bob' ? `<button class="btn" type="button" data-open="askappr">${nw('Review and decide')}</button>` : '';
   const shown = (r.items || []).slice(0, 5), rest = (r.items || []).length - shown.length;
   $('[data-live="lrun-more"]', el).innerHTML = `${shown.length ? `<ul class="found-list" aria-label="What was found">${shown.map(([k, t]) => `<li><b>${k}</b>${t}</li>`).join('')}</ul>${rest > 0 ? `<p><button class="linkbtn" type="button" data-toast="The rest would open here.">Show all ${r.items.length}</button></p>` : ''}` : ''}${r.where ? `<p>${r.where}</p>` : ''}${r.changed ? `<p class="d-changed">${r.changed}</p>` : ''}`;
   if (r.steps) { $('[data-live="lrun-flow"]', el).innerHTML = flowHTML(r.steps, r.states, { first: r.first || 'Run now', run: true, notes: r.notes }); } else
@@ -3035,7 +3069,7 @@ function patchWf(el) {
   setH($('[data-live="wf-by"]', el), wfState(id)[0] === 'Live' && W.hist[id] ? nw(' · approved by Bob') : '');
   const steps = stepsOf(id);
   const ran = lastRun(id) !== 'No runs yet';
-  setH($('[data-live="wf-flow"]', el), `<div class="flow-lite">${flowHTML(steps, ran ? lastStates(id) : {}, { first: short(f.sched), run: ran, who: true })}</div>`);
+  setH($('[data-live="wf-flow"]', el), `<div class="flow-lite">${flowHTML(steps, ran ? lastStates(id) : {}, { first: short(f.sched), run: ran, who: true, ask: askAbove() && id === 'swl' ? ASK.n : 0 })}</div>`);
   setH($('[data-live="wf-hist"]', el), wfHist(id));
 }
 /* Saved drafts (I5): each set-up card someone left unfinished, theirs alone. Open puts it back in the chat as it was. Discard asks first,
@@ -3271,7 +3305,7 @@ function titleOf(spec) {
   if (v === 'wf') return W.wf[id].name;
   if (v === 'soft') return W.soft[id].name;
   if (v === 'dw') return dT(W.dw[id]).name;
-  return { needs: 'Needs you', run: 'The run', appr: 'Approval', build: 'Build', key: 'Jira key', setup: 'Deploy approval', chg: 'Change approval', fixappr: 'Set-up approval', slog: 'Deploy log' }[v];
+  return { needs: 'Needs you', run: 'The run', askappr: 'Approval', appr: 'Approval', build: 'Build', key: 'Jira key', setup: 'Deploy approval', chg: 'Change approval', fixappr: 'Set-up approval', slog: 'Deploy log' }[v];
 }
 /* Rail pages carry more per row than chat cards: the last run, what checks each software, urgent first. */
 const rowState = (id) => (W.dw[id] ? dwState(id) : wfState(id));
@@ -3334,6 +3368,7 @@ function viewHTML(spec, full = false) {
   if (v === 'settings') return settingsView();
   if (v === 'jira') return jiraView();
   if (v === 'lrun') return lrunView(id);
+  if (v === 'askappr') return askApprView();
   return keyView();
 }
 /* The side panel shows one thing from the chat. Anything opened from inside it goes full page. */
@@ -4210,6 +4245,7 @@ const DT = {
      passes a case that never reaches the Ask, and a risk note names the step practice doesn't check. */
   hrapi: {
     name: 'Send leavers to the HR API',
+    many: 'send',
     step: 'It waits for an Approver on each run before “Send to the HR API”.',
     ask: 'Draft a workflow that every Monday reads the leavers page and, once an Approver approves, sends the names to the HR API',
     whenShort: (t) => `Mon ${t || '…'}`,
@@ -4342,6 +4378,14 @@ const RESTEPS = ['Checking each block is in our n8n', 'Laying it out', 'Safety c
 const SREASONS = ['Too risky as it is', 'Wrong project or channel', 'Not needed'];
 
 const dT = (d) => DT[d.t];
+/* 16 Dec 2026 (ADR 0070, section 5): a draft's Ask an Approver step before a block that can change many records is offered with the team's usual number. */
+const dAskOn = (d) => !!dT(d).many && has(d, 'yes');
+const dAskMode = (d) => d.askMode || 'above';
+const dAskText = (d) => (d.askText === undefined ? DEF.ask : d.askText);
+const dAskBad = (d) => dAskOn(d) && ASK.mode !== 'cant' && dAskMode(d) === 'above' && askBad(dAskText(d));
+const dAskAbove = (d) => dAskOn(d) && ASK.mode !== 'cant' && dAskMode(d) === 'above';
+const dAskN = (d) => (dAskOn(d) && ASK.mode !== 'cant' && dAskMode(d) === 'above' && !askBad(dAskText(d)) ? +dAskText(d) : 0);
+const askTidy = (d, t) => (dAskN(d) ? t.replace(', after an Approver says yes', '') : t);
 const has = (d, id) => !d.drop.includes(id);
 const dBlocks = (d) => dT(d).blocks.filter((b) => has(d, b.id));
 const dSets = (d) => dT(d).settings.filter((s) => !s.block || has(d, s.block));
@@ -4423,12 +4467,12 @@ function dFacts(d, flat = false) {
   const h = (id) => has(d, id);
   return {
     name: T.name,
-    short: T.inShort(v, h),
-    sum: T.summary(v, h),
-    rwp: T.rwp(v, h),
+    short: dAskN(d) ? T.inShort(v, h).replace(/Once an Approver approves in the Teams channel (.*?), it sends their names to the HR API\./, `It sends their names to the HR API. Above ${dAskN(d)} records, it first asks an Approver in the Teams channel $1.`) : T.inShort(v, h),
+    sum: askTidy(d, T.summary(v, h)),
+    rwp: dAskN(d) ? T.rwp(v, h).map(([a, b, c]) => [a, b, c.replace(', once an Approver approves on the run', `. Above ${dAskN(d)} records, an Approver approves first`)]) : T.rwp(v, h),
     fixed: T.fixed(h), passed: PASSED,
-    who: T.who(v, h),
-    glance: T.glance(v, h),
+    who: dAskN(d) ? T.who(v, h).map(([a, b]) => [a, b.replace('Waits on each run for an Approver', `Waits for an Approver above ${dAskN(d)} records,`)]) : T.who(v, h),
+    glance: dAskN(d) ? [...T.glance(v, h).map(([a, b]) => [a, askTidy(d, b)]), ['Asks an Approver', `Above ${dAskN(d)} records. At ${dAskN(d)} or fewer, nobody is asked.`]] : T.glance(v, h),
     sets: dSets(d).map((s) => ({ label: s.label, ...dVal(d, s) })),
   };
 }
@@ -4487,12 +4531,13 @@ function dFoot(d) {
   const asked = d.opAsked && dNeeded(d).some((s) => s.op) ? 1 : 0;
   const left = n - asked;
   const fails = chkFails(d);
-  const wait = left ? (left === 1 ? 'Answer 1 question first' : `Answer this question, then ${left - 1} more`) : n ? 'Waiting for an Operator to add a key' : nw(`Fix ${fails} ${fails === 1 ? 'check' : 'checks'} first`);
+  const nerr = dAskBad(d) ? 1 : 0;
+  const wait = nerr && !left && !n && !fails ? nw('Fix the number first') : left ? (left === 1 ? 'Answer 1 question first' : `Answer this question, then ${left - 1} more`) : n ? 'Waiting for an Operator to add a key' : nw(`Fix ${fails} ${fails === 1 ? 'check' : 'checks'} first`);
   const off = APPR.on || n || fails ? '' : nw('Approval is off, so it goes live as soon as it is checked.');
   const said = d.status === 'declined' ? nw(`${dDeclined(d)} Nothing went live.`) : d.cancelled ? nw('Withdrawn. Nothing waits for an Approver.') : d.fix === 'made' ? nw(fixMade(dFailAt(d))) : off;
   const need = needLine(d) && !n && !fails ? nw(needLine(d)) : '';
   if (tooFew(d) && !n && !fails) return [need, `<span class="waiting dwait">${nw(TOO_FEW)}</span>`];
-  return [[said, need].filter(Boolean).join(' '), n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for n8n')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn" type="button" data-sbxagain>${nw('Try again')}</button>` : sendBtn(k)];
+  return [[said, need].filter(Boolean).join(' '), n || fails || nerr ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for n8n')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn" type="button" data-sbxagain>${nw('Try again')}</button>` : sendBtn(k)];
 }
 /* Discard sits last on a draft its drafter can still drop, and asks first. It withdraws an approval still waiting, and the draft leaves every list. The record stays. Not while it is drafting, open in n8n, approved or set up. */
 const dCanDiscard = (d) => W.user === 'alice' && ['draft', 'sent', 'declined', 'test_failed'].includes(d.status);
@@ -4510,10 +4555,21 @@ function dStepRow(d) {
   if (has(d, b.id)) return `<li class="pt" data-s="yes"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approval step')}</span><span class="v"><span><span class="chip">${qn(b.short)}</span> <span class="s">${nw(`From your words. ${dT(d).step}`)}</span> <button class="linkbtn" type="button" data-dstep="${d.key}|drop">${nw('Remove the step')}</button></span></span></li>`;
   return `<li class="pt" data-s="guess"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approval step')}</span><span class="v"><span>${nw('None. You removed it, so nothing waits for an Approver on each run.')} <button class="linkbtn" type="button" data-dstep="${d.key}|back">${nw('Put it back')}</button></span></span></li>`;
 }
+/* The Approval step row of a draft: asks every time, or only above a number of records. The number starts as the team's usual one, shown as a guess. */
+function dAskRow(d) {
+  const k = d.key;
+  const b = dT(d).blocks.find((x) => x.id === dT(d).many);
+  if (ASK.mode === 'cant') return `<li class="pt" data-s="yes"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approval step')}</span><span class="v"><span>${nw(askWhy(b.short))}</span></span></li>`;
+  const above = dAskMode(d) === 'above';
+  const bad = dAskBad(d);
+  const num = above ? `<label class="askn"><input type="text" inputmode="numeric" autocomplete="off" spellcheck="false" data-dasknum="${k}" value="${esc(dAskText(d))}" aria-label="Records, 1 to 100"${bad ? ` aria-invalid="true" aria-describedby="askerr${k}"` : ''}> ${nw('records')}</label>` : '';
+  const line = bad ? `<span class="s bad" role="alert" id="askerr${k}">${nw(ASK_BAD)}</span>` : above && d.askText === undefined ? `<span class="s">${nw('From team defaults. A guess you can change.')}</span>` : '';
+  return `<li class="pt" data-s="${above && d.askText === undefined ? 'guess' : 'yes'}"><span class="ic" aria-hidden="true">${above && d.askText === undefined ? ICON.pen : ICON.gate}</span><span class="k">${nw('Approval step')}</span><span class="v"><span class="asks"><span class="pick" role="group" aria-label="When the step asks"><button type="button" data-dask="${k}|every" aria-pressed="${!above}">${nw('Every time')}</button><button type="button" data-dask="${k}|above" aria-pressed="${above}">${nw('Only above')}</button></span>${num}</span>${line}</span></li>`;
+}
 const dApprovesRow = (d) => {
   const b = dT(d).blocks.find((x) => x.said);
   const step = b && has(d, b.id);
-  const text = approvesLine(step ? (/2 Approvers/.test(dT(d).step || '') ? 'two Approvers, one after the other, on each run.' : 'any Approver except you, on each run.') : '', dTwo(d));
+  const text = approvesLine(step ? (/2 Approvers/.test(dT(d).step || '') ? 'two Approvers, one after the other, on each run.' : dAskAbove(d) ? 'an Approver except you, only above the number in Approval step.' : 'any Approver except you, on each run.') : '', dTwo(d));
   const act = b && ['draft', 'declined'].includes(d.status) ? ` <button class="linkbtn" type="button" data-dstep="${d.key}|${step ? 'drop' : 'back'}">${nw(step ? 'Remove the step' : 'Put it back')}</button>` : '';
   return `${text}${act}`;
 };
@@ -4529,7 +4585,7 @@ function dCardInner(d) {
   const q = editing ? dQ(d) : null;
   const opS = editing && d.opAsked ? dNeeded(d).find((s) => s.op) : null;
   const rk = dRisks(d).length;
-  const rows = editing ? [q ? dQRow(d, q) : '', opS ? dOpRow(d, opS) : '', dDefs(d).length ? dDefRow(d, dDefs(d)) : '', ...dSets(d).filter((s) => dVal(d, s).mark === 'guessed' && dVal(d, s).src !== 'From team defaults').map((s) => dGuessRow(d, s)), ...dSets(d).filter((s) => dVal(d, s).src === 'From your link').map((s) => dLinkRow(d, s)),
+  const rows = editing ? [q ? dQRow(d, q) : '', opS ? dOpRow(d, opS) : '', dDefs(d).length ? dDefRow(d, dDefs(d)) : '', ...dSets(d).filter((s) => dVal(d, s).mark === 'guessed' && dVal(d, s).src !== 'From team defaults').map((s) => dGuessRow(d, s)), ...dSets(d).filter((s) => dVal(d, s).src === 'From your link').map((s) => dLinkRow(d, s)), dAskOn(d) ? dAskRow(d) : '',
     rk ? `<li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span>${nw(`${rk} ${rk === 1 ? 'thing looks' : 'things look'} risky.`)}</span>${dRiskList(d)}</span></li>` : ''].join('') : '';
   const [left, act] = dFootAll(d);
   const kind = /^(ok|bad|chk):/.exec(left)?.[1] || '';
@@ -4759,7 +4815,7 @@ function setupView(k) {
       <p class="small" data-live="s-need"></p>
       <div class="pv-foot" data-live="s-foot"></div></section>
     <details class="dbox d-fold" style="grid-area:more"><summary>${nw('Details')}</summary><div class="pv">
-      <div class="pv-sec"><h4>${nw('Who approves')}</h4><p class="small">${T.perRun((id) => has(d, id))}</p>${d.status === 'sent' ? `<p class="small muted">${nw(ONCE_APPROVED)}</p>` : ''}</div>
+      <div class="pv-sec"><h4>${nw('Who approves')}</h4><p class="small">${dAskN(d) ? nw(`“${dT(d).blocks.find((x) => x.id === dT(d).many).short}” asks an Approver above ${dAskN(d)} records, because Alice asked for that step.`) : T.perRun((id) => has(d, id))}</p>${d.status === 'sent' ? `<p class="small muted">${nw(ONCE_APPROVED)}</p>` : ''}</div>
       <div class="pv-sec"><h4>${nw('What it reads and changes')}</h4>${rwpHTML(F)}</div>
       <div class="pv-sec"><h4>Settings</h4>${setHTML(F)}</div>
       <div class="pv-sec"><h4>${nw('What the platform added and checked')}</h4><p class="rp-sub">Fixed for you</p><ul class="caps rp-ok">${F.fixed.map((x) => `<li>${x}</li>`).join('')}</ul><p class="rp-sub">Passed</p><ul class="caps rp-ok">${F.passed.map((x) => `<li>${x}</li>`).join('')}</ul></div>
@@ -4865,7 +4921,7 @@ function dwBody(k, full) {
   return `<div class="pg-head"><div><h3 class="page-title">${T.name}</h3><p class="muted">${T.whenLong(dVal(d, T.settings[0]).value)}</p></div><div class="pv-actions">${dwMore(k, st)}</div></div>
     <div class="st-card"><div class="st-top"><span class="pill lg" data-s="${s}">${stw(t)}</span><p class="st-line" data-tone="${st.tone}">${st.line}</p></div><div class="st-act">${st.btn}</div></div>
     ${dLeftOut(d)}
-    <div class="flow-lite">${flowHTML(dBlocks(d), {}, { first: T.whenShort(dVal(d, T.settings[0]).value), who: true })}</div>
+    <div class="flow-lite">${flowHTML(dBlocks(d), {}, { first: T.whenShort(dVal(d, T.settings[0]).value), who: true, ask: dAskN(d) })}</div>
     <details class="d-fold" data-fold="hist"><summary>History</summary><div class="two"><section><h4 class="sec-title">Recent runs</h4><ul class="rows">${runs}</ul></section><section><h4 class="sec-title">Versions</h4><ul class="rows">${vers}</ul></section></div></details>`;
 }
 function slogView(k) {
@@ -4949,10 +5005,12 @@ const CONN0 = {
 const ST = { ok: ['Working', 'ok'], bad: ['Not working', 'err'] };
 let CONN = clone(CONN0);
 let CSET = null;
-const DEF0 = { jira: 'OPS', teams: 'Approvals', tz: 'Singapore time', appr: 'Any Approver on the team' };
+const DEF0 = { jira: 'OPS', teams: 'Approvals', tz: 'Singapore time', appr: 'Any Approver on the team', ask: '20' };
 let DEF = clone(DEF0);
 let DEFED = null;
-function resetConn() { CONN = clone(CONN0); CSET = null; DEF = clone(DEF0); DEFED = null; TP = { ...TP_START(), hosts: TP.hosts }; }
+let DEFLOG = [];
+let DEFERR = false;
+function resetConn() { CONN = clone(CONN0); CSET = null; DEF = clone(DEF0); DEFED = null; DEFLOG = []; DEFERR = false; TP = { ...TP_START(), hosts: TP.hosts }; }
 
 /* Places a question can be about, with the names the real system holds. A name that isn't here is "not found". */
 const PLACE = {
@@ -5110,7 +5168,7 @@ function apprSetHTML() {
   const row = (t, sub) => `<li><span><b>${nw(t)}</b><span class="s">${nw(sub)}</span></span><span></span><span></span></li>`;
   const said = (x) => (x.ok ? row(`Moved to ${CHOICES[x.to][0]}`, x.to === 'always' ? `By ${x.by}, ${x.at}.` : `${x.by} asked and Erin confirmed, ${x.at}.`) : row(`Asked to move to ${CHOICES[x.to][0]}`, `By ${x.by}, ${x.at}.`));
   return `<div class="apset"><fieldset class="ap-ch"><legend class="sec-title">${nw('Approval before a workflow goes live')}</legend>${admin && !waits ? Object.keys(CHOICES).map(opt).join('') : still}</fieldset>${ask}${wait}
-  <details class="d-fold" data-fold="aprules"${open}><summary>${nw('Rules for approval')}</summary><ul class="ap-notes small muted"><li>${nw('A workflow that deletes something or changes access needs two Approvers, unless approval is off.')}</li><li>${nw('Moving to Ask by risk or Off needs a second Admin.')}</li><li>${nw('A workflow’s own approval step still asks on each run.')}</li></ul></details>
+  <details class="d-fold" data-fold="aprules"${open}><summary>${nw('Rules for approval')}</summary><ul class="ap-notes small muted"><li>${nw('A workflow that deletes something or changes access needs two Approvers, unless approval is off.')}</li><li>${nw('Moving to Ask by risk or Off needs a second Admin.')}</li><li>${nw('A workflow’s own approval step still asks, whatever the choice.')}</li></ul></details>
   <section class="pv-sec"><h4>${nw('Changes to this setting')}</h4><ul class="rows">${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section></div>`;
 }
 /* Alice asks, and Erin confirms. Always ask is at once, and ends a request that waits. */
@@ -5265,6 +5323,7 @@ const DEFROWS = [
   { id: 'teams', label: 'Teams channel', place: 'teams' },
   { id: 'tz', label: 'Time zone', opts: ['Singapore time', 'UTC', 'London time'] },
   { id: 'appr', label: 'Who approves', opts: ['Any Approver on the team', 'Bob', 'Dan'] },
+  { id: 'ask', label: 'Records before an Approver is asked', num: true },
 ];
 function defsHTML() {
   const can = canEdit();
@@ -5273,14 +5332,15 @@ function defsHTML() {
     const down = P && sysDown(P.sys);
     const v = DEF[r.id];
     const ed = DEFED === r.id;
-    const names = P ? Object.keys(P.items) : r.opts;
-    const sub = down ? sysWhy(P.sys, `list ${P.plural}`) : v ? (P && P.items[v] ? P.items[v] : 'Filled in on every new draft.') : 'The Planner asks each time.';
+    const names = P ? Object.keys(P.items) : r.opts || [];
+    const sub = r.num ? 'The usual number for a new Ask an Approver step. A step can use another.' : down ? sysWhy(P.sys, `list ${P.plural}`) : v ? (P && P.items[v] ? P.items[v] : 'Filled in on every new draft.') : 'The Planner asks each time.';
     const chips = `<span class="pick defpick" role="group" aria-label="${r.label}">${names.map((o) => `<button type="button" data-defset="${r.id}|${esc(o)}" aria-pressed="${v === o}">${o}${P && P.items[o] ? `, ${P.items[o]}` : ''}</button>`).join('')}<button type="button" data-defset="${r.id}|" aria-pressed="${!v}">Ask each time</button></span>`;
-    return `<li><span><b>${nw(r.label)}</b><span class="s">${nw(sub)}</span></span><span class="defv">${v ? `<span class="chip">${esc(v)}</span>` : '<span class="chip ask">Ask each time</span>'}</span><span class="act">${can && !down ? `<button class="linkbtn" type="button" data-defchg="${r.id}" aria-expanded="${ed}">${nw('Change')}</button>` : ''}</span>${ed ? chips : ''}</li>`;
+    return `<li><span><b>${nw(r.label)}</b><span class="s">${nw(sub)}</span></span><span class="defv">${r.num ? `<span class="chip">${esc(v)} records</span>` : v ? `<span class="chip">${esc(v)}</span>` : '<span class="chip ask">Ask each time</span>'}</span><span class="act">${can && !down ? `<button class="linkbtn" type="button" data-defchg="${r.id}" aria-expanded="${ed}">${nw('Change')}</button>` : ''}</span>${ed && r.num ? `<form class="askf" data-defnum><input type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${esc(v)}" aria-label="Records, 1 to 100"${DEFERR ? ' aria-invalid="true" aria-describedby="defnumerr"' : ''}><button class="btn sm" type="submit">${nw('Save')}</button></form>${DEFERR ? `<span class="s bad" role="alert" id="defnumerr">${nw(ASK_BAD)}</span>` : ''}` : ed ? chips : ''}</li>`;
   }).join('');
   return `<p>${nw('The Planner fills these in when it drafts a workflow. Each one shows on the draft as a guess you can change. It never guesses a time to run.')}</p>
   ${can ? '' : `<p class="small muted">${nw('Operators change these.')}</p>`}
-  <ul class="rows defs">${rows}</ul>`;
+  <ul class="rows defs">${rows}</ul>
+  ${DEFLOG.length ? `<section class="pv-sec" style="margin-top: 24px"><h4>${nw('Changes to the usual number')}</h4><ul class="rows">${[...DEFLOG].reverse().map((x) => `<li><span><b>${nw(`Moved to ${x.to} records`)}</b><span class="s">${nw(`By ${x.by}, ${x.at}.`)}</span></span><span></span><span></span></li>`).join('')}<li><span><b>${nw('20 records')}</b><span class="s">${nw('Since the platform was set up.')}</span></span><span></span><span></span></li></ul></section>` : ''}`;
 }
 function settingsView() {
   const tab = Math.min(W.stab || 0, STABS().length - 1);
@@ -5530,6 +5590,26 @@ async function openSetup(k) {
   if (!wide()) { await wait(600); await tap(lastIn(`[data-open="setup:${k}"]`)); await openView(`setup:${k}`); }
 }
 Object.assign(TASKS, {
+  askabove: {
+    start: () => { resetConn(); CONN.confluence = { st: 'ok', by: 'Carol', when: '20 Nov 11:05' }; ASK.mode = 'above'; press($('#askSeg'), 'data-ask', 'above'); scene({}, true); },
+    async run() {
+      await wait(400);
+      await typeIn(DT.hrapi.ask);
+      for (const v of ['9:00', 'Team leavers']) {
+        await wait(900);
+        const b = dqBtn(v);
+        await tap(b);
+        dAnswer(b);
+      }
+    },
+  },
+  askbob: {
+    start: () => { resetConn(); ASK.mode = 'above'; press($('#askSeg'), 'data-ask', 'above'); scene({ user: 'bob', dw: { hrapi: seeded('hrapi', 'sent') } }, true); },
+    async run() {
+      await wait(700);
+      await openSetup('hrapi');
+    },
+  },
   draft: {
     start: () => { resetConn(); CONN.slack = { st: 'ok', by: 'Carol', when: 'today 10:02' }; scene({}, true); },
     async run() {
@@ -5774,6 +5854,38 @@ $('#lcSeg').addEventListener('click', (e) => { const b = e.target.closest('butto
 $('#lcbSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#tasks'), 'data-t', ''); setLC(LC.mode, b.dataset.lcb); } });
 press($('#lcSeg'), 'data-lc', 'fits');
 press($('#lcbSeg'), 'data-lcb', 'ours');
+function setAsk(mode) {
+  ASK.mode = mode;
+  press($('#askSeg'), 'data-ask', mode);
+  delete W.runs.askSmall; delete W.runs.askBig;
+  if (askAbove()) Object.assign(W.runs, askRuns());
+  if (paging) renderPage(); else renderPanel();
+  refresh();
+}
+$('#askSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#tasks'), 'data-t', ''); setAsk(b.dataset.ask); } });
+press($('#askSeg'), 'data-ask', 'every');
+document.addEventListener('input', (e) => {
+  const i = e.target.closest?.('[data-dasknum]');
+  if (!i) return;
+  const d = W.dw[i.dataset.dasknum];
+  d.askText = i.value;
+  const c = i.closest('[data-live="dcard"]');
+  if (c) patchDCard(c);
+  const n = vis(`[data-dasknum="${d.key}"]`);
+  if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+});
+document.addEventListener('submit', (e) => {
+  if (!e.target.matches?.('[data-defnum]')) return;
+  e.preventDefault();
+  const t = $('input', e.target).value;
+  if (askBad(t)) { DEFERR = true; refresh(); vis('[data-defnum] input')?.focus(); return; }
+  DEFERR = false;
+  if (t.trim() !== DEF.ask) DEFLOG.push({ to: String(+t), by: 'Alice', at: 'today 10:20' });
+  DEF.ask = String(+t);
+  DEFED = null;
+  refresh();
+  vis('[data-defchg="ask"]')?.focus();
+});
 $('#rmvSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#rmvSeg'), 'data-rmv', b.dataset.rmv); RMOVED = b.dataset.rmv === 'moved'; scene(whoWorld(whoNow()), true); } });
 $('#causeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#causeSeg'), 'data-cause', b.dataset.cause); press($('#tasks'), 'data-t', ''); scene(whoWorld(whoNow()), true); } });
 $('#fixSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { FIXPLAN = b.dataset.fixplan; press($('#fixSeg'), 'data-fixplan', FIXPLAN); refresh(); } });
@@ -5783,7 +5895,7 @@ press($('#rmvSeg'), 'data-rmv', 'same');
 /* What the software finder says, for the Planner's card: one clear match, several, none, still looking, slow, or a trouble (25 Nov). */
 $('#finderSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; W.finder = b.dataset.finder; press($('#finderSeg'), 'data-finder', W.finder); $$('[data-parts]').forEach(patchParts); });
 press($('#finderSeg'), 'data-finder', 'one');
-$('#reset').addEventListener('click', () => { SYSX = false; RMOVED = false; LC = { mode: 'fits', block: 'ours' }; press($('#lcSeg'), 'data-lc', 'fits'); press($('#lcbSeg'), 'data-lcb', 'ours'); press($('#rmvSeg'), 'data-rmv', 'same'); W.rd = ''; W.ar = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
+$('#reset').addEventListener('click', () => { SYSX = false; RMOVED = false; ASK.mode = 'every'; press($('#askSeg'), 'data-ask', 'every'); LC = { mode: 'fits', block: 'ours' }; press($('#lcSeg'), 'data-lc', 'fits'); press($('#lcbSeg'), 'data-lcb', 'ours'); press($('#rmvSeg'), 'data-rmv', 'same'); W.rd = ''; W.ar = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
 $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
   if (playing) return;
@@ -5891,6 +6003,7 @@ app.addEventListener('click', (e) => {
   if (pick('[data-dtype]')) { const d = W.dw[pick('[data-dtype]').dataset.dtype]; d.typing = true; refresh(); vis(`[data-dtf="${d.key}"] input`)?.focus(); return; }
   if (pick('[data-dop]')) { W.dw[pick('[data-dop]').dataset.dop].opAsked = true; refresh(); toast('Asked the Operators. Their answer will show here.'); return; }
   if (pick('[data-dchg]')) { const [k, id] = pick('[data-dchg]').dataset.dchg.split('|'); const d = W.dw[k]; d.picking = d.picking === id ? null : id; refresh(); return; }
+  if (pick('[data-dask]')) { const [k, m] = pick('[data-dask]').dataset.dask.split('|'); W.dw[k].askMode = m; refresh(); vis(`[data-dask="${k}|${m}"]`)?.focus(); return; }
   if (pick('[data-dstep]')) { const [k, a] = pick('[data-dstep]').dataset.dstep.split('|'); W.dwFocus = k; quiet(dChange(a === 'drop' ? 'remove the approval step' : 'put the approval step back')); return; }
   if (pick('[data-dsend]')) { quiet(dSend(pick('[data-dsend]').dataset.dsend)); return; }
   if (pick('[data-ddel]')) { const b = pick('[data-ddel]'); menuAsk(b, 'Discard this draft? You can’t get it back.', `data-ddiscardyes="${b.dataset.ddel}"`, 'Discard'); return; }
