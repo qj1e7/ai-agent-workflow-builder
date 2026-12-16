@@ -1182,7 +1182,8 @@ label.ap-opt { cursor: pointer; }
 .tour { position: absolute; inset-inline-end: 16px; bottom: 16px; z-index: 18; width: min(340px, calc(100% - 24px)); display: grid; gap: 8px; padding: 14px 16px 10px; border-radius: var(--r-md); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-3); border-top: 3px solid var(--run); animation: tour-in var(--t-panel) var(--ease-out); }
 .tour[hidden], .tour-ring[hidden] { display: none; }
 .tour[data-at="bl"] { inset-inline: 108px auto; }
-.tour[data-at="tr"] { top: 16px; bottom: auto; }
+.tour[data-at^="t"] { top: 16px; bottom: auto; }
+.tour[data-at="tl"] { inset-inline: 108px auto; }
 .tour:focus { outline: none; }
 .tour-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--text-2); font-size: var(--fs-small); }
 .tour-pips { display: flex; gap: 4px; }
@@ -1196,11 +1197,15 @@ label.ap-opt { cursor: pointer; }
 .tour .ticked svg { width: 18px; height: 18px; }
 .tour-acts { display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .tour-acts .linkbtn { min-height: 36px; }
+.tour-acts .less, .tour .more { display: none; }
+.tour[data-fold="opened"] .less, .tour[data-fold="line"] .more { display: inline-block; }
+.tour[data-fold="line"] { display: flex; align-items: center; gap: 12px; width: auto; padding: 4px 16px; }
+.tour[data-fold="line"] :is(h3, .tour-pips, #tourS:not(:has(.ticked)), .tour-acts) { display: none; }
 .tour-ring { position: absolute; z-index: 17; border: 3px solid var(--run); border-radius: 12px; pointer-events: none; animation: tour-ring 2.2s ease-in-out infinite; }
 @keyframes tour-ring { 0%, 100% { box-shadow: 0 0 0 0 rgb(62 111 246 / .45); } 50% { box-shadow: 0 0 0 8px rgb(62 111 246 / .12); } }
 @keyframes tour-in { from { opacity: 0; transform: translateY(8px); } }
 /* Narrow, the top corner starts under the bar, so the card never hides the menu. */
-@media (max-width: 860px) { .tour[data-at="bl"] { inset-inline: 16px auto; } .tour[data-at="tr"] { top: 76px; } }
+@media (max-width: 860px) { .tour[data-at="bl"] { inset-inline: 16px auto; } .tour[data-at="tl"] { inset-inline: 16px auto; } .tour[data-at^="t"] { top: 76px; } }
 </style>
 
 <div class="wrap">
@@ -1307,6 +1312,7 @@ label.ap-opt { cursor: pointer; }
       <li>“Skip this step”, “Leave the tour” and “Start again” are always there. Leave it and open it again, and it goes on from the same step.</li>
       <li>View as Bob for the Approver’s tour. Alice is an Operator and an Admin, so she gets both, with nothing twice.</li>
       <li>On another page, the ring shows the way first. When there is nothing to point at, the card says so, and the step can be skipped.</li>
+      <li>The card never covers an open menu, Approve, Decline or a confirm button. In a narrow or zoomed window it may fold to one line with “Show more”.</li>
       <li>No step asks anyone to send, approve, change or delete.</li>
     </ul>
   </section>
@@ -5521,27 +5527,28 @@ const WF_WAY = ['[data-rail="wf"]', 'Press Workflows in the menu.'];
 const SET_WAY = ['[data-rail="settings"]', 'Press Settings in the menu.'];
 const WF_ROW = '#page [data-live="list-full"] [data-open^="wf:"]';
 const TOUR = [
-  { id: 'describe', who: ['operator'], label: 'Say what you want done', looks: [['#composer', 'Type a task in this box, in your own words. Try “Tell me when langchain-ai/langgraph has a new release”.'], HOME_WAY], why: 'Nothing is sent until you press Send.', type: true },
+  { id: 'describe', who: ['operator'], label: 'Say what you want done', looks: [['#composer', 'Type a task in this box, in your own words. Try “Tell me when langchain-ai/langgraph has a new release”.'], HOME_WAY], why: 'Nothing is sent until you press Enter or Send. You don’t need to send it.', type: true },
   { id: 'needs', who: ['operator', 'approver', 'admin'], label: 'See what needs you', looks: [['#board .needs, #strip', 'Needs you lists what waits for you. Open one. Opening it changes nothing.'], ['#board', 'Nothing needs you right now. When something does, it shows here, with a number beside Home.', 'none'], HOME_WAY], on: '[data-need]' },
   { id: 'read', who: ['approver'], label: 'Read before you approve', looks: [['#page .dbox.d-fold > summary', 'This page says what the workflow does and what looks risky. Press Details for the rest.'], ['#board [data-need^="setup:"]', 'Open the one that waits to go live.'], ['#board', 'Nothing waits to go live right now. When something does, its page says what it does and what looks risky.', 'none'], HOME_WAY], why: 'Nothing goes live because you opened it.' },
-  { id: 'teams', who: ['approver'], label: 'Look at Teams', looks: [['.rail [data-teams]', 'Press Teams. When a run stops or needs an approval, its message shows there.']], why: 'This one is a practice copy. Press Close to carry on.' },
+  { id: 'teams', who: ['approver'], label: 'Look at Teams', looks: [['.rail [data-teams]', 'Press Teams. When a run stops or needs an approval, its message shows there.']], why: 'Practice copy. Nothing reaches the real Teams. But Approve and Decline there are real. Press Close to carry on.' },
   { id: 'workflow', who: ['operator', 'approver'], label: 'Open a workflow', looks: [[WF_ROW, 'Each row says a workflow’s state and its last run. Open one.'], ['#page [data-live="list-full"]', 'There is no workflow to open yet. Each one shows here once it is set up.', 'none'], WF_WAY] },
   { id: 'history', who: ['operator', 'approver'], label: 'See what it has done', looks: [['#page .d-fold[data-fold="hist"] > summary', 'Press History to see its runs.'], [WF_ROW, 'Open a workflow first.'], ['#page [data-live="list-full"]', 'There is no workflow to open yet, so there is no history to see.', 'none'], WF_WAY] },
   { id: 'settings', who: ['admin'], label: 'Open Settings', looks: [['[data-rail="settings"]', 'Press Settings in the menu.']], why: 'It opens on Connections: the systems workflows can use, and whether each one answers.' },
   { id: 'people', who: ['admin'], label: 'See who can do what', looks: [['#stab1', 'Press People. It lists everyone and their roles, and how approval works.'], SET_WAY], why: 'Looking changes nothing.' },
   { id: 'advanced', who: ['admin'], label: 'Find the AI model', looks: [['#stab2', 'Press Advanced. It holds the AI model and the team’s usual choices.'], SET_WAY] },
-  { id: 'actas', who: ['admin'], when: () => ENV_TEST && !W.actingFrom, label: 'Find Act as', looks: [['#me', 'Press your round initial. Under Act as, you can use the app as someone else.']], why: 'What you do then is recorded as them, with your name beside it.' },
+  { id: 'actas', who: ['admin'], when: () => ENV_TEST && !W.actingFrom, label: 'Find Act as', looks: [['#me', 'Press your round initial. Under Act as, you can use the app as someone else.']], why: 'What you do then is recorded as them. The activity log and the settings history name you too.' },
 ];
 const TOURS = {};
 const tourOf = () => (TOURS[W.user] ||= { open: false, passed: {} });
 const tourSteps = () => { const roles = W.user === 'bob' ? ['approver'] : ['operator', 'admin']; return TOUR.filter((x) => x.who.some((r) => roles.includes(r)) && (!x.when || x.when())); };
 const tourNow = () => tourSteps().find((x) => !tourOf().passed[x.id]);
-let tourTick = null, tourDrawn = '';
+let tourTick = null, tourDrawn = '', tourOpened = false;
 const shownEl = (sel) => $$(sel, app).find((el) => el.getClientRects().length && !(el.matches('#board, #board *') && !app.classList.contains('fresh')));
 function tourLook(x) { for (const [i, [sel, say, none]] of x.looks.entries()) { const el = shownEl(sel); if (el && !(sel === HOME_WAY[0] && !paging && app.classList.contains('fresh'))) return { el: none ? null : el, say, why: i === 0 ? x.why : '' }; } return { el: null, say: 'It isn’t on this page right now. You can skip this step.', why: '' }; }
 function openTour() { const t = tourOf(); if (!tourNow()) t.passed = {}; t.open = true; tourDrawn = ''; drawTour(); $('#tour').focus(); }
 function tourDo(what) {
   const t = tourOf();
+  if (what === 'more' || what === 'less') { tourOpened = what === 'more'; drawTour(); $('#tour').focus(); return; }
   if (what === 'leave') { t.open = false; drawTour(); $('#me').focus(); return; }
   if (what === 'again') t.passed = {};
   if (what === 'skip') { const x = tourNow(); if (x) t.passed[x.id] = 'skipped'; }
@@ -5560,7 +5567,7 @@ function drawTour() {
   if (!t.open) { tourDrawn = ''; return; }
   const steps = tourSteps(), x = tourNow();
   const pips = `<span class="tour-pips" aria-hidden="true">${steps.map((s) => { const st = tourTick === s.id ? 'done' : t.passed[s.id] || (s === x ? 'now' : ''); return `<i data-s="${st}">${st === 'done' ? ICON.check : ''}</i>`; }).join('')}</span>`;
-  const acts = `<div class="tour-acts">${x ? `<button class="linkbtn" type="button" data-tour-do="skip">${nw('Skip this step')}</button>` : ''}<button class="linkbtn" type="button" data-tour-do="leave">${nw('Leave the tour')}</button><button class="linkbtn" type="button" data-tour-do="again">${nw('Start again')}</button></div>`;
+  const acts = `<div class="tour-acts">${x ? `<button class="linkbtn" type="button" data-tour-do="skip">${nw('Skip this step')}</button>` : ''}<button class="linkbtn" type="button" data-tour-do="leave">${nw('Leave the tour')}</button><button class="linkbtn" type="button" data-tour-do="again">${nw('Start again')}</button><button class="linkbtn less" type="button" data-tour-do="less">${nw('Show less')}</button></div><button class="linkbtn more" type="button" data-tour-do="more">${nw('Show more')}</button>`;
   let html;
   const look = x && tourLook(x);
   if (!x) {
@@ -5571,16 +5578,21 @@ function drawTour() {
   }
   if (html !== tourDrawn) { card.innerHTML = html; tourDrawn = html; }
   const el = look && tourTick !== x.id ? look.el : null;
-  card.dataset.at = '';
+  const r = el && el.getBoundingClientRect();
+  // Never over an open menu or a button that decides something. It moves first, then folds to its one line.
+  const keep = $$('[role="menu"], .btn:not(.ghost), .conf .btn', app).concat($$('.btn.ghost', app).filter((b) => b.textContent.trim() === 'Decline')).filter((b) => b.getClientRects().length).map((b) => b.getBoundingClientRect());
+  const clearOf = (boxes) => { const c = card.getBoundingClientRect(); return !boxes.some((b) => b.left < c.right + 10 && b.right > c.left - 10 && b.top < c.bottom + 10 && b.bottom > c.top - 10); };
+  const goes = (fold, boxes) => { card.dataset.fold = fold; return ['', 'bl', 'tr', 'tl'].some((at) => { card.dataset.at = at; return clearOf(boxes); }); };
+  if (goes('', r ? [...keep, r] : keep) || goes('', keep)) tourOpened = false;
+  else if (tourOpened) { card.dataset.fold = 'opened'; card.dataset.at = ''; } else if (!goes('line', keep)) card.dataset.at = '';
   if (!el) return;
-  const a = app.getBoundingClientRect(), r = el.getBoundingClientRect();
-  const hits = () => { const c = card.getBoundingClientRect(); return r.left < c.right + 10 && r.right > c.left - 10 && r.top < c.bottom + 10 && r.bottom > c.top - 10; };
-  for (const at of ['', 'bl', 'tr']) { card.dataset.at = at; if (!hits()) break; }
+  const a = app.getBoundingClientRect();
   const L = Math.max(2, r.left - a.left - 6), T = Math.max(2, r.top - a.top - 6);
   Object.assign(ringEl.style, { left: `${L}px`, top: `${T}px`, width: `${Math.min(a.width - 2, r.right - a.left + 6) - L}px`, height: `${Math.min(a.height - 2, r.bottom - a.top + 6) - T}px` });
   ringEl.hidden = false;
 }
 let tourTyped = 0;
+app.addEventListener('pointerdown', (e) => { if (!e.target.closest('#tour')) tourOpened = false; }, true);
 app.addEventListener('click', (e) => {
   const x = tourOf().open && tourNow();
   if (!x || x.type || playing) return;
