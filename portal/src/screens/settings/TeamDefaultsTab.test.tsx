@@ -22,8 +22,8 @@ const CAROL_ME: Me = { id: 'carol', display: 'Carol', roles: ['operator'], on_li
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
 
-function panel(view: TeamDefaultsOut, open: TeamDefaultKey | null = null, problem?: string): string {
-  return renderToStaticMarkup(<TeamDefaultsPanel view={view} open={open} busy={false} problem={problem} onOpen={() => undefined} onSet={() => undefined} />)
+function panel(view: TeamDefaultsOut, open: TeamDefaultKey | null = null, problem?: string, typed = '25'): string {
+  return renderToStaticMarkup(<TeamDefaultsPanel view={view} open={open} busy={false} problem={problem} typed={typed} onType={() => undefined} onOpen={() => undefined} onSet={() => undefined} />)
 }
 
 function tab(me: Me, view: TeamDefaultsOut): string {
@@ -61,12 +61,13 @@ describe('the Team defaults tab', () => {
 
   it('gives an Operator Change only on a row the platform lets change', () => {
     const html = panel(ALICE)
-    expect(buttons(html)).toEqual(['Change', 'Change'])
+    expect(buttons(html)).toEqual(['Change', 'Change', 'Change'])
     expect(html).toContain('aria-label="Change Jira project"')
     expect(html).toContain('aria-label="Change Who approves"')
+    expect(html).toContain('aria-label="Change Records before an Approver is asked"')
     expect(html).not.toContain('aria-label="Change Teams channel"')
     expect(html).not.toContain('aria-label="Change Time zone"')
-    expect(html.match(/aria-expanded="false"/g)).toHaveLength(2)
+    expect(html.match(/aria-expanded="false"/g)).toHaveLength(3)
   })
 
   it('opens the choices with the current one pressed, and Ask each time to clear it', () => {
@@ -92,11 +93,39 @@ describe('the Team defaults tab', () => {
     expect(panel(two, 'approvers')).toMatch(/aria-pressed="false"[^>]*>Any Approver on the team/)
   })
 
-  it('lists the changes, with the platform’s own words', () => {
+  it('lists the changes of every default under one Changes, with the platform’s own words, who, what, from and to', () => {
     const html = panel(ALICE)
-    expect(text(html)).toContain('Changes to these defaults (2)')
+    expect(html).toMatch(/<h3[^>]*>Changes<\/h3>/)
+    expect(html).not.toContain('<details')
     expect(text(html)).toContain('Alice moved the records before an Approver is asked from 20 to 25.')
     expect(text(html)).toContain('Alice set the Jira project to OPS.')
+    expect(text(html).indexOf('moved the records')).toBeLessThan(text(html).indexOf('set the Jira project'))
+  })
+
+  it('ADR 0070: says the number it started at, as the platform sends it, at the foot of the list', () => {
+    expect(text(panel(ALICE))).toContain('Records before an Approver is asked 20 records, since the platform was set up.')
+  })
+
+  it('says the usual number in records, one as one', () => {
+    expect(text(panel(ALICE))).toContain('A step can use another. 25 records')
+    const one = { ...ALICE, rows: ALICE.rows.map((row) => (row.key === 'ask_above' ? { ...row, value: '1' } : row)) }
+    expect(text(panel(one))).toContain('1 record Change')
+  })
+
+  it('ADR 0070: opens a box for the number, labelled, with the number now in it, and Save', () => {
+    const html = panel(ALICE, 'ask_above')
+    expect(html).toMatch(/<input[^>]*aria-label="Records, 1 to 100"[^>]*value="25"/)
+    expect(html).toMatch(/inputMode="numeric"|inputmode="numeric"/)
+    expect(buttons(html)).toContain('Save')
+    expect(buttons(html)).not.toContain('Ask each time')
+    expect(html).not.toContain('aria-invalid')
+  })
+
+  it('ADR 0070: says Use a whole number from 1 to 100. in an alert, and marks the box', () => {
+    const html = panel(ALICE, 'ask_above', 'Use a whole number from 1 to 100.', '150')
+    expect(html).toMatch(/<input[^>]*aria-invalid="true"/)
+    expect(html).toMatch(/aria-describedby="[^"]+"/)
+    expect(html).toMatch(/role="alert">Use a whole number from 1 to 100\./)
   })
 
   it('shows a refusal in words', () => {
@@ -110,12 +139,14 @@ describe('the Team defaults tab', () => {
     expect(html).not.toContain('Change Jira project')
     expect(html).not.toContain('<input')
     expect(buttons(panel(CAROL, 'jira_project'))).toEqual([])
+    expect(buttons(panel(CAROL, 'ask_above'))).toEqual([])
   })
 
   it('shows Alice the tab through Settings, with Change on two rows', () => {
     const html = tab(ALICE_ME, ALICE)
     expect(html).toContain('aria-pressed="true"')
     expect(html).toContain('aria-label="Change Jira project"')
+    expect(html).toContain('aria-label="Change Records before an Approver is asked"')
     expect(text(html)).not.toContain('Admins change these.')
   })
 
@@ -124,9 +155,11 @@ describe('the Team defaults tab', () => {
     const client = { PUT: (path: string, init: unknown) => (sent.push([path, init]), Promise.resolve({ data: ALICE, response: { ok: true, status: 200 } })) } as unknown as ApiClient
     await sendTeamDefault(client, 'jira_project', 'SUP')
     await sendTeamDefault(client, 'approvers', null)
+    await sendTeamDefault(client, 'ask_above', '30')
     expect(sent).toEqual([
       ['/api/v1/settings/team-defaults/{key}', { params: { path: { key: 'jira_project' } }, body: { value: 'SUP' } }],
       ['/api/v1/settings/team-defaults/{key}', { params: { path: { key: 'approvers' } }, body: { value: null } }],
+      ['/api/v1/settings/team-defaults/{key}', { params: { path: { key: 'ask_above' } }, body: { value: '30' } }],
     ])
   })
 })

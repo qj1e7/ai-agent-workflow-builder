@@ -64,3 +64,43 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 }
+
+.numberForm {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: var(--space-2);
+}
+
+.numberBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.input {
+  width: 6ch;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: end;
+}
+
+.input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--stop);
+}
+
+.bad {
+  color: var(--ink);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semi);
+}
