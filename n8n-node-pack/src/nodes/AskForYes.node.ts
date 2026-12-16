@@ -88,8 +88,10 @@ export class AskForYes implements INodeType {
     const items = this.getInputData().map((item) => item.json);
     const answer = await callApi(this, 'calls/ask', { resume_url: resumeUrl, items });
     if (answer.status === 'nothing_to_change') return leaveBy('nothing_to_change', this.getInputData());
-    // The run holds no more records than the step's number, so nobody is asked and nothing waits.
-    if (answer.status === 'not_asked') return leaveBy('yes', this.getInputData());
+    // The run holds no more records than the step's number, so nobody is asked and nothing waits. Yes
+    // passes on the values our API counted and checked, so a value that turns into something else as
+    // JSON, such as a date, goes on as it was sent.
+    if (answer.status === 'not_asked') return leaveBy('yes', this.getInputData().map(asSent));
     if (answer.status !== 'waiting' || !isToken(answer.request_id)) {
       throw new NodeOperationError(this.getNode(), 'Our platform gave an answer to the ask that this block does not know.');
     }
@@ -129,6 +131,10 @@ function answerWake(ctx: IWebhookFunctions): IWebhookResponseData {
   const seen = passedOn(items);
   if (seen === null) return refuse(ctx, 400, 'Not items this block can pass on.');
   return { workflowData: leaveBy('yes', seen.length ? seen : told) };
+}
+
+function asSent(item: INodeExecutionData): INodeExecutionData {
+  return { ...item, json: JSON.parse(JSON.stringify(item.json)) as IDataObject };
 }
 
 function sha256(text: string): string {

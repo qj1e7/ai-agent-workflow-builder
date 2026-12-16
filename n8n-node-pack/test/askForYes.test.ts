@@ -89,6 +89,14 @@ describe('Ask an Approver, asking', () => {
     expect(await new AskForYes().webhook.call(late.ctx)).toEqual({ noWebhookResponse: true });
   });
 
+  it('passes on the values our API checked, not one that reads another way outside JSON', async () => {
+    const sly = { toJSON: () => 'MOCK-12', toString: () => '../boards/1' };
+    const api = new FakeApi().answers(200, { status: 'not_asked' });
+    const { ctx } = executeContext({ api, input: [{ json: { key: sly }, pairedItem: { item: 0 } }] });
+    const [, yes] = await new AskForYes().execute.call(ctx);
+    expect(yes).toEqual([{ json: { key: 'MOCK-12' }, pairedItem: { item: 0 } }]);
+  });
+
   it('leaves its number out of the ask, since our API reads it from the deploy record', async () => {
     const api = new FakeApi().answers(200, { status: 'not_asked' });
     await new AskForYes().execute.call(executeContext({ api, params: { askAbove: 37 } }).ctx);
