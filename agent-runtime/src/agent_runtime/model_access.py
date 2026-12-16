@@ -28,6 +28,7 @@ from agent_runtime.summary import (
     Checked,
     ModelFactory,
     ModelSummarizer,
+    Recorder,
     Summarizer,
     check_prompt,
     usable_summary,
@@ -160,14 +161,19 @@ class ModelProbe:
             "API. Check the address.",
         )
 
-    def test(self, access: ModelAccess) -> ModelTestResult:
+    def test(
+        self, access: ModelAccess, record: Recorder = lambda chat_for: chat_for
+    ) -> ModelTestResult:
         refused = self._policy.check(access.base_url)
         if refused is not None:
             return ModelProblem(reason=refused.reason, message=refused.message)
         prompt = check_prompt(SAMPLE_CHECK)
         started = self._clock()
         try:
-            text = self._factory_for(access)(access.model).invoke(prompt).text.strip()
+            model = record(lambda _: self._factory_for(access)(access.model))(
+                SUMMARY_TIMEOUT_SECONDS
+            )
+            text = model.invoke(prompt).text.strip()
         except Exception as error:
             return problem_for(error)
         seconds = round(self._clock() - started, 1)

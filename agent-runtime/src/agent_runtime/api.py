@@ -90,7 +90,7 @@ from agent_runtime.model_access import ModelProbe, chat_for, summarizer_for
 from agent_runtime.model_calls import MODEL_CALLS_HEADER, seen
 from agent_runtime.monitoring.langfuse_tracing import LangfuseSettings, LangfuseTracing
 from agent_runtime.monitoring.masking import Masker
-from agent_runtime.monitoring.tracing import NoTracing, Tracing
+from agent_runtime.monitoring.tracing import NoTracing, Traced, Tracing
 from agent_runtime.origins import Origin, origin_of, parse_origin_list
 from agent_runtime.planner import FixedPlanner, Planner, run_cards, run_task
 from agent_runtime.planner_led import PLANNER_MODES, PlannerMode, led
@@ -108,6 +108,7 @@ from agent_runtime.scenario_writing import write_scenarios
 from agent_runtime.summary import (
     ChatFor,
     ModelSummarizer,
+    Recorder,
     Summarizer,
     TemplateSummarizer,
     model_factory,
@@ -498,7 +499,7 @@ def build_runtime(settings: Settings) -> Runtime:
 class ModelChecks(Protocol):
     def connect(self, request: ConnectRequest) -> ConnectResult: ...
 
-    def test(self, access: ModelAccess) -> ModelTestResult: ...
+    def test(self, access: ModelAccess, record: Recorder) -> ModelTestResult: ...
 
 
 class TaskIdReused(Exception):
@@ -565,12 +566,25 @@ def create_app(
     probe = models or ModelProbe(config.address_policy)
     store = TaskStore()
     catalogues = CatalogueSource(config.n8n_catalogue)
-    starter = fixes or Starter(
-        lambda body: run_fix(body, active.chat_source, config.drafter_model, catalogues.get),
-        refine=lambda body: run_refinement(
-            body, active.chat_source, config.drafter_model, catalogues.get
-        ),
-    )
+
+    def traced_chats(traced: Traced) -> Callable[[ModelAccess], ChatFor | None]:
+        def chats(access: ModelAccess) -> ChatFor | None:
+            chat = active.chat_source(access)
+            return traced.models(chat) if chat else None
+
+        return chats
+
+    def fix(body: FixStart) -> None:
+        with traces.job("fix", body.model.api_key, body.token, session=body.run_id) as traced:
+            run_fix(body, traced_chats(traced), config.drafter_model, catalogues.get)
+
+    def refine(body: RefineStart) -> None:
+        with traces.job(
+            "refinement", body.model.api_key, body.token, session=body.drafted_id
+        ) as traced:
+            run_refinement(body, traced_chats(traced), config.drafter_model, catalogues.get)
+
+    starter = fixes or Starter(fix, refine=refine)
     app = FastAPI(title="Agent API", version="0.1.0")
     expected_key = config.agent_api_key.encode()
 
@@ -611,7 +625,10 @@ def create_app(
 
         def run() -> TaskResult:
             events = EventLog(active.clock, active.callbacks.sink_for(body))
-            return run_task(body, active.planner, checker, events)
+            if not checker.asks_a_model:
+                return run_task(body, active.planner, checker, events)
+            with traces.run(body) as traced:
+                return run_task(body, active.planner, checker.recorded(traced.models), events)
 
         try:
             return store.run_once(body, run)
@@ -662,12 +679,18 @@ def create_app(
     @app.post("/v1/cards/draft", dependencies=[Depends(require_key)])
     def draft(body: DraftRequest) -> DraftResult:
         chat = active.chat_source(body.model)
-        return draft_card(body, chat) if chat else NO_MODEL
+        if chat is None:
+            return NO_MODEL
+        with traces.job("agent-draft", body.model.api_key) as traced:
+            return draft_card(body, traced.models(chat))
 
     @app.post("/v1/planner/choose", dependencies=[Depends(require_key)])
     def choose(body: ChooseRequest) -> ChooseResult:
         chat = active.chat_source(body.model)
-        return choose_agents(body, chat) if chat else NO_MODEL
+        if chat is None:
+            return NO_MODEL
+        with traces.job("agent-choice", body.model.api_key) as traced:
+            return choose_agents(body, traced.models(chat))
 
     def verifier_for(access: ModelAccess) -> ChatFor | None:
         """The verifier's model, PLANNER_VERIFIER_MODEL through the same connection, or None for
@@ -697,28 +720,33 @@ def create_app(
         chat = active.chat_source(body.model)
         if chat is None:
             return NO_MODEL
-        return reword(body, chat, verify_with=verifier_for(body.model) or chat)
+        verifier = verifier_for(body.model) or chat
+        with traces.job("workflow-explain", body.model.api_key) as traced:
+            return reword(body, traced.models(chat), verify_with=traced.models(verifier))
 
     @app.post("/v1/troubleshooter/cause", dependencies=[Depends(require_key)])
     def troubleshooter_cause(body: CauseRequest) -> CauseResult:
         chat = active.chat_source(body.model)
         if chat is None:
             return NO_MODEL
-        return find_cause(body, chat)
+        with traces.job("stop-cause", body.model.api_key) as traced:
+            return find_cause(body, traced.models(chat))
 
     @app.post("/v1/simulation/scenarios", dependencies=[Depends(require_key)])
     def simulation_scenarios(body: ScenarioWriteRequest) -> ScenarioWriteResult:
         chat = active.chat_source(body.model)
         if chat is None:
             return NO_MODEL
-        return write_scenarios(body, chat)
+        with traces.job("practice-cases", body.model.api_key) as traced:
+            return write_scenarios(body, traced.models(chat))
 
     @app.post("/v1/simulation/explain", dependencies=[Depends(require_key)])
     def simulation_explain(body: ScenarioExplainRequest) -> ScenarioExplainResult:
         chat = active.chat_source(body.model)
         if chat is None:
             return NO_MODEL
-        return explain_failures(body, chat)
+        with traces.job("practice-explain", body.model.api_key) as traced:
+            return explain_failures(body, traced.models(chat))
 
     @app.post("/v1/workflows/draft", dependencies=[Depends(require_key)])
     def draft_a_workflow(body: WorkflowDraftRequest) -> WorkflowDraftResult:
@@ -732,7 +760,10 @@ def create_app(
         knowledge = active.knowledge
         if knowledge is not None and not knowledge.matches(catalogue):
             knowledge = None
-        return draft_workflow(body, chat, catalogue, knowledge=knowledge) if chat else NO_MODEL
+        if chat is None:
+            return NO_MODEL
+        with traces.job("workflow-draft", body.model.api_key) as traced:
+            return draft_workflow(body, traced.models(chat), catalogue, knowledge=knowledge)
 
     @app.post("/v1/fixes", status_code=202, dependencies=[Depends(require_key)])
     def start_a_fix(body: FixStart) -> FixAccepted:
@@ -772,7 +803,8 @@ def create_app(
 
     @app.post("/v1/models/test", dependencies=[Depends(require_key)])
     def test_model(body: ModelAccess) -> ModelTestResult:
-        return probe.test(body)
+        with traces.job("model-test", body.api_key) as traced:
+            return probe.test(body, traced.models)
 
     @app.get("/v1/agents")
     def list_agents() -> AgentCards:
