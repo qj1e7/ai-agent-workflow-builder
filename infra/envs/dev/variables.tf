@@ -166,13 +166,6 @@ variable "n8n_internal_allowed_cidrs" {
   }
 }
 
-variable "github_token" {
-  description = "Optional GitHub token for agent-runtime's release checker (GITHUB_TOKEN). Without one, GitHub allows 60 requests an hour per IP address, and Container Apps can share that address with other Azure customers. Empty sends no token."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
 variable "teams_channel" {
   description = "The Teams channel the approval card names (TEAMS_CHANNEL). Empty keeps platform-api's default, CODESparks Ops."
   type        = string
@@ -205,6 +198,30 @@ variable "teams_tell_webhook_url" {
   validation {
     condition     = var.teams_tell_webhook_url == "" || can(regex("^https://[^\\s]+$", var.teams_tell_webhook_url))
     error_message = "teams_tell_webhook_url must be empty, or the https address the Tell flow gave, with no spaces."
+  }
+}
+
+variable "teams_requests_webhook_url" {
+  description = "Optional Teams Workflows webhook that receives new team requests (TEAMS_REQUESTS_WEBHOOK_URL, ADR 0038). Its address carries its own signature, so it is a secret. Empty sends new team requests to teams_webhook_url."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = var.teams_requests_webhook_url == "" || can(regex("^https://[^\\s]+$", var.teams_requests_webhook_url))
+    error_message = "teams_requests_webhook_url must be empty, or the https address Teams Workflows gave, with no spaces."
+  }
+}
+
+variable "nvd_api_key" {
+  description = "Optional free key from NVD for agent-runtime's version checker (NVD_API_KEY, ADR 0025). With it NVD is asked every 0.6 seconds, not every 6. Empty sends no key."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = var.nvd_api_key == "" || can(regex("^[!-~]+$", var.nvd_api_key))
+    error_message = "nvd_api_key must be empty, or one line of plain letters, digits and symbols."
   }
 }
 
