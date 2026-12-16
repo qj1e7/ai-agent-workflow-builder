@@ -394,9 +394,10 @@ async def ask(body: AskIn, calls: CurrentNodeCalls) -> AskOut | JSONResponse:
 @router.post(
     "/calls/write",
     response_model=WriteOut,
-    description="Makes the run's own approved changes. The write gateway checks the approval in "
-    "our records as it writes each one, and makes each subject once across runs. A retry makes "
-    "only the changes still to make.",
+    description="Makes the run's own changes: the ones an Approver approved, the ones our API "
+    "counted at or under the step's number of records, or the ones the deploy record asks nobody "
+    "for. The write gateway checks which in our records as it writes each one, and makes each "
+    "subject once across runs. A retry makes only the changes still to make.",
     responses=REFUSALS,
 )
 async def write(body: WriteIn, calls: CurrentNodeCalls) -> WriteOut | JSONResponse:

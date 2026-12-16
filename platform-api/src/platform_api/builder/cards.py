@@ -460,10 +460,13 @@ APPROVAL_BLOCK = BlockView(
 
 def approval_block(block: BlockView, approvers: int | None, when: When) -> BlockView:
     """The line's Ask an Approver step with the Approvers it asks, and when it asks them."""
+    does = block.description
+    if when.above is not None:
+        does = f"{when.words.capitalize()}, {does[:1].lower()}{does[1:]}"
     return block.model_copy(
         update={
             "approvers": approvers,
-            "description": f"{block.description}{when.then}",
+            "description": f"{does}{when.then}",
             "asks_above": when.above,
             "number_unused": when.why_unused,
         }

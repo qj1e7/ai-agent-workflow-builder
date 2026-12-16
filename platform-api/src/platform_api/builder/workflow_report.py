@@ -37,6 +37,7 @@ from platform_api.orchestration import (
     Clears,
     Finding,
     FixedForYou,
+    FlagRow,
     Flow,
     Grade,
     InputKind,
@@ -57,6 +58,7 @@ from platform_api.orchestration import (
     grade,
     guarded_by_asks,
     read_flow,
+    records_words,
     some_paths_skip,
     unconnected,
     write_tools_used,
@@ -475,7 +477,11 @@ def _report(
             asked,
             (UNREAD,),
         )
-    fixed, passed = _cleared(graded.findings, flow, laid_by != "n8n")
+    above: dict[RuleId, int | None] = {
+        "no_yes_before_write": writes_asked_when(document).above,
+        "reads_before_the_step": version_asks_when(document).above,
+    }
+    fixed, passed = _cleared(graded.findings, flow, laid_by != "n8n", above)
     order = [view.name for view in blocks_of(document)]
     held = {f.block for f in flags if not isinstance(f.clears, Note | FixedForYou)}
     unasked = [f for f in graded.findings if f.block and f.rule == "no_yes_before_write"]
@@ -616,11 +622,15 @@ def _takes(clears: Clears) -> str:
 
 
 def _cleared(
-    findings: Sequence[Finding], flow: Flow, laid_by_code: bool
+    findings: Sequence[Finding],
+    flow: Flow,
+    laid_by_code: bool,
+    above: Mapping[RuleId, int | None],
 ) -> tuple[tuple[Cleared, ...], tuple[Cleared, ...]]:
     """Each rule no block breaks: under Added by the platform when code laid the workflow out
     and made sure of it here, else under Passed. A rule about something the workflow doesn't
-    have, such as an Ask an Approver step or a ticket, is left out, so no line claims it."""
+    have, such as an Ask an Approver step or a ticket, is left out, so no line claims it. `above`
+    is the number of records the steps a rule is about ask above, when they have one in use."""
     broken = {f.rule for f in findings}
     fixed: list[Cleared] = []
     passed: list[Cleared] = []
@@ -631,8 +641,14 @@ def _cleared(
             case FixedForYou(added) if laid_by_code:
                 fixed.append(Cleared(rule, added))
             case _:
-                passed.append(Cleared(rule, row.passed))
+                passed.append(Cleared(rule, _passed(row, above.get(rule))))
     return tuple(fixed), tuple(passed)
+
+
+def _passed(row: FlagRow, above: int | None) -> str:
+    if above is None or row.passed_above is None:
+        return row.passed
+    return row.passed_above.format(records=records_words(above))
 
 
 def _applies(rule: RuleId, flow: Flow) -> bool:

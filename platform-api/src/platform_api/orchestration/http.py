@@ -269,7 +269,8 @@ class ActingView(_RunBase):
     proposal: ProposalView
     approval: ApprovalRef | None = Field(
         description="The request whose yes it makes its changes under. None when it makes them "
-        "with no request on this run, under its version's deploy (ADR 0061)."
+        "with no request on this run: under its version's deploy (ADR 0061), or as the run held no "
+        "more records than its step's number (ADR 0070)."
     )
 
 

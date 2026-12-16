@@ -117,7 +117,7 @@
                 "type": "null"
               }
             ],
-            "description": "The request whose yes it makes its changes under. None when it makes them with no request on this run, under its version's deploy (ADR 0061)."
+            "description": "The request whose yes it makes its changes under. None when it makes them with no request on this run: under its version's deploy (ADR 0061), or as the run held no more records than its step's number (ADR 0070)."
           },
           "events_url": {
             "title": "Events Url",
@@ -38251,7 +38251,7 @@
     },
     "/internal/v1/n8n/calls/write": {
       "post": {
-        "description": "Makes the run's own approved changes. The write gateway checks the approval in our records as it writes each one, and makes each subject once across runs. A retry makes only the changes still to make.",
+        "description": "Makes the run's own changes: the ones an Approver approved, the ones our API counted at or under the step's number of records, or the ones the deploy record asks nobody for. The write gateway checks which in our records as it writes each one, and makes each subject once across runs. A retry makes only the changes still to make.",
         "operationId": "write_internal_v1_n8n_calls_write_post",
         "parameters": [
           {

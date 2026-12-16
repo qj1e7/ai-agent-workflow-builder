@@ -2,22 +2,30 @@
 the number, that small runs go on with nobody asked, or why the number isn't used. A step with no
 number keeps the words it had, which the other tests of these pages hold."""
 
+from collections.abc import Mapping
 from copy import deepcopy
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from platform_api.builder.ask_words import when_asked
 from platform_api.builder.asked_steps import ask_steps
 from platform_api.builder.cards import VERSION_CHECKER, plan_for_cards
+from platform_api.builder.changes import candidate_of
 from platform_api.builder.deploys import AskedWrite, write_words
 from platform_api.builder.explain import explain_facts
-from platform_api.builder.layout import CREATE_TICKET, lay_out
+from platform_api.builder.layout import ABOUT, CREATE_TICKET, lay_out
 from platform_api.builder.n8n_draft import approval_steps
-from platform_api.builder.workflow_report import EachRun, block_steps, glance
+from platform_api.builder.versions import changes_between
+from platform_api.builder.workflow_report import (
+    EachRun,
+    block_steps,
+    glance,
+)
+from platform_api.orchestration import sandbox_form
 from platform_api.orchestration.n8n_calls import EVERY_TIME, Above, AsksWhen, EveryTime, NotCounted
 from tests.test_ask_by_risk import connect, made, press
-from tests.test_drafted_layout import release_check
+from tests.test_drafted_layout import laid, release_check
 from tests.test_drafted_workflows import Lab, lab
 from tests.test_fix_keeps_the_number import numbered
 from tests.test_layout import RELEASE_CHECK
@@ -174,6 +182,74 @@ def test_an_agent_s_write_says_small_runs_write_with_no_approval():
     assert write.description.endswith(
         ", written after approval above 20 records, and at 20 or fewer nobody is asked."
     )
+
+
+ASKED_BEFORE = {
+    "no_yes_before_write": "An Approver is asked before each ticket is made.",
+    "reads_before_the_step": "Each step after an approval takes its data from the items the "
+    "Approvers saw.",
+}
+
+
+@pytest.mark.parametrize(
+    ("number", "said"),
+    [
+        (None, ASKED_BEFORE),
+        (
+            20,
+            {
+                "no_yes_before_write": "An Approver is asked before each ticket is made when a "
+                "run holds more than 20 records.",
+                "reads_before_the_step": "Each step after an approval step takes its data from "
+                "that step’s own items.",
+            },
+        ),
+    ],
+    ids=["on each run", "above a number"],
+)
+def test_safety_the_checks_it_passed_promise_no_approver_for_a_small_run(
+    number: int | None, said: dict[str, str]
+):
+    passed = report_of(above(lay_out(RELEASE_CHECK), number)).passed
+    assert {c.rule: c.words for c in passed if c.rule in ASKED_BEFORE} == said
+
+
+def test_safety_the_approval_step_s_description_promises_no_approver_for_a_small_run():
+    when = when_asked([Above(20)], [Above(20)])
+    _, ask, _ = plan_for_cards([VERSION_CHECKER], 1, when)
+    assert ask.description == (
+        "Above 20 records, an Approver reviews what the agents propose in the Portal before "
+        f"anything is written. Teams gets a notice. {SMALL}."
+    )
+
+
+def note_of(document: Mapping[str, Any]) -> str:
+    [note] = [n for n in document["nodes"] if n["name"] == ABOUT]
+    return note["parameters"]["content"]
+
+
+ABOVE_ITS_NUMBER = "the run holds more records than the step’s number."
+
+
+def test_safety_a_draft_s_note_in_n8n_says_the_step_asks_above_its_number():
+    assert note_of(laid(numbered(20, release_check()))).endswith(
+        "A change to Jira waits for an Approver in the Portal only where an Ask an Approver step "
+        f"stands before it and {ABOVE_ITS_NUMBER}"
+    )
+
+
+def test_safety_a_change_that_sets_or_takes_away_a_number_keeps_the_note_true():
+    """The Planner's layout says each change waits. A person then sets the number in n8n."""
+    live = cast(dict[str, Any], lay_out(RELEASE_CHECK))
+    waits = "Each change to Jira waits for an Approver in the Portal before it is made"
+
+    small_runs_go_on = candidate_of(above(sandbox_form(live)), live, {}, "uc1")
+    assert note_of(small_runs_go_on).endswith(f"{waits}, when {ABOVE_ITS_NUMBER}")
+    assert "Changed the note." not in changes_between(live, small_runs_go_on)
+
+    asks_again = candidate_of(above(small_runs_go_on, 0), small_runs_go_on, {}, "uc1")
+    assert note_of(asks_again) == note_of(live)
+    assert note_of(live).endswith(f"{waits}.")
 
 
 def test_safety_a_rewording_must_keep_the_number():

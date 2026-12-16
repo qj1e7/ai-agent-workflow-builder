@@ -2077,6 +2077,9 @@ class FlagRow:
     passed: str
     """What the report says when no block breaks the rule."""
     clears: Clears
+    passed_above: str | None = None
+    """What it says in its place where an Ask an Approver step asks only above a number of
+    records (ADR 0070, section 5), since `passed` would promise an Approver on every run."""
 
 
 FLAG_RULES: Mapping[RuleId, FlagRow] = {
@@ -2277,6 +2280,7 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "Without Ask an Approver before it, nobody sees a ticket before it is made.",
         "An Approver is asked before each ticket is made.",
         Note(),
+        "An Approver is asked before each ticket is made when a run holds more than {records}.",
     ),
     "second_yes": FlagRow(
         "Asks for approval twice on one path",
@@ -2311,6 +2315,7 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "an earlier block could act on what nobody approved.",
         "Each step after an approval takes its data from the items the Approvers saw.",
         NeedsAnAnswer(),
+        "Each step after an approval step takes its data from that step’s own items.",
     ),
     "agent_never_proposes": FlagRow(
         "An approval step after an agent that never proposes",
