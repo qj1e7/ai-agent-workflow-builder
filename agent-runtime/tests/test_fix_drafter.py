@@ -4,6 +4,7 @@ port. Code applies them. A recorded model plays the drafter, so no model is call
 contracts/ into the test image, where it is /contracts."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -196,6 +197,12 @@ def test_it_reads_the_stopped_version_the_blocks_their_paths_the_cause_and_the_f
     assert '"failure_kind":"changed_field","detail":"tag_name"' in text
     assert '"name":"Two new releases","step":"Propose a ticket","why":"empty"' in text
     assert "The person's words" not in text
+
+
+def test_it_reads_the_names_of_the_fields_each_read_passed_on(stopped: WorkflowPlan):
+    asked = replace(asked_of(stopped), fields={"Get releases": ["name", "published_at"]})
+    assert '{"Get releases":["name","published_at"]}' in fix_ask(asked, FACTS)
+    assert "passed on" not in fix_ask(asked_of(stopped), FACTS), "nothing is said when none came"
 
 
 def test_a_refinement_reads_the_draft_and_the_failures_with_no_cause(stopped: WorkflowPlan):

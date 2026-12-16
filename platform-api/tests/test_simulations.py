@@ -898,7 +898,9 @@ def test_the_gateway_answers_a_versions_plan_for_the_scenario_writer(gw: Gateway
         "made_up.github.release",
         "made_up.read.release",
     ]
-    assert body["samples"][0]["items"] == [{"kind": "release", "id": "2.0.0", "name": "2.0.0"}]
+    assert body["samples"][0]["items"] == [
+        {"kind": "release", "id": "2.0.0", "name": "2.0.0", "by": "Made up for a simulation."}
+    ]
     assert who not in answer.text
     assert gw.stack.n8n.done == [], "a plan makes nothing"
 

@@ -78,6 +78,7 @@ from platform_api.monitoring import (
     RunFailedData,
     RunRetriedData,
     explain_failure,
+    missing_field_words,
 )
 from platform_api.monitoring.fix_events import handed_back_words
 from platform_api.orchestration import (
@@ -2008,3 +2009,55 @@ async def test_each_practice_run_of_a_fix_replays_the_same_reads_though_n8n_dele
     assert first and await stopped.of_fix(view["fix_id"]) == first
     assert n8n.asked == [RUN], "the run the fix is for, asked once"
     assert await StoppedReads(fix_lab.db, n8n).of_fix("fix_01NOBODY") == ()
+
+
+FIELD_GONE = RunFailedData(
+    reason="WorkflowNodeError",
+    message=missing_field_words(PROPOSE, "tag_name", "Read new releases"),
+    retryable=False,
+    stage="working",
+    block=PROPOSE,
+)
+
+
+@pytest.mark.anyio
+async def test_a_step_that_names_a_field_its_data_lacks_is_offered_a_fix_with_the_fields_it_has(
+    fix_lab: FixLab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The coordinator gets the fields' names, never a value (ADR 0064, amended 16 Dec 2026)."""
+    release = {"name": "9.8.7", "published_at": "2026-10-28", "by": "Priya"}
+    read = RecordedSamples().record(
+        "read.release", [release], "real_run", block="Read new releases", whole=True
+    )
+    monkeypatch.setattr(fix_lab.fixes, "_stopped", StoppedReads(fix_lab.db, RunReads(read)))
+    await fix_lab.set_up_and_stop(failed=FIELD_GONE)
+    assert (await fix_lab.fixes.offer(RUN)).can is True
+    await fix_lab.ask()
+    request = fix_lab.runtime.started[-1].request
+    assert request.stopped_at == [PROPOSE]
+    assert request.fields == {"Read new releases": ["name", "published_at", "by"]}
+    assert "Priya" not in request.model_dump_json()
+    assert "9.8.7" not in request.model_dump_json()
+
+
+@pytest.mark.anyio
+async def test_a_missing_field_is_offered_no_fix_where_practice_plays_made_up_data(
+    fix_lab: FixLab,
+) -> None:
+    await fix_lab.set_up_and_stop(failed=FIELD_GONE)
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not) == (False, NOT_IN_THE_WORKFLOW)
+
+
+@pytest.mark.anyio
+async def test_a_fix_starts_without_the_fields_when_n8n_does_not_say(
+    fix_lab: FixLab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Down(RunReads):
+        async def reads(self, run_id: RunId) -> tuple[Sample, ...]:
+            raise httpx.ConnectError("no answer")
+
+    monkeypatch.setattr(fix_lab.fixes, "_stopped", StoppedReads(fix_lab.db, Down()))
+    await fix_lab.set_up_and_stop()
+    await fix_lab.ask()
+    assert fix_lab.runtime.started[-1].request.fields == {}

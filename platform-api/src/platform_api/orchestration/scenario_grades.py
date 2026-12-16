@@ -42,7 +42,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 
-from platform_api.monitoring import stop_words
+from platform_api.monitoring import missing_field_words, stop_words
 from platform_api.orchestration.block_sources import source_stop
 from platform_api.orchestration.n8n import ExecutionRecord
 from platform_api.orchestration.node_classes import OURS
@@ -180,12 +180,21 @@ def _changes(count: int) -> str:
 
 
 def _seen(
-    plan: SimulationPlan, run: SimulatedRun | None, execution: ExecutionRecord | None
+    plan: SimulationPlan,
+    run: SimulatedRun | None,
+    execution: ExecutionRecord | None,
+    true_to_life: frozenset[str],
 ) -> _Seen:
     if execution is None or execution.status not in ENDED:
         return _Seen("did_not_end", f"It did not end within {WAIT_LIMIT_SECONDS} seconds.")
     if run is None:
         return _Seen("failed", FORGOTTEN_RUN)
+    for gone in execution.missing:
+        # n8n goes on with nothing in the field's place, and a real run is stopped for it.
+        fed_by = plan.fed_by.get(gone.block, frozenset[str]())
+        if (fed_by if gone.source in fed_by else {gone.source}) <= true_to_life:
+            said = missing_field_words(gone.block, gone.field, gone.source)
+            return _Seen("stopped", said, gone.block, named=True, said=said)
     written = run.would_have_written
     if written is not None and run.approver != "yes":
         return _Seen("wrong_write", "It asked to make changes without approval from an Approver.")
@@ -372,7 +381,7 @@ def grade(
     execution: ExecutionRecord | None,
 ) -> Graded:
     """One scenario's verdict, from the gateway's record and n8n's."""
-    seen = _seen(plan, run, execution)
+    seen = _seen(plan, run, execution, staged.true_to_life)
     pinned = {b.name for b in plan.blocks if b.mode == "pinned"}
     ran = () if execution is None else tuple(n for n in execution.ran if n not in pinned)
     failed = seen.ending in ("failed", "wrong_write", "did_not_end")

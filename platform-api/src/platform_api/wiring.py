@@ -1293,6 +1293,7 @@ async def build(settings: Settings) -> Services:
     drafted.serve_side(redeploys.side)
     builder.serve_way_back(redeploys)
     builder.serve_going_back(deploys)
+    stopped = StoppedReads(db, RunsInN8n(db, n8n.landing)) if settings.fix_real_reads else None
     fixes = Fixes(
         db,
         activity,
@@ -1308,6 +1309,7 @@ async def build(settings: Settings) -> Services:
             platform_url=settings.platform_internal_url,
         ),
         ExplainWordings(db, model_settings, agents),
+        stopped,
     )
     drafted.serve_side(fixes)
     BesideDeploys(db, fixes, BuilderTries(builder), deploys)
@@ -1387,7 +1389,7 @@ async def build(settings: Settings) -> Services:
             simulation_model if uses_model else None,
             fixes,
             fixes,
-            StoppedReads(db, RunsInN8n(db, n8n.landing)) if settings.fix_real_reads else None,
+            stopped,
         ),
         fixes=fixes,
         changes=changes,

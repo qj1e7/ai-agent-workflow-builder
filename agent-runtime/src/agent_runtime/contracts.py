@@ -1306,6 +1306,7 @@ def fix_start_request() -> FixStart:
             ),
             version=version,
             stopped_at=["Read releases"],
+            fields={"Read releases": ["kind", "id", "name", "published_at"]},
         ),
         events=asked.events,
         facts=DrafterFacts(repositories=["fastapi/fastapi"], jira_projects=["MOCK"]),
