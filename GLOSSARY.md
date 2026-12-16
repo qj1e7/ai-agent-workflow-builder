@@ -115,6 +115,10 @@ _Avoid_: Set-up approval, one-time check, sign-off
 The team's one setting that decides how Deploy to live waits for a deploy approval, with three choices. Always ask, the default, asks for every version. Ask by risk lets a version that only reads and reports go live without an Approver. Off asks nobody. Moving to Always ask happens at once, and moving to either of the others waits for a second Admin (ADR 0069). Every change is logged, and while approval is off every screen says so. It never turns off an Ask an Approver step (ADR 0070).
 _Avoid_: Approval switch (its older form, On and Off), approval toggle, bypass
 
+**Ask above**:
+The number of records, from 1 to 100, that an Ask an Approver step may have. A run that holds more waits for an Approver. At or under it nobody is asked, the run goes on as after a yes, and its log says so. A record is a change the run proposed, or an item the step holds when one of n8n's own blocks after it could change something. Our API counts them, never n8n, and adds up every such step in the run. When code can't show that each item changes at most one record, the step asks on every run and each page names the block that is why (ADR 0070).
+_Avoid_: Threshold, limit, auto-approve
+
 **Risk level**:
 How risky one version of a workflow is, set by code from its blocks and never by a model or a person. Only reads and reports: code can show it changes nothing and posts only to the team's own places. High risk: code sees a delete or a change to who has access. Normal: everything else, what code can't judge included (ADR 0070). How many records a run changes never sets it.
 _Avoid_: Risk score, severity, risk note (a note explains, a level decides how many Approvers)

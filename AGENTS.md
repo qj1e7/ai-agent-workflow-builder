@@ -17,7 +17,7 @@ Use the names in `GLOSSARY.md`. Never use the old themed names (Flint, Forge, St
 As of 14 Dec 2026, work runs in four lanes, each owned by one teammate: Connections, Smarter approvals, Fix without a technical person, and Platform, access and rubric. Small ideas sit in a shared pool. The general workflow builder is open for this work.
 
 - Each lane's GitHub issue is its brief: its scope, its first deliverable, its reserved ADR number, and the rules while the lanes run in parallel. Work inside your issue's scope.
-- ADR 0069 (Admin role and Act as) is built. ADR 0070 (approval control) is accepted, and #515 builds it in steps. Built: the risk labels, two Approvers for a version that deletes or changes access, going back to one included, and the approval control with its three choices. Not built yet: the number of records above which an Ask an Approver step asks.
+- ADR 0069 (Admin role and Act as) is built. ADR 0070 (approval control) is accepted, and #515 builds it in steps. Built: the risk labels, two Approvers for a version that deletes or changes access, going back to one included, the approval control with its three choices, and, in the engine, the number of records above which an Ask an Approver step asks. Not built yet: setting that number in the app, and the Planner offering it.
 
 ## Architecture
 
