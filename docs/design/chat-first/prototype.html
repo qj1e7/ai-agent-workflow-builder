@@ -1277,7 +1277,7 @@ label.ap-opt { cursor: pointer; }
     <h2 id="h-wc">What changed since it last worked, 17 Dec 2026 (proposed, issue #516)</h2>
     <ul>
       <li>Open FastAPI release check’s stopped run. Under the AI troubleshooter’s answers, the page says what changed since the last run that worked, so the person knows where to look.</li>
-      <li>“As the cause says” follows “Why it stopped”. “No answer” found nothing, so it points at the other system. “A field moved”, “Refused the read” and “AI model refused” each show the change that explains it.</li>
+      <li>“As the cause says” follows “Why it stopped”. “No answer” found nothing, so it points at GitHub, the system the step calls. “A field moved”, “Refused the read” and “AI model refused” each show the change that explains it.</li>
       <li>“All three” shows a new version, a renewed key and an empty read. How the steps differ waits behind one fold.</li>
       <li>“Can’t check it all” never says that nothing changed. “Never worked” is a workflow’s first run.</li>
       <li>Everyone on the team reads the same lines. The side panel and the chat’s card don’t have them.</li>
@@ -2093,7 +2093,7 @@ function changedHTML() {
   if (WC === 'never') return `${head}<p>${nw('This workflow hasn’t worked yet, so there’s no earlier run to compare.')}</p>`;
   if (WC === 'unknown') return `${head}<p>${nw(`We found no change since it last worked on ${WC_SINCE}, but we couldn’t check everything.`)}</p><p class="small">${nw('n8n didn’t answer, so we can’t compare what its steps passed on.')}</p>`;
   const lines = WC === 'all' ? WC_ALL : wcByCause();
-  if (!lines.length) return `${head}<p>${nw(`Nothing we record changed since it last worked on ${WC_SINCE}. Check the other system next.`)}</p>`;
+  if (!lines.length) return `${head}<p>${nw(`Nothing we record changed since it last worked on ${WC_SINCE}. Check GitHub next.`)}</p>`;
   const steps = WC === 'all' ? `<details><summary>${nw('More about this version')}</summary><ul class="small">${WC_STEPS.map((l) => `<li>${l}</li>`).join('')}</ul></details>` : '';
   return `${head}<ul>${lines.map((l) => `<li>${nw(l)}</li>`).join('')}</ul>${steps}<p class="small">${nw(`It last worked on ${WC_SINCE}.`)}</p>`;
 }
