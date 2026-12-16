@@ -1,12 +1,10 @@
 ---
-status: accepted, amended by ADRs 0066, 0070 and 0071
+status: accepted, amended by ADRs 0066 and 0070
 ---
 
 # The only approval is at Deploy to live, and an approval switch in Settings can turn it off
 
 > Amended by ADR 0070 (15 Dec 2026): code sets a risk level for each version, and the approval switch becomes the approval control, with Always ask, Ask by risk and Off. A high-risk version needs two Approvers at Deploy to live, which reverses the team lead's answer 2.
-
-> Amended by ADR 0071 (17 Dec 2026): section 4's "Systems that sign in" no longer relays n8n's sign-in callback. platform-api signs in, keeps the tokens and lends n8n a short-lived one, so the credential sweep's rule stays as it is.
 
 **Accepted on 3 Dec 2026 by the team lead,** with the answers to its open questions folded in. They are listed under "The team lead's answers". The build plan is `docs/design/chat-first/DEPLOY-GATE-PLAN.md`.
 
