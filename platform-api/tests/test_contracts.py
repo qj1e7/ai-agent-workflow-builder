@@ -325,6 +325,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/home.alice.json": TypeAdapter(HomeOut),
     "builder/home.alice.declined-test.json": TypeAdapter(HomeOut),
     "builder/home.alice.question.json": TypeAdapter(HomeOut),
+    "builder/home.alice.no-answer.json": TypeAdapter(HomeOut),
     "builder/home.alice.live-check.json": TypeAdapter(HomeOut),
     "builder/home.day-one.json": TypeAdapter(HomeOut),
     "internal/step-responses.json": TypeAdapter(list[StepResponseOut]),

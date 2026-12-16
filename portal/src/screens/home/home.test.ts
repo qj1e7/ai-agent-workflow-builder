@@ -3,8 +3,9 @@ import aliceHome from '../../../../contracts/fixtures/builder/home.alice.json'
 import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
 import dayOne from '../../../../contracts/fixtures/builder/home.day-one.json'
 import declinedTest from '../../../../contracts/fixtures/builder/home.alice.declined-test.json'
+import noAnswerForAlice from '../../../../contracts/fixtures/builder/home.alice.no-answer.json'
 import questionForAlice from '../../../../contracts/fixtures/builder/home.alice.question.json'
-import type { AddressItem, ApprovalItem, ConfirmationItem, ConnectionItem, FollowingUpItem, HomeOut, LiveCheckItem, NeedsPage, ReplyView, StoppedItem, WaitingItem } from '../../api/types'
+import type { AddressItem, ApprovalItem, ConfirmationItem, ConnectionItem, FollowingUpItem, HomeOut, LiveCheckItem, NeedsPage, ReplyView, StoppedItem, UnansweredItem, WaitingItem } from '../../api/types'
 import { withNeedsPages } from '../../api/homeQueries'
 import capabilities from '../../../../contracts/fixtures/planner/capabilities.json'
 import missingRepo from '../../../../contracts/fixtures/troubleshooting/missing-repo.json'
@@ -647,6 +648,36 @@ describe('each row of Needs you in a few words', () => {
     expect(lineOf(question, NOW)).toEqual({ tone: 'wait', subject: 'Bob', rest: 'asked you about Software watchlist', short: 'asked you a question' })
     const reply = need({ replied: ALICE.replied })
     expect(lineOf(reply, NOW)).toEqual({ tone: 'wait', subject: 'Bob', rest: 'replied to your report', short: 'replied' })
+  })
+})
+
+describe('a request of this person’s that nobody answered (ADR 0076)', () => {
+  const [noAnswer] = (noAnswerForAlice as HomeOut).unanswered as [UnansweredItem]
+  const rowOf = (over: Partial<UnansweredItem>) => needsOf({ ...DAY_ONE, unanswered: [{ ...noAnswer, ...over }] }).shown[0] as Need
+
+  it('is one row to act on, counted with the rest', () => {
+    const home = { ...DAY_ONE, unanswered: [noAnswer] }
+    expect(needsTotal(home)).toBe(1)
+    expect(needsOf(home).shown.map((need) => [need.key, groupOf(need)])).toEqual([[`unanswered:${noAnswer.approval_id}`, 'now']])
+  })
+
+  it('says nobody answered in time, and for what', () => {
+    expect(lineOf(rowOf({}), NOW)).toEqual({ tone: 'wait', subject: 'Nobody answered in time', rest: 'for Software watchlist', short: 'nobody answered in time' })
+    expect(lineOf(rowOf({ kind: 'change', name: 'a change to Release check' }), NOW).rest).toBe('for a change to Release check')
+  })
+
+  it.each([
+    ['run', 'Nothing was written. Run it again to ask again.'],
+    ['draft', 'Nothing went live. Press Deploy to live to ask again.'],
+    ['again', 'Nothing went live. Press Deploy to live again to ask again.'],
+    ['change', 'Nothing went live, and the change was dropped. Make it again to ask again.'],
+    ['fix', 'Nothing went live, and the fix was dropped. Ask for a fix again.'],
+  ] as const)('says what that means for a %s, and the next step', (kind, next) => {
+    expect(wordsOf(rowOf({ kind }), NOW).note).toBe(next)
+  })
+
+  it('opens its workflow, where the next step is', () => {
+    expect([openPathOf(rowOf({})), panelItemOf(rowOf({}))]).toEqual([`/workflows/${noAnswer.use_case_id}`, null])
   })
 })
 

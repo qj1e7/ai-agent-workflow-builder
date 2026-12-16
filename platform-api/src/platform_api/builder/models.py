@@ -429,12 +429,14 @@ class UseCaseView(WireModel):
         description="The newest run of this workflow, whatever its state. Null when it has "
         "never run."
     )
-    needs_you: Literal["approval", "stopped", "declined", "question", "fix"] | None = Field(
+    needs_you: (
+        Literal["approval", "stopped", "declined", "question", "unanswered", "fix"] | None
+    ) = Field(
         default=None,
         description="Why this workflow is in the Needs you of the person asking, or null when it "
         "is not: an approval they may give, a run of theirs that stopped, a check an Approver "
-        "declined, a question to answer, or a workflow that can't run and needs a fix. It holds "
-        "exactly when their Home has a row for the workflow.",
+        "declined, a question to answer, a request of theirs nobody answered, or a workflow that "
+        "can't run and needs a fix. It holds exactly when their Home has a row for the workflow.",
     )
     left_out: list[str] = Field(
         description="The parts of the request it was set up without, in the person's own words "

@@ -17,6 +17,7 @@ from platform_api.builder.home import (
     LiveCheckItem,
     QuestionItem,
     StoppedItem,
+    UnansweredItem,
     WaitingItem,
 )
 from platform_api.builder.models import LiveCheckView
@@ -114,6 +115,7 @@ def home_for_bob() -> HomeOut:
                 link=deploy_link(ApprovalId(APPROVAL_ID)),
             )
         ],
+        unanswered=[],
         waiting_on_others=[],
         waiting_on_others_total=0,
         waiting_on_others_next=None,
@@ -176,6 +178,7 @@ def home_for_alice(failure: Timeline) -> HomeOut:
         questions_for_me_total=0,
         needs_next=None,
         deploy_approvals=[],
+        unanswered=[],
         waiting_on_others=[
             WaitingItem(
                 run_id=SUCCESS.run_id,
@@ -262,6 +265,7 @@ DAY_ONE = HomeOut(
     questions_for_me_total=0,
     needs_next=None,
     deploy_approvals=[],
+    unanswered=[],
     waiting_on_others=[],
     waiting_on_others_total=0,
     waiting_on_others_next=None,
@@ -323,6 +327,23 @@ QUESTION_FOR_ALICE = DAY_ONE.model_copy(
 )
 
 
+# Nobody answered the request of the run Alice started (ADR 0076).
+NO_ANSWER_FOR_ALICE = DAY_ONE.model_copy(
+    update={
+        "unanswered": [
+            UnansweredItem(
+                approval_id=SUCCESS.approval_id,
+                kind="run",
+                name=USE_CASE_NAME,
+                use_case_id=USE_CASE_ID,
+                ended_at=SUCCESS.t0 + timedelta(days=2),
+            )
+        ],
+        "workflows": 1,
+    }
+)
+
+
 # The daily live check found, and a second reading 5 minutes later confirmed, that Jira project
 # SUP now needs a Component on new tickets. It then stopped the workflow's next run at its start,
 # which shows as part of the workflow's one row, not as a stopped run too (ADR 0067, section 4).
@@ -355,6 +376,7 @@ def home_fixtures() -> dict[str, WireModel]:
         "builder/home.alice.json": home_for_alice(failure_events()),
         "builder/home.alice.declined-test.json": DECLINED_TEST,
         "builder/home.alice.question.json": QUESTION_FOR_ALICE,
+        "builder/home.alice.no-answer.json": NO_ANSWER_FOR_ALICE,
         "builder/home.alice.live-check.json": LIVE_CHECK_STOPPED,
         "builder/home.day-one.json": DAY_ONE,
     }

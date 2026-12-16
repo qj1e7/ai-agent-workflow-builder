@@ -796,6 +796,15 @@ class Deploys:
             press_of(approval_id),
         )
 
+    async def unanswered(self, person: UserId) -> Mapping[ApprovalId, str]:
+        """The requests this person's presses sent that ended with no answer, each with its
+        workflow, for their Needs you (ADR 0076). One leaves once they press Deploy to live on
+        that workflow again, whatever version, once anyone sends the same one again, and with its
+        deleted workflow or discarded draft."""
+        async with self._db.connection("builder") as conn:
+            rows = await (await conn.execute(_UNANSWERED, {"person": person})).fetchall()
+        return {ApprovalId(row["approval_id"]): row["use_case_id"] for row in rows}
+
     async def record_of(self, n8n_workflow_id: str, n8n_version_id: str) -> Deploy | None:
         """The newest record that makes this n8n version deployed, whatever settings a run of
         it runs with, if one does (`counted_for`)."""
@@ -1359,6 +1368,18 @@ NOT_DEPLOYED_IN_USE: Final = (
     "first."
 )
 
+_UNANSWERED: Final = """
+    SELECT d.approval_id, d.use_case_id FROM builder.deploys d
+    WHERE d.state = 'expired' AND d.pressed_by = %(person)s
+      AND NOT EXISTS (SELECT 1 FROM builder.deploys later
+        WHERE later.use_case_id = d.use_case_id AND later.state <> 'carried'
+          AND (later.pressed_at, later.deploy_id) > (d.pressed_at, d.deploy_id)
+          AND (later.pressed_by = d.pressed_by OR later.subject_id = d.subject_id))
+      AND NOT EXISTS (SELECT 1 FROM builder.use_cases u
+        WHERE u.use_case_id = d.use_case_id AND u.deleted_at IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM builder.drafted_workflows w
+        WHERE w.drafted_id = d.subject_id AND w.discarded_at IS NOT NULL)
+"""
 _COUNTED: Final = """
     SELECT d.* FROM builder.deploys d
     JOIN (

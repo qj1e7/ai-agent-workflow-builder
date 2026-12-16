@@ -17,6 +17,7 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.dispatch import RETRY_POLICY, HeldWait, Identity, MessageRef
 from platform_api.orchestration.n8n_calls import Asked, GuardedStep
+from platform_api.orchestration.questions import asked_by
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
@@ -368,7 +369,10 @@ class Store:
 
     async def open_runs(self, uow: UnitOfWork, viewer: UserId) -> list[RunRecord]:
         """Runs waiting for a yes, and each workflow's newest run when it stopped, or when it is
-        the viewer's own test run and was declined. Both are the workflow's own runs."""
+        the viewer's own test run and was declined. And each workflow's newest request of the
+        viewer's that nobody answered, until they run it again or put the row away. A later run
+        its schedule started doesn't take that one away, or it could go before they saw it. All
+        but the waiting are the workflow's own runs."""
         rows = await (
             await uow.conn.execute(
                 f"SELECT {RUN_COLUMNS} FROM orchestration.runs r "
@@ -378,8 +382,17 @@ class Store:
                 "SELECT 1 FROM orchestration.runs newer WHERE newer.use_case_id = r.use_case_id "
                 "AND (newer.started_at, newer.run_id) > (r.started_at, r.run_id) "
                 f"AND {_the_workflows('newer')})) "
+                f"OR (r.state = 'Expired' AND {asked_by('r')} = %s AND {_the_workflows('r')} "
+                "AND EXISTS (SELECT 1 FROM orchestration.approval_requests a "
+                "WHERE a.run_id = r.run_id AND a.ended = 'expired' AND NOT EXISTS ("
+                "SELECT 1 FROM orchestration.put_away p WHERE p.approval_id = a.approval_id)) "
+                "AND NOT EXISTS (SELECT 1 FROM orchestration.runs newer "
+                "WHERE newer.use_case_id = r.use_case_id "
+                "AND (newer.started_at, newer.run_id) > (r.started_at, r.run_id) "
+                f"AND {asked_by('newer')} = %s AND {_the_workflows('newer')} "
+                "AND (newer.spec ->> 'trigger' <> 'schedule' OR newer.state = 'Expired'))) "
                 "ORDER BY r.started_at DESC, r.run_id DESC",
-                (viewer,),
+                (viewer, viewer, viewer),
             )
         ).fetchall()
         return [_record(row) for row in rows]

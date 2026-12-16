@@ -585,6 +585,10 @@ class GoingBack(Protocol):
         ...
 
 
+type DeploysNeeding = Callable[
+    [Principal], Awaitable[Mapping[str, Literal["approval", "unanswered"]]]
+]
+
 type NotWritten = N8nNotReady | DraftRefused | ChangedInN8n | HeldBefore
 type InN8nRefused = NotWritten | NotCarried
 """Why a change to an own workflow was not made: n8n did not take it, the checker refused the
@@ -862,7 +866,7 @@ class Builder:
         self._drafts = Drafts(db)
         self._planner = planner or NoPlanner()
         self._history = history
-        self._deciding: Callable[[Principal], Awaitable[set[str]]] | None = None
+        self._deploys_needing: DeploysNeeding | None = None
         self._n8n = n8n
         self.public_base_url = public_base_url
         self.facts = BuilderWorkflowFacts(db, self, github, writes, keys, reads, systems, addresses)
@@ -974,9 +978,9 @@ class Builder:
             ).fetchone()
         return row is not None and row["approval"] in ("off", "not_needed")
 
-    def reads_deciding(self, deciding: Callable[[Principal], Awaitable[set[str]]]) -> None:
-        """The workflows a person may decide a deploy approval for now, bound once Home is built."""
-        self._deciding = deciding
+    def reads_deploys_needing(self, needing: DeploysNeeding) -> None:
+        """Why a workflow's Deploy to live is in a person's Needs you, bound once Home is built."""
+        self._deploys_needing = needing
 
     async def _views(
         self,
@@ -1037,17 +1041,16 @@ class Builder:
             else await self._history.needing_you(viewer, stops_wait_in(views))
         )
         operator = viewer is not None and Role.OPERATOR in viewer.roles
-        # A deploy waiting for this person's yes is an approval they may give, as Home's row says.
-        deciding = (
-            await self._deciding(viewer)
-            if self._deciding is not None and viewer is not None
-            else set[str]()
+        deploys_needing: Mapping[str, Literal["approval", "unanswered"]] = (
+            await self._deploys_needing(viewer)
+            if self._deploys_needing is not None and viewer is not None
+            else {}
         )
         return [
             view.model_copy(
                 update={
                     "needs_you": needing.get(UseCaseId(view.use_case_id))
-                    or ("approval" if view.use_case_id in deciding else None)
+                    or deploys_needing.get(view.use_case_id)
                     or ("fix" if fix_of(view, operator) else None)
                 }
             )
