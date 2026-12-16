@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Admins connect systems in our app, and platform-api keeps each sign-in and lends n8n a short-lived token
+
+**Accepted on 17 Dec 2026, before it is built.** The team lead let this run accept ADRs after an independent review. The review read this one the same day, and its points are in the text.
 
 Confluence, Microsoft Teams, Outlook, Google Sheets and Salesforce can't be added today. Settings, Systems says each one "needs an app the platform doesn't have yet" (#514). This ADR says how an Admin connects them without opening n8n, starting with Confluence.
 
@@ -12,7 +14,11 @@ In short:
 - **A service account comes first** where the provider has one. It is simpler and doesn't end when a person leaves. Signing in as a person is the second way.
 - **A self-hosted Confluence needs neither.** It takes an access token, and only our own Read block can reach it.
 
-It amends ADR 0061, section 4, which planned to relay n8n's own sign-in, and ADR 0045, which says a key in n8n is never changed, only deleted and made again.
+It amends three ADRs:
+
+- **ADR 0061, section 4,** which planned to relay n8n's own sign-in.
+- **ADR 0045, amendment of 15 Nov 2026, point 4,** which says a key in n8n is never changed, only deleted and made again.
+- **ADR 0067, section 5,** whose check at a run's first call asks only about writes.
 
 ## Context
 
@@ -24,9 +30,9 @@ Read from the code of n8n 2.42.6, the version we pin. The rows marked "ran" were
 |---|---|
 | n8n's Confluence block takes a person's sign-in or an Atlassian service account. It takes no email with an API token. | Code |
 | That block calls only `api.atlassian.com`, so it can't reach a self-hosted Confluence (Data Center). | Code |
-| n8n's Teams and Outlook blocks take a sign-in or an Entra app. Its Sheets block takes a sign-in or a Google service account. Its Salesforce block takes a sign-in or a signed key (JWT). | Code |
+| n8n's Teams block takes only a sign-in. Its Outlook block takes a sign-in or an Entra app. Its Sheets block takes a sign-in or a Google service account. Its Salesforce block takes a sign-in or a signed key (JWT). | Code |
 | n8n's own sign-in for Confluence sends `state` but no PKCE. | Code |
-| n8n refreshes a token only during a run, after the system refuses it. A key nobody uses is never refreshed. | Code |
+| For a key of the kind `authorizationCode`, n8n refreshes only during a run, after the system refuses the token. For `clientCredentials`, it also gets a token by itself before the first call, when the key holds none. | Code |
 | n8n's test of a signed-in key only looks whether a token is there. It calls nothing. | Ran |
 | Our platform can make a key that already holds an access token, through n8n's public API. The Confluence block then reads with it. | Ran |
 | With no refresh token in the key, n8n never calls the provider's token address. It can't become a second refresher. | Ran |
@@ -34,7 +40,7 @@ Read from the code of n8n 2.42.6, the version we pin. The rows marked "ran" were
 | A run that is already going picks up the new token when the old one is refused. | Ran |
 | Using such a key never moves its changed time. n8n's own service account key moves it at every new token, and our credential sweep would then delete that key. | Ran |
 | A key held to `api.atlassian.com` can't be sent elsewhere by an HTTP Request block. | Ran |
-| When the system answers 401, the step fails with "OAuth access token expired". The code says so for a missing scope too. | Ran for a refused token |
+| When the system answers 401, the step fails with "OAuth access token expired and no refresh token is available". The code says so for a missing scope too. | Ran for a refused token |
 
 ### What the providers say
 
@@ -42,11 +48,15 @@ Read on 17 Dec 2026.
 
 | | Atlassian Cloud | Microsoft | Google | Salesforce |
 |---|---|---|---|---|
-| PKCE | Not in [its docs][at-3lo]. An [open request][at-pkce] asks for it. | [Recommended for every app][ms-code] | Not in [its web server docs][go-web] | [Required for new apps since July 2026][sf-rules] |
-| Refresh token | [A new one at each refresh. The old one works for 10 more minutes.][at-3lo] | [A new one at each refresh. The old one still works.][ms-refresh] | [The same one each time][go-oauth] | [A new one at each refresh. Using an old one ends the sign-in.][sf-rotate] |
+| PKCE | Not in [its docs][at-3lo]. An [open request][at-pkce] asks for it. | [Recommended for every app][ms-code] | Not in [its web server docs][go-web] | [Required for every new app since August 2026][sf-rules] |
+| Refresh token | [A new one at each refresh. The old one works for 10 more minutes.][at-3lo] | [A new one at each refresh. The old one still works.][ms-refresh] | [No new one. A refresh answers with an access token only.][go-web] | [A new one at each refresh. Using an old one ends the sign-in.][sf-rotate] |
 | Ends when unused | [90 days][at-3lo] | [90 days][ms-refresh] | [6 months, or 7 days while the app is in testing][go-oauth] | [30 days][sf-rules] |
-| Redirect address | Any address the app can open | [https, or http on localhost. Must match exactly.][ms-reply] | [https, or localhost. A public ending such as `.com`, and no IP address.][go-web] | Not checked yet |
-| Without a person | [Service account. An organization admin makes it, and 5 are free.][at-sa] | [An Entra app for mail, limited to chosen mailboxes][ms-rbac]. [Posting in a channel needs a person.][ms-post] | Service account. [New organizations block its keys by default.][go-keys] | A signed key with an integration user |
+| Withdraw a token | [Its docs][at-3lo] name no call | [Only a call that ends all the person's sign-ins][ms-revoke] | [Yes. It ends every token the app holds for that account.][go-web] | [Yes, a refresh token with its access tokens][sf-revoke] |
+| The account's own id | [`accountId`][at-user] | [`oid`. Names and emails can change.][ms-id] | [`sub`. Never the email.][go-sub] | The organization's and user's ids. Not checked yet. |
+| Redirect address | [Any address the app can open][at-3lo] | [https, or http on localhost. Must match exactly.][ms-reply] | [https, or localhost. A public ending such as `.com`, and no IP address.][go-web] | [https, or an app's own scheme. Must match one on the app.][sf-redirect] |
+| Without a person | [Service account. An organization admin makes it, and 5 are free.][at-sa] | [An Entra app for mail, limited to chosen mailboxes][ms-rbac]. [Posting in a channel needs a person.][ms-post] | Service account. [Organizations made since May 2024 block its keys until an admin allows them][go-keys], and [it counts as outside the company][go-sa]. | [A signed key][sf-jwt] with an [integration user][sf-user]. It never gives a refresh token. |
+
+Neither Atlassian nor Salesforce says if http on localhost works.
 
 A self-hosted Confluence has had [personal access tokens][dc-pat] since 7.9 and a [sign-in of its own][dc-oauth] since 7.17. The sponsor's Confluence is probably self-hosted (`docs/design/devnet-move.md`, question 3).
 
@@ -55,10 +65,18 @@ A self-hosted Confluence has had [personal access tokens][dc-pat] since 7.9 and 
 ### 1. platform-api keeps the sign-in and lends n8n a token
 
 1. **The long-lived parts stay with the platform.** The refresh token, a service account's secret and the app's secret are sealed through the same vault port as every System key (ADR 0061). n8n never gets them, with one exception: Google's service account key (section 2).
-2. **n8n gets a lent token.** The platform makes one key in its own n8n for each connected system, with a fixed id. The key holds an access token, the time it ends and the one host it may be sent to, and nothing else. The token usually lasts about an hour.
-3. **platform-api is the only refresher.** A loop looks every minute. When a lent token has less than half its time left, platform-api gets a new one and replaces the key's whole data in n8n. It does so under the lock the credential sweep takes, then records n8n's new changed time. The sweep's rule stays as strict as it is now.
-4. **One refresh at a time.** A lock on the sign-in's database row holds it, because an Azure deploy can run two copies of platform-api for a moment. The new refresh token is saved before the new access token is lent.
-5. **A crash in the middle.** If platform-api stops before it saves a new refresh token, it tries the old one again when it starts. Atlassian takes it for 10 minutes, and Microsoft and Google take it too. Salesforce would end the sign-in, which is one more reason to use its signed key.
+2. **n8n gets a lent token.** The platform makes one key in its own n8n for each connected system, with a fixed id. The key holds an access token, the one host it may be sent to, and the time the token ends (`n8n_expires_at`). Without that time, n8n's Confluence block takes a missing page for an ended token. The token usually lasts about an hour. The key always says `authorizationCode`, because with `clientCredentials` n8n would try to get tokens by itself. A test holds both that and the result: when a lent token is refused, n8n calls no token address.
+3. **platform-api is the only refresher.** A loop looks every minute. When a lent token has less than half its time left, platform-api gets a new one and lends it. To lend is to replace the key's whole data in n8n, then record n8n's new changed time and the new data's fingerprint, which the sweep compares. The sweep's rule stays as strict as it is now.
+4. **Two locks, both in the database.** An Azure deploy runs two copies of platform-api for a moment, and the lock the sweep takes today works inside one copy only (`n8n_credentials.py`). No copy holds both locks at once.
+   - **The sign-in's own row,** while a copy asks the provider for a new token. It saves the new refresh token before it lends the access token.
+   - **The key lock,** one for all the platform's keys in n8n. A lend holds it from replacing the data to recording it. A sweep holds it from listing the keys in n8n to making the last one again. Saving a key, testing one and planting the daily test key take it too. The sweep also turns off a live workflow whose key isn't one of the platform's, so it reads that list under the same lock.
+
+   | Who holds the key lock | What the other copy does |
+   |---|---|
+   | A lend | Its sweep waits, and only then lists the keys. A lend is one call to n8n and one line in our database. |
+   | A sweep | Its lend waits. The old token has about half an hour left. Then it reads the newest token from the database, so it never puts an older one back. |
+   | A copy that stops halfway | PostgreSQL frees the lock. If n8n has the new token and the database doesn't say so, the next sweep deletes the key and makes it again with the newest token. A step that needs the key in that second fails, and the run can be started again. |
+5. **A stop in the middle of a refresh.** platform-api may stop after the provider answers and before it saves the new refresh token. It then tries the old one when it starts. Microsoft still takes it, and Google's never changed. Atlassian takes it for 10 minutes. **If platform-api is down longer than that, the sign-in is lost, and an Admin signs in again.** Salesforce ends the sign-in at once, which is one more reason to use its signed key. A service account has no refresh token to lose.
 6. **The platform reads with the same sign-in.** Our own Read block, the pick lists, the connection test and the live checks call Confluence from platform-api. They use the same token, so there is one connection for each system, not two.
 7. **Never the sandbox.** No part of a sign-in goes to the sandbox n8n, the lent token included. Where a practice run reads a real system (ADR 0062, proposed), platform-api does the reading.
 
@@ -78,7 +96,7 @@ Both ways end in the same lent token, so the rest of the platform sees no differ
 | Salesforce | Signed key with an integration user | Sign in as a person |
 
 - **Why a service account first.** It has no redirect and nothing that rotates. It keeps working when a person leaves, changes their password or forgets to use it. Its access is its own, so it never reads what one person happens to see.
-- **Google's service account needs nothing new.** n8n's key for it saves no token, so the sweep leaves it alone and the form we have can take it. It is then an ordinary System key, and its private key sits in n8n as a Slack token does today, until the write proxy is built.
+- **Google's service account needs nothing new.** n8n's key for it saves no token, so the sweep leaves it alone and the form we have can take it. It is then an ordinary System key, and its private key sits in n8n as a Slack token does today, until the write proxy is built. A company that stops people sharing files outside must allow the account's address.
 - **Signing in as a person** should still use a shared account, such as a support bot, never someone's own. The form says so.
 - **The self-hosted card is honest.** It says n8n's own Confluence block can't reach that server, and the drafter never proposes the block for it.
 
@@ -96,10 +114,11 @@ Both ways end in the same lent token, so the rest of the platform sees no differ
 1. **Start.** The Admin types the site's address, picks By signing in, then Read or Read and change, and presses Sign in with Atlassian. The address alone decides what the form asks: at `atlassian.net` a service account or a sign-in, anywhere else an access token. The Portal opens a new tab and asks platform-api to start. Only a Settings editor may.
 2. **platform-api records one attempt.** It holds the system, the address, what was asked for, the Admin, the person really acting, a hash of a random `state`, the sealed PKCE verifier, and an end time 10 minutes away. A new attempt for that system by that Admin ends the earlier one. platform-api answers with the provider's address. It builds that address from a list in code, never from the request.
 3. **The person signs in at Atlassian,** in the new tab, and agrees. The platform never sees a password.
-4. **Atlassian sends that tab back** to `https://<the app>/connect/atlassian`. Each provider has its own address, so one provider's answer can't be used as another's. The page takes the code out of the address bar, hands it to the app's other tab in the same browser, and closes.
-5. **The waiting tab finishes.** It sends the code and the `state` with the Admin's own sign-in to our app. platform-api marks the attempt as used in one database statement. That works only if the attempt is open, unused, for this provider, and started by this same Admin with the same person really acting. It checks the Admin's role again.
+4. **Atlassian sends that tab back** to `https://<the app>/connect/atlassian`. Each provider has its own address, so one provider's answer can't be used as another's. The page takes the code out of the address bar, hands it to the app's waiting tab in the same browser, and closes. If the browser keeps it open, it says "You can close this tab. The platform carries on in the other one." If no tab of ours answers it, it says "Nothing is waiting for this sign-in. Start again on Settings, Systems."
+5. **The waiting tab finishes.** It takes a message only while it waits, and only with the `state` in the address platform-api gave it for this attempt. It ignores every other message. It sends the code and the `state` with the Admin's own sign-in to our app. platform-api marks the attempt as used in one database statement. That works only if the attempt is open, unused, for this provider, and started by this same Admin with the same person really acting. It checks the Admin's role again.
 6. **platform-api swaps the code for tokens** with the app's secret and the PKCE verifier, at the address in its own list.
-7. **It tests, then saves.** Nothing is saved until the connection test passes. Until then the old key stays in use. If the account isn't the one from before, the form asks first (section 7). The new tokens wait sealed in the attempt, and go when it ends.
+7. **It tests, then saves.** Nothing is saved until the connection test passes. Until then the old key stays in use. If the account isn't the one from before, the form asks first (section 7), and the new tokens wait sealed in the attempt.
+8. **An attempt nobody finishes** ends after its 10 minutes, and platform-api deletes its tokens. It first withdraws them at Google and Salesforce, which have a call for it. At Google it leaves that out when the account is the one in use, because the call would end that sign-in too. Atlassian names no such call, and Microsoft's would sign the person out everywhere. There the access token ends within about an hour, and the refresh token after 90 days unused.
 
 What this stops:
 
@@ -113,7 +132,7 @@ What this stops:
 
 A finish that platform-api refuses always shows the same words: "This sign-in can't be used. Start again." The log has the reason. A sign-in the person cancelled, and an account that can't open the site, each say so plainly.
 
-**Why a second tab.** The same form can open in the chat, beside a draft that needs the system. Sending that tab to Atlassian and back is simpler to build, but the Admin would lose the draft's place. A Microsoft code also lasts only about a minute, and the waiting tab is already signed in to our app. Our pages cut the link between a tab and the one that opened it (`Cross-Origin-Opener-Policy: same-origin`), so the two tabs talk through a channel the browser gives to pages of one site (`BroadcastChannel`). We ran this in Chromium with that header, and the code arrived. Safari and Firefox are still to check.
+**Why a second tab.** The same form can open in the chat, beside a draft that needs the system. Sending that tab to Atlassian and back is simpler to build, but the Admin would lose the draft's place. A Microsoft code also lasts only about a minute, and the waiting tab is already signed in to our app. Our pages cut the link between a tab and the one that opened it (`Cross-Origin-Opener-Policy: same-origin`), so the two tabs talk through a channel the browser gives to pages of one site (`BroadcastChannel`). We ran this with that header in Chromium 140 and WebKit 26, the engine Safari uses. The code arrived, and the tab closed itself. Firefox isn't checked.
 
 **PKCE.** We send it to every provider. Atlassian's docs don't mention it, so there it may add nothing. The secret, the single-use `state` and the check on who finishes still hold.
 
@@ -123,6 +142,7 @@ A finish that platform-api refuses always shows the same words: "This sign-in ca
 - **A version uses that site only.** Checks before deploy read the Site of each Confluence block. It must be the address on the card, written out. An expression there, or another site, doesn't pass.
 - **The test only reads.** It makes three GET calls: the sites the sign-in reaches, the account's name, and one space. It runs from platform-api, when the Admin connects, on Check now and once a day. n8n's own test isn't used, because it proves nothing for such a key.
 - **The card says what the test found:** the site, the account, and whether the sign-in can read, or read and change.
+- **The same account means the same id at the provider,** never the same name or email, which can change or pass to someone else. The deploy record keeps the id beside the name, and only the id is compared. Where a provider doesn't tell a service account its id, the client ID is used.
 
 ### 6. The least access that works
 
@@ -137,7 +157,7 @@ The Admin picks Read or Read and change. Read is the default.
 | Google Sheets | `spreadsheets.readonly` | `spreadsheets` |
 | Salesforce | `api`, with a read-only permission set | `api`, with edit rights on the objects used |
 
-A person's sign-in also asks for `offline_access`, or the provider's word for it, so platform-api can refresh. n8n asks for far more by default, such as deleting pages and managing calendars. We ask for none of that. A new scope for a workflow that needs one is a small change to this table and to the list in code.
+A person's sign-in also asks for `offline_access`, or the provider's word for it, so platform-api can refresh. Google's also asks for `openid` and `email`, for the account's id and the name on the card. n8n asks for far more by default, such as deleting pages and managing calendars. We ask for none of that. A new scope for a workflow that needs one is a small change to this table and to the list in code.
 
 Nobody picks for a service account, because its access is fixed when the provider makes it. Either way, the card says what the provider reports it gave, not what the Admin asked for.
 
@@ -147,17 +167,19 @@ Nobody picks for a service account, because its access is fixed when the provide
 
 | What happened | What people see | Live workflows |
 |---|---|---|
-| The provider says the sign-in is over: withdrawn, too old, or the account was closed | Not working, in the words a refused key has today: "Confluence does not accept the key." The button is Fix Confluence, and Needs you has the same row. | Not paused. Each run stops at its first call, before anything is read or written, and can be started again. |
+| The provider says the sign-in is over: withdrawn, too old, or the account was closed | Not working, in the words a refused key has today: "Confluence does not accept the key." The button is Fix Confluence, and Needs you has the same row. | Not paused. Each run stops at its first call, as below, and can be started again. |
 | The provider doesn't answer | "Confluence is not answering.", once no lent token is left | The same. platform-api keeps trying. |
-| An Admin signs in again, at the same address with the same account | Working. Recorded as a renewal. | Nothing pauses, and no deploy is needed. |
+| An Admin signs in again, at the same address with the same account, also to go from Read to Read and change | Working. Recorded as a renewal, with the access before and after. | Nothing pauses, and no deploy is needed. |
 | An Admin signs in with another account, another address, or the other way to connect | Working. Before saving, the form says how many live workflows this pauses. | Each one that uses it pauses until it is deployed again, as today. |
 
-- **The stop covers reading too.** A live check (ADR 0067) asks only about writes. Here the platform already knows the sign-in is over, so a run that only reads stops at its first call as well.
+- **What stops a run that only reads.** The run's first call does: Record the run, or our own first block. Code puts one before every other block, and a live version without one is taken off (ADR 0051). Today that call checks only writes (ADR 0067, section 5). It will also look up, in our own database, each system the deploy record names. If a sign-in there is over, the run stops before any block, in the live check's words: "Confluence refused the key. An Admin checks it on Settings, Systems." If no lent token is left because the provider doesn't answer, it says "Confluence didn't answer, so nothing ran."
+- **What that call can't see.** A sign-in can end while a run is going, or before platform-api has noticed. Then Confluence refuses the token, and n8n's own block fails there with "OAuth access token expired and no refresh token is available". The steps before it have already run. platform-api tries the sign-in itself, and the stopped run names the step and says the same words as above.
+- **More access pauses nothing, and that is safe.** It only widens what the key could do. A write still needs a deployed version that has that write in it. Code set that version's risk level from its blocks, not from the sign-in, and it passed the approval the team had chosen (ADR 0070).
 - **It is found early.** platform-api refreshes whether or not a workflow runs, so a withdrawn sign-in shows within the hour, not on the morning of a quarterly review. It also keeps a sign-in from ending because nobody used it.
 
 ### 8. Who may do it, and what is logged
 
-- **Admins only** (ADR 0069). Setting up an app, starting, finishing and checking take `SettingsEditor`. Finishing checks the role again. Everyone can see whether a system works.
+- **Admins only** (ADR 0069). Setting up an app, starting, finishing and checking take `SettingsEditor`. Finishing checks the role again. Whoever signs in counts as connecting the system (ADR 0070, section 2). Everyone can see whether a system works.
 - **The settings history gains one line** for each app set up or changed, sign-in added, renewed or changed, sign-in refused, and sign-in that ended by itself. Each line names the person, the system, the address, the account, the way and the access. It never holds a code, a `state` or a token.
 - **Act as** works as on every other Settings page. The log says "Alice, acting as Carol". Acting as someone never changes who signed in at Atlassian, and that account is what the card names. Switching person in the middle ends the attempt.
 
@@ -174,8 +196,9 @@ Nobody picks for a service account, because its access is fixed when the provide
 |---|---|
 | The attempt, `state`, PKCE, one use, the 10 minutes, and the wrong person finishing | That Atlassian's consent page shows our app and these scopes |
 | Rotation, a used refresh token, a withdrawn sign-in, no answer | That three read scopes are enough for the test and n8n's read steps |
-| Lending, replacing in the middle of a run, the sweep leaving the key alone | Whether a service account can read its own name |
+| Lending, replacing in the middle of a run, two copies of platform-api | Whether a service account can read its own name and id |
 | Refused, wrong site, several sites | That sharing the Atlassian app lets another account sign in |
+| A message for another attempt, a tab that stays open | That Atlassian takes `http://localhost:8080` as a redirect address |
 
 `e2e/mock_confluence` grows a sign-in page, a token address and `api.atlassian.com`'s paths.
 
@@ -195,22 +218,23 @@ Nobody picks for a service account, because its access is fixed when the provide
 - The write proxy (ADR 0061) still comes later. Until then a leaked lent token works for an hour at most, and only with the access in section 6.
 - Copying one environment's database to another would make two refreshers. Each environment signs in by itself.
 - ADR 0063 left open that "Teams" names two things in a deploy record. n8n's own key is recorded as "Microsoft Teams account", so saving it never replaces a Tell's place.
-- When this is accepted, ADRs 0061 and 0045 each get a line that points here. AGENTS.md says that n8n holds only a lent token for a system that signs in, and that a key's data may be replaced in place.
+- AGENTS.md doesn't change yet, because its rules say what is true now. Step 2 of the build order changes it.
 
 ## Build order
 
-Each step is one small pull request with its own tests. Steps 1 to 3 need no redirect. Step 7 needs nothing before it and can go at any time.
+Each step is one small pull request with its own tests. Step 1 is deployed before step 2, because a copy that doesn't know the key lock would still sweep past it. Step 2 alone meets the "Done when" of #514.
 
-1. **Confluence Cloud by service account.** The form, getting a token, lending it, the sweep's lock, and the test. The stand-in answers for Atlassian. An end to end test runs a deployed workflow across two lent tokens.
-2. **Our own reads on the same connection.** The Read block, pick lists and live checks read through it, and move to the API paths these scopes allow.
-3. **Self-hosted Confluence.** An address and a personal access token on Settings, Systems, with the date it ends.
-4. **Set up the app and sign in.** The app's form, start, the redirect page and finish. It stays hidden until step 5.
-5. **Refresh, and a sign-in that ends.** Rotation, the lock, Not working, the stopped run, and renewal against another account. Then signing in is offered.
-6. **Read or Read and change,** with the check before deploy, and the Site check.
-7. **Google Sheets by service account,** with the form we have.
-8. **Microsoft.** Teams by signing in, then Outlook by Entra app. Such an app has no mailbox of its own, so the block must name one.
-9. **Salesforce** by signed key. n8n's block also reads the company's Salesforce address from the key, so the platform puts it there.
-10. **DevNet.** The certificate setting, then the proxy once NCS answers.
+1. **The key lock.** It moves from one process to the database, with nothing else changed. A test runs two copies of platform-api on one database and one n8n. While one copy tries a key an Admin saves, the other sweeps. Today that sweep deletes the key, and the Admin is told the system didn't accept it.
+2. **Confluence Cloud by service account.** The form, getting a token, lending it, the test, Not working, and the stop at the run's first call. The stand-in answers for Atlassian. One test runs a deployed workflow across two lent tokens. Another stops a copy between replacing the key and recording it, while the other copy sweeps. **This pull request changes AGENTS.md, product safety rules:** the line that starts "Real keys never go into the sandbox n8n" says n8n holds only a lent token for a system that signs in, and the live check's line gains the sign-in that ended.
+3. **Self-hosted Confluence.** An address and a personal access token on Settings, Systems, with the date it ends. Our Read block, pick lists and live checks read with it.
+4. **Our own reads at atlassian.net** use the same connection, and move to the API paths these scopes allow.
+5. **Set up the app and sign in.** The app's form, start, the redirect page and finish. It stays hidden until step 6.
+6. **Refresh a person's sign-in.** Rotation, the lock on its row, attempts nobody finishes, and renewal against another account. Then signing in is offered.
+7. **Read or Read and change,** with the check before deploy, and the Site check.
+8. **Google Sheets by service account,** with the form we have. It needs nothing before it and can go at any time.
+9. **Microsoft.** Teams by signing in, then Outlook by Entra app. Such an app has no mailbox of its own, so the block must name one.
+10. **Salesforce** by signed key. n8n's block also reads the company's Salesforce address from the key, so the platform puts it there.
+11. **DevNet.** The certificate setting, then the proxy once NCS answers.
 
 Each provider's step first repeats the "ran" rows above for its own n8n block, because we ran them for Confluence only.
 
@@ -225,15 +249,24 @@ Each provider's step first repeats the "ran" rows above for its own n8n block, b
 [at-3lo]: https://developer.atlassian.com/cloud/confluence/oauth-2-3lo-apps/
 [at-pkce]: https://jira.atlassian.com/browse/ECO-283
 [at-sa]: https://support.atlassian.com/user-management/docs/understand-service-accounts/
+[at-user]: https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-users/
 [dc-oauth]: https://developer.atlassian.com/server/confluence/confluence-oauth2-provider-api/
 [dc-pat]: https://confluence.atlassian.com/enterprise/using-personal-access-tokens-1026032365.html
 [go-keys]: https://docs.cloud.google.com/resource-manager/docs/secure-by-default-organizations
 [go-oauth]: https://developers.google.com/identity/protocols/oauth2
+[go-sa]: https://docs.cloud.google.com/iam/docs/service-account-overview
+[go-sub]: https://developers.google.com/identity/openid-connect/openid-connect
 [go-web]: https://developers.google.com/identity/protocols/oauth2/web-server
 [ms-code]: https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow
+[ms-id]: https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference
 [ms-post]: https://learn.microsoft.com/en-us/graph/api/channel-post-messages
 [ms-rbac]: https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac
 [ms-refresh]: https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens
 [ms-reply]: https://learn.microsoft.com/en-us/entra/identity-platform/reply-url
+[ms-revoke]: https://learn.microsoft.com/en-us/graph/api/user-revokesigninsessions
+[sf-jwt]: https://help.salesforce.com/s/articleView?id=xcloud.remoteaccess_oauth_jwt_flow.htm&type=5
+[sf-redirect]: https://help.salesforce.com/s/articleView?id=xcloud.configure_external_client_app_oauth_settings.htm&type=5
+[sf-revoke]: https://help.salesforce.com/s/articleView?id=xcloud.remoteaccess_revoke_token.htm&type=5
 [sf-rotate]: https://help.salesforce.com/s/articleView?id=005316711
 [sf-rules]: https://help.salesforce.com/s/articleView?id=release-notes.rn_security_oauth_controls_new_apps.htm&release=262&type=5
+[sf-user]: https://help.salesforce.com/s/articleView?id=platform.integration_user.htm&type=5

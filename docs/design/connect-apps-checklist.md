@@ -1,13 +1,13 @@
 # What to register at each provider
 
-This is the list for a person. It says what to set up at Atlassian, Microsoft, Google and Salesforce so an Admin can connect each system on Settings, Systems. ADR 0071 (proposed) says why. Nothing here works in our app until its build step is done, so do each part when that step starts.
+This is the list for a person. It says what to set up at Atlassian, Microsoft, Google and Salesforce so an Admin can connect each system on Settings, Systems. ADR 0071 says why. Nothing here works in our app until its build step is done, so do each part when that step starts.
 
 ## Before you start
 
 - **Use a shared account,** such as a team mailbox, to register anything. Never your own, because the app ends with the account.
 - **Register each thing once per environment.** The test environment and DevNet never share an app or a secret. Put the environment in the name, such as "AI Workflow Builder (test)".
 - **Copy a secret straight into Settings, Systems.** Never put one in chat, email, a document or a pull request. If you lose it, make a new one.
-- **`<app address>`** below is the address you open our app at. On a laptop it is `http://localhost:8080`. Settings shows the exact redirect address to copy.
+- **`<app address>`** below is the address you open our app at. On a laptop it is `http://localhost:8080`. Settings shows the exact redirect address to copy. Microsoft and Google take that laptop address. Atlassian and Salesforce don't say, so check it there first. If one refuses it, try its sign-in on the test environment instead.
 
 | System | Do this first | Only if you can't |
 |---|---|---|
@@ -66,16 +66,20 @@ This is the list for a person. It says what to set up at Atlassian, Microsoft, G
 1. Make a project named "AI Workflow Builder test". Turn on the Google Sheets API.
 2. Make a service account in it. Give it no roles.
 3. Make a JSON key for it. If Google refuses, the company blocks such keys. Ask its Google admin, or use part 5.
-4. Share each sheet with the service account's email. Viewer is enough to read. A workflow that adds rows needs Editor.
+4. Share each sheet with the service account's email. Viewer is enough to read. A workflow that adds rows needs Editor. Google counts this account as outside the company, so if sharing is refused, ask the company's Google admin to allow it.
 
 **Put in Settings, Systems, Google Sheets:** the service account's email and the private key from the JSON file. Then delete the file.
 
 ## 5. Google Sheets, by signing in
 
+**Who:** someone who may change the project from part 4.
+
 1. In the same project, set up the consent screen. Pick Internal, so only people in the company can sign in. An External app that is still in testing signs everyone out after 7 days.
-2. Add the scope `https://www.googleapis.com/auth/spreadsheets.readonly`, or `https://www.googleapis.com/auth/spreadsheets` if a workflow will change a sheet.
+2. Add the scopes `openid`, `email` and `https://www.googleapis.com/auth/spreadsheets.readonly`. Use `https://www.googleapis.com/auth/spreadsheets` in place of the last one if a workflow will change a sheet.
 3. Make an OAuth client of the type Web application. The redirect address is `<app address>/connect/google`. Google refuses an IP address, and a name whose ending isn't public.
 4. Copy the client ID and client secret.
+
+**Put in Settings, Systems, Google Sheets:** "By signing in", then "App client ID" and "App secret". Then sign in with a shared account that can open the sheets.
 
 ## 6. Microsoft Teams, and Outlook by signing in
 
@@ -91,7 +95,7 @@ This is the list for a person. It says what to set up at Atlassian, Microsoft, G
 5. Under Certificates & secrets, make a client secret. Note the date it ends.
 6. Copy the application (client) ID, the directory (tenant) ID and the secret's value.
 
-Then sign in with a shared account that is a member of the teams and channels it should post in.
+**Put in Settings, Systems, Microsoft Teams:** "By signing in", then the application ID, the directory ID, the secret's value and the date it ends. Then sign in with a shared account that is a member of the teams and channels it should post in. **For Outlook,** do the same under Outlook, with an account that can open the mailboxes.
 
 ## 7. Outlook, limited to the mailboxes it needs
 
@@ -103,15 +107,26 @@ Then sign in with a shared account that is a member of the teams and channels it
 4. Don't grant `Mail.Read` in Entra as well. That one reaches every mailbox in the company.
 5. Copy the application (client) ID, the directory (tenant) ID and the secret's value.
 
+**Put in Settings, Systems, Outlook:** "With an Entra app", then the application ID, the directory ID, the secret's value and the date it ends.
+
 ## 8. Salesforce
 
 **Who:** a Salesforce admin.
 
 1. Make an integration user with access to only the objects the workflows need.
-2. Make an External Client App named "AI Workflow Builder (test)". Salesforce no longer lets most companies make the older connected apps.
-3. Turn on OAuth with the JWT bearer flow and the scope `api`. Upload a certificate, and keep its private key for our form.
-4. Allow the integration user to use the app without asking, through a permission set.
-5. Copy the client ID, the integration user's name, the private key, and the company's My Domain address.
+2. Make the certificate. In a terminal, in an empty folder outside any repository, run:
+
+   ```sh
+   openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 365 -subj "/CN=AI Workflow Builder (test)" -keyout salesforce.key -out salesforce.crt
+   ```
+
+   It makes two files. `salesforce.crt` is the certificate, for Salesforce. `salesforce.key` is the private key, for our form only. The certificate ends after a year, so write that date in the team's calendar. If the company has its own certificate team, ask them instead.
+3. Make an External Client App named "AI Workflow Builder (test)". Salesforce blocks the older connected apps by default.
+4. Turn on OAuth. Salesforce asks for a callback address, which this way never uses. Give the test environment's `<app address>/connect/salesforce`, because it must be https. Pick the scope `api`. Enable the JWT bearer flow, and upload `salesforce.crt`.
+5. Set the app's policy to "Admin approved users are pre-authorized", and add the integration user through a permission set.
+6. Copy the client ID, the integration user's name and the company's My Domain address.
+
+**Put in Settings, Systems, Salesforce:** the My Domain address, then "With a signed key", the client ID, the integration user's name, the private key from `salesforce.key`, and the date the certificate ends. Then delete both files.
 
 ## For NCS's network team
 
@@ -134,4 +149,6 @@ CODESparks registers its own service accounts and apps the same way, under an ac
 
 ## Not checked yet
 
-We wrote the menu names from the providers' documents and have not walked through them with a real account. If a name differs, the provider's page is right. Fix this file.
+We wrote the menu names from the providers' documents and have not walked through them with a real account. If a name differs, the provider's page is right. Fix this file. Only Confluence's form is drawn so far, so the words quoted from our forms for the other systems may change when each one is built.
+
+Check first whether Atlassian takes `http://localhost:8080` as a redirect address. Salesforce matters less, because its first choice never uses one. Its own words ask for https or an app's own scheme.

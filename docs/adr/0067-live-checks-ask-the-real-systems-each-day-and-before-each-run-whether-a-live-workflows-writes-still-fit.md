@@ -1,8 +1,10 @@
 ---
-status: accepted, amended by ADR 0066's 13 Dec amendment
+status: accepted, amended by ADR 0066's 13 Dec amendment and ADR 0071
 ---
 
 # Live checks ask the real systems, each day and before each run, whether a live workflow's writes still fit
+
+> Amended by ADR 0071 (17 Dec 2026): section 5's check at a run's first call also stops a run when the sign-in of a system its deploy record names is over, even for a run that only reads.
 
 **Accepted on 13 Dec 2026 by the team lead, before it is built.**
 

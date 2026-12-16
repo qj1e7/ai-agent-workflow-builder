@@ -17,7 +17,7 @@
 - The lists under the window say what each flow is meant to show. The first, "Redrawn on 22 Nov 2026", covers the new look. "What's new in version 3" covers the flows, and its second part covers the workflow drafter screens from ADR 0051, added on 16 Nov 2026.
 - The sketch uses sample data only. The demo bar, Play, Speed, Tracing and New words are for the sketch, not the app.
 
-## Connect Confluence, 17 Dec 2026 (proposed, ADR 0071)
+## Connect Confluence, 17 Dec 2026 (ADR 0071)
 
 An Admin connects Confluence on Settings, Systems, without opening n8n. Nothing here is built yet. Where an older section says any Operator adds a system, read Admin (ADR 0069).
 
@@ -26,7 +26,7 @@ An Admin connects Confluence on Settings, Systems, without opening n8n. Nothing 
 - **No Atlassian app yet.** The form says so and asks for the two things Atlassian gives, beside the redirect address to copy. An Admin does this once.
 - **Refused.** A cancelled sign-in and an account that can't open the site each say what happened, and that nothing changed. The same button tries again.
 - **Ended.** The card says Not working and "Confluence does not accept the key.", as it does for any refused key, with Fix Confluence. The same account again pauses nothing. Another account pauses the live workflows that use it, and the form says how many before anything is saved.
-- **Not drawn.** The date an access token or a Microsoft app secret ends, and the notice 14 days before. Teams, Outlook, Google Sheets and Salesforce keep the older drawing until their own step.
+- **Not drawn.** The page Atlassian sends the other tab back to. It closes by itself. If the browser keeps it open, it says "You can close this tab. The platform carries on in the other one." If no tab of ours answers it, it says "Nothing is waiting for this sign-in. Start again on Settings, Systems." Also not drawn: the date an access token or a Microsoft app secret ends, and the notice 14 days before. Teams, Outlook, Google Sheets and Salesforce keep the older drawing until their own step.
 
 Where to click: play "Connect Confluence" and "Confluence’s sign-in ended". "Atlassian app" and "At Atlassian" in the bar pick the other states. To see the access token, press "Add a system" after "Connect Confluence" starts, or type `wiki.codesparks.example` in the address.
 
