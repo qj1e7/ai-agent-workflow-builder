@@ -578,7 +578,7 @@ The record of one Planner turn or one agent step, kept 60 days in Langfuse, whic
 _Avoid_: Log (the activity log is a different record), transcript
 
 **AI usage**:
-The AI calls each workflow made in a month, with their tokens and estimated cost, on Settings, Advanced, for an Admin. Langfuse counts them from the traces, and the platform only reads the numbers. A cost is an estimate in US dollars from list prices, and a call with no known cost is counted as such, never as 0.
+The AI calls each workflow made in a month, with their tokens and estimated cost, on Settings, Advanced, for an Admin. The Planner's chat and the judge's calls have lines of their own. Langfuse counts them from the traces, and the platform only reads the numbers. A cost is an estimate in US dollars from list prices, and a call with no known cost is counted as such, never as 0.
 _Avoid_: AI bill, AI spend (some AI calls have no trace, so it is never all of them)
 
 **Rating**:

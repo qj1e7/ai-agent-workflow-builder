@@ -33,41 +33,27 @@ function Line({ name, usage }: { name: ReactNode; usage: UsageOut }) {
   )
 }
 
-interface MonthProps {
-  readonly usage: AiUsageCounted
-  readonly picked: string
-  /** The picked month is still on its way, and `usage` is the month shown before it. */
-  readonly loading: boolean
-  readonly onPick: (month: string) => void
+interface PickedMonth {
+  readonly month: string
+  /** The months there were to pick from. They stay when this month can't be read, so the reader can pick another. */
+  readonly offered: readonly string[]
 }
 
-export function MonthView({ usage, picked, loading, onPick }: MonthProps) {
+function MonthBar({ months, picked, onPick }: { months: readonly string[]; picked: string | undefined; onPick: (month: string) => void }) {
   return (
-    <>
-      <div className={own['bar']}>
-        <p className={styles['note']}>{USAGE_LEAD}</p>
-        <label className={own['month']}>
-          Month
-          <select className={styles['select']} value={picked} onChange={(event) => onPick(event.target.value)}>
-            {usage.months.map((month) => (
-              <option key={month} value={month}>
-                {month === usage.month && usage.so_far ? `${monthWords(month)}, so far` : monthWords(month)}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {loading ? (
-        <p className="muted" role="status">
-          Loading
-        </p>
-      ) : usage.total.calls === 0 ? (
-        <p>{noCallsWords(usage)}</p>
-      ) : (
-        <MonthTable usage={usage} />
-      )}
-      <Rules title={LEFT_OUT_TITLE} rules={LEFT_OUT} />
-    </>
+    <div className={own['bar']}>
+      <p className={styles['note']}>{USAGE_LEAD}</p>
+      <label className={own['month']}>
+        Month
+        <select className={styles['select']} value={picked} onChange={(event) => onPick(event.target.value)}>
+          {months.map((month, at) => (
+            <option key={month} value={month}>
+              {at === 0 ? `${monthWords(month)}, so far` : monthWords(month)}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
   )
 }
 
@@ -103,6 +89,7 @@ function MonthTable({ usage }: { usage: AiUsageCounted }) {
               />
             ))}
             {usage.planner_chat ? <Line name="Planner chat" usage={usage.planner_chat} /> : null}
+            {usage.judge ? <Line name="Checking the Planner’s answers" usage={usage.judge} /> : null}
             {usage.untied ? <Line name="Not tied to a workflow" usage={usage.untied} /> : null}
           </tbody>
           <tfoot>
@@ -119,53 +106,64 @@ function MonthTable({ usage }: { usage: AiUsageCounted }) {
   )
 }
 
-function UsageBody({ usage, picked, loading, onPick, onRetry }: { usage: AiUsageOut; picked: string | null; loading: boolean; onPick: (month: string) => void; onRetry: () => void }) {
-  if (usage.state === 'not_counted') return <p>{NOT_COUNTED_WORDS}</p>
-  if (usage.state === 'not_read') {
-    return (
-      <>
-        <p role="status">{NOT_READ_WORDS}</p>
-        <div className={styles['buttons']}>
-          <Button loading={loading} onClick={onRetry}>
-            Try again
-          </Button>
-        </div>
-      </>
-    )
-  }
-  return <MonthView usage={usage} picked={picked ?? usage.month} loading={loading} onPick={onPick} />
+interface UsageViewProps {
+  /** Undefined while the month loads, and when asking for it went wrong. */
+  readonly usage: AiUsageOut | undefined
+  readonly problem: string | null
+  readonly picked: PickedMonth | null
+  readonly fetching: boolean
+  readonly onPick: (picked: PickedMonth) => void
+  readonly onRetry: () => void
+}
+
+export function UsageView({ usage, problem, picked, fetching, onPick, onRetry }: UsageViewProps) {
+  if (usage?.state === 'not_counted') return <p>{NOT_COUNTED_WORDS}</p>
+  const offered = usage?.state === 'counted' ? usage.months : (picked?.offered ?? [])
+  const unread = usage?.state === 'not_read' ? NOT_READ_WORDS : problem
+  return (
+    <>
+      {offered.length > 0 ? <MonthBar months={offered} picked={picked?.month ?? offered[0]} onPick={(month) => onPick({ month, offered })} /> : null}
+      {unread !== null ? (
+        <>
+          <p role="status">{unread}</p>
+          <div className={styles['buttons']}>
+            <Button loading={fetching} onClick={onRetry}>
+              Try again
+            </Button>
+          </div>
+        </>
+      ) : usage?.state === 'counted' ? (
+        <>
+          {usage.total.calls === 0 ? <p>{noCallsWords(usage)}</p> : <MonthTable usage={usage} />}
+          <Rules title={LEFT_OUT_TITLE} rules={LEFT_OUT} />
+        </>
+      ) : (
+        <p className="muted" role="status">
+          Loading
+        </p>
+      )}
+    </>
+  )
 }
 
 /** What the AI costs, for an Admin, beside the model that is chosen here (#520). */
 export function AiUsageSection() {
-  const [picked, setPicked] = useState<string | null>(null)
-  const usage = useAiUsage(picked)
+  const [picked, setPicked] = useState<PickedMonth | null>(null)
+  const usage = useAiUsage(picked?.month ?? null)
   const words = useSettingsWords()
   return (
     <section className={styles['panel']} aria-labelledby="usage-heading">
       <h2 id="usage-heading" className={styles['sectionTitle']}>
         AI usage
       </h2>
-      {usage.isPending ? (
-        <p className="muted" role="status">
-          Loading
-        </p>
-      ) : usage.isError ? (
-        <>
-          <p role="status">{words(usage.error)}</p>
-          <div className={styles['buttons']}>
-            <Button onClick={() => void usage.refetch()}>Try again</Button>
-          </div>
-        </>
-      ) : (
-        <UsageBody
-          usage={usage.data}
-          picked={picked}
-          loading={usage.isPlaceholderData || (usage.data.state === 'not_read' && usage.isFetching)}
-          onPick={setPicked}
-          onRetry={() => void usage.refetch()}
-        />
-      )}
+      <UsageView
+        usage={usage.data}
+        problem={usage.isError ? words(usage.error) : null}
+        picked={picked}
+        fetching={usage.isFetching}
+        onPick={setPicked}
+        onRetry={() => void usage.refetch()}
+      />
     </section>
   )
 }

@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
 import { useCapabilities } from './plannerQueries'
@@ -210,7 +210,7 @@ const USAGE_FRESH_MS = 60_000
 
 /**
  * The AI calls of a month, "2026-12", or of the month now. Only an Admin may ask. The platform reads Langfuse at most once a minute, so
- * the page asks no more often. While another month loads, the last one's months stay to pick from.
+ * the page asks no more often.
  */
 export function useAiUsage(month: string | null) {
   const client = useApiClient()
@@ -220,7 +220,6 @@ export function useAiUsage(month: string | null) {
     queryFn: async () => unwrap(await client.GET('/api/v1/settings/ai-usage', { params: { query: month === null ? {} : { month } } })),
     // A month Langfuse didn't give is asked for again at the next visit.
     staleTime: (query) => (query.state.data?.state === 'counted' ? USAGE_FRESH_MS : 0),
-    placeholderData: keepPreviousData,
     retry: false,
     refetchOnWindowFocus: false,
   })

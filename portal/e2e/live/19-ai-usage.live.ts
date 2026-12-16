@@ -26,8 +26,9 @@ const DECEMBER = {
   months: MONTHS,
   workflows: [{ use_case_id: 'uc_releases', name: 'LangGraph release check', deleted: false, usage: usage(34, 212_400, 17_900, 0.6038) }],
   planner_chat: usage(128, 1_104_000, 60_800, 2.816),
+  judge: usage(74, 81_400, 22_200, 0.7696),
   untied: null,
-  total: usage(162, 1_316_400, 78_700, 3.4198),
+  total: usage(236, 1_397_800, 100_900, 4.1894),
   models_without_price: [],
   failed_without_cost: 0,
   no_calls_before: null,
@@ -38,8 +39,9 @@ const NOVEMBER = {
   so_far: false,
   workflows: [{ use_case_id: 'uc_releases', name: 'LangGraph release check', deleted: false, usage: usage(12, 67_300, 5_700, null, 12) }],
   planner_chat: usage(64, 540_000, 30_100, 1.381),
+  judge: usage(31, 34_100, 9_300, 0.3224),
   untied: usage(1, 9_400, 800, 0.0031),
-  total: usage(77, 616_700, 36_600, 1.3841, 12),
+  total: usage(108, 650_800, 45_900, 1.7065, 12),
   models_without_price: ['azure_ai/claude-haiku-5-5'],
   no_calls_before: '2026-11-14',
 }
@@ -93,7 +95,8 @@ test('AI-USAGE-months: an Admin reads a month’s calls and cost, picks the mont
 
   await expect(month.locator('option:checked')).toHaveText('December 2026, so far')
   await expect(row('LangGraph release check')).toContainText('US$0.60')
-  await expect(row('All AI calls counted')).toContainText('US$3.42')
+  await expect(row('Checking the Planner’s answers')).toContainText('US$0.77')
+  await expect(row('All AI calls counted')).toContainText('US$4.19')
   await section(page).scrollIntoViewIfNeeded()
   await expectAccessible(page, path.join(OUT, 'axe'), 'ai-usage')
   await shot(page, info, 'ai-usage-1440')
@@ -119,7 +122,15 @@ test('AI-USAGE-months: an Admin reads a month’s calls and cost, picks the mont
   await expect(table).toHaveCount(0)
   langfuse.down = false
   await section(page).getByRole('button', { name: 'Try again' }).click()
-  await expect(row('All AI calls counted')).toContainText('US$3.42')
+  await expect(row('All AI calls counted')).toContainText('US$4.19')
+
+  langfuse.down = true
+  await month.selectOption({ label: 'November 2026' })
+  await expect(section(page)).toContainText('Langfuse, which records them, didn’t answer.')
+  await expect(month.locator('option:checked')).toHaveText('November 2026')
+  langfuse.down = false
+  await month.selectOption({ label: 'December 2026, so far' })
+  await expect(row('All AI calls counted')).toContainText('US$4.19')
   assertClean(watch)
   await context.close()
 })

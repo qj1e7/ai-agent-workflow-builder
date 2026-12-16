@@ -1,7 +1,9 @@
 """The AI calls Langfuse recorded (ADR 0050), as the counts and sums its metrics API works out. It
 is never asked for a prompt, an answer or a person."""
 
+import asyncio
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -14,14 +16,19 @@ READ_SECONDS: Final = 10.0
 MOST_ROWS: Final = 1000
 """The most rows Langfuse's metrics API returns for one question."""
 SHORTEST_SPAN: Final = timedelta(minutes=1)
+JUDGE_ENVIRONMENT: Final = "langfuse-llm-as-a-judge"
+"""Where Langfuse traces the judge's own calls (ADR 0050). Its other environments hold what a
+person tries inside Langfuse, such as a prompt experiment."""
+CACHE_WRITES_BY_AGE: Final = "cache_creation_ephemeral_"
+"""A trace has the tokens Claude wrote to its cache twice: whole, and split by how long they are
+kept, as kinds that start like this."""
 COUNT: Final = {"measure": "count", "aggregation": "count"}
-SUMS: Final = [
+CALLS: Final = [
     COUNT,
-    {"measure": "inputTokens", "aggregation": "sum"},
-    {"measure": "outputTokens", "aggregation": "sum"},
     {"measure": "totalCost", "aggregation": "sum"},
     {"measure": "totalCost", "aggregation": "min"},
 ]
+TOKENS: Final = [{"measure": "usageByType", "aggregation": "sum"}]
 
 
 class LangfuseNotRead(Exception):
@@ -55,40 +62,62 @@ class CallGroup:
     session: str | None
     model: str | None
     failed: bool
-    tally: Tally
 
 
+type Filters = list[dict[str, str]]
+type Asked = Mapping[str, object]
 type Day = Annotated[date, BeforeValidator(lambda at: str(at)[:10])]
 """Langfuse may send a day with its midnight after it."""
 
 
-class _Row(BaseModel):
+class _DayRow(BaseModel):
+    day: Day = Field(alias="time_dimension")
+    calls: int = Field(alias="count_count")
+
+
+class _GroupRow(BaseModel):
     trace: str | None = Field(default=None, alias="traceName")
     session: str | None = Field(default=None, alias="sessionId")
     model: str | None = Field(default=None, alias="providedModelName")
     level: str | None = None
-    day: Day | None = Field(default=None, alias="time_dimension")
+
+    @property
+    def group(self) -> CallGroup:
+        return CallGroup(self.trace, self.session, self.model, self.level == "ERROR")
+
+
+class _CallsRow(_GroupRow):
     calls: int = Field(alias="count_count")
-    tokens_in: int | None = Field(default=None, alias="sum_inputTokens")
-    tokens_out: int | None = Field(default=None, alias="sum_outputTokens")
     cost: Decimal | None = Field(default=None, alias="sum_totalCost")
     least_cost: Decimal | None = Field(default=None, alias="min_totalCost")
 
-    def group(self) -> CallGroup:
+    @property
+    def tally(self) -> Tally:
         # Langfuse gives a call it has no price for a cost of 0, and can't say which calls of a
         # group those are, so when the cheapest cost nothing the whole group counts as not known.
-        tally = Tally(
-            self.calls,
-            self.tokens_in or 0,
-            self.tokens_out or 0,
-            self.cost or Decimal(0),
-            0 if self.least_cost else self.calls,
+        return Tally(
+            calls=self.calls,
+            cost=self.cost or Decimal(0),
+            calls_without_cost=0 if self.least_cost else self.calls,
         )
-        return CallGroup(self.trace, self.session, self.model, self.level == "ERROR", tally)
 
 
-class _Answer(BaseModel):
-    data: list[_Row]
+class _TokensRow(_GroupRow):
+    kind: str = Field(alias="usageType")
+    tokens: int = Field(alias="sum_usageByType")
+
+    @property
+    def tally(self) -> Tally:
+        if self.kind.startswith(CACHE_WRITES_BY_AGE):
+            return Tally()
+        return Tally(
+            tokens_in=self.tokens if "input" in self.kind else 0,
+            tokens_out=self.tokens if "output" in self.kind else 0,
+        )
+
+
+class _Answer[Row](BaseModel):
+    data: list[Row]
 
 
 class LangfuseCalls:
@@ -102,52 +131,87 @@ class LangfuseCalls:
     ) -> None:
         self._url = f"{base_url}/api/public/v2/metrics"
         self._auth = httpx.BasicAuth(public_key, secret_key)
-        self._filters = [
-            _where("type", "=", "GENERATION"),
-            # The judge's own calls are in an environment of Langfuse's.
+        self._ours = [
+            GENERATIONS,
             _where("environment", "does not contain", "langfuse")
             if environment is None
             else _where("environment", "=", environment),
         ]
+        self._judges = [GENERATIONS, _where("environment", "=", JUDGE_ENVIRONMENT)]
         self._client = client or httpx.AsyncClient(timeout=READ_SECONDS)
 
     async def close(self) -> None:
         await self._client.aclose()
 
     async def first_day(self, start: datetime, end: datetime) -> datetime | None:
-        """When the UTC day of the first call made from `start` until `end` began."""
-        rows = await self._rows(
-            start, end, {"metrics": [COUNT], "timeDimension": {"granularity": "day"}}
-        )
+        """When the UTC day of the platform's first call from `start` until `end` began."""
+        asked = {"metrics": [COUNT], "timeDimension": {"granularity": "day"}}
+        rows = await self._rows(_Answer[_DayRow], self._ours, start, end, asked)
         # Langfuse sends a row for each day, and one with no calls counts 0.
-        days = [row.day for row in rows if row.calls and row.day]
+        days = [row.day for row in rows if row.calls]
         return datetime.combine(min(days), datetime.min.time(), UTC) if days else None
 
-    async def groups(self, start: datetime, end: datetime) -> list[CallGroup]:
-        """Every call made from `start` until `end`. A full page may have left some out, so the
-        span is then read in two halves."""
-        dimensions = ("traceName", "sessionId", "providedModelName", "level")
-        rows = await self._rows(
-            start,
-            end,
-            {
-                "dimensions": [{"field": name} for name in dimensions],
-                "metrics": SUMS,
-                # Langfuse groups by session only for a "top" question, with an order and a limit.
-                "orderBy": [{"field": "count_count", "direction": "desc"}],
-            },
+    async def ours(self, start: datetime, end: datetime) -> dict[CallGroup, Tally]:
+        """Every call the platform made from `start` until `end`."""
+        return await self._tallies(self._ours, start, end)
+
+    async def judges(self, start: datetime, end: datetime) -> dict[CallGroup, Tally]:
+        """Every call Langfuse's judge made from `start` until `end` to score our answers."""
+        return await self._tallies(self._judges, start, end)
+
+    async def _tallies(
+        self, filters: Filters, start: datetime, end: datetime
+    ) -> dict[CallGroup, Tally]:
+        calls, tokens = await asyncio.gather(
+            self._every_row(_Answer[_CallsRow], filters, start, end, _top(CALLS, "count_count")),
+            self._every_row(
+                _Answer[_TokensRow],
+                filters,
+                start,
+                end,
+                _top(TOKENS, "sum_usageByType", "usageType"),
+            ),
         )
+        tallies: dict[CallGroup, Tally] = {}
+        for row in calls:
+            tallies[row.group] = tallies.get(row.group, Tally()) + row.tally
+        for row in tokens:
+            # A call Langfuse stored between the two answers waits for the next read.
+            if row.group in tallies:
+                tallies[row.group] += row.tally
+        return tallies
+
+    async def _every_row[Row: BaseModel](
+        self,
+        answer: type[_Answer[Row]],
+        filters: Filters,
+        start: datetime,
+        end: datetime,
+        asked: Asked,
+    ) -> list[Row]:
+        """A full page may have left some rows out, so the span is then read in two halves."""
+        rows = await self._rows(answer, filters, start, end, asked)
         if len(rows) < MOST_ROWS:
-            return [row.group() for row in rows]
+            return rows
         if end - start < SHORTEST_SPAN:
             raise LangfuseNotRead("more rows than it returns")
         middle = start + (end - start) / 2
-        return [*await self.groups(start, middle), *await self.groups(middle, end)]
+        return [
+            *await self._every_row(answer, filters, start, middle, asked),
+            *await self._every_row(answer, filters, middle, end, asked),
+        ]
 
-    async def _rows(self, start: datetime, end: datetime, asked: dict[str, object]) -> list[_Row]:
+    async def _rows[Row: BaseModel](
+        self,
+        answer: type[_Answer[Row]],
+        filters: Filters,
+        start: datetime,
+        end: datetime,
+        asked: Asked,
+    ) -> list[Row]:
         query = {
             "view": "observations",
-            "filters": self._filters,
+            "filters": filters,
             "fromTimestamp": _stamp(start),
             # Langfuse counts a call made at the very end of the range too.
             "toTimestamp": _stamp(end - timedelta(milliseconds=1)),
@@ -163,13 +227,28 @@ class LangfuseCalls:
         if response.status_code != 200:
             raise LangfuseNotRead(str(response.status_code))
         try:
-            return _Answer.model_validate_json(response.content).data
+            return answer.model_validate_json(response.content).data
         except ValidationError:
             raise LangfuseNotRead("an answer not in the shape its docs promise") from None
 
 
 def _where(column: str, operator: str, value: str) -> dict[str, str]:
     return {"column": column, "operator": operator, "value": value, "type": "string"}
+
+
+GENERATIONS: Final = _where("type", "=", "GENERATION")
+
+
+def _top(metrics: list[dict[str, str]], by: str, *also: str) -> Asked:
+    """Langfuse groups by session only for a "top" question, with an order and a limit."""
+    return {
+        "dimensions": [
+            {"field": name}
+            for name in ("traceName", "sessionId", "providedModelName", "level", *also)
+        ],
+        "metrics": metrics,
+        "orderBy": [{"field": by, "direction": "desc"}],
+    }
 
 
 def _stamp(at: datetime) -> str:

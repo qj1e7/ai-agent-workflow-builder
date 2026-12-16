@@ -45,9 +45,12 @@ No new trace field is needed. Each call carries its trace's name and session.
 |---|---|---|
 | `agent-run` | Our run id | The workflow. The platform looks the run up in its own database. |
 | `planner-turn` | The chat's id | "Planner chat", a line of its own. Most chats happen before a workflow exists. |
+| `Execute evaluator: …`, in Langfuse's environment `langfuse-llm-as-a-judge` | None | "Checking the Planner's answers", a line of its own |
 | Anything else | | "Not tied to a workflow", a line of its own |
 
-A run the platform doesn't know, such as one from before a restore, also goes under "Not tied to a workflow". Nothing is spread across the workflows, and nothing is left out of the total.
+A run the platform doesn't know, such as one from before a restore, also goes under "Not tied to a workflow". Nothing is spread across the workflows, and the total is the sum of the lines.
+
+The judge scores a share of the Planner's answers, and ADR 0050 expects it to cost about as much as the Planner's chat. Langfuse makes those calls itself and traces them in an environment of its own. It prices them like any other call, and its price list has the judge's model, `claude-opus-5-5`. A Langfuse project has one judge, so when several environments share the project, the line holds the judge's calls for all of them. The judge isn't set up yet. Until it is, the page has no such line.
 
 ## What Langfuse never sees
 
@@ -61,19 +64,21 @@ The agent runtime traces the Planner's chat and the AI steps of a run. These mod
 - the test when an Admin saves a model
 - n8n's own AI blocks, which call the model without the agent runtime
 
+Langfuse also traces what a teammate tries inside Langfuse itself, such as a prompt experiment, in other environments of its own. Those calls aren't the platform's, so the page leaves them out and says so in the same list.
+
 Drafting is likely to cost more than chatting, so the real spend is higher than the page shows. The page says this under the table. To count these calls, the agent runtime must trace them. That change starts a paid check, so it is left to its own issue.
 
 ## How the page stays honest
 
 - **Langfuse is off.** It is off by default on Azure. The page says AI calls aren't counted on this platform, and shows no table and no zero.
-- **Langfuse doesn't answer.** The page says so, with Try again. A failed read is never kept, so Try again asks Langfuse again.
+- **Langfuse doesn't answer.** The page says so, with Try again. A failed read is never kept, so Try again asks Langfuse again. The month picker stays, so an Admin can pick another month.
 - **A call with no cost.** The page counts it: "Cost not known for 12 calls". It never shows US$0.00 for it. Langfuse gives no cost to a model it has no price for, and to a call that failed.
 - **The month is still going.** The month reads "December 2026, so far".
 - **The month started before the first call Langfuse has.** The page says "Langfuse has no calls from before 14 November 2026." This covers a month before tracing was switched on, and a month whose oldest traces are gone. ADR 0050 keeps traces for 60 days, so once its nightly job is built, only the last two months are whole.
 
 Langfuse adds up costs for a group of calls, and it can't say which calls in the group had none. A group is one run or one chat, with one model. When the cheapest call in a group cost nothing, the platform counts the whole group as not known. The total still holds every cost Langfuse worked out, so it equals Langfuse's own total. The difference shows only for a run or chat that was going on while a price was added.
 
-Tokens written to Anthropic's cache count twice in the tokens read. The SDK reports them under two names that both contain "input", and Langfuse adds up every such name. The cost isn't affected, because Langfuse prices only one of the two.
+Tokens written to Claude's cache count once. The trace has them twice, whole as `cache_creation_input_tokens` and split by how long they are kept, as `cache_creation_ephemeral_5m_input_tokens` and `cache_creation_ephemeral_1h_input_tokens`. Langfuse's own "input tokens" adds up every name with "input" in it, so for a call that wrote 5,000 tokens and sent 300 more it says 10,300. The platform asks for the tokens by name instead and leaves the split out, so it says 5,300, and the page can show fewer tokens than Langfuse's own dashboard. The cost was never affected, because Langfuse has a price only for the whole.
 
 ## What the platform reads, and what it doesn't
 
@@ -81,11 +86,14 @@ Tokens written to Anthropic's cache count twice in the tokens read. The SDK repo
 
 - It asks Langfuse's metrics API for counts and sums. It never asks for a prompt, an answer or a person.
 - The Langfuse keys stay in the platform API. They are in no answer and no log line.
-- Reading a month takes two questions to Langfuse and has 10 seconds in all. The answer is kept for a minute and shared, so ten Admins asking at once make one read.
+- It takes this month or one of the 12 before it, the months the picker can offer. Any other month gets a 422, and Langfuse isn't asked.
+- Reading a month takes five small questions to Langfuse and has 10 seconds in all. They are the first day, then the calls and the tokens, for the platform and for the judge. The answer is kept for a minute and shared, so ten Admins asking at once make one read.
 - Months follow the team's time zone.
-- It counts the calls of its own `LANGFUSE_TRACING_ENVIRONMENT`. On Azure, platform-api isn't given one, so it counts every environment but Langfuse's own, where the judge's calls are.
+- It counts the calls of its own `LANGFUSE_TRACING_ENVIRONMENT`, and the judge's. On Azure, platform-api isn't given one, so it counts every environment but Langfuse's own, and the judge's.
 
-Langfuse returns at most 1,000 rows. When a month has more runs than that, the platform splits the month in half and asks again, so it drops no run.
+Langfuse returns at most 1,000 rows. When a month has more than that, the platform splits the month in half and asks again, so it drops no run.
+
+Tokens by name are the measure `usageByType` and the dimension `usageType`. They are in Langfuse 4.80.0's source and its dashboards use them, but its API reference doesn't list them. Check them again when you upgrade Langfuse. If they are gone, the page says the calls couldn't be read, and never shows a wrong number.
 
 ## Where it sits on the screen
 

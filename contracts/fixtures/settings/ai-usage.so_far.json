@@ -39,12 +39,19 @@
     "cost_usd": 2.816,
     "calls_without_cost": 0
   },
+  "judge": {
+    "calls": 74,
+    "tokens_in": 81400,
+    "tokens_out": 22200,
+    "cost_usd": 0.7696,
+    "calls_without_cost": 0
+  },
   "untied": null,
   "total": {
-    "calls": 179,
-    "tokens_in": 1412600,
-    "tokens_out": 86820,
-    "cost_usd": 3.6934,
+    "calls": 253,
+    "tokens_in": 1494000,
+    "tokens_out": 109020,
+    "cost_usd": 4.463,
     "calls_without_cost": 0
   },
   "models_without_price": [],

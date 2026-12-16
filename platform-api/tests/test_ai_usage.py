@@ -10,6 +10,7 @@ import pytest
 
 from platform_api.monitoring import (
     AiUsage,
+    MonthNotOffered,
     MonthUsage,
     NotCounted,
     RanWorkflow,
@@ -17,7 +18,7 @@ from platform_api.monitoring import (
     UsageNotRead,
 )
 from platform_api.shared import RunId, UseCaseId
-from tests.fake_langfuse import PUBLIC_KEY, SECRET_KEY, Call, FakeLangfuse
+from tests.fake_langfuse import JUDGE, NO_TOKENS, PUBLIC_KEY, SECRET_KEY, Call, FakeLangfuse
 from tests.support import MovingClock
 
 pytestmark = pytest.mark.anyio
@@ -53,6 +54,11 @@ def at(day: int, hour: int = 4, month: int = 12) -> datetime:
 
 def chat(when: datetime, **kwargs: object) -> Call:
     return Call(when, "planner-turn", "chat_1", **kwargs)  # type: ignore[arg-type]
+
+
+def judged(when: datetime, **kwargs: object) -> Call:
+    """One of the judge's own calls, as Langfuse traces it."""
+    return Call(when, "Execute evaluator: judge_useful", None, environment=JUDGE, **kwargs)  # type: ignore[arg-type]
 
 
 def step(when: datetime, run_id: str, **kwargs: object) -> Call:
@@ -104,7 +110,7 @@ async def test_calls_langfuse_gave_no_cost_are_counted_as_not_known_and_their_mo
                 step(at(2), "run_1", cost="0.02"),
                 step(at(2), "run_2", model=UNPRICED, cost="0"),
                 step(at(2), "run_2", model=UNPRICED, cost="0"),
-                chat(at(4), level="ERROR", cost="0", tokens_in=0, tokens_out=0),
+                chat(at(4), level="ERROR", cost="0", tokens=NO_TOKENS),
             ]
         )
     )
@@ -116,9 +122,7 @@ async def test_calls_langfuse_gave_no_cost_are_counted_as_not_known_and_their_mo
 
 
 async def test_a_call_that_used_no_tokens_does_not_blame_its_models_price():
-    month = await counted(
-        FakeLangfuse([chat(at(4)), chat(at(4), cost="0", tokens_in=0, tokens_out=0)])
-    )
+    month = await counted(FakeLangfuse([chat(at(4)), chat(at(4), cost="0", tokens=NO_TOKENS)]))
     assert month.total.calls_without_cost == 2
     assert month.models_without_price == ()
 
@@ -134,6 +138,55 @@ async def test_a_run_whose_model_got_its_price_midway_keeps_every_cost_langfuse_
         )
     )
     assert month.total == Tally(3, 3000, 300, Decimal("0.04"), 2)
+
+
+async def test_the_judges_calls_have_a_line_of_their_own_in_the_total():
+    """ADR 0050 expects the judge to cost about as much as the Planner's own answers."""
+    month = await counted(
+        FakeLangfuse(
+            [
+                chat(at(4), cost="0.015"),
+                judged(at(4), model="claude-opus-5-5", cost="0.025"),
+                judged(at(5), model="azure_ai/claude-opus-5-5", cost="0"),
+            ]
+        )
+    )
+    assert month.planner_chat == Tally(1, 1000, 100, Decimal("0.015"), 0)
+    assert month.judge == Tally(2, 2000, 200, Decimal("0.025"), 1)
+    assert month.untied is None
+    assert month.total == Tally(3, 3000, 300, Decimal("0.04"), 1)
+    assert month.models_without_price == ("azure_ai/claude-opus-5-5",)
+
+
+WROTE_TO_THE_CACHE = {
+    "input": 300,
+    "output": 100,
+    "cache_read_input_tokens": 700,
+    "cache_creation_input_tokens": 5000,
+    "cache_creation_ephemeral_5m_input_tokens": 5000,
+    "cache_creation_ephemeral_1h_input_tokens": 0,
+    "total": 11_100,
+}
+"""The kinds of tokens on a trace of Claude's answer, from the Langfuse Python SDK 5.2.0."""
+
+
+async def test_tokens_written_to_claudes_cache_count_once():
+    month = await counted(
+        FakeLangfuse(
+            [
+                step(at(2), "run_1", tokens=WROTE_TO_THE_CACHE),
+                step(at(3), "run_1", tokens=WROTE_TO_THE_CACHE),
+                chat(at(4), tokens={"input": 80, "input_cached_tokens": 20, "output": 7}),
+            ]
+        )
+    )
+    assert (month.workflows[0].tally.tokens_in, month.workflows[0].tally.tokens_out) == (
+        12_000,
+        200,
+    )
+    assert month.planner_chat is not None
+    assert (month.planner_chat.tokens_in, month.planner_chat.tokens_out) == (100, 7)
+    assert (month.total.tokens_in, month.total.tokens_out) == (12_100, 207)
 
 
 async def test_a_month_runs_from_midnight_to_midnight_in_the_teams_time_zone():
@@ -160,6 +213,23 @@ async def test_the_months_to_pick_go_back_to_the_first_call_langfuse_has():
 
 
 @pytest.mark.parametrize(
+    "month", [date(2025, 11, 1), date(2000, 1, 1), date(2027, 1, 1), date(2099, 12, 1)]
+)
+async def test_a_month_no_one_can_pick_is_refused_and_langfuse_is_not_asked(month: date):
+    langfuse = FakeLangfuse([chat(at(4))])
+    assert await usage_of(langfuse).month(month) == MonthNotOffered()
+    assert langfuse.seen == []
+    assert await AiUsage(None, RUNS, SINGAPORE, MovingClock(NOW)).month(month) == MonthNotOffered()
+
+
+async def test_a_year_back_is_the_oldest_month_to_pick():
+    year_back = date(2025, 12, 1)
+    langfuse = FakeLangfuse([chat(datetime(2025, month, 20, tzinfo=UTC)) for month in (11, 12)])
+    assert (await counted(langfuse)).months[-1] == year_back
+    assert (await counted(langfuse, year_back)).month == year_back
+
+
+@pytest.mark.parametrize(
     ("first", "month", "said"),
     [
         pytest.param(at(14, month=11), NOV, date(2026, 11, 14), id="part of the month"),
@@ -176,7 +246,8 @@ async def test_a_month_that_began_before_the_first_call_says_which_day_the_numbe
 
 async def test_a_month_with_no_calls_is_empty_and_not_an_error():
     month = await counted(FakeLangfuse())
-    assert month.workflows == () and month.planner_chat is None and month.untied is None
+    assert month.workflows == ()
+    assert (month.planner_chat, month.judge, month.untied) == (None, None, None)
     assert month.total == Tally()
 
 
@@ -191,29 +262,36 @@ async def test_a_month_with_more_runs_than_one_answer_holds_drops_none(
     assert read.workflows[0].tally.calls == 60 and read.untied is None
 
 
-async def test_only_model_calls_of_this_environment_count():
+async def test_only_model_calls_of_this_environment_and_the_judges_count():
     langfuse = FakeLangfuse(
         [
             chat(at(4), environment="dev"),
             chat(at(4), environment="other"),
-            chat(at(4), environment="langfuse-llm-as-a-judge"),
+            chat(at(4), environment="langfuse-prompt-experiment"),
             chat(at(4), environment="dev", type="SPAN"),
+            judged(at(4)),
+            judged(at(4), type="SPAN"),
         ]
     )
     read = await usage_of(langfuse, environment="dev").month(DEC)
-    assert isinstance(read, MonthUsage) and read.total.calls == 1
+    assert isinstance(read, MonthUsage)
+    assert read.judge is not None and read.judge.calls == 1
+    assert read.total.calls == 2
 
 
-async def test_with_no_environment_named_every_one_counts_but_langfuses_own():
+async def test_with_no_environment_named_a_test_someone_runs_inside_langfuse_does_not_count():
     """On Azure the agent runtime names its environment and platform-api doesn't."""
     langfuse = FakeLangfuse(
         [
             chat(at(4), environment="azure-dev"),
             chat(at(4), environment="default"),
-            chat(at(4), environment="langfuse-llm-as-a-judge"),
+            chat(at(4), environment="langfuse-prompt-experiment"),
+            judged(at(4)),
         ]
     )
-    assert (await counted(langfuse)).total.calls == 2
+    month = await counted(langfuse)
+    assert month.planner_chat is not None and month.planner_chat.calls == 2
+    assert month.total.calls == 3
 
 
 async def test_langfuse_is_asked_for_no_text_and_no_person():
@@ -233,8 +311,8 @@ async def test_langfuse_is_asked_for_no_text_and_no_person():
         "type",
         "environment",
         "count",
-        "inputTokens",
-        "outputTokens",
+        "usageType",
+        "usageByType",
         "totalCost",
     }
 

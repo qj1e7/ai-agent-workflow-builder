@@ -1518,6 +1518,17 @@
             "title": "Failed Without Cost",
             "type": "integer"
           },
+          "judge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The calls of the judge, the model that scores the Planner's answers."
+          },
           "models_without_price": {
             "description": "Models Langfuse had no price for when this month's calls were made.",
             "items": {
@@ -1532,7 +1543,7 @@
             "type": "string"
           },
           "months": {
-            "description": "The months that may be picked, newest first.",
+            "description": "The months that may be picked, newest first, so the first is this month.",
             "items": {
               "type": "string"
             },
@@ -1602,6 +1613,7 @@
           "months",
           "workflows",
           "planner_chat",
+          "judge",
           "untied",
           "total",
           "models_without_price",
@@ -31190,7 +31202,7 @@
         "operationId": "read_ai_usage_api_v1_settings_ai_usage_get",
         "parameters": [
           {
-            "description": "YYYY-MM. This month when left out.",
+            "description": "YYYY-MM, this month or one of the 12 before it. This month when left out.",
             "in": "query",
             "name": "month",
             "required": false,
@@ -31204,7 +31216,7 @@
                   "type": "null"
                 }
               ],
-              "description": "YYYY-MM. This month when left out.",
+              "description": "YYYY-MM, this month or one of the 12 before it. This month when left out.",
               "title": "Month"
             }
           }

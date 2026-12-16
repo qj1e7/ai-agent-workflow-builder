@@ -1288,8 +1288,8 @@ label.ap-opt { cursor: pointer; }
     <ul>
       <li>As Alice, an Admin, open Settings, Advanced. AI usage sits between the AI model and Team defaults: one table with a month picker. Bob doesn’t see it.</li>
       <li>Pick November 2026. One model has no price, so its calls read “Cost not known for 12 calls”, never US$0.00. The lines under the table say why, and which day the numbers start.</li>
-      <li>The Planner’s chat has its own line, since most chats happen before a workflow exists.</li>
-      <li>Set “AI calls” to No answer or Not counted here to see the other two states.</li>
+      <li>The Planner’s chat has its own line, since most chats happen before a workflow exists. So have the calls that check the Planner’s answers.</li>
+      <li>Set “AI calls” to No answer or Not counted here to see the other two states. With no answer, the month picker stays, so another month can be picked.</li>
     </ul>
   </section>
 
@@ -5494,27 +5494,30 @@ const USE_ROWS = {
     { n: 'FastAPI release check', wf: 'fastapi', calls: 34, tin: '212K', tout: '18K', cost: '0.60' },
     { n: 'React release check', wf: 'react', calls: 17, tin: '96K', tout: '8.1K', cost: '0.27' },
     { n: 'Planner chat', calls: 128, tin: '1.1M', tout: '61K', cost: '2.81' },
-    { n: 'All AI calls counted', total: true, calls: 179, tin: '1.4M', tout: '87K', cost: '3.68' },
+    { n: 'Checking the Planner’s answers', calls: 74, tin: '81K', tout: '22K', cost: '0.77' },
+    { n: 'All AI calls counted', total: true, calls: 253, tin: '1.5M', tout: '109K', cost: '4.45' },
   ],
   '2026-11': [
     { n: 'FastAPI release check', wf: 'fastapi', calls: 21, tin: '131K', tout: '11K', cost: '0.37' },
     { n: 'React release check', wf: 'react', calls: 12, tin: '67K', tout: '5.7K', miss: 12 },
     { n: 'Planner chat', calls: 64, tin: '540K', tout: '30K', cost: '1.38' },
+    { n: 'Checking the Planner’s answers', calls: 31, tin: '34K', tout: '9.3K', cost: '0.32' },
     { n: 'Not tied to a workflow', calls: 2, tin: '9.4K', tout: '800', cost: '0.03' },
-    { n: 'All AI calls counted', total: true, calls: 99, tin: '747K', tout: '48K', cost: '1.78', miss: 12 },
+    { n: 'All AI calls counted', total: true, calls: 130, tin: '781K', tout: '57K', cost: '2.10', miss: 12 },
   ],
 };
-const USE_NOT = ['Drafting, explaining, practising or fixing a workflow', 'The Software watchlist’s summaries', 'Testing a model in Settings', 'AI blocks n8n runs itself'];
+const USE_NOT = ['Drafting, explaining, practising or fixing a workflow', 'The Software watchlist’s summaries', 'Testing a model in Settings', 'AI blocks n8n runs itself', 'Tests the team runs inside Langfuse'];
 function usageHTML() {
   if (!canEdit()) return '';
   const head = `<h4 class="sec-title">${nw('AI usage')}</h4>`;
   if (USE === 'off') return `<section class="use">${head}<p>${nw('AI calls aren’t counted on this platform. The team that runs the platform can turn this on.')}</p></section>`;
-  if (USE === 'quiet') return `<section class="use">${head}<p class="s bad" role="alert">${nw('The platform couldn’t read the AI calls just now, because Langfuse, which records them, didn’t answer.')}</p><p><button class="btn sm" type="button" data-useagain>Try again</button></p></section>`;
+  const bar = `<div class="use-bar"><p class="muted">${nw('What AI calls cost each month, in US dollars. Costs are estimates from list prices, not the bill.')}</p><label class="field">Month<select data-usemonth>${Object.entries(USE_MONTHS).map(([k, v]) => `<option value="${k}"${k === USEM ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>`;
+  if (USE === 'quiet') return `<section class="use">${head}${bar}<p class="s bad" role="alert">${nw('The platform couldn’t read the AI calls just now, because Langfuse, which records them, didn’t answer.')}</p><p><button class="btn sm" type="button" data-useagain>Try again</button></p></section>`;
   const cost = (r) => `${r.cost ? `US$${r.cost}` : ''}${r.miss ? `<span class="s">${nw(`Cost not known for ${r.miss} calls`)}</span>` : ''}`;
   const cells = (r) => `<td class="num">${r.calls}</td><td class="num">${r.tin}</td><td class="num">${r.tout}</td><td class="num">${cost(r)}</td>`;
   const rows = USE_ROWS[USEM];
   return `<section class="use">${head}
-  <div class="use-bar"><p class="muted">${nw('What AI calls cost each month, in US dollars. Costs are estimates from list prices, not the bill.')}</p><label class="field">Month<select data-usemonth>${Object.entries(USE_MONTHS).map(([k, v]) => `<option value="${k}"${k === USEM ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>
+  ${bar}
   <table class="wtbl"><caption class="vh">AI usage, ${USE_MONTHS[USEM]}</caption><thead><tr><th scope="col">Workflow</th><th scope="col" class="num">${nw('AI calls')}</th><th scope="col" class="num">${nw('Tokens in')}</th><th scope="col" class="num">${nw('Tokens out')}</th><th scope="col" class="num">${nw('Estimated cost')}</th></tr></thead>
   <tbody>${rows.filter((r) => !r.total).map((r) => `<tr><td>${r.wf ? `<button class="wr-name" type="button" data-open="wf:${r.wf}">${r.n}</button>` : nw(r.n)}</td>${cells(r)}</tr>`).join('')}</tbody>
   <tfoot>${rows.filter((r) => r.total).map((r) => `<tr><th scope="row">${nw(r.n)}</th>${cells(r)}</tr>`).join('')}</tfoot></table>

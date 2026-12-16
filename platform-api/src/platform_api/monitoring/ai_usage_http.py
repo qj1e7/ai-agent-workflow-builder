@@ -2,10 +2,17 @@ from datetime import date
 from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.exceptions import RequestValidationError
 from pydantic import Field
 
 from platform_api.auth import SETTINGS_EDITORS_ONLY, SettingsEditor
-from platform_api.monitoring.ai_usage import AiUsage, MonthUsage, NotCounted, UsageNotRead
+from platform_api.monitoring.ai_usage import (
+    AiUsage,
+    MonthNotOffered,
+    MonthUsage,
+    NotCounted,
+    UsageNotRead,
+)
 from platform_api.monitoring.langfuse_calls import Tally
 from platform_api.shared import UseCaseId
 from platform_api.wire import WireModel
@@ -48,9 +55,14 @@ class AiUsageCounted(WireModel):
     state: Literal["counted"] = "counted"
     month: str = Field(description="YYYY-MM, in the team's time zone.")
     so_far: bool = Field(description="The month is still going.")
-    months: list[str] = Field(description="The months that may be picked, newest first.")
+    months: list[str] = Field(
+        description="The months that may be picked, newest first, so the first is this month."
+    )
     workflows: list[WorkflowUsageOut] = Field(description="The dearest first.")
     planner_chat: UsageOut | None
+    judge: UsageOut | None = Field(
+        description="The calls of the judge, the model that scores the Planner's answers."
+    )
     untied: UsageOut | None = Field(
         description="Calls that are neither the Planner's chat nor of a workflow the platform "
         "knows."
@@ -87,10 +99,25 @@ async def read_ai_usage(
     principal: SettingsEditor,
     usage: Annotated[AiUsage, Depends(_ai_usage)],
     month: Annotated[
-        str | None, Query(pattern=MONTH, description="YYYY-MM. This month when left out.")
+        str | None,
+        Query(
+            pattern=MONTH,
+            description="YYYY-MM, this month or one of the 12 before it. This month when left out.",
+        ),
     ] = None,
 ) -> AiUsageOut:
     match await usage.month(None if month is None else date.fromisoformat(f"{month}-01")):
+        case MonthNotOffered():
+            raise RequestValidationError(
+                [
+                    {
+                        "type": "month_not_offered",
+                        "loc": ("query", "month"),
+                        "msg": "Month should be this month or one of the 12 before it",
+                        "input": month,
+                    }
+                ]
+            )
         case NotCounted():
             return AiUsageNotCounted()
         case UsageNotRead():
@@ -114,6 +141,7 @@ def counted_out(read: MonthUsage) -> AiUsageCounted:
             for line in read.workflows
         ],
         planner_chat=None if read.planner_chat is None else _usage(read.planner_chat),
+        judge=None if read.judge is None else _usage(read.judge),
         untied=None if read.untied is None else _usage(read.untied),
         total=_usage(read.total),
         models_without_price=list(read.models_without_price),

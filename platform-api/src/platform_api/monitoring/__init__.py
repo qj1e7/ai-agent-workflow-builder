@@ -6,6 +6,7 @@ from platform_api.monitoring.agent_events import (
 )
 from platform_api.monitoring.ai_usage import (
     AiUsage,
+    MonthNotOffered,
     MonthUsage,
     NotCounted,
     RanWorkflow,
@@ -184,6 +185,7 @@ __all__ = [
     "LangfuseCalls",
     "LangfuseScores",
     "LegDispatchedData",
+    "MonthNotOffered",
     "MonthUsage",
     "NoTraceScores",
     "PendingEvent",

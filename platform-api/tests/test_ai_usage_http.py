@@ -11,7 +11,7 @@ from platform_api.wiring import ai_calls_for
 from tests.declared import ALICE, BOB, CAROL, app_with, declared_status
 from tests.fake_langfuse import PUBLIC_KEY, SECRET_KEY, FakeLangfuse
 from tests.support import LOCAL_ENV, MovingClock, TestClient
-from tests.test_ai_usage import NOW, RUNS, SINGAPORE, chat, step
+from tests.test_ai_usage import NOW, RUNS, SINGAPORE, chat, judged, step
 from tests.test_builder_lifecycle import Lab, agent_workflow, lab, start_run
 
 __all__ = ["lab"]
@@ -32,6 +32,7 @@ def test_an_admin_reads_a_month_of_calls_tokens_and_cost():
             step(december, "run_1", cost="0.0213"),
             step(december, "run_9", model="a-model-with-no-price", cost="0"),
             chat(december, cost="0.4"),
+            judged(december, model="claude-opus-5-5", cost="0.2"),
         ]
     )
     app = app_for(langfuse.reader())
@@ -76,12 +77,19 @@ def test_an_admin_reads_a_month_of_calls_tokens_and_cost():
             "cost_usd": 0.4,
             "calls_without_cost": 0,
         },
+        "judge": {
+            "calls": 1,
+            "tokens_in": 1000,
+            "tokens_out": 100,
+            "cost_usd": 0.2,
+            "calls_without_cost": 0,
+        },
         "untied": None,
         "total": {
-            "calls": 3,
-            "tokens_in": 3000,
-            "tokens_out": 300,
-            "cost_usd": 0.4213,
+            "calls": 4,
+            "tokens_in": 4000,
+            "tokens_out": 400,
+            "cost_usd": 0.6213,
             "calls_without_cost": 1,
         },
         "models_without_price": ["a-model-with-no-price"],
@@ -122,11 +130,17 @@ def test_the_three_langfuse_settings_turn_it_on():
     assert ai_calls_for(settings_from_env({**LOCAL_ENV, **on})) is not None
 
 
-@pytest.mark.parametrize("month", ["2026-13", "2026-00", "december", "2026-12-01", "0000-01"])
-def test_a_month_that_is_none_is_refused(month: str):
-    app = app_for(FakeLangfuse().reader())
+@pytest.mark.parametrize(
+    "month",
+    ["2026-13", "2026-00", "december", "2026-12-01", "0000-01", "2025-11", "2027-01", "2099-12"],
+)
+def test_a_month_that_is_none_or_that_no_one_can_pick_is_refused(month: str):
+    langfuse = FakeLangfuse()
+    app = app_for(langfuse.reader())
     response = TestClient(app).get(PATH, params={"month": month}, headers=ALICE)
     assert response.status_code == 422
+    declared_status(app, "GET", PATH, response)
+    assert langfuse.seen == []
 
 
 @pytest.mark.anyio

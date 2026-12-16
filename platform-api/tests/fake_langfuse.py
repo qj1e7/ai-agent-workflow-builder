@@ -1,10 +1,11 @@
 """Langfuse's metrics route, over a list of calls. It groups, filters, limits and answers as its
 v2 API documents: the time range holds both its ends, a full page is the first rows, days are UTC
-days with a row for each day, whole numbers come as text, and a call with no price costs 0."""
+days with a row for each day, whole numbers come as text, and a call with no price costs 0. Tokens
+come by kind, one row for each, as the traces name them."""
 
 import asyncio
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -18,6 +19,8 @@ PUBLIC_KEY = "pk-lf-not-real"
 SECRET_KEY = "-".join(("sk", "lf", "not", "real"))
 BASE_URL = "http://langfuse-web:3000"
 MOST_ROWS = 1000
+JUDGE = "langfuse-llm-as-a-judge"
+NO_TOKENS: Mapping[str, int] = {}
 
 
 @dataclass(frozen=True)
@@ -27,8 +30,9 @@ class Call:
     session: str | None
     model: str | None = "claude-sonnet-5-5"
     cost: str = "0.01"
-    tokens_in: int = 1000
-    tokens_out: int = 100
+    tokens: Mapping[str, int] = field(
+        default_factory=lambda: {"input": 1000, "output": 100, "total": 1100}
+    )
     level: str = "DEFAULT"
     environment: str = "default"
     type: str = "GENERATION"
@@ -82,6 +86,8 @@ class FakeLangfuse:
     def _rows(self, query: dict[str, Any]) -> list[dict[str, object]]:
         assert query["view"] == "observations"
         dimensions = [d["field"] for d in query.get("dimensions", [])]
+        by_kind = "usageType" in dimensions
+        assert by_kind == (query["metrics"] == [{"measure": "usageByType", "aggregation": "sum"}])
         limit = query["config"]["row_limit"]
         assert 1 <= limit <= MOST_ROWS
         by_day = "timeDimension" in query
@@ -95,13 +101,25 @@ class FakeLangfuse:
             while day <= end.astimezone(UTC).date():
                 groups[(day.isoformat(), *(None for _ in dimensions))] = []
                 day += timedelta(days=1)
+        sums: dict[tuple[str | None, ...], int] = {}
         for call in self.calls:
             if not start <= call.at <= end or not self._kept(call, query.get("filters", [])):
+                continue
+            if by_kind:
+                shared = tuple(call.dimension(name) for name in dimensions if name != "usageType")
+                for kind, tokens in call.tokens.items():
+                    sums[(*shared, kind)] = sums.get((*shared, kind), 0) + tokens
                 continue
             key = tuple(call.dimension(name) for name in dimensions)
             if by_day:
                 key = (call.at.astimezone(UTC).date().isoformat(), *key)
             groups.setdefault(key, []).append(call)
+        if by_kind:
+            assert dimensions[-1] == "usageType"
+            return [
+                {**dict(zip(dimensions, key, strict=True)), "sum_usageByType": str(tokens)}
+                for key, tokens in sums.items()
+            ][:limit]
         names = ["time_dimension", *dimensions] if by_day else dimensions
         rows = [
             {**dict(zip(names, key, strict=True)), **self._sums(calls)}
@@ -128,8 +146,6 @@ class FakeLangfuse:
         costs = [Decimal(call.cost) for call in calls]
         return {
             "count_count": str(len(calls)),
-            "sum_inputTokens": str(sum(call.tokens_in for call in calls)),
-            "sum_outputTokens": str(sum(call.tokens_out for call in calls)),
             "sum_totalCost": float(sum(costs)),
             "min_totalCost": float(min(costs, default=Decimal(0))),
         }

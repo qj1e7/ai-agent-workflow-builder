@@ -10,7 +10,7 @@ import systems from '../../../../contracts/fixtures/settings/systems.alice.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { AiUsageCounted, AiUsageOut, Me } from '../../api/types'
-import { MonthView } from './AiUsageSection'
+import { UsageView } from './AiUsageSection'
 import { costWords } from './aiUsage'
 import { SettingsTabs } from './SettingsTabs'
 
@@ -40,13 +40,19 @@ function advanced(me: Me, usage?: AiUsageOut): string {
   )
 }
 
-function month(usage: AiUsageCounted, loading = false): string {
+type View = Parameters<typeof UsageView>[0]
+
+function view(shown: Partial<View>): string {
   return renderToStaticMarkup(
     <MemoryRouter>
-      <MonthView usage={usage} picked={usage.month} loading={loading} onPick={() => undefined} />
+      <UsageView usage={undefined} problem={null} picked={null} fetching={false} onPick={() => undefined} onRetry={() => undefined} {...shown} />
     </MemoryRouter>,
   )
 }
+
+const month = (usage: AiUsageCounted): string => view({ usage, picked: { month: usage.month, offered: usage.months } })
+const PICKED_NOVEMBER = { month: '2026-11', offered: DECEMBER.months }
+const pickerOn = (month: string) => new RegExp(`<select[^>]*>.*<option value="${month}" selected="">.*</select>`)
 
 describe('AI usage on Settings, Advanced', () => {
   it('sits between the AI model and the team defaults, for an Admin only', () => {
@@ -54,13 +60,14 @@ describe('AI usage on Settings, Advanced', () => {
     expect(advanced(CAROL, DECEMBER)).not.toContain('AI usage')
   })
 
-  it('gives each workflow, the Planner’s chat and the total a row, with calls, tokens and an estimated cost', () => {
+  it('gives each workflow, the Planner’s chat, the judge and the total a row, with calls, tokens and an estimated cost', () => {
     expect(rows(month(DECEMBER))).toEqual([
       'Workflow AI calls Tokens in Tokens out Estimated cost',
       'LangGraph release check 34 212K 18K US$0.60',
       'Weekly closed-ticket summary 17 96K 8.1K US$0.27',
       'Planner chat 128 1.1M 61K US$2.82',
-      'All AI calls counted 179 1.4M 87K US$3.69',
+      'Checking the Planner’s answers 74 81K 22K US$0.77',
+      'All AI calls counted 253 1.5M 109K US$4.46',
     ])
   })
 
@@ -78,8 +85,9 @@ describe('AI usage on Settings, Advanced', () => {
       'LangGraph release check 21 131K 11K US$0.37',
       'React release check Deleted 12 67K 5.7K Cost not known for 12 calls',
       'Planner chat 64 540K 30K US$1.38 Cost not known for 3 calls',
+      'Checking the Planner’s answers 31 34K 9.3K US$0.32',
       'Not tied to a workflow 1 9.4K 800 Under US$0.01',
-      'All AI calls counted 98 748K 48K US$1.76 Cost not known for 15 calls',
+      'All AI calls counted 129 782K 57K US$2.08 Cost not known for 15 calls',
     ])
     expect(html).not.toContain('US$0.00')
     expect(text(html)).toContain(
@@ -97,14 +105,29 @@ describe('AI usage on Settings, Advanced', () => {
 
   it('says a month is still going, and which day the numbers start', () => {
     expect(month(DECEMBER)).toMatch(/<option value="2026-12" selected="">December 2026, so far<\/option><option value="2026-11">November 2026<\/option>/)
+    expect(month(NOVEMBER)).toContain('<option value="2026-12">December 2026, so far</option><option value="2026-11" selected="">November 2026</option>')
     expect(text(month(DECEMBER))).not.toContain('no calls from before')
     expect(text(month(NOVEMBER))).toContain('Langfuse has no calls from before 14 November 2026.')
   })
 
-  it('shows no numbers of another month while the picked one loads', () => {
-    const html = month(DECEMBER, true)
+  it('keeps the month picker and shows no numbers while the picked month loads', () => {
+    const html = view({ picked: PICKED_NOVEMBER })
+    expect(html).toMatch(pickerOn('2026-11'))
     expect(html).not.toContain('<table')
     expect(text(html)).toContain('Loading')
+  })
+
+  it('keeps the month picker when the picked month can’t be read, so another can be picked without a reload', () => {
+    const unread = view({ picked: PICKED_NOVEMBER, usage: notRead as AiUsageOut })
+    expect(text(unread)).toContain('The platform couldn’t read the AI calls just now')
+    const refused = view({ picked: PICKED_NOVEMBER, problem: 'Something went wrong. Try again.' })
+    expect(text(refused)).toContain('Something went wrong.')
+    for (const html of [unread, refused]) {
+      expect(html).toMatch(pickerOn('2026-11'))
+      expect(html).toContain('<option value="2026-12">December 2026, so far</option>')
+      expect(html).toContain('Try again')
+      expect(html).not.toContain('<table')
+    }
   })
 
   it('says a month has no calls instead of a table of zeros', () => {
@@ -112,6 +135,7 @@ describe('AI usage on Settings, Advanced', () => {
       ...DECEMBER,
       workflows: [],
       planner_chat: null,
+      judge: null,
       total: { calls: 0, tokens_in: 0, tokens_out: 0, cost_usd: 0, calls_without_cost: 0 },
     }
     expect(text(month(none))).toContain('No AI calls counted in December 2026 yet.')
@@ -126,6 +150,11 @@ describe('AI usage on Settings, Advanced', () => {
     const off = advanced(ALICE, notCounted as AiUsageOut)
     expect(text(off)).toContain('AI calls aren’t counted on this platform. The team that runs the platform can turn this on.')
     for (const html of [down, off]) expect(html).not.toContain('<table')
+  })
+
+  it('puts a separator in a cost of a thousand and more', () => {
+    const cost = (usd: number) => costWords({ calls: 2, tokens_in: 1, tokens_out: 1, cost_usd: usd, calls_without_cost: 0 }).cost
+    expect([cost(12_345.678), cost(1_000), cost(999.5)]).toEqual(['US$12,345.68', 'US$1,000.00', 'US$999.50'])
   })
 
   it('counts one call as one call', () => {

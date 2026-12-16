@@ -4,18 +4,20 @@ export const USAGE_LEAD = 'What AI calls cost each month, in US dollars. Costs a
 export const NOT_COUNTED_WORDS = 'AI calls aren’t counted on this platform. The team that runs the platform can turn this on.'
 export const NOT_READ_WORDS = 'The platform couldn’t read the AI calls just now, because Langfuse, which records them, didn’t answer.'
 export const LEFT_OUT_TITLE = 'Some AI calls aren’t counted yet'
-/** Model calls the agent runtime doesn't trace, so Langfuse never sees them (docs/design/ai-usage-page.md). */
+/** Model calls with no trace, and those a person makes inside Langfuse itself (docs/design/ai-usage-page.md). */
 export const LEFT_OUT: readonly string[] = [
   'Drafting, explaining, practising or fixing a workflow',
   'The Software watchlist’s summaries',
   'Testing a model in Settings',
   'AI blocks n8n runs itself',
+  'Tests the team runs inside Langfuse',
 ]
 
 const monthName = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const dayName = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 const whole = new Intl.NumberFormat('en')
 const short = new Intl.NumberFormat('en', { notation: 'compact' })
+const dollars = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 const callsWords = (calls: number): string => `${whole.format(calls)} ${calls === 1 ? 'call' : 'calls'}`
 
@@ -27,7 +29,7 @@ export const tokenWords = (tokens: number): string => short.format(tokens)
 export function costWords(usage: UsageOut): { readonly cost: string | null; readonly notKnown: string | null } {
   const { cost_usd: cost, calls_without_cost: without } = usage
   return {
-    cost: cost === null ? null : cost > 0 && cost < 0.01 ? 'Under US$0.01' : `US$${cost.toFixed(2)}`,
+    cost: cost === null ? null : cost > 0 && cost < 0.01 ? 'Under US$0.01' : `US$${dollars.format(cost)}`,
     notKnown: without > 0 ? `Cost not known for ${callsWords(without)}` : null,
   }
 }
