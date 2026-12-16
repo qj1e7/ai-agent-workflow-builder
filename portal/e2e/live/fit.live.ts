@@ -528,6 +528,65 @@ for (const width of WIDTHS) {
   })
 }
 
+/** The read of one drafted workflow, which its card makes again and again while it is drafted. */
+const ONE_DRAFTED = /\/api\/v1\/drafted-workflows\/[^/?]+$/
+
+/** While a request is drafted, each part the Planner didn't read is a cross above its card, and one it can't do has Ask the team. Drafting is held there, as it can end before a check does. */
+for (const width of WIDTHS) {
+  test(`the crosses over a card being drafted fit, with Ask the team closed and open, as an Operator at ${String(width)} px`, async ({ browser, backend }) => {
+    test.slow()
+    const draftedIds = async () => (await backend.get<{ drafted: { drafted_id: string }[] }>('alice', '/api/v1/drafted-workflows')).drafted.map((one) => one.drafted_id)
+    const before = await draftedIds()
+    const context = await devContext(browser, 'alice', { reducedMotion: true })
+    const page = await context.newPage()
+    const height = width > 900 ? 1000 : 844
+    await page.setViewportSize({ width, height })
+    await page.route(ONE_DRAFTED, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...((await response.json()) as object), state: 'drafting', revision: 1, name: null } })
+    })
+    const box = page.getByLabel('Ask, or describe a task')
+    const newest = page.getByRole('list', { name: 'Conversation with the Planner' }).locator(':scope > li').last()
+    const crosses = newest.getByRole('list', { name: 'Each part of your request' })
+    const found: string[] = []
+    const check = async (state: string, name: string) => {
+      const problems = await fitProblems(page)
+      if (CARD_SHOTS.has(width)) {
+        await page.setViewportSize({ width, height: 2400 })
+        await newest.screenshot({ path: path.join(OUT, 'shots', `r5-${name}-${String(width)}.png`), caret: 'hide' })
+        await page.setViewportSize({ width, height })
+      }
+      if (problems.length) found.push(`${state} at ${String(width)} px:\n${describeProblems(problems).replace(/^/gm, '    ')}`)
+    }
+    const send = async (words: string) => {
+      await box.fill(words)
+      await box.press('Enter')
+      await expect(newest).toHaveAttribute('data-answer', 'true')
+      await expect(newest).toContainText('Drafting it as an n8n workflow')
+    }
+    try {
+      await page.goto('/')
+      await send(`Find bug tickets in MOCK with no update for 10 days and create one ticket that lists them. ${LONG_CROSS}.`)
+      await expect(crosses).toContainText('I can’t tell a ticket’s reporter yet.')
+      await check('long crosses over a card being drafted', 'drafting-crosses')
+      await send('Every Friday at 5pm, find tickets in MOCK with no update for 10 days that mention VPN and create one ticket that lists them')
+      const ask = crosses.getByRole('button', { name: 'Ask the team' })
+      await expect(ask).toBeVisible()
+      await check('a part it can’t do, with Ask the team', 'drafting-ask')
+      await ask.click()
+      await expect(crosses.getByLabel('What should the team know?')).toBeVisible()
+      await check('Ask the team open beside its part', 'drafting-ask-open')
+    } finally {
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
+      await context.close()
+      // Only the page was held at drafting. The platform refuses to discard one until it has really been drafted.
+      for (const id of (await draftedIds()).filter((one) => !before.includes(one)))
+        await expect.poll(async () => (await backend.send('POST', 'alice', `/api/v1/drafted-workflows/${id}/discard`)).status, { timeout: 90_000 }).toBeLessThan(300)
+    }
+    expect(found, found.join('\n')).toEqual([])
+  })
+}
+
 /** Each state of the edit card (spec 6.7): asking, ready, saved, undone, an Undo the platform refused, a workflow she doesn't have, and a choice of two. */
 for (const width of WIDTHS) {
   test(`the edit card fits asking, ready, saved, undone, refused, missing and with two choices, as an Operator at ${String(width)} px`, async ({ browser, backend }) => {
