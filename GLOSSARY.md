@@ -429,8 +429,24 @@ _Avoid_: blocked node, disabled node
 Retired on 3 Dec 2026 (ADR 0061). It was a key the platform made in its own n8n that could only read or post. A System key took its place, and it may write.
 
 **System key**:
-The key for one system, such as Jira, GitLab or Slack, that any Operator adds on Settings, Systems, with no approval. It is kept in Key Vault and in the platform's own n8n, never in the sandbox n8n, and only a deployed version runs where it is. It decides what a workflow can read and change in that system. A change to its address or account pauses each live workflow that uses it until that workflow is deployed again (ADR 0061).
+The key for one system, such as Jira, GitLab or Slack, that an Admin adds on Settings, Systems, with no approval. It is kept in Key Vault and in the platform's own n8n, never in the sandbox n8n, and only a deployed version runs where it is. It decides what a workflow can read and change in that system. A change to its address or account pauses each live workflow that uses it until that workflow is deployed again (ADR 0061). A system with a system sign-in has a lent token in n8n instead (ADR 0071, proposed).
 _Avoid_: Platform key, write key, connection, credential, token
+
+**System sign-in**:
+The platform's lasting permission to use one system as one account, for a system that gives no plain key, such as Confluence Cloud. It comes from a person who signs in and agrees, or from a service account. Only platform-api holds it and refreshes it, and n8n gets a lent token. Signing in again with the same account at the same address is a renewal and pauses nothing (ADR 0071, proposed).
+_Avoid_: connection, OAuth, login, session
+
+**Sign-in app**:
+The platform's registration with one provider, such as Atlassian or Microsoft, which a person needs before signing in to its systems. It has a client ID, a secret and a redirect address. Each environment has its own, and the team that runs the platform owns it, never one person (ADR 0071, proposed).
+_Avoid_: OAuth app, client, integration
+
+**Service account**:
+An account at a provider made for a program, not a person. It keeps working when a person leaves, and it has its own access. A system sign-in uses one wherever the provider offers it (ADR 0071, proposed).
+_Avoid_: bot, robot user, technical user
+
+**Lent token**:
+The short-lived access token platform-api puts in n8n for a system sign-in, and replaces before it ends, usually within the hour. It is all n8n ever holds of a system sign-in, and the sandbox n8n gets none of it (ADR 0071, proposed).
+_Avoid_: credential, key, access token
 
 **Credential sweep**:
 The platform's look at every key in n8n, every minute, whenever a workflow opens in n8n and whenever one comes back. It deletes each key the platform did not make, makes one of its own keys anew when it was changed or moved, marks a workflow its holder added a key for, and takes off a workflow in the platform's project that would run with someone else's key. A key it plants each day proves it (ENGINE-PLAN E17).

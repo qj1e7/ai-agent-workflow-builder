@@ -9,13 +9,28 @@
 - It is the source of truth for screens, flows, words and motion. Build what it shows, in its words.
 - Use the controls above the app window:
   - "View as" switches between Alice, Alice with n8n access, and Bob, an Approver.
-  - "Play" runs each flow: Morning check, A run stops in Teams, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Change in the sandbox, Draft a workflow, Bob approves a draft, Bob approves a change, Access review, Alice moves to Ask by risk, Bob turns approval off, Explain, Bob reviews an access review, A system’s address changed, and A Jira project changed.
+  - "Play" runs each flow: Morning check, A run stops in Teams, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Change in the sandbox, Draft a workflow, Bob approves a draft, Bob approves a change, Access review, Alice moves to Ask by risk, Bob turns approval off, Explain, Bob reviews an access review, A system’s address changed, A Jira project changed, Connect Confluence, and Confluence’s sign-in ended.
   - "Speed" set to Instant is best for screenshots.
   - "Tracing" turns the thumbs under each Planner answer on or off, as the capability registry will (ADR 0050).
   - "Approval" picks Always ask, Ask by risk or Off, as an Admin does on Settings, People (ADR 0070). "Erin confirms" plays the second Admin, whom the sketch has no screen for.
   - "New words" set to Show marks every label or sentence that is new against the sketch of 13 Nov, in place, and counts them. The team lead approves or changes them there.
 - The lists under the window say what each flow is meant to show. The first, "Redrawn on 22 Nov 2026", covers the new look. "What's new in version 3" covers the flows, and its second part covers the workflow drafter screens from ADR 0051, added on 16 Nov 2026.
 - The sketch uses sample data only. The demo bar, Play, Speed, Tracing and New words are for the sketch, not the app.
+
+## Connect Confluence, 17 Dec 2026 (proposed, ADR 0071)
+
+An Admin connects Confluence on Settings, Systems, without opening n8n. Nothing here is built yet. Where an older section says any Operator adds a system, read Admin (ADR 0069).
+
+- **The address comes first, and it decides the rest.** At `atlassian.net`, the form offers a service account, marked Recommended, or signing in. At any other address the company hosts Confluence itself, so the form asks for an access token and says only our own Read block can read it.
+- **Signing in.** "Sign in with Atlassian" opens a new tab. The form waits, then runs the test by itself. The test shows the site, the account, and whether the sign-in can read, or read and change.
+- **No Atlassian app yet.** The form says so and asks for the two things Atlassian gives, beside the redirect address to copy. An Admin does this once.
+- **Refused.** A cancelled sign-in and an account that can't open the site each say what happened, and that nothing changed. The same button tries again.
+- **Ended.** The card says Not working and "Confluence does not accept the key.", as it does for any refused key, with Fix Confluence. The same account again pauses nothing. Another account pauses the live workflows that use it, and the form says how many before anything is saved.
+- **Not drawn.** The date an access token or a Microsoft app secret ends, and the notice 14 days before. Teams, Outlook, Google Sheets and Salesforce keep the older drawing until their own step.
+
+Where to click: play "Connect Confluence" and "Confluence’s sign-in ended". "Atlassian app" and "At Atlassian" in the bar pick the other states. To see the access token, press "Add a system" after "Connect Confluence" starts, or type `wiki.codesparks.example` in the address.
+
+New words: "Where is your Confluence?", "How it connects", "With a service account", "By signing in", "What workflows may do", "Read", "Read and change", "Sign in with Atlassian", "Finish at Atlassian, in the other tab.", "Open it again", "The platform has no Atlassian app yet", "Save the app", "Change the Atlassian app", "This is another account.", "Nothing paused." and "None. This sign-in only reads."
 
 ## A stopped run in Teams, 16 Dec 2026 (issue #516)
 

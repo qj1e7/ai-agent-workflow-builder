@@ -1091,6 +1091,15 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .cs-test { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cs-run { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .cs-foot { border-top: 0; padding-top: 0; }
+.cs-body .ap-ch { width: 100%; max-width: 640px; }
+.cs-body label.ap-opt { flex-wrap: wrap; font-weight: 400; line-height: inherit; }
+.cs-body .ap-opt > span:not(.pill) { flex-basis: 180px; }
+.cs-body .ap-opt input { width: 18px; min-height: 0; padding: 0; }
+.cf-app { display: grid; gap: 10px; width: 100%; max-width: 640px; padding: 14px 18px; border: 1.5px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.cf-app p { display: grid; gap: 2px; margin: 0; }
+.cf-copy { display: flex; flex-wrap: wrap; gap: 8px; }
+.cf-copy input { flex: 1 1 240px; width: auto; min-width: 0; }
+.cf-found { flex: 1 1 100%; margin: 0; padding: 0; list-style: none; color: var(--text-2); overflow-wrap: anywhere; }
 .cs-f { display: grid; gap: 4px; width: 100%; max-width: 440px; font-weight: 600; }
 .cs-f input { font-weight: 400; }
 /* Teams posts (ADR 0063): one card, three rows, each with its own form under it. */
@@ -1196,6 +1205,8 @@ label.ap-opt { cursor: pointer; }
     <div class="ctl"><span class="lbl" id="apv-l">Approval</span><div class="seg" id="apvSeg" role="group" aria-labelledby="apv-l"><button type="button" data-apv="always">Always ask</button><button type="button" data-apv="risk">Ask by risk</button><button type="button" data-apv="off">Off</button></div><button class="btn ghost sm" id="erinOk" type="button" disabled>Erin confirms</button></div>
     <div class="ctl"><span class="lbl" id="two-l">Two Approvers</span><div class="seg" id="twoSeg" role="group" aria-labelledby="two-l"><button type="button" data-two="bob">Bob first</button><button type="button" data-two="dan">Dan first</button><button type="button" data-two="few">Only Bob can</button></div><button class="btn ghost sm" id="danOk" type="button" disabled>Dan approves</button></div>
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
+    <div class="ctl"><span class="lbl" id="atapp-l">Atlassian app</span><div class="seg" id="atappSeg" role="group" aria-labelledby="atapp-l"><button type="button" data-atapp="yes">Set up</button><button type="button" data-atapp="no">Not yet</button></div></div>
+    <div class="ctl"><span class="lbl" id="atans-l">At Atlassian</span><div class="seg" id="atansSeg" role="group" aria-labelledby="atans-l"><button type="button" data-atans="agrees">Agrees</button><button type="button" data-atans="waits">Still signing in</button><button type="button" data-atans="cancelled">Cancels</button><button type="button" data-atans="wrong">Wrong account</button><button type="button" data-atans="other">Another account</button></div></div>
     <div class="ctl"><span class="lbl" id="tph-l">Teams environment</span><div class="seg" id="tphSeg" role="group" aria-labelledby="tph-l"><button type="button" data-tph="on">Named</button><button type="button" data-tph="off">Not named</button></div></div>
     <div class="ctl"><span class="lbl" id="dtest-l">Deploy’s check</span><div class="seg" id="dtestSeg" role="group" aria-labelledby="dtest-l"><button type="button" data-dtest="pass">Passes</button><button type="button" data-dtest="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="presser-l">Who pressed</span><div class="seg" id="presserSeg" role="group" aria-labelledby="presser-l"><button type="button" data-presser="op">An Operator</button><button type="button" data-presser="gone">No longer an Operator</button></div></div>
@@ -1204,7 +1215,7 @@ label.ap-opt { cursor: pointer; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="alert">A run stops, in Teams</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in n8n</button><button type="button" data-t="tidychg">Tidy a live workflow in n8n</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in n8n</button><button type="button" data-t="zone">Set a time zone in n8n</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setuptwo">Bob approves, two needed</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Alice moves to Ask by risk</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button><button type="button" data-t="lcheck">A Jira project changed</button><button type="button" data-t="askabove">Ask above a number</button><button type="button" data-t="askcant">Count can’t be trusted</button><button type="button" data-t="askbob">Bob approves above a number</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="alert">A run stops, in Teams</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in n8n</button><button type="button" data-t="tidychg">Tidy a live workflow in n8n</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in n8n</button><button type="button" data-t="zone">Set a time zone in n8n</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setuptwo">Bob approves, two needed</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Alice moves to Ask by risk</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button><button type="button" data-t="lcheck">A Jira project changed</button><button type="button" data-t="askabove">Ask above a number</button><button type="button" data-t="askcant">Count can’t be trusted</button><button type="button" data-t="askbob">Bob approves above a number</button><button type="button" data-t="cfadd">Connect Confluence</button><button type="button" data-t="cfend">Confluence’s sign-in ended</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button><button type="button" data-cause="taken">Name taken</button></div></div>
@@ -1262,6 +1273,17 @@ label.ap-opt { cursor: pointer; }
       <div class="chips" id="chips"></div>
     </div>
   </div>
+
+  <section class="read" aria-labelledby="h-cf">
+    <h2 id="h-cf">Connect Confluence, 17 Dec 2026 (proposed, ADR 0071)</h2>
+    <ul>
+      <li>Play “Connect Confluence”. Alice types the address, picks “By signing in”, sets up the Atlassian app that nobody has set up yet, and signs in. The test then runs by itself.</li>
+      <li>The address decides what the form asks. At atlassian.net it offers a service account or a sign-in. Type another address, such as wiki.codesparks.example, and it asks for an access token.</li>
+      <li>Play “Confluence’s sign-in ended”. The card says Not working, like any refused key. Signing in again with the same account pauses nothing.</li>
+      <li>“At Atlassian” in the bar above picks what comes back: the person agrees, is still signing in, cancels, uses an account that can’t open the site, or uses another account. Only another account pauses workflows, and the form says so first.</li>
+      <li>Nothing is saved before the test passes. Bob isn’t an Admin, so he sees the card and no buttons.</li>
+    </ul>
+  </section>
 
   <section class="read" aria-labelledby="h-alert">
     <h2 id="h-alert">A stopped run in Teams, 16 Dec 2026 (proposed, issue #516)</h2>
@@ -1338,7 +1360,7 @@ label.ap-opt { cursor: pointer; }
       <li>The same form opens as a card in the chat when a draft needs a system that isn’t added: draft “Close stale GitLab issues” and press “Add Slack”.</li>
       <li>Any Operator adds, updates or fixes a system. Each row says who added it and when. Bob, Approver, only reads.</li>
       <li>Each row says what workflows can read and change with it.</li>
-      <li>“Test connection” set to Fails shows the failed state. Confluence starts as Not working, so “Fix Confluence” shows the fix.</li>
+      <li>“Test connection” set to Fails shows the failed state. Confluence starts as Not working, so “Fix Confluence” shows the fix (see “Connect Confluence”).</li>
       <li>Team defaults, the second tab in Settings, holds the Jira project, Teams channel, time zone and who approves. A new draft fills them in and shows them as grey guesses you can change. A run time is never guessed. No approval is needed to change them.</li>
       <li>On a draft, a question about a place shows names from the real system as chips, and “Paste a link”. Draft “Remove leavers from GitLab” to see it.</li>
       <li>Before Deploy to live, “Checks before sending” has one line per check, with chips to fix a miss. Deploy to live shows only when every check passes.</li>
@@ -5086,6 +5108,9 @@ function fbSend(form) { const v = $('input', form).value.trim(); form.outerHTML 
 /* ---------- Systems, team defaults, pick instead of type, checks before sending (designed, not built) ----------
    One way to add a system. n8n says which fields each system needs, so one form is drawn from that, never designed per system. It starts in the chat when a draft needs a system that isn't added, and Settings, Connections has the full list with "Add a system". */
 let TESTRES = 'pass';
+/* Signing in to Confluence (ADR 0071): whether an Admin has set up the Atlassian app, and what Atlassian answers. */
+let ATAPP = true;
+let ATANS = 'agrees';
 let DTEST = 'pass';
 let DAGAIN = 'yes';
 let PRESSER = 'op';
@@ -5099,7 +5124,7 @@ const CAT = {
   teams: { name: 'Microsoft Teams', ic: 'msg', practice: true, signin: 'Microsoft', fields: [], r: ['Read channel names'], p: ['Post in a Teams channel', 'Ask an Approver in Teams'], c: [], n: ['Create a channel'] },
   slack: { name: 'Slack', ic: 'msg', fields: [KEY('Bot token')], r: ['Read channel names'], p: ['Post a list in a Slack channel'], c: [], n: ['Invite a person to a channel'] },
   github: { name: 'GitHub', ic: 'code', fields: [KEY('Access token')], r: ['Read GitHub releases'], p: [], c: [], n: ['Open a pull request'] },
-  confluence: { name: 'Confluence', ic: 'book', fields: [TX('Web address', 'codesparks.atlassian.net/wiki'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read the Confluence pages the team allows'], p: [], c: [], n: ['Edit a page'] },
+  confluence: { name: 'Confluence', ic: 'book', ways: true, fields: [TX('Web address', 'codesparks.atlassian.net')], r: ['Read pages and spaces'], p: [], c: ['Add or edit a page'], n: [] },
   servicenow: { name: 'ServiceNow', ic: 'write', fields: [TX('Instance address', 'codesparks.service-now.example'), TX('User name', 'svc-workflows'), KEY('Password')], r: ['Read incidents'], p: [], c: ['Update an incident'], n: ['Create a change request'] },
   zendesk: { name: 'Zendesk', ic: 'msg', fields: [TX('Address', 'codesparks.zendesk.example'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read Zendesk tickets'], p: [], c: ['Update a ticket'], n: ['Merge tickets'] },
   sheets: { name: 'Google Sheets', ic: 'book', signin: 'Google', fields: [], r: ['Read a sheet'], p: [], c: ['Add a row'], n: ['Delete a sheet'] },
@@ -5117,13 +5142,15 @@ const CAT = {
   postgres: { name: 'Postgres', ic: 'code', fields: [TX('Host', 'db.codesparks.example'), TX('Database', 'support'), TX('User name', 'workflows'), KEY('Password')], r: ['Read rows'], p: [], c: ['Add or change rows'], n: ['Run any query'] },
 };
 const SYS_ORDER = ['jira', 'gitlab', 'teams', 'slack', 'servicenow', 'zendesk', 'confluence', 'sheets', 'notion', 'airtable', 'pagerduty', 'hubspot', 'outlook', 'linear', 'asana', 'trello', 'salesforce', 'datadog', 'sentry', 'postgres', 'github'];
+/* What a connected Confluence shows: its site, the account it signs in as, how, and what that sign-in may do (ADR 0071). */
+const CF_BOT = { place: 'codesparks.atlassian.net', acct: 'Support bot', way: 'me', access: 'read' };
 /* Added systems only. A system that isn't here isn't added. */
 const CONN0 = {
   jira: { st: 'ok', by: 'Carol', when: 'today 10:02' },
   github: { st: 'ok', by: 'Carol', when: '12 Nov 09:15' },
   teams: { st: 'ok', by: 'Dan', when: '12 Nov 09:40' },
   gitlab: { st: 'ok', by: 'Dan', when: '18 Nov 14:20' },
-  confluence: { st: 'bad', by: 'Carol', when: '20 Nov 11:05', why: 'Confluence didn’t accept the API token.', last: 'Last worked on 1 Dec.' },
+  confluence: { st: 'bad', by: 'Carol', when: '20 Nov 11:05', ...CF_BOT, why: 'Confluence does not accept the key. The sign-in ended on 1 Dec, so sign in again.', last: 'Last worked on 1 Dec.' },
 };
 const ST = { ok: ['Working', 'ok'], bad: ['Not working', 'err'] };
 let CONN = clone(CONN0);
@@ -5161,23 +5188,40 @@ const sysDown = (id) => !CONN[id] || CONN[id].st !== 'ok';
 const sysWhy = (id, what) => `${CAT[id].name} ${CONN[id] ? 'isn’t working' : 'isn’t added yet'}, so I can’t ${what}.`;
 const verb = (id) => (!CONN[id] ? 'Add' : CONN[id].st === 'bad' ? 'Fix' : id === 'jira' && W.key ? 'Renew' : 'Update');
 function connAct(id) {
-  if (!canEdit()) return `<span class="act-row"><span class="s">${nw('Operators add, update and fix systems.')}</span></span>`;
+  if (!canEdit()) return `<span class="act-row"><span class="s">${nw('Admins add, update and fix systems.')}</span></span>`;
   return `<span class="act-row"><button class="btn sm" type="button" data-csopen="${id}|chat">${nw(`${verb(id)} ${CAT[id].name}`)}</button></span>`;
 }
 
 /* ----- The one form: drawn from what n8n says the system needs. Test connection, then done. The key is never shown back. ----- */
-const csFields = (c) => CAT[c.id].fields;
+const csFields = (c) => (CAT[c.id].ways ? cfFields(c) : CAT[c.id].fields);
+/* Confluence's address decides what the form asks. At atlassian.net it takes a service account or a sign-in. Anywhere else the company hosts it, and it takes an access token. While the address could still become atlassian.net, the form asks nothing more. */
+function cfKind(c) {
+  const host = (c.vals['Web address'] || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  const i = host.indexOf('.');
+  if (i < 1) return '';
+  const end = host.slice(i + 1);
+  return end === 'atlassian.net' ? 'cloud' : 'atlassian.net'.startsWith(end) ? '' : 'self';
+}
+const cfSigns = (c) => cfKind(c) === 'cloud' && c.way === 'me';
+const cfHost = (c) => (c.vals['Web address'] || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+function cfFields(c) {
+  const more = { cloud: c.way === 'me' ? [] : [TX('Client ID', 'Paste it here'), KEY('Client secret')], self: [KEY('Access token')] };
+  return [...CAT[c.id].fields, ...(more[cfKind(c)] || [])];
+}
+const CF_APP = ['App client ID', 'App secret'];
 const csFirstMissing = (c) => csFields(c).find((f) => !(c.vals[f[0]] || '').trim());
-const csReady = (c) => !!c.id && (CAT[c.id].signin ? c.signed : !csFirstMissing(c));
+const csReady = (c) => !!c.id && (CAT[c.id].signin ? c.signed : !csFirstMissing(c) && (!CAT[c.id].ways || (!!cfKind(c) && (!cfSigns(c) || c.sign === 'done'))));
 function csMissing(c) {
   if (CAT[c.id].signin) return `Sign in with ${CAT[c.id].signin} first`;
+  if (CAT[c.id].ways && !cfKind(c)) return 'Fill in Web address first';
+  if (CAT[c.id].ways && cfSigns(c)) return ATAPP && !c.app ? 'Sign in with Atlassian first' : 'Set up the Atlassian app first';
   return `Fill in ${csFirstMissing(c)[0]} first`;
 }
 function csTestHTML(c) {
   const n = CAT[c.id].name;
   const test = csReady(c) ? `<button class="btn sm" type="button" data-cstest>${nw('Test connection')}</button>` : `<span class="waiting dwait">${nw(csMissing(c))}</span>`;
   if (c.phase === 'testing') return `<span class="cs-run">${fw('safety', 20, 'working')}<span>${nw(`Asking ${n}…`)}</span></span>`;
-  if (c.phase === 'pass') return `<span class="okline">${ICON.check}${nw(`${n} answered. It is Working.`)}</span><button class="btn sm" type="button" data-csdone>${nw('Done')}</button>`;
+  if (c.phase === 'pass') return `<span class="okline">${ICON.check}${nw(`${n} answered. It is Working.`)}</span>${CAT[c.id].ways ? cfFound(c) : ''}<button class="btn sm" type="button" data-csdone>${nw('Done')}</button>`;
   if (c.phase === 'fail') return `<p class="callout">${ICON.alert}<span>${nw(`${n} didn’t accept it. Check what you filled in, then test again.`)}</span></p>${test}`;
   return test;
 }
@@ -5186,14 +5230,77 @@ function csFind(c) {
   const hit = SYS_ORDER.filter((id) => CAT[id].name.toLowerCase().includes(q)).sort((x, y) => !!CONN[x] - !!CONN[y]);
   return `<ul class="cs-list" aria-label="Systems n8n can connect to">${hit.map((id) => CONN[id] ? `<li><button class="cs-opt" type="button" disabled><span class="sys" aria-hidden="true">${ICON[CAT[id].ic]}</span><span>${CAT[id].name}</span><span class="s">${nw('Added')}</span></button></li>` : `<li><button class="cs-opt" type="button" data-cspick="${id}"><span class="sys" aria-hidden="true">${ICON[CAT[id].ic]}</span><span>${CAT[id].name}</span></button></li>`).join('')}</ul>${hit.length ? '' : `<p class="small muted" role="status">${nw(`Nothing called “${esc(c.q.trim())}” in n8n’s list.`)}</p>`}`;
 }
+const csField = (c, f, i) => `<label class="cs-f" for="csf${i}">${nw(f[0])}<input id="csf${i}" data-csf="${esc(f[0])}" type="${f[1] === 'secret' ? 'password' : 'text'}" autocomplete="${f[1] === 'secret' ? 'new-password' : 'off'}" spellcheck="false" placeholder="${esc(f[2])}" value="${c.phase === 'pass' && f[1] === 'secret' ? '' : esc(c.vals[f[0]] || '')}"></label>${f[1] === 'secret' ? `<span class="s">${nw('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}</span>` : ''}`;
+/* What the test found, in the provider's own answers: the site, the account, and what it may do. */
+function cfFound(c) {
+  const acct = cfSigns(c) ? c.acct : cfKind(c) === 'self' ? 'svc-workflows' : 'Workflow builder, a service account';
+  const may = cfSigns(c) && c.access === 'change' ? 'Can read pages and spaces, and add or edit a page.' : 'Can read pages and spaces. Can’t change anything.';
+  return `<ul class="cf-found" aria-label="What the test found"><li>${nw(`Site: ${esc(cfHost(c))}`)}</li><li>${nw(`Account: ${acct}`)}</li><li>${nw(may)}</li></ul>`;
+}
+const cfAppBtn = (c) => { const miss = CF_APP.find((f) => !(c.vals[f] || '').trim()); return miss ? `<span class="waiting dwait">${nw(`Fill in ${miss} first`)}</span>` : `<button class="btn sm" type="button" data-cfapp>${nw('Save the app')}</button>`; };
+const cfAppHTML = (c) => `<div class="cf-app" role="group" aria-labelledby="cfAppH"><p><b id="cfAppH">${nw(ATAPP ? 'Change the Atlassian app' : 'The platform has no Atlassian app yet')}</b><span class="s">${nw('Someone registers it at Atlassian, once, with this redirect address. Then fill in the two things Atlassian gives.')}</span></p>
+    <div class="cs-f"><label for="cfRedir">${nw('Redirect address')}</label><span class="cf-copy"><input id="cfRedir" type="text" readonly value="https://workflows.codesparks.example/connect/atlassian"><button class="btn ghost sm" type="button" data-cfcopy>${nw('Copy')}</button></span></div>
+    ${csField(c, TX(CF_APP[0], 'Paste it here'), 8)}${csField(c, KEY(CF_APP[1]), 9)}
+    <div class="cs-test" data-cfappbox aria-live="polite">${cfAppBtn(c)}</div></div>`;
+/* Signing in happens in a new tab at Atlassian. This tab waits, and tests by itself once the person has agreed. */
+function cfSignHTML(c) {
+  if (!ATAPP || c.app) return cfAppHTML(c);
+  const may = `<span class="cs-l" id="cfMay">${nw('What workflows may do')}</span><span class="pick" role="group" aria-labelledby="cfMay">${[['read', 'Read'], ['change', 'Read and change']].map(([k, t]) => `<button type="button" data-cfmay="${k}" aria-pressed="${c.access === k}">${nw(t)}</button>`).join('')}</span>`;
+  const go = `<button class="btn sm" type="button" data-cfsign>${nw('Sign in with Atlassian')}</button>`;
+  const changeApp = `<button class="linkbtn" type="button" data-cfchange>${nw('Change the Atlassian app')}</button>`;
+  if (c.sign === 'waiting') return `<span class="cs-run" role="status">${fw('safety', 20, 'working')}<span>${nw('Finish at Atlassian, in the other tab.')}</span></span><button class="btn ghost sm" type="button" data-cfsign>${nw('Open it again')}</button>`;
+  if (c.sign === 'done') return `<span class="okline">${ICON.check}${nw(`Signed in as ${c.acct}.`)}</span>`;
+  if (c.sign === 'other') return `<div class="ap-ask" role="group" aria-labelledby="cfOther"><p><b id="cfOther">${nw(`This is another account.`)}</b> ${nw(`Confluence was connected as ${CONN[c.id].acct}, and you signed in as ${c.acct}. Using it pauses 2 live workflows until each is deployed again.`)}</p><div class="c-act"><button class="btn ghost sm" type="button" data-cfsign>${nw('Sign in again')}</button><button class="btn sm" type="button" data-cfuse>${nw(`Use ${c.acct}`)}</button></div></div>`;
+  const bad = { cancelled: 'The sign-in was cancelled at Atlassian, so nothing changed.', wrong: `That account can’t open ${esc(cfHost(c))}, so nothing changed. Sign in with another account.` }[c.sign];
+  return `${may}${bad ? `<p class="callout" role="alert">${ICON.alert}<span>${nw(bad)}</span></p>` : ''}<span class="cs-test">${go}${changeApp}</span><span class="s">${nw('A new tab opens at Atlassian. The test runs by itself once you have signed in.')}</span>`;
+}
+function cfWaysHTML(c) {
+  const kind = cfKind(c);
+  if (!kind) return `<span class="waiting dwait">${nw('Fill in Web address first')}</span>`;
+  const rest = cfFields(c).slice(1).map((f, i) => csField(c, f, i + 1)).join('');
+  if (kind === 'self') return `<span class="s">${nw('Your company hosts this one, so it takes an access token. Only our own Read block can read it. n8n’s Confluence block can’t reach it.')}</span>${rest}`;
+  const opt = (k, t, sub) => `<label class="ap-opt"><input type="radio" name="cfway" value="${k}" data-cfway="${k}"${c.way === k ? ' checked' : ''}><span><b>${nw(t)}</b><span class="s">${nw(sub)}</span></span>${k === 'svc' ? `<span class="pill" data-s="ok">${nw('Recommended')}</span>` : ''}</label>`;
+  return `<fieldset class="ap-ch"><legend class="vh">How it connects</legend>${opt('svc', 'With a service account', 'An Atlassian admin makes one for the platform. It keeps working when a person leaves.')}${opt('me', 'By signing in', 'Use a shared account, such as a support bot, not your own.')}</fieldset>${c.way === 'me' ? cfSignHTML(c) : rest}`;
+}
+const cfHTML = (c) => `<div class="cset" aria-label="${verb(c.id)} Confluence"><ol class="cs-steps">
+    <li class="cs-step"${cfKind(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw('Where is your Confluence?')}</span>${csField(c, CAT[c.id].fields[0], 0)}${!c.fix && c.where === 'settings' ? `<button class="linkbtn" type="button" data-csback>${nw('Pick another system')}</button>` : ''}</div></li>
+    <li class="cs-step" data-cs1${csReady(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('How it connects')}</span>${cfWaysHTML(c)}</div></li>
+    <li class="cs-step"${c.phase === 'pass' ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">3</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
+  </ol></div>`;
+function cfApp() {
+  const c = CSET;
+  ATAPP = true;
+  press($('#atappSeg'), 'data-atapp', 'yes');
+  c.app = false;
+  CF_APP.forEach((f) => { c.vals[f] = ''; });
+  refresh();
+  toast('The Atlassian app is set up.');
+  vis('[data-cfsign]')?.focus();
+}
+async function cfSign() {
+  const c = CSET;
+  Object.assign(c, { sign: 'waiting', phase: 'edit' });
+  refresh();
+  vis('[data-cfsign]')?.focus();
+  if (ATANS === 'waits') return;
+  await new Promise((r) => setTimeout(r, 1700 * K));
+  if (CSET !== c || c.sign !== 'waiting') return;
+  const other = ATANS === 'other' && CONN[c.id];
+  c.sign = ATANS === 'cancelled' || ATANS === 'wrong' ? ATANS : other ? 'other' : 'done';
+  c.acct = other ? 'Release bot' : 'Support bot';
+  refresh();
+  if (c.sign === 'done') await csTest();
+  else vis(c.sign === 'other' ? '[data-cfuse]' : '[data-cfsign]')?.focus();
+}
 function csHTML(c) {
   if (!c.id) return `<div class="cset" aria-label="Add a system"><div class="cs-body"><label for="csQ"><b>${nw('Add a system')}</b></label><span class="s">${nw('Pick the one you want workflows to use. n8n tells us what it needs.')}</span><input id="csQ" data-csq type="search" autocomplete="off" spellcheck="false" placeholder="Find a system" aria-label="Find a system" value="${esc(c.q || '')}"><div data-cslist>${csFind(c)}</div></div></div>`;
+  if (CAT[c.id].ways) return cfHTML(c);
   const S = CAT[c.id];
   const n = S.name;
   const v = (id) => verb(id);
   const fields = S.signin
     ? (c.signed ? `<span class="okline">${ICON.check}${nw(`Signed in as ${ME.toLowerCase()}@codesparks.example.`)}</span>` : `<button class="btn ghost sm" type="button" data-cssign>${nw(`Sign in with ${S.signin}`)}</button><span class="s">${nw(`A sign-in window opens. Use an account that can use ${n}.`)}</span>`)
-    : S.fields.map((f, i) => `<label class="cs-f" for="csf${i}">${nw(f[0])}<input id="csf${i}" data-csf="${esc(f[0])}" type="${f[1] === 'secret' ? 'password' : 'text'}" autocomplete="${f[1] === 'secret' ? 'new-password' : 'off'}" spellcheck="false" placeholder="${esc(f[2])}" value="${c.phase === 'pass' && f[1] === 'secret' ? '' : esc(c.vals[f[0]] || '')}"></label>${f[1] === 'secret' ? `<span class="s">${nw('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}</span>` : ''}`).join('');
+    : S.fields.map((f, i) => csField(c, f, i)).join('');
   const lead = S.signin ? `${n} signs in, so there is nothing to fill in.` : `n8n says ${n} needs ${S.fields.length === 1 ? 'one thing' : S.fields.length + ' things'}.`;
   const done = c.phase === 'pass';
   return `<div class="cset" aria-label="${v(c.id)} ${n}"><ol class="cs-steps">
@@ -5201,7 +5308,7 @@ function csHTML(c) {
     <li class="cs-step"${done ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
   </ol></div>`;
 }
-const csSig = (c) => (c ? [c.id, c.where, c.fix, c.signed, c.phase, c.q === undefined ? '' : 'q'].join('|') : '');
+const csSig = (c) => (c ? [c.id, c.where, c.fix, c.signed, c.phase, c.q === undefined ? '' : 'q', ...(c.id && CAT[c.id].ways ? [cfKind(c), c.way, c.access, c.sign, c.app, ATAPP] : [])].join('|') : '');
 function patchCset(el) {
   const here = el.dataset.where === 'chat' ? CSET && CSET.where === 'chat' && CSET.id === el.dataset.id : CSET && CSET.where === 'settings' && (CSET.fix ? CSET.id === el.dataset.id : !el.dataset.id);
   const sig = `${here ? csSig(CSET) : 'none'}|${el.dataset.where === 'chat' && !here ? (CONN[el.dataset.id] ? CONN[el.dataset.id].st : 'x') : ''}`;
@@ -5219,8 +5326,9 @@ function patchCset(el) {
   } else el.innerHTML = '';
 }
 const csCard = (id) => `<div class="card" data-live="cset" data-id="${id}" data-where="chat"></div>`;
+const CF_START = { way: 'svc', access: 'read', sign: '', acct: '', app: false };
 function csOpen(id, where, fix) {
-  CSET = { id, where, fix: !!fix, q: '', vals: {}, signed: false, phase: 'edit' };
+  CSET = { id, where, fix: !!fix, q: '', vals: {}, signed: false, phase: 'edit', ...CF_START, ...(fix && CONN[id]?.way ? { way: CONN[id].way, access: CONN[id].access } : {}) };
   if (fix && CONN[id]) CAT[id].fields.forEach((f) => { if (f[1] === 'text') CSET.vals[f[0]] = f[2]; });
 }
 async function csStart(id, where) {
@@ -5256,16 +5364,19 @@ function csDone() {
   const c = CSET;
   if (!c || c.phase !== 'pass') return;
   const old = CONN[c.id];
-  CONN[c.id] = old ? { ...old, st: 'ok', fixed: `${ME}, today 10:07` } : { st: 'ok', by: ME, when: 'today 10:07' };
+  const moved = !!old && !!old.acct && !!c.acct && old.acct !== c.acct;
+  const at = CAT[c.id].ways ? { place: cfHost(c), acct: cfSigns(c) ? c.acct : cfKind(c) === 'self' ? 'svc-workflows' : 'Workflow builder, a service account', way: c.way, access: cfSigns(c) ? c.access : 'read' } : {};
+  CONN[c.id] = old ? { ...old, ...at, st: 'ok', fixed: `${ME}, today 10:07` } : { ...at, st: 'ok', by: ME, when: 'today 10:07' };
   if (c.id === 'jira') W.key = false;
   CSET = null;
   refresh();
-  toast(`${CAT[c.id].name} is ${!old ? 'added' : old.st === 'bad' ? 'working again' : 'updated'}. It is Working.`);
+  toast(`${CAT[c.id].name} is ${!old ? 'added. It is Working' : old.st === 'bad' ? 'working again' : 'updated. It is Working'}.${!CAT[c.id].ways || !old ? '' : moved ? ' 2 workflows paused.' : ' Nothing paused.'}`);
 }
 const patchCsTest = () => {
   if (!CSET || !CSET.id) return;
   $$('[data-cstestbox]').forEach((el) => { el.innerHTML = csTestHTML(CSET); });
   $$('[data-cs1]').forEach((el) => { el.toggleAttribute('data-done', csReady(CSET)); });
+  $$('[data-cfappbox]').forEach((el) => { el.innerHTML = cfAppBtn(CSET); });
 };
 
 /* ----- Settings: Systems, and Team defaults ----- */
@@ -5415,7 +5526,7 @@ function connCard(id) {
   const c = CONN[id];
   const n = S.name;
   const jira = id === 'jira';
-  const open = CSET && CSET.where === 'settings' && CSET.fix && CSET.id === id;
+  const open = canEdit() && CSET && CSET.where === 'settings' && CSET.fix && CSET.id === id;
   const by = `Added by ${c.by}, ${c.when}.`;
   const when = c.st === 'ok' ? `${by}${c.fixed ? ` Updated by ${c.fixed}.` : ''} Checked today 8:02.` : `${by} ${c.last}`;
   const note = jira && W.key ? '<p class="callout">' + ICON.alert + '<span><b>Jira key</b> expires Friday</span></p>'
@@ -5425,8 +5536,8 @@ function connCard(id) {
   const urgent = c.st === 'bad' || (jira && W.key);
   const fixBtn = can && !open ? `<button class="btn${urgent ? '' : ' ghost'} sm" type="button" data-csopen="${id}|settings">${nw(urgent ? `${verb(id)} ${n}` : `Update ${n}`)}</button>` : '';
   const foot = `${c.st === 'ok' ? check : ''}${fixBtn}`;
-  return `<article class="conn${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4><p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
-    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S, jira ? 'None with this key. See Jira, for approved changes.' : '')}${jira ? `<p class="small muted">${nw(JIRA_READS)}</p>` : ''}${note}
+  return `<article class="conn${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4>${c.place ? `<p class="conn-when">${nw(`${esc(c.place)} · ${c.acct}`)}</p>` : ''}<p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
+    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S, jira ? 'None with this key. See Jira, for approved changes.' : c.access === 'read' ? 'None. This sign-in only reads.' : '')}${jira ? `<p class="small muted">${nw(JIRA_READS)}</p>` : ''}${note}
     ${open ? `<div data-live="cset" data-id="${id}" data-where="settings"></div>` : ''}
     ${foot ? `<div class="conn-foot">${foot}</div>` : ''}</article>`;
 }
@@ -5436,7 +5547,7 @@ function connHTML() {
   const adding = CSET && CSET.where === 'settings' && !CSET.fix;
   const can = canEdit();
   return `<p class="health"><span class="hdots" aria-hidden="true">${ids.map((i) => `<i class="${CONN[i].st === 'bad' ? 'bad' : ''}"></i>`).join('')}</span><span><b>${nw(`${ok} of ${ids.length} working.`)}</b> ${nw('A check only reads, so it never changes anything.')}</span>${can && !adding ? `<button class="btn sm" type="button" data-csopen="|settings" style="margin-inline-start:auto">${nw('Add a system')}</button>` : ''}</p>
-  <p class="small muted">${nw(can ? 'Any Operator can add, update or fix a system. Nobody sees a key after it is saved.' : 'Everyone can see if a system works. Operators add, update and fix them.')}</p>
+  <p class="small muted">${nw(can ? 'Any Admin can add, update or fix a system. Nobody sees a key after it is saved.' : 'Everyone can see if a system works. Admins add, update and fix them.')}</p>
   ${adding ? '<div data-live="cset" data-id="" data-where="settings"></div>' : ''}
   <div class="conn-grid">${ids.map((i) => connCard(i) + (i === 'jira' ? jiraWriteCard() : '')).join('')}</div>
   ${tpCard()}`;
@@ -5727,7 +5838,7 @@ async function openSetup(k) {
 }
 Object.assign(TASKS, {
   askabove: {
-    start: () => { resetConn(); CONN.confluence = { st: 'ok', by: 'Carol', when: '20 Nov 11:05' }; setAsk(false); scene({}, true); },
+    start: () => { resetConn(); CONN.confluence = { st: 'ok', by: 'Carol', when: '20 Nov 11:05', ...CF_BOT }; setAsk(false); scene({}, true); },
     async run() {
       await wait(400);
       await typeIn(DT.close.ask);
@@ -5738,7 +5849,7 @@ Object.assign(TASKS, {
     },
   },
   askcant: {
-    start: () => { resetConn(); CONN.confluence = { st: 'ok', by: 'Carol', when: '20 Nov 11:05' }; setAsk(false); scene({}, true); },
+    start: () => { resetConn(); CONN.confluence = { st: 'ok', by: 'Carol', when: '20 Nov 11:05', ...CF_BOT }; setAsk(false); scene({}, true); },
     async run() {
       await wait(400);
       await typeIn(DT.hrapi.ask);
@@ -5924,7 +6035,7 @@ Object.assign(TASKS, {
     },
   },
   access: {
-    start: () => { resetConn(); CONN.slack = { st: 'ok', by: 'Carol', when: 'today 10:02' }; CONN.confluence = { st: 'ok', by: 'Carol', when: '20 Nov 11:05' }; scene({}, true); },
+    start: () => { resetConn(); CONN.slack = { st: 'ok', by: 'Carol', when: 'today 10:02' }; CONN.confluence = { st: 'ok', by: 'Carol', when: '20 Nov 11:05', ...CF_BOT }; scene({}, true); },
     async run() {
       await wait(400);
       await typeIn(DT.leavers.ask);
@@ -5964,6 +6075,65 @@ Object.assign(TASKS, {
       await wait(400);
       await typeIn('Explain the FastAPI release check');
       await wait(1800);
+    },
+  },
+});
+function setAtlassian(app, answers) { ATAPP = app; ATANS = answers; press($('#atappSeg'), 'data-atapp', app ? 'yes' : 'no'); press($('#atansSeg'), 'data-atans', answers); if (CSET) refresh(); }
+async function cfType(label, text) {
+  const el = vis(`[data-csf="${label}"]`);
+  el.focus();
+  for (let i = 1; i <= text.length; i += 1) { el.value = text.slice(0, i); await wait(18); }
+  CSET.vals[label] = text;
+  refresh();
+  patchCsTest();
+}
+async function cfOpen(sel) {
+  await wait(500);
+  await tap($('#rail [data-rail="settings"]'));
+  W.stab = 0;
+  await railGo('settings');
+  await wait(900);
+  await tap(vis(sel));
+  const [id] = vis(sel).dataset.csopen.split('|');
+  await csStart(id, 'settings');
+  await wait(900);
+}
+Object.assign(TASKS, {
+  cfadd: {
+    start: () => { resetConn(); delete CONN.confluence; setAtlassian(false, 'agrees'); scene({}, true); },
+    async run() {
+      await cfOpen('[data-csopen="|settings"]');
+      await tap(vis('[data-cspick="confluence"]'));
+      CSET.id = 'confluence';
+      refresh();
+      await wait(600);
+      await cfType('Web address', 'codesparks.atlassian.net');
+      await wait(900);
+      await tap(vis('[data-cfway="me"]').closest('label'));
+      CSET.way = 'me';
+      refresh();
+      await wait(1300);
+      await cfType(CF_APP[0], 'made-up-client-id');
+      await cfType(CF_APP[1], 'made-up');
+      await tap(vis('[data-cfapp]'));
+      cfApp();
+      await wait(1200);
+      await tap(vis('[data-cfsign]'));
+      await cfSign();
+      await wait(1600);
+      await tap(vis('[data-csdone]'));
+      csDone();
+    },
+  },
+  cfend: {
+    start: () => { resetConn(); setAtlassian(true, 'agrees'); scene({}, true); },
+    async run() {
+      await cfOpen('[data-csopen="confluence|settings"]');
+      await tap(vis('[data-cfsign]'));
+      await cfSign();
+      await wait(1600);
+      await tap(vis('[data-csdone]'));
+      csDone();
     },
   },
 });
@@ -6056,11 +6226,18 @@ app.addEventListener('submit', (e) => {
   e.preventDefault();
   if (!playing) act(f);
 });
+app.addEventListener('change', (e) => { const w = e.target.dataset?.cfway; if (!w || !CSET) return; Object.assign(CSET, { way: w, sign: '', app: false, phase: 'edit' }); refresh(); vis(`[data-cfway="${w}"]`)?.focus(); });
 /* Picking a choice only shows what it asks. Nothing changes until the button. */
 app.addEventListener('change', (e) => { const c = e.target.dataset?.appick; if (!c) return; APPR.pick = c; refresh(); vis(`[data-appick="${c}"]`)?.focus(); });
 app.addEventListener('input', (e) => {
   if (playing) return;
-  if (CSET && e.target.matches('[data-csf]')) { CSET.vals[e.target.dataset.csf] = e.target.value; if (CSET.phase === 'fail') CSET.phase = 'edit'; patchCsTest(); }
+  if (CSET && e.target.matches('[data-csf]')) {
+    const was = CAT[CSET.id].ways && cfKind(CSET);
+    CSET.vals[e.target.dataset.csf] = e.target.value;
+    if (CSET.phase === 'fail') CSET.phase = 'edit';
+    patchCsTest();
+    if (CAT[CSET.id].ways && cfKind(CSET) !== was) { const at = e.target.selectionStart; CSET.sign = ''; refresh(); const a = vis('#csf0'); a.focus(); a.setSelectionRange(at, at); }
+  }
   if (CSET && e.target.matches('[data-csq]')) { CSET.q = e.target.value; const l = $('[data-cslist]', e.target.parentElement); if (l) l.innerHTML = csFind(CSET); }
 });
 $('#trace').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setTrace(b.dataset.tr === 'on'); });
@@ -6131,8 +6308,14 @@ app.addEventListener('click', (e) => {
   if (pick('[data-dpaste]')) { const [k, id] = pick('[data-dpaste]').dataset.dpaste.split('|'); const d = W.dw[k]; d.pasting = d.pasting === id ? null : id; d.pasteMiss = ''; refresh(); if (d.pasting) vis(`[data-dlf="${k}|${id}"] input`)?.focus(); return; }
   if (pick('[data-csopen]')) { const [id, where] = pick('[data-csopen]').dataset.csopen.split('|'); quiet(id ? csStart(id, where) : csStart('', where)); return; }
   if (pick('[data-cspick]')) { CSET.id = pick('[data-cspick]').dataset.cspick; refresh(); vis('[data-csf], [data-cssign]')?.focus(); return; }
-  if (pick('[data-csback]')) { CSET.id = ''; CSET.vals = {}; CSET.signed = false; CSET.phase = 'edit'; refresh(); vis('#csQ')?.focus(); return; }
+  if (pick('[data-csback]')) { Object.assign(CSET, CF_START, { id: '', vals: {}, signed: false, phase: 'edit' }); refresh(); vis('#csQ')?.focus(); return; }
   if (pick('[data-cssign]')) { CSET.signed = true; refresh(); vis('[data-cstest]')?.focus(); return; }
+  if (pick('[data-cfsign]')) { quiet(cfSign()); return; }
+  if (pick('[data-cfuse]')) { CSET.sign = 'done'; refresh(); quiet(csTest()); return; }
+  if (pick('[data-cfmay]')) { const m = pick('[data-cfmay]').dataset.cfmay; CSET.access = m; refresh(); vis(`[data-cfmay="${m}"]`)?.focus(); return; }
+  if (pick('[data-cfapp]')) { cfApp(); return; }
+  if (pick('[data-cfchange]')) { CSET.app = true; refresh(); vis('#csf8')?.focus(); return; }
+  if (pick('[data-cfcopy]')) { const a = vis('#cfRedir'); navigator.clipboard?.writeText(a.value).catch(() => {}); a.select(); toast('Copied the redirect address.'); return; }
   if (pick('[data-cstest]')) { quiet(csTest()); return; }
   if (pick('[data-csdone]')) { csDone(); return; }
   if (pick('[data-cscancel]')) { CSET = null; refresh(); return; }
@@ -6303,6 +6486,9 @@ press($('#envSeg'), 'data-env', 'test');
 $('#envSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; ENV_TEST = b.dataset.env === 'test'; press($('#envSeg'), 'data-env', b.dataset.env); if (!ENV_TEST && W.actingFrom) actAs(null); else renderMe(); });
 $('#testSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; TESTRES = b.dataset.test; press($('#testSeg'), 'data-test', TESTRES); });
 press($('#testSeg'), 'data-test', TESTRES);
+$('#atappSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setAtlassian(b.dataset.atapp === 'yes', ATANS); });
+$('#atansSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setAtlassian(ATAPP, b.dataset.atans); });
+setAtlassian(ATAPP, ATANS);
 $('#tphSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; TP.hosts = b.dataset.tph === 'on'; TP.open = ''; TP.ask = ''; TP.msg = null; press($('#tphSeg'), 'data-tph', b.dataset.tph); refresh(); });
 press($('#tphSeg'), 'data-tph', 'on');
 $('#dtestSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DTEST = b.dataset.dtest; press($('#dtestSeg'), 'data-dtest', DTEST); });
