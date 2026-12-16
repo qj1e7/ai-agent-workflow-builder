@@ -152,7 +152,7 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
   /** A key the version uses was renewed after it was deployed, in the platform's own words. A renewal pauses nothing, so this only says it. */
   | { readonly kind: 'renewed'; readonly line: string }
   /** An Ask an Approver step that asked nobody, as the run held no more records than its number, in the platform's own words (ADR 0070). Never an approval. */
-  | { readonly kind: 'notAsked'; readonly line: string }
+  | { readonly kind: 'notAsked'; readonly line: string; readonly step: string }
   /** The live check at the run's start asked a system whether the writes still fit, or stopped the run, in the platform's own words (ADR 0067). */
   | { readonly kind: 'liveCheck'; readonly line: string; readonly bad: boolean }
   /** A step of a fix, in the sentence the platform wrote from its fields. The speaker is the agent, or nobody for who asked. */
@@ -582,7 +582,7 @@ function apply(model: RunModel, event: RunEvent): RunModel {
     case 'key_renewed':
       return say(model, { kind: 'renewed', seq: event.seq, at: event.at, line: event.summary })
     case 'not_asked':
-      return say(model, { kind: 'notAsked', seq: event.seq, at: event.at, line: event.summary })
+      return say(model, { kind: 'notAsked', seq: event.seq, at: event.at, line: event.summary, step: event.data.step })
     case 'told':
       return say(model, { kind: 'told', seq: event.seq, at: event.at, line: event.data.line, bad: event.data.status === 'not_confirmed', block: event.data.block, status: event.data.status })
     case 'read':
@@ -703,6 +703,8 @@ export interface Station {
   /** A step drawn from a Tell block. */
   readonly tell?: boolean
   readonly state: StepState
+  /** An Ask an Approver step the run passed with nobody asked, as it held no more records than the step's number (ADR 0070). Drawn Not asked, and joined by solid lines, since the run did go that way. */
+  readonly notAsked?: true
   readonly face: FaceState
   readonly under: Under | null
 }
@@ -862,8 +864,15 @@ function sentUnder(model: RunModel): Under | null {
   return { kind: 'sent', to: (asked.sentTo[open] ?? []).filter((person) => !before.has(person.id)).map((person) => person.display) }
 }
 
+/** Whether the run passed this Ask an Approver step with nobody asked. A step is named as the workflow names it. */
+const notAskedAt = (model: RunModel, station: Skeleton): boolean => station.spot.at === 'gate' && model.chat.some((item) => item.kind === 'notAsked' && item.step === station.label)
+
+export const NOT_ASKED = 'Not asked'
+
 function underOf(model: RunModel, stations: readonly Skeleton[], index: number, state: StepState): Under | null {
   const at = stations[index]?.spot.at
+  const station = stations[index]
+  if (station && state === 'skip' && notAskedAt(model, station)) return { kind: 'note', text: NOT_ASKED }
   if (at === 'started' && state === 'err' && model.liveCheck !== null) return { kind: 'note', text: LIVE_CHECK_STEP }
   if (at === 'gate' && state === 'wait') return sentUnder(model)
   if (state === 'now') {
@@ -925,10 +934,12 @@ export function stationsOf(model: RunModel, plan: readonly PlanBlock[] | null, t
   return stations.map((station, index) => {
     const recorded = record && station.key !== 'trigger' ? recordedStateOf(model, station, index === declined, RAN_AS[record[station.label] ?? 'none']) : null
     const reached = recorded ?? stateOf(model, station, index, current, failed, proven)
-    const state = reached === 'done' && sentNothing(model, station) !== null ? 'skip' : reached
+    // A step nobody was asked at is never done, whatever n8n's record says of it: nobody said yes.
+    const passed = reached === 'done' && notAskedAt(model, station)
+    const state = (reached === 'done' && sentNothing(model, station) !== null) || passed ? 'skip' : reached
     const agent = faceAgent(model, station, state)
     const face = agent === null ? 'idle' : agent.id === PLANNER_ID && state === 'now' ? 'thinking' : FACE[state]
-    return { ...station, agent, state, face, under: underOf(model, stations, index, state) }
+    return { ...station, agent, state, face, under: underOf(model, stations, index, state), ...(passed || (state === 'skip' && notAskedAt(model, station)) ? { notAsked: true as const } : {}) }
   })
 }
 

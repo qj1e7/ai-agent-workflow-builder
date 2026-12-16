@@ -23,6 +23,9 @@ export const STEP_STATE_WORDS: Readonly<Record<StepState, string>> = {
   notrun: 'Not run: ',
 }
 
+/** For a screen reader, a step an Ask an Approver passed with nobody asked (ADR 0070, section 5). */
+export const NOT_ASKED_SR = 'Not asked: '
+
 export interface StepDraw {
   readonly key: string
   /** The step's name, which the line's accessible name says with its state. */
