@@ -40,7 +40,7 @@ Either answer lets the work start. It decides only how a new token gets into n8n
 It amends three ADRs once it is accepted. They don't say so yet. Their notes go in with the acceptance.
 
 - **ADR 0045, amendment of 15 Nov 2026, point 4,** the rule in the question.
-- **ADR 0061, section 4,** which planned to relay n8n's own sign-in, and gives these systems no form until then. ADR 0078 (proposed) changes that line first, for two of them only: a self-hosted Confluence, and Google Sheets by service account.
+- **ADR 0061, section 4,** which planned to relay n8n's own sign-in, and gives these systems no form until then. ADR 0078 changes that line first, for two of them only: a self-hosted Confluence, and Google Sheets by service account.
 - **ADR 0067, section 5,** whose check at a run's first call asks only about writes.
 
 ## Context
@@ -122,7 +122,7 @@ Both ways end in the same lent token, so the rest of the platform sees no differ
 | Salesforce | Signed key with an integration user | Sign in as a person |
 
 - **Why a service account first.** It has no redirect and nothing that rotates. It keeps working when a person leaves, changes their password or forgets to use it. Its access is its own, so it never reads what one person happens to see.
-- **Google's service account needs no lent token.** n8n's key for it saves no token, so the sweep leaves it alone and the form we have can take it. ADR 0078 (proposed) ran it on a real n8n, and adds one rule: the key goes only on n8n's Google Sheets block. It is then an ordinary System key, and its private key sits in n8n as a Slack token does today, until the write proxy is built. A company that stops people sharing files outside must allow the account's address.
+- **Google's service account needs no lent token.** n8n's key for it saves no token, so the sweep leaves it alone and the form we have can take it. ADR 0078 ran it on a real n8n, and adds one rule: the key goes only on n8n's Google Sheets block. It is then a System key, and its private key sits in n8n until the write proxy is built. It can do more than a Slack token there. A Slack token has scopes and can be revoked. This key has no scope and no end date, and it can make tokens for any Google API its account has a role for. So the card asks for an account made for this alone, with no roles and no domain-wide delegation, and only the sheets it needs shared with it. A company that stops people sharing files outside must allow the account's address.
 - **Signing in as a person** should still use a shared account, such as a support bot, never someone's own. The form says so.
 - **The self-hosted card is honest.** It says n8n's own Confluence block can't reach that server, and the drafter never proposes the block for it.
 
@@ -168,7 +168,7 @@ A finish that platform-api refuses always shows the same words: "This sign-in ca
 - **A version uses that site only.** Checks before deploy read the Site of each Confluence block. It must be the address on the card, written out. An expression there, or another site, doesn't pass.
 - **The test only reads.** It makes three GET calls: the sites the sign-in reaches, the account's name, and one space. It runs from platform-api, when the Admin connects, on Check now and once a day. n8n's own test isn't used, because it proves nothing for such a key.
 - **The card says what the test found:** the site, the account, and whether the sign-in can read, or read and change.
-- **The same account means the same id at the provider,** never the same name or email, which can change or pass to someone else. The deploy record keeps the id beside the name, and only the id is compared. Where a provider doesn't tell a service account its id, the client ID is used.
+- **The same account means the same id at the provider,** never the same name or email, which can change or pass to someone else. The deploy record keeps the id beside the name, and only the id is compared. A self-hosted Confluence's is the user's `userKey`. **Google Sheets by service account is the one exception. There the email is the account,** because n8n's form for that key has no field for the id. It is safe there. A service account's email can't be changed, and it holds the id of its Google project, which Google never gives out twice. If the account is deleted and made again under the same email, the old key stops working, and only an Admin can save a new one (ADR 0078, section 2). Where a provider doesn't tell a service account its id, the client ID is used.
 
 ### 6. The least access that works
 
@@ -254,7 +254,7 @@ Each step is one pull request with its own tests, small enough for a person to r
 
 **Of the steps here, only step 1 can go before this ADR is accepted.** It fixes a fault that is on main today, and it changes no rule. Every other step waits.
 
-**A self-hosted Confluence and Google Sheets by service account go first, through ADR 0078 (proposed).** They were steps 6 and 12. Neither needs a lent token: one takes a plain access token, and the other is an ordinary System key. ADR 0061, section 4, gives both no form today, and ADR 0078 changes that line for these two alone. Once it is accepted, they are built in two pull requests of their own, Confluence first, and neither waits for this ADR. If it isn't accepted, both come back here and wait. The steps below keep their numbers.
+**A self-hosted Confluence and Google Sheets by service account go first, through ADR 0078.** They were steps 6 and 12. Neither needs a lent token: one takes a plain access token, and the other is a System key, not a sign-in. ADR 0061, section 4, gave both no form, and ADR 0078, accepted on 17 Dec 2026, changed that line for these two alone. They are built in two pull requests of their own, Confluence first, and neither waits for this ADR. The steps below keep their numbers.
 
 1. **The key lock. Can go now.** It moves from one process to the database, as section 1, point 4, says. A test runs two copies of platform-api on one database and one n8n. While one copy tries a key an Admin saves, the other sweeps. Today that sweep deletes the key, and the Admin is told the system didn't accept it. A second test has more callers waiting than the pool has connections. A third drops the holder's connection.
 2. **Confluence Cloud by service account: the form and the token.** The form, getting a token and the connection test. The stand-in answers for Atlassian. It stays hidden until step 4, because no workflow can use it yet.
