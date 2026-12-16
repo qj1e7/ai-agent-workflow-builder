@@ -12,6 +12,8 @@
 
 **It writes.** Each run makes 16 tickets in one project and moves 3 of them to Done. Every ticket has the label `wab-contract-test`. The job deletes nothing. To clear them, search Jira for `labels = "wab-contract-test"` and use Bulk change.
 
+**Its log is public,** so it holds each test's name and how it ended, and never why one failed. To see why, run the suite from your own machine, as below. The job first runs `tests/test_jira_contract_job.py`, which checks this with a made-up account.
+
 | Setting | Where | What it holds |
 |---|---|---|
 | `JIRA_CONTRACT_PROJECT` | Repository variable | The key of the one project the tests may write in, such as `SCRUM` |
@@ -19,7 +21,7 @@
 | `JIRA_USER` | Repository secret | Only the account's email address |
 | `JIRA_API_TOKEN` | Repository secret | An API token made without scopes. A scoped token works only through another address |
 
-Each run also signs in about 15 times with a made-up token, to check what a wrong key looks like. If Atlassian then asks the account for a CAPTCHA, sign in to the site once in a browser.
+Each run also signs in about 15 times with a made-up token, to check what a wrong key looks like. If Atlassian then asks the account for a CAPTCHA, sign in to the site once in a browser. If the account's own token is refused, the run stops at that first sign-in and says so.
 
 With a secret missing, the job skips and names it. With no project named, a run by hand fails, and a weekly run skips. Either way nothing is read or written.
 
@@ -34,7 +36,7 @@ A person has to do these, because no one has confirmed them:
 5. Set the variable: `gh variable set JIRA_CONTRACT_PROJECT --body <key>`. From then on the weekly run writes there too.
 6. Run it: `gh workflow run jira-contract.yml`.
 
-When it passes, save the log here as `<date>-cloud-sandbox.txt`, add it to the table, and close #341. The logs are public, so the job hides the site, the sign-in and the Jira accounts. Read the file before you commit it.
+When it passes, save the log here as `<date>-cloud-sandbox.txt`, add it to the table, and close #341. Read the file before you commit it.
 
 ## From your own machine
 
@@ -44,5 +46,7 @@ export JIRA_CONTRACT_URL=https://example.atlassian.net JIRA_CONTRACT_FLAVOR=clou
 export JIRA_CONTRACT_EMAIL=... JIRA_CONTRACT_TOKEN=... JIRA_CONTRACT_PROJECT=...
 uv run pytest tests/test_jira_contract.py -k sandbox -v
 ```
+
+This prints why a test failed, with the Jira accounts on its tickets. Keep that output out of the repository.
 
 For Data Center, set the flavor to `datacenter`, use a personal access token, and leave the email out.

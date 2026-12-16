@@ -120,8 +120,17 @@ def practice_app(practice: PracticeJira) -> FastAPI:
     return app
 
 
+@pytest.fixture(scope="session")
+def signed_in() -> set[str]:
+    """The sandbox, once its key has signed in. Every refused sign-in brings Atlassian's CAPTCHA
+    closer, so the first one stops the suite."""
+    return set()
+
+
 @pytest.fixture(params=["practice-datacenter", "practice-cloud", "sandbox"])
-async def target(request: pytest.FixtureRequest, db: Database) -> AsyncIterator[Target]:
+async def target(
+    request: pytest.FixtureRequest, db: Database, signed_in: set[str]
+) -> AsyncIterator[Target]:
     waits = Waits()
     name: str = request.param
     if name == "sandbox":
@@ -153,9 +162,11 @@ async def target(request: pytest.FixtureRequest, db: Database) -> AsyncIterator[
         )
         async with httpx.AsyncClient(timeout=20) as client:
             jira = JiraRestAdapter(SANDBOX, flavor, auth, client, sleep=waits)
-            reach = await jira.check()
-            if reach != "working":
-                pytest.fail(f"Nothing was tried, because the sandbox's sign-in is {reach}.")
+            if SANDBOX not in signed_in:
+                reach = await jira.check()
+                if reach != "working":
+                    pytest.exit(f"The suite stopped at its sign-in to the sandbox: {reach}.", 1)
+                signed_in.add(SANDBOX)
             yield Target(name, flavor, project, jira, waits, client, SANDBOX)
         return
     flavor = "cloud" if name == "practice-cloud" else "datacenter"

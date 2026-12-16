@@ -89,9 +89,13 @@ jobs:
       - name: Install
         run: uv sync --locked
 
-      # This repository's logs are public. GitHub hides a secret only where it appears whole, so the
-      # sign-in header and the site's name are hidden by hand, and pytest shows no call's arguments.
-      # The last filter hides the Jira accounts that a failed check prints with a ticket.
+      - name: The public log gets test names and outcomes only
+        run: uv run pytest tests/test_jira_contract_job.py
+
+      # This repository's logs are public, and a failed check holds what Jira answered. So pytest
+      # prints each test's name and how it ended, and no failure, warning or captured output.
+      # GitHub hides a secret only where it appears whole, so the sign-in header and the site's
+      # name are hidden by hand.
       - name: Run the suite against the sandbox
         env:
           PLATFORM_TEST_DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
@@ -105,8 +109,7 @@ jobs:
           echo "::add-mask::$(printf '%s:%s' "$JIRA_CONTRACT_EMAIL" "$JIRA_CONTRACT_TOKEN" | base64 -w0)"
           site=${JIRA_CONTRACT_URL#https://}
           echo "::add-mask::${site%/}"
-          uv run pytest tests/test_jira_contract.py -k sandbox -v --tb=short --show-capture=no -rs 2>&1 |
-            sed -uE "s/(creator|assignee)=('[^']*'|\"[^\"]*\")/\1=hidden/g; s/[0-9]{6}:[0-9a-f-]{36}|\b[0-9a-f]{24}\b/hidden/g" |
+          uv run pytest tests/test_jira_contract.py -k sandbox -v --tb=no --show-capture=no -rN --disable-warnings 2>&1 |
             tee "$RUNNER_TEMP/suite.txt"
 
       - name: Say which tests ran
