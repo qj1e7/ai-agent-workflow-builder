@@ -248,7 +248,7 @@ class SettingsChange:
     """The person really signed in while they acted as confirmed_by."""
 
 
-def _confirmation(row: Mapping[str, Any]) -> Confirmation:
+def confirmation_of(row: Mapping[str, Any]) -> Confirmation:
     return Confirmation(
         id=ConfirmationId(row["id"]),
         kind=ConfirmationKind(row["kind"]),
@@ -292,7 +292,7 @@ class ConfirmationStore:
             )
         ).fetchone()
         assert row is not None
-        return _confirmation(row)
+        return confirmation_of(row)
 
     async def load(
         self, uow: UnitOfWork, confirmation_id: str, lock: bool = False
@@ -304,7 +304,7 @@ class ConfirmationStore:
                 (confirmation_id,),
             )
         ).fetchone()
-        return _confirmation(row) if row is not None else None
+        return confirmation_of(row) if row is not None else None
 
     async def open_one(
         self, uow: UnitOfWork, kind: ConfirmationKind, about: UserId | None, lock: bool = False
@@ -317,7 +317,7 @@ class ConfirmationStore:
                 (kind.value, about or ""),
             )
         ).fetchone()
-        return _confirmation(row) if row is not None else None
+        return confirmation_of(row) if row is not None else None
 
     async def open_ones(self, uow: UnitOfWork) -> list[Confirmation]:
         rows = await (
@@ -326,7 +326,7 @@ class ConfirmationStore:
                 "WHERE decided_at IS NULL ORDER BY asked_at, id"
             )
         ).fetchall()
-        return [_confirmation(r) for r in rows]
+        return [confirmation_of(r) for r in rows]
 
     async def record_decision(self, uow: UnitOfWork, decided: Confirmation) -> bool:
         """Writes the decision once. False when another decision got there first."""
