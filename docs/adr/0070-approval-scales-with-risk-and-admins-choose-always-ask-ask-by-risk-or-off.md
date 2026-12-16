@@ -10,7 +10,7 @@ status: accepted
 
 **Amended on 16 Dec 2026,** as building order 3 landed: section 2 says who counts as connecting a system.
 
-**Amended on 16 Dec 2026,** after the team lead went through the risk labels: section 2 says what they decided, how a setting that picks from a system's own list is labelled, and which labels no person has checked.
+**Amended on 16 Dec 2026,** after the team lead went through the risk labels: section 2 says what they decided, how a setting that picks from a system's own list is labelled, and which labels a person checks. Until then it asked a person to check every one.
 
 **Amended on 15 Dec 2026,** as building order 1 landed: section 2 says what each risk label means and where the labels live, a setting can count as a delete or an access change, and the Tell flow matters only to a version with a Tell.
 
@@ -59,7 +59,7 @@ A workflow that posts or emails anywhere else is Normal, even when the address i
 
 **Normal.** Everything else. That includes what code can't judge: a Code block, any other HTTP Request, an operation nobody has labelled, a Webhook, and a method or an operation picked by an expression. These get one Approver, as they do today, and a risk note that says what code can't tell.
 
-**New labels.** The class file can't say any of this yet. Of the 303 operations it names on n8n's blocks for outside systems, 46 are reads, 4 are notices, and the other 253 say only that the checker can't describe them. So every operation of every block n8n loads gets a risk label: delete, access change, change, or other, which says code can't tell. A person checks each one against what the operation does.
+**New labels.** The class file can't say any of this yet. Of the 303 operations it names on n8n's blocks for outside systems, 46 are reads, 4 are notices, and the other 253 say only that the checker can't describe them. So every operation of every block n8n loads gets a risk label: delete, access change, change, or other, which says code can't tell. AI wrote them, and a person checks the ones that matter most, as "Who checks the labels" below says.
 
 The labels live in a file beside the class file (`node_risks.json`), not in it. The class file alone says what only reads, and the checker grades every stored version again when it changes.
 
@@ -83,21 +83,40 @@ On something the workflow makes new, a setting counts only when it opens it to t
   - A customer in HaloPSA, WooCommerce or Magento, when it sets a password. In HaloPSA, also when an update switches the login on or off.
   - An email that goes to the trash, by a Gmail label, or a move or an update in Outlook.
   - A Teams online meeting, when everyone may skip the lobby.
-  - A record in any table of ServiceNow, Odoo, ERPNext or Dataverse, when the table holds users, groups, roles or permissions.
+  - A record in any table of ServiceNow, Odoo, ERPNext or Dataverse, unless the table is a known ordinary one.
+  - A Chromebook in Google Admin, when it is disabled, which locks its user out.
+  - An organization in Zendesk or Zammad, when it sets an email domain, since everyone with that address can join.
 - These always need two:
   - BambooHR's update of a file or an employee document. It sends whether the employee may see it on every edit, even when nobody set that.
-  - BambooHR's upload of a file and SecurityScorecard's update of a portfolio, for the same reason. The team lead was not asked about these two. A review found them, and the rules above decide them.
+  - BambooHR's upload of a file and SecurityScorecard's update of a portfolio, for the same reason. A review found these two.
   - Uptime Robot's reset of a monitor, which deletes its history.
   - Firebase Realtime Database's Create, which replaces all that is stored at the path.
+  - MISP's publishing of an event, which other organizations can then see.
+  - Metabase's adding of a database, which the people who use Metabase may then read.
+- A customer contact in Freshservice or Freshdesk and an employee in BambooHR need one. n8n sets no password or role there, and can't tell whether a company makes logins from them. One setting is the exception: in Freshdesk, whether a contact may see all the tickets of their company. A review found it after the team lead answered, and the rules above decide it.
 - The other rows stay as they were.
 
-**A list only the system knows.** n8n can't name ServiceNow's tables or Gmail's labels, since each system has its own. For such a setting the label file names the values that delete or change access, and says what every other value is. ServiceNow, ERPNext and Dataverse put a table's name in a web address as it is, so a name that could lead to another table counts as changing access. Three limits follow:
+**A list only the system knows.** n8n can't name ServiceNow's tables or Gmail's labels, since each system has its own. For such a setting the label file names some values, and says what every other one is.
 
-- A table a team made itself to hold users or roles counts as an ordinary one.
-- An Outlook folder's id doesn't say which folder it is. The name n8n keeps beside it does, so Deleted Items counts by its English name. Any other folder says code can't tell, and gets one Approver.
-- A table or a folder an expression picks says code can't tell too, like any setting an expression picks.
+- **Labels and folders.** The file names the trash. Every other label or folder is ordinary.
+- **Tables.** The file names the ordinary tables, such as incidents, change requests and sales orders, and they need one Approver. Every other table needs two, one a team made itself included, and so does a table an expression picks. At first the file named the risky tables. Four checks in a row found one it had missed, so the team lead turned it around. A gap now costs one more approval, not a missed risk.
+- **A record's id.** ServiceNow and ERPNext put it in a web address as it is, so an id that could lead to another table counts as changing access.
 
-**What a person has checked.** The team lead's answers cover 42 rows, which hold 326 of the 3,591 operations: labels a second AI questioned, every operation that can lead to no Approver, the systems the team is most likely to use, and the rules behind the labels. Nobody on the team has checked the rest one by one. A second AI did read the 1,842 labels that ask for one Approver, leaving out plain reads such as "get". Another 19 rows, about systems the team is unlikely to use, are still open.
+Two limits follow:
+
+- An Outlook folder's id doesn't say which folder it is. The name n8n keeps beside it does, so Deleted Items counts by its English name. Any other folder says code can't tell, and gets one Approver. So does a label or a folder an expression picks.
+- Other blocks put a record's id in a web address as well, and a made-up id there could reach another record. Those versions still get one Approver.
+
+**Who checks the labels.** n8n has 3,591 operations, too many for the team to read one by one. So a person checks:
+
+- every operation that can lead to no Approver
+- the systems the team is most likely to use
+- each label another AI questions
+- the rules behind the labels.
+
+AI checks the rest, and the stricter label wins in doubt. Operations a new version of n8n brings are checked the same way.
+
+On 16 Dec 2026 the team lead answered all 61 rows of the review page, which show 495 operations. No person has read the others, apart from the rules they follow. A second AI read the 1,842 that ask for one Approver, leaving out plain reads such as "get".
 
 Those 303 operations belong to only ten blocks. GitLab, which Settings offers, has no entry, and neither do the blocks for Microsoft Entra ID and Okta. The sponsor's access review would remove access through blocks like these, and unlabelled they would need one Approver. So:
 

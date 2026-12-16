@@ -938,8 +938,8 @@
       "document": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
     },
     "fields": {
-      "document.create": {"docType": {"user": "access", "user group": "access", "user permission": "access", "role": "access", "role profile": "access", "has role": "access", "custom docperm": "access", "docperm": "access", "docshare": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}},
-      "document.update": {"docType": {"user": "access", "user group": "access", "user permission": "access", "role": "access", "role profile": "access", "has role": "access", "custom docperm": "access", "docperm": "access", "docshare": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}}
+      "document.create": {"docType": {"lead": "change", "opportunity": "change", "quotation": "change", "sales order": "change", "sales invoice": "change", "purchase order": "change", "purchase invoice": "change", "purchase receipt": "change", "delivery note": "change", "material request": "change", "stock entry": "change", "item": "change", "task": "change", "issue": "change", "timesheet": "change", "contact": "change", "address": "change", "*": "access"}},
+      "document.update": {"docType": {"lead": "change", "opportunity": "change", "quotation": "change", "sales order": "change", "sales invoice": "change", "purchase order": "change", "purchase invoice": "change", "purchase receipt": "change", "delivery note": "change", "material request": "change", "stock entry": "change", "item": "change", "task": "change", "issue": "change", "timesheet": "change", "contact": "change", "address": "change", "*": "access"}, "documentName": {"*..*": "access", "*%2e*": "access", "*[\t\n\r]*": "access", "*": "change"}}
     }
   },
   "n8n-nodes-base.evaluation": {
@@ -987,6 +987,10 @@
     "picks": {
       "ticket": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
       "contact": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "contact.create": {"additionalFields.view_all_tickets": {"true": "access"}},
+      "contact.update": {"additionalFields.view_all_tickets": "access"}
     }
   },
   "n8n-nodes-base.freshservice": {
@@ -1036,6 +1040,9 @@
       "device": {"default": "get", "change": ["update", "changeStatus"], "other": ["get", "getAll"]},
       "group": {"default": "create", "access": ["create", "delete", "update"], "other": ["get", "getAll"]},
       "user": {"default": "create", "access": ["addToGroup", "create", "delete", "removeFromGroup", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "device.changeStatus": {"action": {"reenable": "change", "disable": "access"}}
     }
   },
   "n8n-nodes-base.getResponse": {
@@ -1628,7 +1635,7 @@
     "picks": {
       "questions": {"default": "getAll", "other": ["get", "getAll", "resultData"]},
       "metrics": {"default": "getAll", "other": ["get", "getAll"]},
-      "databases": {"default": "getAll", "change": ["addNewDatasource"], "other": ["getAll", "getFields"]},
+      "databases": {"default": "getAll", "access": ["addNewDatasource"], "other": ["getAll", "getFields"]},
       "alerts": {"default": "getAll", "other": ["get", "getAll"]}
     }
   },
@@ -1638,9 +1645,9 @@
       "row": {"default": "getAll", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]}
     },
     "fields": {
-      "row.create": {"entitySet": {"systemusers": "access", "teams": "access", "roles": "access", "fieldsecurityprofiles": "access", "fieldpermissions": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}},
-      "row.update": {"entitySet": {"systemusers": "access", "teams": "access", "roles": "access", "fieldsecurityprofiles": "access", "fieldpermissions": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}},
-      "row.upsert": {"entitySet": {"systemusers": "access", "teams": "access", "roles": "access", "fieldsecurityprofiles": "access", "fieldpermissions": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}}
+      "row.create": {"entitySet": {"accounts": "change", "contacts": "change", "leads": "change", "opportunities": "change", "incidents": "change", "tasks": "change", "phonecalls": "change", "appointments": "change", "annotations": "change", "products": "change", "quotes": "change", "salesorders": "change", "invoices": "change", "campaigns": "change", "*": "access"}},
+      "row.update": {"entitySet": {"accounts": "change", "contacts": "change", "leads": "change", "opportunities": "change", "incidents": "change", "tasks": "change", "phonecalls": "change", "appointments": "change", "annotations": "change", "products": "change", "quotes": "change", "salesorders": "change", "invoices": "change", "campaigns": "change", "*": "access"}},
+      "row.upsert": {"entitySet": {"accounts": "change", "contacts": "change", "leads": "change", "opportunities": "change", "incidents": "change", "tasks": "change", "phonecalls": "change", "appointments": "change", "annotations": "change", "products": "change", "quotes": "change", "salesorders": "change", "invoices": "change", "campaigns": "change", "*": "access"}}
     }
   },
   "n8n-nodes-base.microsoftDynamicsCrm": {
@@ -1751,7 +1758,7 @@
     "default": "attribute",
     "picks": {
       "attribute": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll", "search"]},
-      "event": {"default": "create", "delete": ["delete"], "change": ["create", "publish", "unpublish", "update"], "other": ["get", "getAll", "search"]},
+      "event": {"default": "create", "delete": ["delete"], "access": ["publish"], "change": ["create", "unpublish", "update"], "other": ["get", "getAll", "search"]},
       "eventTag": {"default": "add", "change": ["add", "remove"]},
       "feed": {"default": "create", "change": ["create", "disable", "enable", "update"], "other": ["get", "getAll"]},
       "galaxy": {"default": "get", "delete": ["delete"], "other": ["get", "getAll"]},
@@ -1924,8 +1931,8 @@
       "activity": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
     },
     "fields": {
-      "custom.create": {"customResource": {"res.users": "access", "res.users.apikeys": "access", "res.groups": "access", "ir.model.access": "access", "ir.rule": "access", "*": "change"}},
-      "custom.update": {"customResource": {"res.users": "access", "res.users.apikeys": "access", "res.groups": "access", "ir.model.access": "access", "ir.rule": "access", "*": "change"}}
+      "custom.create": {"customResource": {"res.partner": "change", "crm.lead": "change", "sale.order": "change", "sale.order.line": "change", "purchase.order": "change", "purchase.order.line": "change", "account.move": "change", "account.move.line": "change", "product.product": "change", "product.template": "change", "stock.picking": "change", "project.task": "change", "helpdesk.ticket": "change", "calendar.event": "change", "mail.activity": "change", "note.note": "change", "*": "access"}},
+      "custom.update": {"customResource": {"res.partner": "change", "crm.lead": "change", "sale.order": "change", "sale.order.line": "change", "purchase.order": "change", "purchase.order.line": "change", "account.move": "change", "account.move.line": "change", "product.product": "change", "product.template": "change", "stock.picking": "change", "project.task": "change", "helpdesk.ticket": "change", "calendar.event": "change", "mail.activity": "change", "note.note": "change", "*": "access"}}
     }
   },
   "n8n-nodes-base.okta": {
@@ -2343,8 +2350,9 @@
       "userRole": {"default": "getAll", "other": ["getAll"]}
     },
     "fields": {
-      "tableRecord.create": {"tableName": {"sys_user": "access", "sys_user_group": "access", "sys_user_grmember": "access", "sys_user_role": "access", "sys_user_has_role": "access", "sys_user_role_contains": "access", "sys_group_has_role": "access", "sys_user_delegate": "access", "sys_security_acl": "access", "sys_security_acl_role": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}},
-      "tableRecord.update": {"tableName": {"sys_user": "access", "sys_user_group": "access", "sys_user_grmember": "access", "sys_user_role": "access", "sys_user_has_role": "access", "sys_user_role_contains": "access", "sys_group_has_role": "access", "sys_user_delegate": "access", "sys_security_acl": "access", "sys_security_acl_role": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}}
+      "incident.update": {"id": {"*[/\\?#%\t\n\r]*": "access", "*..*": "access", "*": "change"}},
+      "tableRecord.create": {"tableName": {"incident": "change", "incident_task": "change", "problem": "change", "problem_task": "change", "change_request": "change", "change_task": "change", "sc_request": "change", "sc_req_item": "change", "sc_task": "change", "sn_customerservice_case": "change", "cmdb_ci": "change", "cmdb_ci_server": "change", "cmdb_ci_computer": "change", "cmdb_ci_appl": "change", "cmdb_ci_service": "change", "alm_asset": "change", "alm_hardware": "change", "*": "access"}},
+      "tableRecord.update": {"tableName": {"incident": "change", "incident_task": "change", "problem": "change", "problem_task": "change", "change_request": "change", "change_task": "change", "sc_request": "change", "sc_req_item": "change", "sc_task": "change", "sn_customerservice_case": "change", "cmdb_ci": "change", "cmdb_ci_server": "change", "cmdb_ci_computer": "change", "cmdb_ci_appl": "change", "cmdb_ci_service": "change", "alm_asset": "change", "alm_hardware": "change", "*": "access"}, "id": {"*[/\\?#%\t\n\r]*": "access", "*..*": "access", "*": "change"}}
     }
   },
   "n8n-nodes-base.set": "other",
@@ -2781,7 +2789,8 @@
       "user": {"default": "create", "access": ["create", "delete", "update"], "other": ["get", "getAll", "getSelf"]}
     },
     "fields": {
-      "organization.update": {"updateFields.shared": "access"}
+      "organization.create": {"additionalFields.domain": "access", "additionalFields.domain_assignment": {"true": "access"}},
+      "organization.update": {"updateFields.shared": "access", "updateFields.domain": "access", "updateFields.domain_assignment": {"true": "access"}}
     }
   },
   "n8n-nodes-base.zendesk": {
@@ -2791,6 +2800,10 @@
       "ticketField": {"default": "get", "other": ["get", "getAll"]},
       "user": {"default": "create", "access": ["create", "delete", "update"], "other": ["get", "getAll", "getOrganizations", "getRelatedData", "search"]},
       "organization": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["count", "get", "getAll", "getRelatedData"]}
+    },
+    "fields": {
+      "organization.create": {"additionalFields.domain_names": "access"},
+      "organization.update": {"updateFields.domain_names": "access"}
     }
   },
   "n8n-nodes-base.zohoCrm": {

@@ -1,5 +1,6 @@
 """What each operation of each of n8n's blocks risks, as `node_risks.json` labels it (ADR 0070,
-section 2). A person reads what the operation does and gives it one label:
+section 2). AI read what each one does and gave it one label, and a person checks the ones that
+matter most:
 
 - `delete`: a record, a file or what a store holds is gone, or in the trash.
 - `access`: it changes who has access: an account of the system, a member, a role, a share or a
@@ -27,9 +28,9 @@ as S3's `public-read` for `publicRead`. On something new, a setting
 counts only when it opens it to the outside or shares it, since nobody had access before.
 
 Some settings pick from a list the system holds, such as ServiceNow's tables or Gmail's labels, so
-n8n names no values. The file then names the ones that delete or change access, and `*` is every
-other. A name may hold a pattern, such as a folder inside Deleted Items. Where a block puts
-the value in a web address as it is, one pattern takes whatever could lead it elsewhere.
+n8n names no values. The file then names some, and `*` is every other. For labels and folders it
+names the trash. For tables it names the ordinary ones, so one nobody thought of counts as a change
+to access. A name may hold a pattern, such as a folder inside Deleted Items.
 
 tests/test_node_risks.py holds the file to contracts/n8n/catalogue.json, which pack smoke holds to
 the image, so a new n8n version can't add an operation nobody labelled.
@@ -39,6 +40,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Literal, cast
+from urllib.parse import unquote
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
@@ -191,7 +193,8 @@ def _by_fields(entry: Labelled, pick: str, parameters: Mapping[str, object]) -> 
         elif isinstance(label, str):
             found.append(label)
         elif REST in label:
-            found.extend(_in_a_list(label, each) for each in _chosen(value))
+            several = cast(list[object], value) if isinstance(value, list) else [value]
+            found.extend(_in_a_list(label, each) for each in several)
         elif expression(value) is not None:
             found.append("other")
         elif "true" in label:
@@ -202,25 +205,29 @@ def _by_fields(entry: Labelled, pick: str, parameters: Mapping[str, object]) -> 
     return found
 
 
-def _chosen(value: object) -> Sequence[object]:
-    """What a setting picks from a system's list: one value, several, or a value n8n keeps with the
-    name it showed. The name can only add a risk, as an Outlook folder's id says nothing."""
-    if isinstance(value, list):
-        return cast(list[object], value)
+def _in_a_list(labels: Mapping[str, Label], value: object) -> Label:
+    """The label of what a setting picks from a system's own list. n8n may keep the name it showed
+    beside the value, which can only add a risk, as an Outlook folder's id says nothing. A value
+    an expression picks is none the file names."""
+    shown: object = None
     if isinstance(value, Mapping) and "__rl" in value:
         kept = cast(Mapping[str, object], value)
-        return [kept.get("value"), kept.get("cachedResultName", "")]
-    return [cast(object, value)]
-
-
-def _in_a_list(labels: Mapping[str, Label], value: object) -> Label:
-    if not isinstance(value, str) or expression(value) is not None:
+        value, shown = kept.get("value"), kept.get("cachedResultName")
+    if value in (None, ""):
         return "other"
-    written = _written(value).strip()
+    if not isinstance(value, str) or expression(value) is not None:
+        return _worst(["other", labels[REST]])
+    name = _named(labels, shown) if isinstance(shown, str) else None
+    return name if name in ("delete", "access") else _named(labels, value) or labels[REST]
+
+
+def _named(labels: Mapping[str, Label], value: str) -> Label | None:
+    """The label the file gives this value by name, read as a web address would be."""
+    written = unquote(value).strip().casefold()
     for name, label in labels.items():
         if name != REST and fnmatchcase(written, name):
             return label
-    return labels[REST]
+    return None
 
 
 def _written(value: object) -> str:
