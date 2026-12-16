@@ -2,7 +2,9 @@
 
 Measured on 16 December 2026 for issue #516.
 
-**The platform can now get all 7 of the runs that need a fix going again. It was 2 before ADR 0072, and 6 with it.** The seventh needed ADR 0064 changed. That is with a perfect fixer: the mock model hands in a fix we know is right. A real model can't do better than this on the same runs. It hasn't been run yet, because it costs money.
+**The platform can now get all 7 of the runs that need a fix going again. It was 2 before ADR 0072, and 6 with it.** The seventh needed ADR 0064 changed. That is with a perfect fixer: the mock model hands in a fix we know is right.
+
+**A real model then fixed all 7 too, on one try each.** Claude Sonnet 5.5 found each cause and wrote each fix itself, for about $0.03 a run.
 
 ## What was measured
 
@@ -30,7 +32,26 @@ What puts each run right was decided before any of them ran.
 | An early release's note reads a missing step | Handed back, same reason | Running again |
 | GitHub no longer sends the field the title reads | Never offered: ADR 0064 left it out | Running again |
 
-Each took under a minute from pressing Fix it for me to the workflow being back on, with the approval given at once. A real model is slower.
+Each took under a minute from pressing Fix it for me to the workflow being back on, with the approval given at once.
+
+## With a real model
+
+Claude Sonnet 5.5, through the AI Singapore gateway, on the code of pull request #557. It ran the 7 runs a fix could put right, and 1 that no fix may. Each fix was read afterwards, because a run that finishes isn't proof that its fix is right.
+
+| Run | What the model changed | Right? |
+|---|---|---|
+| GitHub no longer sends the field the title reads | The title reads the release's name instead | Yes |
+| GitHub sends a yes or no field as text | The condition compares text with text | Yes |
+| An early release's title reads a missing step | The title is "Early release" and the version | Yes |
+| An early release's title has a mistake in its expression | The title is "New early release" and the version | Yes |
+| An early release's note reads a missing step | The note is the release's name | Yes |
+| A note after the approval has a mistake in its expression | The note is "New release" and the version | Yes |
+| A check after the approval compares the wrong type | The check compares text with text | Yes |
+| A number a step keeps now comes as text | Nothing. It handed the run back | Yes, no fix may change this |
+
+- **Time:** 47 to 60 seconds from pressing Fix it for me to the workflow being back on, with the approval given at once.
+- **Cost:** $0.26 for all 8, counted at Anthropic's list prices, because the gateway publishes none.
+- **The hand-back's words were weaker than they could be.** The person was told "The cause couldn’t be confirmed." The model did answer, four times, but each answer named a detail that our check doesn't accept, so none was used.
 
 ## Why
 
@@ -47,9 +68,9 @@ ADR 0055, section 11, names three breakages a fix must handle:
 ## Other faults this found
 
 1. **Fixed in pull request #551: a drafted workflow with n8n's own Slack, GitHub or Jira block couldn't go live (issue #549).** Deploy to live ended with "It changed since Deploy to live was pressed". The platform writes one name for its key on the block, n8n swaps in the key's real name, and the platform takes that for a change. Renaming the key in the test stack's n8n, and nothing else, lets the same deploy past that point. The other systems on Settings, Systems use the same code, but weren't tried.
-2. **A GitHub outage reads as our fault.** The run says "our platform could not do this step (HTTP 503)" and never names GitHub.
-3. **"Stopped before it read anything" is sometimes untrue.** It shows even when n8n's own GitHub block had read the releases.
-4. **A hand-back can ask the wrong question.** After a broken ticket title, the person is asked "Which Jira project should it use?", and the only choice is the one it already uses.
+2. **Fixed in pull request #557: a GitHub outage reads as our fault.** The run says "our platform could not do this step (HTTP 503)" and never names GitHub.
+3. **Fixed in pull request #557: "Stopped before it read anything" is sometimes untrue.** It shows even when n8n's own GitHub block had read the releases.
+4. **Fixed in pull request #557: a hand-back can ask the wrong question.** After a broken ticket title, the person is asked "Which Jira project should it use?", and the only choice is the one it already uses.
 
 ## How far to trust it
 
@@ -57,7 +78,8 @@ ADR 0055, section 11, names three breakages a fix must handle:
 - **Before ADR 0072 it was run twice, on main at `5f7bc7acf`.** `2026-12-16-as-main-is.jsonl` is main as it was. The 7 workflows with GitHub's own block never went live there, because of fault 1. `2026-12-16-key-name-matched.jsonl` has the key renamed in the test stack's n8n, so they could be measured. The "before" columns use the second. The count is 2 of 7 in both. It is 2 of 7 again with fault 1 fixed (pull request #551) and no key renamed.
 - **With ADR 0072 it was also run twice**, on main at `5af3ccfcb` with the change on top. Both gave 6 of 7, and the second, after the review's fixes, is `2026-12-16-with-adr-0072.jsonl`. The other 9 runs ended as they did before.
 - **With the moved field it was run twice more**, with that change on top. Both gave 7 of 7, and the second, after that review's fixes, is `2026-12-16-with-the-moved-field.jsonl`. The other 9 runs ended as they did before.
-- **One try each.** The mock model gives the same answer every time, and an earlier pass ended the same way.
+- **One try each.** The mock model gives the same answer every time, and an earlier pass ended the same way. A real model doesn't. 7 of 7 on one try each could still come from a true rate of about 65%, so more tries are needed before quoting a rate.
+- **The real model's results** are in `2026-12-16-with-a-real-model.jsonl`.
 - **Not covered:** Agent, Slack and HTTP Request blocks, and a workflow a person changed in n8n.
 
 ## Run it again
