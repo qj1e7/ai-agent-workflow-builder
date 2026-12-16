@@ -637,3 +637,11 @@ _Avoid_: Users, accounts, app roles
 **n8n access**:
 A mark on an Operator in the People list that lets them see a workflow's n8n blocks and edit copies in the sandbox n8n, where a sandbox is linked. Only Operators can have it, because what they change there can become a workflow, and Approvers never can: gaining the Approver role ends it. The platform makes the person's account in the sandbox n8n with the same email, and never one in the platform's own n8n. Everyone else sees the workflow's plain steps. It is not a role (ADR 0043, ADR 0058).
 _Avoid_: n8n role, n8n admin
+
+**Service health**:
+Whether the platform's own services answer, how often they fail and how slow they are. The team that runs the platform reads it in Grafana, never in the Portal (ADR 0073).
+_Avoid_: Monitoring (Run monitoring is the context that shows runs), uptime
+
+**Service alert**:
+A Teams post that says one of the platform's own services is down, failing or slow, or is back to normal. It goes to whoever runs the platform and never names a workflow or a person. Jira or another outside system that doesn't answer never causes one. A workflow that stops gets a Stop card instead.
+_Avoid_: Notification, incident, alarm
