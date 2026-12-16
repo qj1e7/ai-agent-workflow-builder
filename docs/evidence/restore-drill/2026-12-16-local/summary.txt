@@ -1,0 +1,14 @@
+project            wab-drill
+date               2026-12-16T13:48Z
+backup_seconds     2
+restore_seconds    5
+apps_start_seconds 30
+rows_match         yes
+run_events_rows    33
+newest_event       2026-12-16 13:41:23.028241+00
+n8n_credentials    1
+n8n_decrypted      1
+cosmos_before      33
+cosmos_after       33
+cosmos_emulator_s  11
+cosmos_refill_s    1
