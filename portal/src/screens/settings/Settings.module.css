@@ -376,13 +376,14 @@
 .rules {
   display: grid;
   gap: 6px;
+  margin: 6px 0;
 }
 
 .rules li {
-  font-size: var(--fs-body);
+  font-size: var(--fs-small);
 }
 
-.history > summary {
+.fold > summary {
   min-height: 44px;
   padding: 10px 0;
   font-weight: var(--fw-bold);

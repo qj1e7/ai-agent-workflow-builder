@@ -404,13 +404,13 @@ describe('the People and permissions tab', () => {
     }
   })
 
-  it('explains the rules, two Approvers, two Admins and one Operator among them', () => {
-    const main = text(render({ tab: 'people' }))
-    expect(main).toContain('Making someone an Approver or an Admin needs a second Admin to confirm it.')
-    expect(main).toContain('A change to your own roles needs a second Admin to confirm it.')
-    expect(main).toContain('At least 2 people are Approvers, so nobody has to approve their own work.')
-    expect(main).toContain('At least 2 people are Admins, so a second Admin can always confirm.')
-    expect(main).toContain('At least 1 person is an Operator, so someone can always set up workflows.')
+  it('keeps the rules for roles folded under one line', () => {
+    const fold = render({ tab: 'people' }).match(/<details[^>]*><summary>Rules for roles<\/summary>.*?<\/details>/)?.[0] ?? ''
+    expect(fold).not.toMatch(/<details[^>]* open/)
+    expect(fold, 'plain text, with no decorative icon').not.toContain('<svg')
+    expect(text(fold)).toContain('A new Approver or Admin, or a change to your own roles, needs a second Admin.')
+    expect(text(fold)).toContain('At least 2 Approvers, 2 Admins and 1 Operator must stay.')
+    expect(text(fold)).toContain('Only Operators can have n8n access. Becoming an Approver ends it.')
   })
 
   it('keeps a history that names who asked and who decided', () => {
@@ -472,10 +472,6 @@ describe('n8n access on People and permissions', () => {
     expect(checkboxes(html)).toEqual([])
   })
 
-  it('lists the rule', () => {
-    expect(text(render({ tab: 'people' }))).toContain('Only Operators can have n8n access. Gaining the Approver role ends it.')
-  })
-
   it('sends the tick to the n8n access route', async () => {
     const sent: unknown[] = []
     const client = { PUT: (path: string, init: unknown) => (sent.push([path, init]), Promise.resolve({ data: personN8n, response: { ok: true, status: 200 } })) } as unknown as ApiClient
@@ -524,12 +520,6 @@ describe('the Settings tabs, in the taste pass', () => {
     for (const [tab, name] of [['people', 'People'], ['model', 'AI model'], ['defaults', 'Team defaults']] as const) {
       expect(render({ tab })).toMatch(new RegExp(`<h2[^>]*class="[^"]*sectionTitle[^"]*"[^>]*>${name}</h2>`))
     }
-  })
-
-  it('list the role rules as plain text, with no decorative icon', () => {
-    const rules = /<ul[^>]*aria-label="The rules"[^>]*>([\s\S]*?)<\/ul>/.exec(render({ tab: 'people' }))?.[1] ?? ''
-    expect(rules).toContain('<li')
-    expect(rules).not.toContain('<svg')
   })
 
   it('give every row the same four role slots, so the boxes line up', () => {
