@@ -2,6 +2,8 @@
 
 Issue #518, first deliverable. Written on 16 Dec 2026 from `main` at `9f5957db`.
 
+**Status, 17 Dec 2026.** Part 1 is done in code, with nothing applied to Azure. Part 2's Stage A is done, and Stage B is written as [a runbook](../evidence/restore-drill/azure-runbook.md) that a person has not run yet. The four questions at the end were decided or left open as the section at the end of this file says.
+
 This note lists what the Terraform cleanup would change and how we would run a backup and restore drill for PostgreSQL and Cosmos DB. Nothing here has been applied. Nothing in it changes cloud resources until a person says yes (AGENTS.md, What always needs a human).
 
 ## Where things stand
@@ -80,3 +82,22 @@ For each store: the backup type and retention, the commands run, the time to res
 2. **Who runs Stage B?** It needs someone with rights on `rg-wab-dev`. The deploy identity has them, but no person has a data role on Key Vault by default.
 3. **Cosmos DB backup: keep periodic or move to continuous?** Continuous with 7 days of point-in-time restore is self-service and its backup storage is free, but the move cannot be undone. Periodic needs a support ticket to restore. Since PostgreSQL can refill Cosmos DB, keeping periodic and relying on the refill is a fair choice. I suggest keeping periodic and writing that down in item 4.
 4. **Item 3 needs `allow_destroy` on one deploy.** Is that fine, or should it wait for a deploy that needs the tick anyway?
+
+## What was decided on 17 Dec 2026
+
+- **Question 1, is `dev` up?** Open. Not in the repo. The runbook's step 1 reads it.
+- **Question 2, who runs Stage B?** Open for a person to pick.
+- **Question 3, Cosmos DB backup.** Keep periodic. It is written in `modules/cosmos/main.tf` with the reason: PostgreSQL refills the copy.
+- **Question 4, `allow_destroy`.** Item 3 removes the unread GitHub token now. The tick is left to the person who deploys, and `infra/README.md` says so.
+
+## Part 1, as built
+
+| # | Status | Notes |
+|---|---|---|
+| 1 | Done | README no longer says nothing was applied, the repository is public, and PostgreSQL 17 is marked as settled |
+| 2 | Done | [what the deploys confirmed](../evidence/deploy/what-the-deploys-confirmed.md) lists what was seen and what is open. Most of the lists stay open |
+| 3 | Done | The `github_token` variable, its secret, its setting and the deploy's line are gone. A test checks it. The deploy that brings this needs `allow_destroy` only where `GH_RELEASE_TOKEN` was set |
+| 4 | Done | Periodic, 240 minutes, 8 hours, Geo, which are the provider's defaults |
+| 5 | Done | The deploy passes `LANGFUSE_ENABLED` and `ENABLE_SIMULATION`, both off by default, and the Langfuse values. mock-github's image is still not pushed, so `ENABLE_SIMULATION` must stay off |
+| 6 | Done | Both settings are read by the apps today, so both are wired as optional secrets: `TEAMS_REQUESTS_WEBHOOK_URL` and `NVD_API_KEY` |
+| 7 | Done | [docs/evidence/iac/2026-12-17/](../evidence/iac/2026-12-17/README.md) |

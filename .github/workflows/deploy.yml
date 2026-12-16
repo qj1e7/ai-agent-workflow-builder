@@ -54,8 +54,6 @@ jobs:
       TF_VAR_oidc_client_id: ${{ secrets.OIDC_CLIENT_ID }}
       TF_VAR_oidc_scope: ${{ secrets.OIDC_SCOPE }}
       TF_VAR_n8n_owner_email: ${{ secrets.N8N_OWNER_EMAIL }}
-      # Optional. Without it agent-runtime calls GitHub anonymously, at 60 requests an hour.
-      TF_VAR_github_token: ${{ secrets.GH_RELEASE_TOKEN }}
       # The first people (ADR 0030), read only while the People list is empty.
       TF_VAR_first_operator: ${{ secrets.FIRST_OPERATOR }}
       TF_VAR_first_approvers: ${{ secrets.FIRST_APPROVERS }}
@@ -88,6 +86,10 @@ jobs:
       # Optional (ENGINE-PLAN D1). The Tell flow, a secret kept in Key Vault, and the team's email
       # list, a plain variable that the Portal shows. Unset keeps the practice copy.
       TF_VAR_teams_tell_webhook_url: ${{ secrets.TEAMS_TELL_WEBHOOK_URL }}
+      # Optional. Unset sends new team requests to TEAMS_WEBHOOK_URL (ADR 0038).
+      TF_VAR_teams_requests_webhook_url: ${{ secrets.TEAMS_REQUESTS_WEBHOOK_URL }}
+      # Optional, a free NVD key for the version checker (ADR 0025). Unset asks NVD without one.
+      TF_VAR_nvd_api_key: ${{ secrets.NVD_API_KEY }}
       TF_VAR_tell_email_to: ${{ vars.TELL_EMAIL_TO }}
       # ADR 0063. Operators paste the Teams addresses on Settings, Teams posts, and the values above
       # are a starting value only. TEAMS_FLOW_HOSTS names the team's own Power Automate
@@ -103,6 +105,15 @@ jobs:
       TF_VAR_n8n_key_github_token: ${{ secrets.N8N_KEY_GITHUB_TOKEN }}
       TF_VAR_n8n_key_github_url: ${{ vars.N8N_KEY_GITHUB_URL }}
       TF_VAR_n8n_key_slack_token: ${{ secrets.N8N_KEY_SLACK_TOKEN }}
+      # Langfuse and the simulation stay off unless the GitHub variable says true. infra/README.md says what each needs first.
+      # The owner, the allowed addresses and the alert email name people, so they are secrets.
+      TF_VAR_langfuse_enabled: ${{ vars.LANGFUSE_ENABLED || 'false' }}
+      TF_VAR_deploy_principal_object_id: ${{ vars.DEPLOY_PRINCIPAL_OBJECT_ID }}
+      TF_VAR_langfuse_entra_client_id: ${{ vars.LANGFUSE_ENTRA_CLIENT_ID }}
+      TF_VAR_langfuse_owner_email: ${{ secrets.LANGFUSE_OWNER_EMAIL }}
+      TF_VAR_langfuse_allowed_ips: ${{ secrets.LANGFUSE_ALLOWED_IPS }}
+      TF_VAR_langfuse_alert_email: ${{ secrets.LANGFUSE_ALERT_EMAIL }}
+      TF_VAR_enable_simulation: ${{ vars.ENABLE_SIMULATION || 'false' }}
       # Optional, for a subscription that refuses Cosmos DB's free tier or its region (ADR 0031).
       TF_VAR_cosmos_location: ${{ vars.COSMOS_LOCATION }}
       TF_VAR_cosmos_serverless: ${{ vars.COSMOS_SERVERLESS || 'false' }}

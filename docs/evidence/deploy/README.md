@@ -56,7 +56,7 @@ Once the setup is done, the `deploy` workflow runs only on `main`, because the `
    |---|---|
    | `AZURE_LOCATION`, `COSMOS_LOCATION`, `COSMOS_SERVERLESS` | only if step 1 or 2 asked for them |
 
-   For example `gh secret set FIRST_APPROVERS --env azure-dev` (it asks for the value). The secret `GH_RELEASE_TOKEN` is optional, but set it for the lanes: each lane's check reads GitHub, and without a token Azure's shared address can run out of GitHub's 60 requests an hour.
+   For example `gh secret set FIRST_APPROVERS --env azure-dev` (it asks for the value). The secret `GH_RELEASE_TOKEN` is no longer read. agent-runtime has called GitHub without a token since DG13, and the deploy stopped passing it (issue #518).
 
    Terraform refuses these values before it changes anything if they would stop platform-api: an Operator with no Approvers, one Approver, the same Approver twice, or an address that is not an email. The addresses are not secret, but Terraform keeps them out of its error output, so they stay out of the deploy log.
 

@@ -1,0 +1,23 @@
+Unable to find image 'ghcr.io/terraform-linters/tflint:v0.64.0@sha256:1c595f42d794c32c45a6ea8b58655fd66433d4ca3b1bc631c574a48d120bd19f' locally
+ghcr.io/terraform-linters/tflint@sha256:1c595f42d794c32c45a6ea8b58655fd66433d4ca3b1bc631c574a48d120bd19f: Pulling from terraform-linters/tflint
+5de55e5ef9c0: Already exists
+1df8bcfaba5c: Pulling fs layer
+6835bdeeb1d1: Pulling fs layer
+0af7649d6533: Pulling fs layer
+0af7649d6533: Verifying Checksum
+0af7649d6533: Download complete
+1df8bcfaba5c: Verifying Checksum
+1df8bcfaba5c: Download complete
+1df8bcfaba5c: Pull complete
+6835bdeeb1d1: Verifying Checksum
+6835bdeeb1d1: Download complete
+6835bdeeb1d1: Pull complete
+0af7649d6533: Pull complete
+Digest: sha256:1c595f42d794c32c45a6ea8b58655fd66433d4ca3b1bc631c574a48d120bd19f
+Status: Downloaded newer image for ghcr.io/terraform-linters/tflint@sha256:1c595f42d794c32c45a6ea8b58655fd66433d4ca3b1bc631c574a48d120bd19f
+TFLint version 0.64.0
+
+Your version of TFLint is out of date! The latest version is 0.66.0.
+You can update by downloading from https://github.com/terraform-linters/tflint/releases
+Installing "azurerm" plugin...
+Installed "azurerm" (source: github.com/terraform-linters/tflint-ruleset-azurerm, version: 0.32.0)
