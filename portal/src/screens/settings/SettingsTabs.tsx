@@ -76,7 +76,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
           </div>
           {approvalReady ? (
             <div id="settings-approval">
-              <ApprovalTab myId={me?.id} />
+              <ApprovalTab myId={me?.id} now={now} />
             </div>
           ) : null}
         </div>

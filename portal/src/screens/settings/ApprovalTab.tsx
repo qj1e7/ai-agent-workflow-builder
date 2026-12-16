@@ -5,6 +5,7 @@ import { Button } from '../../ui/Button'
 import { Pill } from '../../ui/Pill'
 import { whenWords } from './settings'
 import { FieldError, History, Rules, useFocusOnNextRender, useSettingsWords } from './SettingsParts'
+import { WhoApprovedWhat } from './WhoApprovedWhat'
 import tab from './ApprovalTab.module.css'
 import styles from './Settings.module.css'
 
@@ -23,7 +24,7 @@ export const APPROVAL_RULES = [
   'Moving to Ask by risk or Off needs a second Admin.',
   'A workflow’s own approval step still asks, whatever the choice.',
 ] as const
-export const APPROVAL_HISTORY_TITLE = 'Changes to this setting'
+export const APPROVAL_HISTORY_TITLE = 'Changes and downloads'
 
 /** What each choice asks before anything is sent. Always ask needs no second Admin, so it says only what changes. */
 export const ASKS: Readonly<Record<ApprovalChoice, { readonly name: string; readonly words: string; readonly yes: string }>> = {
@@ -72,6 +73,7 @@ export const choiceId = (choice: ApprovalChoice): string => `approval-${choice}`
 interface PanelProps {
   readonly view: ApprovalControlView
   readonly myId?: string | undefined
+  readonly now: Date
   readonly picked: ApprovalChoice | null
   readonly busy: boolean
   readonly problem: string | undefined
@@ -79,7 +81,7 @@ interface PanelProps {
   readonly onDecide: (verdict: 'confirm' | 'not_now') => void
 }
 
-export function ApprovalPanel({ view, myId, picked, busy, problem, onEvent, onDecide }: PanelProps) {
+export function ApprovalPanel({ view, myId, now: today, picked, busy, problem, onEvent, onDecide }: PanelProps) {
   const { choice: now, waiting } = view
   const canPick = view.you_can_change && !waiting
   const asking = canPick && picked !== null && picked !== now ? picked : null
@@ -160,12 +162,13 @@ export function ApprovalPanel({ view, myId, picked, busy, problem, onEvent, onDe
       ) : null}
       <FieldError id="approval-problem" words={problem} />
       <Rules title={APPROVAL_RULES_TITLE} rules={APPROVAL_RULES} />
+      {view.you_can_change ? <WhoApprovedWhat now={today} /> : null}
       <History area="approval" title={APPROVAL_HISTORY_TITLE} />
     </div>
   )
 }
 
-export function ApprovalTab({ myId }: { myId?: string | undefined } = {}) {
+export function ApprovalTab({ myId, now }: { myId?: string | undefined; now: Date }) {
   const view = useApprovalControl()
   const set = useSetApproval()
   const decide = useDecideConfirmation()
@@ -220,7 +223,7 @@ export function ApprovalTab({ myId }: { myId?: string | undefined } = {}) {
           </div>
         </>
       ) : (
-        <ApprovalPanel view={view.data} myId={myId} picked={picked} busy={set.isPending || decide.isPending} problem={problem} onEvent={onEvent} onDecide={onDecide} />
+        <ApprovalPanel view={view.data} myId={myId} now={now} picked={picked} busy={set.isPending || decide.isPending} problem={problem} onEvent={onEvent} onDecide={onDecide} />
       )}
     </section>
   )

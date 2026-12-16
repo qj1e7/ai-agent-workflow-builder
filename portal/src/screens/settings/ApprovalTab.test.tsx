@@ -64,7 +64,7 @@ const panel = (view: ApprovalControlView, { myId = 'bob', picked = null, problem
   renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
       <ApiProvider session={createDevSession({ getItem: () => myId, setItem: () => undefined })} platformFetch={fetch} origin="http://portal.test">
-        <ApprovalPanel view={view} myId={myId} picked={picked} busy={false} problem={problem} onEvent={() => undefined} onDecide={() => undefined} />
+        <ApprovalPanel view={view} myId={myId} now={new Date('2026-12-03T03:00:00Z')} picked={picked} busy={false} problem={problem} onEvent={() => undefined} onDecide={() => undefined} />
       </ApiProvider>
     </QueryClientProvider>,
   )
@@ -134,9 +134,9 @@ describe('the Approval tab once it is ready', () => {
     }
   })
 
-  it('shows each change with who, under Changes to this setting', () => {
+  it('shows each change with who, under Changes and downloads', () => {
     const html = render()
-    expect(text(html)).toContain('Changes to this setting (3)')
+    expect(text(html)).toContain('Changes and downloads (3)')
     expect(text(html)).toContain('Alice confirmed turning approval off, as Bob asked.')
     expect(text(html)).toContain('Asked by Bob, decided by Alice.')
     expect(text(html)).toContain('Alice moved to Always ask.')
