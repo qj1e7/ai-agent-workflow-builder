@@ -60,6 +60,8 @@ x-n8n-guards: &n8n-guards
   N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
   # Code, AI Transform, the Code Tool, Sort and Item Lists run their code in n8n-runners below.
   N8N_RUNNERS_MODE: external
+  # An expression can't change an item, so the ids our API checked stay as they were (ADR 0070).
+  N8N_EXPRESSION_ENGINE: vm
   # n8n also refuses Function, Function Item and LangChain Code as deprecated.
   N8N_DEPRECATED_NODES_BLOCK: "true"
   # The file blocks reach only this folder, never n8n's own folders, and never /proc.

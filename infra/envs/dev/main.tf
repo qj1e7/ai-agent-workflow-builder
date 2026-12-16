@@ -411,6 +411,8 @@ locals {
     # Code, AI Transform, the Code Tool, Sort and Item Lists run their code in the task runner
     # app, module.n8n_runners, which holds none of n8n's secrets.
     N8N_RUNNERS_MODE = "external"
+    # An expression can't change an item, so the ids our API checked stay as they were (ADR 0070).
+    N8N_EXPRESSION_ENGINE = "vm"
     # n8n also refuses Function, Function Item and LangChain Code as deprecated.
     N8N_DEPRECATED_NODES_BLOCK = "true"
     # The file blocks reach only this folder, never n8n's own folders, and never /proc.

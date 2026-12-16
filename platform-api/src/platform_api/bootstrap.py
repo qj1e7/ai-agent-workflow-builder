@@ -16,12 +16,15 @@ from platform_api.n8n_guard import (
     DEPRECATED,
     ENV_REFUSED,
     FIELDS_RAN,
+    ITEM_CHANGED,
+    ITEM_KEPT,
     PROBED,
     PYTHON_RAN,
     deployed_findings,
     deprecated_probe,
     env_probe,
     fields_probe,
+    item_probe,
     loaded_findings,
     python_probe,
     shown_findings,
@@ -154,7 +157,7 @@ def _finish(
     return 0 if ready else 1
 
 
-def _ran_findings(fields: HandRun, env: HandRun, python: HandRun) -> list[str]:
+def _ran_findings(fields: HandRun, env: HandRun, item: HandRun, python: HandRun) -> list[str]:
     """What the runs by hand show. Each check fails closed: only the one answer that shows the
     guard holds passes, and a run that didn't start or didn't end in time fails."""
     findings: list[str] = []
@@ -175,6 +178,16 @@ def _ran_findings(fields: HandRun, env: HandRun, python: HandRun) -> list[str]:
     elif env.status != "error":
         findings.append(
             f"n8n’s $env check {_how(env)}, so bootstrap can’t tell that $env is closed"
+        )
+    if item.status == "success" and item.output == ITEM_CHANGED:
+        findings.append(
+            "n8n let an expression change its item on a run by hand: N8N_EXPRESSION_ENGINE must "
+            "be vm on n8n itself"
+        )
+    elif item.status != "success" or item.output != ITEM_KEPT:
+        findings.append(
+            f"n8n’s item check {_how(item)}, so bootstrap can’t tell that an expression changes "
+            "no item"
         )
     if python.status != "success" or python.output != PYTHON_RAN:
         findings.append(
@@ -213,6 +226,7 @@ def load_into_n8n(settings: BootstrapSettings, say: Say) -> N8nLoad:
         took = [t for t in DEPRECATED if client.run_by_hand(deprecated_probe(t), PROBED).started]
         fields = client.run_by_hand(fields_probe(), PROBED)
         env = client.run_by_hand(env_probe(), PROBED)
+        item = client.run_by_hand(item_probe(), PROBED)
         python = client.run_by_hand(python_probe(), PROBED)
         lost = lost_workflows(client, settings.owner_database_url, recorded, say)
         if lost is not None:
@@ -245,7 +259,7 @@ def load_into_n8n(settings: BootstrapSettings, say: Say) -> N8nLoad:
             if w.project != place.project
         ),
     ]
-    ran = _ran_findings(fields, env, python)
+    ran = _ran_findings(fields, env, item, python)
     guards = [
         *loaded_findings(loaded_types),
         *deployed_findings(settings.n8n_settings),
