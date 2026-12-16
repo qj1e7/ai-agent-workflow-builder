@@ -42,7 +42,7 @@ ADR 0055, section 11, names three breakages a fix must handle:
 
 ## Other faults this found
 
-1. **A drafted workflow with n8n's own GitHub or Jira block can't go live on main.** Deploy to live ends with "It changed since Deploy to live was pressed". The platform writes one name for its key on the block, n8n swaps in the key's real name, and the platform takes that for a change. Renaming the key in the test stack's n8n, and nothing else, lets the same deploy past that point. The Slack block and the other systems use the same code, but weren't tried.
+1. **A drafted workflow with n8n's own Slack, GitHub or Jira block can't go live on main (issue #549).** Deploy to live ends with "It changed since Deploy to live was pressed". The platform writes one name for its key on the block, n8n swaps in the key's real name, and the platform takes that for a change. Renaming the key in the test stack's n8n, and nothing else, lets the same deploy past that point. The other systems on Settings, Systems use the same code, but weren't tried.
 2. **A GitHub outage reads as our fault.** The run says "our platform could not do this step (HTTP 503)" and never names GitHub.
 3. **"Stopped before it read anything" is sometimes untrue.** It shows even when n8n's own GitHub block had read the releases.
 4. **A hand-back can ask the wrong question.** After a broken ticket title, the person is asked "Which Jira project should it use?", and the only choice is the one it already uses.
@@ -50,7 +50,7 @@ ADR 0055, section 11, names three breakages a fix must handle:
 ## How far to trust it
 
 - **The set was written for this, not sampled from real use.** Read "2 of 7" as which kinds of break work, not how often staff will meet them. Three of the misses are the same cause on different blocks.
-- **It was run twice.** `2026-12-16-as-main-is.jsonl` is main as it is. The 7 workflows with GitHub's own block never went live there, because of fault 1. `2026-12-16-key-name-matched.jsonl` has the key renamed in the test stack's n8n, so they could be measured. The tables above use the second. The count is 2 of 7 in both.
+- **It was run twice.** `2026-12-16-as-main-is.jsonl` is main as it is. The 7 workflows with GitHub's own block never went live there, because of fault 1. `2026-12-16-key-name-matched.jsonl` has the key renamed in the test stack's n8n, so they could be measured. The tables above use the second. The count is 2 of 7 in both. It is 2 of 7 again with fault 1 fixed (pull request #551) and no key renamed.
 - **One try each.** The mock model gives the same answer every time, and an earlier pass ended the same way.
 - **Not covered:** Agent, Slack and HTTP Request blocks, and a workflow a person changed in n8n.
 
