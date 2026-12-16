@@ -38,18 +38,16 @@ from platform_api.shared import UserId
 
 type Written = int | None | Literal["unreadable"]
 
-_SPELLED: Final[Mapping[str, int]] = {
-    "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
-    "ten": 10, "dozen": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
-    "hundred": 100,
-}  # fmt: skip
 _A_NUMBER: Final = re.compile(
-    rf"(?<!\w)(?<!\d[.,:/-])(?<![a-z]-)(\d{{1,3}}|{'|'.join(_SPELLED)})"
-    r"(?!\w|[.,:]\d|\s*[ap]\.?m\b|\s+(?:approver|people)s?\b)",
+    r"(?<!\w)(?<!\d[.,:/-])(?<![a-z]-)(\d{1,3})(?!\w|[.,:]\d|\s*[ap]\.?m\b|\s+approvers?\b)",
     re.IGNORECASE,
 )
 """A whole number that stands alone, and is no part of a time, a date or a name such as MOCK-12,
 and not how many Approvers there are."""
+_A_LIMIT: Final = re.compile(
+    r"\b(?:above|over|more|at\s+least|exceed\w*|beyond|greater|limit|threshold)\b", re.IGNORECASE
+)
+"""Words that may set a number code can't read, such as "above a dozen"."""
 _AN_APPROVAL: Final = re.compile(
     r"\b(?:ask|approv|agree|authori[sz]|confirm|permission|review|sign(?:s|ed|ing)?[\s-]*off"
     r"|go[\s-]?ahead|check(?:s|ed|ing)?\s+with|(?:yes|ok|okay)\b)",
@@ -233,14 +231,14 @@ def _number_for(
 
 def _possible_numbers(words: str, drafted: Written) -> tuple[int, ...] | None:
     """The numbers in the words that may be the approval's, the one the drafter read there first,
-    or None where none may be. One that no step can have, such as 0, leaves nothing to offer."""
-    numbers = [_SPELLED.get(n.lower()) or int(n) for n in _A_NUMBER.findall(words)]
-    read = [n for n in numbers if n == drafted]
-    possible = (*read, *(numbers if _AN_APPROVAL.search(words) else ()))
-    if not possible:
+    or None where none may be. Empty where there may be one, and none of them can be offered."""
+    numbers = [int(number) for number in _A_NUMBER.findall(words)]
+    read = [number for number in numbers if number == drafted]
+    about_approval = _AN_APPROVAL.search(words) is not None
+    if not read and not (about_approval and (numbers or _A_LIMIT.search(words))):
         return None
-    offered = (n for n in dict.fromkeys(possible) if typed_number(str(n)) is not None)
-    return tuple(offered)[:MOST_OFFERED]
+    possible = dict.fromkeys((*read, *(numbers if about_approval else ())))
+    return tuple(n for n in possible if typed_number(str(n)) is not None)[:MOST_OFFERED]
 
 
 def _question(offers: Sequence[int], by: UserId | None) -> Source | None:

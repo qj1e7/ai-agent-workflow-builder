@@ -107,7 +107,9 @@ WORDS = (
 STARTED = datetime(2026, 11, 17, 1, 0, tzinfo=UTC)
 SENT = STARTED + timedelta(minutes=3)
 PAGERDUTY = "n8n-nodes-base.pagerDuty"
-PAGERDUTY_KEY = {"wab-pagerduty": MadeKey("pagerDutyApi", frozenset({PAGERDUTY}), bound=True)}
+PAGERDUTY_KEY = {
+    "wab-pagerduty": MadeKey("pagerDutyApi", "PagerDuty", frozenset({PAGERDUTY}), bound=True)
+}
 KNOWN = KnownOptions(
     frozenset(),
     {"jira.create_ticket": frozenset({"MOCK"})},

@@ -127,15 +127,18 @@ ABOUT_THE_APPROVAL = {
     "Stop asking for approval above 50 records": 50,
     "Always ask an Approver, we often have more than 50 tickets": 50,
     "Ask an Approver before closing channels with more than 90 messages": 90,
+    "Ask an Approver before removing more than 5 people": 5,
 }
 """Words that speak of an approval and hold a number. Code can't tell which of them mean it."""
-SPELLED_OUT = {
-    "Ask an Approver above ten records": 10,
-    "Ask Bob above a dozen tickets": 12,
-    "Ask Bob above two tickets": 2,
-}
-OUT_OF_RANGE = ("Ask an Approver above 0 records", "Ask an Approver only above 150 records")
-"""The usual number would ask on fewer runs than the first asks for, and drop the second."""
+NOTHING_TO_OFFER = (
+    "Ask an Approver above 0 records",
+    "Ask an Approver only above 150 records",
+    "Ask an Approver above one record",
+    "Ask Bob above a dozen tickets",
+    "Ask Bob for more than eleven tickets",
+    "Get an approval when there are many more tickets than usual, above a handful",
+)
+"""Words that compare something beside an approval, with no number a step can have."""
 NO_NUMBER_FOR_IT = (
     "Drop the limit",
     "Make it Tuesday",
@@ -163,7 +166,7 @@ EARLIER: dict[str, tuple[int | None, Source]] = {
 
 @pytest.mark.parametrize(
     "words",
-    [*ABOUT_THE_APPROVAL, *SPELLED_OUT, *OUT_OF_RANGE, *NO_NUMBER_FOR_IT, *EVERY_TIME_WORDS],
+    [*ABOUT_THE_APPROVAL, *NOTHING_TO_OFFER, *NO_NUMBER_FOR_IT, *EVERY_TIME_WORDS],
 )
 @pytest.mark.parametrize("before", [None, *EARLIER])
 @pytest.mark.parametrize("drafter", ["writes it", "drops it", "leaves it"])
@@ -192,15 +195,15 @@ def asked_about(
     return source.offers
 
 
-@pytest.mark.parametrize(("words", "number"), [*ABOUT_THE_APPROVAL.items(), *SPELLED_OUT.items()])
+@pytest.mark.parametrize(("words", "number"), ABOUT_THE_APPROVAL.items())
 def test_a_number_beside_an_approval_is_asked_about(words: str, number: int):
     assert asked_about(resolve_old_incidents(), words) == (number, 20)
     typed = (asks_above(10), {NUMBER: TYPED})
     assert asked_about(asks_above(10), words, typed) == tuple(dict.fromkeys([number, 10]))
 
 
-@pytest.mark.parametrize("words", OUT_OF_RANGE)
-def test_safety_a_number_a_step_can_t_have_is_asked_about_and_never_offered(words: str):
+@pytest.mark.parametrize("words", NOTHING_TO_OFFER)
+def test_safety_a_number_code_can_t_read_or_use_is_asked_about_and_never_offered(words: str):
     assert asked_about(resolve_old_incidents(), words) == (20,)
     typed = (asks_above(10), {NUMBER: TYPED})
     assert asked_about(asks_above(10), words, typed) == (10,)
