@@ -42,6 +42,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from platform_api.orchestration.node_classes import expression
 from platform_api.orchestration.node_risks import NODE_RISKS, Labelled
+from platform_api.orchestration.version_digest import whole_numbers
 
 LIST_FILE = Path(__file__).with_name("one_record.json")
 
@@ -50,7 +51,9 @@ _PLAIN_ID: Final = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 
 def plain_id(value: object) -> bool:
     """Whether n8n can put the value in a web address and reach only what it names: 1 to 128
-    letters, digits, `_`, `.` and `-`, and never a `.` or `..` that folds the address."""
+    letters, digits, `_`, `.` and `-`, and never a `.` or `..` that folds the address. 12.0 is 12,
+    as n8n writes it and the run digest reads it."""
+    value = whole_numbers(value)
     if isinstance(value, bool) or not isinstance(value, str | int):
         return False
     text = str(value)

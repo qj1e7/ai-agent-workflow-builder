@@ -199,7 +199,7 @@ def test_safety_a_block_passes_items_on_only_as_it_is_written(
     assert (ONE_RECORD.passing(BASE + node_type, version, parameters) is not None) is passes
 
 
-@pytest.mark.parametrize("value", ["MOCK-12", "a", "a.b_c-1", 12, "x" * 128])
+@pytest.mark.parametrize("value", ["MOCK-12", "a", "a.b_c-1", 12, 12.0, "x" * 128])
 def test_a_plain_id(value: object):
     assert plain_id(value)
 

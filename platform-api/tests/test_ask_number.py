@@ -3,11 +3,13 @@ its number only when code can show that each item changes at most one record, an
 with the block that is why."""
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from copy import deepcopy
+from typing import Any, cast
 
 import pytest
 
 from platform_api.builder.asked_steps import ask_steps
+from platform_api.builder.versions import run_digest
 from platform_api.orchestration.ask_number import unchecked_id
 from platform_api.orchestration.n8n_calls import (
     EVERY_TIME,
@@ -76,24 +78,88 @@ def guards_an_update(number: object) -> AsksWhen:
     return when([update()], [(ASK, 1, "Update ticket")], number)
 
 
-@pytest.mark.parametrize("number", [None, 0, "", "0"])
+@pytest.mark.parametrize("number", [None, 0, 0.0, -0.0, "", "0"])
 def test_a_step_with_no_number_asks_every_time(number: object):
     assert guards_an_update(number) == EVERY_TIME
 
 
-@pytest.mark.parametrize(("number", "records"), [(1, 1), (20, 20), (100, 100), ("20", 20)])
+@pytest.mark.parametrize(
+    ("number", "records"), [(1, 1), (20, 20), (20.0, 20), (100, 100), ("20", 20)]
+)
 def test_a_whole_number_from_1_to_100_is_the_number(number: object, records: int):
     assert guards_an_update(number) == Above(records, (("key",),))
 
 
 @pytest.mark.parametrize(
     "number",
-    ["={{ 20 }}", "twenty", "20.5", "²", True, False, 20.5, 20.0, -1, 101, "101", [20], {}],
+    ["={{ 20 }}", "twenty", "20.5", "²", True, False, 20.5, "20.0", -1.0, 101.0, "101", [20], {}],
 )
 def test_safety_anything_else_asks_every_time_and_says_so(number: object):
     assert guards_an_update(number) == EveryTime(
         NotCounted(ASK, "has a number that isn’t a whole number from 1 to 100")
     )
+
+
+def with_floats(value: Any) -> Any:
+    """Each whole number as a float, which n8n gives back as a whole number."""
+    match value:
+        case bool():
+            return value
+        case int():
+            return float(value)
+        case dict():
+            return {k: with_floats(v) for k, v in cast(dict[str, Any], value).items()}
+        case list():
+            return [with_floats(v) for v in cast(list[Any], value)]
+        case _:
+            return value
+
+
+def in_another_order(document: Mapping[str, Any]) -> dict[str, Any]:
+    connections = dict(reversed(document["connections"].items()))
+    return {**document, "nodes": document["nodes"][::-1], "connections": connections}
+
+
+def with_what_the_digest_drops(document: Mapping[str, Any]) -> dict[str, Any]:
+    nodes = [{**n, "id": f"n{i}", "position": [i, 0]} for i, n in enumerate(document["nodes"])]
+    note = block("A note", BASE + "stickyNote", 1, content="Ask above 50")
+    return {**document, "name": "Renamed", "pinData": {ASK: []}, "nodes": [*nodes, note]}
+
+
+def with_defaults_written(document: Mapping[str, Any]) -> dict[str, Any]:
+    nodes = deepcopy(document["nodes"])
+    step = next(n for n in nodes if n["name"] == ASK)
+    step["parameters"] = {"approvers": 1, "askAbove": 0, **step["parameters"]}
+    return {**document, "settings": {"binaryMode": "separate"}, "nodes": nodes}
+
+
+def locks(number: object) -> dict[str, Any]:
+    """The step guards a change whose address holds a whole number and a field of its items."""
+    issue = {"owner": "octo", "repository": "={{ $json.repo }}", "issueNumber": 12}
+    lock = block("Lock it", BASE + "github", 1, operation="lock", **issue)
+    links = [(ASK, 1, IF["name"]), (IF["name"], 0, "Lock it"), (IF["name"], 1, "Update ticket")]
+    return document([{**IF, "typeVersion": 2}, lock, update()], links, number)
+
+
+@pytest.mark.parametrize("number", [None, 0, 20, 101, "20", "twenty"])
+@pytest.mark.parametrize(
+    "again",
+    [with_floats, in_another_order, with_what_the_digest_drops, with_defaults_written],
+)
+def test_safety_two_versions_with_one_digest_ask_alike(again: Any, number: object):
+    """Save schedule carries a record to a version with the same run digest and asks nobody, so
+    the number must count in both or in neither."""
+
+    def reads(version: Mapping[str, Any]) -> object:
+        match ask_steps(version)[ASK].when:
+            case Above(records, ids):
+                return records, set(ids)
+            case EveryTime() as every_time:
+                return every_time
+
+    was = locks(number)
+    assert run_digest(again(was)) == run_digest(was)
+    assert reads(again(was)) == reads(was)
 
 
 def test_an_older_record_asks_every_time():

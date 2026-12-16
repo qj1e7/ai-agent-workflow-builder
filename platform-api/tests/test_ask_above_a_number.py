@@ -429,7 +429,7 @@ async def test_safety_a_missing_id_and_one_deep_in_the_item_are_checked_too(w: W
     assert isinstance(await reach(w, (without,), step=SECOND), Waiting)
 
 
-@pytest.mark.parametrize("value", ["MOCK-12", 10042, "a_b.c-9"])
+@pytest.mark.parametrize("value", ["MOCK-12", 10042, 10042.0, "a_b.c-9"])
 async def test_a_plain_id_at_the_number_asks_nobody(w: Writes, value: object):
     asks_above(w, 1, ids=KEY)
     assert await reach(w, ({"key": value},)) == NotAsked()

@@ -28,6 +28,7 @@ from platform_api.orchestration.n8n_calls import (
     NotCounted,
 )
 from platform_api.orchestration.one_record import ONE_RECORD, Operation, Passes, plain_id
+from platform_api.orchestration.version_digest import whole_numbers
 from platform_api.orchestration.workflow_check import (
     GOES_ON,
     STOPS,
@@ -63,8 +64,9 @@ def unchecked_id(setting: str) -> str:
 def number_of(parameters: Mapping[str, JsonValue]) -> int | None | Literal["unreadable"]:
     """The step's number, None when it has none, or `unreadable` for anything code can't read as a
     whole number from 1 to 100, such as an expression. That asks every time, so it never lets a run
-    through. A step shows its Approvers at most 100 items, so no higher number could ask."""
-    written = parameters.get(ASK_ABOVE)
+    through. A step shows its Approvers at most 100 items, so no higher number could ask. 20.0 is
+    20, as the run digest reads it, so a record carried on one digest asks as its source did."""
+    written = whole_numbers(parameters.get(ASK_ABOVE))
     if isinstance(written, str):
         text = written.strip()
         written = int(text) if text.isascii() and text.isdigit() and len(text) <= 3 else text
