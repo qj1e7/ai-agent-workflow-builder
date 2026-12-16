@@ -14,6 +14,7 @@ import { PlatformDown, platformIsDown } from './shell/PlatformDown'
 import { PRODUCT } from './shell/product'
 import { Rail } from './shell/Rail'
 import { AppRoutes } from './shell/routes'
+import { Tour, TourProvider } from './tour/Tour'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { Toast } from './ui/Toast'
 import { useFromChat } from './ui/fromChat'
@@ -94,21 +95,24 @@ export function App({ now = WALL_CLOCK }: { now?: () => Date }) {
 
   return (
     <ChatProvider>
-      <button type="button" className={styles['skip']} onClick={skipToMain}>
-        Skip to main content
-      </button>
-      <div className={styles['shell']}>
-        <Rail person={me.data ?? null} />
-        <ApprovalColumn now={at}>
-          <main id="main" tabIndex={-1} className={styles['sheet']}>
-            <div className={styles['wrap']}>
-              {fromChat ? <BackToChat /> : null}
-              <ErrorBoundary resetKey={pathname}>{ready ? <SoftwareLinksProvider>{content}</SoftwareLinksProvider> : content}</ErrorBoundary>
-            </div>
-          </main>
-        </ApprovalColumn>
-      </div>
-      <ActAsNotice />
+      <TourProvider person={me.data ?? null}>
+        <button type="button" className={styles['skip']} onClick={skipToMain}>
+          Skip to main content
+        </button>
+        <div className={styles['shell']}>
+          <Rail person={me.data ?? null} />
+          <ApprovalColumn now={at}>
+            <main id="main" tabIndex={-1} className={styles['sheet']}>
+              <div className={styles['wrap']}>
+                {fromChat ? <BackToChat /> : null}
+                <ErrorBoundary resetKey={pathname}>{ready ? <SoftwareLinksProvider>{content}</SoftwareLinksProvider> : content}</ErrorBoundary>
+              </div>
+            </main>
+          </ApprovalColumn>
+        </div>
+        <Tour />
+        <ActAsNotice />
+      </TourProvider>
     </ChatProvider>
   )
 }

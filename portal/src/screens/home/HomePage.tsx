@@ -10,6 +10,7 @@ import { useSweepOnFocus } from '../../api/workflowQueries'
 import { useMe, useModelSettings, useUseCase, useWatchlist } from '../../api/queries'
 import type { HomeOut, Me, PlannerReply } from '../../api/types'
 import { PageHead } from '../../shell/PageHead'
+import { tourMark } from '../../tour/mark'
 import { Button, ButtonLink } from '../../ui/Button'
 import { useMediaQuery } from '../../ui/media'
 import { motionAllowed } from '../../ui/motion'
@@ -288,7 +289,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   if (offline && !operator) {
     const note = roleNote(roles, admin)
     return (
-      <div className={styles['planner']}>
+      <div className={styles['planner']} {...tourMark('home')}>
         <div className={`${styles['welcome']} ${styles['offline']}`}>
           <PlannerBot state="sorry" size={phone ? 96 : 128} />
           <h1 tabIndex={-1}>{APPROVER_OFFLINE_HEADING}</h1>
@@ -306,7 +307,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
 
   if (offline) {
     return (
-      <div className={styles['planner']}>
+      <div className={styles['planner']} {...tourMark('home')}>
         <div className={`${styles['welcome']} ${styles['offline']}`}>
           <PlannerBot state="sorry" size={phone ? 96 : 128} />
           <h1 tabIndex={-1}>{OFFLINE_HEADING}</h1>
@@ -377,7 +378,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   }
 
   return (
-    <div className={styles['hero']} data-hero>
+    <div className={styles['hero']} data-hero {...tourMark('home')}>
       <div className={styles['intro']}>
         <p className={styles['hi']}>{greeting}</p>
         <h1 tabIndex={-1}>{operator ? OPERATOR_HEADING : approverHeading(home)}</h1>

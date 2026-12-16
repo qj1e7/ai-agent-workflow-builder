@@ -8,6 +8,8 @@ import type { Me, PersonOut, Role } from '../api/types'
 import type { OidcSession } from '../api/session'
 import { WHAT_IT_CAN_DO_PATH } from '../screens/agents/agents'
 import { focusAfter } from '../ui/ActionMenu'
+import { tourMark } from '../tour/mark'
+import { useOpenTour } from '../tour/Tour'
 import { cx } from '../ui/cx'
 import { personTone } from '../ui/personTone'
 import styles from './PersonChip.module.css'
@@ -69,11 +71,13 @@ interface PanelProps {
   readonly onActAs: (id: string | null) => void
   /** What it can do, for an Operator only. */
   readonly onWhatItCanDo: (() => void) | null
+  /** Help and tour, when there is a tour for this person. */
+  readonly onTour: (() => void) | null
   readonly onSignOut: (() => void) | null
 }
 
-/** The person menu: who you are, What it can do for an Operator, Act as for an Admin, then Sign out. My notifications and the tour join when they are built. */
-export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo, onSignOut }: PanelProps) {
+/** The person menu: who you are, What it can do for an Operator, Act as for an Admin, Help and tour, then Sign out. My notifications joins when it is built. */
+export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo, onTour, onSignOut }: PanelProps) {
   const groupLabel = `${id}-act-as`
   const acting = person.real_person != null
   const others = (people ?? []).filter((one) => one.id !== person.id)
@@ -90,7 +94,7 @@ export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo,
       {onWhatItCanDo ? (
         <>
           <span className={styles['sep']} role="separator" />
-          <button type="button" role="menuitem" className={styles['item']} onClick={onWhatItCanDo}>
+          <button type="button" role="menuitem" className={styles['item']} onClick={onWhatItCanDo} {...tourMark('what-it-can-do')}>
             What it can do
           </button>
         </>
@@ -116,6 +120,14 @@ export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo,
               ))
             )}
           </div>
+        </>
+      ) : null}
+      {onTour ? (
+        <>
+          <span className={styles['sep']} role="separator" />
+          <button type="button" role="menuitem" className={styles['item']} onClick={onTour}>
+            Help and tour
+          </button>
         </>
       ) : null}
       {onSignOut ? (
@@ -144,6 +156,7 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
   const panelId = useId()
   const act = useActAs()
   const navigate = useNavigate()
+  const openTour = useOpenTour()
   const canActAs = person.can_act_as === true
   // Only an Admin's menu reads the People list, and only while the menu is open.
   const people = usePeopleList({ staleTime: 30_000, enabled: open && canActAs && person.real_person == null })
@@ -189,6 +202,11 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
     void navigate(WHAT_IT_CAN_DO_PATH)
   }
 
+  function startTour() {
+    setOpen(false)
+    openTour?.()
+  }
+
   function chooseActAs(id: string | null) {
     setOpen(false)
     button.current?.focus()
@@ -216,11 +234,12 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((value) => !value)}
+        {...tourMark('person-menu')}
       >
         <Initial name={person.display} />
         <span className={styles['who']}>{chipName(person)}</span>
       </button>
-      {open ? <PersonMenu id={panelId} person={person} people={people.data ?? null} failed={failed} onActAs={chooseActAs} onWhatItCanDo={isOperator(person) ? openWhatItCanDo : null} onSignOut={session ? signOut : null} /> : null}
+      {open ? <PersonMenu id={panelId} person={person} people={people.data ?? null} failed={failed} onActAs={chooseActAs} onWhatItCanDo={isOperator(person) ? openWhatItCanDo : null} onTour={openTour ? startTour : null} onSignOut={session ? signOut : null} /> : null}
     </div>
   )
 }

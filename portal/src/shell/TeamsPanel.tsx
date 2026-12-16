@@ -4,6 +4,7 @@ import { useApproval, useApprovals, useRuns, useTeamsMessages } from '../api/que
 import type { ApprovalView, Me, RunView, TeamsStubMessage } from '../api/types'
 import { APPROVE, canDecideNow, partyOf, useDecision, type Decision } from '../screens/run/decision'
 import { shortTime } from '../screens/run/words'
+import { tourMark } from '../tour/mark'
 import { Button, ButtonLink } from '../ui/Button'
 import { IconX } from '../ui/icons'
 import { motionAllowed } from '../ui/motion'
@@ -279,7 +280,7 @@ export function TeamsButton({ person, className, labelClassName, countClassName 
 
   return (
     <>
-      <button ref={button} type="button" className={className} aria-label={label} title={label} onClick={() => setOpen(true)}>
+      <button ref={button} type="button" className={className} aria-label={label} title={label} onClick={() => setOpen(true)} {...tourMark('teams')}>
         <ChatIcon size={22} />
         <span className={labelClassName}>Teams</span>
         {badge ? (
