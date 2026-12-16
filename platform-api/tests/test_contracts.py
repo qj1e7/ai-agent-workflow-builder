@@ -115,6 +115,7 @@ from platform_api.orchestration.people_http import (
     SettingsHistoryOut,
 )
 from platform_api.orchestration.runs import FailureReason, Leg, Outcome, Stage, StepName
+from platform_api.orchestration.service import DENIED_ON_THE_WIRE
 from platform_api.orchestration.settings_http import (
     ApprovalChoiceIn,
     ApprovalControlView,
@@ -736,7 +737,8 @@ def _literal_values(alias: TypeAliasType) -> set[str]:
 
 
 def test_wire_sets_cover_the_domain_enums():
-    assert {r.value for r in DenyReason} <= _literal_values(DeniedReason)
+    assert set(DENIED_ON_THE_WIRE) == set(DenyReason)
+    assert set(DENIED_ON_THE_WIRE.values()) <= _literal_values(DeniedReason)
     assert {v.value for v in Verdict} == _literal_values(WireVerdict)
     assert {r.value for r in FailureReason} == _literal_values(WireFailureReason)
     assert {s.value for s in Stage} == _literal_values(FailureStage)

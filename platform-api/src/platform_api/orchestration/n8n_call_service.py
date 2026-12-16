@@ -104,6 +104,7 @@ from platform_api.orchestration.n8n_calls import (
     CallResult,
     CannotRun,
     Carry,
+    Counted,
     Deployed,
     EndTest,
     ExecutionFacts,
@@ -121,6 +122,7 @@ from platform_api.orchestration.n8n_calls import (
     NodeCatalog,
     NodeKind,
     NodeOption,
+    NotAsked,
     NothingToChange,
     NothingToRun,
     OptionKind,
@@ -174,12 +176,15 @@ from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
     ByApproval,
+    ByCount,
+    ByDeploy,
     Expired,
     Failed,
     Failure,
     FailureReason,
     Lost,
     Moved,
+    NobodyAsked,
     Pending,
     Proposed,
     Rejected,
@@ -213,6 +218,7 @@ from platform_api.orchestration.service import (
     write_denied,
 )
 from platform_api.orchestration.spec import CardsTask, Task, WatchlistTask
+from platform_api.orchestration.step_counts import StepCall, StepCounts, counted_at, records_at
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.system_keys import renewals_in
 from platform_api.orchestration.teams_setup import TELL_SYSTEMS, tell_renewed
@@ -262,6 +268,7 @@ from platform_api.orchestration.write_actions import (
     Carried,
     Deny,
     DeployedBy,
+    Evidence,
     OnRequest,
     Proposal,
     ProposedIntent,
@@ -283,6 +290,8 @@ from platform_api.orchestration.write_actions import (
 from platform_api.shared import (
     CANNOT_SEAL,
     TEAM_TIME_ZONE,
+    CountId,
+    Digest,
     N8nExecutionId,
     ProposalId,
     RunId,
@@ -470,6 +479,7 @@ class NodeCalls:
         self._store = Store()
         self._watch = WatchStore()
         self._book = CallBook()
+        self._counts = StepCounts()
         self._self_tests = SelfTests()
         self._unlinked: Counter[str] = Counter()
         """How many sweeps in a row could not link each start's execution, by its nonce."""
@@ -1822,7 +1832,9 @@ class NodeCalls:
         after a proposal asks only when one of n8n's own blocks that could change something comes
         after its Yes exit, and leaves by Nothing to change otherwise. Any other step asks about
         the items it holds (walk 9, major M1). On a yes with nothing proposed the run carries on.
-        A test run stops here and asks nobody."""
+        A test run stops here and asks nobody. A step with a number, as the deploy record of the
+        version that runs names it, asks nobody when our own count of the run's records is at or
+        under it, and the run goes on as after a yes (ADR 0070, section 5)."""
         working = record.state
         assert isinstance(working, Working) and isinstance(call.work, AskCall)
         actions, left_out = await self._still_to_make(uow, record)
@@ -1850,13 +1862,27 @@ class NodeCalls:
             result, moved = refused, working.fail(failure)
         else:
             binds = None if actions else asked.digest
-            request = request_for(record, proposal, uow.now, self._time_zone, step.approvers, binds)
-            summary = await self._book.found(uow, record.run_id)
-            steps = steps_view(request, ())
-            result = Waiting(request.id)
-            link = approval_link(request.id)
-            on_yes = "act" if actions else "carry_on"
-            moved = working.ask(shown, request.id, steps, link, summary, left_out, unread, on_yes)
+            seen = binds or proposal.digest
+            counted, count_id = await self._count(
+                uow, record, call, step, asked, len(actions), seen
+            )
+            if counted is not None and not counted.asks:
+                let_on = NobodyAsked(count_id, call.node_name, counted.records, counted.above)
+                result = NotAsked()
+                moved = working.go_on_unasked(shown, let_on, uow.now, left_out, unread)
+            else:
+                asked = replace(asked, counted=counted)
+                request = request_for(
+                    record, proposal, uow.now, self._time_zone, step.approvers, binds
+                )
+                summary = await self._book.found(uow, record.run_id)
+                steps = steps_view(request, ())
+                result = Waiting(request.id)
+                link = approval_link(request.id)
+                on_yes = "act" if actions else "carry_on"
+                moved = working.ask(
+                    shown, request.id, steps, link, summary, left_out, unread, on_yes
+                )
         if not await self._book.keep(uow, call, record.run_id, result, call_id=admitted.call_id):
             return BUSY
         if actions or request is not None:
@@ -1865,9 +1891,11 @@ class NodeCalls:
             held = HeldWait(call.execution_id, self._box.seal(url))
             await self._store.insert_approval(uow, request, held)
             await self._store.insert_asked(uow, request.id, asked)
-            if isinstance(task := record.spec.task, WatchlistTask):
-                tickets = tickets_in(task, [action.subject for action in proposal.actions])
-                await self._watch.record_review(uow, record, Reviewed((), tickets), proposal)
+        if isinstance(moved.state, AwaitingApproval | Acting) and isinstance(
+            task := record.spec.task, WatchlistTask
+        ):
+            tickets = tickets_in(task, [action.subject for action in proposal.actions])
+            await self._watch.record_review(uow, record, Reviewed((), tickets), proposal)
         record = await self._commit(uow, record, moved)
         if isinstance(moved.state, AwaitingApproval) and request is not None:
             await enqueue_announcement(
@@ -1881,6 +1909,26 @@ class NodeCalls:
                 asked,
             )
         return result
+
+    async def _count(
+        self,
+        uow: UnitOfWork,
+        record: RunRecord,
+        call: NodeCall,
+        step: AskStep,
+        asked: Asked,
+        changes: int,
+        seen: Digest,
+    ) -> tuple[Counted | None, CountId]:
+        """Counts the run's records at the step and keeps the count, whether the step asks or not,
+        since the steps of a run add up. `seen` is the digest of what it asks about or lets go
+        on."""
+        here = records_at(step, changes, len(asked.items))
+        one = StepCall(record.run_id, call.node_name, call.execution_id, asked.digest)
+        records = here + await self._counts.elsewhere(uow, one)
+        counted = counted_at(step, records, asked.items)
+        above, asks = (None, True) if counted is None else (counted.above, counted.asks)
+        return counted, await self._counts.keep(uow, one, here, records, above, asks, seen)
 
     async def _still_to_make(
         self, uow: UnitOfWork, record: RunRecord
@@ -1933,14 +1981,14 @@ class NodeCalls:
                 return named
         if (
             isinstance(record.state, Working)
-            and record.state.approved is not None
+            and record.state.passed is not None
             and record.state.execution == call.execution_id
             and not writing.unasked
             and not (await self._still_to_make(uow, record))[0]
         ):
-            # After a yes to carry on, nothing of the run waits for this write: it makes nothing,
-            # and the run goes on (DG-ASK). With something still to make it needed a yes of its
-            # own, and admit_write stops the run.
+            # After a yes to carry on, or a step nobody was asked at, nothing of the run waits for
+            # this write: it makes nothing, and the run goes on (DG-ASK). With something still to
+            # make it needed a yes of its own, and admit_write stops the run.
             nothing = WriteAnswer(0, 0, ())
             await self._book.keep(uow, call, run_id, nothing)
             return nothing
@@ -1977,7 +2025,7 @@ class NodeCalls:
             acting,
             WritingRun(record.spec.use_case_id, test, standing),
             proposal,
-            None if held is None else OnRequest(held.request, held.decisions),
+            await self._evidence(uow, acting, held),
             gateway.registry,
             gateway.sites,
         )
@@ -2074,6 +2122,14 @@ class NodeCalls:
         subjects = {subject_key(use_case, a.subject) for a in own if a.subject is not None}
         actions, left_out = still_to_make(use_case, own, await made_subjects(uow, subjects))
         return actions, (*left_out, *held_back)
+
+    async def _evidence(self, uow: UnitOfWork, acting: Acting, held: TheRequest | None) -> Evidence:
+        """What our own records hold behind the proof the run names."""
+        match acting.proof:
+            case ByCount(count_id):
+                return await self._counts.let_go_on(uow, count_id)
+            case ByApproval() | ByDeploy():
+                return None if held is None else OnRequest(held.request, held.decisions)
 
     async def _the_request(self, uow: UnitOfWork, state: RunState) -> TheRequest | None:
         match state:

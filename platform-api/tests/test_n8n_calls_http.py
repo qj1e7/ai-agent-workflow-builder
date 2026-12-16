@@ -15,6 +15,7 @@ from platform_api.orchestration.n8n_calls import (
     CallResult,
     ChangeResult,
     NodeCall,
+    NotAsked,
     NothingToChange,
     ProposeCall,
     ReadCall,
@@ -110,6 +111,7 @@ CASES = [
     pytest.param("/calls/propose", {**PROPOSE, "title": ""}, NODE_KEY, None, 422, id="no-title"),
     pytest.param("/calls/ask", ASK, NODE_KEY, WAITING, 200, id="ask-waiting"),
     pytest.param("/calls/ask", ASK, NODE_KEY, NothingToChange(), 200, id="ask-nothing"),
+    pytest.param("/calls/ask", ASK, NODE_KEY, NotAsked(), 200, id="ask-not-asked"),
     pytest.param("/calls/ask", ASK, NODE_KEY, TEST_RUN_STOPS, 409, id="ask-test-run"),
     pytest.param(
         "/calls/ask",

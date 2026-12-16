@@ -16,7 +16,7 @@ from platform_api.orchestration.approvals import (
     Verdict,
 )
 from platform_api.orchestration.dispatch import RETRY_POLICY, HeldWait, Identity, MessageRef
-from platform_api.orchestration.n8n_calls import Asked, GuardedStep
+from platform_api.orchestration.n8n_calls import Asked, Counted, GuardedStep
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
@@ -66,6 +66,7 @@ _state_adapters: dict[str, TypeAdapter[Any]] = {
 _spec_adapter: TypeAdapter[RunSpec] = TypeAdapter(RunSpec)
 _policy_adapter: TypeAdapter[ApprovalPolicy] = TypeAdapter(ApprovalPolicy)
 _actions_adapter: TypeAdapter[tuple[WriteAction, ...]] = TypeAdapter(tuple[WriteAction, ...])
+_counted_adapter: TypeAdapter[Counted] = TypeAdapter(Counted)
 _guards_adapter: TypeAdapter[tuple[GuardedStep, ...]] = TypeAdapter(tuple[GuardedStep, ...])
 
 
@@ -76,6 +77,8 @@ def dump_state(state: RunState) -> tuple[str, dict[str, Any]]:
 
 def load_state(name: str, data: dict[str, Any]) -> RunState:
     match name:
+        case "Working" if data.get("approved") is not None:
+            data = {**data, "passed": {"approval_id": data["approved"]}}
         case "Acting":
             data = _one_proof(data)
         case "Failed":
@@ -476,11 +479,14 @@ class Store:
         """What the Ask an Approver step showed beside the proposal, kept once with the request
         it made, so every reader shows the Approvers the same."""
         await uow.conn.execute(
-            "UPDATE orchestration.approval_requests SET guards = %s, items = %s "
+            "UPDATE orchestration.approval_requests SET guards = %s, items = %s, counted = %s "
             "WHERE approval_id = %s",
             (
                 json(_guards_adapter.dump_python(asked.guards, mode="json")),
                 Json(list(asked.items)),
+                None
+                if asked.counted is None
+                else json(_counted_adapter.dump_python(asked.counted, mode="json")),
                 approval_id,
             ),
         )
@@ -490,14 +496,17 @@ class Store:
         nothing beside its proposal."""
         row = await (
             await uow.conn.execute(
-                "SELECT guards, items FROM orchestration.approval_requests WHERE approval_id = %s",
+                "SELECT guards, items, counted FROM orchestration.approval_requests "
+                "WHERE approval_id = %s",
                 (approval_id,),
             )
         ).fetchone()
         if row is None:
             return Asked()
         return Asked(
-            _guards_adapter.validate_python(row["guards"] or []), tuple(row["items"] or [])
+            _guards_adapter.validate_python(row["guards"] or []),
+            tuple(row["items"] or []),
+            None if row["counted"] is None else _counted_adapter.validate_python(row["counted"]),
         )
 
     async def held_wait(self, uow: UnitOfWork, approval_id: ApprovalId) -> HeldWait | None:

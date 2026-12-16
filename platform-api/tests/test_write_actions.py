@@ -14,13 +14,15 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.dispatch import identity_of
 from platform_api.orchestration.jira import PRACTICE_SITE
-from platform_api.orchestration.runs import Acting, ByApproval, ByDeploy
+from platform_api.orchestration.runs import Acting, ByApproval, ByCount, ByDeploy
 from platform_api.orchestration.write_actions import (
     AuthorizedWrite,
     Binding,
     Deny,
     DenyReason,
     DeployedBy,
+    Evidence,
+    OnCount,
     OnRequest,
     OnTheSharedEngine,
     Proposal,
@@ -43,7 +45,7 @@ from platform_api.orchestration.write_actions import (
     subject_key,
     write_key,
 )
-from platform_api.shared import ApprovalId, Digest, ProposalId, RunId, UseCaseId, UserId
+from platform_api.shared import ApprovalId, CountId, Digest, ProposalId, RunId, UseCaseId, UserId
 
 ALICE = UserId("alice")
 BOB = UserId("bob")
@@ -627,3 +629,65 @@ def test_safety_the_request_and_the_deploy_never_both_stand_behind_a_write():
     ) == (Deny(DenyReason.RUN_MISMATCH)), (
         "a request that names a run acting under its deploy is another run's"
     )
+
+
+COUNT = CountId("cnt_1")
+COUNTED_ACTING = Acting(RUN, PROPOSAL, ByCount(COUNT), 1, None, NOW)
+"""Making its proposal after an Ask an Approver step that asked nobody (ADR 0070, section 5)."""
+
+
+def let_go_on(
+    evidence: Evidence,
+    standing: DeployedBy | OnTheSharedEngine | None = ASKED,
+    test: bool = False,
+    acting: Acting = COUNTED_ACTING,
+):
+    run = WritingRun(USE_CASE, test, standing)
+    return check(acting, run, proposal(), evidence, REGISTRY, SITES)
+
+
+def counted(run_id: RunId = RUN, records: int = 20, digest: Digest = TICKET_DIGEST) -> OnCount:
+    return OnCount(COUNT, run_id, records, 20, digest)
+
+
+def test_a_count_at_the_step_s_number_lets_the_write_go_on_in_the_deployer_s_name():
+    write = let_go_on(counted(), DeployedBy(ALICE, unasked=False, approvers=(BOB,)))
+    assert isinstance(write, AuthorizedWrite)
+    assert (write.proof, write.approvers, write.deployed_by) == (ByCount(COUNT), (BOB,), ALICE)
+
+
+@pytest.mark.parametrize(
+    ("evidence", "reason"),
+    [
+        pytest.param(None, DenyReason.RUN_MISMATCH, id="no record"),
+        pytest.param(counted(RunId("run_other")), DenyReason.RUN_MISMATCH, id="another run's"),
+        pytest.param(
+            replace(counted(), id=CountId("cnt_other")), DenyReason.RUN_MISMATCH, id="another count"
+        ),
+        pytest.param(counted(records=21), DenyReason.OVER_ITS_NUMBER, id="over its number"),
+        pytest.param(
+            counted(digest=Digest("sha256:other")),
+            DenyReason.NOT_WHAT_WAS_COUNTED,
+            id="other changes than it counted",
+        ),
+        pytest.param(
+            OnRequest(request(), (approve(0, BOB),)), DenyReason.RUN_MISMATCH, id="a request"
+        ),
+    ],
+)
+def test_safety_a_run_let_go_on_by_a_count_writes_only_with_its_own_count(
+    evidence: Evidence, reason: DenyReason
+):
+    assert let_go_on(evidence) == Deny(reason)
+
+
+def test_safety_a_count_never_stands_behind_another_proof():
+    assert let_go_on(counted(), acting=ACTING) == Deny(DenyReason.RUN_MISMATCH)
+    unasked = DeployedBy(ALICE, unasked=True)
+    assert let_go_on(counted(), unasked, acting=DEPLOYED_ACTING) == Deny(DenyReason.RUN_MISMATCH)
+
+
+def test_safety_a_count_never_lets_a_test_run_or_a_version_never_deployed_write():
+    assert let_go_on(counted(), test=True) == Deny(DenyReason.TEST_RUN)
+    assert let_go_on(counted(), None) == Deny(DenyReason.NOT_DEPLOYED)
+    assert let_go_on(counted(), OnTheSharedEngine()) == Deny(DenyReason.NOT_APPROVED)

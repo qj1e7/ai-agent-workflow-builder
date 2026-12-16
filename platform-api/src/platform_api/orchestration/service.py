@@ -611,6 +611,7 @@ async def enqueue_announcement(
             "guards": [guard_line(g) for g in asked.guards],
             "read": list(asked.item_lines[:READ_SHOWN]),
             "read_count": len(asked.items),
+            "counted": "" if asked.counted is None else asked.counted.why,
         },
         uow.now,
     )
@@ -712,6 +713,8 @@ DENIED_ON_THE_WIRE: Mapping[DenyReason, DeniedReason] = {
     DenyReason.EXPIRED: "expired",
     DenyReason.TEST_RUN: "test_run",
     DenyReason.NOT_DEPLOYED: "not_deployed",
+    DenyReason.OVER_ITS_NUMBER: "not_approved",
+    DenyReason.NOT_WHAT_WAS_COUNTED: "digest_mismatch",
 }
 
 
@@ -1935,6 +1938,7 @@ class Orchestrator:
             guards=tuple(payload.get("guards", ())),
             read=tuple(payload.get("read", ())),
             read_count=payload.get("read_count", 0),
+            counted=payload.get("counted", ""),
         )
         ref = await _through_channel(self._channel.announce(notice))
         async with self._db.transaction("orchestration") as uow:

@@ -15,6 +15,7 @@ from platform_api.monitoring import (
     ExecutionResumedData,
     KeyRenewedData,
     LegDispatchedData,
+    NotAskedData,
     PendingEvent,
     RunCreatedData,
     RunExpiredData,
@@ -33,6 +34,7 @@ from platform_api.monitoring import (
 )
 from platform_api.shared import (
     ApprovalId,
+    CountId,
     Digest,
     N8nExecutionId,
     ProposalId,
@@ -197,9 +199,28 @@ class ByDeploy:
     under: Literal["deploy"] = "deploy"
 
 
-type Proof = ByApproval | ByDeploy
+@dataclass(frozen=True)
+class ByCount:
+    """Our API's own count of the run's records, at or under the number its Ask an Approver step
+    asks above, so nobody was asked (ADR 0070, section 5)."""
+
+    count_id: CountId
+    under: Literal["count"] = "count"
+
+
+type Proof = ByApproval | ByDeploy | ByCount
 """What lets a run make its proposal. A run holds one, never two and never none, and the gateway
 checks it against our own records at the write (ADR 0026)."""
+
+
+@dataclass(frozen=True)
+class NobodyAsked:
+    """The count that let a run past its Ask an Approver step, as its log says it."""
+
+    id: CountId
+    step: str
+    records: int
+    above: int
 
 
 @dataclass(frozen=True)
@@ -227,7 +248,7 @@ def _resumed(execution: N8nExecutionId, how: str) -> PendingEvent:
 def _carried_on(
     run_id: RunId, approval_id: ApprovalId, execution: N8nExecutionId, now: datetime, how: str
 ) -> Moved[Working]:
-    working = replace(working_on(run_id, execution, 1, now), approved=approval_id)
+    working = replace(working_on(run_id, execution, 1, now), passed=ByApproval(approval_id))
     return Moved(working, (_resumed(execution, how),))
 
 
@@ -704,9 +725,10 @@ class Working:
     try_number: int
     deadline_at: datetime
     callback_expires_at: datetime
-    approved: ApprovalId | None = None
-    """The approved request it carries on under, after a yes to carry on with nothing proposed
-    (DG-ASK). A write of ours after it with nothing still to make makes nothing."""
+    passed: ByApproval | ByCount | None = None
+    """What let it past an Ask an Approver step with nothing proposed: a yes to carry on
+    (DG-ASK), or a count nobody had to be asked at. A write of ours after it with nothing still
+    to make makes nothing."""
 
     @property
     def task_id(self) -> TaskId:
@@ -839,6 +861,25 @@ class Working:
         )
         said = NO_APPROVAL_ON_THIS_RUN.format(who=deployed_by)
         return Moved(acting, (_workflow_proposed(*proposal, (*left_out, said)),))
+
+    def go_on_unasked(
+        self,
+        proposal: tuple[ProposalId, Digest, tuple[ActionLine, ...]],
+        count: NobodyAsked,
+        now: datetime,
+        left_out: tuple[str, ...] = (),
+        unread: tuple[str, ...] = (),
+    ) -> Moved[Working] | Moved[Acting]:
+        """An Ask an Approver step at or under its number asks nobody, and the run goes on in the
+        same execution. It makes exactly the changes it proposed up to the step, if it proposed
+        any, so one proposed later is refused, as after a yes."""
+        passed, said = ByCount(count.id), _not_asked(count)
+        if not proposal[2]:
+            return Moved(replace(self, passed=passed), (said,))
+        acting = Acting(
+            self.run_id, proposal[0], passed, 1, self.execution, deadline(Acting, now), unread
+        )
+        return Moved(acting, (_workflow_proposed(*proposal, left_out), said))
 
     def skip(self, waiting: RunId) -> Moved[Skipped]:
         """Another run of the workflow already waits for a yes (ADR 0026)."""
@@ -1100,6 +1141,21 @@ def _approval_requested(
         f"Approval requested. Waiting for the {steps[0].label}.",
         ApprovalRequestedData(approval_id=approval_id, steps=steps, link=link),
     )
+
+
+def _not_asked(count: NobodyAsked) -> PendingEvent:
+    """One line for each step call: a retry finds the same count, so its line is there already."""
+    return PendingEvent(
+        PLATFORM,
+        "not_asked",
+        f"Nobody was asked. {records_words(count.records)}, and it asks above {count.above}.",
+        NotAskedData(step=count.step, records=count.records, number=count.above),
+        dedupe_key=f"not_asked:{count.id}",
+    )
+
+
+def records_words(records: int) -> str:
+    return "1 record" if records == 1 else f"{records} records"
 
 
 def _workflow_proposed(

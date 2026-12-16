@@ -66,6 +66,7 @@ from platform_api.orchestration.runs import (
     execution_linked,
     holder_of,
     may_have_changed,
+    records_words,
     sentence,
     state_name,
     working_on,
@@ -335,6 +336,34 @@ class ShownField:
 
 
 @dataclass(frozen=True)
+class Counted:
+    """What a run held at a step with a number: its records so far, with every such step it
+    reached before (ADR 0070, section 5)."""
+
+    records: int
+    above: int
+    not_plain: tuple[str, int] | None = None
+    """The first field n8n puts in a web address after the step whose value isn't a plain id, with
+    its item's number. The step asks then, whatever the count."""
+
+    @property
+    def asks(self) -> bool:
+        return self.records > self.above or self.not_plain is not None
+
+    @property
+    def why(self) -> str:
+        """Why the step asked, for the approval page and Teams."""
+        said = f"{records_words(self.records)}. This step asks above {self.above}."
+        if self.records > self.above or self.not_plain is None:
+            return said
+        field, item = self.not_plain
+        return (
+            f"{said} It asked because “{field}” in item {item} isn’t a plain id, so the next "
+            "steps could change something else."
+        )
+
+
+@dataclass(frozen=True)
 class Asked:
     """What an Ask an Approver step showed its Approvers beside the proposal, kept with the
     request (DG-ASK): the steps it guards, and what the run brought to it. The approval page
@@ -342,6 +371,8 @@ class Asked:
 
     guards: tuple[GuardedStep, ...] = ()
     items: tuple[Mapping[str, Json], ...] = ()
+    counted: Counted | None = None
+    """None for a step that asks every time, and for a request from before ADR 0070's number."""
 
     @property
     def shown(self) -> tuple[tuple[ShownField, ...], ...]:
@@ -1038,7 +1069,13 @@ class NothingToChange:
     pass
 
 
-type AskAnswer = Waiting | NothingToChange
+@dataclass(frozen=True)
+class NotAsked:
+    """The run holds no more records than the step's number, so the block leaves by Yes with the
+    items it has and nobody is asked (ADR 0070, section 5)."""
+
+
+type AskAnswer = Waiting | NothingToChange | NotAsked
 
 type ChangeStatus = Literal["made", "already_made", "not_made"]
 
@@ -1191,6 +1228,10 @@ DENIED: Mapping[DenyReason, str] = {
     DenyReason.EXPIRED: "The request expired before it was approved.",
     DenyReason.TEST_RUN: TEST_RUN_WRITES_NOTHING.detail,
     DenyReason.NOT_DEPLOYED: "This version was never deployed to live, so it writes nothing.",
+    DenyReason.OVER_ITS_NUMBER: "This run holds more records than its Ask an Approver step lets "
+    "through, so an Approver must approve them.",
+    DenyReason.NOT_WHAT_WAS_COUNTED: "These are not the changes our platform counted at the Ask "
+    "an Approver step.",
 }
 """What the safety checker's refusal says on the block, and in the run's failure."""
 NOT_OUR_ERROR_WORKFLOW = Refused(403, "Only our error workflow may report a failure.")

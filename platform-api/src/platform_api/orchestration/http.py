@@ -20,7 +20,7 @@ from platform_api.orchestration.approvals import (
     why_not,
 )
 from platform_api.orchestration.connections import Connections
-from platform_api.orchestration.n8n_calls import ShownField, ValueKind
+from platform_api.orchestration.n8n_calls import Counted, ShownField, ValueKind
 from platform_api.orchestration.questions import AnswerRefusal, Question, QuestionId
 from platform_api.orchestration.runs import (
     Acting,
@@ -161,6 +161,19 @@ class ReadFieldView(WireModel):
 
 class ReadItemView(WireModel):
     fields: list[ReadFieldView]
+
+
+class StepCountView(WireModel):
+    records: int = Field(
+        description="How many records the run held at the step, as our API counted them, with "
+        "every such step it reached before."
+    )
+    above: int = Field(description="The step asks above this many records.")
+    line: str = Field(description="Why it asked, in plain words.")
+
+
+def step_count_view(counted: Counted) -> StepCountView:
+    return StepCountView(records=counted.records, above=counted.above, line=counted.why)
 
 
 def read_field_view(field: ShownField) -> ReadFieldView:
@@ -394,6 +407,12 @@ class ApprovalView(WireModel):
         description="What the run brought to the step, every field of every item in full. "
         "Approving passes exactly these items to the blocks right after the step, so the page "
         "shows them all before the Approver decides. Empty when it brought none."
+    )
+
+    counted: StepCountView | None = Field(
+        default=None,
+        description="Why the step asked, when it asks only above a number of records (ADR 0070, "
+        "section 5). Null for a step that asks every time.",
     )
 
 
@@ -789,6 +808,7 @@ async def get_approval(
         read=[
             ReadItemView(fields=[read_field_view(f) for f in item]) for item in detail.asked.shown
         ],
+        counted=None if (counted := detail.asked.counted) is None else step_count_view(counted),
     )
 
 

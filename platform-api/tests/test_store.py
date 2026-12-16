@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -18,6 +19,7 @@ from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
     ByApproval,
+    ByCount,
     ByDeploy,
     Failed,
     Failure,
@@ -45,7 +47,7 @@ from platform_api.orchestration.store import (
     load_state,
 )
 from platform_api.orchestration.write_actions import Proposal, WriteAction, digest
-from platform_api.shared import ApprovalId, N8nExecutionId, ProposalId, RunId, UserId
+from platform_api.shared import ApprovalId, CountId, N8nExecutionId, ProposalId, RunId, UserId
 from tests.support import ALICE, NOW, SPEC
 
 pytestmark = pytest.mark.anyio
@@ -75,6 +77,9 @@ STATES: list[RunState] = [
     ),
     Acting(RUN, PRP, ByApproval(APR), 1, None, NOW),
     Acting(RUN, PRP, ByDeploy(UserId("bob")), 1, None, NOW),
+    Acting(RUN, PRP, ByCount(CountId("cnt_1")), 1, EXEC, NOW),
+    Working(RUN, EXEC, 1, 2, NOW, LATER, ByApproval(APR)),
+    Working(RUN, EXEC, 1, 2, NOW, LATER, ByCount(CountId("cnt_1"))),
     Acting(RUN, PRP, ByApproval(APR), 2, EXEC, NOW),
     Succeeded(
         RUN, Outcome.WRITTEN, (WriteDone("jira", "create_ticket", "MOCK-1", (UserId("bob"),)),)
@@ -170,6 +175,14 @@ def test_a_run_saved_with_its_proof_in_two_fields_loads_with_the_one_it_had(
     )
     name, data = dump_state(failed)
     assert load_state(name, {**data, "resume": as_saved(data["resume"])}) == failed
+
+
+def test_a_run_saved_carrying_on_after_a_yes_loads_with_the_request_it_had():
+    carrying_on = Working(RUN, EXEC, 1, 2, NOW, LATER, ByApproval(APR))
+    name, data = dump_state(carrying_on)
+    saved = {k: v for k, v in data.items() if k != "passed"}
+    assert load_state(name, {**saved, "approved": "apr_1"}) == carrying_on
+    assert load_state(name, {**saved, "approved": None}) == replace(carrying_on, passed=None)
 
 
 PENDING = Pending(RUN, 1, None, NOW)

@@ -92,7 +92,7 @@ def test_a_whole_number_from_1_to_100_is_the_number(number: object, records: int
 )
 def test_safety_anything_else_asks_every_time_and_says_so(number: object):
     assert guards_an_update(number) == EveryTime(
-        NotCounted(ASK, "has a number that isn't a whole number from 1 to 100")
+        NotCounted(ASK, "has a number that isn’t a whole number from 1 to 100")
     )
 
 

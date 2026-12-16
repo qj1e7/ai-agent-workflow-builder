@@ -60,6 +60,7 @@ from platform_api.orchestration.n8n_calls import (
     NodeCall,
     NodeKind,
     NodeOption,
+    NotAsked,
     NotFoundAtSource,
     NothingToChange,
     OptionKind,
@@ -638,7 +639,9 @@ class SimulatedCalls:
         stop the run there. Otherwise it waits, and the scenario's answer wakes it, passing the
         items on with a yes (the Fable review of W11b, minors 3 and 4). Unlike platform-api's,
         it never skips a run while another run of the workflow waits: a simulation runs one
-        scenario at a time, each on a copy of its own."""
+        scenario at a time, each on a copy of its own. And it never counts: a step with a number
+        asks in every scenario, so each one shows its Yes, No and No answer (ADR 0070, section
+        5)."""
         if not run.proposed and call.node_name not in scenario.asks_with_nothing_proposed:
             return NothingToChange()
         if (refused := not_shown(asked.items)) is not None:
@@ -722,6 +725,8 @@ def _shown(answer: CallResult) -> tuple[Outcome, int, str | None, int | None]:
             return "try_again", 503, detail, None
         case WriteAnswer() | WouldMake():
             raise AssertionError("a simulation never writes")
+        case NotAsked():
+            raise AssertionError("a simulation's step asks every time")
 
 
 def _asked(of: Mapping[str, str]) -> frozenset[tuple[str, str]]:

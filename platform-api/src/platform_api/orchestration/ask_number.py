@@ -44,7 +44,7 @@ ASK_ABOVE: Final = "askAbove"
 MERGE: Final = "n8n-nodes-base.merge"
 
 
-UNREADABLE: Final = "has a number that isn't a whole number from 1 to 100"
+UNREADABLE: Final = "has a number that isn’t a whole number from 1 to 100"
 LOOPS_BACK: Final = "can run again, as the steps after Yes loop back"
 RUNS_AGAIN: Final = "can run more than once in a run"
 SKIPS_THE_STEP: Final = "can run without this step"
@@ -56,8 +56,8 @@ SECOND_CHANGE: Final = "can change one more record for the same item"
 
 def unchecked_id(setting: str) -> str:
     return (
-        f"puts its “{setting}” in a web address, and it isn't a plain id or a field straight from "
-        "the step's items"
+        f"puts its “{setting}” in a web address, and it isn’t a plain id or a field straight from "
+        "the step’s items"
     )
 
 
