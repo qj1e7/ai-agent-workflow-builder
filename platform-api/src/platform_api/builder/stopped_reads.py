@@ -22,19 +22,32 @@ class RunReads(Protocol):
     async def reads(self, run_id: RunId) -> tuple[Sample, ...]: ...
 
 
+MOST_FIXES: Final = 50
+"""The fixes whose reads are held at once. A fix takes minutes, so far fewer are ever running."""
+
+
 class StoppedReads:
-    """What the run a fix is for read, from n8n's own record of it. The platform keeps no copy."""
+    """What the run a fix is for read, from n8n's own record of it. Each fix's reads are held in
+    memory from its first practice run, and written nowhere. n8n may delete its record while the
+    fix is tried, and made-up data in its place could pass a fix that fixes nothing."""
 
     def __init__(self, db: Database, runs: RunReads) -> None:
         self._db = db
         self._runs = runs
+        self._held: dict[str, tuple[Sample, ...]] = {}
 
     async def of_fix(self, fix_id: str) -> tuple[Sample, ...]:
+        if fix_id in self._held:
+            return self._held[fix_id]
         async with self._db.connection("builder") as conn:
             row = await (
                 await conn.execute("SELECT run_id FROM builder.fixes WHERE fix_id = %s", (fix_id,))
             ).fetchone()
-        return () if row is None else await self._runs.reads(RunId(row["run_id"]))
+        reads = () if row is None else await self._runs.reads(RunId(row["run_id"]))
+        self._held[fix_id] = reads
+        if len(self._held) > MOST_FIXES:
+            del self._held[next(iter(self._held))]
+        return reads
 
 
 def serving(

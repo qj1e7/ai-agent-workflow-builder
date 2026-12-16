@@ -67,6 +67,7 @@ from platform_api.builder.fixes import (
 from platform_api.builder.kept_keys import KEPT
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts, Specs
 from platform_api.builder.place_links import Named
+from platform_api.builder.stopped_reads import StoppedReads
 from platform_api.db import Database
 from platform_api.monitoring import (
     PLATFORM,
@@ -95,6 +96,7 @@ from platform_api.orchestration import (
 )
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
+from platform_api.orchestration.recorded_samples import RecordedSamples, Sample, made_up_like
 from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, RunId, SeedPerson, UserId
 from tests.conftest import PostgresUrls
 from tests.held_connections import tracked
@@ -479,6 +481,18 @@ class FixLab:
 
     async def fix_events(self) -> list[Any]:
         return [e for e in await self.log.read_after(RUN, 0) if e.kind.startswith("fix_")]
+
+
+class RunReads:
+    """What n8n says a run read. `gone` is n8n after it deleted its record."""
+
+    def __init__(self, *reads: Sample) -> None:
+        self.held = reads
+        self.asked: list[RunId] = []
+
+    async def reads(self, run_id: RunId) -> tuple[Sample, ...]:
+        self.asked.append(run_id)
+        return self.held
 
 
 @pytest.fixture
@@ -1972,3 +1986,23 @@ async def test_a_press_with_approval_off_while_a_fix_waits_runs_its_write_lines(
     deploy = await fix_lab.deploys.of_subject(waiting["fix_id"])
     assert deploy is not None and deploy.state == "waiting", "the request stays"
     assert asked.asked
+
+
+# What its practice runs replay (ADR 0072)
+
+
+@pytest.mark.anyio
+async def test_each_practice_run_of_a_fix_replays_the_same_reads_though_n8n_deletes_them(
+    fix_lab: FixLab,
+) -> None:
+    """The stopped version fails on real data. A draft tried on made-up data after it could pass
+    without fixing anything."""
+    await fix_lab.set_up_and_stop()
+    view = await fix_lab.ask()
+    n8n = RunReads(made_up_like(RecordedSamples().record("read.release", [], "real_run")))
+    stopped = StoppedReads(fix_lab.db, n8n)
+    first = await stopped.of_fix(view["fix_id"])
+    n8n.held = ()
+    assert first and await stopped.of_fix(view["fix_id"]) == first
+    assert n8n.asked == [RUN], "the run the fix is for, asked once"
+    assert await StoppedReads(fix_lab.db, n8n).of_fix("fix_01NOBODY") == ()

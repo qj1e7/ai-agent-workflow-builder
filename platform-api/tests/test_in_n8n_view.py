@@ -125,6 +125,14 @@ async def test_a_run_through_the_real_calls_waits_at_the_yes_then_reads_n8n_s_re
     assert ended.nodes["Mon 9:00"] == "done"
     assert ended.nodes["Create tickets"] == "done"
     assert [s.id for s in await views.reads(run.run_id)] == ["read_by_101"]
+    async with wl.h.db.connection("orchestration") as conn:
+        await conn.execute(
+            "INSERT INTO orchestration.executions"
+            " (execution_id, run_id, n8n_workflow_id, mode, linked_at)"
+            " SELECT '102', run_id, n8n_workflow_id, 'retry', linked_at + interval '1 minute'"
+            " FROM orchestration.executions WHERE execution_id = '101'"
+        )
+    assert [s.id for s in await views.reads(run.run_id)] == ["read_by_102"], "its last try"
     assert await views.reads(RunId("run_01NOBODY")) == ()
 
 

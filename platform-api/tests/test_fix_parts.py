@@ -8,6 +8,7 @@ fix's deadline, so the hand-back for time can still be written. The model writes
 explains failures only when Simulation mode's model is turned on, and only when the runtime says
 the fix can still pay for it. Otherwise code's templates run, and nothing is explained."""
 
+import json
 import secrets
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
@@ -358,7 +359,11 @@ async def test_a_simulation_serves_what_the_stopped_run_read() -> None:
 @pytest.mark.anyio
 async def test_a_simulation_waits_when_n8n_can_t_say_what_the_stopped_run_read() -> None:
     """With made-up data instead, the stopped version could pass, and a right fix be thrown away."""
-    for error in (N8nError("n8n answered 503", 503), httpx.ConnectError("no answer")):
+    for error in (
+        N8nError("n8n answered 503", 503),
+        httpx.ConnectError("no answer"),
+        json.JSONDecodeError("not JSON", "<html>", 0),
+    ):
         parts = Parts(stopped=FakeStopped(error=error))
         done = await parts.parts.simulate(FIX, asked_simulation())
         assert done == NotSimulated(DIDNT_ANSWER, again=True)

@@ -269,7 +269,7 @@ class FixRecords(Protocol):
 class Stopped(Protocol):
     async def of_fix(self, fix_id: str) -> Sequence[Sample]:
         """What the run the fix is for read, with private details removed (ADR 0072). Raises
-        N8nError or httpx.HTTPError when n8n didn't answer."""
+        N8nError, httpx.HTTPError or ValueError when n8n didn't answer as it should."""
         ...
 
 
@@ -376,7 +376,9 @@ class FixParts:
         asks = False
         try:
             async with asyncio.timeout(asked.within_seconds):
-                reads = () if self._stopped is None else await self._stopped.of_fix(fix_id)
+                reads = await self._reads(fix_id)
+                if reads is None:
+                    return NotSimulated(DIDNT_ANSWER, again=True)
                 blocks = {block.name for block in asked.version.blocks}
                 scenarios, samples = serving(asked.scenarios, reads, blocks)
                 done = await gateway.simulate(
@@ -393,9 +395,6 @@ class FixParts:
                     notes = await self._model.notes(done.results)
         except TimeoutError:
             return NotSimulated(DIDNT_ANSWER, again=True)
-        except (N8nError, httpx.HTTPError) as error:
-            log.warning("fix %s: couldn't read the stopped run: %s", fix_id, type(error).__name__)
-            return NotSimulated(DIDNT_ANSWER, again=True)
         kinds = {scenario.name: scenario.kind for scenario in asked.scenarios}
         missed = done.coverage.not_reached
         await self._records.simulated_on(
@@ -409,6 +408,16 @@ class FixParts:
             named=list(done.named),
             asked_model=asks,
         )
+
+    async def _reads(self, fix_id: str) -> Sequence[Sample] | None:
+        """What the stopped run read, or None when n8n didn't say."""
+        if self._stopped is None:
+            return ()
+        try:
+            return await self._stopped.of_fix(fix_id)
+        except (N8nError, httpx.HTTPError, ValueError) as error:
+            log.warning("fix %s: couldn't read the stopped run: %s", fix_id, type(error).__name__)
+            return None
 
     async def _may_ask(self, fix_id: str, kind: ModelCall, paid_for: bool) -> bool:
         """Only with the model on, the runtime saying the fix can pay, and a call left here."""

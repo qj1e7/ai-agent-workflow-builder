@@ -251,6 +251,18 @@ def test_a_value_with_the_shape_of_a_key_is_masked() -> None:
     [kept] = scrub("github.release", [github_release(tag=made_up_key)])
     assert kept["tag_name"] == MASKED
     assert made_up_key not in json.dumps(kept)
+    assert scrub("github.release", [kept]) == (kept,), "the gateway removes them a second time"
+
+
+@pytest.mark.parametrize("tag", ["n8n@2.4.2", "n8n@v2.4.2", "cli==0.4.37"])
+def test_a_package_and_its_version_are_kept(tag: str) -> None:
+    [kept] = scrub("github.release", [github_release(tag=tag)])
+    assert kept["tag_name"] == tag
+
+
+def test_a_tag_that_names_an_account_is_not_kept() -> None:
+    [kept] = scrub("github.release", [github_release(tag="someone@corp.1.2")])
+    assert (kept["tag_name"], kept["name"]) == ("1.2.16", "1.2.16")
 
 
 def test_a_scrub_of_a_scrubbed_answer_changes_nothing() -> None:

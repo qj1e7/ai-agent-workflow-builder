@@ -23,7 +23,8 @@ emails, user and account ids, avatars and text people wrote are never kept. The 
 
 A value its rule doesn't keep becomes a made-up one of the same type, never a field left out (ADR
 0072). A field left out would look like one the system stopped sending. Nothing and empty text stay
-as they are, since they say nothing about anyone.
+as they are, since they say nothing about anyone. So does a masked key, so removing the details
+twice gives the same as once.
 
 A value longer than its field ever is, such as 80 characters for a version, is replaced before
 any pattern reads it, so no value can make a pattern take long.
@@ -73,7 +74,8 @@ SAMPLE_LIMIT: Final = 200
 
 _VERSION: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+=@-]*$")
 _DOTTED: Final = re.compile(r"\d+\.\d+")
-_EMAIL: Final = re.compile(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}")
+_EMAIL: Final = re.compile(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}|@(?!v?\d)")
+"""An email, or an @ with no version after it."""
 _TIME: Final = re.compile(
     r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$"
 )
@@ -248,7 +250,7 @@ def _typed_as(value: object, fake: str | int | bool) -> object:
 def _kept(rule: Rule, value: object, item: Mapping[str, Any]) -> object:
     """The value the field keeps, or a made-up one of the same type. A rule that refers to another
     field reads it from what is already kept."""
-    if value is None or value == "":
+    if value is None or value in ("", MASKED):
         return value
     match rule:
         case Flag():
