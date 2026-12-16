@@ -9,7 +9,7 @@ import { ApiError } from '../../api/client'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { useFromChat } from '../../ui/fromChat'
-import { IconAlert, IconCheck, IconChevronLeft, IconClock, IconFork, IconInfo, IconPencil, type Icon } from '../../ui/icons'
+import { IconAlert, IconCheck, IconChevronLeft, IconClock, IconFork, IconGate, IconInfo, IconPencil, type Icon } from '../../ui/icons'
 import { Checks, Flag, NamesAsText, Settings, Touches, Words } from '../explain/Report'
 import { approvalPill, YOUR_YES } from '../run/approvalWords'
 import { DraftPill } from '../home/Building'
@@ -257,13 +257,19 @@ function WritesPerRun({ view }: { view: DeployApprovalView }) {
   return <p className={styles['note']}>{view.writes.map((write) => `“${write.block}” ${write.words}.`).join(' ')}</p>
 }
 
-const GLANCE_ICON: Readonly<Record<string, Icon>> = { When: IconClock, Does: IconFork, Changes: IconPencil }
+const GLANCE_ICON: Readonly<Record<string, Icon>> = { When: IconClock, Does: IconFork, Changes: IconPencil, 'Asks an Approver': IconGate }
+
+/** The row for a step that asks only above a number of records, from the platform's own number and sentence (ADR 0070, section 5). */
+const ASKS_AN_APPROVER = 'Asks an Approver'
+const askRow = (view: DeployApprovalView): { readonly label: string; readonly said: readonly { readonly text: string; readonly quoted: boolean }[] } | null =>
+  typeof view.asks_above === 'number' ? { label: ASKS_AN_APPROVER, said: [{ text: `Above ${String(view.asks_above)} ${view.asks_above === 1 ? 'record' : 'records'}.${view.asks_note ? ` ${view.asks_note}` : ''}`, quoted: false }] } : null
 
 /**
  * I2 (team lead, 7 Dec 2026): When, Does and Changes, each with a small icon tile, as code built them from the version being
  * approved, never from the AI's words (principle 6). A report the checker couldn't read has none, so the summary stands instead.
  */
-function Glance({ report }: { report: DeployApprovalView['report'] }) {
+function Glance({ view }: { view: DeployApprovalView }) {
+  const { report } = view
   if (report.glance.length === 0) {
     return (
       <p className={styles['lead']} data-in-short>
@@ -273,7 +279,7 @@ function Glance({ report }: { report: DeployApprovalView['report'] }) {
   }
   return (
     <dl className={styles['glance']} data-in-short>
-      {report.glance.map((row) => {
+      {[...report.glance, ...[askRow(view)].filter((row) => row !== null)].map((row) => {
         const Mark = GLANCE_ICON[row.label] ?? IconInfo
         return (
           <div key={row.label}>
@@ -388,7 +394,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
             ) : null}
             <section className={styles['box']} aria-label="What it does">
               <h2 className={styles['section']}>What it does</h2>
-              <Glance report={report} />
+              <Glance view={view} />
             </section>
           </div>
           <div className={styles['side']}>

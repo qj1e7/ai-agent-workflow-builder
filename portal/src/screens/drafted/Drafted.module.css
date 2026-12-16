@@ -392,6 +392,13 @@
   white-space: normal;
 }
 
+/* Which of Every time and Only above is in use shows by colour and by its pressed state, never by colour alone to a screen reader. */
+.picks > button[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-ink);
+}
+
 /* In a narrow card each key sits above its words, as the Planner's parts list does, so the words keep the card's width. */
 @container settings (max-width: 420px) {
   .part {
