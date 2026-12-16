@@ -194,7 +194,7 @@ async def test_nothing_changed_between_the_two_runs(story: Story):
 
 @pytest.mark.parametrize(
     ("asked", "named"),
-    [(["Jira", "Jira"], "Jira"), (["Jira", "Confluence"], "the other system")],
+    [(["Slack", "Slack"], "Slack"), (["Slack", "Confluence"], "the other system")],
 )
 async def test_a_stop_before_any_step_names_the_system_the_live_check_asked(
     story: Story, asked: list[str], named: str
@@ -315,14 +315,53 @@ async def test_an_address_a_person_moved_after_the_stop_is_not_said(story: Story
     assert (await story.changed(stopped))["state"] == "nothing_recorded"
 
 
-async def test_a_key_the_platform_s_settings_no_longer_give(story: Story):
+async def test_a_token_renewed_in_the_platform_s_settings_at_the_same_place(story: Story):
+    await (await story.starts(GITHUB_GIVEN)).sweep()
+    await story.ran("worked")
+    given = GITHUB_GIVEN["github"]
+    renewed = replace(given, data={**given.data, "accessToken": "a-new-test-token"})
+    await (await story.starts({"github": renewed})).sweep()
+    view = await story.changed(await story.ran("stopped"))
+    assert (view["state"], connections(view)) == (
+        "changed",
+        ["GitHub’s key was renewed in the platform’s settings on 3 Nov, 11:19."],
+    )
+
+
+async def test_a_key_the_platform_s_settings_no_longer_give_is_said_before_any_sweep(story: Story):
     """GitHub is then read with no key at the same address, so only the history shows it."""
     await (await story.starts(GITHUB_GIVEN)).sweep()
     await story.ran("worked")
-    await (await story.starts()).sweep()
+    await story.starts()
     assert connections(await story.changed(await story.ran("stopped"))) == [
         "GitHub’s key was removed from the platform’s settings on 3 Nov, 11:19."
     ]
+
+
+async def test_a_key_the_platform_s_settings_give_for_the_first_time(story: Story):
+    """GitHub was read with no key at the same address before."""
+    await story.ran("worked")
+    await story.starts(GITHUB_GIVEN)
+    assert connections(await story.changed(await story.ran("stopped"))) == [
+        "GitHub’s key was added in the platform’s settings on 3 Nov, 11:19."
+    ]
+
+
+async def test_a_key_the_platform_s_settings_stop_giving_after_the_stop_is_unknown(story: Story):
+    await story.starts(GITHUB_GIVEN)
+    await story.ran("worked")
+    stopped = await story.ran("stopped")
+    story.v.own.lab.h.advance(timedelta(hours=1))
+    await story.starts()
+    view = await story.changed(stopped)
+    assert (view["state"], view["changes"], view["not_checked"]) == (
+        "unknown",
+        [],
+        [
+            "GitHub’s key was removed from the platform’s settings on 3 Nov, 13:24, after this run "
+            "stopped, so we can’t tell if it matters here."
+        ],
+    )
 
 
 async def test_a_line_of_the_settings_history_nobody_can_read_is_unknown(story: Story):

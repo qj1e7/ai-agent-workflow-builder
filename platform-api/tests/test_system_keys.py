@@ -198,6 +198,8 @@ async def test_the_history_says_where_each_key_pointed_before_a_renewal_and_wher
     await sk.put("pagerduty", {"apiToken": "pd-token-1234"})
 
     assert await sk.history() == [
+        ("deploy", "Slack’s key was added in the platform’s settings."),
+        ("deploy", "GitHub’s key was added in the platform’s settings."),
         ("alice", "Zendesk was added at https://acme.zendesk.com, as ops@example.test."),
         (
             "bob",
@@ -1120,9 +1122,11 @@ async def test_the_fingerprint_can_t_confirm_a_guessed_key_without_the_sealing_s
     [key] = list(sk.n8n.credentials.values())
     salt = row["fingerprint"].partition(":")[0]
     body = json.dumps({"kind": row["kind"], "data": key["data"]}, sort_keys=True)
-    guessed = f"{salt}:{hashlib.sha256((salt + body).encode()).hexdigest()}"
+    alone = json.dumps(secrets_in(key["data"]))
+    kept = row["fingerprint"].split(":")
 
-    assert row["fingerprint"] != guessed
+    for guess in (body, alone):
+        assert hashlib.sha256((salt + guess).encode()).hexdigest() not in kept
 
 
 async def test_n8n_s_words_never_repeat_a_secret_however_it_is_written(sk: Lab):

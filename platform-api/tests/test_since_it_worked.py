@@ -3,7 +3,7 @@
 records couldn't be compared."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from string import Formatter
@@ -24,12 +24,14 @@ from platform_api.orchestration import (
     NotKept,
     PointsTo,
     RanOnce,
+    RenewalUnsure,
     Repointed,
     SinceItWorked,
     since_it_worked,
 )
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.model_settings import KeyBox
+from platform_api.orchestration.n8n import N8nApi
 from platform_api.orchestration.n8n_credentials import PlatformKeys, Putting
 from platform_api.orchestration.systems_history import (
     LineKind,
@@ -37,7 +39,7 @@ from platform_api.orchestration.systems_history import (
     read_systems_line,
     systems_line,
 )
-from platform_api.settings import N8nKey
+from platform_api.settings import KeySystem, N8nKey
 from platform_api.shared import N8nExecutionId, RunId, UseCaseId, UserId
 from tests.fake_n8n import FakeN8n
 from tests.support import ALICE
@@ -130,16 +132,162 @@ async def test_a_save_says_where_the_system_pointed_before_and_after(ts: Lab):
     )
 
 
-async def test_a_key_the_platform_s_settings_stop_giving_is_in_the_history(ts: Lab):
-    given = N8nKey("slackApi", {"accessToken": "a-test-token"}, "https://slack.com/api")
-    n8n = FakeN8n()
-    before = PlatformKeys(ts.db, api_for(n8n), {"slack": given}, None, home)
-    await before.adopt()
-    await before.sweep()
-    after = PlatformKeys(ts.db, api_for(n8n), {}, None, home)
+SLACK_GIVEN = N8nKey("slackApi", {"accessToken": "a-test-token"}, "https://slack.com/api")
+SLACK_RENEWED = replace(SLACK_GIVEN, data={"accessToken": "a-new-test-token"})
+JIRA_GIVEN = N8nKey(
+    "jiraSoftwareCloudApi",
+    {"domain": "https://old.example.test", "email": "bot@example.test", "apiToken": "a-test-token"},
+    "https://old.example.test",
+)
+JIRA_MOVED = N8nKey(
+    "jiraSoftwareCloudApi",
+    {**JIRA_GIVEN.data, "domain": "https://new.example.test"},
+    "https://new.example.test",
+)
+SEALED = KeyBox("a-test-sealing-secret")
+
+
+async def starts(
+    ts: Lab, n8n: FakeN8n, given: Mapping[KeySystem, N8nKey], box: KeyBox | None = SEALED
+) -> PlatformKeys:
+    """platform-api starts with these keys in its settings, and its sweep goes round twice."""
+    keys = PlatformKeys(ts.db, api_for(n8n), given, box, home)
+    await keys.adopt()
     for _ in range(2):
-        await after.sweep()
-    assert await said(ts.db) == [("Slack", ("removed",), None)], "once, with nobody to name"
+        await keys.sweep()
+    return keys
+
+
+ADDED = ("Slack", (), None)
+
+
+async def test_a_key_the_platform_s_settings_stop_giving_is_in_the_history_before_a_sweep(ts: Lab):
+    n8n = FakeN8n()
+    await starts(ts, n8n, {"slack": SLACK_GIVEN})
+    after = PlatformKeys(ts.db, api_for(n8n), {}, SEALED, home)
+    await after.adopt()
+    noted = [("Slack", ("removed",), None), ADDED]
+    assert await said(ts.db) == noted, "with nobody to name"
+    assert "wab-slack-send" in n8n.credentials
+    await starts(ts, n8n, {})
+    assert await said(ts.db) == noted, "once"
+    assert "wab-slack-send" not in n8n.credentials
+
+
+async def test_a_token_renewed_in_the_platform_s_settings_is_in_the_history_once(ts: Lab):
+    n8n = FakeN8n()
+    await starts(ts, n8n, {"slack": SLACK_GIVEN})
+    for _ in range(2):
+        await starts(ts, n8n, {"slack": SLACK_RENEWED})
+    assert n8n.credentials["wab-slack-send"]["data"]["accessToken"] == "a-new-test-token"
+    assert await said(ts.db) == [("Slack", ("key",), None), ADDED]
+    async with ts.db.connection("orchestration") as conn:
+        line = await (
+            await conn.execute(
+                "SELECT changed_by, changed_by_real, summary FROM orchestration.settings_changes"
+                " WHERE area = 'systems' ORDER BY id DESC LIMIT 1"
+            )
+        ).fetchone()
+    assert line == {
+        "changed_by": "deploy",
+        "changed_by_real": None,
+        "summary": "Slack’s key was renewed in the platform’s settings.",
+    }
+
+
+@pytest.mark.parametrize("status", [400, 500])
+async def test_a_renewed_token_n8n_doesn_t_take_at_first_is_in_the_history_once(
+    ts: Lab, status: int, monkeypatch: pytest.MonkeyPatch
+):
+    """n8n refuses the key's data with a 400, and the sweep tries a 500 again."""
+    n8n = FakeN8n()
+    await starts(ts, n8n, {"slack": SLACK_GIVEN})
+
+    async def refused(*_: Any) -> Any:
+        raise N8nError("n8n didn’t take it", status=status)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(N8nApi, "create_credential", refused)
+        await starts(ts, n8n, {"slack": SLACK_RENEWED})
+    assert n8n.credentials == {}
+    await starts(ts, n8n, {"slack": SLACK_RENEWED})
+    assert await said(ts.db) == [("Slack", ("key",), None), ADDED]
+
+
+def lost(n8n: FakeN8n) -> FakeN8n:
+    del n8n.credentials["wab-slack-send"]
+    return n8n
+
+
+def changed(n8n: FakeN8n) -> FakeN8n:
+    n8n.edit_credential("wab-slack-send", allowedDomains="*")
+    return n8n
+
+
+def fresh(n8n: FakeN8n) -> FakeN8n:
+    return FakeN8n()
+
+
+@pytest.mark.parametrize("happened", [lost, changed, fresh])
+async def test_a_key_made_again_for_another_reason_is_no_renewal(
+    ts: Lab, happened: Callable[[FakeN8n], FakeN8n]
+):
+    first = FakeN8n()
+    await starts(ts, first, {"slack": SLACK_GIVEN})
+    made = first.credentials["wab-slack-send"]["createdAt"]
+    n8n = happened(first)
+    await starts(ts, n8n, {"slack": SLACK_GIVEN})
+    if n8n is first:
+        assert n8n.credentials["wab-slack-send"]["createdAt"] != made
+    assert n8n.credentials["wab-slack-send"]["data"]["allowedDomains"] == "slack.com"
+    assert await said(ts.db) == [ADDED]
+
+
+async def test_a_token_renewed_as_its_key_was_changed_in_n8n_is_still_a_renewal(ts: Lab):
+    n8n = FakeN8n()
+    await starts(ts, n8n, {"slack": SLACK_GIVEN})
+    changed(n8n)
+    await starts(ts, n8n, {"slack": SLACK_RENEWED})
+    assert await said(ts.db) == [("Slack", ("key",), None), ADDED]
+
+
+async def test_an_address_moved_with_the_same_token_is_no_renewal(ts: Lab):
+    """The key is made again to hold the new host, and the page names the move by itself."""
+    n8n = FakeN8n()
+    await starts(ts, n8n, {"jira": JIRA_GIVEN})
+    await starts(ts, n8n, {"jira": JIRA_MOVED})
+    assert n8n.credentials["wab-jira-read"]["data"]["allowedDomains"] == "new.example.test"
+    assert await said(ts.db) == [("Jira", (), None)]
+
+
+@pytest.mark.parametrize("box", [None, KeyBox("another-test-sealing-secret")])
+async def test_a_key_the_platform_can_t_compare_is_never_said_as_renewed_or_the_same(
+    ts: Lab, box: KeyBox | None
+):
+    """Another sealing key, or none, which stands for a new one at each start."""
+    n8n = FakeN8n()
+    await starts(ts, n8n, {"slack": SLACK_GIVEN})
+    await starts(ts, n8n, {"slack": SLACK_GIVEN}, box)
+    unsure, added = await SinceItWorked(ts.db, None).saves(EVER)
+    assert isinstance(unsure, RenewalUnsure) and unsure.connection == "Slack"
+    assert isinstance(added, ConnectionSaved)
+
+
+async def test_a_fingerprint_from_before_secrets_were_told_apart_is_brought_up_to_date(ts: Lab):
+    """Else the first token renewed after the release would read as one nobody can compare."""
+    n8n = FakeN8n()
+    await starts(ts, n8n, {"slack": SLACK_GIVEN})
+    made = n8n.credentials["wab-slack-send"]["createdAt"]
+    async with ts.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.system_keys"
+            " SET fingerprint = split_part(fingerprint, ':', 1) || ':' ||"
+            " split_part(fingerprint, ':', 2)"
+        )
+    await starts(ts, n8n, {"slack": SLACK_GIVEN})
+    assert n8n.credentials["wab-slack-send"]["createdAt"] == made, "not made again for it"
+    await starts(ts, n8n, {"slack": SLACK_RENEWED})
+    assert await said(ts.db) == [("Slack", ("key",), None), ADDED]
 
 
 async def test_only_saves_after_the_run_that_worked_count(ts: Lab):
@@ -211,6 +359,8 @@ async def test_every_kind_of_line_a_save_can_write_is_read_back(ts: Lab, kind: L
     assert by == "Carol"
     if kind is LineKind.FLOW_RENEWED:
         assert (connection, parts) == (TELL_POSTS, None)
+    elif kind is LineKind.KEY_UNSURE:
+        assert (connection, parts) == ("Jira", None)
     else:
         assert connection in (TELL_POSTS, "Jira") and parts is not None
 

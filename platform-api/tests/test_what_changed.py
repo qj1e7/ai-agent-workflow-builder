@@ -36,7 +36,9 @@ from platform_api.orchestration import (
     NotKept,
     NotRunThen,
     PointsTo,
+    RenewalUnsure,
     Repointed,
+    SavedPart,
     SaveNotRead,
 )
 from platform_api.shared import RunId
@@ -306,25 +308,118 @@ def test_a_place_the_settings_moved_after_a_save_that_followed_the_stop_is_left_
     assert shown(facts).state == "nothing_recorded"
 
 
-def key_removed(at: datetime) -> Facts:
-    gone = ConnectionSaved("GitHub", ("removed",), None, at, Repointed(PointsTo(None), None))
-    return replace(SAME, saves=(gone,))
+def by_settings(*parts: SavedPart, at: datetime) -> ConnectionSaved:
+    """What the platform's settings did to GitHub's key. No parts means they added it."""
+    moved = Repointed(PointsTo(None), None) if parts == ("removed",) else None
+    return ConnectionSaved("GitHub", parts, None, at, moved, in_settings=True)
+
+
+ADDED = "GitHub’s key was added in the platform’s settings"
+RENEWED = "GitHub’s key was renewed in the platform’s settings"
+REMOVED = "GitHub’s key was removed from the platform’s settings"
 
 
 @pytest.mark.parametrize(
-    ("at", "when"),
-    [(TUESDAY, "15 Dec, 10:20"), (WEDNESDAY + SWEEP_EVERY, "16 Dec, 09:01")],
-    ids=["before the stop", "by the sweep after the stop"],
+    ("save", "words"),
+    [
+        (by_settings(at=TUESDAY), f"{ADDED} on 15 Dec, 10:20."),
+        (by_settings("key", at=TUESDAY), f"{RENEWED} on 15 Dec, 10:20."),
+        (by_settings("removed", at=TUESDAY), f"{REMOVED} on 15 Dec, 10:20."),
+        (by_settings("key", at=WEDNESDAY + SWEEP_EVERY), f"{RENEWED} on 16 Dec, 09:01."),
+    ],
+    ids=["added", "renewed", "removed", "renewed, as the next sweep notes it"],
 )
-def test_a_removed_key_says_when_and_names_nobody(at: datetime, when: str):
-    """The key sweep notes it at its next round, so the run may have stopped in between."""
-    assert said(key_removed(at)) == [
-        ("connection", f"GitHub’s key was removed from the platform’s settings on {when}.", [])
+def test_a_key_the_platform_s_settings_changed_says_when_and_names_nobody(
+    save: ConnectionSaved, words: str
+):
+    assert said(replace(SAME, saves=(save,))) == [("connection", words, [])]
+
+
+@pytest.mark.parametrize(
+    ("saves", "words"),
+    [
+        (
+            (by_settings("removed", at=WEDNESDAY + SWEEP_EVERY),),
+            f"{REMOVED} on 16 Dec, 09:01",
+        ),
+        (
+            (by_settings("key", at=THURSDAY + SWEEP_EVERY), by_settings("key", at=THURSDAY)),
+            f"{RENEWED} on 17 Dec, 11:00",
+        ),
+    ],
+    ids=["removed", "renewed twice"],
+)
+def test_a_key_the_settings_took_or_replaced_after_the_stop_is_unknown(
+    saves: tuple[ConnectionSaved, ...], words: str
+):
+    """The old key may have stopped working before the settings changed it."""
+    view = shown(replace(SAME, saves=saves))
+    assert (view.state, view.changes, view.not_checked) == (
+        "unknown",
+        [],
+        [f"{words}, after this run stopped, so we can’t tell if it matters here."],
+    )
+
+
+def test_a_key_the_settings_added_after_the_stop_is_no_cause():
+    facts = replace(SAME, saves=(by_settings(at=THURSDAY),))
+    assert shown(facts).state == "nothing_recorded"
+
+
+def test_a_settings_key_the_workflow_doesn_t_use_is_not_said():
+    saves = tuple(
+        replace(by_settings("key", at=at), connection="Slack") for at in (TUESDAY, THURSDAY)
+    )
+    assert shown(replace(SAME, saves=saves)).state == "nothing_recorded"
+
+
+def test_a_person_s_renewal_and_the_settings_own_are_both_said():
+    """Carol's took the place of the one the settings gave."""
+    saves = (
+        ConnectionSaved("GitHub", ("key",), "Carol", TUESDAY + SWEEP_EVERY),
+        by_settings("key", at=TUESDAY),
+    )
+    assert [words for _, words, _ in said(replace(SAME, saves=saves))] == [
+        "GitHub’s key was renewed on 15 Dec, 10:21, by Carol.",
+        f"{RENEWED} on 15 Dec, 10:20.",
     ]
 
 
-def test_a_key_removed_long_after_the_stop_is_no_cause():
-    assert shown(key_removed(THURSDAY)).state == "nothing_recorded"
+def test_a_key_the_platform_can_t_compare_is_unknown_and_said_once():
+    saves = tuple(RenewalUnsure("GitHub", None, at) for at in (THURSDAY, TUESDAY))
+    view = shown(replace(SAME, saves=saves))
+    assert (view.state, view.not_checked) == (
+        "unknown",
+        ["We can’t tell if GitHub’s key was renewed in the platform’s settings."],
+    )
+    other = tuple(replace(save, connection="Slack") for save in saves)
+    assert shown(replace(SAME, saves=other)).state == "nothing_recorded"
+
+
+@pytest.mark.parametrize(
+    ("used", "calls", "words"),
+    [
+        (
+            CONFLUENCE,
+            "Confluence",
+            "We don’t record when Confluence’s key is renewed in the platform’s settings. "
+            "Check Confluence next.",
+        ),
+        (
+            APPROVED,
+            "Jira",
+            "We don’t record when Jira’s key for approved changes is renewed in the platform’s "
+            "settings. Check Jira next.",
+        ),
+    ],
+)
+def test_a_stop_at_a_system_whose_key_nothing_notes_is_unknown(
+    used: SystemPlace, calls: str, words: str
+):
+    facts = replace(using(used, GITHUB, held=holding(used, GITHUB)), calls=calls)
+    view = shown(facts)
+    assert (view.state, view.not_checked) == ("unknown", [words])
+    assert shown(replace(facts, calls="GitHub")).state == "nothing_recorded"
 
 
 @pytest.mark.parametrize(
