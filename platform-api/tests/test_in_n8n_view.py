@@ -5,9 +5,10 @@ import pytest
 from platform_api.builder.models import N8nBlockKind
 from platform_api.builder.n8n_draft import blocks_of
 from platform_api.builder.n8n_view import N8nEdgeView, N8nNodeView, graph, with_quiet_blocks
+from platform_api.orchestration import Sample
 from platform_api.orchestration.n8n_run_view import RunsInN8n
 from platform_api.orchestration.runs import Succeeded
-from platform_api.shared import N8nExecutionId
+from platform_api.shared import N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
 from tests.support import BOB
 from tests.test_n8n_watchlist import check
@@ -94,6 +95,9 @@ class Ran:
     async def ran(self, execution_id: N8nExecutionId) -> Mapping[str, str] | None:
         return self.record
 
+    async def reads(self, execution_id: N8nExecutionId) -> tuple[Sample, ...]:
+        return (Sample(f"read_by_{execution_id}", "read.release", (), "real_run"),)
+
 
 @pytest.fixture
 async def wl(postgres: PostgresUrls) -> AsyncIterator[Writes]:
@@ -120,6 +124,8 @@ async def test_a_run_through_the_real_calls_waits_at_the_yes_then_reads_n8n_s_re
     assert ended is not None and ended.read_n8n, "an ended run reads n8n's own record"
     assert ended.nodes["Mon 9:00"] == "done"
     assert ended.nodes["Create tickets"] == "done"
+    assert [s.id for s in await views.reads(run.run_id)] == ["read_by_101"]
+    assert await views.reads(RunId("run_01NOBODY")) == ()
 
 
 def test_only_a_block_that_can_t_run_here_is_off_and_http_request_works():

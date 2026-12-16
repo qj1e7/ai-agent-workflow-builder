@@ -85,6 +85,7 @@ from platform_api.builder.explain import TooLongToSmooth, Wordings, to_smooth, v
 from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall, fix_token
 from platform_api.builder.kept_keys import keys_kept_out
 from platform_api.builder.lifecycle import is_paused, lifecycle_of
+from platform_api.builder.stopped_reads import REPLAY_THE_STOP
 from platform_api.builder.versions import authors_from, changed_words
 from platform_api.builder.versions import changes_between as differs_by
 from platform_api.builder.workflow_report import WorkflowReport
@@ -262,8 +263,6 @@ READ_LIST: Final = (
     "Once it is deployed to live, {places} joins the team’s list of repositories any workflow may "
     "read."
 )
-REPLAY_THE_STOP: Final = "replay_the_stop"
-"""The coordinator's own replay of the stop (agent_runtime.fixing.replay.REPLAY)."""
 READ_BLOCK: Final = TYPE_OF["read"]
 TEST_FAILED: Final = "The check stopped, so the fix wasn’t turned on. The workflow stays as it was."
 HANDED_BACK: Final = "I couldn’t fix this. Here’s the cause and what I tried."

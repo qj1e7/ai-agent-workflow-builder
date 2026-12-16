@@ -31,9 +31,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Final, Literal, Protocol, cast
 
+import httpx
 from pydantic import Field, StringConstraints
 
 from platform_api.builder.layout import DraftedLayout, lay_out_drafted
+from platform_api.builder.stopped_reads import serving
 from platform_api.monitoring import FixData, FixRefused
 from platform_api.orchestration import (
     DIDNT_ANSWER,
@@ -42,9 +44,11 @@ from platform_api.orchestration import (
     CoverBlock,
     FailureNote,
     KnownOptions,
+    N8nError,
     NotSimulated,
     PlanOut,
     ResultOut,
+    Sample,
     ScenarioSpec,
     SimulationOut,
     WorkflowPlan,
@@ -227,6 +231,7 @@ class Gateway(Protocol):
         *,
         fall_back: bool = False,
         never_propose: frozenset[str] = frozenset(),
+        samples: Sequence[Sample] = (),
     ) -> SimulationOut | NotSimulated: ...
 
 
@@ -259,6 +264,13 @@ class FixRecords(Protocol):
     async def simulated_on(
         self, fix_id: str, plan: WorkflowPlan, results: Mapping[str, Any]
     ) -> None: ...
+
+
+class Stopped(Protocol):
+    async def of_fix(self, fix_id: str) -> Sequence[Sample]:
+        """What the run the fix is for read, with private details removed (ADR 0072). Raises
+        N8nError or httpx.HTTPError when n8n didn't answer."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -303,14 +315,17 @@ class FixParts:
         model: Model | None,
         log: FixLog | None,
         records: FixRecords,
+        stopped: Stopped | None = None,
     ) -> None:
-        """`log` is the stopped run's activity log. A refinement's parts have none: its events
-        go to the drafted workflow's own record (`refinements.py`)."""
+        """`log` is the stopped run's activity log, and `stopped` what that run read. A
+        refinement's parts have neither: its events go to the drafted workflow's own record
+        (`refinements.py`), and no run stopped. Without `stopped` every case plays made-up data."""
         self._layouts = layouts
         self._gateway = gateway
         self._model = model
         self._log = log
         self._records = records
+        self._stopped = stopped
 
     async def scenarios(self, fix_id: str, asked: FixScenariosIn) -> FixScenariosOut | NotSimulated:
         """Code's template for each kind that applies to the stopped version, named by its kind,
@@ -347,7 +362,8 @@ class FixParts:
         self, fix_id: str, asked: FixSimulationIn
     ) -> FixSimulationOut | NotSimulated:
         """The plan run in the scenarios exactly as given: one that doesn't fit is refused, never
-        swapped for code's templates, so each grade is the coordinator's own scenario's."""
+        swapped for code's templates, so each grade is the coordinator's own scenario's. Its reads
+        serve what the stopped run read, or made-up data in that shape (`stopped_reads.py`)."""
         if self._gateway is None:
             return NotSimulated(NOT_HERE, again=False)
         gateway = self._gateway
@@ -360,10 +376,14 @@ class FixParts:
         asks = False
         try:
             async with asyncio.timeout(asked.within_seconds):
+                reads = () if self._stopped is None else await self._stopped.of_fix(fix_id)
+                blocks = {block.name for block in asked.version.blocks}
+                scenarios, samples = serving(asked.scenarios, reads, blocks)
                 done = await gateway.simulate(
                     version_of(laid.document),
-                    asked.scenarios,
+                    scenarios,
                     never_propose=never_proposes(laid.known),
+                    samples=samples,
                 )
                 if isinstance(done, NotSimulated):
                     return done
@@ -372,6 +392,9 @@ class FixParts:
                 if self._model is not None and asks:
                     notes = await self._model.notes(done.results)
         except TimeoutError:
+            return NotSimulated(DIDNT_ANSWER, again=True)
+        except (N8nError, httpx.HTTPError) as error:
+            log.warning("fix %s: couldn't read the stopped run: %s", fix_id, type(error).__name__)
             return NotSimulated(DIDNT_ANSWER, again=True)
         kinds = {scenario.name: scenario.kind for scenario in asked.scenarios}
         missed = done.coverage.not_reached

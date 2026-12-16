@@ -8,20 +8,24 @@ the list doesn't name is left out, whatever it holds, nested objects and lists i
 emails, user and account ids, avatars and text people wrote are never kept. The rules:
 
 - version: kept when it looks like a version or a tag, such as 1.2.16, v1.9.8, n8n@2.4.2 or
-  cli==0.4.37. It has a dotted number, no space and no email. Anything else is left out.
-- time: kept when it is an ISO 8601 date, with or without a time. Anything else is left out.
-- flag: kept when it is true or false. Anything else is left out.
-- count: kept when it is a whole number. Anything else is left out.
-- issue key: kept when it is a Jira key, such as SUP-12. Anything else is left out. A kept key
-  keeps the real project's key before the dash, so a sample names the project, though no person.
+  cli==0.4.37. It has a dotted number, no space and no email.
+- time: kept when it is an ISO 8601 date, with or without a time.
+- flag: kept when it is true or false, as a flag or as text.
+- count: kept when it is a whole number.
+- issue key: kept when it is a Jira key, such as SUP-12. A kept key keeps the real project's key
+  before the dash, so a sample names the project, though no person.
 - the tag again: a release's name is kept only when it is its tag. Any other name becomes the tag,
   since a title is text people wrote.
-- one of: kept when it is one of a few fixed words, such as a Jira status. Anything else becomes
+- one of: kept when it is one of a few fixed words, such as a Jira status. Any other text becomes
   the first of them.
 - text: never kept. Any text becomes a fixed made-up value, since text people wrote may name
   anyone. A link is text too, and it is rebuilt on a made-up place, or becomes a fixed link.
 
-A value longer than its field ever is, such as 80 characters for a version, is left out before
+A value its rule doesn't keep becomes a made-up one of the same type, never a field left out (ADR
+0072). A field left out would look like one the system stopped sending. Nothing and empty text stay
+as they are, since they say nothing about anyone.
+
+A value longer than its field ever is, such as 80 characters for a version, is replaced before
 any pattern reads it, so no value can make a pattern take long.
 
 A value kept that has the shape of a key, such as a long run of letters and digits or a known
@@ -53,6 +57,11 @@ PAGE_ID: Final = "100001"
 PAGE_TITLE: Final = "A page made up for a simulation"
 PAGE_TEXT: Final = "Page text made up for a simulation."
 ISSUE_SUMMARY: Final = "An issue made up for a simulation"
+FAKE_VERSION: Final = "1.2.16"
+FAKE_TIME: Final = "2026-10-28T09:00:00Z"
+FAKE_ISSUE_KEY: Final = "SIM-1"
+FAKE_FLAG: Final = False
+FAKE_COUNT: Final = 3
 SUFFIX: Final = "-rc.1"
 """What "suffix" adds to a version: a pre-release mark, as many tags carry one."""
 LONG_TEXT_LENGTH: Final = 5000
@@ -80,10 +89,11 @@ _KEY_SHAPE: Final = re.compile(
 @dataclass(frozen=True)
 class Shaped:
     """Kept when the value is no longer than `longest` and has this shape, and holds `holds` when
-    it names one, else left out. The length is checked first."""
+    it names one. The length is checked first."""
 
     pattern: re.Pattern[str]
     longest: int
+    fake: str
     holds: re.Pattern[str] | None = None
 
 
@@ -102,6 +112,8 @@ class SameAs:
     """Kept when it is the other field's value, else that value."""
 
     other: str
+    fake: str
+    """What it becomes when the other field isn't there."""
 
 
 @dataclass(frozen=True)
@@ -141,10 +153,10 @@ ALLOW_LISTS: Final[Mapping[AnswerKind, AllowList]] = {
     "github.release": AllowList(
         "A GitHub release",
         {
-            "tag_name": Shaped(_VERSION, 80, _DOTTED),
-            "name": SameAs("tag_name"),
-            "published_at": Shaped(_TIME, 32),
-            "created_at": Shaped(_TIME, 32),
+            "tag_name": Shaped(_VERSION, 80, FAKE_VERSION, _DOTTED),
+            "name": SameAs("tag_name", FAKE_VERSION),
+            "published_at": Shaped(_TIME, 32, FAKE_TIME),
+            "created_at": Shaped(_TIME, 32, FAKE_TIME),
             "html_url": Rebuilt("https://github.com/sample/sample/releases/tag/{}", "tag_name"),
             "prerelease": Flag(),
             "draft": Flag(),
@@ -156,9 +168,9 @@ ALLOW_LISTS: Final[Mapping[AnswerKind, AllowList]] = {
         "A release our Read block read",
         {
             "kind": OneOf(("release",)),
-            "id": Shaped(_VERSION, 80, _DOTTED),
-            "name": SameAs("id"),
-            "published_at": Shaped(_TIME, 32),
+            "id": Shaped(_VERSION, 80, FAKE_VERSION, _DOTTED),
+            "name": SameAs("id", FAKE_VERSION),
+            "published_at": Shaped(_TIME, 32, FAKE_TIME),
         },
         {"suffix": "id", "empty_field": "published_at", "long_text": "name"},
     ),
@@ -177,11 +189,11 @@ ALLOW_LISTS: Final[Mapping[AnswerKind, AllowList]] = {
     "jira.issue": AllowList(
         "A Jira issue",
         {
-            "key": Shaped(_ISSUE_KEY, 30),
+            "key": Shaped(_ISSUE_KEY, 30, FAKE_ISSUE_KEY),
             "fields.summary": Text(ISSUE_SUMMARY),
             "fields.status.name": OneOf(("To Do", "In Progress", "Done")),
-            "fields.created": Shaped(_TIME, 32),
-            "fields.updated": Shaped(_TIME, 32),
+            "fields.created": Shaped(_TIME, 32, FAKE_TIME),
+            "fields.updated": Shaped(_TIME, 32, FAKE_TIME),
         },
         {"empty_field": "fields.status.name", "long_text": "fields.summary"},
     ),
@@ -215,33 +227,54 @@ def _put(item: dict[str, Any], path: str, value: object) -> None:
     where[last] = value
 
 
-def _kept(rule: Rule, value: object, item: Mapping[str, Any]) -> tuple[bool, object]:
-    """Whether the field stays, and with what value. A rule that refers to another field reads
-    it from what is already kept."""
+def _typed_as(value: object, fake: str | int | bool) -> object:
+    """The made-up value, in the type the value came in. A flag or a number that came as text is
+    written out."""
+    match value:
+        case None:
+            return None
+        case str():
+            return fake if isinstance(fake, str) else json.dumps(fake)
+        case bool():
+            return fake if isinstance(fake, bool) else False
+        case int() | float():
+            return 0 if isinstance(fake, str | bool) else fake
+        case list():
+            return []
+        case _:
+            return {}
+
+
+def _kept(rule: Rule, value: object, item: Mapping[str, Any]) -> object:
+    """The value the field keeps, or a made-up one of the same type. A rule that refers to another
+    field reads it from what is already kept."""
+    if value is None or value == "":
+        return value
     match rule:
-        case Shaped(pattern, longest, holds):
-            if not isinstance(value, str) or len(value) > longest:
-                return False, None
-            held = holds is None or holds.search(value) is not None
-            if held and pattern.match(value) and not _EMAIL.search(value):
-                return True, _masked(value)
-            return False, None
         case Flag():
-            return (True, value) if isinstance(value, bool) else (False, None)
+            kept = isinstance(value, bool) or value in ("true", "false")
+            return value if kept else _typed_as(value, FAKE_FLAG)
         case Count():
             whole = isinstance(value, int) and not isinstance(value, bool) and value >= 0
-            return (True, value) if whole else (False, None)
-        case SameAs(other):
+            return value if whole else _typed_as(value, FAKE_COUNT)
+        case Shaped(pattern, longest, fake, holds):
+            if not isinstance(value, str):
+                return _typed_as(value, fake)
+            if len(value) > longest or (holds is not None and holds.search(value) is None):
+                return fake
+            return _masked(value) if pattern.match(value) and not _EMAIL.search(value) else fake
+        case SameAs(other, fake):
             present, own = _at(item, other)
-            return (True, own) if present else (False, None)
+            same = present and isinstance(value, str) and isinstance(own, str) and own
+            return own if same else _typed_as(value, fake)
         case OneOf(words):
-            return True, value if value in words else words[0]
+            return value if value in words else _typed_as(value, words[0])
         case Text(fake):
-            return True, None if value is None else fake
+            return _typed_as(value, fake)
         case Rebuilt(link, other):
             present, own = _at(item, other)
-            ok = present and isinstance(own, str) and own != MASKED
-            return True, link.format(own) if ok else FAKE_LINK
+            ok = present and isinstance(own, str) and own and own != MASKED
+            return _typed_as(value, link.format(own) if ok else FAKE_LINK)
 
 
 def scrub(answer: AnswerKind, items: Iterable[object]) -> tuple[dict[str, Json], ...]:
@@ -259,9 +292,7 @@ def scrub(answer: AnswerKind, items: Iterable[object]) -> tuple[dict[str, Json],
             present, value = _at(given, path)
             if not present:
                 continue
-            stays, value = _kept(rule, value, kept)
-            if stays:
-                _put(kept, path, value)
+            _put(kept, path, _kept(rule, value, kept))
         scrubbed.append({path: kept[path] for path in _order(rules, kept)})
     return tuple(scrubbed)
 
@@ -276,7 +307,8 @@ def vary(
     items: Sequence[Mapping[str, Json]], answer: AnswerKind, variations: Iterable[Variation]
 ) -> tuple[dict[str, Json], ...] | str:
     """The items with each variation made to the newest, which a release check reads first. The
-    others stay as they are. Words when a variation can't be made."""
+    others stay as they are. A field the newest doesn't have, or that isn't text, stays so. Words
+    when a variation can't be made."""
     allow = ALLOW_LISTS[answer]
     wanted = list(variations)
     copied = tuple(cast(dict[str, Json], json.loads(json.dumps(item))) for item in items)
@@ -290,7 +322,9 @@ def vary(
         if path is None:
             what = _WHAT_VARIES[variation]
             return f"{allow.said} has no {what} to vary with “{variation}”."
-        _, value = _at(first, path)
+        there, value = _at(first, path)
+        if not there or not isinstance(value, str | None):
+            continue
         match variation:
             case "suffix":
                 _put(first, path, f"{value or ''}{SUFFIX}")
@@ -396,6 +430,23 @@ MADE_UP: Final[Mapping[AnswerKind, Sample]] = {
 run before anything is recorded."""
 
 
+def made_up_like(real: Sample) -> Sample:
+    """The made-up sample of the same answer, in the shape the real one came in (ADR 0072): only
+    the fields some real item has, each in the type it came as. A field that is empty in every
+    real item keeps its made-up value, since nothing shows its type."""
+    items: list[Mapping[str, Json]] = []
+    for made_up in MADE_UP[real.answer].items:
+        shaped: dict[str, Any] = {}
+        for path in ALLOW_LISTS[real.answer].fields:
+            came = [value for there, value in (_at(item, path) for item in real.items) if there]
+            there, fake = _at(made_up, path)
+            if came and there:
+                typed = next((value for value in came if value not in (None, "")), fake)
+                _put(shaped, path, _typed_as(typed, cast(Any, fake)))
+        items.append(shaped)
+    return Sample(f"{real.id}_shape", real.answer, tuple(items), "made_up", real.block)
+
+
 class RecordedSamples:
     """The samples a simulation may serve: the made-up ones, and those recorded since, each
     scrubbed before it is kept. In memory, as the simulation gateway keeps everything."""
@@ -449,7 +500,8 @@ def record_run(
     samples: RecordedSamples, version: Mapping[str, Any], run_data: Mapping[str, Any]
 ) -> tuple[Sample, ...]:
     """Records what each read block of a version returned in a real run, from n8n's execution
-    data (`resultData.runData`), scrubbed. A block that read nothing, or failed, records nothing."""
+    data (`resultData.runData`), scrubbed. A block that read nothing, or failed, records nothing.
+    An item with none of its answer's fields, such as the error a block passes on, isn't a read."""
     kept: list[Sample] = []
     for node in cast(list[Mapping[str, Any]], version.get("nodes") or []):
         answer = answer_of(node)
@@ -461,9 +513,10 @@ def record_run(
         main = _at(cast(dict[str, Any], last), "data.main")[1] if isinstance(last, dict) else None
         exits = cast(list[Any], main) if isinstance(main, list) else []
         first = cast(list[Any], exits[0]) if exits and isinstance(exits[0], list) else []
-        items: list[object] = [
-            cast(dict[str, object], i).get("json") for i in first if isinstance(i, dict)
-        ]
+        read = [cast(dict[str, Any], i).get("json") for i in first if isinstance(i, dict)]
+        given = [cast(dict[str, Any], item) for item in read if isinstance(item, dict)]
+        fields = ALLOW_LISTS[answer].fields
+        items = [item for item in given if any(_at(item, path)[0] for path in fields)]
         if items:
             kept.append(samples.record(answer, items, "real_run", block=name))
     return tuple(kept)

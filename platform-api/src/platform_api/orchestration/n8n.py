@@ -33,6 +33,7 @@ from platform_api.orchestration.n8n_calls import (
     StillRunning,
     TryLater,
 )
+from platform_api.orchestration.recorded_samples import RecordedSamples, Sample, record_run
 from platform_api.orchestration.workflow_check import (
     ERROR_WORKFLOW,
     pin_for_tests,
@@ -1908,6 +1909,15 @@ class N8nExecutions:
         not say."""
         record = await self._record(execution_id)
         return None if record is None else record.ran
+
+    async def reads(self, execution_id: N8nExecutionId) -> tuple[Sample, ...]:
+        """What each read block returned in the execution, with private details removed (ADR
+        0072). Nothing when n8n no longer holds it. Raises when n8n didn't answer."""
+        held = await self._api.execution_as_held(execution_id)
+        if held is None:
+            return ()
+        run_data = _fields(_at(held.get("data"), "resultData", "runData"))
+        return record_run(RecordedSamples(), _fields(held.get("workflowData")), run_data)
 
 
 @dataclass(frozen=True)

@@ -1,12 +1,12 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Practice replays what a stopped run read, and its made-up data takes the shape the system answers now
 
 Fix it for me repairs 2 of the 7 broken runs in our set that a small fix would cure (`docs/evidence/fix-it-for-me/`, #516). A throwaway version of this design repaired 6 of the 7 on 16 Dec 2026, with the free mock model handing in a fix known to be right. The set measures whether a right fix can be proven, not whether a real model finds it.
 
-It amends ADR 0054, section 6 (recorded samples), and ADR 0055's replay of the stop. It changes nothing about who approves.
+It amends ADR 0054, section 6 (recorded samples), and ADR 0055's replay of the stop. It changes nothing about who approves. The team lead accepted it on 16 Dec 2026.
 
 ## Context
 
@@ -22,8 +22,8 @@ It amends ADR 0054, section 6 (recorded samples), and ADR 0055's replay of the s
 
 1. **The replay serves what the stopped run read.** For each practice run of a fix, platform-api reads the stopped run's execution from the platform's n8n, removes private details with ADR 0054's allow lists, and sends the result with the request. Only `replay_the_stop` uses it.
 2. **The other cases keep made-up data, in the shape of the real read.** Each field the allow list names is there only if the real read had it, and has the type it came with. Their values stay made up, so the cases still try both sides of a condition.
-3. **A value we can't keep becomes a made-up one of the same type.** It is never left out, because a field left out would look like one that moved. The allow lists also keep a yes or no, or a whole number, that comes as text.
-4. **The platform stores nothing new.** n8n already keeps a run's data for 30 days. platform-api reads it when it needs it and keeps no copy. The gateway holds it for one practice run, as it does today.
+3. **A value we can't keep becomes a made-up one of the same type.** It is never left out, because a field left out would look like one that moved. The allow lists also keep a yes or no that comes as text. A whole number that comes as text becomes a made-up one, since it may be an account number. A field that is there and empty stays empty.
+4. **The platform stores nothing new.** n8n already keeps a run's data for 30 days. platform-api reads it when it needs it and keeps no copy. The gateway holds it for one practice run, as it does today. When n8n doesn't answer, the practice run isn't started and can be tried again. It never falls back to made-up data, because the stopped version could then pass and a right fix be thrown away.
 5. **No real data, then as today.** An older run, a block no allow list covers, or a run that stopped before it read anything is replayed with made-up data.
 
 **What leaves the platform's n8n.** Only what ADR 0054 already allows: versions, dates, yes or no values, whole numbers, Jira ticket keys and one of three ticket states. Names, emails, links, titles and any text people wrote never leave. The gateway removes them a second time.
@@ -41,8 +41,10 @@ Offer Fix it for me when a step names a field its data doesn't have. This amends
 ## Consequences
 
 - A fix is still stored only when the stopped version fails the replay, the fix passes every case, the checker passes it, and an Approver approves the deploy.
-- The change is in platform-api alone: `builder/fix_parts.py`, `orchestration/recorded_samples.py` and the practice client. agent-runtime doesn't change.
-- Each simulation of a fix becomes two requests, one for the replay and one for the rest, unless the gateway learns to tie a sample to one case.
+- The change is in platform-api alone: `builder/stopped_reads.py`, `orchestration/recorded_samples.py` and the practice client. agent-runtime doesn't change.
+- A practice run stays one request. It carries two samples for each read, the real one and its made-up twin, and each case names the one it serves. The gateway takes 20 samples, so the first 10 reads of a run are replayed as they were and any others play made-up data.
+- `FIX_REAL_READS` turns it on. It is off unless set, and the local stack sets it on.
+- Refine it, and the practice run on a workflow's own page, still play the old made-up shape. After a fix for a changed type goes live, that page can show cases that stop, though the workflow runs.
 - Steps after an HTTP Request, GitLab or any other block without an allow list still replay on made-up data. Each new system needs its own list.
 - **Before DevNet:** ADR 0054 says samples never come from NCS data. This would be the first use of a live run's reads, so it stays off in DevNet until NCS agrees to the list above.
 

@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import FastAPI
 
@@ -32,19 +33,23 @@ from platform_api.builder.fix_parts import (
     fix_token,
     fix_token_ok,
 )
+from platform_api.builder.stopped_reads import REPLAY_THE_STOP
 from platform_api.monitoring import FixData, FixHandedBackData, FixRefused
 from platform_api.orchestration import (
     DIDNT_ANSWER,
     CoverBlock,
     FailureNote,
     KnownOptions,
+    N8nError,
     NotSimulated,
     PlanOut,
     ResultOut,
+    Sample,
     ScenarioSpec,
     SimulationOut,
     WorkflowPlan,
 )
+from platform_api.orchestration.recorded_samples import RecordedSamples
 from platform_api.orchestration.simulation_model import reach_name
 from platform_api.shared import RunId
 from tests.support import TestClient
@@ -105,6 +110,7 @@ class FakeGateway:
         self.planned: list[Mapping[str, Any]] = []
         self.simulated: list[tuple[Mapping[str, Any], list[ScenarioSpec] | None, bool]] = []
         self.never_propose: list[frozenset[str]] = []
+        self.samples: list[Sample] = []
         self.answer: SimulationOut | NotSimulated = simulation_out(result("happy_path"))
         self.plan_answer: PlanOut | NotSimulated = plan_out()
 
@@ -119,8 +125,10 @@ class FakeGateway:
         *,
         fall_back: bool = False,
         never_propose: frozenset[str] = frozenset(),
+        samples: Sequence[Sample] = (),
     ) -> SimulationOut | NotSimulated:
         self.simulated.append((version, None if scenarios is None else list(scenarios), fall_back))
+        self.samples = list(samples)
         self.never_propose.append(never_propose)
         return self.answer
 
@@ -199,14 +207,32 @@ class FakeRecords:
         self.simulated.append((fix_id, plan, dict(results)))
 
 
+class FakeStopped:
+    """What the stopped run read, or n8n's own failure to say."""
+
+    def __init__(self, *reads: Sample, error: Exception | None = None) -> None:
+        self.reads = reads
+        self.error = error
+
+    async def of_fix(self, fix_id: str) -> Sequence[Sample]:
+        if self.error is not None:
+            raise self.error
+        return self.reads
+
+
 class Parts:
-    def __init__(self, model: bool = False, known: KnownOptions = KNOWN) -> None:
+    def __init__(
+        self,
+        model: bool = False,
+        known: KnownOptions = KNOWN,
+        stopped: FakeStopped | None = None,
+    ) -> None:
         self.gateway = FakeGateway()
         self.model = FakeModel() if model else None
         self.log = FakeLog()
         self.records = FakeRecords()
         layouts = FixLayouts(FakeFacts(known), FakeN8n(), "https://portal.example", ZONE)
-        self.parts = FixParts(layouts, self.gateway, self.model, self.log, self.records)
+        self.parts = FixParts(layouts, self.gateway, self.model, self.log, self.records, stopped)
 
 
 def plan() -> WorkflowPlan:
@@ -311,6 +337,32 @@ async def test_a_gateway_that_does_not_answer_gives_no_scenarios() -> None:
 
 
 # A simulation
+
+
+@pytest.mark.anyio
+async def test_a_simulation_serves_what_the_stopped_run_read() -> None:
+    release = {"kind": "release", "id": "9.8.7", "name": "9.8.7"}
+    stopped = RecordedSamples().record(
+        "read.release", [release], "real_run", block="Read new releases"
+    )
+    parts = Parts(stopped=FakeStopped(stopped))
+    replay = ScenarioSpec(kind="happy_path", name=REPLAY_THE_STOP)
+    asked = asked_simulation().model_copy(update={"scenarios": [replay]})
+    await parts.parts.simulate(FIX, asked)
+    [(_, scenarios, _)] = parts.gateway.simulated
+    assert scenarios is not None
+    assert scenarios[0].reads["Read new releases"].sample == stopped.id
+    assert [s.origin for s in parts.gateway.samples] == ["real_run", "made_up"]
+
+
+@pytest.mark.anyio
+async def test_a_simulation_waits_when_n8n_can_t_say_what_the_stopped_run_read() -> None:
+    """With made-up data instead, the stopped version could pass, and a right fix be thrown away."""
+    for error in (N8nError("n8n answered 503", 503), httpx.ConnectError("no answer")):
+        parts = Parts(stopped=FakeStopped(error=error))
+        done = await parts.parts.simulate(FIX, asked_simulation())
+        assert done == NotSimulated(DIDNT_ANSWER, again=True)
+        assert parts.gateway.simulated == []
 
 
 @pytest.mark.anyio
