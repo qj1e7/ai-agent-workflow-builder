@@ -1155,7 +1155,7 @@ label.ap-opt { cursor: pointer; }
 .ap-ask .c-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .pt[data-s="note"] .ic { background: var(--sunk); color: var(--text-2); }
 
-/* One decision card, the same lines in the app and in Teams (ADR 0075, proposed) */
+/* One decision card, the same lines in the app, the Teams channel and the practice drawer (ADR 0075) */
 .dc { display: grid; gap: 12px; padding: 16px 18px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-1); min-width: 0; align-content: start; }
 .tdrawer .dc { margin: 16px 18px; }
 .dc .meta { color: var(--text-2); font-size: var(--fs-small); }
@@ -1303,13 +1303,25 @@ label.ap-opt { cursor: pointer; }
   </section>
 
   <section class="read dcb" aria-labelledby="h-dc">
-    <h2 id="h-dc">One decision card, 17 Dec 2026 (proposed, ADR 0075)</h2>
-    <p class="muted small">The same lines in the app and in Teams. Press a button on a card, or pick a state. The Teams drawer in the window above draws its deploy cards the same way.</p>
+    <h2 id="h-dc">One decision card, 17 Dec 2026 (ADR 0075, not built yet)</h2>
+    <p class="muted small">The same lines in the app, in the app’s practice Teams drawer and in the Teams channel. Press a button on a card, or pick a state. The drawer in the window above draws its cards the same way.</p>
     <div class="demo">
       <div class="ctl"><span class="lbl" id="dck-l">Asks about</span><div class="seg" id="dcKind" role="group" aria-labelledby="dck-l"><button type="button" data-dck="deploy">A deploy to live</button><button type="button" data-dck="run">A run’s approval step</button></div></div>
       <div class="ctl"><span class="lbl" id="dcs-l">State</span><div class="seg" id="dcState" role="group" aria-labelledby="dcs-l"><button type="button" data-dcs="waiting">Waiting</button><button type="button" data-dcs="reminder">Reminder</button><button type="button" data-dcs="first">One of two approved</button><button type="button" data-dcs="approved">Approved</button><button type="button" data-dcs="refused">Refused</button><button type="button" data-dcs="expired">Expired</button><button type="button" data-dcs="old">Already answered</button></div></div>
     </div>
     <div class="cols" id="dcCols"></div>
+    <ul>
+      <li>The buttons stay where they are today. The practice drawer is part of our own app, so an Approver who may decide keeps Approve and Decline there on a run’s card. A deploy is decided on its page.</li>
+      <li>When a run brings items to read, the drawer has no Approve or Decline. It sends the Approver to the page, where each item shows in full.</li>
+      <li>“Already answered” is what a page or a drawer left open says when someone presses it late. Nothing changes.</li>
+      <li>The AI summary has its own box under the lines that code writes. It is help, never the check.</li>
+    </ul>
+  </section>
+
+  <section class="read dcb" aria-labelledby="h-oc">
+    <h2 id="h-oc">A button in Teams that acts, 17 Dec 2026 (proposed, ADR 0077)</h2>
+    <p class="muted small">Not built, and nothing starts before the team lead answers the three questions in ADR 0077. Until then every card in real Teams has only “Open in AI Workflow Builder”. This card follows the two choices above.</p>
+    <div class="cols" id="ocCols"></div>
     <h2 id="h-sc">The card of a stopped workflow</h2>
     <div class="demo">
       <div class="ctl"><span class="lbl" id="scn-l">What can help</span><div class="seg" id="scNext" role="group" aria-labelledby="scn-l"><button type="button" data-scn="retry">Retry</button><button type="button" data-scn="fix">Fix it for me</button><button type="button" data-scn="pause">Pause</button></div></div>
@@ -1317,15 +1329,13 @@ label.ap-opt { cursor: pointer; }
     </div>
     <div class="cols" id="scCols"></div>
     <ul>
-      <li>Only a person’s own chat has a button that acts, and only once the team has set up the Teams app. Until then every Teams card has only “Open in AI Workflow Builder”.</li>
-      <li>A run’s approval step is decided in the app, where every item shows in full. Declining is there too, because it needs a reason.</li>
-      <li>“Already answered” is what an old card says when someone presses it late. Nothing changes.</li>
-      <li>The AI summary has its own box under the lines that code writes. It is help, never the check.</li>
+      <li>Only a person’s own chat would have a button that acts, and only once the team has set up the Teams app.</li>
+      <li>A run’s approval step is never decided in real Teams. Declining a deploy stays on its page, because it needs a reason.</li>
     </ul>
   </section>
 
   <section class="read" aria-labelledby="h-nb">
-    <h2 id="h-nb">When nobody answers, 17 Dec 2026 (proposed, ADR 0076)</h2>
+    <h2 id="h-nb">When nobody answers, 17 Dec 2026 (ADR 0076, not built yet)</h2>
     <ul>
       <li>Open Settings, People as Alice. “When nobody answers” sits under the approval choices. Pick when the first reminder goes, and tick who is a backup Approver.</li>
       <li>As Bob, who isn’t an Admin, it only says what is set.</li>
@@ -4008,8 +4018,8 @@ function turnOn(c) {
 /* ---------- Teams practice drawer ---------- */
 /* A deploy approval in Teams leads with what the workflow reads and changes, and what looks risky, then the decision (ADR 0061, proposed). */
 const andList = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || 'nothing');
-/* A deploy card in Teams. The Approver's own chat has Approve and deploy. The channel has Open in AI Workflow Builder only, so nobody decides in front of the team (ADR 0061). */
-/* One decision card (ADR 0075, proposed). Every place draws these lines in this order, and none writes a sentence of its own. `acts` are the buttons this person has in this place. */
+/* A deploy card in Teams. The Approver's own chat has Approve and deploy, which isn't built and waits for the team lead (ADR 0077, proposed). The channel has Open in AI Workflow Builder only, so nobody decides in front of the team (ADR 0061). */
+/* One decision card (ADR 0075). Every place draws these lines in this order, and none writes a sentence of its own. `acts` are the buttons this person has in this place. */
 function dcHTML({ title, pill, by, lines, ai, now, ok, meta }, acts = '', attrs = '') {
   return `<article class="dc" aria-label="${esc(title)}" ${attrs}>${meta ? `<p class="meta"><b>AI Workflow Builder</b> · ${meta}</p>` : ''}<div class="dc-h"><b>${title}</b><span class="pill" data-s="${pill[1]}">${pill[0]}</span></div><p class="small muted dc-by">${by}</p>
   <dl class="dc-l">${lines.filter(([, v]) => v).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${ai ? `<div class="dc-ai"><b>AI summary, to help you read</b>${ai}</div>` : ''}${now ? `<p class="dc-now" tabindex="-1"${ok ? ' data-s="ok"' : ''}>${now}</p>` : ''}${acts ? `<div class="c-act">${acts}</div>` : ''}</article>`;
@@ -4019,7 +4029,7 @@ const dcBtn = (data, word, ghost) => `<button class="btn${ghost ? ' ghost' : ''}
 const DC_OPEN = 'Open in AI Workflow Builder';
 const dcRisk = (high, notes) => [high ? `<span class="hi">High risk: ${high}.</span>` : '', ...notes.map((t) => `${t}.`)].filter(Boolean).join('<br>') || 'Nothing looks risky.';
 const DC_TWO = 'Two, one after the other.';
-const dcCant = (who) => `${who} can’t, because ${who === 'Alice' ? 'she' : 'he'} made it.`;
+const dcCant = (who) => `${who} can’t, because it is their own work.`;
 const DC_ENDS = 'After 2 working days. If nobody answers, nothing goes live.';
 function pDeployMsg(d, where) {
   const jira = d.then === 'jira';
@@ -4090,13 +4100,14 @@ function teamsHTML() {
   const chat = own ? `<p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0">${nw(`Chat · AI Workflow Builder · signed in as ${bob ? 'Bob' : 'Alice'}`)}</p>${own}` : '';
   const alerts = alertMsg('channel');
   const waiting = W.appr === 'waiting' || W.appr === 'approved' || W.appr === 'declined';
-  /* A run's approval step is decided in the app, where every item shows in full, so its card here only opens it (ADR 0075, proposed). */
+  /* The drawer is our own app, so an Approver who may decide keeps Approve and Decline under a run's card (ADR 0036). The real channel's card only opens the app. */
+  const decider = W.user === 'bob' && W.appr === 'waiting';
   const said = { approved: 'Approved by Bob at 9:04.', declined: 'Declined by Bob at 9:04. Nothing was written.' }[W.appr] || '';
   const runCard = !waiting ? '' : dcHTML({
     title: 'FastAPI release check: approve its next steps', meta: '09:01', by: 'Alice started it at 9:01.', pill: { approved: DC_PILL.ok, declined: DC_PILL.no }[W.appr] || DC_PILL.wait,
-    lines: [['Next', 'Creates 1 Jira ticket in MOCK: Upgrade FastAPI from 0.115.2 to 0.121.0.'], ['Records', '1 ticket.'], ['Approvers', 'One. Alice can’t, because she started it.'], ['Ends', said ? '' : 'After 2 working days. If nobody answers, nothing is written.']],
+    lines: [['Next', 'Creates 1 Jira ticket in MOCK: Upgrade FastAPI from 0.115.2 to 0.121.0.'], ['Records', '1 ticket.'], ['Approvers', `One. ${dcCant('Alice')}`], ['Ends', said ? '' : 'After 2 working days. If nobody answers, nothing is written.']],
     now: said, ok: W.appr === 'approved',
-  }, said ? '' : dcBtn('data-topen', DC_OPEN));
+  }, said ? '' : `${decider ? '<button class="btn approve" type="button" data-tclose-after>Approve</button><button class="btn ghost decline" type="button" data-tclose-after>Decline</button>' : ''}${dcBtn('data-topen', DC_OPEN, decider)}`);
   return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
   ${chat}
   <p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0"># Release checks · signed in as ${W.user === 'bob' ? 'Bob' : 'Alice'}</p>
@@ -5538,7 +5549,7 @@ function defsHTML() {
   <ul class="rows defs">${rows}</ul>
   ${DEFLOG.length ? `<section class="pv-sec" style="margin-top: 24px"><h4>${nw('Changes')}</h4><ul class="rows">${[...DEFLOG].reverse().map((x) => `<li><span><b>${nw('Records before an Approver is asked')}</b><span class="s">${nw(`Moved to ${x.to} records. By ${x.by}, ${x.at}.`)}</span></span><span></span><span></span></li>`).join('')}<li><span><b>${nw('Records before an Approver is asked')}</b><span class="s">${nw('20 records, since the platform was set up.')}</span></span><span></span><span></span></li></ul></section>` : ''}`;
 }
-/* When nobody answers (ADR 0076, proposed): when the first reminder goes, and which Approvers are asked only then. An Admin changes both. */
+/* When nobody answers (ADR 0076): when the first reminder goes, and which Approvers are asked only then. An Admin changes both. */
 const NB_AFTER = ['2 working hours', '4 working hours', '1 working day'];
 let NB = { after: NB_AFTER[1], backups: ['Dan'], said: '' };
 function nobodyHTML() {
@@ -6192,6 +6203,7 @@ app.addEventListener('click', (e) => {
   if (pick('[data-panyway]')) { quiet(setupDraft(pick('[data-parts]'), true)); return; }
   if (pick('[data-pappr]')) { quiet(pApprove(pick('[data-pappr]').dataset.pappr)); return; }
   if (pick('[data-topen]')) { closeTeams(); quiet(openView('appr')); return; }
+  if (pick('[data-tclose-after]')) { const ok = pick('.approve'); closeTeams(); if (ok) quiet(approve()); else decline(); return; }
   if (pick('[data-focus-box]')) { cin.focus(); return; }
   if (pick('[data-lcchange]')) { quiet(lcChange()); return; }
   if (pick('[data-lcagain]')) { quiet(runNow(pick('[data-lcagain]').dataset.lcagain)); return; }
@@ -6387,11 +6399,11 @@ $('#erinOk').addEventListener('click', () => { if (APPR.wait) { const to = APPR.
 app.addEventListener('change', (e) => {
   const { nbafter, nbwho } = e.target.dataset || {};
   if (!nbafter && !nbwho) return;
-  NB = { ...NB, said: 'Saved. It counts from the next request.', ...(nbafter ? { after: nbafter } : { backups: ['Bob', 'Dan'].filter((n) => (n === nbwho ? e.target.checked : NB.backups.includes(n))) }) };
+  NB = { ...NB, said: nbafter ? 'Saved. It counts from the next request.' : 'Saved. The other Admins are told.', ...(nbafter ? { after: nbafter } : { backups: ['Bob', 'Dan'].filter((n) => (n === nbwho ? e.target.checked : NB.backups.includes(n))) }) };
   refresh();
   vis(nbafter ? `[data-nbafter="${nbafter}"]` : `[data-nbwho="${nbwho}"]`)?.focus();
 });
-/* The board of the decision card and the stopped workflow's card (ADR 0075, proposed). Each column draws the same facts. */
+/* The boards of the decision card (ADR 0075), and of the cards a button in Teams would act on (ADR 0077, proposed). Each column draws the same facts. */
 let DCS = { kind: 'deploy', state: 'waiting' };
 let SCS = { next: 'retry', after: 'new' };
 const DC_FACTS = {
@@ -6401,9 +6413,9 @@ const DC_FACTS = {
       ['Risk', dcRisk('“Remove from GitLab” changes who has access', ['Posts names from what the run read'])], ['Records', 'Every run asks 2 Approvers, whatever the number.']],
   },
   run: {
-    title: 'Access review: approve its next steps', by: 'Its schedule started it on Monday at 10:00.', none: 'Nothing was removed.', ends: 'nothing is removed.', then: 'The run goes on.',
-    lines: [['Next', '“Remove from GitLab” removes 3 people from every project.'], ['Risk', dcRisk('“Remove from GitLab” changes who has access', [])], ['Records', '3 accounts.']],
-    ai: 'Three people on the leavers page still have a GitLab account. All three left this quarter.',
+    title: 'Kubernetes release check: approve its next steps', by: 'Its schedule started it on Monday at 10:00. Alice set it up.', none: 'Nothing was written.', ends: 'nothing is written.', then: 'It is creating the ticket.',
+    lines: [['Next', 'Creates 1 Jira ticket in MOCK: Upgrade Kubernetes from 1.34.2 to 1.35.0.'], ['Risk', dcRisk('', [])], ['Records', '1 ticket.']],
+    ai: 'Kubernetes 1.35.0 is out, and the team runs 1.34.2.',
   },
 };
 const DC_NOW = {
@@ -6412,7 +6424,7 @@ const DC_NOW = {
   first: () => ['wait', 'Dan approved it first, at 11:05. It needs a second Approver.'],
   mine: () => ['wait', 'Bob approved it first, at 11:20. It needs a second Approver.'],
   approved: (f) => ['ok', `Approved by Dan at 11:05 and Bob at 11:20. ${f.then}`],
-  refused: (f) => ['no', `Declined by Bob at 11:20: Wrong project. ${f.none}`],
+  refused: (f) => ['no', `Declined by Bob at 11:20: Wrong project or channel. ${f.none}`],
   expired: (f) => ['off', `Nobody answered in time. ${f.none}`],
   old: () => ['ok', 'Dan approved this at 11:05, and Erin at 11:12. Your press changed nothing.'],
 };
@@ -6422,16 +6434,19 @@ function dcBoard() {
   const open = ['waiting', 'reminder', 'first'].includes(DCS.state);
   const run = DCS.kind === 'run';
   const ended = !open && DCS.state !== 'mine';
-  const card = { ...f, pill: DC_PILL[tone], ok: tone === 'ok', now, lines: [...f.lines, ['Approvers', `${DC_TWO}${run ? ' Alice can’t, because the workflow is hers.' : ` ${dcCant('Alice')}`}`], ['Ends', ended ? '' : `Wednesday at 10:00. If nobody answers, ${f.ends}`]] };
+  const card = { ...f, pill: DC_PILL[tone], ok: tone === 'ok', now, lines: [...f.lines, ['Approvers', `${DC_TWO} ${dcCant('Alice')}`], ['Ends', ended ? '' : `Wednesday at 10:00. If nobody answers, ${f.ends}`]] };
   const word = run ? 'Approve' : DCS.state === 'first' ? 'Approve and deploy' : 'Approve and ask a second';
   const link = (ghost) => dcBtn('data-dcopen', DC_OPEN, ghost);
   const yes = open ? dcBtn('data-dcyes', word) : '';
+  const no = open ? dcBtn('data-dcno', 'Decline', true) : '';
   const meta = { reminder: 'Monday 14:00' }[DCS.state] || 'Monday 10:00';
-  $('#dcCols').innerHTML = [
-    ['In the app', dcHTML(card, open ? `${yes}${dcBtn('data-dcno', 'Decline', true)}` : '')],
-    ['Bob’s own chat in Teams', dcHTML({ ...card, meta }, run ? link(false) : `${yes}${link(open)}`)],
+  const cols = (l) => l.map(([h, c]) => `<div class="col"><h3>${h}</h3>${c}</div>`).join('');
+  $('#dcCols').innerHTML = cols([
+    ['In the app', dcHTML(card, `${yes}${no}`)],
+    ['The app’s practice Teams drawer', dcHTML({ ...card, meta }, run ? `${yes}${no}${link(open)}` : link(false))],
     ['The channel in Teams', dcHTML({ ...card, meta }, link(false))],
-  ].map(([h, c]) => `<div class="col"><h3>${h}</h3>${c}</div>`).join('');
+  ]);
+  $('#ocCols').innerHTML = cols([['Bob’s own chat in Teams', dcHTML({ ...card, meta }, run ? link(false) : `${yes}${link(open)}`)]]);
   press($('#dcKind'), 'data-dck', DCS.kind);
   press($('#dcState'), 'data-dcs', DCS.state === 'mine' ? 'first' : DCS.state);
 }
@@ -6449,13 +6464,14 @@ function scBoard() {
   press($('#scNext'), 'data-scn', SCS.next);
   press($('#scAfter'), 'data-sca', SCS.after);
 }
-/* A press on either card moves both, as one record does. The focus goes to what the same card now says. */
-function dcTo(state, col) { DCS = { ...DCS, state }; dcBoard(); if (col >= 0) $$('#dcCols .dc-now')[col]?.focus(); }
+/* A press on one card moves them all, as one record does. The focus goes to what the same card now says. */
+const DC_CARDS = '#dcCols .col, #ocCols .col';
+function dcTo(state, col) { DCS = { ...DCS, state }; dcBoard(); if (col >= 0) $('.dc-now', $$(DC_CARDS)[col])?.focus(); }
 $('#dcKind').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { DCS = { kind: b.dataset.dck, state: 'waiting' }; dcBoard(); } });
 $('#dcState').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) dcTo(b.dataset.dcs); });
-$('#dcCols').addEventListener('click', (e) => {
+for (const id of ['#dcCols', '#ocCols']) $(id).addEventListener('click', (e) => {
   if (e.target.closest('[data-dcopen]')) { const c = $('#dcCols .dc'); c.tabIndex = -1; c.focus(); return; }
-  const col = $$('#dcCols .col').indexOf(e.target.closest('.col'));
+  const col = $$(DC_CARDS).indexOf(e.target.closest('.col'));
   if (e.target.closest('[data-dcyes]')) dcTo(DCS.state === 'first' ? 'approved' : 'mine', col);
   if (e.target.closest('[data-dcno]')) dcTo('refused', col);
 });

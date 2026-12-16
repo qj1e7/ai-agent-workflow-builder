@@ -66,15 +66,15 @@ This replaces the On and Off switch in every section below. Where one of them sa
 
 Where to click: play "Alice moves to Ask by risk", then press "Erin confirms".
 
-## One decision card, and what happens when nobody answers, 17 Dec 2026 (proposed, ADR 0075 and ADR 0076)
+## One decision card, 17 Dec 2026 (ADR 0075)
 
-Status: **proposed, not built.** Today the app's approval page and the Teams card are drawn apart, and every Teams card has one button, "Open in AI Workflow Builder".
+Status: **accepted, not built yet.** Today the app's approval page and the Teams card are written apart.
 
-**The card.** An approval request says the same lines in the same order in the app and in Teams: what will happen, what changed, the risk and why, how many records, who approves, and when it ends. Code writes them. The AI summary has its own box under them.
+An approval request says the same lines in the same order in the app, in the app's practice Teams drawer and in the Teams channel: what will happen, what changed, the risk and why, how many records, who approves, and when it ends. Code writes them. The AI summary has its own box under them.
 
 | State | What the card says | Buttons |
 |---|---|---|
-| Waiting | "Waiting for approval", as its tag | Approve, and Decline in the app |
+| Waiting | "Waiting for approval", as its tag | As the list below says |
 | Reminder | "Reminder: still waiting for an Approver." | The same |
 | One of two approved | "Dan approved it first, at 11:05. It needs a second Approver." | The same, for the second Approver |
 | Approved | Who approved, when, and what became of it | None |
@@ -82,12 +82,26 @@ Status: **proposed, not built.** Today the app's approval page and the Teams car
 | Expired | "Nobody answered in time. Nothing went live." | None |
 | Already answered | Who answered, and "Your press changed nothing." | None |
 
-- **Which buttons act in Teams.** Approve and deploy, only in the Approver's own chat and only for a deploy. A run's approval step opens the app, where every item shows in full, so its card in the Teams drawer has no Approve or Decline any more. Declining is always in the app. The channel's card only opens the app.
-- **A stopped workflow.** The card in an Operator's own chat has one button: Retry, Fix it for me or Pause. An old card says "It has run again since. Open it to see where it stands."
-- **When nobody answers.** Settings, People has "Remind after" and "Backup Approvers". An Admin changes them, and everyone else reads one sentence that says what is set.
-- **Not redrawn.** The Approver's page in the sketch keeps its older layout. Where its order or words differ from this card, the card wins once ADR 0075 is accepted. The access review's card in the Teams drawer is unchanged too.
+- **The buttons stay where they are today.** The app's page has Approve and Decline. The practice drawer is part of our own app, so a run's card there keeps Approve and Decline for an Approver who may decide (ADR 0036). When a run brings items to read, the drawer sends the Approver to the page instead. The channel's card only opens the app.
+- **Not redrawn.** The Approver's page in the sketch keeps its older layout. Where its order or words differ from this card, the card wins. The access review's card in the Teams drawer is unchanged too.
 
-Where to click: the two boards under the app window. Press a button on one card and the others follow. For the setting, open Settings, People as Alice and then as Bob. The drawer shows the card in place when you play "Bob approves a set-up".
+Where to click: the first board under the app window. Press a button on one card and the others follow. The drawer shows a run's card with its buttons when you view as Bob while the FastAPI run waits.
+
+## When nobody answers, 17 Dec 2026 (ADR 0076)
+
+Status: **accepted, not built yet.** Settings, People has "Remind after" and "Backup Approvers". An Admin changes them, and everyone else reads one sentence that says what is set. When one Admin marks a backup, the other Admins are told.
+
+Where to click: open Settings, People as Alice and then as Bob.
+
+## A button in Teams that acts, 17 Dec 2026 (proposed, ADR 0077)
+
+Status: **proposed, not built.** Nothing starts before the team lead answers the three questions in ADR 0077. Until then every card in real Teams has one button, "Open in AI Workflow Builder".
+
+- **A deploy.** Approve and deploy, only in the Approver's own chat. The Teams drawer has drawn it in Bob's chat since 3 Dec 2026, and the app doesn't have it.
+- **A run's approval step** is never decided in real Teams. Declining a deploy stays on its page.
+- **A stopped workflow.** The card in an Operator's own chat would have one button: Retry, Fix it for me or Pause. An old card says "It has run again since. Open it to see where it stands."
+
+Where to click: the second board under the app window, or play "Bob approves a set-up" for the drawer.
 
 ## Ask above a number, 16 Dec 2026 (ADR 0070, section 5)
 
@@ -556,7 +570,7 @@ Gone from the sketch: "Send for approval", "Flags to accept", "Tick each one, an
 
 Open questions for the team lead, besides ADR 0061's own:
 
-- Principle 6 says nobody decides inside Teams, yet the Teams drawer has shown Approve on a run card since 26 Nov. The deploy card follows the drawer, with "Approve and deploy". Keep it, or offer only "Open in AI Workflow Builder"? (ADR 0075 proposes an answer: a deploy may be approved there, a run's step may not.)
+- Principle 6 says nobody decides inside Teams, yet the Teams drawer has shown Approve on a run card since 26 Nov. The deploy card follows the drawer, with "Approve and deploy". Keep it, or offer only "Open in AI Workflow Builder"? (A run's card keeps Approve in the drawer, because the drawer is our own app. Whether a deploy may be approved from real Teams is question a of ADR 0077.)
 - "Put back the approved version" reads wrong for a version deployed while approval was off. "Put back the deployed version"?
 - Should turning approval off need a second Approver to confirm, as a new Approver does today?
 
