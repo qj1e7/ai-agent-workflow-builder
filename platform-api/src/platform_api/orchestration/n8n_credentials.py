@@ -68,6 +68,8 @@ MAKE_AGAIN = timedelta(hours=1)
 """A key n8n would not take is tried again this often, with the same data."""
 TEST_DAILY = timedelta(days=1)
 """How often the sweep tests each key again, so Settings, Systems says whether it still works."""
+NO_LONGER_GIVEN: Final = "The platform’s settings no longer give this key."
+"""Why the platform holds none, from the start that finds it until the next sweep."""
 TRYING = "wab-t-"
 """The id a key under test starts with, for the moment it exists. The sweep never runs then."""
 TRY_AGAIN_SAID: Final = ("Expression timed out", "EAI_AGAIN")
@@ -487,21 +489,28 @@ class PlatformKeys:
         """Each key Key Vault gives through the platform's settings becomes its system's System
         key, with its fixed id from before, unless an Operator has added that system: theirs is
         the one in use. Its address is where platform-api reads the system with it. One the
-        settings no longer give loses its record, so the next sweep deletes it from n8n.
+        settings no longer give keeps its record until the next sweep deletes it from n8n, so
+        nothing reads the system at another place while the record still names this one.
 
-        The settings history says each key that came or went. Some systems are read at the same
-        address with no key, so nothing else would show it."""
+        The settings history says each key that came or went, once. Some systems are read at the
+        same address with no key, so nothing else would show it."""
         async with self._db.transaction("orchestration") as uow:
             rows = await (
-                await uow.conn.execute("SELECT system, source FROM orchestration.system_keys")
+                await uow.conn.execute(
+                    "SELECT system, source, refused FROM orchestration.system_keys"
+                )
             ).fetchall()
-            had = {row["system"]: row["source"] for row in rows}
-            for system, source in had.items():
-                if source == "settings" and system not in self._keys:
+            going = {row["system"] for row in rows if row["refused"] == NO_LONGER_GIVEN}
+            for row in rows:
+                system = row["system"]
+                if row["source"] == "settings" and system not in {*self._keys, *going}:
                     await uow.conn.execute(
-                        "DELETE FROM orchestration.system_keys WHERE system = %s", (system,)
+                        "UPDATE orchestration.system_keys SET refused = %s, n8n_created_at = NULL,"
+                        " n8n_updated_at = NULL WHERE system = %s",
+                        (NO_LONGER_GIVEN, system),
                     )
                     await _note(uow, LineKind.KEY_REMOVED, system)
+            had = {row["system"] for row in rows} - going
             for system in self._keys:
                 await self._seed(uow, system)
                 if system not in had:
@@ -534,7 +543,8 @@ class PlatformKeys:
             "INSERT INTO orchestration.system_keys (id, system, kind, checked_at, source,"
             " address, account, added_at) VALUES (%s, %s, %s, %s, 'settings', %s, %s, %s)"
             " ON CONFLICT (system) DO UPDATE SET kind = EXCLUDED.kind,"
-            " address = EXCLUDED.address, account = EXCLUDED.account"
+            " address = EXCLUDED.address, account = EXCLUDED.account,"
+            " refused = nullif(system_keys.refused, %s)"
             " WHERE system_keys.source = 'settings'",
             (
                 SETTINGS_IDS[system],
@@ -544,6 +554,7 @@ class PlatformKeys:
                 address,
                 account,
                 uow.now,
+                NO_LONGER_GIVEN,
             ),
         )
 
@@ -590,12 +601,17 @@ class PlatformKeys:
 
     async def _ensure(self, home: str, listed: Sequence[N8nCredential]) -> None:
         """Makes each System key n8n does not hold, and makes anew one with new data or another
-        name."""
+        name. A key Key Vault no longer gives through the settings is deleted, with its record."""
         assert self._api is not None
         held = {c.id: c.name for c in listed}
         async with self._db.connection("orchestration") as conn:
             rows = await (await conn.execute(_ROW + " ORDER BY system")).fetchall()
         for row in rows:
+            if row["source"] == "settings" and row["system"] not in self._keys:
+                if row["id"] in held:
+                    await self._api.delete_credential(row["id"])
+                await self._forget(row["id"])
+                continue
             try:
                 data = await self._full_data(row)
                 if data is None:
@@ -716,6 +732,10 @@ class PlatformKeys:
         if not bound:
             log.warning("%s's key can't be held to its host, so only its own blocks get it", name)
         return bound
+
+    async def _forget(self, key: str) -> None:
+        async with self._db.transaction("orchestration") as uow:
+            await uow.conn.execute("DELETE FROM orchestration.system_keys WHERE id = %s", (key,))
 
     async def plant(self) -> str | None:
         """The daily self-test: a key the platform does not record as its own, in its own

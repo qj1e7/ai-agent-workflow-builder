@@ -174,6 +174,27 @@ async def test_a_key_the_platform_s_settings_stop_giving_is_in_the_history_befor
     assert "wab-slack-send" not in n8n.credentials
 
 
+async def test_a_key_taken_away_then_given_back_before_a_sweep_is_said_once_each(ts: Lab):
+    """The platform may start more than once before a sweep goes round."""
+    n8n = FakeN8n()
+    await starts(ts, n8n, {"slack": SLACK_GIVEN})
+    gone = ("Slack", ("removed",), None)
+    for gives, noted in (
+        (False, [gone, ADDED]),
+        (False, [gone, ADDED]),
+        (True, [ADDED, gone, ADDED]),
+        (True, [ADDED, gone, ADDED]),
+    ):
+        given: dict[KeySystem, N8nKey] = {"slack": SLACK_GIVEN} if gives else {}
+        keys = PlatformKeys(ts.db, api_for(n8n), given, SEALED, home)
+        await keys.adopt()
+        assert await said(ts.db) == noted
+        assert await keys.made() == {}
+    await keys.sweep()
+    assert set(await keys.made()) == {"wab-slack-send"}
+    assert await said(ts.db) == [ADDED, gone, ADDED]
+
+
 async def test_a_token_renewed_in_the_platform_s_settings_is_in_the_history_once(ts: Lab):
     n8n = FakeN8n()
     await starts(ts, n8n, {"slack": SLACK_GIVEN})
