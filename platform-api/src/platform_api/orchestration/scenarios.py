@@ -26,7 +26,7 @@ never as passed.
 """
 
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Final, Literal, Self, cast
 
@@ -223,6 +223,8 @@ class SimulationPlan:
     forks: Mapping[str, Fork] = field(default_factory=dict[str, Fork])
     """Each block with a way to an Ask an Approver step and an exit that leads straight to a
     block with none: where a run can turn away from the approval step, as an IF's other exit."""
+    fed_by: Mapping[str, frozenset[str]] = field(default_factory=dict[str, frozenset[str]])
+    """The blocks wired straight into each block."""
 
     def having(self, role: Role) -> tuple[PlanBlock, ...]:
         return tuple(block for block in self.blocks if block.role == role)
@@ -295,6 +297,12 @@ def plan_of(
         writes,
         frozenset(g.ask for g in guarded if g.asks_with_nothing_proposed),
         _forks({b.name for b in blocks if b.role == "ask"}, nodes, connections),
+        {
+            name: frozenset(
+                source for source in nodes for ts in _exits(source, connections) if name in ts
+            )
+            for name in nodes
+        },
     )
 
 
@@ -635,6 +643,9 @@ class Staged:
     """Whether any block plays what the kind is about. When none can, it is not run."""
     plays: tuple[Played, ...] = ()
     """How it played each block other than as recorded, in the version's order."""
+    true_to_life: frozenset[str] = frozenset()
+    """The blocks whose output has every field it has in a real run, so a field a step names that
+    isn't there is one the system doesn't send (ADR 0064)."""
 
 
 def _items(
@@ -716,7 +727,41 @@ def stage(spec: ScenarioSpec, plan: SimulationPlan, samples: RecordedSamples) ->
         asks_with_nothing_proposed=sorted(plan.asks_with_nothing_proposed),
     )
     plays = _plays(filled, plan)
-    return Staged(spec.kind, spec.name, gateway, pins, github, tuple(not_tried), played, plays)
+    served = {b.name: _sample_of(filled.reads[b.name], b, samples) for b in plan.reads}
+    whole = {name for name, sample in served.items() if sample is not None and sample.whole}
+    return Staged(
+        spec.kind,
+        spec.name,
+        gateway,
+        pins,
+        github,
+        tuple(not_tried),
+        played,
+        plays,
+        true_to_life=_true_to_life(plan, whole),
+    )
+
+
+def _true_to_life(plan: SimulationPlan, whole: Collection[str]) -> frozenset[str]:
+    """The reads that serve every field, and n8n's own blocks that only pass on what such reads
+    gave, as an IF or a Set does. An Agent, a stand-in and the gateway's other answers hold fewer
+    fields than the real ones do, and so does every block after them."""
+    short = {
+        block.name
+        for block in plan.blocks
+        if block.name not in whole
+        and (block.role != "other" or block.mode == "pinned" or not plan.fed_by.get(block.name))
+    }
+    grew = True
+    while grew:
+        after = {
+            block.name
+            for block in plan.blocks
+            if block.name not in short | set(whole) and plan.fed_by[block.name] & short
+        }
+        short |= after
+        grew = bool(after)
+    return frozenset(block.name for block in plan.blocks) - short
 
 
 def _plays(filled: ScenarioSpec, plan: SimulationPlan) -> tuple[Played, ...]:

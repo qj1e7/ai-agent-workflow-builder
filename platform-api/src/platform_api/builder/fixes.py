@@ -39,6 +39,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, LiteralString, Protocol, cast
 
+import httpx
 from pydantic import Field, JsonValue, ValidationError
 
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
@@ -85,7 +86,7 @@ from platform_api.builder.explain import TooLongToSmooth, Wordings, to_smooth, v
 from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall, fix_token
 from platform_api.builder.kept_keys import keys_kept_out
 from platform_api.builder.lifecycle import is_paused, lifecycle_of
-from platform_api.builder.stopped_reads import REPLAY_THE_STOP
+from platform_api.builder.stopped_reads import REPLAY_THE_STOP, StoppedReads
 from platform_api.builder.versions import authors_from, changed_words
 from platform_api.builder.versions import changes_between as differs_by
 from platform_api.builder.workflow_report import WorkflowReport
@@ -104,6 +105,7 @@ from platform_api.monitoring import (
     FixTriedData,
     FixWidening,
     RunCreatedData,
+    a_field_is_missing,
     cause_words,
     current_failure,
     explain_failure,
@@ -134,6 +136,7 @@ from platform_api.orchestration import (
     FixAsked,
     FixStartRequest,
     ModelAccess,
+    N8nError,
     RunInN8n,
     SetUpFinished,
     SetUpState,
@@ -911,7 +914,11 @@ class Fixes:
         deploys: Deploys,
         settings: FixSettings,
         wordings: Wordings | None = None,
+        stopped: StoppedReads | None = None,
     ) -> None:
+        """`stopped` is what a stopped run read. Without it, practice plays made-up data, and a
+        stop for a missing field gets no fix."""
+        self._stopped = stopped
         self._db = db
         self._log = activity
         self._records = records
@@ -966,6 +973,7 @@ class Fixes:
                 stop=stop,
                 version=ran.plan,
                 stopped_at=stopped_at,
+                fields=await self._fields(begun.fix_id),
             ),
             events=[e.summary[:EVENT_SUMMARY_LIMIT] for e in events][-MOST_EVENTS:],
             facts=facts,
@@ -979,6 +987,16 @@ class Fixes:
             await self.note_fix(run_id, FixHandedBackData(fix_id=begun.fix_id, why="gave_up"))
         log.info("%s asked for fix %s on %s", asker.user_id, begun.fix_id, run_id)
         return await self._viewed(begun.fix_id, asker)
+
+    async def _fields(self, fix_id: str) -> dict[str, list[str]]:
+        """The names of the fields each read passed on, for the Fix drafter. A fix goes on without
+        them when n8n doesn't say."""
+        try:
+            reads = () if self._stopped is None else await self._stopped.of_fix(fix_id)
+        except (N8nError, httpx.HTTPError, ValueError) as error:
+            log.warning("fix %s: couldn't read the stopped run: %s", fix_id, type(error).__name__)
+            return {}
+        return {read.block: list(read.fields) for read in reads if read.block is not None}
 
     async def offer(self, run_id: RunId) -> FixOffer:
         """Whether a fix could start on this stopped run now, in the words start would refuse
@@ -1037,7 +1055,11 @@ class Fixes:
             return Refused(NOT_DEPLOYED)
         if failure.data.reason == "LiveCheck":
             return Refused(STOPPED_BEFORE_ANY_STEP)
-        if not inside_the_workflow(failure.data):
+        # Practice shows a missing field only on what the run read (ADR 0064, ADR 0072).
+        missing = self._stopped is not None and a_field_is_missing(
+            failure.data.message, failure.data.block
+        )
+        if not missing and not inside_the_workflow(failure.data):
             return Refused(NOT_IN_THE_WORKFLOW)
         if failure.data.own_error == "code":
             return Refused(CODE_IS_ITS_OWN)
@@ -1060,6 +1082,9 @@ class Fixes:
         if ran is None or (change is not None and ran.digest != change.digest):
             return Refused(NOT_HELD)
         stopped_at = [name for name, state in record.nodes.items() if state == "failed"]
+        if missing and failure.data.block is not None:
+            # The step that names the field, which n8n ran with nothing in its place.
+            stopped_at = [failure.data.block]
         kinds = {b.name: b.type for b in ran.plan.blocks}
         if not stopped_at or not set(stopped_at) <= kinds.keys():
             return Refused(CANT_TELL)

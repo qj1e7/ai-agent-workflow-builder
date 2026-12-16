@@ -561,3 +561,34 @@ def test_listed_samples_are_the_recorded_newest_first_then_the_made_up_ones() ->
     samples.record("jira.issue", [{"key": "SUP-1"}], "real_run")
     listed = samples.listed({"read.release"})
     assert [s.id for s in listed] == [second.id, first.id, MADE_UP["read.release"].id]
+
+
+# Which blocks' output has every field a real run's has (ADR 0064)
+
+
+def test_only_a_whole_read_and_what_passes_it_on_are_true_to_life() -> None:
+    version = release_check([github_read(), tidy()])
+    nodes, wires = version["nodes"], version["connections"]
+    nodes.append(tidy("After the agent"))
+    wires["After the agent"] = wires["Compare"]
+    wires["Compare"] = to("After the agent")
+    plan = planned(version)
+    samples = RecordedSamples()
+    release = {"tag_name": "9.8.7", "name": "9.8.7"}
+    happy = spec("happy_path")
+    assert stage(happy, plan, samples).true_to_life == frozenset()
+    samples.record("github.release", [release], "real_run", block="GitHub releases", whole=True)
+    assert stage(happy, plan, samples).true_to_life == {"GitHub releases", "Tidy"}
+
+
+def test_a_block_a_short_answer_also_reaches_is_not_true_to_life() -> None:
+    version = release_check([github_read(), tidy()])
+    version["nodes"].append(our_read("Other read"))
+    wires = version["connections"]
+    wires[START]["main"][0].append({"node": "Other read", "type": "main", "index": 0})
+    wires["Other read"] = to("Tidy")
+    plan = planned(version)
+    samples = RecordedSamples()
+    release = {"tag_name": "9.8.7", "name": "9.8.7"}
+    samples.record("github.release", [release], "real_run", block="GitHub releases", whole=True)
+    assert stage(spec("happy_path"), plan, samples).true_to_life == {"GitHub releases"}

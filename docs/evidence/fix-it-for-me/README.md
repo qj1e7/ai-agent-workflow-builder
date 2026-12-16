@@ -2,7 +2,7 @@
 
 Measured on 16 December 2026 for issue #516.
 
-**The platform can now get at most 6 of the 7 runs that need a fix going again. It was 2 before ADR 0072.** That is with a perfect fixer: the mock model hands in a fix we know is right. A real model can't do better than this on the same runs. It hasn't been run yet, because it costs money.
+**The platform can now get all 7 of the runs that need a fix going again. It was 2 before ADR 0072, and 6 with it.** The seventh needed ADR 0064 changed. That is with a perfect fixer: the mock model hands in a fix we know is right. A real model can't do better than this on the same runs. It hasn't been run yet, because it costs money.
 
 ## What was measured
 
@@ -10,17 +10,17 @@ A fixed set of 16 runs, in `e2e/tests/broken_runs.py`. Each workflow is drafted,
 
 What puts each run right was decided before any of them ran.
 
-| What the run needs | Runs | Before ADR 0072 | With ADR 0072 |
+| What the run needs | Runs | Before ADR 0072 | Now |
 |---|---|---|---|
 | Nothing. It should carry on | 1 | It carried on | Same |
 | A retry, once GitHub is back | 2 | No fix offered, which is right | Same |
 | A person, for a new key, repository or Jira setting | 4 | No fix offered, which is right | Same |
-| A small change to the workflow | 7 | **2 running again**, 4 handed back, 1 never offered | **6 running again**, 1 never offered |
+| A small change to the workflow | 7 | **2 running again**, 4 handed back, 1 never offered | **7 running again** |
 | A change no fix may make | 2 | 1 sent to n8n, which is right. 1 offered a fix that can't work | Same |
 
 ## The 7 runs a fix could put right
 
-| Run | Before ADR 0072 | With ADR 0072 |
+| Run | Before ADR 0072 | Now |
 |---|---|---|
 | A note after the approval has a mistake in its expression | Running again | Running again |
 | A check after the approval compares the wrong type | Running again | Running again |
@@ -28,7 +28,7 @@ What puts each run right was decided before any of them ran.
 | An early release's title reads a missing step | Handed back, same reason | Running again |
 | An early release's title has a mistake in its expression | Handed back, same reason | Running again |
 | An early release's note reads a missing step | Handed back, same reason | Running again |
-| GitHub no longer sends the field the title reads | Never offered: ADR 0064 leaves it out | Never offered |
+| GitHub no longer sends the field the title reads | Never offered: ADR 0064 left it out | Running again |
 
 Each took under a minute from pressing Fix it for me to the workflow being back on, with the approval given at once. A real model is slower.
 
@@ -36,12 +36,12 @@ Each took under a minute from pressing Fix it for me to the workflow being back 
 
 **Practice runs used made-up data.** Before it tries a fix, the platform must see the old version fail in practice. It did that with sample releases, never with what the broken run really read. So any stop caused by the data, or on a branch the samples don't take, couldn't be shown, and no fix could be proven. All 5 misses came from this.
 
-**Now practice replays what the stopped run read**, with names, emails, links and written text removed (ADR 0072). The seventh run needs ADR 0064 changed, which is the next step.
+**Now practice replays what the stopped run read**, with names, emails, links and written text removed (ADR 0072). It also keeps the names of the fields the run read, without their values, so it can show a step that names a field that is gone (ADR 0064, point 6). That was the seventh run.
 
 ADR 0055, section 11, names three breakages a fix must handle:
 
 - **A renamed repository.** Better than planned: the run carries on by itself.
-- **A field that moved.** No fix is offered yet.
+- **A field that moved.** Fix it for me repairs it.
 - **A changed Jira project key.** Not played, since the practice Jira has no switch for it. The nearest case, an issue type that is gone, is caught by the live check, which refuses the approval and says why.
 
 ## Other faults this found
@@ -53,9 +53,10 @@ ADR 0055, section 11, names three breakages a fix must handle:
 
 ## How far to trust it
 
-- **The set was written for this, not sampled from real use.** Read "6 of 7" as which kinds of break work, not how often staff will meet them. Three of the four gained are the same cause on different blocks.
+- **The set was written for this, not sampled from real use.** Read "7 of 7" as which kinds of break work, not how often staff will meet them. Three of the five gained are the same cause on different blocks.
 - **Before ADR 0072 it was run twice, on main at `5f7bc7acf`.** `2026-12-16-as-main-is.jsonl` is main as it was. The 7 workflows with GitHub's own block never went live there, because of fault 1. `2026-12-16-key-name-matched.jsonl` has the key renamed in the test stack's n8n, so they could be measured. The "before" columns use the second. The count is 2 of 7 in both. It is 2 of 7 again with fault 1 fixed (pull request #551) and no key renamed.
 - **With ADR 0072 it was also run twice**, on main at `5af3ccfcb` with the change on top. Both gave 6 of 7, and the second, after the review's fixes, is `2026-12-16-with-adr-0072.jsonl`. The other 9 runs ended as they did before.
+- **With the moved field it was run twice more**, with that change on top. Both gave 7 of 7, and the second, after that review's fixes, is `2026-12-16-with-the-moved-field.jsonl`. The other 9 runs ended as they did before.
 - **One try each.** The mock model gives the same answer every time, and an earlier pass ended the same way.
 - **Not covered:** Agent, Slack and HTTP Request blocks, and a workflow a person changed in n8n.
 

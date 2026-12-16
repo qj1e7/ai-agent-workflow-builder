@@ -73,7 +73,11 @@ from platform_api.monitoring.fix_events import (
     handed_back_words,
 )
 from platform_api.monitoring.log import ActivityLog, FixRefused
-from platform_api.monitoring.our_block_stops import missing_field_words, our_block_words
+from platform_api.monitoring.our_block_stops import (
+    a_field_is_missing,
+    missing_field_words,
+    our_block_words,
+)
 from platform_api.monitoring.source_stops import (
     NOTHING_READ_YET,
     REQUEST_LIMIT_SECONDS,
@@ -207,6 +211,7 @@ __all__ = [
     "handed_back_words",
     "next_step",
     "person_actor",
+    "a_field_is_missing",
     "missing_field_words",
     "our_block_words",
     "pseudonym",

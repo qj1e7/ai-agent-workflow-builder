@@ -43,7 +43,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Final, Literal, Self, cast
+from typing import Annotated, Any, Final, Literal, Self, cast
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
@@ -126,6 +126,9 @@ HAND_BACK: Final = "I couldn’t fix this. Here’s the cause and what I tried."
 """The team lead's own words for a hand-back (ADR 0055, section 5)."""
 
 
+type ReadField = Annotated[str, Field(min_length=1, max_length=200)]
+
+
 class FixRequest(WireModel):
     """One press of Fix it for me on a stopped run: who asked, the fix's deadline, the stop, the
     version that ran and the blocks where it stopped. platform-api wrote the fix's start from
@@ -138,6 +141,11 @@ class FixRequest(WireModel):
     stop: StoppedRun
     version: WorkflowPlan
     stopped_at: list[str] = Field(min_length=1)
+    fields: dict[RunBlockName, list[ReadField]] = Field(
+        default_factory=dict[RunBlockName, list[ReadField]],
+        description="The name of each field a read block passed on when the run stopped, never "
+        "its value. Empty when the platform can't tell.",
+    )
 
     @model_validator(mode="after")
     def _stopped_in_the_version(self) -> Self:
@@ -709,6 +717,7 @@ class _Fix:
             failed=failed,
             round=len(ledger.drafted()) + 1,
             of_a_draft=ledger.of_a_draft,
+            fields=self._request.fields if isinstance(self._request, FixRequest) else {},
         )
         drafter = self._parts.drafter
 

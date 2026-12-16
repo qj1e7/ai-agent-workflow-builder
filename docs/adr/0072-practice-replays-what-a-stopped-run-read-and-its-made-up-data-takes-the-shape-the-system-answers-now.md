@@ -26,11 +26,11 @@ It amends ADR 0054, section 6 (recorded samples), and ADR 0055's replay of the s
 4. **The platform stores nothing new.** n8n already keeps a run's data for 30 days. platform-api reads it at the first practice run of a fix and holds it in memory for that fix, so every practice run of it replays the same data even if n8n deletes its record meanwhile. It writes no copy. The gateway holds it for one practice run, as it does today. When n8n doesn't answer, the practice run isn't started and can be tried again. It never falls back to made-up data, because the stopped version could then pass and a right fix be thrown away.
 5. **No real data, then as today.** An older run, a block no allow list covers, or a run that stopped before it read anything is replayed with made-up data. So is a change's ended test run, whose data n8n deletes soon after it ends.
 
-**What leaves the platform's n8n.** Only what ADR 0054 already allows: versions, dates, yes or no values, whole numbers, Jira ticket keys and one of three ticket states. Names, emails, links, titles and any text people wrote never leave. The gateway removes them a second time. One limit remains: a release tag that has a version in it is kept whole, so a name someone put in a tag, such as `fix-by-alex-1.2`, would go with it. A tag with an account in it, such as `alex@corp.1.2`, is replaced.
+**What leaves the platform's n8n.** Only what ADR 0054 already allows: versions, dates, yes or no values, whole numbers, Jira ticket keys and one of three ticket states. With ADR 0064's point 6, the names of the other fields leave too, without their values. Names, emails, links, titles and any text people wrote never leave. The gateway removes them a second time. One limit remains: a release tag that has a version in it is kept whole, so a name someone put in a tag, such as `fix-by-alex-1.2`, would go with it. A tag with an account in it, such as `alex@corp.1.2`, is replaced.
 
-### Next step, in its own pull request: a field that moved
+### The next step, built on 16 Dec 2026: a field that moved
 
-Offer Fix it for me when a step names a field its data doesn't have. This amends ADR 0064. Practice would then stop a step that names a field the real read didn't have, which the shape in point 2 makes possible. The Fix drafter would see the names of the fields the read has now, never their values.
+Fix it for me is offered when a step names a field its data doesn't have (ADR 0064, point 6). Samples now also keep the names of the fields the allow list doesn't name, each with a stand-in for its value.
 
 ## Considered options
 
