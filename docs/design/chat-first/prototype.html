@@ -566,7 +566,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .fn { position: relative; flex: none; width: 168px; min-height: 96px; padding: 12px 12px 10px; border-radius: var(--r-md); background: var(--surface); border: 1.5px dashed var(--line-strong); display: flex; flex-direction: column; gap: 4px; transition: border-color var(--t-small) ease, box-shadow var(--t-small) ease; }
 .fn + .fn { margin-inline-start: 36px; }
 .fn + .fn::before { content: ""; position: absolute; inset-inline-end: calc(100% + 1.5px); top: 46px; width: 36px; height: 0; border-top: 2px dashed var(--line-strong); }
-.fn.done + .fn.done::before, .fn.done + .fn.err::before, .fn.done + .fn.wait::before, .fn.done + .fn.now::before, .fn.done + .fn.no::before { border-top-style: solid; border-color: var(--ok); }
+.fn.done + .fn.done::before, .fn.done + .fn.err::before, .fn.done + .fn.wait::before, .fn.done + .fn.now::before, .fn.done + .fn.no::before, .fn.done + .fn.skip::before, .fn.skip + .fn.done::before { border-top-style: solid; border-color: var(--ok); }
 .fn-top { display: flex; align-items: center; gap: 8px; }
 .fn-ico { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--sunk); color: var(--text-2); flex: none; }
 .fn-ico.agent { background: none; }
@@ -574,13 +574,13 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .fn-ico .face { width: 28px; height: 28px; }
 .fn-name { font-weight: 600; line-height: 1.25; }
 .fn-kind { font-size: var(--fs-small); color: var(--text-2); margin-top: auto; }
-.fn.k-write .fn-kind, .fn.fn.done { border: 1.5px solid var(--ok); }
+.fn.fn.done { border: 1.5px solid var(--ok); }
 .fn.now { border: 2px solid var(--run); box-shadow: 0 0 0 5px var(--run-bg); }
 .fn.wait { border: 2px solid var(--wait-line); box-shadow: 0 0 0 5px var(--wait-bg); }
 .fn.err { border: 2px solid var(--stop); background: #fff8f7; }
 .fn.no { border: 1.5px dashed var(--muted); }
 .fn.skip { border: 1.5px dashed var(--muted); }
-@media (min-width: 641px) and (max-width: 1240px) { .flow-card .fn { width: 124px; } .flow-card .fn + .fn { margin-inline-start: 22px; } .flow-card .fn + .fn::before { width: 22px; } }
+@media (min-width: 641px) and (max-width: 1240px) { .flow-card .fn { width: 124px; } .flow-card .fn + .fn { margin-inline-start: 22px; } .flow-card .fn + .fn::before { width: 22px; } .flow-lite .flow:has(> .fn:nth-child(4):last-child) .fn { width: 156px; } }
 .fn.added { border-color: var(--ai); }
 .fn-badge { position: absolute; top: -11px; inset-inline-end: -11px; display: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; border: 2px solid var(--surface); }
 .fn-badge svg { width: 12px; height: 12px; }
@@ -595,7 +595,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   .fn { width: auto; }
   .fn + .fn { margin-inline-start: 0; margin-top: 28px; }
   .fn + .fn::before { inset-inline-end: auto; inset-inline-start: 40px; top: -30px; width: 0; height: 28px; border-top: 0; border-inline-start: 2px dashed var(--line-strong); }
-  .fn.done + .fn.done::before, .fn.done + .fn.err::before, .fn.done + .fn.wait::before, .fn.done + .fn.now::before, .fn.done + .fn.no::before { border-top: 0; border-inline-start-style: solid; border-color: var(--ok); }
+  .fn.done + .fn.done::before, .fn.done + .fn.err::before, .fn.done + .fn.wait::before, .fn.done + .fn.now::before, .fn.done + .fn.no::before, .fn.done + .fn.skip::before, .fn.skip + .fn.done::before { border-top: 0; border-inline-start-style: solid; border-color: var(--ok); }
   .fn-note { position: static; width: auto; margin-top: 8px; }
 }
 .fn-note { position: absolute; top: calc(100% + 12px); left: -2px; display: flex; gap: 8px; align-items: flex-start; width: 240px; padding: 8px 10px; border-radius: 10px; font-size: var(--fs-small); font-weight: 600; line-height: 1.4; }
@@ -1203,14 +1203,14 @@ label.ap-opt { cursor: pointer; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in n8n</button><button type="button" data-t="tidychg">Tidy a live workflow in n8n</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in n8n</button><button type="button" data-t="zone">Set a time zone in n8n</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setuptwo">Bob approves, two needed</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Alice moves to Ask by risk</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button><button type="button" data-t="lcheck">A Jira project changed</button><button type="button" data-t="askabove">Ask above a number</button><button type="button" data-t="askbob">Bob approves above a number</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in n8n</button><button type="button" data-t="tidychg">Tidy a live workflow in n8n</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in n8n</button><button type="button" data-t="zone">Set a time zone in n8n</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setuptwo">Bob approves, two needed</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Alice moves to Ask by risk</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button><button type="button" data-t="lcheck">A Jira project changed</button><button type="button" data-t="askabove">Ask above a number</button><button type="button" data-t="askcant">Count can’t be trusted</button><button type="button" data-t="askbob">Bob approves above a number</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button><button type="button" data-cause="taken">Name taken</button></div></div>
     <div class="ctl"><span class="lbl" id="rmv-l">React’s repository</span><div class="seg" id="rmvSeg" role="group" aria-labelledby="rmv-l"><button type="button" data-rmv="same">In place</button><button type="button" data-rmv="moved">Moved</button></div></div>
     <div class="ctl"><span class="lbl" id="lc-l">Live check of MOCK</span><div class="seg" id="lcSeg" role="group" aria-labelledby="lc-l"><button type="button" data-lc="fits">Fits</button><button type="button" data-lc="found">Doesn’t fit, found today</button><button type="button" data-lc="nofit">Doesn’t fit, run stopped</button><button type="button" data-lc="refused">Key refused</button><button type="button" data-lc="silent">No answer</button></div></div>
     <div class="ctl"><span class="lbl" id="lcb-l">React writes with</span><div class="seg" id="lcbSeg" role="group" aria-labelledby="lcb-l"><button type="button" data-lcb="ours">Our block</button><button type="button" data-lcb="n8n">n8n’s block</button></div></div>
-    <div class="ctl"><span class="lbl" id="ask-l">Ask step</span><div class="seg" id="askSeg" role="group" aria-labelledby="ask-l"><button type="button" data-ask="every">Every time</button><button type="button" data-ask="above">Above 20 records</button><button type="button" data-ask="cant">Count can’t be trusted</button></div></div>
+    <div class="ctl"><span class="lbl" id="ask-l">Close old Jira tickets</span><div class="seg" id="askSeg" role="group" aria-labelledby="ask-l"><button type="button" data-ask="off">Not live</button><button type="button" data-ask="live">Live, asks above 20 records</button></div></div>
     <div class="ctl"><span class="lbl" id="fixp-l">Fix it for me</span><div class="seg" id="fixSeg" role="group" aria-labelledby="fixp-l"><button type="button" data-fixplan="ready">Ready</button><button type="button" data-fixplan="fails">Test fails</button><button type="button" data-fixplan="back">Handed back</button><button type="button" data-fixplan="change">Of a change</button><button type="button" data-fixplan="off">Off here</button></div></div>
     <button class="btn ghost sm" id="reset" type="button">Start over</button>
   </div>
@@ -1565,7 +1565,7 @@ const STEP = {
 };
 const stepsFor = (then) => (then === 'tell' ? [STEP.when, STEP.read, STEP.compare, STEP.tell] : [STEP.when, STEP.read, STEP.compare, STEP.yes, STEP.write]);
 const WL_STEPS = [STEP.when, { ...STEP.read, short: 'Read versions', tag: 'Reads GitHub, Maven Central and npm' }, STEP.compare, STEP.yes, { ...STEP.write, short: 'Create tickets' }];
-const stepsOf = (id) => (W.wf[id].list ? WL_STEPS : stepsFor(W.wf[id].then));
+const stepsOf = (id) => W.wf[id].steps || (W.wf[id].list ? WL_STEPS : stepsFor(W.wf[id].then));
 /* The Jira projects the platform may write in. The local stack has MOCK. */
 const JIRA_PROJECTS = ['MOCK'];
 const YES_LINE = 'Each ticket needs an Approver’s approval in Teams.';
@@ -1649,7 +1649,7 @@ const W = {};
 function resetWorld(over = {}) {
   Object.keys(W).forEach((k) => delete W[k]);
   Object.assign(W, clone(WORLD), { soft: clone(SOFT0) }, clone(over));
-  if (askAbove()) Object.assign(W.runs, askRuns());
+  ctwSync();
   if (['nofit', 'refused', 'silent'].includes(LC.mode) && !over.cause) W.runs.lcSeed = { wf: 'react', rn: true, ...lcFields(lcRes()) };
 }
 const canEdit = () => W.user !== 'bob';
@@ -1674,21 +1674,42 @@ const lcRes = () => (LC.mode === 'found' || LC.mode === 'nofit' ? 'nofit' : LC.m
 const lcOn = () => LC.mode !== 'fits';
 const lcRow = () => LC.mode === 'found' || LC.mode === 'nofit';
 const lcOurs = () => LC.block === 'ours';
-/* 16 Dec 2026 (ADR 0070, section 5): an Ask an Approver step may ask only above a number of records. The demo bar's "Ask step":
-   every = it asks every time, above = the Software watchlist's step asks above 20 records, cant = code can't trust the count, so a draft's step asks every time. */
-const ASK = { mode: 'every', n: 20 };
-const askAbove = () => ASK.mode === 'above';
+/* 16 Dec 2026 (ADR 0070, section 5): an Ask an Approver step may ask only above a number of records, when code can show each item changes at most one record.
+   The demo bar's "Close old Jira tickets" puts that workflow live or takes it away. It reads open tickets and closes each one with n8n's own Jira block, so its step asks above 20. */
+const ASK = { live: false };
+const CTW_N = 20;
 const askBad = (t) => !/^\d+$/.test(t.trim()) || +t < 1 || +t > 100;
 const ASK_BAD = 'Use a whole number from 1 to 100.';
 const askWhy = (name) => `Asks every time, because “${name}” can change many records at once.`;
-const askRuns = () => ({
-  askSmall: { wf: 'swl', kind: 'Wednesday’s run, 9:00', state: 'done', ask: 'small', pill: ['Done', 'ok'], first: short(W.wf.swl.sched), steps: WL_STEPS.map((x) => (x.id === 'yes' ? { ...x, tag: nw('Not asked') } : x.id === 'write' ? { ...x, tag: 'Changes Jira' } : x)), states: { when: 'done', read: 'done', compare: 'done', yes: 'skip', write: 'done' },
-    lead: 'Created 12 tickets in MOCK.', notes: { yes: { tone: 'quiet', text: nw(`Nobody was asked. 12 records, and it asks above ${ASK.n}.`) } },
-    log: [['9:00:00', 'Started on schedule.'], ['9:00:03', 'Found 12 new releases.'], ['9:00:04', `Nobody was asked. 12 records, and the step asks above ${ASK.n}.`], ['9:00:06', 'Created 12 tickets in MOCK.']] },
-  askBig: { wf: 'swl', kind: 'Today’s run, 9:00', state: 'done', ask: 'big', pill: ['Waiting for approval', 'wait'], first: short(W.wf.swl.sched), steps: WL_STEPS, states: { when: 'done', read: 'done', compare: 'done', yes: 'wait' },
-    lead: 'Waiting for an Approver. Nothing was created yet.', notes: { yes: { tone: 'wait', text: nw(`37 records. This step asks above ${ASK.n}.`) } },
-    log: [['9:00:00', 'Started on schedule.'], ['9:00:03', 'Found 37 new releases.'], ['9:00:04', `37 records, above ${ASK.n}. Sent to Bob in Teams.`]] },
+const CTW_STEPS = [STEP.when, { id: 'read', short: 'Find old tickets', kind: 'read', icon: 'read', tag: 'Reads Jira' }, STEP.yes, { id: 'write', short: 'Close tickets', kind: 'write', icon: 'write', tag: 'Closes Jira tickets' }];
+/* 37 old tickets, each different, built from a few lists. 11 and 13 share no factor, so no two summaries match. */
+const CTW_ITEMS = Array.from({ length: 37 }, (_, i) => ({
+  key: `MOCK-${301 + i * 6}`,
+  summary: `${['Renew', 'Patch', 'Review', 'Retire', 'Rotate', 'Archive', 'Update', 'Migrate', 'Document', 'Test', 'Clean up'][(i * 5) % 11]} ${['the VPN certificate', 'the build host', 'access for contractors', 'the old wiki', 'the backup key', 'the on-call sheet', 'the staging database', 'the load balancer', 'the report template', 'the licence list', 'the test data', 'the alert rules', 'the chat bot'][(i * 7) % 13]}`,
+  status: 'Open',
+  assignee: ['Ana Lim', 'Raj Nair', 'Mei Tan', 'Dan Koh', 'Sara Ong'][(i * 3) % 5],
+  daysSinceChange: 91 + ((i * 17) % 160),
+  labels: [['ops'], ['ops', 'infra'], ['security'], ['docs'], ['infra', 'cleanup'], ['access', 'ops']][(i * 5) % 6],
+}));
+const ctwRuns = () => ({
+  askSmall: { wf: 'ctw', kind: 'Run of Monday 7 Dec, 9:00', state: 'done', ask: 'small', pill: ['Done', 'ok'], first: short(wl9), steps: CTW_STEPS.map((x) => (x.id === 'yes' ? { ...x, tag: nw('Not asked') } : x)), states: { when: 'done', read: 'done', yes: 'skip', write: 'done' },
+    lead: 'Closed 12 tickets in MOCK.', notes: { yes: { tone: 'quiet', text: nw(`Nobody was asked. 12 records, and it asks above ${CTW_N}.`) } },
+    tile: 'Mon 7 Dec 9:00: 12 records, nobody was asked',
+    log: [['9:00:00', 'Started on schedule.'], ['9:00:03', 'Found the open tickets in MOCK with no change for 90 days.'], ['9:00:04', `Nobody was asked. 12 records, and the step asks above ${CTW_N}.`], ['9:00:06', 'Closed 12 tickets in MOCK.']] },
+  askBig: { wf: 'ctw', kind: 'Run of Monday 14 Dec, 9:00', state: 'done', ask: 'big', pill: ['Waiting for approval', 'wait'], first: short(wl9), steps: CTW_STEPS, states: { when: 'done', read: 'done', yes: 'wait' },
+    lead: 'Waiting for an Approver. No ticket was closed yet.', tile: 'Mon 14 Dec 9:00: 37 records, waiting for an Approver', notes: { yes: { tone: 'wait', text: nw(`37 records. This step asks above ${CTW_N}.`) } },
+    log: [['9:00:00', 'Started on schedule.'], ['9:00:03', 'Found the open tickets in MOCK with no change for 90 days.'], ['9:00:04', `Above ${CTW_N} records. Asked an Approver in Teams.`]] },
 });
+/* The workflow is there only while the demo bar has it live. Its last run is the one still waiting. */
+function ctwSync() {
+  delete W.runs.askSmall; delete W.runs.askBig; delete W.wf.ctw; delete W.hist.ctw;
+  W.order = W.order.filter((k) => k !== 'ctw');
+  if (!ASK.live) return;
+  Object.assign(W.runs, ctwRuns());
+  W.wf.ctw = { name: 'Close old Jira tickets', sched: wl9, then: 'jira', ver: 1, yes: true, by: 'Alice', on: '3 Dec', steps: CTW_STEPS, last: 'askBig', next: 'Monday 21 Dec, 9:00', ask: CTW_N, sent: `${long(wl9)}, read the open tickets in Jira project MOCK that haven’t changed for 90 days, and close each one. Above ${CTW_N} records, an Approver approves first.` };
+  W.hist.ctw = [{ v: 1, what: 'Built by the Planner', by: 'Alice', on: '3 Dec', sched: wl9, yes: true }];
+  W.order.push('ctw');
+}
 const LC_FIELD = 'Jira project MOCK now needs Component on new tickets.';
 const LC_FIX = 'A Jira admin can give Component a default or take it off the create screen.';
 const LC_N8N_FIX = 'Someone with n8n access can change the step.';
@@ -1737,6 +1758,7 @@ function lastLine(id) {
     return ['Not run yet.', ''];
   }
   if (chgWaits(id)) return [CHG_WAITS, 'wait'];
+  if (lastOf(id)) return ['The last run waits for an Approver.', 'wait'];
   const r = rnLast(id);
   if (r && r.lc) return [r.lastLine, 'err'];
   if (r) return r.state === 'running' ? ['Running now.', ''] : r.state === 'stopped' ? [`Last run stopped. ${stopWhy()}.`, 'err'] : ['Last run done, nothing new.', ''];
@@ -1755,8 +1777,9 @@ function softState(k) {
 const arNeeds = () => (W.user === 'bob' && W.ar === 's1' ? [{ g: 'now', t: '<b>Alice</b> asks for a check of <b>Quarterly access review</b>', s: '<b>Access review</b> needs your approval', sub: 'It would remove 3 accounts from Ops admins. Step 1 of 2.', go: 'Review and decide', open: 'arun', tone: 'wait' }] : []);
 const rdNeeds = () => (W.user === 'bob' && sysChanged('fastapi') && W.rd === 'sent' ? [{ g: 'now', t: '<b>Alice</b> asks to deploy <b>FastAPI release check</b> to live again', s: '<b>FastAPI deploy</b> needs your approval', sub: 'Jira’s address or account changed. The workflow itself didn’t change.', go: 'Check it', open: 'rdappr', tone: 'wait' }] : []);
 const fixNeeds = () => (W.user === 'bob' && moved() && W.fix === 'ready' ? [{ g: 'now', t: '<b>Alice</b> asks for a check of a fix for <b>FastAPI release check</b>', s: '<b>FastAPI fix</b> needs your approval', sub: 'The cause, the change and the platform’s checks are on the approval.', go: 'Check it', open: 'fixappr', tone: 'wait' }] : []);
+const askNeeds = () => (W.user === 'bob' && ASK.live ? [{ g: 'now', t: '<b>Close old Jira tickets</b> needs your approval', s: '<b>Close old Jira tickets</b> needs your approval', sub: nw(`The Monday 14 Dec run would close ${CTW_ITEMS.length} tickets in MOCK. Its step asks above ${CTW_N} records.`), go: 'Review and decide', open: 'askappr', tone: 'wait' }] : []);
 function needs() {
-  if (W.user === 'bob') return [...fixNeeds(), ...arNeeds(), ...rdNeeds(), ...(W.appr === 'waiting' ? [{ g: 'now', t: '<b>FastAPI upgrade ticket</b> needs your approval', s: '<b>FastAPI ticket</b> needs your approval', sub: 'Upgrade FastAPI from 0.115.2 to 0.121.0', go: 'Review and decide', open: 'appr', tone: 'wait' }] : []), ...setupNeeds()];
+  if (W.user === 'bob') return [...fixNeeds(), ...arNeeds(), ...rdNeeds(), ...askNeeds(), ...(W.appr === 'waiting' ? [{ g: 'now', t: '<b>FastAPI upgrade ticket</b> needs your approval', s: '<b>FastAPI ticket</b> needs your approval', sub: 'Upgrade FastAPI from 0.115.2 to 0.121.0', go: 'Review and decide', open: 'appr', tone: 'wait' }] : []), ...setupNeeds()];
   const l = [];
   if (W.order.includes('fastapi') && W.stage === 'stopped' && !W.paused.fastapi) l.push({ g: 'now', t: '<b>FastAPI release check</b> stopped at 8:00', s: '<b>FastAPI check</b> stopped', sub: stopWhy(), go: 'Open the run', open: 'run', tone: 'err' });
   if (lcRow() && W.order.includes('react') && !W.paused.react) {
@@ -1781,7 +1804,8 @@ const needsHead = () => {
 
 /* ---------- Home's board: Needs you, then a tile per workflow with its last run as a line of steps. The same rows dock beside the chat. ---------- */
 const MINI = { done: 'done', now: 'now', wait: 'wait', err: 'stop', no: 'skip', skip: 'skip', '': 'skip' };
-const lastStates = (id) => (rnLast(id) ? runStates(rnLast(id)) : id === 'fastapi' ? W.run : lastRun(id) === 'No runs yet' ? {} : { when: 'done', read: 'done', compare: 'done' });
+const lastOf = (id) => W.runs[W.wf[id]?.last];
+const lastStates = (id) => (lastOf(id) ? lastOf(id).states : rnLast(id) ? runStates(rnLast(id)) : id === 'fastapi' ? W.run : lastRun(id) === 'No runs yet' ? {} : { when: 'done', read: 'done', compare: 'done' });
 const mini = (steps, st, label, sm = false) => `<span class="mini${sm ? ' sm' : ''}" role="img" aria-label="${esc(label)}">${steps.map((s) => `<i class="d ${MINI[st[s.id] || '']}">${ICON[s.icon]}</i>`).join('')}</span>`;
 const wfMini = (id, sm) => mini(stepsOf(id), lastStates(id), `Last run: ${lastRun(id)}`, sm);
 const dwMini = (k, sm) => mini(dBlocks(W.dw[k]).filter((b) => !b.side), {}, 'No runs yet', sm);
@@ -2364,7 +2388,7 @@ function apprFoot() {
 }
 
 /* ---------- Workflow, software and key views ---------- */
-const sentFor = (id) => { const f = W.wf[id]; if (f.list) return `${long(f.sched)}, check each software on the list for a new release. If there is one, create an upgrade ticket in Jira project MOCK, after approval.`; return `${long(f.sched)}, check ${(W.soft[f.soft] || EXTRA[f.soft]).name} on ${srcOf(W.soft[f.soft] || EXTRA[f.soft])} for a new release. ${f.then === 'jira' ? 'If there is one, create an upgrade ticket in Jira project MOCK, after approval.' : 'If there is one, tell me here.'}`; };
+const sentFor = (id) => { const f = W.wf[id]; if (f.sent) return f.sent; if (f.list) return `${long(f.sched)}, check each software on the list for a new release. If there is one, create an upgrade ticket in Jira project MOCK, after approval.`; return `${long(f.sched)}, check ${(W.soft[f.soft] || EXTRA[f.soft]).name} on ${srcOf(W.soft[f.soft] || EXTRA[f.soft])} for a new release. ${f.then === 'jira' ? 'If there is one, create an upgrade ticket in Jira project MOCK, after approval.' : 'If there is one, tell me here.'}`; };
 const TIMES = ['7:30', '8:00', '9:00', '13:00', '17:00'];
 const dayOpts = (v) => [['', 'Every day'], ...['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [d, `Every ${DAY[d]}`])].map(([k, l]) => `<option value="${k}"${(v || '') === k ? ' selected' : ''}>${l}</option>`).join('');
 const timeOpts = (v) => [...new Set([...TIMES, v])].map((t) => `<option${t === v ? ' selected' : ''}>${t}</option>`).join('');
@@ -2377,9 +2401,9 @@ function whenHTML(id) {
    approval is on. The row says so before the press, and Roll back then opens a change that holds that version. */
 const backNeeds = (h) => APPR.on && !!h.high && !h.two;
 const versRows = (id) => W.hist[id].map((h, i) => `<li><span><b>Version ${h.v}${i === 0 ? ', in use' : ''}</b><span class="s">${h.what}. ${h.by}, ${h.on}.</span>${canEdit() && i > 0 && backNeeds(h) ? `<span class="s">${nw(`It needs two Approvers, because ${h.high}.`)}</span>` : ''}</span>${i === 0 || !canEdit() ? '<span></span>' : `<button class="btn ghost sm" type="button" data-rollback="${id}:${h.v}">Roll back</button>`}</li>`).join('');
-const lastRun = (id) => (rnLast(id) ? `Today: ${lower(runFound(rnLast(id)).replace(/\.$/, ''))}` : id === 'fastapi' ? `Today 8:00: ${lower(TODAY[W.stage])}` : W.hist[id].length === 1 && W.hist[id][0].on === 'just now' ? 'No runs yet' : id === 'swl' ? 'Mon 9:00: nothing new' : 'Today 8:00: nothing new');
-const lastWhen = (id) => { const m = /^(Today(?: \d+:\d\d)?|\w{3} \d+:\d\d)(?=:)/.exec(lastRun(id)); return m ? lower(m[1]) : ''; };
-const nextRun = (id) => (W.paused[id] ? 'Paused' : cap(firstRun(W.wf[id].sched)));
+const lastRun = (id) => (lastOf(id) ? lastOf(id).tile : rnLast(id) ? `Today: ${lower(runFound(rnLast(id)).replace(/\.$/, ''))}` : id === 'fastapi' ? `Today 8:00: ${lower(TODAY[W.stage])}` : W.hist[id].length === 1 && W.hist[id][0].on === 'just now' ? 'No runs yet' : id === 'swl' ? 'Mon 9:00: nothing new' : 'Today 8:00: nothing new');
+const lastWhen = (id) => { const m = /^(Today(?: \d+:\d\d)?|\w{3}(?: \d+ \w{3})? \d+:\d\d)(?=:)/.exec(lastRun(id)); return m ? (/ \d+ \w{3} /.test(m[1]) ? m[1] : lower(m[1])) : ''; };
+const nextRun = (id) => (W.paused[id] ? 'Paused' : W.wf[id].next || cap(firstRun(W.wf[id].sched)));
 /* One path (ADR 0066, item 4): a workflow's page is its name and state, one sentence on where it stands, the one button for that state, its steps as one line, with who can approve named on the Ask an Approver step, then History folded. Everything else is in More. */
 const rdStatus = () => {
   const op = canEdit();
@@ -2418,6 +2442,7 @@ function wfStatus(id) {
   } else if (!op) {
     if (id === 'fastapi' && fixNeeds().length) Object.assign(s, { line: nw('A fix for it waits for your approval.'), tone: 'wait', btn: go('Review', 'data-open="fixappr"') });
     else if (id === 'fastapi' && W.appr === 'waiting') Object.assign(s, { line: nw('The last run waits for your approval.'), tone: 'wait', btn: go('Review', 'data-open="appr"') });
+    else if (id === 'ctw') Object.assign(s, { line: nw('The last run waits for your approval.'), tone: 'wait', btn: go('Review', 'data-open="askappr"') });
     else if (ltone === 'err') Object.assign(s, { line: nw(last), tone: 'err', btn: go('Open the run', 'data-open="run"') });
     else Object.assign(s, { line: nw(`${last} ${nxt}`), quiet: true });
   } else if (ltone === 'err') {
@@ -2443,10 +2468,10 @@ function moreMenu(id, s) {
   if (s.del) { it.push('<hr>'); it.push(`<button type="button" role="menuitem" class="danger" data-del="${id}">${nw('Delete')}</button>`); }
   return it.length ? `<span class="menu-wrap"><button class="btn ghost" type="button" data-menu aria-haspopup="menu" aria-expanded="false">${nw('More')}</button><div class="menu" role="menu" aria-label="More" hidden><div data-items>${it.join('')}</div></div></span>` : '';
 }
-const askRows = () => `<li><span><b>Today, 9:00</b><span class="s">${nw(`37 records. This step asks above ${ASK.n}.`)}</span></span><span class="pill" data-s="wait">Waiting for approval</span><button class="btn ghost sm" type="button" data-open="lrun:askBig">Open</button></li><li><span><b>Wed, 9:00</b><span class="s">${nw(`12 records. Nobody was asked.`)}</span></span><span class="pill" data-s="ok">Done</span><button class="btn ghost sm" type="button" data-open="lrun:askSmall">Open</button></li>`;
 const wfHist = (id) => {
   const f = W.wf[id];
-  const runs = f.list ? `${askAbove() ? askRows() : ''}${rnRows('swl')}<li><span><b>Mon, 9:00</b><span class="s">No new release</span></span><span class="pill">Nothing new</span><button class="btn ghost sm" type="button" data-open="lrun:swlMon">Open</button></li><li><span><b>Last Mon, 9:00</b><span class="s">1 ticket, approved by Bob</span></span><span class="pill" data-s="ok">Done</span><span></span></li>`
+  const runs = f.last ? `<li><span><b>Mon 14 Dec, 9:00</b><span class="s">${nw(`37 records. This step asks above ${CTW_N}.`)}</span></span><span class="pill" data-s="wait">Waiting for approval</span><button class="btn ghost sm" type="button" data-open="lrun:askBig">Open</button></li><li><span><b>Mon 7 Dec, 9:00</b><span class="s">${nw('12 records. Nobody was asked.')}</span></span><span class="pill" data-s="ok">Done</span><button class="btn ghost sm" type="button" data-open="lrun:askSmall">Open</button></li>`
+    : f.list ? `${rnRows('swl')}<li><span><b>Mon, 9:00</b><span class="s">No new release</span></span><span class="pill">Nothing new</span><button class="btn ghost sm" type="button" data-open="lrun:swlMon">Open</button></li><li><span><b>Last Mon, 9:00</b><span class="s">1 ticket, approved by Bob</span></span><span class="pill" data-s="ok">Done</span><span></span></li>`
     : id === 'fastapi'
       ? `${rnRows(id)}<li><span><b>Today, 8:00</b><span class="s">${TODAY[W.stage]}</span></span><span class="pill" data-s="${RUNPILL[W.stage][1]}">${RUNPILL[W.stage][0]}</span><button class="btn ghost sm" type="button" data-open="run">Open</button></li><li><span><b>Yesterday, 8:00</b><span class="s">No new release</span></span><span class="pill">Nothing new</span><span></span></li><li><span><b>Tue, 8:00</b><span class="s">1 ticket, approved by Bob</span></span><span class="pill" data-s="ok">Done</span><span></span></li>`
       : W.hist[id].length === 1 && W.hist[id][0].on === 'just now'
@@ -2488,15 +2513,16 @@ const lrunView = (k) => `<div class="pv" data-live="lrun" data-k="${k}"><div cla
     <div class="st-act" data-live="lrun-act"></div>
     <section class="pcard flow-card"><div data-live="lrun-flow"></div></section>
     <details class="d-fold"><summary data-live="lrun-sum"></summary><ol class="log" aria-label="Run history" data-live="lrun-log"></ol></details></div>`;
-/* The approval page of a run above the number: it shows the count and the number (ADR 0070, section 5). */
+/* The approval page of a run above the number: the count and the number, then every ticket in full, as an access review's page shows its accounts (ADR 0070, section 5). */
 const askApprView = () => {
   const bob = W.user === 'bob';
-  return `<div class="pv" data-live="askappr"><div class="pv-head"><div><p class="pv-kind">${nw('Approval, from Alice’s Software watchlist')}</p><h3>${nw('Create 37 Jira tickets')}</h3></div><span class="pill lg" data-s="wait">${bob ? NEEDS : 'Waiting for approval'}</span></div>
-  <p class="d-found">${nw(`37 records. This step asks above ${ASK.n}.`)}</p><p class="d-wants">${nw('This run wants to create 37 Jira tickets in MOCK.')}</p>
-  <div class="pv-foot">${bob ? `<span class="c-act"><button class="btn ghost" type="button" data-toast="In the app, Decline stops the run.">Decline</button><button class="btn approve" type="button" data-toast="In the app, Approve lets the run create the tickets.">Approve</button></span>` : '<span class="c-left">Waiting for an Approver. You can’t approve your own work.</span>'}</div></div>`;
+  return `<div class="pv" data-live="askappr"><div class="pv-head"><div><p class="pv-kind">${nw('Approval, from Alice’s workflow')}</p><h3>${nw('Close old Jira tickets')}</h3></div><span class="pill lg" data-s="wait">${bob ? NEEDS : 'Waiting for approval'}</span></div>
+  <p class="d-found">${nw(`${CTW_ITEMS.length} records. This step asks above ${CTW_N}.`)}</p><p class="d-wants">${nw('The run of Monday 14 Dec, 9:00 would close each ticket in MOCK.')}</p>
+  <div class="pv-sec"><h4>${nw('The next steps it guards')}</h4><ul class="caps"><li><b>${nw('“Close tickets”')}</b> ${nw('Could change data in Jira')}</li></ul></div>
+  <div class="pv-sec"><h4>${nw('What reached this step')}</h4><p class="small muted">${nw('Each ticket, in full.')}</p>${CTW_ITEMS.map((it, i) => `<dl class="dl2"><div><dt>${nw(`Item ${i + 1}`)}</dt><dd></dd></div>${arFields(it)}</dl>`).join('')}</div>
+  <div class="pv-foot">${bob ? `<span class="c-act"><button class="btn ghost" type="button" data-toast="In the app, Decline stops the run.">Decline</button><button class="btn approve" type="button" data-toast="In the app, Approve lets the run close the tickets.">Approve</button></span>` : '<span class="c-left">Waiting for an Approver. You can’t approve your own work.</span>'}</div></div>`;
 };
 function patchLrun(el) {
-  if (W.runs[el.dataset.k]?.ask && askAbove()) Object.assign(W.runs, askRuns());
   const r = W.runs[el.dataset.k];
   const [t, s] = r.pill || RUN_PILL[r.state];
   const p = $('[data-live="lrun-pill"]', el);
@@ -3069,7 +3095,7 @@ function patchWf(el) {
   setH($('[data-live="wf-by"]', el), wfState(id)[0] === 'Live' && W.hist[id] ? nw(' · approved by Bob') : '');
   const steps = stepsOf(id);
   const ran = lastRun(id) !== 'No runs yet';
-  setH($('[data-live="wf-flow"]', el), `<div class="flow-lite">${flowHTML(steps, ran ? lastStates(id) : {}, { first: short(f.sched), run: ran, who: true, ask: askAbove() && id === 'swl' ? ASK.n : 0 })}</div>`);
+  setH($('[data-live="wf-flow"]', el), `<div class="flow-lite">${flowHTML(steps, ran ? lastStates(id) : {}, { first: short(f.sched), run: ran, who: true, ask: f.ask || 0 })}</div>`);
   setH($('[data-live="wf-hist"]', el), wfHist(id));
 }
 /* Saved drafts (I5): each set-up card someone left unfinished, theirs alone. Open puts it back in the chat as it was. Discard asks first,
@@ -4278,6 +4304,41 @@ const DT = {
     fixed: () => [...FIXED, 'Pinned test output on “Send to the HR API”, so the check changes and sends nothing.'],
     untried: ['Send to the HR API'],
   },
+  /* 16 Dec 2026 (ADR 0070, section 5): n8n's Jira block closes one ticket per item, so code can count the records and the Ask an Approver step may ask only above a number. */
+  close: {
+    name: 'Close old Jira tickets',
+    one: 'close',
+    step: 'It waits for an Approver on each run before “Close tickets”.',
+    ask: 'Draft a workflow, Close old Jira tickets, that every Monday reads the open tickets in MOCK that haven’t changed for 90 days and, once an Approver approves, closes each one',
+    whenShort: (t) => `Mon ${t || '…'}`,
+    whenLong: (t) => `Every Monday at ${t}`,
+    blocks: [
+      { id: 'when', short: 'Every Monday', icon: 'when', kind: 'none', tag: 'Starts it', n8n: 'Schedule' }, ...ADDED,
+      { id: 'find', short: 'Find old tickets', icon: 'read', kind: 'read', tag: 'Reads Jira', n8n: 'Jira' },
+      { id: 'yes', short: 'Ask an Approver', icon: 'gate', kind: 'gate', tag: 'Waits for an Approver', ours: true, said: true },
+      { id: 'close', short: 'Close tickets', icon: 'write', kind: 'write', tag: 'Closes Jira tickets', n8n: 'Jira' },
+    ],
+    settings: [
+      { id: 'time', k: 'When', label: 'Run time', q: 'Mondays, at what time?', opts: ['8:00', '9:00', '13:00', '17:00'], typed: true, ans: '9:00', nw: 'time needed' },
+      { id: 'tz', k: 'Zone', label: 'Time zone', short: 'Time zone', q: 'Which time zone?', opts: ['Singapore time', 'UTC', 'London time'], def: 'tz', ans: 'Singapore time', nw: 'time zone needed' },
+      { id: 'jira', k: 'Jira', label: 'Jira project', place: 'jira', said: 'MOCK' },
+      { id: 'days', k: 'Quiet', label: 'No change for', said: '90 days' },
+      { id: 'teams', k: 'Teams', label: 'Teams channel for approvals', short: 'Teams channel', place: 'teams', def: 'teams', block: 'yes', q: 'Which Teams channel gets the approval request?', opts: ['Approvals', 'Releases', 'General'], ans: 'Approvals', nw: 'channel needed' },
+    ],
+    summary: (v, has, n) => `Reads the open tickets in Jira project ${v('jira')} that haven’t changed for ${v('days')} and closes them${has('yes') ? (n ? `. Above ${n} records, an Approver approves first` : ', once an Approver approves') : ''}.`,
+    glance: (v, has, n) => [['When', `Every Monday at ${v('time')} ${v('tz')}`], ['Does', `Reads the open tickets in Jira project ${v('jira')} that haven’t changed for ${v('days')}.`], ['Changes', `Closes those tickets in Jira${has('yes') && !n ? ', once an Approver approves' : ''}. Nothing else.`], ...(n ? [['Asks an Approver', `Above ${n} records. At ${n} or fewer, nobody is asked.`]] : [])],
+    inShort: (v, has, n) => `Every Monday at ${v('time')} ${v('tz')}, it reads the open tickets in Jira project ${v('jira')} that haven’t changed for ${v('days')}${has('yes') && !n ? `. Once an Approver approves in the Teams channel ${v('teams')}, it closes each one.` : '. It closes each one.'}${has('yes') && n ? ` Above ${n} records, an Approver in the Teams channel ${v('teams')} approves first.` : ''}`,
+    rwp: (v, has, n) => [
+      ['Reads', `Jira project ${v('jira')}`, `Open tickets that haven’t changed for ${v('days', true)}, with the platform’s Jira key.`],
+      ['Changes', `Jira project ${v('jira')}`, `Closes each of those tickets${has('yes') ? (n ? `. Above ${n} records, an Approver approves on the run first` : ', once an Approver approves on the run') : ''}.`],
+    ],
+    who: (v, has, n) => (has('yes') ? [['Close tickets', n ? `Waits for an Approver above ${n} records, in the Teams channel ${v('teams')}.` : `Waits on each run for an Approver in the Teams channel ${v('teams')}.`]] : []),
+    perRun: (has, n) => (has('yes') ? (n ? `“Close tickets” waits for an Approver above ${n} records, because Alice asked for that step.` : '“Close tickets” waits for an Approver on each run, because Alice asked for that step.') : 'Nothing in it waits for an Approver on each run. This approval is the only look before it closes anything.'),
+    risks: [
+      { id: 'native_write', block: 'close', what: 'Closes Jira tickets with n8n’s own block', why: 'It closes every ticket it finds on each run.' },
+    ],
+    fixed: () => [...FIXED, 'Pinned test output on “Close tickets”, so the check changes and sends nothing.'],
+  },
   /* 11 Dec 2026 (I10): GitHub says this repository moved. The check follows it, passes, and says so once. */
   react: {
     name: 'React releases to Slack',
@@ -4378,14 +4439,13 @@ const RESTEPS = ['Checking each block is in our n8n', 'Laying it out', 'Safety c
 const SREASONS = ['Too risky as it is', 'Wrong project or channel', 'Not needed'];
 
 const dT = (d) => DT[d.t];
-/* 16 Dec 2026 (ADR 0070, section 5): a draft's Ask an Approver step before a block that can change many records is offered with the team's usual number. */
-const dAskOn = (d) => !!dT(d).many && has(d, 'yes');
+/* 16 Dec 2026 (ADR 0070, section 5): a draft's Ask an Approver step may ask above a number of records only when each item changes at most one record, which code can show for n8n's Jira block (one: the block). Before a block that can change many records at once (many: the block), it asks every time and offers no number. */
+const dAskOn = (d) => !!(dT(d).one || dT(d).many) && has(d, 'yes');
 const dAskMode = (d) => d.askMode || 'above';
 const dAskText = (d) => (d.askText === undefined ? DEF.ask : d.askText);
-const dAskBad = (d) => dAskOn(d) && ASK.mode !== 'cant' && dAskMode(d) === 'above' && askBad(dAskText(d));
-const dAskAbove = (d) => dAskOn(d) && ASK.mode !== 'cant' && dAskMode(d) === 'above';
-const dAskN = (d) => (dAskOn(d) && ASK.mode !== 'cant' && dAskMode(d) === 'above' && !askBad(dAskText(d)) ? +dAskText(d) : 0);
-const askTidy = (d, t) => (dAskN(d) ? t.replace(', after an Approver says yes', '') : t);
+const dAskAbove = (d) => dAskOn(d) && !!dT(d).one && dAskMode(d) === 'above';
+const dAskBad = (d) => dAskAbove(d) && askBad(dAskText(d));
+const dAskN = (d) => (dAskAbove(d) && !askBad(dAskText(d)) ? +dAskText(d) : 0);
 const has = (d, id) => !d.drop.includes(id);
 const dBlocks = (d) => dT(d).blocks.filter((b) => has(d, b.id));
 const dSets = (d) => dT(d).settings.filter((s) => !s.block || has(d, s.block));
@@ -4465,14 +4525,15 @@ function dFacts(d, flat = false) {
     return x.mark === 'needed' ? `<span class="chip ask">${s.nw}</span>` : `<span class="chip">${esc(low ? lower(x.value) : x.value)}</span>`;
   };
   const h = (id) => has(d, id);
+  const n = dAskN(d);
   return {
     name: T.name,
-    short: dAskN(d) ? T.inShort(v, h).replace(/Once an Approver approves in the Teams channel (.*?), it sends their names to the HR API\./, `It sends their names to the HR API. Above ${dAskN(d)} records, it first asks an Approver in the Teams channel $1.`) : T.inShort(v, h),
-    sum: askTidy(d, T.summary(v, h)),
-    rwp: dAskN(d) ? T.rwp(v, h).map(([a, b, c]) => [a, b, c.replace(', once an Approver approves on the run', `. Above ${dAskN(d)} records, an Approver approves first`)]) : T.rwp(v, h),
+    short: T.inShort(v, h, n),
+    sum: T.summary(v, h, n),
+    rwp: T.rwp(v, h, n),
     fixed: T.fixed(h), passed: PASSED,
-    who: dAskN(d) ? T.who(v, h).map(([a, b]) => [a, b.replace('Waits on each run for an Approver', `Waits for an Approver above ${dAskN(d)} records,`)]) : T.who(v, h),
-    glance: dAskN(d) ? [...T.glance(v, h).map(([a, b]) => [a, askTidy(d, b)]), ['Asks an Approver', `Above ${dAskN(d)} records. At ${dAskN(d)} or fewer, nobody is asked.`]] : T.glance(v, h),
+    who: T.who(v, h, n),
+    glance: T.glance(v, h, n),
     sets: dSets(d).map((s) => ({ label: s.label, ...dVal(d, s) })),
   };
 }
@@ -4559,7 +4620,7 @@ function dStepRow(d) {
 function dAskRow(d) {
   const k = d.key;
   const b = dT(d).blocks.find((x) => x.id === dT(d).many);
-  if (ASK.mode === 'cant') return `<li class="pt" data-s="yes"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approval step')}</span><span class="v"><span>${nw(askWhy(b.short))}</span></span></li>`;
+  if (b) return `<li class="pt" data-s="yes"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approval step')}</span><span class="v"><span>${nw(askWhy(b.short))}</span></span></li>`;
   const above = dAskMode(d) === 'above';
   const bad = dAskBad(d);
   const num = above ? `<label class="askn"><input type="text" inputmode="numeric" autocomplete="off" spellcheck="false" data-dasknum="${k}" value="${esc(dAskText(d))}" aria-label="Records, 1 to 100"${bad ? ` aria-invalid="true" aria-describedby="askerr${k}"` : ''}> ${nw('records')}</label>` : '';
@@ -4569,7 +4630,7 @@ function dAskRow(d) {
 const dApprovesRow = (d) => {
   const b = dT(d).blocks.find((x) => x.said);
   const step = b && has(d, b.id);
-  const text = approvesLine(step ? (/2 Approvers/.test(dT(d).step || '') ? 'two Approvers, one after the other, on each run.' : dAskAbove(d) ? 'an Approver except you, only above the number in Approval step.' : 'any Approver except you, on each run.') : '', dTwo(d));
+  const text = approvesLine(step ? (/2 Approvers/.test(dT(d).step || '') ? 'two Approvers, one after the other, on each run.' : dAskN(d) ? `any Approver except you, only above ${dAskN(d)} records.` : dAskAbove(d) ? 'any Approver except you, above a number of records. Fix the number first.' : 'any Approver except you, on each run.') : '', dTwo(d));
   const act = b && ['draft', 'declined'].includes(d.status) ? ` <button class="linkbtn" type="button" data-dstep="${d.key}|${step ? 'drop' : 'back'}">${nw(step ? 'Remove the step' : 'Put it back')}</button>` : '';
   return `${text}${act}`;
 };
@@ -4652,8 +4713,8 @@ const dLeftOut = (d) => (d.cant.length ? `<p class="muted">${nw(`Left out: ${and
 async function draftAsk(t) {
   if (!canEdit()) return pushText('Operators draft workflows. Ask Alice, or another Operator.');
   const s = t.toLowerCase();
-  const tid = /(hr api)/.test(s) ? 'hrapi' : /(leaver|remov|offboard|access)/.test(s) ? 'leavers' : /(gitlab|stale|issue)/.test(s) ? 'stale' : /(facebook\/react|react releases)/.test(s) ? 'react' : '';
-  if (!tid) return pushCard(`<div class="card"><div class="c-head"><b>Try a sample draft</b></div><p class="muted">This sketch has four sample drafts. In the app, the drafter drafts what you describe.</p><div class="pick">${Object.keys(DT).map((k) => `<button type="button" data-say="${DT[k].ask}">${DT[k].name}</button>`).join('')}</div></div>`);
+  const tid = /(old jira)/.test(s) ? 'close' : /(hr api)/.test(s) ? 'hrapi' : /(leaver|remov|offboard|access)/.test(s) ? 'leavers' : /(gitlab|stale|issue)/.test(s) ? 'stale' : /(facebook\/react|react releases)/.test(s) ? 'react' : '';
+  if (!tid) return pushCard(`<div class="card"><div class="c-head"><b>Try a sample draft</b></div><p class="muted">This sketch has five sample drafts. In the app, the drafter drafts what you describe.</p><div class="pick">${Object.keys(DT).map((k) => `<button type="button" data-say="${DT[k].ask}">${DT[k].name}</button>`).join('')}</div></div>`);
   const d = { ...dNew(tid, W.dw[tid] ? `${tid}${Object.keys(W.dw).length + 1}` : tid), cant: dCrosses(t) };
   W.dw[d.key] = d;
   W.dwFocus = d.key;
@@ -4815,7 +4876,7 @@ function setupView(k) {
       <p class="small" data-live="s-need"></p>
       <div class="pv-foot" data-live="s-foot"></div></section>
     <details class="dbox d-fold" style="grid-area:more"><summary>${nw('Details')}</summary><div class="pv">
-      <div class="pv-sec"><h4>${nw('Who approves')}</h4><p class="small">${dAskN(d) ? nw(`“${dT(d).blocks.find((x) => x.id === dT(d).many).short}” asks an Approver above ${dAskN(d)} records, because Alice asked for that step.`) : T.perRun((id) => has(d, id))}</p>${d.status === 'sent' ? `<p class="small muted">${nw(ONCE_APPROVED)}</p>` : ''}</div>
+      <div class="pv-sec"><h4>${nw('Who approves')}</h4><p class="small">${T.perRun((id) => has(d, id), dAskN(d))}</p>${d.status === 'sent' ? `<p class="small muted">${nw(ONCE_APPROVED)}</p>` : ''}</div>
       <div class="pv-sec"><h4>${nw('What it reads and changes')}</h4>${rwpHTML(F)}</div>
       <div class="pv-sec"><h4>Settings</h4>${setHTML(F)}</div>
       <div class="pv-sec"><h4>${nw('What the platform added and checked')}</h4><p class="rp-sub">Fixed for you</p><ul class="caps rp-ok">${F.fixed.map((x) => `<li>${x}</li>`).join('')}</ul><p class="rp-sub">Passed</p><ul class="caps rp-ok">${F.passed.map((x) => `<li>${x}</li>`).join('')}</ul></div>
@@ -5340,7 +5401,7 @@ function defsHTML() {
   return `<p>${nw('The Planner fills these in when it drafts a workflow. Each one shows on the draft as a guess you can change. It never guesses a time to run.')}</p>
   ${can ? '' : `<p class="small muted">${nw('Operators change these.')}</p>`}
   <ul class="rows defs">${rows}</ul>
-  ${DEFLOG.length ? `<section class="pv-sec" style="margin-top: 24px"><h4>${nw('Changes to the usual number')}</h4><ul class="rows">${[...DEFLOG].reverse().map((x) => `<li><span><b>${nw(`Moved to ${x.to} records`)}</b><span class="s">${nw(`By ${x.by}, ${x.at}.`)}</span></span><span></span><span></span></li>`).join('')}<li><span><b>${nw('20 records')}</b><span class="s">${nw('Since the platform was set up.')}</span></span><span></span><span></span></li></ul></section>` : ''}`;
+  ${DEFLOG.length ? `<section class="pv-sec" style="margin-top: 24px"><h4>${nw('Changes')}</h4><ul class="rows">${[...DEFLOG].reverse().map((x) => `<li><span><b>${nw('Records before an Approver is asked')}</b><span class="s">${nw(`Moved to ${x.to} records. By ${x.by}, ${x.at}.`)}</span></span><span></span><span></span></li>`).join('')}<li><span><b>${nw('Records before an Approver is asked')}</b><span class="s">${nw('20 records, since the platform was set up.')}</span></span><span></span><span></span></li></ul></section>` : ''}`;
 }
 function settingsView() {
   const tab = Math.min(W.stab || 0, STABS().length - 1);
@@ -5591,7 +5652,18 @@ async function openSetup(k) {
 }
 Object.assign(TASKS, {
   askabove: {
-    start: () => { resetConn(); CONN.confluence = { st: 'ok', by: 'Carol', when: '20 Nov 11:05' }; ASK.mode = 'above'; press($('#askSeg'), 'data-ask', 'above'); scene({}, true); },
+    start: () => { resetConn(); CONN.confluence = { st: 'ok', by: 'Carol', when: '20 Nov 11:05' }; setAsk(false); scene({}, true); },
+    async run() {
+      await wait(400);
+      await typeIn(DT.close.ask);
+      await wait(900);
+      const b = dqBtn('9:00');
+      await tap(b);
+      dAnswer(b);
+    },
+  },
+  askcant: {
+    start: () => { resetConn(); CONN.confluence = { st: 'ok', by: 'Carol', when: '20 Nov 11:05' }; setAsk(false); scene({}, true); },
     async run() {
       await wait(400);
       await typeIn(DT.hrapi.ask);
@@ -5604,10 +5676,10 @@ Object.assign(TASKS, {
     },
   },
   askbob: {
-    start: () => { resetConn(); ASK.mode = 'above'; press($('#askSeg'), 'data-ask', 'above'); scene({ user: 'bob', dw: { hrapi: seeded('hrapi', 'sent') } }, true); },
+    start: () => { resetConn(); setAsk(false); scene({ user: 'bob', dw: { close: seeded('close', 'sent') } }, true); },
     async run() {
       await wait(700);
-      await openSetup('hrapi');
+      await openSetup('close');
     },
   },
   draft: {
@@ -5854,16 +5926,16 @@ $('#lcSeg').addEventListener('click', (e) => { const b = e.target.closest('butto
 $('#lcbSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#tasks'), 'data-t', ''); setLC(LC.mode, b.dataset.lcb); } });
 press($('#lcSeg'), 'data-lc', 'fits');
 press($('#lcbSeg'), 'data-lcb', 'ours');
-function setAsk(mode) {
-  ASK.mode = mode;
-  press($('#askSeg'), 'data-ask', mode);
-  delete W.runs.askSmall; delete W.runs.askBig;
-  if (askAbove()) Object.assign(W.runs, askRuns());
+function setAsk(on) {
+  ASK.live = on;
+  press($('#askSeg'), 'data-ask', on ? 'live' : 'off');
+  if (!W.wf) return;
+  ctwSync();
   if (paging) renderPage(); else renderPanel();
   refresh();
 }
-$('#askSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#tasks'), 'data-t', ''); setAsk(b.dataset.ask); } });
-press($('#askSeg'), 'data-ask', 'every');
+$('#askSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { press($('#tasks'), 'data-t', ''); setAsk(b.dataset.ask === 'live'); } });
+press($('#askSeg'), 'data-ask', 'off');
 document.addEventListener('input', (e) => {
   const i = e.target.closest?.('[data-dasknum]');
   if (!i) return;
@@ -5895,7 +5967,7 @@ press($('#rmvSeg'), 'data-rmv', 'same');
 /* What the software finder says, for the Planner's card: one clear match, several, none, still looking, slow, or a trouble (25 Nov). */
 $('#finderSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; W.finder = b.dataset.finder; press($('#finderSeg'), 'data-finder', W.finder); $$('[data-parts]').forEach(patchParts); });
 press($('#finderSeg'), 'data-finder', 'one');
-$('#reset').addEventListener('click', () => { SYSX = false; RMOVED = false; ASK.mode = 'every'; press($('#askSeg'), 'data-ask', 'every'); LC = { mode: 'fits', block: 'ours' }; press($('#lcSeg'), 'data-lc', 'fits'); press($('#lcbSeg'), 'data-lcb', 'ours'); press($('#rmvSeg'), 'data-rmv', 'same'); W.rd = ''; W.ar = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
+$('#reset').addEventListener('click', () => { SYSX = false; RMOVED = false; ASK.live = false; press($('#askSeg'), 'data-ask', 'off'); LC = { mode: 'fits', block: 'ours' }; press($('#lcSeg'), 'data-lc', 'fits'); press($('#lcbSeg'), 'data-lcb', 'ours'); press($('#rmvSeg'), 'data-rmv', 'same'); W.rd = ''; W.ar = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
 $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
   if (playing) return;
