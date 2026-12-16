@@ -403,7 +403,7 @@ A public repository can add required reviewers, "Prevent self-review" and a wait
    5. plans everything, puts the count of changes in the run summary, and applies that exact plan,
    6. runs the `bootstrap` job, and prints the Portal's and platform-api's addresses and the Cosmos DB account's name.
 
-   Each apply in steps 1, 3, 4 and 5 first saves its plan and checks it. If the plan would destroy or replace any resource, the deploy stops before that apply and prints only the counts. Run it again with `allow_destroy` ticked only when you mean it, for example after renaming a resource on purpose.
+   Each apply in steps 1, 3, 4 and 5 first saves its plan and checks it. If the plan would destroy or replace any resource, the deploy stops before that apply and prints the counts and the addresses of those resources, never their values. Run it again with `allow_destroy` ticked only when you mean it, for example after renaming a resource on purpose.
 
    The workflow never runs on a push. Only `workflow_dispatch` starts it. It prints summaries only: Terraform's summary lines, the plan's counts, the job names, the two public addresses and the Cosmos DB account's name. The full plan and Terraform's full output stay in files on the runner and are never uploaded. On a failure it prints Terraform's errors, which can name a resource.
 9. **Add the Portal's redirect URIs.** In the Portal's app registration, add `https://<portal-host>/auth/callback` and `https://<portal-host>/signed-out` as single-page application redirect URIs, with the address the deploy printed. Sign-in works from then on. Repeat this after any deploy that creates a new environment, because its address changes.
