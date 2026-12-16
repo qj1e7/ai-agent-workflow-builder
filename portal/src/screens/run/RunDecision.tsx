@@ -71,6 +71,12 @@ export function RunDecision({ approval, found, tense, decision, facts, reasons, 
   return (
     <div className={styles['decision']}>
       {found ? <p className={styles['found']}>{found}</p> : null}
+      {/* A step with a number says why it asked, in the platform's own sentence, so no page counts the records itself (ADR 0070, section 5). */}
+      {approval.counted ? (
+        <p className={styles['found']} data-counted>
+          {approval.counted.line}
+        </p>
+      ) : null}
       <p className={styles['wants']}>{wantsLine(approval.actions, tense, { steps, canDecide, me })}</p>
       {approval.actions.map((action, index) => (
         <Ticket key={index} action={action} />
