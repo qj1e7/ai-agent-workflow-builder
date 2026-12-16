@@ -9,13 +9,36 @@
 - It is the source of truth for screens, flows, words and motion. Build what it shows, in its words.
 - Use the controls above the app window:
   - "View as" switches between Alice, Alice with n8n access, and Bob, an Approver.
-  - "Play" runs each flow: Morning check, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Change in the sandbox, Draft a workflow, Bob approves a draft, Bob approves a change, Access review, Alice moves to Ask by risk, Bob turns approval off, Explain, Bob reviews an access review, A system’s address changed, and A Jira project changed.
+  - "Play" runs each flow: Morning check, A run stops in Teams, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Change in the sandbox, Draft a workflow, Bob approves a draft, Bob approves a change, Access review, Alice moves to Ask by risk, Bob turns approval off, Explain, Bob reviews an access review, A system’s address changed, and A Jira project changed.
   - "Speed" set to Instant is best for screenshots.
   - "Tracing" turns the thumbs under each Planner answer on or off, as the capability registry will (ADR 0050).
   - "Approval" picks Always ask, Ask by risk or Off, as an Admin does on Settings, People (ADR 0070). "Erin confirms" plays the second Admin, whom the sketch has no screen for.
   - "New words" set to Show marks every label or sentence that is new against the sketch of 13 Nov, in place, and counts them. The team lead approves or changes them there.
 - The lists under the window say what each flow is meant to show. The first, "Redrawn on 22 Nov 2026", covers the new look. "What's new in version 3" covers the flows, and its second part covers the workflow drafter screens from ADR 0051, added on 16 Nov 2026.
 - The sketch uses sample data only. The demo bar, Play, Speed, Tracing and New words are for the sketch, not the app.
+
+## A stopped run in Teams, 16 Dec 2026 (proposed, issue #516)
+
+When a run stops, Teams gets a card in plain words with one button, so an Operator can act without opening n8n. The team lead hasn't agreed it yet, and nothing here is built.
+
+- **What it says.** What happened, whether anything was written, and whether a retry helps. These are the run page's own words, from one place in the code.
+- **The one button.** It is the one next step, picked by why the run stopped:
+
+| Why it stopped | Button | What the card adds |
+|---|---|---|
+| The system didn't answer | Retry | |
+| A field the workflow reads moved | Fix it for me | Nothing changes until an Approver approves the fix |
+| The system refused the key | Pause | An Admin checks the key on Settings, Systems |
+| The AI model refused the call | Pause | An Admin checks it on Settings, AI model |
+| The approved name is now another repository | Pause | An Operator picks the right one in the app |
+| A field moved, and Fix it for me is off here | Pause | An Operator can change it in the app |
+
+- **After a press,** the same card says what became of it, such as "It ran, and now waits for an Approver." Where a person has something to do in the app, the button becomes "Open in AI Workflow Builder".
+- **Who sees the button.** Only an Operator's own chat with the platform has it. The channel's card has only "Open in AI Workflow Builder", because Teams doesn't tell the platform who pressed there. A deploy's card works the same way (ADR 0061).
+- **Where it differs from the run page.** When the AI model refused the call, the run page keeps Retry, for once the model works again. The card offers Pause, because a retry at that moment would be refused.
+- **Not drawn.** A run that a live check stopped (ADR 0067) has no card here yet.
+
+Where to click: play "A run stops, in Teams". "Why it stopped" picks the button, and "Fix it for me" set to Handed back shows a fix that needs an answer.
 
 ## Always ask, Ask by risk or Off, 16 Dec 2026 (ADR 0070)
 
