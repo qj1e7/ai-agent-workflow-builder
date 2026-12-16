@@ -53,14 +53,14 @@ async function noDeadButtons(page: Page, state: string): Promise<void> {
 }
 
 /**
- * Principle 4: a part the Planner can't do or didn't follow keeps its cross, above the card the rest is drafted on (ADR 0057), once the
- * draft is done too. The answer never says nothing is unclear while it does.
+ * Principle 4: a part the Planner can't do or didn't follow is still named above the card once the rest is drafted (ADR 0057), in one
+ * line that says to check it, since the drafter may have built it. The answer never says nothing is unclear while it does.
  */
-async function noPartDropped(answer: Locator, part: RegExp, state: string): Promise<void> {
+async function noPartDropped(answer: Locator, part: string, state: string): Promise<void> {
   await expect(answer.locator('[data-draft-pill]'), `${state}: the rest of the request is drafted`).toHaveText('Draft', { timeout: 90_000 })
-  const crosses = answer.getByRole('list', { name: 'Each part of your request' }).locator('[data-mark="no"]')
-  await expect(crosses, `Principle 4 (no part dropped): ${state} shows no cross`).toHaveText(part)
-  await expect(answer, `Principle 4: ${state} says nothing is unclear while a part has a cross`).not.toContainText('Nothing is unclear')
+  await expect(answer, `Principle 4 (no part dropped): ${state} doesn’t name the part`).toContainText(`The Planner wasn’t sure about “${part}”. Check that the steps cover it.`)
+  await expect(answer.getByRole('list', { name: 'Each part of your request' }), `Principle 5: ${state} still says the Planner can’t do a part the draft may hold`).toHaveCount(0)
+  await expect(answer, `Principle 4: ${state} says nothing is unclear while a part is left to check`).not.toContainText('Nothing is unclear')
 }
 
 /** Principle 5: the "I can" lists name only what the platform's registry says is ready. */
@@ -132,13 +132,13 @@ test('Home keeps the design rules in each of its states', async ({ browser, back
   const confluence = await askAndWait(page, 'Every Friday, update the Confluence page with the list of tickets we closed this week')
   await noPartDropped(
     confluence,
-    /Can’t do: “update the Confluence page with the list of tickets we closed this week”\s*I can’t update Confluence yet\./,
+    'update the Confluence page with the list of tickets we closed this week',
     'a drafted card with a can’t',
   )
   await allRules(page, capabilities, 'a drafted card with a can’t')
 
   const colours = await askAndWait(page, 'Every Friday at 5pm, find bug tickets in MOCK with no update for 10 days and create one ticket that lists them. Colour them by team.')
-  await noPartDropped(colours, /Can’t do: “Colour them by team”\s*I didn’t follow this part\./, 'a drafted card with a clause it didn’t follow')
+  await noPartDropped(colours, 'Colour them by team', 'a drafted card with a clause it didn’t follow')
   await allRules(page, capabilities, 'a drafted card with a cross')
   await context.close()
 })

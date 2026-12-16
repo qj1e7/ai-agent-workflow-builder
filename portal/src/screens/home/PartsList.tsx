@@ -6,6 +6,7 @@ import { useOperatorsSay } from '../../shell/OperatorsNote'
 import { buttonClassName } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { IconCheck, IconX } from '../../ui/icons'
+import { leftOutWords } from '../workflows/workflow'
 import { useAsker } from './asker'
 import { askTheTeamOfCant } from './AskTheTeam'
 import { CrossNext } from './CrossNext'
@@ -69,7 +70,9 @@ export function crossParts(parts: readonly PartView[], context: CrossContext = {
 /**
  * The clauses an answer didn’t read, above its card. A time one software can’t have of its own is offered to the whole Software
  * watchlist, as a request they send: the Planner answers it with the edit card, so nothing changes until they save it. Above a
- * drafted card, a part the Planner can't do yet has Ask the team, with what they typed, as on the set-up card.
+ * drafted card, a part the Planner can't do yet has Ask the team, with what they typed, as on the set-up card. That lasts until the
+ * first draft is done: the drafter reads the whole request and may have built the part, so the crosses give way to the line the
+ * workflow's page has, which says what to check (team lead, 16 Dec 2026).
  */
 export function Leftovers({ reply, ask, typed }: { reply: PlannerReply; ask?: (text: string) => void; typed?: string }) {
   // The drafted card's own read, shared through the cache: a draft the drafter couldn't make draws no crosses.
@@ -79,6 +82,12 @@ export function Leftovers({ reply, ask, typed }: { reply: PlannerReply; ask?: (t
   const operators = useOperatorsSay()
   const operator = useAsker() === 'operator'
   if (parts.length === 0) return null
+  if (reply.answer === 'draft_started') {
+    if (drafted.isPending) return null
+    if (drafted.data && (drafted.data.state !== 'drafting' || drafted.data.revision > 1)) {
+      return <p className={styles['check']}>{leftOutWords({ agents: [], left_out: parts.map((part) => part.text) })}</p>
+    }
+  }
   const team = reply.answer === 'draft_started' && typed !== undefined ? askTheTeamOfCant(typed) : null
   const offer = (part: PartView) => {
     if (team) return team(part)

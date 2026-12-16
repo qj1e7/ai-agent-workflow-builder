@@ -495,20 +495,20 @@ test.describe('with the AI model on', () => {
     return backend.get('alice', `/api/v1/use-cases/${newest?.use_case_id ?? ''}`)
   }
 
-  test('ANS-cross and ANS-left-out: a clause the Planner didn’t follow is crossed above the drafted card, and the workflow it deploys says to check it', async ({ browser, backend }, info) => {
+  test('ANS-cross and ANS-left-out: the drafted card and the workflow it deploys both say to check a clause the Planner didn’t follow', async ({ browser, backend }, info) => {
     test.slow()
     const context = await devContext(browser, 'alice', { reducedMotion: true })
     const page = await context.newPage()
     const watch = watchPage(page)
     await page.goto('/')
-    // ADR 0057: a clause the rules can't read sends the task to the drafter, and the Planner's cross stays above the drafted card.
+    // ADR 0057: a clause the rules can't read sends the task to the drafter. Its cross gives way to one line once the draft is done.
     const answer = await askAndWait(page, `Every Friday at 5pm, ${STALE}. Colour them by team.`)
-    const crossed = answer.getByRole('list', { name: 'Each part of your request' }).locator('[data-mark="no"]')
-    await expect(crossed).toHaveText(/Can’t do: “Colour them by team”\s*I didn’t follow this part\./)
     await expect(thread(page).getByRole('heading', { name: 'What I can’t do yet' }), 'a clause it didn’t follow is no can’t').toHaveCount(0)
     const drafted = answer.locator('section', { has: page.locator('[data-draft-pill]') })
     await expect(drafted.locator('[data-draft-pill]'), 'the drafter works, then it is a Draft').toHaveText('Draft', { timeout: 90_000 })
-    await expect(crossed, 'the cross stays above the card once it is drafted').toHaveCount(1)
+    const check = 'The Planner wasn’t sure about “Colour them by team”. Check that the steps cover it.'
+    await expect(answer, 'the part is named above the card once it is drafted').toContainText(check)
+    await expect(answer.getByRole('list', { name: 'Each part of your request' }), 'with no cross left').toHaveCount(0)
     await shot(page, info, 'r5-cross')
     await expect(drafted, 'the time in her words is the draft’s, shown on the card').toContainText('Every Friday at 17:00')
     // The card asks what the draft still needs: here only who approves its write.
@@ -528,7 +528,7 @@ test.describe('with the AI model on', () => {
     const made = await backend.get<{ left_out: string[] }>('alice', `/api/v1/use-cases/${useCaseId}`)
     expect(made.left_out, 'the workflow keeps her words for the part with a cross').toEqual(['Colour them by team'])
     await page.goto(`/workflows/${useCaseId}`)
-    await expect(main(page)).toContainText('The Planner wasn’t sure about “Colour them by team”. Check that the steps cover it.')
+    await expect(main(page)).toContainText(check)
     await shot(page, info, 'r5-left-out-page')
     assertClean(watch)
     await context.close()

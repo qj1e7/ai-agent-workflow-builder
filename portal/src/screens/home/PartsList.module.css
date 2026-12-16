@@ -97,6 +97,13 @@
   border-top: 0;
 }
 
+.check {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
 /* The button that offers her time to the whole watchlist holds her own words, so its label wraps in a narrow column. */
 .offer {
   padding-block: var(--space-2);
