@@ -30,6 +30,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -345,13 +346,9 @@ class PlatformKeys:
                     ),
                 )
                 verb = "added" if row is None else "updated"
-                now = _place_words(putting.address, putting.account)
-                summary = (
-                    f"{putting.name} was added at {now}."
-                    if row is None
-                    else f"{putting.name}’s key was renewed. Before: "
-                    f"{_place_words(row['address'], row['account'])}. Now: {now}."
-                )
+                was = None if row is None else KeyPlace(row["address"], row["account"])
+                now = KeyPlace(putting.address, putting.account)
+                summary = key_saved_words(putting.name, was, now)
                 await _history.record_change(
                     uow, "systems", UserId(putting.by), summary, changed_by_real=putting.by_real
                 )
@@ -765,10 +762,57 @@ def _written(value: str) -> set[str]:
 _history = ConfirmationStore()
 
 
-def _place_words(address: str | None, account: str | None) -> str:
-    """Where a key points and as whom, as the settings history says it."""
-    where = address or "no address set"
-    return where if account is None else f"{where}, as {account}"
+@dataclass(frozen=True)
+class KeyPlace:
+    """Where a key points and as whom."""
+
+    address: str | None
+    account: str | None
+
+
+_NO_ADDRESS: Final = "no address set"
+_AS: Final = ", as "
+_ADDED: Final = re.compile(r"(?P<name>.+?) was added at .+\.", re.DOTALL)
+_RENEWED: Final = re.compile(
+    r"(?P<name>.+?)’s key was renewed\. Before: (?P<was>.+)\. Now: (?P<now>.+)\.", re.DOTALL
+)
+
+
+def key_saved_words(name: str, was: KeyPlace | None, now: KeyPlace) -> str:
+    """The settings history's line for a saved key. `key_saved` reads it back."""
+    if was is None:
+        return f"{name} was added at {_place_words(now)}."
+    return f"{name}’s key was renewed. Before: {_place_words(was)}. Now: {_place_words(now)}."
+
+
+type KeyPart = Literal["address", "account", "key"]
+
+
+@dataclass(frozen=True)
+class KeySaved:
+    name: str
+    """The system, as Settings shows it."""
+    parts: tuple[KeyPart, ...]
+    """What the save changed, or nothing when it added the system."""
+
+
+def key_saved(line: str) -> KeySaved | None:
+    """What a line of the settings history says a saved key changed, and never its places, or
+    None for a line about something else."""
+    if (added := _ADDED.fullmatch(line)) is not None:
+        return KeySaved(added["name"], ())
+    if (renewed := _RENEWED.fullmatch(line)) is None:
+        return None
+    was, now = renewed["was"].partition(_AS), renewed["now"].partition(_AS)
+    moved: list[KeyPart] = ["address"] if was[0] != now[0] else []
+    if was[2] != now[2]:
+        moved.append("account")
+    return KeySaved(renewed["name"], (*moved, "key"))
+
+
+def _place_words(place: KeyPlace) -> str:
+    where = place.address or _NO_ADDRESS
+    return where if place.account is None else f"{where}{_AS}{place.account}"
 
 
 def answered(error: N8nError | httpx.HTTPError) -> str:

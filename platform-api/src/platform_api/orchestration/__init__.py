@@ -172,6 +172,20 @@ from platform_api.orchestration.deploy_approvals import (
 from platform_api.orchestration.deploy_approvals import Decided as SetUpDecided
 from platform_api.orchestration.deploy_approvals import DecisionRefused as SetUpRefused
 from platform_api.orchestration.dispatch import RETRY_POLICY, RetryPolicy
+from platform_api.orchestration.inputs_compared import (
+    AgentsRead,
+    Emptied,
+    FarFrom,
+    FieldGone,
+    FieldRetyped,
+    InputChange,
+    InputsCompared,
+    InputUnknown,
+    N8nSilent,
+    NoLongerEmpty,
+    NotKept,
+    NotRunThen,
+)
 from platform_api.orchestration.key_shapes import (
     HIDDEN,
     KEY_SHAPE,
@@ -243,6 +257,7 @@ from platform_api.orchestration.n8n_calls import (
     release_of,
 )
 from platform_api.orchestration.n8n_credentials import (
+    KeyPart,
     KeyRemoved,
     PlatformKeys,
     answered,
@@ -358,6 +373,15 @@ from platform_api.orchestration.simulation_gateway import (
     PlanOut,
     ResultOut,
     SimulationOut,
+)
+from platform_api.orchestration.since_it_worked import (
+    AI_MODEL,
+    TELL_POSTS,
+    ConnectionSaved,
+    NotStopped,
+    RanOnce,
+    RunPair,
+    SinceItWorked,
 )
 from platform_api.orchestration.slack_channels import ChannelList, SlackChannels
 from platform_api.orchestration.spec import (
@@ -659,6 +683,26 @@ __all__ = [
     "StaffClosed",
     "NodeState",
     "RunInN8n",
+    "AI_MODEL",
+    "AgentsRead",
+    "ConnectionSaved",
+    "Emptied",
+    "FarFrom",
+    "FieldGone",
+    "FieldRetyped",
+    "InputChange",
+    "InputUnknown",
+    "InputsCompared",
+    "KeyPart",
+    "N8nSilent",
+    "NoLongerEmpty",
+    "NotKept",
+    "NotRunThen",
+    "NotStopped",
+    "RanOnce",
+    "RunPair",
+    "SinceItWorked",
+    "TELL_POSTS",
     "OTHER_WORKFLOWS",
     "WORKFLOW_FACTS",
     "WriteEntry",

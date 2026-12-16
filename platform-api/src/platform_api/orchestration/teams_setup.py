@@ -784,6 +784,23 @@ class TeamsSetup:
         return Disconnected()
 
 
+type TellPart = Literal["address", "settings"]
+
+
+def tell_saved(line: str) -> TellPart | None:
+    """What a line of the settings history, as `_history_lines` and `disconnect` write them, says
+    changed about Tell posts. None for any other line, and for a renewal's, which names only the
+    flow: `tell_renewed` says when Tell posts' was."""
+    label = LABELS["tell"]
+    if line.endswith(f" disconnected {label}.") or any(
+        f" {verb} {label} " in line for verb in ("connected", "changed")
+    ):
+        return "address"
+    if f" changed the channel name of {label} to " in line or " changed the email list. " in line:
+        return "settings"
+    return None
+
+
 def _history_lines(
     kind: PostsKind,
     who: str,
