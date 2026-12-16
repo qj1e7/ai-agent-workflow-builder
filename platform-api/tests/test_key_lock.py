@@ -5,7 +5,7 @@ tries or records a key, no sweep of the other may look."""
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, LiteralString
 
 import psycopg
@@ -13,7 +13,7 @@ import pytest
 
 from platform_api.db import Database
 from platform_api.orchestration import n8n_credentials
-from platform_api.orchestration.key_tests import Passed
+from platform_api.orchestration.key_tests import Passed, TryLater
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n import N8nCredential
 from platform_api.orchestration.n8n_credentials import PlatformKeys, Put, Putting
@@ -49,8 +49,10 @@ class Copies:
         default_factory=list[tuple[Database, PlatformKeys]]
     )
 
-    async def another(self, given: Mapping[KeySystem, N8nKey] | None = None) -> PlatformKeys:
-        db = Database(self.postgres.contexts)
+    async def another(
+        self, given: Mapping[KeySystem, N8nKey] | None = None, pool_size: int = 8
+    ) -> PlatformKeys:
+        db = Database(self.postgres.contexts, pool_size=pool_size)
         await db.open()
 
         async def home() -> str:
@@ -81,6 +83,13 @@ class Copies:
                 "SELECT pid FROM pg_locks WHERE NOT granted"
             ):
                 await asyncio.sleep(0.01)
+
+    async def drop_the_holder(self) -> None:
+        ended = await self.asks(
+            "SELECT pg_terminate_backend(pid, 5000) FROM pg_locks"
+            " WHERE locktype = 'advisory' AND granted"
+        )
+        assert ended == [True], "one copy held the lock"
 
 
 @pytest.fixture
@@ -180,3 +189,101 @@ async def test_two_copies_that_start_together_write_one_line_for_a_key(
     await asyncio.gather(*starts)
 
     assert await lines(db) == [() if comes else ("removed",), *before]
+
+
+class Pause:
+    """Holds a copy at one point until the test lets it go on."""
+
+    def __init__(self) -> None:
+        self.reached = asyncio.Event()
+        self.over = asyncio.Event()
+
+    async def __call__(self, _: str) -> None:
+        self.reached.set()
+        await self.over.wait()
+
+
+async def test_callers_waiting_for_another_copy_leave_the_pool_to_everyone_else(
+    copies: Copies, monkeypatch: pytest.MonkeyPatch
+):
+    """More callers wait than the pool has connections. One waits in PostgreSQL, and the rest in
+    their own process."""
+    busy, small = await copies.another(), await copies.another(pool_size=2)
+    pause = Pause()
+    after_create(busy, pause, monkeypatch)
+    saving = asyncio.create_task(busy.put(ADMINS_KEY))
+    await asyncio.wait_for(pause.reached.wait(), 5)
+
+    waiting = [asyncio.create_task(small.check("zendesk")) for _ in range(6)]
+    await copies.waits_or_ends(waiting[0])
+    assert await asyncio.wait_for(small.made(), 2) == {}, "the pool still has one to give"
+    assert not any(task.done() for task in waiting)
+    pause.over.set()
+
+    assert await saving == Put(Passed())
+    assert await asyncio.wait_for(asyncio.gather(*waiting), 10) == [Passed()] * 6
+
+
+async def test_a_copy_that_loses_the_lock_while_it_tries_a_key_saves_nothing_and_says_so(
+    copies: Copies, monkeypatch: pytest.MonkeyPatch
+):
+    losing, other = await copies.another(), await copies.another()
+    pause = Pause()
+    after_create(losing, pause, monkeypatch)
+    saving = asyncio.create_task(losing.put(ADMINS_KEY))
+    await asyncio.wait_for(pause.reached.wait(), 5)
+
+    await copies.drop_the_holder()
+    assert len(await asyncio.wait_for(other.sweep(), 5)) == 1, "the lock was free at once"
+    pause.over.set()
+
+    assert await saving == Put(TryLater(n8n_credentials.NOTHING_CHANGED)), (
+        "not that n8n refused the key, which the other copy had deleted"
+    )
+    assert copies.n8n.credentials == {}
+    assert await copies.asks("SELECT system FROM orchestration.system_keys") == []
+    assert await losing.put(ADMINS_KEY) == Put(Passed()), "the next try has a lock of its own"
+
+
+async def test_a_copy_that_loses_the_lock_once_the_key_is_saved_leaves_it_to_the_next_sweep(
+    copies: Copies, monkeypatch: pytest.MonkeyPatch
+):
+    """The first copy made the key in n8n and never noted when, so the other makes it again."""
+    losing, other = await copies.another(), await copies.another()
+    sweeps: list[list[Any]] = []
+
+    async def the_other_takes_over(key: str) -> None:
+        if not key.startswith(n8n_credentials.TRYING):
+            await copies.drop_the_holder()
+            sweeps.append(await asyncio.wait_for(other.sweep(), 5))
+
+    after_create(losing, the_other_takes_over, monkeypatch)
+
+    assert await losing.put(ADMINS_KEY) == Put(Passed()), "the key was saved"
+    [kept] = copies.n8n.credentials
+    assert [removed.id for removed in sweeps[0]] == [kept]
+    assert set(await other.made()) == {kept}
+    assert await other.sweep() == [], "the first copy recorded nothing over the second's key"
+
+
+async def test_a_copy_that_hangs_holds_the_others_up_no_longer_than_the_limit(
+    copies: Copies, monkeypatch: pytest.MonkeyPatch
+):
+    """Its connection stays open, as when its network goes, so only PostgreSQL's clock ends it."""
+    monkeypatch.setattr(n8n_credentials, "SILENT_FOR", timedelta(seconds=1))
+    given: Mapping[KeySystem, N8nKey] = {"slack": SLACK_GIVEN}
+    hanging, other = await copies.another(given), await copies.another(given)
+    await hanging.adopt()
+    pause = Pause()
+    after_create(hanging, pause, monkeypatch)
+    hung = asyncio.create_task(hanging.sweep())
+    await asyncio.wait_for(pause.reached.wait(), 5)
+    monkeypatch.setattr(n8n_credentials, "SILENT_FOR", timedelta(minutes=1))
+
+    await asyncio.wait_for(other.sweep(), 5)
+    made = await other.made()
+    pause.over.set()
+
+    with pytest.raises(n8n_credentials.LockLost):
+        await hung
+    assert set(made) == {"wab-slack-send"} and await other.sweep() == []
