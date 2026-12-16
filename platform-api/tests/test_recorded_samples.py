@@ -126,12 +126,30 @@ def test_a_github_release_keeps_the_values_on_its_allow_list_and_the_other_field
     }
 
 
-@pytest.mark.parametrize("name", ["priya@example.com", "Priya Tan", "48x48", "a" * 65])
+@pytest.mark.parametrize(
+    "name",
+    ["priya@example.com", "priya.tan", "Priya Tan.x", "Priya Tan", "Priya\n", "48x48", "a" * 65],
+)
 def test_a_field_whose_name_is_not_a_plain_one_is_left_out(name: str) -> None:
     release = {**github_release(), name: "value"}
     kept = RecordedSamples().record("github.release", [release], "real_run", whole=True)
-    assert name not in json.dumps(kept.items)
+    plain = RecordedSamples().record("github.release", [github_release()], "real_run")
+    assert kept.fields == plain.fields
     assert not kept.whole, "a step that names it is never said to miss it"
+
+
+def test_a_jira_issue_with_hundreds_of_fields_is_whole() -> None:
+    issue = jira_issue(person())
+    issue["fields"].update({f"customfield_{n}": None for n in range(900)})
+    kept = RecordedSamples().record("jira.issue", [issue] * 50, "real_run", whole=True)
+    assert kept.whole
+    assert len(json.dumps(kept.items)) < 200_000
+
+
+def test_a_field_outside_the_list_keeps_a_time_a_time_and_a_yes_or_no_as_text_one() -> None:
+    release = {**github_release(), "updated_at": "2026-11-01T10:00:00Z", "immutable": "true"}
+    [kept] = scrub("github.release", [release])
+    assert (kept["updated_at"], kept["immutable"]) == ("2026-10-28T09:00:00Z", "false")
 
 
 def test_a_field_named_like_a_key_is_left_out() -> None:

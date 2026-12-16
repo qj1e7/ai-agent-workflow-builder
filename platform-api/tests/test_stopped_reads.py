@@ -109,9 +109,9 @@ def test_every_case_can_tell_a_field_the_system_no_longer_sends():
     kept = scrubbed_samples(
         [SampleIn.model_validate({**vars(s), "items": list(s.items)}) for s in samples]
     )
-    assert all(stage(scenario, PLAN, kept).tells_missing for scenario in scenarios)
+    assert all(READ in stage(scenario, PLAN, kept).true_to_life for scenario in scenarios)
     made_up = scrubbed_samples([])
-    assert not any(stage(scenario, PLAN, made_up).tells_missing for scenario in KINDS)
+    assert not any(stage(scenario, PLAN, made_up).true_to_life for scenario in KINDS)
 
 
 @pytest.mark.anyio

@@ -44,7 +44,6 @@ import re
 from collections import OrderedDict
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from itertools import islice
 from typing import Any, Final, Literal, cast
 
 from platform_api.orchestration.pack_defaults import parameters_as_n8n_runs
@@ -67,8 +66,9 @@ FAKE_ISSUE_KEY: Final = "SIM-1"
 FAKE_FLAG: Final = False
 FAKE_COUNT: Final = 3
 UNLISTED_TEXT: Final = "Made up for a simulation."
-MOST_UNLISTED: Final = 200
-"""The most fields an item keeps the names of, apart from those its list names."""
+MOST_UNLISTED: Final = 2_000
+"""The most fields outside its list a sample keeps the names of, counted over its items. A Jira
+issue may have hundreds, and a practice request takes 2 MB."""
 SUFFIX: Final = "-rc.1"
 """What "suffix" adds to a version: a pre-release mark, as many tags carry one."""
 LONG_TEXT_LENGTH: Final = 5000
@@ -290,6 +290,7 @@ def scrub(answer: AnswerKind, items: Iterable[object]) -> tuple[dict[str, Json],
     """Each item as its allow list keeps it. Anything but an object is left out."""
     rules = ALLOW_LISTS[answer].fields
     scrubbed: list[dict[str, Json]] = []
+    left = MOST_UNLISTED
     for raw in items:
         if not isinstance(raw, dict):
             continue
@@ -302,9 +303,10 @@ def scrub(answer: AnswerKind, items: Iterable[object]) -> tuple[dict[str, Json],
             if not present:
                 continue
             _put(kept, path, _kept(rule, value, kept))
-        for path, value in islice(_unlisted(rules, given), MOST_UNLISTED):
-            if _FIELD_NAME.match(path.rsplit(".", 1)[-1]) and not _KEY_SHAPE.search(path):
-                _put(kept, path, _stand_in(value))
+        for level, name, value in _unlisted(rules, given):
+            if left > 0 and _plain(name):
+                left -= 1
+                _put(kept, f"{level}.{name}" if level else name, _stand_in(value))
         scrubbed.append({path: kept[path] for path in _order(rules, kept)})
     return tuple(scrubbed)
 
@@ -315,8 +317,10 @@ def _order(rules: Mapping[str, Rule], kept: Mapping[str, Any]) -> list[str]:
     return [*(top for top in tops if top in kept), *(top for top in kept if top not in tops)]
 
 
-def _unlisted(rules: Mapping[str, Rule], item: Mapping[str, Any]) -> Iterator[tuple[str, object]]:
-    """Each field the list doesn't name, with its value, beside the fields it does name: at the
+def _unlisted(
+    rules: Mapping[str, Rule], item: Mapping[str, Any]
+) -> Iterator[tuple[str, str, object]]:
+    """Each field the list doesn't name, as the object it is in, its name and its value: at the
     top, and inside an object the list looks into, such as a Jira issue's `fields`."""
     inside = dict.fromkeys(["", *(path.rsplit(".", 1)[0] for path in rules if "." in path)])
     for level in inside:
@@ -326,15 +330,24 @@ def _unlisted(rules: Mapping[str, Rule], item: Mapping[str, Any]) -> Iterator[tu
         for name, value in cast(dict[str, object], held).items():
             path = f"{level}.{name}" if level else name
             if path not in rules and path not in inside:
-                yield path, value
+                yield level, name, value
+
+
+def _plain(name: str) -> bool:
+    return _FIELD_NAME.fullmatch(name) is not None and not _KEY_SHAPE.search(name)
 
 
 def _stand_in(value: object) -> Json:
-    """What a field the list doesn't name holds in its place. An object becomes nothing, so no
-    step is said to miss a field inside it."""
+    """What a field the list doesn't name holds in its place. A time stays a time and a yes or no
+    as text stays one, so a step that moves to the field can still compare it. An object becomes
+    nothing, so no step is said to miss a field inside it."""
     match value:
         case "":
             return ""
+        case "true" | "false":
+            return json.dumps(FAKE_FLAG)
+        case str() if len(value) <= 32 and _TIME.match(value):
+            return FAKE_TIME
         case str():
             return UNLISTED_TEXT
         case bool():
@@ -352,10 +365,10 @@ def _names_all(answer: AnswerKind, given: Iterable[object], kept: Iterable[objec
     one, or only an item past the first few has the field."""
     rules = ALLOW_LISTS[answer].fields
 
-    def named(items: Iterable[object]) -> set[str]:
+    def named(items: Iterable[object]) -> set[tuple[str, str]]:
         read = [cast(dict[str, Any], item) for item in items if isinstance(item, dict)]
-        listed = {path for item in read for path in rules if _at(item, path)[0]}
-        return listed | {path for item in read for path, _ in _unlisted(rules, item)}
+        listed = {("", path) for item in read for path in rules if _at(item, path)[0]}
+        return listed | {(at, name) for item in read for at, name, _ in _unlisted(rules, item)}
 
     return named(given) <= named(kept)
 
@@ -517,8 +530,8 @@ def made_up_like(real: Sample) -> Sample:
                 typed = next((value for value in came if value not in (None, "")), fake)
                 _put(shaped, path, _typed_as(typed, cast(Any, fake)))
         for item in real.items:
-            for path, value in _unlisted(ALLOW_LISTS[real.answer].fields, item):
-                _put(shaped, path, value)
+            for level, name, value in _unlisted(ALLOW_LISTS[real.answer].fields, item):
+                _put(shaped, f"{level}.{name}" if level else name, value)
         items.append(shaped)
     return replace(real, id=f"{real.id}_shape", items=tuple(items), origin="made_up")
 

@@ -18,6 +18,7 @@ from platform_api.orchestration.scenario_grades import (
     AFTER_WRITE,
     EXPECTED,
     WAIT_LIMIT_SECONDS,
+    Graded,
     coverage,
     grade,
     not_tried,
@@ -26,6 +27,7 @@ from platform_api.orchestration.scenarios import (
     KINDS,
     NotTried,
     ScenarioKind,
+    ScenarioSpec,
     SimulationPlan,
     Staged,
     stage,
@@ -161,28 +163,32 @@ def test_the_happy_path_fails_when_a_block_stops_it_before_the_yes() -> None:
     assert graded.happened == f"“Compare” stopped it: {refused}"
 
 
+def missed(block: str, source: str, *, whole: bool = True) -> Graded:
+    """A happy path n8n ran to the yes, though `block` names a field `source` didn't pass on."""
+    plan = planned(release_check())
+    samples = RecordedSamples()
+    release = {"id": "9.8.7", "name": "9.8.7"}
+    samples.record("read.release", [release], "real_run", block="Read releases", whole=whole)
+    case = stage(ScenarioSpec(kind="happy_path"), plan, samples)
+    ended = replace(refused_write(), missing=(MissingField(block, "tag_name", source),))
+    return grade(plan, case, reached_the_yes(), ended)
+
+
 def test_a_field_the_system_no_longer_sends_stops_the_step_that_names_it() -> None:
     """n8n ran to the yes with nothing in the field's place. A real run stops there (ADR 0064)."""
-    plan = planned(release_check())
-    case = staged(plan)["happy_path"]
-    gone = MissingField("Propose a change", "tag_name", "Read releases")
-    ended = replace(refused_write(), missing=(gone,))
-    graded = grade(plan, replace(case, tells_missing=True), reached_the_yes(), ended)
-    assert (graded.verdict, graded.stopped_at) == ("failed", "Propose a change")
-    assert graded.happened == (
-        "In “Propose a change”, the field “tag_name” is missing from what “Read releases” "
-        "passed on."
-    )
+    for step in ("Compare", "Propose a change"):
+        graded = missed(step, "Read releases")
+        assert (graded.verdict, graded.stopped_at) == ("failed", step)
+        assert graded.happened == (
+            f"In “{step}”, the field “tag_name” is missing from what “Read releases” passed on."
+        )
 
 
-def test_a_field_made_up_data_does_not_have_stops_nothing() -> None:
-    """Made-up data leaves out most fields a system sends, so it can't show that one is gone."""
-    plan = planned(release_check())
-    ended = replace(
-        refused_write(), missing=(MissingField("Propose a change", "author", "Read releases"),)
-    )
-    graded = grade(plan, staged(plan)["happy_path"], reached_the_yes(), ended)
-    assert graded.verdict == "passed"
+def test_a_field_practice_made_up_no_answer_for_stops_nothing() -> None:
+    """Made-up data, and the answer practice gives for an Agent, leave out fields the real ones
+    have, so they can't show that one is gone."""
+    assert missed("Compare", "Read releases", whole=False).verdict == "passed"
+    assert missed("Propose a change", "Compare").verdict == "passed"
 
 
 def test_the_happy_path_fails_when_the_change_is_not_the_one_its_block_names() -> None:

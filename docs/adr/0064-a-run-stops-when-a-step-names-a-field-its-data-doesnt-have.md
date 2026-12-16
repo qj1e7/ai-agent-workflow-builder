@@ -34,8 +34,8 @@ Our own blocks can't catch this alone. They see the finished words, not the fiel
    - A field named `error`, which n8n adds only when a step failed and the run went on.
    - Code blocks, and any expression the check can't read.
 6. **Fix it for me is offered for this stop** (added 16 Dec 2026, #516). ADR 0072 made practice replay what the stopped run read, so practice can show a missing field:
-   - **Practice keeps the name of every field the read had, never its value.** A field the allow list doesn't name gets a stand-in: a fixed text, 0, false, an empty list, or nothing for an object.
-   - **Practice then stops a step that names any other field**, in the words a real run stops with. It does so only where every read of the case names all its fields. Made-up data leaves out most of them, so it still stops nothing.
+   - **Practice keeps the name of every field the read had, never its value.** A field the allow list doesn't name gets a stand-in of its type: a fixed text or time, 0, false, an empty list, or nothing for an object.
+   - **Practice then stops a step that names any other field**, in the words a real run stops with. It does so only for what came from a read that names all its fields, straight or through n8n's own blocks, such as an IF or a Set. Made-up data and practice's answer for an Agent leave out fields the real ones have, so they stop nothing.
    - **The Fix drafter is told the names of the fields the read has now**, so it can pick one. It never sees a value. Whether the new field holds the same thing as the old one is for the Approver to judge, as with any fix.
    - It needs `FIX_REAL_READS` on. Where that is off, as in DevNet until NCS agrees, no fix is offered for this stop, as before.
 
@@ -53,6 +53,6 @@ Our own blocks can't catch this alone. They see the finished words, not the fiel
 - Practice checks only in a fix's practice runs (point 6). A new draft's practice still plays made-up data, which leaves out most fields, so a correct field could look missing. Practice on real reads (ADR 0062) would lift this.
 - After an Approver's yes, one of n8n's own blocks that writes runs without calling us. A field missing there is found only at our next step or when the run ends, and the stop says that the block ran.
 - A setting that n8n hides and doesn't use is still checked. n8n's editor removes such settings, so only a draft could keep one, and its test run would stop before it goes live.
-- Field names now leave the platform's n8n for the practice n8n and the AI model. They come from the system's own schema, such as `tag_name` or Jira's `customfield_10010`. A name that isn't plain letters, digits and underscores, or that looks like a key, is left out, and then practice stops no step in that case for a missing field.
+- Field names now leave the platform's n8n for the practice n8n and the AI model. They come from the system's own schema, such as `tag_name` or Jira's `customfield_10010`, or are a label its admin gave a field. A name that isn't plain letters, digits and underscores, or that looks like a key, is left out, and then practice stops no step in that case for a missing field.
 - A fix for a step after an HTTP Request, GitLab or any other block without an allow list is offered, but practice can't replay the stop, so it is handed back.
 - Tell reads n8n's record once more per run. The other steps already read it.
