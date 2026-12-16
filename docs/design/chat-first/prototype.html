@@ -1291,6 +1291,17 @@ label.ap-opt { cursor: pointer; }
     </div>
   </div>
 
+  <section class="read" aria-labelledby="h-alert">
+    <h2 id="h-alert">A stopped run in Teams, 16 Dec 2026 (proposed, issue #516)</h2>
+    <ul>
+      <li>Play “A run stops, in Teams”. Alice’s own chat has a card that says what happened, whether anything was written, and one button.</li>
+      <li>“Why it stopped” picks the button. “No answer” gives Retry. “A field moved” gives Fix it for me. The other three give Pause, and the card says who can help, because a retry or a fix wouldn’t.</li>
+      <li>Once she presses, the same card says what became of it, from the facts the run page reads.</li>
+      <li>The channel’s card has only “Open in AI Workflow Builder”, because Teams doesn’t tell the platform who pressed there. View as Bob to see it. He isn’t an Operator, so his own chat has no such card.</li>
+      <li>Set “Fix it for me” to Handed back, then play it with “A field moved”. The card says there is one question to answer, and its button opens the run.</li>
+    </ul>
+  </section>
+
   <section class="read dcb" aria-labelledby="h-dc">
     <h2 id="h-dc">One decision card, 17 Dec 2026 (proposed, ADR 0075)</h2>
     <p class="muted small">The same lines in the app and in Teams. Press a button on a card, or pick a state. The Teams drawer in the window above draws its deploy cards the same way.</p>
@@ -1319,17 +1330,6 @@ label.ap-opt { cursor: pointer; }
       <li>Open Settings, People as Alice. “When nobody answers” sits under the approval choices. Pick when the first reminder goes, and tick who is a backup Approver.</li>
       <li>As Bob, who isn’t an Admin, it only says what is set.</li>
       <li>With “State” above on “Reminder”, the same card comes again with one line more. “Expired” is what it says when time runs out: nothing went live.</li>
-    </ul>
-  </section>
-
-  <section class="read" aria-labelledby="h-alert">
-    <h2 id="h-alert">A stopped run in Teams, 16 Dec 2026 (proposed, issue #516)</h2>
-    <ul>
-      <li>Play “A run stops, in Teams”. Alice’s own chat has a card that says what happened, whether anything was written, and one button.</li>
-      <li>“Why it stopped” picks the button. “No answer” gives Retry. “A field moved” gives Fix it for me. The other three give Pause, and the card says who can help, because a retry or a fix wouldn’t.</li>
-      <li>Once she presses, the same card says what became of it, from the facts the run page reads.</li>
-      <li>The channel’s card has only “Open in AI Workflow Builder”, because Teams doesn’t tell the platform who pressed there. View as Bob to see it. He isn’t an Operator, so his own chat has no such card.</li>
-      <li>Set “Fix it for me” to Handed back, then play it with “A field moved”. The card says there is one question to answer, and its button opens the run.</li>
     </ul>
   </section>
 
@@ -5367,20 +5367,6 @@ function apprSetHTML() {
   <details class="d-fold" data-fold="aprules"${open}><summary>${nw('Rules for approval')}</summary><ul class="ap-notes small muted"><li>${nw('A workflow that deletes something or changes access needs two Approvers, unless approval is off.')}</li><li>${nw('Moving to Ask by risk or Off needs a second Admin.')}</li><li>${nw('A workflow’s own approval step still asks, whatever the choice.')}</li></ul></details>
   <section class="pv-sec"><h4>${nw('Changes to this setting')}</h4><ul class="rows">${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section></div>`;
 }
-/* When nobody answers (ADR 0076, proposed): when the first reminder goes, and which Approvers are asked only then. An Admin changes both. */
-const NB_AFTER = ['2 working hours', '4 working hours', '1 working day'];
-let NB = { after: NB_AFTER[1], backups: ['Dan'], said: '' };
-function nobodyHTML() {
-  const admin = W.user !== 'bob';
-  const who = NB.backups.length ? andList(NB.backups) : '';
-  const rest = 'It reminds them once more 4 working hours before the request ends. An unanswered request is never approved.';
-  const says = `After ${NB.after} with no answer, the platform reminds the Approvers${who ? ` and asks ${who} too` : ''}. ${rest}`;
-  if (!admin) return `<section class="nb" aria-labelledby="nbH"><h4 id="nbH">${nw('When nobody answers')}</h4><p class="small muted">${nw(says)}</p></section>`;
-  return `<section class="nb" aria-labelledby="nbH"><h4 id="nbH">${nw('When nobody answers')}</h4>
-    <fieldset><legend>${nw('Remind after')}</legend>${NB_AFTER.map((t) => `<label><input type="radio" name="nbafter" data-nbafter="${t}"${t === NB.after ? ' checked' : ''}> ${nw(t)}</label>`).join('')}</fieldset>
-    <fieldset><legend>${nw('Backup Approvers')}</legend>${['Bob', 'Dan'].map((n) => `<label><input type="checkbox" data-nbwho="${n}"${NB.backups.includes(n) ? ' checked' : ''}> ${n}</label>`).join('')}</fieldset>
-    <p class="small muted">${nw(says)}</p><p class="small" role="status">${NB.said ? nw(NB.said) : ''}</p></section>`;
-}
 /* Alice asks, and Erin confirms. Always ask is at once, and ends a request that waits. */
 function apprAsk(to) {
   if (to === 'always') { setAppr('always'); return; }
@@ -5551,6 +5537,20 @@ function defsHTML() {
   ${can ? '' : `<p class="small muted">${nw('Operators change these.')}</p>`}
   <ul class="rows defs">${rows}</ul>
   ${DEFLOG.length ? `<section class="pv-sec" style="margin-top: 24px"><h4>${nw('Changes')}</h4><ul class="rows">${[...DEFLOG].reverse().map((x) => `<li><span><b>${nw('Records before an Approver is asked')}</b><span class="s">${nw(`Moved to ${x.to} records. By ${x.by}, ${x.at}.`)}</span></span><span></span><span></span></li>`).join('')}<li><span><b>${nw('Records before an Approver is asked')}</b><span class="s">${nw('20 records, since the platform was set up.')}</span></span><span></span><span></span></li></ul></section>` : ''}`;
+}
+/* When nobody answers (ADR 0076, proposed): when the first reminder goes, and which Approvers are asked only then. An Admin changes both. */
+const NB_AFTER = ['2 working hours', '4 working hours', '1 working day'];
+let NB = { after: NB_AFTER[1], backups: ['Dan'], said: '' };
+function nobodyHTML() {
+  const admin = W.user !== 'bob';
+  const who = NB.backups.length ? andList(NB.backups) : '';
+  const rest = 'It reminds them once more 4 working hours before the request ends. An unanswered request is never approved.';
+  const says = `After ${NB.after} with no answer, the platform reminds the Approvers${who ? ` and asks ${who} too` : ''}. ${rest}`;
+  if (!admin) return `<section class="nb" aria-labelledby="nbH"><h4 id="nbH">${nw('When nobody answers')}</h4><p class="small muted">${nw(says)}</p></section>`;
+  return `<section class="nb" aria-labelledby="nbH"><h4 id="nbH">${nw('When nobody answers')}</h4>
+    <fieldset><legend>${nw('Remind after')}</legend>${NB_AFTER.map((t) => `<label><input type="radio" name="nbafter" data-nbafter="${t}"${t === NB.after ? ' checked' : ''}> ${nw(t)}</label>`).join('')}</fieldset>
+    <fieldset><legend>${nw('Backup Approvers')}</legend>${['Bob', 'Dan'].map((n) => `<label><input type="checkbox" data-nbwho="${n}"${NB.backups.includes(n) ? ' checked' : ''}> ${n}</label>`).join('')}</fieldset>
+    <p class="small muted">${nw(says)}</p><p class="small" role="status">${NB.said ? nw(NB.said) : ''}</p></section>`;
 }
 function settingsView() {
   const tab = Math.min(W.stab || 0, STABS().length - 1);
@@ -6144,13 +6144,6 @@ app.addEventListener('submit', (e) => {
   if (!playing) act(f);
 });
 /* Picking a choice only shows what it asks. Nothing changes until the button. */
-app.addEventListener('change', (e) => {
-  const { nbafter, nbwho } = e.target.dataset || {};
-  if (!nbafter && !nbwho) return;
-  NB = { ...NB, said: 'Saved. It counts from the next request.', ...(nbafter ? { after: nbafter } : { backups: ['Bob', 'Dan'].filter((n) => (n === nbwho ? e.target.checked : NB.backups.includes(n))) }) };
-  refresh();
-  vis(nbafter ? `[data-nbafter="${nbafter}"]` : `[data-nbwho="${nbwho}"]`)?.focus();
-});
 app.addEventListener('change', (e) => { const c = e.target.dataset?.appick; if (!c) return; APPR.pick = c; refresh(); vis(`[data-appick="${c}"]`)?.focus(); });
 app.addEventListener('input', (e) => {
   if (playing) return;
@@ -6391,6 +6384,13 @@ press($('#pracSeg'), 'data-prac', PRAC);
 $('#driftSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDrift(b.dataset.drift === 'on'); });
 $('#apvSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.apv !== APPR.choice) setAppr(b.dataset.apv); });
 $('#erinOk').addEventListener('click', () => { if (APPR.wait) { const to = APPR.wait; setAppr(to); toast(to === 'off' ? 'Erin confirmed it. Approval is off.' : 'Erin confirmed it. Ask by risk is in use.'); } });
+app.addEventListener('change', (e) => {
+  const { nbafter, nbwho } = e.target.dataset || {};
+  if (!nbafter && !nbwho) return;
+  NB = { ...NB, said: 'Saved. It counts from the next request.', ...(nbafter ? { after: nbafter } : { backups: ['Bob', 'Dan'].filter((n) => (n === nbwho ? e.target.checked : NB.backups.includes(n))) }) };
+  refresh();
+  vis(nbafter ? `[data-nbafter="${nbafter}"]` : `[data-nbwho="${nbwho}"]`)?.focus();
+});
 /* The board of the decision card and the stopped workflow's card (ADR 0075, proposed). Each column draws the same facts. */
 let DCS = { kind: 'deploy', state: 'waiting' };
 let SCS = { next: 'retry', after: 'new' };
