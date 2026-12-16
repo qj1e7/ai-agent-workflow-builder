@@ -45,7 +45,7 @@ from evals.scenario_explainer import SCENARIO_EXPLAINER
 from evals.scenario_writer import SCENARIO_WRITER
 from evals.summarise import SUMMARISE
 from evals.troubleshoot import TROUBLESHOOT
-from evals.workflow_draft import DRAFTER_JOBS
+from evals.workflow_draft import DRAFTER_JOBS, WORKFLOW_DRAFT_ASKS
 
 JOBS: tuple[Job[Any], ...] = (
     SUMMARISE,
@@ -62,6 +62,7 @@ JOBS: tuple[Job[Any], ...] = (
     SPIKE_DEV,
     EXPLAIN_WORDING,
     *DRAFTER_JOBS,
+    WORKFLOW_DRAFT_ASKS,
     TROUBLESHOOT,
     SCENARIO_WRITER,
     SCENARIO_EXPLAINER,
@@ -69,7 +70,9 @@ JOBS: tuple[Job[Any], ...] = (
 PARTS_OF_REPLY: Final = frozenset({REPLY_GATE.name, REPLY_DEV.name, SPIKE_DEV.name})
 """Jobs that run part of the reply job's cases. A run of every job leaves them out, so it runs
 each case once."""
-ONLY_WHEN_NAMED: Final = frozenset({*PARTS_OF_REPLY, *(job.name for job in DRAFTER_JOBS)})
+ONLY_WHEN_NAMED: Final = frozenset(
+    {*PARTS_OF_REPLY, *(job.name for job in DRAFTER_JOBS), WORKFLOW_DRAFT_ASKS.name}
+)
 """Jobs a run of every job leaves out: the parts of the reply job, and the workflow drafter's, whose
 one draft costs as much as 17 to 33 Planner messages (ADR 0051, section 7), and whose knowledge
 twins need n8n-mcp (ADR 0060)."""
