@@ -246,11 +246,19 @@ class EveryTime:
     asks: Literal["every_time"] = "every_time"
 
 
+type IdField = tuple[str, ...]
+"""A field of an item the step passes on, by the names that lead to it."""
+
+
 @dataclass(frozen=True)
 class Above:
-    """The step asks only a run that holds more than this many records."""
+    """The step asks only a run that holds more than this many records, or one with an id our API
+    can't check."""
 
     records: int
+    ids: tuple[IdField, ...] = ()
+    """The fields whose values n8n puts in a web address after the step. Each must be a plain id
+    (`one_record.plain_id`), since n8n doesn't escape it."""
     asks: Literal["above"] = "above"
 
 

@@ -6,8 +6,13 @@ it lets through changes at most one record. Anything code can't show asks every 
 says which block is why. Our own Make the approved changes never stands in the way: our API counts
 the changes a run proposed.
 
+n8n escapes nothing it puts in a web address, so an id such as `../boards/1` would reach a whole
+board. Each setting that lands there is a plain id in the document, or one field straight from the
+step's items, and the record names those fields, so our API reads them at the ask.
+
 Pure."""
 
+import re
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any, Final, Literal
 
@@ -19,10 +24,20 @@ from platform_api.orchestration.n8n_calls import (
     Above,
     AsksWhen,
     EveryTime,
+    IdField,
     NotCounted,
 )
-from platform_api.orchestration.one_record import ONE_RECORD
-from platform_api.orchestration.workflow_check import YES, Block, Flow, after_yes, parse, starts
+from platform_api.orchestration.one_record import ONE_RECORD, Operation, Passes, plain_id
+from platform_api.orchestration.workflow_check import (
+    GOES_ON,
+    STOPS,
+    YES,
+    Block,
+    Flow,
+    after_yes,
+    parse,
+    starts,
+)
 
 ASK_ABOVE: Final = "askAbove"
 """The block's setting for the number. 0, or none written, asks every time."""
@@ -37,6 +52,13 @@ MANY_RECORDS: Final = "could change more than one record for an item"
 MADE_TWICE: Final = "could make a record twice, as it tries again when it fails"
 MORE_ITEMS: Final = "can give out more items than it gets"
 SECOND_CHANGE: Final = "can change one more record for the same item"
+
+
+def unchecked_id(setting: str) -> str:
+    return (
+        f"puts its “{setting}” in a web address, and it isn't a plain id or a field straight from "
+        "the step's items"
+    )
 
 
 def number_of(parameters: Mapping[str, JsonValue]) -> int | None | Literal["unreadable"]:
@@ -70,13 +92,15 @@ def asks_when(
         return EVERY_TIME
     if number == "unreadable":
         return EveryTime(NotCounted(ask, UNREADABLE))
-    because = _not_counted(document, flow, ask, frozenset(changes))
-    return Above(number) if because is None else EveryTime(because)
+    counted = _counted(document, flow, ask, frozenset(changes))
+    return EveryTime(counted) if isinstance(counted, NotCounted) else Above(number, counted)
 
 
-def _not_counted(
+def _counted(
     document: Mapping[str, Any], flow: Flow, ask: str, changes: frozenset[str]
-) -> NotCounted | None:
+) -> tuple[IdField, ...] | NotCounted:
+    """The fields of the step's items that n8n puts in a web address, when each item changes at
+    most one record, or the first block that is why code can't show that."""
     leads = {name: _leads_to(flow, name) for name in flow.blocks}
     after = {e.target for e in flow.after(ask) if e.exit == YES}
     after |= {onward for name in after for onward in leads[name]}
@@ -86,20 +110,60 @@ def _not_counted(
     if again := _runs_again(document, flow, ask, leads):
         return NotCounted(again, RUNS_AGAIN)
     within = after_yes(flow, ask)
-    on_the_way = [
-        b for b in flow.blocks.values() if b.name in within and _changes(b, leads, changes)
-    ]
-    for block in on_the_way:
+    operations: dict[str, Operation] = {}
+    changing: set[str] = set()
+    """The blocks on the way to a change that give out an item other than the one they got."""
+    for block in (b for name, b in flow.blocks.items() if name in within):
+        if block.name not in changes and not leads[block.name] & changes:
+            continue
         if any(
             edge.source not in within and not (edge.source == ask and edge.exit == YES)
             for edge in flow.edges
             if edge.target == block.name
         ):
             return NotCounted(block.name, SKIPS_THE_STEP)
-        if why := _can_t_count(block, block.name in changes):
-            return NotCounted(block.name, why)
-    second = _changed_twice(flow, ask, within, changes)
-    return None if second is None else NotCounted(second, SECOND_CHANGE)
+        match _one_for_each(block, block.name in changes):
+            case str() as why:
+                return NotCounted(block.name, why)
+            case Operation() as operation:
+                operations[block.name] = operation
+            case Passes() as passes:
+                if not passes.keeps or any(
+                    block.options.get(option) not in STOPS for option in GOES_ON
+                ):
+                    changing.add(block.name)
+    if second := _changed_twice(flow, ask, within, changes):
+        return NotCounted(second, SECOND_CHANGE)
+    ids: dict[IdField, None] = {}
+    for name, operation in operations.items():
+        its_own = not any(name in leads[other] for other in changing)
+        for setting, written in operation.unfolded(flow.blocks[name].parameters).items():
+            if plain_id(written):
+                continue
+            field = _field_of(written, ask, its_own)
+            if field is None:
+                return NotCounted(name, unchecked_id(setting))
+            ids[field] = None
+    return tuple(ids)
+
+
+_NAME = r"\.[A-Za-z_][A-Za-z0-9_]*"
+_QUOTED = r"""\['[^'"\\{}]+'\]|\["[^'"\\{}]+"\]"""
+_FIELD: Final = re.compile(
+    r"""=\{\{ *(?:(?P<its_own>\$json)|\$\((?:'(?P<a>[^'\\]+)'|"(?P<b>[^"\\]+)")\)\.item\.json)"""
+    rf"(?P<path>(?:{_NAME}|{_QUOTED})+) *\}}\}}"
+)
+"""An n8n expression that is one plain reference to a field of an item, and nothing else."""
+
+
+def _field_of(written: object, ask: str, its_own: bool) -> IdField | None:
+    """The field of the step's items that the setting reads, or None when it is anything else.
+    `its_own` says that the item the block gets, `$json`, is still the step's."""
+    found = _FIELD.fullmatch(written) if isinstance(written, str) else None
+    if found is None or not (its_own if found["its_own"] else ask in (found["a"], found["b"])):
+        return None
+    steps = re.findall(rf"{_NAME}|{_QUOTED}", found["path"])
+    return tuple(step[1:] if step[0] == "." else step[2:-2] for step in steps)
 
 
 def _leads_to(flow: Flow, start: str) -> frozenset[str]:
@@ -116,23 +180,19 @@ def _leads_to(flow: Flow, start: str) -> frozenset[str]:
     return frozenset(reached)
 
 
-def _changes(block: Block, leads: Mapping[str, frozenset[str]], changes: frozenset[str]) -> bool:
-    """The block is one that could change something, or is on the way to one."""
-    return block.name in changes or bool(leads[block.name] & changes)
-
-
-def _can_t_count(block: Block, changes: bool) -> str | None:
+def _one_for_each(block: Block, changes: bool) -> Operation | Passes | str:
+    """What the block does with each item, when it changes one record or gives out one item for
+    it, or why code can't show that."""
     if not changes:
-        passes = ONE_RECORD.passes_one(block.type, block.version, block.parameters)
+        passes = ONE_RECORD.passing(block.type, block.version, block.parameters)
         # n8n gives an empty item out of a block that has none, when it is set to.
-        return None if passes and not block.options.get("alwaysOutputData") else MORE_ITEMS
-    match ONE_RECORD.change(block.type, block.version, block.parameters):
-        case None:
-            return MANY_RECORDS
-        case "creates" if block.options.get("retryOnFail"):
-            return MADE_TWICE
-        case _:
-            return None
+        return MORE_ITEMS if passes is None or block.options.get("alwaysOutputData") else passes
+    operation = ONE_RECORD.change(block.type, block.version, block.parameters)
+    if operation is None:
+        return MANY_RECORDS
+    if operation.makes == "creates" and block.options.get("retryOnFail"):
+        return MADE_TWICE
+    return operation
 
 
 def _runs_again(

@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from platform_api.builder.asked_steps import ask_steps
+from platform_api.orchestration.ask_number import unchecked_id
 from platform_api.orchestration.n8n_calls import (
     EVERY_TIME,
     Above,
@@ -25,9 +26,11 @@ READ = "Read tickets"
 BASE = "n8n-nodes-base."
 
 
-def update(name: str = "Update ticket", **also: Any) -> dict[str, Any]:
-    made = block(name, BASE + "jira", operation="update", issueKey="={{ $json.key }}")
-    return {**made, **also}
+THE_STEPS_KEY = "={{ $('Ask an Approver').item.json.key }}"
+
+
+def update(name: str = "Update ticket", key: object = "={{ $json.key }}") -> dict[str, Any]:
+    return block(name, BASE + "jira", operation="update", issueKey=key)
 
 
 def slack(name: str = "Post in Slack") -> dict[str, Any]:
@@ -80,7 +83,7 @@ def test_a_step_with_no_number_asks_every_time(number: object):
 
 @pytest.mark.parametrize(("number", "records"), [(1, 1), (20, 20), (100, 100), ("20", 20)])
 def test_a_whole_number_from_1_to_100_is_the_number(number: object, records: int):
-    assert guards_an_update(number) == Above(records)
+    assert guards_an_update(number) == Above(records, (("key",),))
 
 
 @pytest.mark.parametrize(
@@ -110,26 +113,37 @@ MAKE = ours("Make the approved changes", "MakeApprovedChanges")
 TELL = ours("Tell the team", "Tell", where="channel", what="result")
 
 
+KEY = (("key",),)
+
+
 @pytest.mark.parametrize(
-    ("nodes", "links"),
+    ("nodes", "links", "ids"),
     [
-        pytest.param([], [], id="nothing after Yes"),
+        pytest.param([], [], (), id="nothing after Yes"),
         pytest.param(
-            [IF, EDIT, update()],
+            [IF, TELL, update()],
             [
                 (ASK, 1, IF["name"]),
-                (IF["name"], 0, EDIT["name"]),
-                (EDIT["name"], 0, "Update ticket"),
+                (IF["name"], 0, TELL["name"]),
+                (TELL["name"], 0, "Update ticket"),
             ],
-            id="an If and Edit Fields on the way",
+            KEY,
+            id="an If and a Tell on the way",
         ),
         pytest.param(
-            [IF, update("Close it"), update("Keep it")],
+            [EDIT, update(key=THE_STEPS_KEY)],
+            [(ASK, 1, EDIT["name"]), (EDIT["name"], 0, "Update ticket")],
+            KEY,
+            id="Edit Fields on the way, and the id from the step",
+        ),
+        pytest.param(
+            [IF, update("Close it"), update("Keep it", "MOCK-1")],
             [(ASK, 1, IF["name"]), (IF["name"], 0, "Close it"), (IF["name"], 1, "Keep it")],
+            KEY,
             id="one change by each exit of an If",
         ),
         pytest.param(
-            [IF, EDIT, JOIN, update()],
+            [IF, EDIT, JOIN, update(key=THE_STEPS_KEY)],
             [
                 (ASK, 1, IF["name"]),
                 (IF["name"], 0, EDIT["name"]),
@@ -137,11 +151,13 @@ TELL = ours("Tell the team", "Tell", where="channel", what="result")
                 (IF["name"], 1, "Join", 1),
                 ("Join", 0, "Update ticket"),
             ],
+            KEY,
             id="both exits joined again",
         ),
         pytest.param(
             [MAKE, slack()],
             [(ASK, 1, MAKE["name"]), (MAKE["name"], 0, "Post in Slack")],
+            (),
             id="our own changes on the way",
         ),
         pytest.param(
@@ -151,6 +167,7 @@ TELL = ours("Tell the team", "Tell", where="channel", what="result")
                 ("Update ticket", 0, "List comments"),
                 ("List comments", 0, TELL["name"]),
             ],
+            KEY,
             id="a split after the last change",
         ),
     ],
@@ -158,8 +175,123 @@ TELL = ours("Tell the team", "Tell", where="channel", what="result")
 def test_the_number_counts_when_each_item_changes_at_most_one_record(
     nodes: Sequence[Mapping[str, Any]],
     links: Sequence[tuple[str, int, str] | tuple[str, int, str, int]],
+    ids: tuple[tuple[str, ...], ...],
 ):
-    assert when(nodes, links) == Above(20)
+    assert when(nodes, links) == Above(20, ids)
+
+
+@pytest.mark.parametrize(
+    ("written", "ids"),
+    [
+        pytest.param("MOCK-12", (), id="written out"),
+        pytest.param("={{$json.key}}", (("key",),), id="with no spaces"),
+        pytest.param("={{ $json.fields.parent.key }}", (("fields", "parent", "key"),), id="nested"),
+        pytest.param(
+            """={{ $json["Ticket key"]['id'] }}""", (("Ticket key", "id"),), id="names in quotes"
+        ),
+        pytest.param(THE_STEPS_KEY, (("key",),), id="the step's own item"),
+        pytest.param(
+            """={{ $("Ask an Approver").item.json.key }}""", (("key",),), id="in other quotes"
+        ),
+    ],
+)
+def test_an_id_is_written_out_or_one_field_of_the_step_s_items(
+    written: str, ids: tuple[tuple[str, ...], ...]
+):
+    assert when([update(key=written)], [(ASK, 1, "Update ticket")]) == Above(20, ids)
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "",
+        None,
+        "../../B-2",
+        "MOCK-1?x=1",
+        "MOCK-1\n",
+        "={{ $json.key }} ",
+        "=MOCK-{{ $json.number }}",
+        "={{ $json.key }}/comment/{{ $json.comment }}",
+        "={{ $json.key.trim() }}",
+        "={{ $json.key || 'MOCK-1' }}",
+        "={{ $json.keys[0] }}",
+        "={{ $json?.key }}",
+        "={{ $json[$json.field] }}",
+        "={{ $json }}",
+        "={{ $('Read tickets').item.json.key }}",
+        "={{ $('Ask an Approver').first().json.key }}",
+        "={{ $now }}",
+    ],
+)
+def test_safety_an_id_from_anywhere_else_asks_every_time(written: object):
+    assert when([update(key=written)], [(ASK, 1, "Update ticket")]) == EveryTime(
+        NotCounted("Update ticket", unchecked_id("issueKey"))
+    )
+
+
+@pytest.mark.parametrize(
+    "between",
+    [
+        pytest.param(EDIT, id="a Set that could rewrite it"),
+        pytest.param(JOIN, id="a Merge"),
+        pytest.param(MAKE, id="our own changes, whose answer is a new item"),
+        pytest.param(
+            {**IF, "onError": "continueRegularOutput"}, id="an If that goes on past an error"
+        ),
+    ],
+)
+def test_safety_the_item_after_a_block_that_changes_it_isn_t_the_step_s(
+    between: Mapping[str, Any],
+):
+    links = [(ASK, 1, between["name"]), (between["name"], 0, "Update ticket")]
+    assert when([between, update()], links) == EveryTime(
+        NotCounted("Update ticket", unchecked_id("issueKey"))
+    )
+
+
+def test_safety_every_id_in_the_address_is_held_to_the_same_rule():
+    def remove(comment: str) -> dict[str, Any]:
+        return block(
+            "Remove it",
+            BASE + "jira",
+            resource="issueComment",
+            operation="remove",
+            issueKey="={{ $json.key }}",
+            commentId=comment,
+        )
+
+    links = [(ASK, 1, "Remove it")]
+    assert when([remove("={{ $json.comment.id }}")], links) == Above(
+        20, (("key",), ("comment", "id"))
+    )
+    assert when([remove("../../B-2")], links) == EveryTime(
+        NotCounted("Remove it", unchecked_id("commentId"))
+    )
+
+
+def test_safety_an_id_picked_in_a_list_is_held_to_it_too():
+    def delete(card: object) -> dict[str, Any]:
+        located = {"__rl": True, "mode": "id", "value": card}
+        return block("Delete card", BASE + "trello", operation="delete", id=located)
+
+    links = [(ASK, 1, "Delete card")]
+    assert when([delete("={{ $json.card }}")], links) == Above(20, (("card",),))
+    assert when([delete("../boards/abc123")], links) == EveryTime(
+        NotCounted("Delete card", unchecked_id("id"))
+    )
+
+
+def test_a_setting_with_a_safe_default_counts_only_when_it_is_set():
+    def lock(**also: object) -> dict[str, Any]:
+        given = {"owner": "octo", "repository": "hello", "issueNumber": 12, "operation": "lock"}
+        return block("Lock it", BASE + "github", 1.1, **given, **also)
+
+    links = [(ASK, 1, "Lock it")]
+    assert when([lock()], links) == Above(20)
+    assert when([lock(lockReason="spam")], links) == Above(20)
+    assert when([lock(lockReason="={{ $json.why || 'spam' }}")], links) == EveryTime(
+        NotCounted("Lock it", unchecked_id("lockReason"))
+    )
 
 
 def one(node: Mapping[str, Any]) -> Any:
@@ -167,7 +299,10 @@ def one(node: Mapping[str, Any]) -> Any:
 
 
 def on_the_way(node: Mapping[str, Any]) -> Any:
-    return [node, update()], [(ASK, 1, node["name"]), (node["name"], 0, "Update ticket")]
+    return [node, update(key=THE_STEPS_KEY)], [
+        (ASK, 1, node["name"]),
+        (node["name"], 0, "Update ticket"),
+    ]
 
 
 MANY = "could change more than one record for an item"
@@ -330,4 +465,4 @@ def test_two_reads_joined_before_the_step_reach_it_once():
         ],
     )
     made["connections"][READ]["main"] = [[{"node": "Join", "type": "main", "index": 0}]]
-    assert ask_steps(made)[ASK].when == Above(20)
+    assert ask_steps(made)[ASK].when == Above(20, KEY)
