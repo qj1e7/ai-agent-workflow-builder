@@ -75,7 +75,7 @@ An approval request says the same lines in the same order in the app, in the app
 | State | What the card says | Buttons |
 |---|---|---|
 | Waiting | "Waiting for approval", as its tag | As the list below says |
-| Reminder | "Reminder: still waiting for an Approver." | The same |
+| Reminder | "Still waiting for an Approver" | The same |
 | One of two approved | "Dan approved it first, at 11:05. It needs a second Approver." | The same, for the second Approver |
 | Approved | Who approved, when, and what became of it | None |
 | Refused | Who declined, when, why, and that nothing went live | None |

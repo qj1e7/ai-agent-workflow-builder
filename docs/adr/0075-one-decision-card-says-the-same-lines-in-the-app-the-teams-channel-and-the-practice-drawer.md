@@ -113,7 +113,7 @@ Each new decision keeps `answered_in`: the app's page or the practice drawer. Th
 | The AI's summary is never the check (design principles) | A rule for designers | Nothing may be said only there, and a test checks it | Stronger |
 | Text we didn't write can't pose as ours or be a link (ADR 0036) | `TextRun` with links broken | The same, and each piece of a line says whose words it is | Same |
 | No secret reaches a card (ADR 0036) | The notice holds only what the card shows, and a test pins its fields | The same test pins the card's fields | Same |
-| Log every action with who did it (`AGENTS.md`) | Who | Who, and on which screen | Stronger |
+| Log every action with who did it (`AGENTS.md`) | Who | Who, and on which screen. The screen is a record, and nothing proves it | Same |
 
 ## Considered options
 

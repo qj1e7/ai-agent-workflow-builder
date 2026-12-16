@@ -33,7 +33,7 @@ Code facts are from `0da70918c`, read on 17 Dec 2026.
 | At once | The whole channel, as today | The request, as today: any Approver who isn't part of the work may decide it |
 | After 4 working hours with no answer | Every Approver who may decide it at that moment, backups too | "Still waiting for an Approver", with the same card |
 | 4 working hours before it ends | Every Approver who may decide it at that moment, backups too | When it ends, such as "This ends tomorrow at 10:00", with the same card |
-| When it ends | Whoever asked for it | A row in Needs you: "Nobody answered in time", with the next step |
+| When it ends | Whoever asked for it. For a run its schedule started, the workflow's owner | A row in Needs you: "Nobody answered in time", with the next step |
 
 So each step sends at most two reminders, and none goes out after the request has ended.
 
@@ -141,7 +141,7 @@ The last line is on purpose. Naming who may decide each step is a separate job, 
 Each step is one small pull request. Steps 1 to 4 need nothing first, so they can go in parallel.
 
 1. **The end time on every waiting page.** The deploy page, the run page and Needs you say when the request ends. *Needs nothing first.* Check: a request sent on Friday at 16:00 shows Tuesday at 16:00, in the team's time zone.
-2. **The person who asked hears of an expiry.** A row in Needs you for both kinds of request, with the next step. *Needs nothing first.* Check: it goes when they ask again or put it away, and nobody else sees it.
+2. **The person who asked hears of an expiry.** A row in Needs you for both kinds of request, with the next step. A run its schedule started tells the workflow's owner. *Needs nothing first.* Check: it goes when they ask again or put it away, and nobody else sees it.
 3. **Nobody left to ask, at the press.** Deploy to live says so and sends nothing. *Needs nothing first.* Check: a maker and a presser who are the only two Approvers.
 4. **The clock and the table.** One function gives a step's reminder times from when it began to wait, when the request ends and the setting. *Needs nothing first.* Check: tests over weekends, a second step that begins at each hour of the wait, two working days given again, and a clock change.
 5. **The two reminders, in the channel and the practice copy.** *Needs step 4.* Check: an answer before a reminder goes stops it, two copies of platform-api send it once, a restart in the middle of a send may repeat it and changes nothing else, an answer never waits while Teams is slow, an Approver added or removed since is handled, and nothing goes outside working hours. `AGENTS.md` gains its line.

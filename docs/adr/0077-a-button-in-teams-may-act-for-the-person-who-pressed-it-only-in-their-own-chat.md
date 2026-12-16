@@ -20,7 +20,7 @@ It was part of ADR 0075's first draft. An independent review found that it makes
 
 ### b. May an Operator press Retry, Fix it for me or Pause in their own Teams chat?
 
-- **Old words** (principle 6): "Any other Teams card only carries the request, and its button opens the approval page."
+- **Old words** (principle 6): "Any other Teams card only carries the request, and its button opens the approval page." The Never list also names "a decision inside Teams on anything but a deploy".
 - **New words:** "A stopped workflow's card in an Operator's own chat also has one button that acts: Retry, Fix it for me or Pause. Any other Teams card only carries the request, and its button opens the approval page."
 - **Stronger, same or weaker:** Weaker. Three more actions would rest on a Teams session. None of them approves anything. But a retry runs the live version again, so it can write to a real system.
 - **Recommended:** Yes, on the same condition as question a. Issue #516 asks that someone who isn't technical can act from the message. Each press goes through the run page's own checks and is logged.

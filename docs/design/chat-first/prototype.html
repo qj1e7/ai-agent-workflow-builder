@@ -6420,7 +6420,7 @@ const DC_FACTS = {
 };
 const DC_NOW = {
   waiting: () => ['wait', ''],
-  reminder: () => ['wait', 'Reminder: still waiting for an Approver.'],
+  reminder: () => ['wait', 'Still waiting for an Approver'],
   first: () => ['wait', 'Dan approved it first, at 11:05. It needs a second Approver.'],
   mine: () => ['wait', 'Bob approved it first, at 11:20. It needs a second Approver.'],
   approved: (f) => ['ok', `Approved by Dan at 11:05 and Bob at 11:20. ${f.then}`],
