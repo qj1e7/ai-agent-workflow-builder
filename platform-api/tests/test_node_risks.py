@@ -872,7 +872,8 @@ def picked(value: str, name: str | None = None) -> Json:
         (BASE + "odoo", {**MODEL, "customResource": picked("auth.oauth.provider")}, "access"),
         (BASE + "serviceNow", {**RECORD, "tableName": "oauth_entity"}, "access"),
         (BASE + "erpNext", {**DOCUMENT, "docType": "Social%20Login%20Key"}, "access"),
-        (BASE + "odoo", {**MODEL, "customResource": picked("ir.attachment")}, "change"),
+        # One can be made public.
+        (BASE + "odoo", {**MODEL, "customResource": picked("ir.attachment")}, "access"),
         # Whether a contact may see all the tickets of their company.
         (BASE + "freshdesk", {**CONTACT_EDIT, "additionalFields": {"job_title": "Lead"}}, "change"),
         (
