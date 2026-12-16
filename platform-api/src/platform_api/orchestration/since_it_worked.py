@@ -92,13 +92,15 @@ class ConnectionSaved:
     connection: str
     """As the workflow report names the system, or TELL_POSTS or AI_MODEL."""
     parts: tuple[SavedPart, ...]
-    """What changed, or nothing when the system was added."""
+    """What changed, or nothing when the system or its key was added."""
     by: str | None
     """Who saved it, as the settings history names them, with Act as (ADR 0069). None for the
     platform's settings."""
     at: datetime
     moved: Repointed | None = None
     """None for a save that says nothing of where it points."""
+    in_settings: bool = False
+    """The platform's settings changed it, and no person on Settings did."""
 
 
 @dataclass(frozen=True)
@@ -111,7 +113,16 @@ class SaveNotRead:
     at: datetime
 
 
-type Save = ConnectionSaved | SaveNotRead
+@dataclass(frozen=True)
+class RenewalUnsure:
+    """The platform made a key from its settings again, and couldn't tell if it was a new one."""
+
+    connection: str
+    by: str | None
+    at: datetime
+
+
+type Save = ConnectionSaved | SaveNotRead | RenewalUnsure
 
 
 class HeldExecutions(Protocol):
@@ -243,9 +254,17 @@ def _saved(row: Mapping[str, Any], renewals: Mapping[datetime, PostsKind]) -> Sa
             was, now = PointsTo.read(said["was"]), PointsTo.read(said["now"])
             parts: tuple[SavedPart, ...] = (*parts_moved(was, now), "key")
             return ConnectionSaved(_SAID[said["system"]], parts, by, at, Repointed(was, now))
+        case LineKind.KEY_GIVEN:
+            return ConnectionSaved(_SAID[said["system"]], (), by, at, in_settings=True)
+        case LineKind.KEY_RENEWED_IN_SETTINGS:
+            return ConnectionSaved(_SAID[said["system"]], ("key",), by, at, in_settings=True)
         case LineKind.KEY_REMOVED:
             moved = Repointed(_NOT_SAID, None)
-            return ConnectionSaved(_SAID[said["system"]], ("removed",), by, at, moved)
+            return ConnectionSaved(
+                _SAID[said["system"]], ("removed",), by, at, moved, in_settings=True
+            )
+        case LineKind.KEY_UNSURE:
+            return RenewalUnsure(_SAID[said["system"]], by, at)
         case LineKind.FLOW_CONNECTED:
             moved = Repointed(None, PointsTo(said["end"]))
             return ConnectionSaved(TELL_POSTS, ("address",), by, at, moved)

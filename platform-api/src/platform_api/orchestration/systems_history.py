@@ -22,7 +22,12 @@ LABELS: Final[Mapping[PostsKind, str]] = {
 class LineKind(Enum):
     KEY_ADDED = "{system} was added at {now}."
     KEY_RENEWED = "{system}’s key was renewed. Before: {was}. Now: {now}."
+    KEY_GIVEN = "{system}’s key was added in the platform’s settings."
+    KEY_RENEWED_IN_SETTINGS = "{system}’s key was renewed in the platform’s settings."
     KEY_REMOVED = "{system}’s key was removed from the platform’s settings."
+    KEY_UNSURE = (
+        "{system}’s key was made again. We can’t tell if the platform’s settings renewed it."
+    )
     FLOW_CONNECTED = "{who} connected {posts} through flow …{end}{where}."
     FLOW_CHANGED = "{who} changed {posts} from {was} to …{end}.{effect}"
     FLOW_RENEWED = "{who} renewed the address of flow …{end}."

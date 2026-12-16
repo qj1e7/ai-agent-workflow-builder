@@ -7,7 +7,7 @@ platform can't tell is said as unknown, never as "nothing changed".
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from operator import itemgetter
 from typing import Any, Final, Literal
 from zoneinfo import ZoneInfo
@@ -35,6 +35,7 @@ from platform_api.orchestration import (
     NotKept,
     NotRunThen,
     PointsTo,
+    RenewalUnsure,
     Repointed,
     Save,
     SavedPart,
@@ -45,8 +46,11 @@ from platform_api.shared import RunId
 from platform_api.wire import WireModel
 
 NOTED_WITHIN: Final = 2 * SWEEP_EVERY
-"""A key the platform's settings stop giving is noted at the key sweep's next round, so a run can
+"""A key renewed in the platform's settings is noted at the key sweep's next round, so a run can
 stop on it first. The second round covers a slow one."""
+
+KEYS_NOTHING_NOTES: Final = (APPROVED_JIRA, "Confluence")
+"""The systems whose key only the platform's settings hold, where no sweep sees a new one."""
 
 
 @dataclass(frozen=True)
@@ -77,12 +81,12 @@ class ConnectionChanged:
     connection: str
     """As the workflow report names the system, APPROVED_JIRA, TELL_POSTS or AI_MODEL."""
     parts: tuple[SavedPart, ...]
-    """What changed, or nothing when the system was added."""
+    """What changed, or nothing when the system or its key was added."""
     by: str | None
     at: datetime | None
     """None when no save says so, and only the places our records name show it."""
     in_settings: bool = False
-    """No save can explain it, so the platform's settings changed it."""
+    """The platform's settings changed it: the settings history says so, or no save explains it."""
 
 
 type Change = NewVersion | ConnectionChanged | InputChange
@@ -112,11 +116,31 @@ class MayUseTheModel:
     at: datetime
 
 
+@dataclass(frozen=True)
+class ChangedAfter:
+    """The platform's settings took away or replaced a key after the stop. The old key may have
+    stopped working before that, so it may still be why."""
+
+    connection: str
+    parts: tuple[SavedPart, ...]
+    at: datetime
+
+
+@dataclass(frozen=True)
+class KeyNotNoted:
+    """The run stopped at a system in KEYS_NOTHING_NOTES."""
+
+    system: str
+
+
 type CantTell = (
     StepsNotKept
     | SystemsNotRecorded
     | PlaceNotRecorded
     | SaveNotRead
+    | RenewalUnsure
+    | ChangedAfter
+    | KeyNotNoted
     | MayUseTheModel
     | InputUnknown
 )
@@ -230,14 +254,17 @@ def _connections(facts: Facts) -> list[ConnectionChanged]:
     """The newest save of each kind for each connection the workflow uses, then each change no
     save explains."""
     uses = _uses(facts)
-    found: dict[tuple[str, object], ConnectionChanged] = {}
+    found: dict[tuple[str, object, bool], ConnectionChanged] = {}
     for save in facts.saves:
-        if isinstance(save, SaveNotRead) or save.connection not in uses:
+        if not isinstance(save, ConnectionSaved) or save.connection not in uses:
             continue
-        late = NOTED_WITHIN if save.parts == ("removed",) else timedelta()
-        if save.at <= facts.until + late:
-            change = ConnectionChanged(save.connection, save.parts, save.by, save.at)
-            found.setdefault((save.connection, save.parts), change)
+        if save.at <= _noted_by(facts, save):
+            found.setdefault(
+                (save.connection, save.parts, save.in_settings),
+                ConnectionChanged(
+                    save.connection, save.parts, save.by, save.at, in_settings=save.in_settings
+                ),
+            )
     # A line nobody can read may be about any connection, so it may have moved the place.
     all_read = not any(
         isinstance(save, SaveNotRead) and save.connection is None for save in facts.saves
@@ -256,6 +283,12 @@ def _connections(facts: Facts) -> list[ConnectionChanged]:
     return [*found.values(), *dict.fromkeys(unsaid)]
 
 
+def _noted_by(facts: Facts, save: ConnectionSaved) -> datetime:
+    """The latest a save can be noted and still have come before the stop."""
+    by_the_sweep = save.in_settings and save.parts == ("key",)
+    return facts.until + NOTED_WITHIN if by_the_sweep else facts.until
+
+
 def _connections_unknown(facts: Facts) -> Iterator[CantTell]:
     if facts.stopped.systems is None:
         yield SystemsNotRecorded("stopped")
@@ -266,6 +299,7 @@ def _connections_unknown(facts: Facts) -> Iterator[CantTell]:
     for save in in_between:
         if isinstance(save, SaveNotRead) and (save.connection is None or save.connection in uses):
             yield save
+    yield from _settings_keys_unknown(facts, uses)
     if facts.stopped.document is None:
         model = next((save for save in in_between if save.connection == AI_MODEL), None)
         if model is not None:
@@ -274,6 +308,28 @@ def _connections_unknown(facts: Facts) -> Iterator[CantTell]:
         named = (_then(facts, place), place, facts.held.get(place.system))
         if any(at is not None and at.address is None for at in map(_points_to, named)):
             yield PlaceNotRecorded(place.system)
+
+
+def _settings_keys_unknown(facts: Facts, uses: set[str]) -> Iterator[CantTell]:
+    """What the platform can't say of the keys its settings give."""
+    first_after: dict[tuple[str, object], ChangedAfter] = {}
+    for save in facts.saves:
+        if save.connection not in uses:
+            continue
+        if isinstance(save, RenewalUnsure):
+            yield save
+        elif (
+            isinstance(save, ConnectionSaved)
+            and save.in_settings
+            and save.parts
+            and save.at > _noted_by(facts, save)
+        ):
+            after = ChangedAfter(save.connection, save.parts, save.at)
+            first_after[save.connection, save.parts] = after
+    yield from first_after.values()
+    for place in facts.stopped.systems or ():
+        if place.system in KEYS_NOTHING_NOTES and facts.calls == _connection(place.system):
+            yield KeyNotNoted(place.system)
 
 
 def _uses(facts: Facts) -> set[str]:
@@ -441,22 +497,28 @@ def _live_words(live: WentLive, zone: ZoneInfo) -> str:
     return f"{said} {live.by} {did}."
 
 
-def _connection_words(change: ConnectionChanged, zone: ZoneInfo) -> str:
-    approved = change.connection == APPROVED_JIRA
-    name = "Jira" if approved else change.connection
+def _connection_said(
+    connection: str, parts: tuple[SavedPart, ...], *, in_settings: bool = False
+) -> str:
+    approved = connection == APPROVED_JIRA
+    name = "Jira" if approved else connection
     whose = f"{name}{'’' if name.endswith('s') else '’s'}"
-    match change.parts:
+    where = " in the platform’s settings" if in_settings else ""
+    match parts:
         case ():
-            said = f"{name} was added"
+            return f"{whose} key was added{where}" if in_settings else f"{name} was added"
         case ("key",):
-            said = f"{whose} key was renewed"
+            return f"{whose} key was renewed{where}"
         case ("removed",):
-            said = f"{whose} key was removed from the platform’s settings"
-        case parts:
+            return f"{whose} key was removed from the platform’s settings"
+        case _:
             what = f"{_and(parts)}{' for approved changes' if approved else ''}"
             were = "was" if len(parts) == 1 and parts != ("settings",) else "were"
-            where = " in the platform’s settings" if change.in_settings else ""
-            said = f"{whose} {what} {were} changed{where}"
+            return f"{whose} {what} {were} changed{where}"
+
+
+def _connection_words(change: ConnectionChanged, zone: ZoneInfo) -> str:
+    said = _connection_said(change.connection, change.parts, in_settings=change.in_settings)
     if change.at is None:
         unsaid = "when" if change.in_settings else "who changed it, or when"
         return f"{said}. We have no record of {unsaid}."
@@ -499,6 +561,21 @@ def _unknown_words(unknown: CantTell, zone: ZoneInfo) -> str:
             return (
                 f"{by or 'Someone'} renewed a Teams flow’s address on {_when(at, zone)}, and we "
                 f"can’t tell if it was the one for {connection}."
+            )
+        case RenewalUnsure(connection):
+            return f"We can’t tell if {connection}’s key was renewed in the platform’s settings."
+        case ChangedAfter(connection, parts, at):
+            said = _connection_said(connection, parts, in_settings=True)
+            return (
+                f"{said} on {_when(at, zone)}, after this run stopped, so we can’t tell if it "
+                "matters here."
+            )
+        case KeyNotNoted(system):
+            name = _connection(system)
+            key = "key for approved changes" if system == APPROVED_JIRA else "key"
+            return (
+                f"We don’t record when {name}’s {key} is renewed in the platform’s settings. "
+                f"Check {name} next."
             )
         case MayUseTheModel(version, by, at):
             return (

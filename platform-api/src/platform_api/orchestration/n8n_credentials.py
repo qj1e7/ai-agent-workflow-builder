@@ -138,18 +138,32 @@ type Mark = Callable[[str], str]
 
 
 def fingerprint(kind: str, data: Mapping[str, Any], salt: str, mark: Mark) -> str:
-    """Says whether there is new data for a key, without keeping the secret. It is an HMAC under a
-    key derived from SETTINGS_ENCRYPTION_KEY, so someone who reads the database can't check a
-    guessed password against it (the Fable review of DG9, minor 7)."""
+    """Says whether there is new data for a key, without keeping the secret. After the salt come
+    three HMACs under a key derived from SETTINGS_ENCRYPTION_KEY, so someone who reads the
+    database can't check a guessed password against them (the Fable review of DG9, minor 7): of
+    all the data, of its secrets alone, and of nothing, which says whose key made the others."""
     body = json.dumps({"kind": kind, "data": dict(data)}, sort_keys=True)
-    return f"{salt}:{mark(salt + body)}"
+    alone = json.dumps(secrets_in(data))
+    return ":".join((salt, mark(salt + body), mark(salt + alone), mark(salt)))
 
 
-def _same(kind: str, data: Mapping[str, Any], kept: str | None, mark: Mark) -> bool:
-    if kept is None or ":" not in kept:
-        return False
-    salt = kept.partition(":")[0]
-    return secrets.compare_digest(fingerprint(kind, data, salt, mark), kept)
+type Compared = Literal["same", "renewed", "other_data", "cant_tell", "never_given"]
+
+
+def _compared(kind: str, data: Mapping[str, Any], kept: str | None, mark: Mark) -> Compared:
+    """A key's data beside what n8n was given last. It can't tell a new secret when another
+    sealing key made the fingerprint, or when it is from before the secrets had a part of their
+    own."""
+    if kept is None:
+        return "never_given"
+    salt, _, parts = kept.partition(":")
+    whole, *told_apart = parts.split(":")
+    _, now, *now_apart = fingerprint(kind, data, salt, mark).split(":")
+    if secrets.compare_digest(now, whole):
+        return "same"
+    if told_apart[1:] != now_apart[1:]:
+        return "cant_tell"
+    return "other_data" if told_apart == now_apart else "renewed"
 
 
 _PROCESS_KEY = secrets.token_bytes(32)
@@ -472,10 +486,26 @@ class PlatformKeys:
     async def adopt(self) -> None:
         """Each key Key Vault gives through the platform's settings becomes its system's System
         key, with its fixed id from before, unless an Operator has added that system: theirs is
-        the one in use. Its address is where platform-api reads the system with it."""
+        the one in use. Its address is where platform-api reads the system with it. One the
+        settings no longer give loses its record, so the next sweep deletes it from n8n.
+
+        The settings history says each key that came or went. Some systems are read at the same
+        address with no key, so nothing else would show it."""
         async with self._db.transaction("orchestration") as uow:
+            rows = await (
+                await uow.conn.execute("SELECT system, source FROM orchestration.system_keys")
+            ).fetchall()
+            had = {row["system"]: row["source"] for row in rows}
+            for system, source in had.items():
+                if source == "settings" and system not in self._keys:
+                    await uow.conn.execute(
+                        "DELETE FROM orchestration.system_keys WHERE system = %s", (system,)
+                    )
+                    await _note(uow, LineKind.KEY_REMOVED, system)
             for system in self._keys:
                 await self._seed(uow, system)
+                if system not in had:
+                    await _note(uow, LineKind.KEY_GIVEN, system)
 
     async def in_use(self, system: str) -> KeyInUse | None:
         """The key our own blocks call the system with now: the one its row names, so the place
@@ -548,7 +578,7 @@ class PlatformKeys:
                 if gone.changed:
                     await uow.conn.execute(
                         "UPDATE orchestration.system_keys SET n8n_created_at = NULL,"
-                        " n8n_updated_at = NULL, fingerprint = NULL WHERE id = %s",
+                        " n8n_updated_at = NULL WHERE id = %s",
                         (gone.id,),
                     )
                 await uow.conn.execute(
@@ -560,17 +590,12 @@ class PlatformKeys:
 
     async def _ensure(self, home: str, listed: Sequence[N8nCredential]) -> None:
         """Makes each System key n8n does not hold, and makes anew one with new data or another
-        name. A key Key Vault no longer gives through the settings is deleted, with its record."""
+        name."""
         assert self._api is not None
         held = {c.id: c.name for c in listed}
         async with self._db.connection("orchestration") as conn:
             rows = await (await conn.execute(_ROW + " ORDER BY system")).fetchall()
         for row in rows:
-            if row["source"] == "settings" and row["system"] not in self._keys:
-                if row["id"] in held:
-                    await self._api.delete_credential(row["id"])
-                await self._forget(row)
-                continue
             try:
                 data = await self._full_data(row)
                 if data is None:
@@ -578,8 +603,10 @@ class PlatformKeys:
                     continue
                 named = held.get(row["id"]) == name_in_n8n(row["system"])
                 present = named and row["n8n_created_at"] is not None
-                same = _same(row["kind"], data, row["fingerprint"], self._mark)
+                compared = _compared(row["kind"], data, row["fingerprint"], self._mark)
+                same = compared == "same"
                 if same and present:
+                    await self._tell_apart(row, data)
                     last = row["tested_at"]
                     if last is None or self._db.clock() - last >= TEST_DAILY:
                         await self._test_again(row)
@@ -592,7 +619,8 @@ class PlatformKeys:
                     continue
                 if row["id"] in held:
                     await self._api.delete_credential(row["id"])
-                await self._make(row, data, home)
+                noted = _RENEWALS.get(compared) if row["source"] == "settings" else None
+                await self._make(row, data, home, noted)
             except (N8nError, httpx.HTTPError) as error:
                 log.warning("could not make %s's key in n8n: %s", row["system"], answered(error))
 
@@ -621,10 +649,26 @@ class PlatformKeys:
             self._sendable[kind] = await self._api.credential_fields(kind)
         return self._sendable[kind]
 
-    async def _make(self, row: Mapping[str, Any], data: Mapping[str, Any], home: str) -> None:
+    async def _tell_apart(self, row: Mapping[str, Any], data: Mapping[str, Any]) -> None:
+        """Brings a fingerprint from before its secrets had a part of their own up to date, so the
+        next new secret can be told from other new data."""
+        if row["fingerprint"].count(":") > 1:
+            return
+        print_ = fingerprint(row["kind"], data, secrets.token_hex(8), self._mark)
+        async with self._db.transaction("orchestration") as uow:
+            await uow.conn.execute(
+                "UPDATE orchestration.system_keys SET fingerprint = %s"
+                " WHERE id = %s AND fingerprint = %s",
+                (print_, row["id"], row["fingerprint"]),
+            )
+
+    async def _make(
+        self, row: Mapping[str, Any], data: Mapping[str, Any], home: str, noted: LineKind | None
+    ) -> None:
         """Makes the key, then has n8n test it. What n8n answers this create is the record, for
         good. A key n8n won't take is tried again within the hour. One whose test fails stays,
-        and Settings, Systems says it isn't working."""
+        and Settings, Systems says it isn't working. `noted` is what the settings history says of
+        it, in the transaction that keeps its fingerprint, so it is said once."""
         assert self._api is not None
         name = name_in_n8n(row["system"])
         print_ = fingerprint(row["kind"], data, secrets.token_hex(8), self._mark)
@@ -639,6 +683,8 @@ class PlatformKeys:
                     " n8n_updated_at = NULL, refused = %s, checked_at = %s WHERE id = %s",
                     (print_, f"n8n didn’t take the key: {answered(error)}", uow.now, row["id"]),
                 )
+                if noted is not None:
+                    await _note(uow, noted, row["system"])
             log.warning("n8n didn't take %s's key: %s", name, answered(error))
             return
         async with self._db.transaction("orchestration") as uow:
@@ -654,6 +700,8 @@ class PlatformKeys:
                     row["id"],
                 ),
             )
+            if noted is not None:
+                await _note(uow, noted, row["system"])
         log.info("made %s's key in n8n", name)
         await self._test_again({**row, "n8n_created_at": made.created_at})
 
@@ -668,16 +716,6 @@ class PlatformKeys:
         if not bound:
             log.warning("%s's key can't be held to its host, so only its own blocks get it", name)
         return bound
-
-    async def _forget(self, row: Mapping[str, Any]) -> None:
-        """The settings history says so, since some systems are then read at the same address
-        with no key, and nothing else would show it."""
-        line = systems_line(LineKind.KEY_REMOVED, system=name_in_n8n(row["system"]))
-        async with self._db.transaction("orchestration") as uow:
-            await uow.conn.execute(
-                "DELETE FROM orchestration.system_keys WHERE id = %s", (row["id"],)
-            )
-            await _history.record_systems_change(uow, DEPLOY, line, changed_by_real=None)
 
     async def plant(self) -> str | None:
         """The daily self-test: a key the platform does not record as its own, in its own
@@ -775,6 +813,17 @@ def _written(value: str) -> set[str]:
 
 
 _history = ConfirmationStore()
+_RENEWALS: Final[Mapping[Compared, LineKind]] = {
+    "renewed": LineKind.KEY_RENEWED_IN_SETTINGS,
+    "cant_tell": LineKind.KEY_UNSURE,
+}
+
+
+async def _note(uow: UnitOfWork, kind: LineKind, system: str) -> None:
+    """A line of the settings history about a key the platform's settings give. It names no
+    person, since a restart takes new settings."""
+    line = systems_line(kind, system=name_in_n8n(system))
+    await _history.record_systems_change(uow, DEPLOY, line, changed_by_real=None)
 
 
 def answered(error: N8nError | httpx.HTTPError) -> str:
