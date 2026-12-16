@@ -21,11 +21,14 @@ from platform_api.orchestration.people import (
     Person,
     a_role,
 )
+from platform_api.orchestration.systems_history import SystemsLine
 from platform_api.shared import Principal, Role, UserId, may_change_settings
 
 ConfirmationId = NewType("ConfirmationId", str)
 
 type Area = Literal["people", "model", "approval", "systems"]
+type AreaInWords = Literal["people", "model", "approval"]
+"""The areas whose lines nothing reads back, so each caller writes its own words."""
 HISTORY_SHOWN = 50
 
 LOCK_PEOPLE = "LOCK TABLE orchestration.people IN SHARE ROW EXCLUSIVE MODE"
@@ -358,7 +361,7 @@ class ConfirmationStore:
     async def record_change(
         self,
         uow: UnitOfWork,
-        area: Area,
+        area: AreaInWords,
         changed_by: UserId,
         summary: str,
         confirmed_by: UserId | None = None,
@@ -370,6 +373,42 @@ class ConfirmationStore:
         """One line of the settings history. changed_by_real and confirmed_by_real are the people
         really signed in while they acted as changed_by and confirmed_by (ADR 0069, section 5),
         None when nobody acted. Every caller says which, so none leaves it out by mistake."""
+        await self._record(
+            uow,
+            area,
+            changed_by,
+            summary,
+            confirmed_by,
+            confirmation_id,
+            changed_by_real,
+            confirmed_by_real,
+        )
+
+    async def record_systems_change(
+        self,
+        uow: UnitOfWork,
+        changed_by: UserId,
+        line: SystemsLine,
+        *,
+        changed_by_real: UserId | None,
+    ) -> None:
+        """One line about a system or Teams posts. It takes no words of the caller's own, so a
+        stopped run's page can read every one back (`systems_history`)."""
+        await self._record(
+            uow, "systems", changed_by, line.words, None, None, changed_by_real, None
+        )
+
+    async def _record(
+        self,
+        uow: UnitOfWork,
+        area: Area,
+        changed_by: UserId,
+        summary: str,
+        confirmed_by: UserId | None,
+        confirmation_id: ConfirmationId | None,
+        changed_by_real: UserId | None,
+        confirmed_by_real: UserId | None,
+    ) -> None:
         await uow.conn.execute(
             "INSERT INTO orchestration.settings_changes "
             "(changed_at, area, changed_by, confirmed_by, confirmation_id, summary, "

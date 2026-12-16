@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 
+from platform_api.builder.asked_steps import system_called
 from platform_api.builder.deploys import Deploy, Systems, all_counted, reached_at
 from platform_api.builder.versions import Version, versions_of
 from platform_api.builder.what_changed import (
@@ -16,7 +17,7 @@ from platform_api.builder.what_changed import (
     what_changed,
 )
 from platform_api.db import Connection, Database
-from platform_api.orchestration import NotStopped, RanOnce, SinceItWorked
+from platform_api.orchestration import NotStopped, RanOnce, SinceItWorked, Unreadable
 from platform_api.shared import RunId, UserId
 
 
@@ -42,12 +43,14 @@ class WhatChangedSince:
         async with self._db.connection("builder") as conn:
             versions = await versions_of(conn, stopped.use_case_id)
             records = await all_counted(conn, stopped.use_case_id)
-            then, now = (_ran(each, versions, records) for each in (worked, stopped))
+            then, _ = _ran(worked, versions, records)
+            now, record = _ran(stopped, versions, records)
             between = _first_live(records, then.number, now.number)
             live_at = [await _live_at(conn, each) for each in between.values()]
         names = await self._people.names([each.pressed_by for each in between.values()])
-        saved, inputs = await asyncio.gather(
-            self._runs.connections(worked.started_at, stopped.last_at),
+        saves, held, inputs = await asyncio.gather(
+            self._runs.saves(worked.started_at),
+            self._systems.held(),
             self._runs.inputs(stopped, worked),
         )
         went_live = tuple(
@@ -59,12 +62,41 @@ class WhatChangedSince:
             )
             for (version, record), at in zip(between.items(), live_at, strict=True)
         )
-        return what_changed(Facts(worked.started_at, then, now, went_live, saved, inputs))
+        return what_changed(
+            Facts(
+                worked.started_at,
+                stopped.last_at,
+                then,
+                now,
+                went_live,
+                saves,
+                held,
+                _calls(stopped, now, record),
+                inputs,
+            )
+        )
 
 
-def _ran(ran: RanOnce, versions: Sequence[Version], records: Sequence[Deploy]) -> RanVersion:
-    """The version a run ran: the one its deploy record names, else the one n8n says it ran, else
-    the workflow's version when it started."""
+def _calls(stopped: RanOnce, ran: RanVersion, record: Deploy | None) -> str | None:
+    """The system the step it stopped at calls. The live check stops a run before any step, over
+    a write it asked about, so then it is the one system the version's writes go to."""
+    if stopped.live_check:
+        lines = None if record is None else record.live_lines
+        systems = {str(line["system"]) for line in lines or ()}
+        return systems.pop() if len(systems) == 1 else None
+    if ran.document is None or stopped.stopped_at is None:
+        return None
+    try:
+        return system_called(ran.document, stopped.stopped_at)
+    except Unreadable:
+        return None
+
+
+def _ran(
+    ran: RanOnce, versions: Sequence[Version], records: Sequence[Deploy]
+) -> tuple[RanVersion, Deploy | None]:
+    """The version a run ran, with its record: the one its deploy record names, else the one n8n
+    says it ran, else the workflow's version when it started."""
     record = next((each for each in records if each.deploy_id == ran.deploy_record), None)
     if record is not None and record.version is not None:
         number = record.version
@@ -81,7 +113,8 @@ def _ran(ran: RanOnce, versions: Sequence[Version], records: Sequence[Deploy]) -
         number,
         None if version is None else version.drawn,
         None if record is None or record.described is None else record.described.systems,
-    )
+        None if record is None or record.carried_path is not None else record.pressed_at,
+    ), record
 
 
 def _first_live(records: Sequence[Deploy], after: int, to: int) -> dict[int, Deploy]:

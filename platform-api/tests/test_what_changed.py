@@ -1,14 +1,17 @@
 """What the page of a stopped run says changed since the workflow last worked (#516, step 3), from
 what the stores returned."""
 
+from collections.abc import Mapping
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from platform_api.builder.deploys import APPROVED_JIRA, SystemPlace
+from platform_api.builder.asked_steps import system_called
+from platform_api.builder.deploys import APPROVED_JIRA, TELL_NONE, SystemPlace
+from platform_api.builder.key_sweep import SWEEP_EVERY
 from platform_api.builder.what_changed import (
     NEVER_WORKED,
     Facts,
@@ -32,6 +35,9 @@ from platform_api.orchestration import (
     NoLongerEmpty,
     NotKept,
     NotRunThen,
+    PointsTo,
+    Repointed,
+    SaveNotRead,
 )
 from platform_api.shared import RunId
 from tests.support import TEAM_ZONE
@@ -39,8 +45,13 @@ from tests.support import TEAM_ZONE
 ZONE = ZoneInfo(TEAM_ZONE)
 MONDAY = datetime(2026, 12, 14, 1, 0, tzinfo=UTC)
 TUESDAY = datetime(2026, 12, 15, 2, 20, tzinfo=UTC)
+WEDNESDAY = datetime(2026, 12, 16, 1, 0, tzinfo=UTC)
+"""The run that stopped, stopped then."""
+THURSDAY = datetime(2026, 12, 17, 3, 0, tzinfo=UTC)
+BEFORE = MONDAY - timedelta(days=3)
 JIRA = SystemPlace("Jira", "https://jira.example.test", "bot@example.test")
 GITHUB = SystemPlace("GitHub", "https://api.github.com", None)
+SLACK = SystemPlace("Slack", "https://slack.com/api", None)
 READ = {"name": "Read release", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2}
 
 
@@ -59,8 +70,41 @@ def workflow(*names: str, kind: str = "n8n-nodes-base.httpRequest") -> dict[str,
     return {"name": "Release check", "nodes": nodes, "connections": {}, "settings": {}}
 
 
-VERSION_3 = RanVersion(3, workflow("Read release"), (JIRA, GITHUB))
-SAME = Facts(MONDAY, VERSION_3, VERSION_3, (), (), InputsCompared())
+APPROVED = SystemPlace(APPROVED_JIRA, "https://jira.example.test", "writer@example.test")
+CONFLUENCE = SystemPlace("Confluence", "https://wiki.example.test", "bot@example.test")
+TEAMS = SystemPlace("Teams", "flow:a-mark", None, end="a1b2")
+NO_TEAMS = SystemPlace("Teams", TELL_NONE, None)
+NOWHERE = replace(JIRA, address=None)
+MOVED = "https://moved.example.test"
+
+
+def holding(*places: SystemPlace) -> dict[str, SystemPlace]:
+    return {place.system: place for place in places}
+
+
+VERSION_3 = RanVersion(3, workflow("Read release"), (JIRA, GITHUB), BEFORE)
+SAME = Facts(
+    since=MONDAY,
+    until=WEDNESDAY,
+    worked=VERSION_3,
+    stopped=VERSION_3,
+    went_live=(),
+    saves=(),
+    held=holding(JIRA, GITHUB),
+    calls="GitHub",
+    inputs=InputsCompared(),
+)
+
+
+def using(*places: SystemPlace, held: Mapping[str, SystemPlace]) -> Facts:
+    """The same version ran both times, and its record names these places."""
+    ran = replace(VERSION_3, systems=places)
+    return replace(SAME, worked=ran, stopped=ran, held=held)
+
+
+def key_saved(by: str, at: datetime, was: SystemPlace, now: SystemPlace) -> ConnectionSaved:
+    moved = Repointed(PointsTo(was.address, was.account), PointsTo(now.address, now.account))
+    return ConnectionSaved("Jira", ("address", "key"), by, at, moved)
 
 
 def shown(facts: Facts | None) -> WhatChangedView:
@@ -80,13 +124,13 @@ def test_nothing_recorded_says_so_and_points_at_the_other_system():
     view = shown(SAME)
     assert (view.state, view.changes, view.not_checked) == ("nothing_recorded", [], [])
     assert view.words == (
-        "Nothing we record changed since it last worked on 14 Dec, 09:00. "
-        "Check the other system next."
+        "Nothing we record changed since it last worked on 14 Dec, 09:00. Check GitHub next."
     )
+    assert shown(replace(SAME, calls=None)).words.endswith(" Check the other system next.")
 
 
 def test_a_new_version_says_who_put_it_live_when_and_which_steps_differ():
-    now = RanVersion(5, workflow("Read release", "Tidy up"), VERSION_3.systems)
+    now = RanVersion(5, workflow("Read release", "Tidy up"), VERSION_3.systems, TUESDAY)
     live = (
         WentLive(5, TUESDAY, "Carol", "deployed"),
         WentLive(4, MONDAY, "Alice", "saved_its_schedule"),
@@ -117,7 +161,7 @@ def test_a_version_no_record_names_is_still_a_change():
 
 
 def test_steps_no_longer_kept_are_unknown_never_the_same():
-    facts = replace(SAME, stopped=RanVersion(4, None, VERSION_3.systems))
+    facts = replace(SAME, stopped=RanVersion(4, None, VERSION_3.systems, TUESDAY))
     view = shown(facts)
     assert view.changes[0].details == []
     assert view.not_checked == ["We no longer have version 4’s steps, so we can’t compare them."]
@@ -145,7 +189,7 @@ def test_steps_no_longer_kept_are_unknown_never_the_same():
     ],
 )
 def test_a_saved_connection_says_what_changed_who_and_when(save: ConnectionSaved, words: str):
-    assert said(replace(SAME, saved=(save,))) == [("connection", words, [])]
+    assert said(replace(SAME, saves=(save,))) == [("connection", words, [])]
 
 
 def test_only_connections_the_workflow_uses_are_said():
@@ -154,17 +198,19 @@ def test_only_connections_the_workflow_uses_are_said():
         ConnectionSaved(TELL_POSTS, ("address",), "Carol", TUESDAY),
         ConnectionSaved(AI_MODEL, ("settings",), "Carol", TUESDAY),
     )
-    assert shown(replace(SAME, saved=elsewhere)).state == "nothing_recorded"
+    assert shown(replace(SAME, saves=elsewhere)).state == "nothing_recorded"
 
 
 def test_a_tell_goes_by_the_teams_posts_and_an_agent_by_the_ai_model():
     agent = workflow("Version checker", kind="CUSTOM.wabAgent")
-    uses = RanVersion(3, agent, (SystemPlace("Teams and email", "mark", None),))
+    posts = replace(TEAMS, system="Teams and email")
+    uses = replace(VERSION_3, document=agent, systems=(posts,))
+    facts = replace(SAME, stopped=uses, held=holding(posts))
     saved = (
         ConnectionSaved(TELL_POSTS, ("address",), "Carol", TUESDAY),
         ConnectionSaved(AI_MODEL, ("settings",), "Bob", TUESDAY),
     )
-    assert [words for _, words, _ in said(replace(SAME, stopped=uses, saved=saved))] == [
+    assert [words for _, words, _ in said(replace(facts, saves=saved))] == [
         "Teams posts’ address was changed on 15 Dec, 10:20, by Carol.",
         "The AI model’s settings were changed on 15 Dec, 10:20, by Bob.",
     ]
@@ -175,23 +221,181 @@ def test_the_newest_of_the_same_saves_is_said_once():
         ConnectionSaved("Jira", ("key",), "Carol", TUESDAY),
         ConnectionSaved("Jira", ("key",), "Alice", MONDAY),
     )
-    assert [words for _, words, _ in said(replace(SAME, saved=saved))] == [
+    assert [words for _, words, _ in said(replace(SAME, saves=saved))] == [
         "Jira’s key was renewed on 15 Dec, 10:20, by Carol."
     ]
 
 
-def test_a_place_only_the_deploy_records_show_as_changed_names_nobody():
-    """Where approved Jira changes go is set with the platform, so no history line says who."""
-    writer = SystemPlace(APPROVED_JIRA, "https://old.example.test", "bot@example.test")
-    then = replace(VERSION_3, systems=(writer,))
-    now = replace(VERSION_3, systems=(replace(writer, address="https://new.example.test"),))
-    assert said(replace(SAME, worked=then, stopped=now)) == [
+NO_RECORD_OF_WHEN = "We have no record of when."
+
+
+@pytest.mark.parametrize(
+    ("recorded", "now", "words"),
+    [
         (
-            "connection",
-            "Jira’s address was changed. We have no record of who changed it, or when.",
-            [],
-        )
+            JIRA,
+            replace(JIRA, address=MOVED),
+            "Jira’s address was changed in the platform’s settings.",
+        ),
+        (
+            CONFLUENCE,
+            replace(CONFLUENCE, address=MOVED, account="robot@example.test"),
+            "Confluence’s address and account were changed in the platform’s settings.",
+        ),
+        (
+            APPROVED,
+            replace(APPROVED, address=MOVED),
+            "Jira’s address for approved changes was changed in the platform’s settings.",
+        ),
+        (
+            TEAMS,
+            replace(TEAMS, address="flow:another-mark", end="c3d4"),
+            "Teams posts’ address was changed in the platform’s settings.",
+        ),
+        (TEAMS, NO_TEAMS, "Teams posts’ address was changed in the platform’s settings."),
+        (SLACK, None, "Slack’s key was removed from the platform’s settings."),
+    ],
+)
+def test_a_place_no_save_moved_was_moved_by_the_platform_s_settings(
+    recorded: SystemPlace, now: SystemPlace | None, words: str
+):
+    """A restart takes new settings with no line in the settings history, so nobody is named."""
+    facts = using(recorded, held={} if now is None else holding(now))
+    assert said(facts) == [("connection", f"{words} {NO_RECORD_OF_WHEN}", [])]
+
+
+def test_a_place_deployed_again_since_is_still_a_change():
+    then = replace(VERSION_3, systems=(JIRA,))
+    moved = replace(JIRA, address=MOVED)
+    now = RanVersion(3, VERSION_3.document, (moved,), TUESDAY)
+    facts = replace(SAME, worked=then, stopped=now, held=holding(JIRA))
+    assert [words for _, words, _ in said(facts)] == [
+        f"Jira’s address was changed in the platform’s settings. {NO_RECORD_OF_WHEN}"
     ]
+
+
+def test_a_person_s_move_is_never_said_as_the_platform_s_settings():
+    moved = replace(JIRA, address=MOVED)
+    facts = using(JIRA, held=holding(moved))
+    for at, shows in ((TUESDAY, 1), (THURSDAY, 0)):
+        saves = (key_saved("Carol", at, JIRA, moved),)
+        assert len(said(replace(facts, saves=saves))) == shows, (
+            "after the stop, it explains nothing"
+        )
+    deployed_again = replace(facts.stopped, systems=(moved,), described_at=WEDNESDAY)
+    saves = (key_saved("Carol", TUESDAY, JIRA, moved),)
+    assert [words for _, words, _ in said(replace(facts, stopped=deployed_again, saves=saves))] == [
+        "Jira’s address and key were changed on 15 Dec, 10:20, by Carol."
+    ]
+
+
+@pytest.mark.parametrize("put_right", [TUESDAY, THURSDAY])
+def test_a_place_the_settings_moved_is_said_once_a_person_put_it_right(put_right: datetime):
+    moved = replace(JIRA, address=MOVED)
+    saves = (key_saved("Carol", put_right, moved, JIRA),)
+    words = [words for _, words, _ in said(replace(using(JIRA, held=holding(JIRA)), saves=saves))]
+    assert words[-1] == (
+        f"Jira’s address was changed in the platform’s settings. {NO_RECORD_OF_WHEN}"
+    )
+
+
+def test_a_place_the_settings_moved_after_a_save_that_followed_the_stop_is_left_out():
+    moved = replace(JIRA, address=MOVED)
+    saves = (key_saved("Carol", THURSDAY, JIRA, JIRA),)
+    facts = replace(using(JIRA, held=holding(moved)), saves=saves)
+    assert shown(facts).state == "nothing_recorded"
+
+
+def key_removed(at: datetime) -> Facts:
+    gone = ConnectionSaved("GitHub", ("removed",), None, at, Repointed(PointsTo(None), None))
+    return replace(SAME, saves=(gone,))
+
+
+@pytest.mark.parametrize(
+    ("at", "when"),
+    [(TUESDAY, "15 Dec, 10:20"), (WEDNESDAY + SWEEP_EVERY, "16 Dec, 09:01")],
+    ids=["before the stop", "by the sweep after the stop"],
+)
+def test_a_removed_key_says_when_and_names_nobody(at: datetime, when: str):
+    """The key sweep notes it at its next round, so the run may have stopped in between."""
+    assert said(key_removed(at)) == [
+        ("connection", f"GitHub’s key was removed from the platform’s settings on {when}.", [])
+    ]
+
+
+def test_a_key_removed_long_after_the_stop_is_no_cause():
+    assert shown(key_removed(THURSDAY)).state == "nothing_recorded"
+
+
+@pytest.mark.parametrize(
+    ("save", "words"),
+    [
+        (
+            SaveNotRead(None, "Carol", TUESDAY),
+            "Carol saved a change in Settings on 15 Dec, 10:20 that we can’t read, so we can’t "
+            "tell if it matters here.",
+        ),
+        (
+            SaveNotRead(TELL_POSTS, None, TUESDAY),
+            "Someone renewed a Teams flow’s address on 15 Dec, 10:20, and we can’t tell if it was "
+            "the one for Teams posts.",
+        ),
+    ],
+)
+def test_a_save_nobody_can_read_is_unknown(save: SaveNotRead, words: str):
+    facts = replace(using(TEAMS, held=holding(TEAMS)), saves=(save,))
+    view = shown(facts)
+    assert (view.state, view.not_checked) == ("unknown", [words])
+    assert shown(replace(facts, until=MONDAY)).state == "nothing_recorded", "it came after the stop"
+
+
+def test_a_renewed_flow_matters_only_to_a_workflow_that_posts_in_teams():
+    facts = replace(SAME, saves=(SaveNotRead(TELL_POSTS, "Carol", TUESDAY),))
+    assert shown(facts).state == "nothing_recorded"
+
+
+def test_a_moved_place_beside_a_save_nobody_can_read_blames_nothing():
+    facts = using(JIRA, held=holding(replace(JIRA, address=MOVED)))
+    view = shown(replace(facts, saves=(SaveNotRead(None, "Carol", TUESDAY),)))
+    assert view.changes[0].words == (
+        "Jira’s address was changed. We have no record of who changed it, or when."
+    )
+
+
+@pytest.mark.parametrize("named", [4, 3])
+def test_a_changed_model_is_unknown_once_the_version_s_steps_are_gone(named: int):
+    """With the same version there are no steps to compare, so only this says it."""
+    facts = replace(
+        SAME,
+        stopped=replace(VERSION_3, number=named, document=None),
+        saves=(ConnectionSaved(AI_MODEL, ("settings",), "Bob", TUESDAY),),
+    )
+    assert shown(facts).not_checked[-1] == (
+        "The AI model’s settings were changed on 15 Dec, 10:20, by Bob. We no longer have version "
+        f"{named}’s steps, so we can’t tell if it uses the model."
+    )
+    assert shown(replace(facts, saves=())).state == (
+        "changed" if named == 4 else "nothing_recorded"
+    )
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        using(NOWHERE, held=holding(JIRA)),
+        using(JIRA, held=holding(NOWHERE)),
+        replace(
+            using(JIRA, held=holding(JIRA)),
+            stopped=replace(VERSION_3, systems=(NOWHERE,), described_at=TUESDAY),
+        ),
+    ],
+)
+def test_a_place_nothing_keeps_is_unknown(facts: Facts):
+    view = shown(facts)
+    assert (view.state, view.not_checked) == (
+        "unknown",
+        ["We have no record of where “Jira” pointed, so we can’t check it."],
+    )
 
 
 @pytest.mark.parametrize(
@@ -238,12 +442,20 @@ def test_what_could_not_be_checked_is_never_said_as_nothing_changed(unknown: Any
 
 
 def test_systems_no_record_names_are_unknown():
-    facts = replace(SAME, stopped=replace(VERSION_3, systems=None))
-    view = shown(facts)
-    assert (view.state, view.not_checked) == (
-        "unknown",
-        ["We have no record of the systems it uses, so we can’t check its connections."],
-    )
+    nowhere = replace(VERSION_3, systems=None)
+    for facts, words in (
+        (
+            replace(SAME, stopped=nowhere),
+            "We have no record of the systems it uses, so we can’t check its connections.",
+        ),
+        (
+            replace(SAME, worked=nowhere),
+            "We have no record of the systems it used when it last worked, so we can’t tell if one "
+            "moved.",
+        ),
+    ):
+        view = shown(facts)
+        assert (view.state, view.not_checked) == ("unknown", [words])
 
 
 def test_a_change_found_still_says_what_could_not_be_checked():
@@ -268,3 +480,29 @@ def test_a_run_that_stopped_before_it_read_has_nothing_to_compare(
 ):
     view = shown(replace(SAME, inputs=InputsCompared(not_reached=blocks)))
     assert (view.state, view.not_checked) == ("nothing_recorded", [words])
+
+
+def step(kind: str, **parameters: object) -> dict[str, Any]:
+    found = workflow("A step", kind=kind)
+    found["nodes"][0]["parameters"] = parameters
+    return found
+
+
+@pytest.mark.parametrize(
+    ("document", "system"),
+    [
+        (step("CUSTOM.wabRead", source="confluence_page"), "Confluence"),
+        (step("CUSTOM.wabTell", where="channel"), "Teams"),
+        (step("CUSTOM.wabMakeApprovedChanges"), "Jira"),
+        (step("n8n-nodes-base.slack", resource="message"), "Slack"),
+        (
+            step("n8n-nodes-base.httpRequest", url="https://status.example.test/api"),
+            "status.example.test",
+        ),
+        (step("n8n-nodes-base.httpRequest", url="={{ $json.url }}"), None),
+        (step("n8n-nodes-base.noOp"), None),
+        (workflow("Another step"), None),
+    ],
+)
+def test_the_system_a_stopped_step_calls_is_named(document: dict[str, Any], system: str | None):
+    assert system_called(document, "A step") == system

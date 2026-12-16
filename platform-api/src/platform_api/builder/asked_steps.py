@@ -9,7 +9,13 @@ import re
 from collections.abc import Mapping
 from typing import Any, Final
 
-from platform_api.builder.workflow_report import READ_SOURCES, TELL_PLACES, tag_of
+from platform_api.builder.workflow_report import (
+    READ_SOURCES,
+    TELL_PLACES,
+    TOOL_PLACES,
+    called_host,
+    tag_of,
+)
 from platform_api.orchestration import (
     CATALOGUE,
     KEY_FOR_TYPE,
@@ -65,6 +71,20 @@ def write_approvers(document: Mapping[str, Any]) -> dict[str, int]:
 
 def face_kind(block: Block) -> str | None:
     return face(block.type, block.version, block.parameters).kind
+
+
+def system_called(document: Mapping[str, Any], step: str) -> str | None:
+    """The system a step calls, as the workflow report names it, or the host an HTTP Request
+    writes out. None for a step that calls none, and for an agent, whose card names its systems.
+    Raises Unreadable, as `ask_steps` does."""
+    block = read_flow(document).blocks.get(step)
+    if block is None:
+        return None
+    seen = face(block.type, block.version, block.parameters)
+    if seen.kind == "write":
+        return TOOL_PLACES["jira.create_ticket"][0]
+    host = called_host(block)
+    return _system(block, seen.ours) or (None if host is None else host.text)
 
 
 def system_named(node_type: str) -> str | None:

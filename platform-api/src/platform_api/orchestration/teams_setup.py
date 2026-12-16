@@ -29,6 +29,13 @@ from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.n8n_credentials import Vault
 from platform_api.orchestration.platform_addresses import PlatformAddresses
 from platform_api.orchestration.service import RolesNow
+from platform_api.orchestration.systems_history import (
+    LABELS,
+    LineKind,
+    PostsKind,
+    SystemsLine,
+    systems_line,
+)
 from platform_api.orchestration.teams import AdaptiveCard, TextBlock, webhook_message
 from platform_api.orchestration.teams_flows import (
     FlowAddress,
@@ -42,14 +49,8 @@ from platform_api.shared import Principal, UserId, may_change_settings, real_of
 
 log = logging.getLogger(__name__)
 
-type PostsKind = Literal["approvals", "tell", "requests"]
 KINDS: Final[tuple[PostsKind, ...]] = ("approvals", "tell", "requests")
 """The card's rows, in the order it shows them."""
-LABELS: Final[Mapping[PostsKind, str]] = {
-    "approvals": "approval requests",
-    "tell": "Tell posts",
-    "requests": "team requests",
-}
 
 ONLY_ADMINS: Final = "Only an Admin can change Settings."
 CANT_KEEP: Final = (
@@ -292,8 +293,16 @@ def _were_waiting(count: int) -> str:
     return "1 approval was waiting." if count == 1 else f"{count} approvals were waiting."
 
 
+_FLOW: Final = "flow …"
+
+
 def _flow_words(flow: FlowMark) -> str:
-    return f"flow …{flow.end}" if flow.end else "the flow in the platform’s settings"
+    return f"{_FLOW}{flow.end}" if flow.end else "the flow in the platform’s settings"
+
+
+def flow_end(words: str) -> str | None:
+    """The end of the flow that `_flow_words` named, or None when it had none."""
+    return words.removeprefix(_FLOW) if words.startswith(_FLOW) else None
 
 
 def _email_problem(email: str, domains: frozenset[str]) -> Refused | None:
@@ -342,6 +351,17 @@ def _sent_words(kind: PostsKind, channel: str | None, emailed: bool) -> str:
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
 """The systems a deploy record names for a Tell's place (builder/workflow_report.py)."""
+
+
+async def renewals_shown(conn: Connection) -> dict[datetime, PostsKind]:
+    """Whose address each kind's last renewal was, by when. A renewal's line in the settings
+    history names only the flow, which more than one kind may post through."""
+    rows = await (
+        await conn.execute(
+            "SELECT kind, renewed_at FROM orchestration.teams_posts WHERE renewed_at IS NOT NULL"
+        )
+    ).fetchall()
+    return {row["renewed_at"]: row["kind"] for row in rows}
 
 
 async def tell_renewed(conn: Connection) -> tuple[str, datetime] | None:
@@ -732,8 +752,8 @@ class TeamsSetup:
             for line in _history_lines(
                 kind, person.display, was, flow, channel, email_to, renewed, paused, waiting
             ):
-                await _history.record_change(
-                    uow, "systems", person.user_id, line, changed_by_real=real_of(person)
+                await _history.record_systems_change(
+                    uow, person.user_id, line, changed_by_real=real_of(person)
                 )
         if kind == "tell" and not same and self._records is not None:
             await self._records.note_first(await self.tell_flows())
@@ -774,31 +794,13 @@ class TeamsSetup:
                     [] if row is None else row["chosen_by"],
                 ),
             )
-            await _history.record_change(
+            await _history.record_systems_change(
                 uow,
-                "systems",
                 person.user_id,
-                f"{person.display} disconnected {LABELS[kind]}.",
+                systems_line(LineKind.FLOW_DISCONNECTED, who=person.display, posts=LABELS[kind]),
                 changed_by_real=real_of(person),
             )
         return Disconnected()
-
-
-type TellPart = Literal["address", "settings"]
-
-
-def tell_saved(line: str) -> TellPart | None:
-    """What a line of the settings history, as `_history_lines` and `disconnect` write them, says
-    changed about Tell posts. None for any other line, and for a renewal's, which names only the
-    flow: `tell_renewed` says when Tell posts' was."""
-    label = LABELS["tell"]
-    if line.endswith(f" disconnected {label}.") or any(
-        f" {verb} {label} " in line for verb in ("connected", "changed")
-    ):
-        return "address"
-    if f" changed the channel name of {label} to " in line or " changed the email list. " in line:
-        return "settings"
-    return None
 
 
 def _history_lines(
@@ -811,25 +813,29 @@ def _history_lines(
     renewed: bool,
     paused: int,
     waiting: int,
-) -> list[str]:
+) -> list[SystemsLine]:
     """The settings history's lines for a save, with who, and never an address (section 8)."""
-    label = LABELS[kind]
-    lines: list[str] = []
+    said = {"who": who, "posts": LABELS[kind]}
+    lines: list[SystemsLine] = []
     same = isinstance(was, Connected) and was.flow == flow
+    end = str(flow.end)
     if isinstance(was, Connected) and not same:
-        line = f"{who} changed {label} from {_flow_words(was.flow)} to …{flow.end}."
+        effect = ""
         if kind == "tell":
-            line += f" {_paused_words(paused)}"
+            effect = f" {_paused_words(paused)}"
         elif kind == "approvals" and waiting:
-            line += f" {_were_waiting(waiting)}"
-        lines.append(line)
+            effect = f" {_were_waiting(waiting)}"
+        before = _flow_words(was.flow)
+        lines.append(
+            systems_line(LineKind.FLOW_CHANGED, **said, was=before, end=end, effect=effect)
+        )
     elif not same:
         where = f", in {channel}" if channel else ""
-        lines.append(f"{who} connected {label} through flow …{flow.end}{where}.")
+        lines.append(systems_line(LineKind.FLOW_CONNECTED, **said, end=end, where=where))
     elif renewed:
-        lines.append(f"{who} renewed the address of flow …{flow.end}.")
+        lines.append(systems_line(LineKind.FLOW_RENEWED, who=who, end=end))
     if isinstance(was, Connected) and channel and channel != was.channel:
-        lines.append(f"{who} changed the channel name of {label} to {channel}.")
+        lines.append(systems_line(LineKind.CHANNEL_RENAMED, **said, channel=channel))
     if kind == "tell":
         added = [e for e in email_to if e not in was.email_to]
         removed = [e for e in was.email_to if e not in email_to]
@@ -838,5 +844,6 @@ def _history_lines(
                 f"Added: {', '.join(added)}." if added else "",
                 f"Removed: {', '.join(removed)}." if removed else "",
             ]
-            lines.append(f"{who} changed the email list. {' '.join(p for p in parts if p)}")
+            emails = " ".join(p for p in parts if p)
+            lines.append(systems_line(LineKind.EMAILS_CHANGED, who=who, emails=emails))
     return lines

@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from string import Formatter
 from typing import Any
 
 import httpx
@@ -15,17 +16,28 @@ from platform_api.db import Database
 from platform_api.orchestration import (
     AI_MODEL,
     TELL_POSTS,
+    ConnectionSaved,
     Emptied,
     InputsCompared,
     N8nError,
     N8nSilent,
     NotKept,
+    PointsTo,
     RanOnce,
+    Repointed,
     SinceItWorked,
     since_it_worked,
 )
+from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n_credentials import PlatformKeys, Putting
+from platform_api.orchestration.systems_history import (
+    LineKind,
+    SystemsLine,
+    read_systems_line,
+    systems_line,
+)
+from platform_api.settings import N8nKey
 from platform_api.shared import N8nExecutionId, RunId, UseCaseId, UserId
 from tests.fake_n8n import FakeN8n
 from tests.support import ALICE
@@ -38,12 +50,34 @@ pytestmark = pytest.mark.anyio
 
 __all__ = ["ts"]
 
-EVER = (datetime(2020, 1, 1, tzinfo=UTC), datetime(2100, 1, 1, tzinfo=UTC))
+FILLED = {
+    "system": "Jira",
+    "was": "https://old.example.test, as bot@example.test",
+    "now": "https://new.example.test",
+    "who": "Carol",
+    "posts": "Tell posts",
+    "end": "a1b2",
+    "where": ", in Ops, in practice",
+    "effect": " 2 workflows paused.",
+    "channel": "Ops. The new one",
+    "emails": "Added: ana@example.test.",
+}
 
 
-async def said(db: Database) -> list[tuple[str, tuple[str, ...], str | None]]:
-    found = await SinceItWorked(db, None).connections(*EVER)
-    return [(each.connection, each.parts, each.by) for each in found]
+def line_fields(kind: LineKind) -> set[str]:
+    return {field for _, field, _, _ in Formatter().parse(kind.value) if field}
+
+
+EVER = datetime(2020, 1, 1, tzinfo=UTC)
+
+
+async def said(db: Database) -> list[tuple[str | None, tuple[str, ...] | None, str | None]]:
+    """Each save, newest first, with None for what changed when its line couldn't be read."""
+    found = await SinceItWorked(db, None).saves(EVER)
+    return [
+        (each.connection, each.parts if isinstance(each, ConnectionSaved) else None, each.by)
+        for each in found
+    ]
 
 
 def key(address: str, account: str | None, by: str, real: str | None = None) -> Putting:
@@ -83,14 +117,38 @@ async def test_each_saved_key_says_what_changed_and_who(ts: Lab):
     ]
 
 
-async def test_only_saves_after_the_one_and_up_to_the_other_count(ts: Lab):
+async def test_a_save_says_where_the_system_pointed_before_and_after(ts: Lab):
+    """A place nobody's save led to was moved by the platform's settings."""
+    keys = PlatformKeys(ts.db, api_for(FakeN8n()), {}, KeyBox("a-test-sealing-secret"), home)
+    await keys.put(key("https://old.example.test", "bot@example.test", "alice"))
+    await keys.put(key("https://new.example.test", None, "alice"))
+    renewed, _ = await SinceItWorked(ts.db, None).saves(EVER)
+    assert isinstance(renewed, ConnectionSaved)
+    assert renewed.moved == Repointed(
+        PointsTo("https://old.example.test", "bot@example.test"),
+        PointsTo("https://new.example.test"),
+    )
+
+
+async def test_a_key_the_platform_s_settings_stop_giving_is_in_the_history(ts: Lab):
+    given = N8nKey("slackApi", {"accessToken": "a-test-token"}, "https://slack.com/api")
+    n8n = FakeN8n()
+    before = PlatformKeys(ts.db, api_for(n8n), {"slack": given}, None, home)
+    await before.adopt()
+    await before.sweep()
+    after = PlatformKeys(ts.db, api_for(n8n), {}, None, home)
+    for _ in range(2):
+        await after.sweep()
+    assert await said(ts.db) == [("Slack", ("removed",), None)], "once, with nobody to name"
+
+
+async def test_only_saves_after_the_run_that_worked_count(ts: Lab):
     keys = PlatformKeys(ts.db, api_for(FakeN8n()), {}, KeyBox("a-test-sealing-secret"), home)
     await keys.put(key("https://old.example.test", None, "alice"))
     runs = SinceItWorked(ts.db, None)
-    [saved] = await runs.connections(*EVER)
-    moment = timedelta(microseconds=1)
-    assert await runs.connections(saved.at - moment, saved.at) == (saved,)
-    assert await runs.connections(saved.at, saved.at + moment) == ()
+    [saved] = await runs.saves(EVER)
+    assert await runs.saves(saved.at - timedelta(microseconds=1)) == (saved,)
+    assert await runs.saves(saved.at) == ()
 
 
 async def test_tell_posts_are_told_apart_from_the_other_teams_rows(ts: Lab):
@@ -121,8 +179,40 @@ async def test_tell_posts_are_told_apart_from_the_other_teams_rows(ts: Lab):
         (TELL_POSTS, ("settings",), "Alice"),
         (TELL_POSTS, ("address",), "Alice"),
         (TELL_POSTS, ("settings",), "Alice"),
+        (TELL_POSTS, None, "Alice"),
+        (TELL_POSTS, None, "Alice"),
         (TELL_POSTS, ("address",), "Alice"),
-    ], "another flow since, so the renewal of the one before says nothing more"
+    ], "each renewal names only its flow, and nothing keeps whose it was once that flow is gone"
+
+
+async def test_a_line_with_words_this_version_has_no_kind_for_is_never_dropped(ts: Lab):
+    async with ts.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "INSERT INTO orchestration.settings_changes (changed_at, area, changed_by, summary)"
+            " VALUES (%s, 'systems', 'carol', 'Jira’s key was rotated.')",
+            (uow.now,),
+        )
+    assert await said(ts.db) == [(None, None, "Carol")]
+
+
+@pytest.mark.parametrize("kind", LineKind)
+async def test_every_kind_of_line_a_save_can_write_is_read_back(ts: Lab, kind: LineKind):
+    """Only a kind in this table can be written (`record_systems_change`), so a new one fails here
+    until a stopped run's page knows what it says."""
+    line = systems_line(kind, **FILLED)
+    assert read_systems_line(line.words) == SystemsLine(
+        kind, {field: FILLED[field] for field in line_fields(kind)}
+    )
+    async with ts.db.transaction("orchestration") as uow:
+        await ConfirmationStore().record_systems_change(
+            uow, UserId("carol"), line, changed_by_real=None
+        )
+    [(connection, parts, by)] = await said(ts.db)
+    assert by == "Carol"
+    if kind is LineKind.FLOW_RENEWED:
+        assert (connection, parts) == (TELL_POSTS, None)
+    else:
+        assert connection in (TELL_POSTS, "Jira") and parts is not None
 
 
 async def test_a_model_that_only_waits_for_a_second_admin_changed_nothing(ts: Lab):

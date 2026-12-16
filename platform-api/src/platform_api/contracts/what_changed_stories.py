@@ -40,20 +40,29 @@ def _workflow(*steps: str) -> dict[str, Any]:
 
 
 _JIRA = SystemPlace("Jira", "https://jira.example.test", "bot@example.test")
-_THEN = RanVersion(4, _workflow("Read release"), (_JIRA,))
+_WORKED = datetime(2026, 11, 3, 1, 0, tzinfo=UTC)
+_THEN = RanVersion(4, _workflow("Read release"), (_JIRA,), _WORKED)
 _SAME = Facts(
-    datetime(2026, 11, 3, 1, 0, tzinfo=UTC),
-    _THEN,
-    _THEN,
-    (),
-    (),
-    InputsCompared(),
+    since=_WORKED,
+    until=datetime(2026, 11, 4, 1, 0, tzinfo=UTC),
+    worked=_THEN,
+    stopped=_THEN,
+    went_live=(),
+    saves=(),
+    held={"Jira": _JIRA},
+    calls="GitHub",
+    inputs=InputsCompared(),
 )
 _CHANGED = replace(
     _SAME,
-    stopped=RanVersion(5, _workflow("Read release", "Newer than ours?"), (_JIRA,)),
+    stopped=RanVersion(
+        5,
+        _workflow("Read release", "Newer than ours?"),
+        (_JIRA,),
+        datetime(2026, 11, 3, 8, 0, tzinfo=UTC),
+    ),
     went_live=(WentLive(5, datetime(2026, 11, 3, 8, 10, tzinfo=UTC), "Carol", "deployed"),),
-    saved=(
+    saves=(
         ConnectionSaved(
             "Jira", ("key",), "Alice, acting as Carol", datetime(2026, 11, 3, 9, 30, tzinfo=UTC)
         ),

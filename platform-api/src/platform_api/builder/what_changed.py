@@ -5,15 +5,17 @@ the connections saved, and n8n's record of what each step passed on. No model is
 platform can't tell is said as unknown, never as "nothing changed".
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
+from operator import itemgetter
 from typing import Any, Final, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import Field
 
-from platform_api.builder.deploys import APPROVED_JIRA, TELL_SYSTEMS, SystemPlace
+from platform_api.builder.deploys import APPROVED_JIRA, TELL_SYSTEMS, SystemPlace, flow_of
+from platform_api.builder.key_sweep import SWEEP_EVERY
 from platform_api.builder.versions import changes_between
 from platform_api.orchestration import (
     AI_MODEL,
@@ -28,14 +30,23 @@ from platform_api.orchestration import (
     InputChange,
     InputsCompared,
     InputUnknown,
-    KeyPart,
     N8nSilent,
     NoLongerEmpty,
     NotKept,
     NotRunThen,
+    PointsTo,
+    Repointed,
+    Save,
+    SavedPart,
+    SaveNotRead,
+    parts_moved,
 )
 from platform_api.shared import RunId
 from platform_api.wire import WireModel
+
+NOTED_WITHIN: Final = 2 * SWEEP_EVERY
+"""A key the platform's settings stop giving is noted at the key sweep's next round, so a run can
+stop on it first. The second round covers a slow one."""
 
 
 @dataclass(frozen=True)
@@ -64,11 +75,14 @@ class NewVersion:
 @dataclass(frozen=True)
 class ConnectionChanged:
     connection: str
-    parts: tuple[KeyPart | Literal["settings"], ...]
+    """As the workflow report names the system, APPROVED_JIRA, TELL_POSTS or AI_MODEL."""
+    parts: tuple[SavedPart, ...]
     """What changed, or nothing when the system was added."""
     by: str | None
     at: datetime | None
-    """None, as `by` is, when only the two deploy records show the change."""
+    """None when no save says so, and only the places our records name show it."""
+    in_settings: bool = False
+    """No save can explain it, so the platform's settings changed it."""
 
 
 type Change = NewVersion | ConnectionChanged | InputChange
@@ -81,10 +95,31 @@ class StepsNotKept:
 
 @dataclass(frozen=True)
 class SystemsNotRecorded:
-    pass
+    run: Literal["stopped", "worked"]
 
 
-type CantTell = StepsNotKept | SystemsNotRecorded | InputUnknown
+@dataclass(frozen=True)
+class PlaceNotRecorded:
+    system: str
+
+
+@dataclass(frozen=True)
+class MayUseTheModel:
+    """The AI model's settings were changed, and nothing says whether the version asks it."""
+
+    version: int
+    by: str | None
+    at: datetime
+
+
+type CantTell = (
+    StepsNotKept
+    | SystemsNotRecorded
+    | PlaceNotRecorded
+    | SaveNotRead
+    | MayUseTheModel
+    | InputUnknown
+)
 
 
 @dataclass(frozen=True)
@@ -105,6 +140,8 @@ class Changed:
 class NothingRecorded:
     since: datetime
     not_reached: tuple[str, ...]
+    calls: str | None
+    """The system the step it stopped at calls, or None when it calls none we can name."""
 
 
 @dataclass(frozen=True)
@@ -127,17 +164,28 @@ class RanVersion:
     document: Mapping[str, Any] | None
     systems: tuple[SystemPlace, ...] | None
     """The systems its deploy record names, or None when no record does."""
+    described_at: datetime | None
+    """When that record read where each system points. None for a carried one, which keeps the
+    places of the record it came from."""
 
 
 @dataclass(frozen=True)
 class Facts:
     since: datetime
+    """When the run that worked started."""
+    until: datetime
+    """When the other run stopped."""
     worked: RanVersion
     stopped: RanVersion
     went_live: tuple[WentLive, ...]
     """Each version that went live after the one that worked, newest first."""
-    saved: tuple[ConnectionSaved, ...]
-    """Each connection saved in between, newest first, whether this workflow uses it or not."""
+    saves: tuple[Save, ...]
+    """Each connection saved since the one that worked, newest first, whether this workflow uses
+    it or not. Those after the stop only tell whose change a place held now is."""
+    held: Mapping[str, SystemPlace]
+    """Where the platform holds each system to point now."""
+    calls: str | None
+    """The system the step it stopped at calls."""
     inputs: InputsCompared
 
 
@@ -154,10 +202,8 @@ def what_changed(facts: Facts | None) -> WhatChanged:
             for ran in (facts.worked, facts.stopped)
             if ran.document is None
         )
-    used = facts.stopped.systems
-    if used is None:
-        unknown.append(SystemsNotRecorded())
-    changes.extend(_connections(facts, used or ()))
+    changes.extend(_connections(facts))
+    unknown.extend(_connections_unknown(facts))
     changes.extend(facts.inputs.changes)
     unknown.extend(facts.inputs.unknown)
     not_reached = facts.inputs.not_reached
@@ -165,7 +211,7 @@ def what_changed(facts: Facts | None) -> WhatChanged:
         return Changed(facts.since, tuple(changes), not_reached, tuple(unknown))
     if unknown:
         return Unknown(facts.since, not_reached, tuple(unknown))
-    return NothingRecorded(facts.since, not_reached)
+    return NothingRecorded(facts.since, not_reached, facts.calls)
 
 
 def _new_version(facts: Facts) -> NewVersion:
@@ -180,30 +226,113 @@ def _new_version(facts: Facts) -> NewVersion:
     return NewVersion(then.number, now.number, live, steps, earlier)
 
 
-def _connections(facts: Facts, used: Sequence[SystemPlace]) -> list[ConnectionChanged]:
-    """The newest save of each kind for each connection the workflow uses, then each place the two
-    deploy records name differently and no save explains."""
-    uses = {_connection(place.system) for place in used}
-    if _asks_an_agent(facts.stopped.document):
-        uses.add(AI_MODEL)
+def _connections(facts: Facts) -> list[ConnectionChanged]:
+    """The newest save of each kind for each connection the workflow uses, then each change no
+    save explains."""
+    uses = _uses(facts)
     found: dict[tuple[str, object], ConnectionChanged] = {}
-    for save in facts.saved:
-        if save.connection in uses:
+    for save in facts.saves:
+        if isinstance(save, SaveNotRead) or save.connection not in uses:
+            continue
+        late = NOTED_WITHIN if save.parts == ("removed",) else timedelta()
+        if save.at <= facts.until + late:
             change = ConnectionChanged(save.connection, save.parts, save.by, save.at)
             found.setdefault((save.connection, save.parts), change)
-    said = {connection for connection, _ in found}
-    before = {place.system: place for place in facts.worked.systems or ()}
-    for place in used:
-        was = before.get(place.system)
-        connection = _connection(place.system)
-        if was is None or was == place or connection in said:
-            continue
-        said.add(connection)
-        moved: list[KeyPart] = ["address"] if was.address != place.address else []
-        if was.account != place.account:
-            moved.append("account")
-        found[connection, None] = ConnectionChanged(connection, tuple(moved), None, None)
-    return list(found.values())
+    # A line nobody can read may be about any connection, so it may have moved the place.
+    all_read = not any(
+        isinstance(save, SaveNotRead) and save.connection is None for save in facts.saves
+    )
+    unsaid = (
+        ConnectionChanged(
+            TELL_POSTS if place.system in TELL_SYSTEMS else place.system,
+            parts,
+            None,
+            None,
+            in_settings=all_read,
+        )
+        for place in facts.stopped.systems or ()
+        for parts in _unsaid(facts, place)
+    )
+    return [*found.values(), *dict.fromkeys(unsaid)]
+
+
+def _connections_unknown(facts: Facts) -> Iterator[CantTell]:
+    if facts.stopped.systems is None:
+        yield SystemsNotRecorded("stopped")
+    elif facts.worked.systems is None:
+        yield SystemsNotRecorded("worked")
+    uses = _uses(facts)
+    in_between = [save for save in facts.saves if save.at <= facts.until]
+    for save in in_between:
+        if isinstance(save, SaveNotRead) and (save.connection is None or save.connection in uses):
+            yield save
+    if facts.stopped.document is None:
+        model = next((save for save in in_between if save.connection == AI_MODEL), None)
+        if model is not None:
+            yield MayUseTheModel(facts.stopped.number, model.by, model.at)
+    for place in facts.stopped.systems or ():
+        named = (_then(facts, place), place, facts.held.get(place.system))
+        if any(at is not None and at.address is None for at in map(_points_to, named)):
+            yield PlaceNotRecorded(place.system)
+
+
+def _uses(facts: Facts) -> set[str]:
+    """Each connection the stopped version uses, as a save names it."""
+    uses = {_connection(place.system) for place in facts.stopped.systems or ()}
+    return uses | {AI_MODEL} if _asks_an_agent(facts.stopped.document) else uses
+
+
+def _unsaid(facts: Facts, place: SystemPlace) -> Iterator[tuple[SavedPart, ...]]:
+    """What moved with no save to say so. It walks where our records say the system pointed, one
+    after the other: when it last worked, before and after each save, when the stopped version
+    was deployed, and now. A change after a save that came after the stop can't explain the stop,
+    so the walk ends there."""
+    system = place.system
+    saved_as = TELL_POSTS if system in TELL_SYSTEMS else system
+    steps = [
+        (save.at, save.moved)
+        for save in facts.saves
+        if isinstance(save, ConnectionSaved) and save.connection == saved_as and save.moved
+    ]
+    then, deployed = _then(facts, place), facts.stopped.described_at
+    if then is None:
+        steps = [step for step in steps if step[0] > (deployed or facts.until)]
+    elif deployed is not None and deployed > facts.since:
+        steps.append((deployed, Repointed(_points_to(place), _points_to(place))))
+    at = _points_to(then or place)
+    for when, moved in sorted(steps, key=itemgetter(0)):
+        yield from _gap(system, at, moved.was)
+        at = moved.now
+        if when > facts.until:
+            return
+    yield from _gap(system, at, _points_to(facts.held.get(system)))
+
+
+def _gap(
+    system: str, was: PointsTo | None, now: PointsTo | None
+) -> Iterator[tuple[SavedPart, ...]]:
+    if was is None or was.address is None or (now is not None and now.address is None):
+        return
+    moved: tuple[SavedPart, ...] = ("removed",) if now is None else parts_moved(was, now)
+    if moved:
+        yield ("address",) if system in TELL_SYSTEMS else moved
+
+
+def _then(facts: Facts, place: SystemPlace) -> SystemPlace | None:
+    """Where the record of the run that worked says the system pointed."""
+    worked = facts.worked.systems or ()
+    return next((then for then in worked if then.system == place.system), None)
+
+
+def _points_to(place: SystemPlace | None) -> PointsTo | None:
+    """None for a system the platform holds no place for, and a Tell with no flow."""
+    if place is None:
+        return None
+    if place.system not in TELL_SYSTEMS:
+        return PointsTo(place.address, place.account)
+    if (flow := flow_of(place)) is not None:
+        return PointsTo(place.end or flow)
+    return None if place.first is None else PointsTo(place.first.end or place.first.mark)
 
 
 def _connection(system: str) -> str:
@@ -266,7 +395,7 @@ def view_of(run_id: RunId, changed: WhatChanged, zone: ZoneInfo) -> WhatChangedV
             state = "nothing_recorded"
             words = (
                 f"Nothing we record changed since it last worked on {since}. "
-                "Check the other system next."
+                f"Check {changed.calls or 'the other system'} next."
             )
         case Unknown():
             state, unknown = "unknown", changed.unknown
@@ -274,7 +403,7 @@ def view_of(run_id: RunId, changed: WhatChanged, zone: ZoneInfo) -> WhatChangedV
                 f"We found no change since it last worked on {since}, "
                 "but we couldn’t check everything."
             )
-    not_checked = [_unknown_words(each) for each in unknown]
+    not_checked = list(dict.fromkeys(_unknown_words(each, zone) for each in unknown))
     if changed.not_reached:
         not_checked.append(_not_reached_words(changed.not_reached))
     return WhatChangedView(
@@ -313,18 +442,25 @@ def _live_words(live: WentLive, zone: ZoneInfo) -> str:
 
 
 def _connection_words(change: ConnectionChanged, zone: ZoneInfo) -> str:
-    whose = f"{change.connection}{'’' if change.connection.endswith('s') else '’s'}"
-    if change.parts == ("key",):
-        said = f"{whose} key was renewed"
-    elif change.parts:
-        were = "was" if len(change.parts) == 1 and change.parts != ("settings",) else "were"
-        said = f"{whose} {_and(change.parts)} {were} changed"
-    else:
-        said = f"{change.connection} was added"
+    approved = change.connection == APPROVED_JIRA
+    name = "Jira" if approved else change.connection
+    whose = f"{name}{'’' if name.endswith('s') else '’s'}"
+    match change.parts:
+        case ():
+            said = f"{name} was added"
+        case ("key",):
+            said = f"{whose} key was renewed"
+        case ("removed",):
+            said = f"{whose} key was removed from the platform’s settings"
+        case parts:
+            what = f"{_and(parts)}{' for approved changes' if approved else ''}"
+            were = "was" if len(parts) == 1 and parts != ("settings",) else "were"
+            where = " in the platform’s settings" if change.in_settings else ""
+            said = f"{whose} {what} {were} changed{where}"
     if change.at is None:
-        return f"{said}. We have no record of who changed it, or when."
-    by = "" if change.by is None else f", by {change.by}"
-    return f"{said} on {_when(change.at, zone)}{by}."
+        unsaid = "when" if change.in_settings else "who changed it, or when"
+        return f"{said}. We have no record of {unsaid}."
+    return f"{said} on {_when_and_who(change.at, change.by, zone)}."
 
 
 def _input_words(change: InputChange) -> str:
@@ -341,12 +477,34 @@ def _input_words(change: InputChange) -> str:
             return f"“{block}” now passes on “{field}” as {now}. Last time it was {then}."
 
 
-def _unknown_words(unknown: CantTell) -> str:
+def _unknown_words(unknown: CantTell, zone: ZoneInfo) -> str:
     match unknown:
         case StepsNotKept(version):
             return f"We no longer have version {version}’s steps, so we can’t compare them."
-        case SystemsNotRecorded():
+        case SystemsNotRecorded("stopped"):
             return "We have no record of the systems it uses, so we can’t check its connections."
+        case SystemsNotRecorded():
+            return (
+                "We have no record of the systems it used when it last worked, so we can’t tell if "
+                "one moved."
+            )
+        case PlaceNotRecorded(system):
+            return f"We have no record of where “{system}” pointed, so we can’t check it."
+        case SaveNotRead(None, by, at):
+            return (
+                f"{by or 'Someone'} saved a change in Settings on {_when(at, zone)} that we can’t "
+                "read, so we can’t tell if it matters here."
+            )
+        case SaveNotRead(connection, by, at):
+            return (
+                f"{by or 'Someone'} renewed a Teams flow’s address on {_when(at, zone)}, and we "
+                f"can’t tell if it was the one for {connection}."
+            )
+        case MayUseTheModel(version, by, at):
+            return (
+                f"{AI_MODEL}’s settings were changed on {_when_and_who(at, by, zone)}. We no "
+                f"longer have version {version}’s steps, so we can’t tell if it uses the model."
+            )
         case N8nSilent():
             return "n8n didn’t answer, so we can’t compare what its steps passed on."
         case NotKept(run):
@@ -377,3 +535,7 @@ def _records(count: int) -> str:
 def _when(at: datetime, zone: ZoneInfo) -> str:
     shown = at.astimezone(zone)
     return f"{shown.day} {shown:%b}, {shown:%H:%M}"
+
+
+def _when_and_who(at: datetime, by: str | None, zone: ZoneInfo) -> str:
+    return _when(at, zone) if by is None else f"{_when(at, zone)}, by {by}"

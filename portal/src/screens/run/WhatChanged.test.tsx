@@ -61,7 +61,7 @@ describe('what changed since the workflow last worked (#516)', () => {
 
   it('says nothing recorded changed and where to look next', async () => {
     const html = await draw({ found: nothingRecorded as WhatChangedView })
-    expect(text(html)).toBe(`${WHAT_CHANGED} Nothing we record changed since it last worked on 3 Nov, 09:00. Check the other system next.`)
+    expect(text(html)).toBe(`${WHAT_CHANGED} Nothing we record changed since it last worked on 3 Nov, 09:00. Check GitHub next.`)
   })
 
   it('says what it couldn’t check in the open when it found no change, and never that nothing changed', async () => {

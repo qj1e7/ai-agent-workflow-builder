@@ -30,7 +30,6 @@ import hashlib
 import hmac
 import json
 import logging
-import re
 import secrets
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -44,6 +43,7 @@ from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
 from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
+from platform_api.orchestration.people import DEPLOY
 from platform_api.orchestration.platform_keys import MadeKey, made_key, name_in_n8n
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
@@ -51,6 +51,7 @@ from platform_api.orchestration.system_catalogue import (
     outside_ssrf,
     platform_fields,
 )
+from platform_api.orchestration.systems_history import LineKind, PointsTo, systems_line
 from platform_api.settings import KeySystem, N8nKey
 from platform_api.shared import UserId
 
@@ -346,11 +347,19 @@ class PlatformKeys:
                     ),
                 )
                 verb = "added" if row is None else "updated"
-                was = None if row is None else KeyPlace(row["address"], row["account"])
-                now = KeyPlace(putting.address, putting.account)
-                summary = key_saved_words(putting.name, was, now)
-                await _history.record_change(
-                    uow, "systems", UserId(putting.by), summary, changed_by_real=putting.by_real
+                now = PointsTo(putting.address, putting.account).words
+                line = (
+                    systems_line(LineKind.KEY_ADDED, system=putting.name, now=now)
+                    if row is None
+                    else systems_line(
+                        LineKind.KEY_RENEWED,
+                        system=putting.name,
+                        was=PointsTo(row["address"], row["account"]).words,
+                        now=now,
+                    )
+                )
+                await _history.record_systems_change(
+                    uow, UserId(putting.by), line, changed_by_real=putting.by_real
                 )
             # The record comes first, with n8n's stamps empty, so n8n never holds the new key
             # under the record of the old (the Fable review of DG9, minor 5). Until it is stamped,
@@ -560,7 +569,7 @@ class PlatformKeys:
             if row["source"] == "settings" and row["system"] not in self._keys:
                 if row["id"] in held:
                     await self._api.delete_credential(row["id"])
-                await self._forget(row["id"])
+                await self._forget(row)
                 continue
             try:
                 data = await self._full_data(row)
@@ -660,9 +669,15 @@ class PlatformKeys:
             log.warning("%s's key can't be held to its host, so only its own blocks get it", name)
         return bound
 
-    async def _forget(self, key: str) -> None:
+    async def _forget(self, row: Mapping[str, Any]) -> None:
+        """The settings history says so, since some systems are then read at the same address
+        with no key, and nothing else would show it."""
+        line = systems_line(LineKind.KEY_REMOVED, system=name_in_n8n(row["system"]))
         async with self._db.transaction("orchestration") as uow:
-            await uow.conn.execute("DELETE FROM orchestration.system_keys WHERE id = %s", (key,))
+            await uow.conn.execute(
+                "DELETE FROM orchestration.system_keys WHERE id = %s", (row["id"],)
+            )
+            await _history.record_systems_change(uow, DEPLOY, line, changed_by_real=None)
 
     async def plant(self) -> str | None:
         """The daily self-test: a key the platform does not record as its own, in its own
@@ -760,59 +775,6 @@ def _written(value: str) -> set[str]:
 
 
 _history = ConfirmationStore()
-
-
-@dataclass(frozen=True)
-class KeyPlace:
-    """Where a key points and as whom."""
-
-    address: str | None
-    account: str | None
-
-
-_NO_ADDRESS: Final = "no address set"
-_AS: Final = ", as "
-_ADDED: Final = re.compile(r"(?P<name>.+?) was added at .+\.", re.DOTALL)
-_RENEWED: Final = re.compile(
-    r"(?P<name>.+?)’s key was renewed\. Before: (?P<was>.+)\. Now: (?P<now>.+)\.", re.DOTALL
-)
-
-
-def key_saved_words(name: str, was: KeyPlace | None, now: KeyPlace) -> str:
-    """The settings history's line for a saved key. `key_saved` reads it back."""
-    if was is None:
-        return f"{name} was added at {_place_words(now)}."
-    return f"{name}’s key was renewed. Before: {_place_words(was)}. Now: {_place_words(now)}."
-
-
-type KeyPart = Literal["address", "account", "key"]
-
-
-@dataclass(frozen=True)
-class KeySaved:
-    name: str
-    """The system, as Settings shows it."""
-    parts: tuple[KeyPart, ...]
-    """What the save changed, or nothing when it added the system."""
-
-
-def key_saved(line: str) -> KeySaved | None:
-    """What a line of the settings history says a saved key changed, and never its places, or
-    None for a line about something else."""
-    if (added := _ADDED.fullmatch(line)) is not None:
-        return KeySaved(added["name"], ())
-    if (renewed := _RENEWED.fullmatch(line)) is None:
-        return None
-    was, now = renewed["was"].partition(_AS), renewed["now"].partition(_AS)
-    moved: list[KeyPart] = ["address"] if was[0] != now[0] else []
-    if was[2] != now[2]:
-        moved.append("account")
-    return KeySaved(renewed["name"], (*moved, "key"))
-
-
-def _place_words(place: KeyPlace) -> str:
-    where = place.address or _NO_ADDRESS
-    return where if place.account is None else f"{where}{_AS}{place.account}"
 
 
 def answered(error: N8nError | httpx.HTTPError) -> str:

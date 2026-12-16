@@ -1088,7 +1088,7 @@ async def test_a_renewal_whose_record_can_t_be_written_leaves_n8n_s_key_as_it_wa
     async def fails(*_: object, **__: object) -> None:
         raise RuntimeError("the database went away")
 
-    monkeypatch.setattr(n8n_credentials._history, "record_change", fails)
+    monkeypatch.setattr(n8n_credentials._history, "record_systems_change", fails)
     with pytest.raises(RuntimeError):
         await sk.keys.put(
             Putting(
