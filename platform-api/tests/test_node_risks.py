@@ -14,6 +14,7 @@ from platform_api.orchestration.node_classes import NODE_CLASSES, OURS, OnType, 
 from platform_api.orchestration.node_risks import (
     CUSTOM_CALL,
     NODE_RISKS,
+    REST,
     Label,
     Labelled,
 )
@@ -179,18 +180,62 @@ def labelled_settings(entry: Labelled, pick: str, path: str) -> bool:
     return any(path == at or path.startswith(at + ".") for at in fields)
 
 
+@pytest.mark.parametrize(
+    ("block", "resource", "operations", "risky", "label"),
+    [
+        ("slack", "userProfile", ["update"], {"additionalFields": {"user": "U1"}}, "access"),
+        ("haloPSA", "user", ["create"], {"additionalFields": {"password": "x"}}, "access"),
+        ("wooCommerce", "customer", ["create"], {"additionalFields": {"password": "x"}}, "access"),
+        ("wooCommerce", "customer", ["update"], {"updateFields": {"password": "x"}}, "access"),
+        ("magento2", "customer", ["create"], {"additionalFields": {"password": "x"}}, "access"),
+        ("magento2", "customer", ["update"], {"updateFields": {"password": "x"}}, "access"),
+        (
+            "microsoftTeams",
+            "onlineMeeting",
+            ["update"],
+            {"updateFields": {"lobbyBypassScope": "everyone"}},
+            "access",
+        ),
+        ("gmail", "messageLabel", ["add"], {"labelIds": ["TRASH"]}, "delete"),
+        ("gmail", "thread", ["addLabels"], {"labelIds": ["TRASH"]}, "delete"),
+        ("serviceNow", "tableRecord", ["create", "update"], {"tableName": "sys_user"}, "access"),
+        ("odoo", "custom", ["create", "update"], {"customResource": "res.groups"}, "access"),
+        ("erpNext", "document", ["create", "update"], {"docType": "Has Role"}, "access"),
+        (
+            "microsoftDataverse",
+            "row",
+            ["create", "update", "upsert"],
+            {"entitySet": {"__rl": True, "mode": "id", "value": "roles"}},
+            "access",
+        ),
+    ],
+)
+def test_safety_the_setting_needs_two_on_every_operation_that_has_it(
+    block: str, resource: str, operations: list[str], risky: Json, label: str
+):
+    for operation in operations:
+        picks: Json = {"resource": resource, "operation": operation}
+        assert NODE_RISKS.label(BASE + block, 1, picks) == "change"
+        assert NODE_RISKS.label(BASE + block, 1, {**picks, **risky}) == label
+
+
 def test_every_labelled_setting_and_value_is_one_n8n_has():
     for name, entry in NODE_RISKS.types.items():
         if not isinstance(entry, Labelled):
             continue
-        found: dict[str, list[Json]] = {}
-        for path, setting, _ in settings(BLOCKS[name]):
-            found.setdefault(path, []).append(setting)
+        offered = settings(BLOCKS[name])
         for pick, fields in entry.fields.items():
             resource, _, operation = pick.partition(".")
             assert entry.label or (resource, operation) in labels(entry), (name, pick)
+            found: dict[str, list[Json]] = {}
+            for path, setting, shown in offered:
+                if all(
+                    picked in shown.get(by, [picked])
+                    for by, picked in (("resource", resource), ("operation", operation))
+                ):
+                    found.setdefault(path, []).append(setting)
             for path, label in fields.items():
-                assert path in found, (name, path)
+                assert path in found, (name, pick, path)
                 if isinstance(label, str):
                     continue
                 values = {
@@ -202,7 +247,11 @@ def test_every_labelled_setting_and_value_is_one_n8n_has():
                         else [o["value"] for o in choices(p)]
                     )
                 }
-                assert label.keys() == (values - {"false"}), (name, path)
+                if REST in label:
+                    assert not values, (name, path, "n8n lists its values, so name each one")
+                    assert all(value == value.casefold() for value in label), (name, path)
+                else:
+                    assert label.keys() == (values - {"false"}), (name, path)
                 assert {"delete", "access"} & set(label.values()), (name, path)
 
 
@@ -236,7 +285,7 @@ def test_no_label_calls_what_the_class_file_reads_or_posts_high_risk():
 
 SOUNDS_HIGH = re.compile(
     r"delet|remov|trash|destroy|\bdrop|truncat|eras[ei]|purg|wipe|\bclear|\bpop\b|\bvoid\b|revok"
-    r"|\bshar[ei]|invit|\bkick|\bban\b|unban|permission|\brole|suspend|deactiv",
+    r"|\bshar[ei]|invit|\bkick|\bban\b|unban|permission|\brole|suspend|deactiv|\breset",
     re.I,
 )
 
@@ -258,6 +307,7 @@ A_LINK = "It unlinks two records, and both stay."
 UNDO = "It brings something back."
 DATA = "It only reshapes the run's own items."
 CONTACT = "It is a contact or a customer, not an account of the system."
+A_LOGIN = "It is a customer. A password, or switching one off or on, counts as a field."
 THE_GROUP = "It changes the group itself, not who is in it."
 A_DRIVE = "It makes a drive, or renames or restyles it. Its restrictions count as a field."
 
@@ -274,6 +324,7 @@ NOT_HIGH: Mapping[str, str] = {
     "clickUp timeEntryTag.remove": MARK,
     "confluence page.removeLabel": MARK,
     "convertKit tagSubscriber.delete": MARK,
+    "currents run.reset": "It runs the tests that failed again.",
     "customerIo segment.remove": A_LIST,
     "discourse group.create": THE_GROUP,
     "discourse group.update": THE_GROUP,
@@ -293,8 +344,8 @@ NOT_HIGH: Mapping[str, str] = {
     "googleDrive drive.update": A_DRIVE,
     "grafana team.create": THE_GROUP,
     "grafana team.update": THE_GROUP,
-    "haloPSA user.create": CONTACT,
-    "haloPSA user.update": CONTACT,
+    "haloPSA user.create": A_LOGIN,
+    "haloPSA user.update": A_LOGIN,
     "hubspot contactList.remove": A_LIST,
     "intercom user.create": CONTACT,
     "intercom user.update": CONTACT,
@@ -335,7 +386,8 @@ NOT_HIGH: Mapping[str, str] = {
     "sentryIo team.update": THE_GROUP,
     "slack reaction.remove": MARK,
     "slack star.delete": MARK,
-    "slack user.updateProfile": "It changes a name, a photo or a status.",
+    "slack user.updateProfile": "It is your own name or status. An email, or another person, counts"
+    " as a field.",
     "slack userGroup.create": THE_GROUP,
     "slack userGroup.disable": THE_GROUP,
     "slack userGroup.enable": THE_GROUP,
@@ -531,6 +583,16 @@ def test_a_setting_that_sounds_high_risk_is_unless_a_person_said_why_not():
         ("microsoftEntra", 1, {"resource": "user", "operation": "removeGroup"}, "access"),
         ("okta", 1, {"resource": "user", "operation": "delete"}, "access"),
         ("okta", 1, {"resource": "user", "operation": "getAll"}, "other"),
+        # BambooHR says who may see the file on every edit, even when nobody set it.
+        ("bambooHr", 1, {"resource": "file", "operation": "update"}, "access"),
+        ("bambooHr", 1, {"resource": "employeeDocument", "operation": "update"}, "access"),
+        ("bambooHr", 1, {"resource": "file", "operation": "upload"}, "access"),
+        # So does SecurityScorecard, and n8n leaves its default, shared, out of what it keeps.
+        ("securityScorecard", 1, {"resource": "portfolio", "operation": "update"}, "access"),
+        # Its history is gone, and Firebase's Create replaces all that is stored at the path.
+        ("uptimeRobot", 1, {"resource": "monitor", "operation": "reset"}, "delete"),
+        ("googleFirebaseRealtimeDatabase", 1, {}, "delete"),
+        ("googleFirebaseRealtimeDatabase", 1, {"operation": "push"}, "change"),
         # Keap's file resource and BambooHR's delete when no operation is written.
         ("keap", 1, {"resource": "file"}, "delete"),
         ("bambooHr", 1, {"resource": "file"}, "delete"),
@@ -583,6 +645,21 @@ def test_a_block_is_labelled_by_what_it_is_set_to_do(
 
 PINECONE = "@n8n/n8n-nodes-langchain.vectorStorePinecone"
 ASANA = {"resource": "project", "operation": "update"}
+PROFILE = {"resource": "user", "operation": "updateProfile"}
+HALO = {"resource": "user", "operation": "update"}
+MEETING = {"resource": "onlineMeeting", "operation": "create"}
+LABELS = {"resource": "message", "operation": "addLabels"}
+MOVE = {"resource": "message", "operation": "move"}
+RECORD = {"resource": "tableRecord", "operation": "update"}
+MODEL = {"resource": "custom", "operation": "create"}
+DOCUMENT = {"resource": "document", "operation": "create"}
+ROW = {"resource": "row", "operation": "upsert"}
+
+
+def picked(value: str, name: str | None = None) -> Json:
+    """What n8n keeps of something picked from a list: its value, and the name that was shown."""
+    kept = {"__rl": True, "mode": "list" if name else "id", "value": value}
+    return {**kept, "cachedResultName": name} if name else kept
 
 
 @pytest.mark.parametrize(
@@ -664,6 +741,84 @@ ASANA = {"resource": "project", "operation": "update"}
             },
             "access",
         ),
+        # What the team lead decided on 16 Dec 2026: two people only when the setting is risky.
+        (BASE + "slack", {**PROFILE, "options": {"status": {}}}, "change"),
+        (BASE + "slack", {**PROFILE, "options": {"email": "a@example.com"}}, "access"),
+        (BASE + "slack", {**PROFILE, "options": {"user": "U1"}}, "access"),
+        (BASE + "haloPSA", {**HALO, "updateFields": {"name": "Ann"}}, "change"),
+        (BASE + "haloPSA", {**HALO, "updateFields": {"inactive": False}}, "access"),
+        (BASE + "haloPSA", {**HALO, "updateFields": {"password": "={{ $json.p }}"}}, "access"),
+        (
+            BASE + "microsoftTeams",
+            {**MEETING, "options": {"lobbyBypassScope": "everyone"}},
+            "access",
+        ),
+        (
+            BASE + "microsoftTeams",
+            {**MEETING, "options": {"lobbyBypassScope": "invited"}},
+            "change",
+        ),
+        # A list the system holds, so the file names what is risky in it. `*` is the rest.
+        (BASE + "gmail", {**LABELS, "labelIds": ["INBOX", "TRASH"]}, "delete"),
+        (BASE + "gmail", {**LABELS, "labelIds": ["INBOX", "Label_7"]}, "change"),
+        (BASE + "gmail", {**LABELS, "labelIds": ["INBOX", "={{ $json.label }}"]}, "other"),
+        (BASE + "gmail", {**LABELS, "labelIds": ["TRASH", "={{ $json.label }}"]}, "delete"),
+        (BASE + "gmail", {**LABELS, "labelIds": "={{ $json.labels }}"}, "other"),
+        (BASE + "microsoftOutlook", {**MOVE, "folderId": "deleteditems"}, "delete"),
+        (
+            BASE + "microsoftOutlook",
+            {**MOVE, "folderId": picked("AAMk1", "Deleted Items")},
+            "delete",
+        ),
+        (
+            BASE + "microsoftOutlook",
+            {**MOVE, "folderId": picked("AAMk1", "Deleted Items/Old")},
+            "delete",
+        ),
+        (BASE + "microsoftOutlook", {**MOVE, "folderId": picked("AAMk2", "Archive")}, "other"),
+        (
+            BASE + "microsoftOutlook",
+            {**MOVE, "folderId": picked("https://outlook.office365.com/mail/deleteditems/id/AA")},
+            "delete",
+        ),
+        (BASE + "microsoftOutlook", {**MOVE, "folderId": "recoverableitemsdeletions"}, "delete"),
+        (BASE + "microsoftOutlook", {**MOVE, "folderId": picked("={{ $json.to }}")}, "other"),
+        (
+            BASE + "microsoftOutlook",
+            {**MOVE, "operation": "update", "updateFields": {"folderId": "deleteditems"}},
+            "delete",
+        ),
+        (
+            BASE + "microsoftOutlook",
+            {**MOVE, "operation": "update", "updateFields": {"isRead": True}},
+            "change",
+        ),
+        (BASE + "serviceNow", {**RECORD, "tableName": "sys_user_has_role"}, "access"),
+        (BASE + "serviceNow", {**RECORD, "tableName": "SYS_USER"}, "access"),
+        (BASE + "serviceNow", {**RECORD, "tableName": "change_request"}, "change"),
+        (BASE + "serviceNow", {**RECORD, "tableName": "={{ $json.table }}"}, "other"),
+        # The table's name is put in a web address as it is, so one that could lead to another
+        # table counts as the strictest.
+        (BASE + "serviceNow", {**RECORD, "tableName": "incident/../sys_user"}, "access"),
+        (BASE + "serviceNow", {**RECORD, "tableName": "sys%5Fuser"}, "access"),
+        (BASE + "serviceNow", {**RECORD, "tableName": "sys_\tuser"}, "access"),
+        (BASE + "erpNext", {**DOCUMENT, "docType": "Sales Order"}, "change"),
+        (BASE + "erpNext", {**DOCUMENT, "docType": "User"}, "access"),
+        (BASE + "erpNext", {**DOCUMENT, "docType": "Task\\..\\User"}, "access"),
+        (
+            BASE + "microsoftDataverse",
+            {**ROW, "entitySet": picked("accounts", "Account")},
+            "change",
+        ),
+        (
+            BASE + "microsoftDataverse",
+            {**ROW, "entitySet": picked("systemusers", "User")},
+            "access",
+        ),
+        (BASE + "microsoftDataverse", {**ROW, "entitySet": picked("x/../teams")}, "access"),
+        (BASE + "microsoftDataverse", {**ROW, "entitySet": picked(" systemusers ")}, "access"),
+        (BASE + "odoo", {**MODEL, "customResource": picked("res.users", "User")}, "access"),
+        (BASE + "odoo", {**MODEL, "customResource": picked("res.partner", "Contact")}, "change"),
         # An expression in place of all the settings may hold anything.
         (BASE + "asana", {**ASANA, "updateFields": "={{ $json.changes }}"}, "other"),
         (PINECONE, {"mode": "insert", "options": "={{ $json.options }}"}, "other"),
