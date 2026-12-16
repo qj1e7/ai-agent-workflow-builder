@@ -44,6 +44,7 @@ from platform_api.builder.drafted_workflows import (
     only_the_opener,
 )
 from platform_api.builder.workflow_report import HIDDEN
+from platform_api.contracts.drafted_stories import resolve_old_incidents
 from platform_api.db import Database, utcnow
 from platform_api.orchestration import SandboxRefused, SimulationClient
 from platform_api.orchestration.deploy_approvals import DeployApprovals
@@ -820,6 +821,31 @@ async def test_done_that_keeps_a_revision_names_no_time_zone_left_as_it_was(lab:
     done = await lab.done(view)
 
     assert (done["revision"], done["notes"]) == (view["revision"] + 1, [])
+
+
+async def test_a_step_s_number_set_in_n8n_shows_as_chosen_there_never_as_a_guess(lab: Lab):
+    """ADR 0070, section 5. Setting it back to 0 there asks every time again."""
+    lab.drafter.answers = [drafted(resolve_old_incidents())]
+    view = await lab.start()
+    for number, shown in ((50, "Only above 50 records"), (0, "Every time")):
+        workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+        [step] = [
+            node
+            for node in lab.sandbox.held[workflow_id]["nodes"]
+            if node["type"] == "CUSTOM.wabAskForYes"
+        ]
+        step["parameters"]["askAbove"] = number
+
+        view = await lab.done(view, touch=False)
+
+        [setting] = [s for s in view["settings"] if s["kind"] == "ask_above"]
+        assert (setting["value"], setting["mark"], setting["how"], setting["said"]) == (
+            shown,
+            "filled",
+            "n8n",
+            "Alice typed it in n8n",
+        )
+        assert view["asks_above"] == (number or None)
 
 
 async def test_done_reads_a_copy_n8ns_editor_saved_with_its_defaults_left_out(lab: Lab):

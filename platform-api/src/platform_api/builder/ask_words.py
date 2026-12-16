@@ -16,6 +16,7 @@ from platform_api.orchestration import (
     Above,
     AsksWhen,
     EveryTime,
+    NotCounted,
     number_of,
     records_words,
 )
@@ -25,6 +26,16 @@ USUAL_AT_FIRST: Final = 20
 USE_A_WHOLE_NUMBER: Final = "Use a whole number from 1 to 100."
 WHY_SAID: Final[Mapping[str, str]] = {MANY_RECORDS: "can change many records at once"}
 """A reason in the sketch's words, where it has its own."""
+
+
+def asks_every_time(because: NotCounted) -> str:
+    """Why a step asks on each run and takes no number, whether or not it has one."""
+    return f"Asks every time, because {_why(because)}."
+
+
+def _why(because: NotCounted) -> str:
+    block = KEY_SHAPE.sub(HIDDEN, because.block)
+    return f"“{block}” {WHY_SAID.get(because.why, because.why)}"
 
 
 def typed_number(typed: str) -> int | None:
@@ -50,8 +61,7 @@ class When:
         """Why a step with a number asks on each run all the same, naming the block that is why."""
         match self.asks:
             case EveryTime(because=because) if because is not None:
-                block = KEY_SHAPE.sub(HIDDEN, because.block)
-                return f"The step’s number isn’t used, because “{block}” {because.why}."
+                return f"The step’s number isn’t used, because {_why(because)}."
             case _:
                 return None
 

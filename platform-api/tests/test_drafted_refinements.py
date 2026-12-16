@@ -65,6 +65,7 @@ from platform_api.orchestration.simulation_gateway import (
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
 from tests.test_drafted_simulations import Bench, Driver, bench_of, case, graded_before
+from tests.test_fix_keeps_the_number import ASK, numbered
 
 pytestmark = pytest.mark.anyio
 
@@ -521,6 +522,21 @@ async def test_a_refinement_never_changes_a_setting_or_a_block_where_nothing_fai
         await lab.refinements.store(view["drafted_id"], fix_id, elsewhere, CAUSE)
     with pytest.raises(NotStored, match=OUTSIDE):
         await lab.refinements.store(view["drafted_id"], fix_id, elsewhere, read)
+
+
+async def test_safety_a_refinement_never_makes_a_step_ask_on_fewer_runs(lab: Lab):
+    """ADR 0070, section 5: a person sets the step's number of records, never a model."""
+    view = await lab.checked()
+    await lab.refine(view)
+    fix_id = lab.runtime.started[0].request.fix_id
+    original = await lab.plan(view)
+    step = CauseFound(failed_part=[ASK], system=None, failure_kind="unknown", detail=None)
+    await lab.simulated(fix_id, original, happy_path="passed", odd_data=f"failed:{ASK}")
+    above = numbered(20, original)
+    await lab.simulated(fix_id, above, happy_path="passed", odd_data="passed")
+
+    with pytest.raises(NotStored, match=SETTING):
+        await lab.refinements.store(view["drafted_id"], fix_id, above, step)
 
 
 async def test_a_draft_every_case_passed_comes_back_unchanged(postgres: PostgresUrls, db: Database):
