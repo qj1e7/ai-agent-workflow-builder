@@ -488,6 +488,11 @@ class NodeCalls:
         """How many sweeps in a row could not link each start's execution, by its nonce."""
         self._live: RunStartChecks | None = None
 
+    @property
+    def can_write(self) -> bool:
+        """Whether there is a write gateway, without which no change is ever made."""
+        return self._gateway is not None
+
     def check_writes_with(self, live: RunStartChecks) -> None:
         """The live check at a run's first call (ADR 0067, section 5), bound once the use case
         builder's deploy records are built (wiring.py). Without it, no first call asks."""
