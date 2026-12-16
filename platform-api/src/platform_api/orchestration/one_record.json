@@ -1,0 +1,59 @@
+{
+  "changes": {
+    "n8n-nodes-base.jira": {
+      "versions": [1],
+      "creates": {"issue": ["create"], "issueComment": ["add"]},
+      "edits": {"issue": ["update"], "issueComment": ["update", "remove"]}
+    },
+    "n8n-nodes-base.gitlab": {
+      "versions": [1],
+      "creates": {"issue": ["create", "createComment"]},
+      "edits": {"issue": ["edit", "lock"]}
+    },
+    "n8n-nodes-base.github": {
+      "versions": [1, 1.1],
+      "creates": {"issue": ["create", "createComment"]},
+      "edits": {"issue": ["edit", "lock"]}
+    },
+    "n8n-nodes-base.serviceNow": {
+      "versions": [1],
+      "creates": {"incident": ["create"]},
+      "edits": {"incident": ["update"]}
+    },
+    "n8n-nodes-base.pagerDuty": {
+      "versions": [1],
+      "creates": {"incident": ["create"], "incidentNote": ["create"]},
+      "edits": {"incident": ["update"]}
+    },
+    "n8n-nodes-base.linear": {
+      "versions": [1, 1.1],
+      "creates": {"issue": ["create"], "comment": ["addComment"]},
+      "edits": {"issue": ["update"]}
+    },
+    "n8n-nodes-base.trello": {
+      "versions": [1],
+      "creates": {"card": ["create"], "cardComment": ["create"]},
+      "edits": {"card": ["update", "delete"], "cardComment": ["update", "delete"]}
+    },
+    "n8n-nodes-base.asana": {
+      "versions": [1],
+      "creates": {"task": ["create"], "taskComment": ["add"]},
+      "edits": {"task": ["update", "move"], "taskComment": ["remove"]}
+    },
+    "n8n-nodes-base.slack": {
+      "versions": [2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7],
+      "creates": {"message": ["post"]}
+    }
+  },
+  "passes": {
+    "n8n-nodes-base.if": {"versions": [2, 2.1, 2.2, 2.3]},
+    "n8n-nodes-base.filter": {"versions": [2, 2.1, 2.2, 2.3]},
+    "n8n-nodes-base.switch": {"versions": [3, 3.1, 3.2, 3.3, 3.4], "unless": ["options.allMatchingOutputs"]},
+    "n8n-nodes-base.set": {"versions": [3, 3.1, 3.2, 3.3, 3.4, 3.5], "unless": ["duplicateItem"]},
+    "n8n-nodes-base.merge": {"versions": [3, 3.1, 3.2], "only": {"mode": "append"}},
+    "n8n-nodes-base.noOp": {"versions": [1]},
+    "CUSTOM.wabRecordTheRun": {"versions": [1]},
+    "CUSTOM.wabMakeApprovedChanges": {"versions": [1]},
+    "CUSTOM.wabTell": {"versions": [1]}
+  }
+}

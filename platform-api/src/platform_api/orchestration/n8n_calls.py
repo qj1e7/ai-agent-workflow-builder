@@ -230,6 +230,36 @@ class GuardedStep:
 
 
 @dataclass(frozen=True)
+class NotCounted:
+    """Why a step with a number asks every time anyway: the block, and what it does, as a phrase
+    that follows its name."""
+
+    block: str
+    why: str
+
+
+@dataclass(frozen=True)
+class EveryTime:
+    """The step asks on each run. `because` is set when it has a number that can't be used."""
+
+    because: NotCounted | None = None
+    asks: Literal["every_time"] = "every_time"
+
+
+@dataclass(frozen=True)
+class Above:
+    """The step asks only a run that holds more than this many records."""
+
+    records: int
+    asks: Literal["above"] = "above"
+
+
+type AsksWhen = EveryTime | Above
+EVERY_TIME: Final = EveryTime()
+"""What a step with no number does, and one whose record doesn't say."""
+
+
+@dataclass(frozen=True)
 class AskStep:
     approvers: int
     """How many Approvers decide, one after the other: 1 or 2."""
@@ -238,6 +268,9 @@ class AskStep:
     """Every path to the step passes one of our blocks that adds to a run's proposal, as the
     version's document lays it out (`workflow_check.after_a_proposal`). False for a record that
     doesn't say, so its step asks (walk 9, major M1)."""
+    when: AsksWhen = EVERY_TIME
+    """On each run, or only above a number of records. A record that doesn't say asks on each run
+    (ADR 0070, section 5)."""
 
     @property
     def asks_with_nothing_proposed(self) -> bool:
