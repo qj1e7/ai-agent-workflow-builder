@@ -1,0 +1,65 @@
+# How often Fix it for me gets a broken run going again
+
+Measured on 16 December 2026 for issue #516, on main at `5f7bc7acf`.
+
+**Today's platform can get at most 2 of the 7 runs that need a fix going again.** That is with a perfect fixer: the mock model hands in a fix we know is right. A real model can't do better than this on the same runs. It hasn't been run yet, because it costs money.
+
+## What was measured
+
+A fixed set of 16 runs, in `e2e/tests/broken_runs.py`. Each workflow is drafted, approved and live. Then something breaks it and it runs again. Where the run page offers Fix it for me, the test presses it, an Approver approves the fix, and the workflow runs once more while whatever broke it stays broken. It counts only when that last run finishes.
+
+What puts each run right was decided before any of them ran.
+
+| What the run needs | Runs | What happened |
+|---|---|---|
+| Nothing. It should carry on | 1 | It carried on |
+| A retry, once GitHub is back | 2 | No fix offered, which is right |
+| A person, for a new key, repository or Jira setting | 4 | No fix offered, which is right |
+| A small change to the workflow | 7 | **2 running again**, 4 handed back, 1 never offered |
+| A change no fix may make | 2 | 1 sent to n8n, which is right. 1 offered a fix that can't work |
+
+## The 7 runs a fix could put right
+
+| Run | Fix offered | Result |
+|---|---|---|
+| A note after the approval has a mistake in its expression | Yes | Running again in 44 s |
+| A check after the approval compares the wrong type | Yes | Running again in 44 s |
+| GitHub sends a yes or no field as text | Yes | Handed back: practice couldn't replay the stop |
+| An early release's title reads a missing step | Yes | Handed back, same reason |
+| An early release's title has a mistake in its expression | Yes | Handed back, same reason |
+| An early release's note reads a missing step | Yes | Handed back, same reason |
+| GitHub no longer sends the field the title reads | No | ADR 0064 leaves it out, since practice can't replay it |
+
+## Why
+
+**Practice runs use made-up data.** Before it tries a fix, the platform must see the old version fail in practice. It does that with sample releases, never with what the broken run really read. So any stop caused by the data, or on a branch the samples don't take, can't be shown, and no fix can be proven. All 5 misses come from this. The code to keep a real run's data exists (`record_run` in `orchestration/recorded_samples.py`), but nothing calls it.
+
+ADR 0055, section 11, names three breakages a fix must handle:
+
+- **A renamed repository.** Better than planned: the run carries on by itself.
+- **A field that moved.** No fix is offered.
+- **A changed Jira project key.** Not played, since the practice Jira has no switch for it. The nearest case, an issue type that is gone, is caught by the live check, which refuses the approval and says why.
+
+## Other faults this found
+
+1. **A drafted workflow with n8n's own Slack, GitHub or Jira block can't go live on main (issue #549).** Deploy to live ends with "It changed since Deploy to live was pressed". The platform writes one name for its key on the block, n8n swaps in the key's real name, and the platform takes that for a change. Renaming the key in the test stack's n8n, and nothing else, lets the same deploy past that point. The other systems on Settings, Systems use the same code, but weren't tried.
+2. **A GitHub outage reads as our fault.** The run says "our platform could not do this step (HTTP 503)" and never names GitHub.
+3. **"Stopped before it read anything" is sometimes untrue.** It shows even when n8n's own GitHub block had read the releases.
+4. **A hand-back can ask the wrong question.** After a broken ticket title, the person is asked "Which Jira project should it use?", and the only choice is the one it already uses.
+
+## How far to trust it
+
+- **The set was written for this, not sampled from real use.** Read "2 of 7" as which kinds of break work, not how often staff will meet them. Three of the misses are the same cause on different blocks.
+- **It was run twice.** `2026-12-16-as-main-is.jsonl` is main as it is. The 7 workflows with GitHub's own block never went live there, because of fault 1. `2026-12-16-key-name-matched.jsonl` has the key renamed in the test stack's n8n, so they could be measured. The tables above use the second. The count is 2 of 7 in both. It is 2 of 7 again with fault 1 fixed (pull request #551) and no key renamed.
+- **One try each.** The mock model gives the same answer every time, and an earlier pass ended the same way.
+- **Not covered:** Agent, Slack and HTTP Request blocks, and a workflow a person changed in n8n.
+
+## Run it again
+
+```sh
+E2E_SIMULATION=on FIX_MODEL=on BROKEN_RUNS=rehearsal E2E_SUITES=api API_K=broken_runs scripts/e2e.sh
+```
+
+Each run prints a `BROKEN_RUN` line of JSON. These results came from the same compose files on a stack started by hand, so this exact command hasn't been run yet.
+
+For a real model, use `BROKEN_RUNS=real` and set `BROKEN_RUNS_MODEL`, `BROKEN_RUNS_MODEL_STYLE`, `BROKEN_RUNS_MODEL_URL`, `BROKEN_RUNS_MODEL_KEY`, `BROKEN_RUNS_TRIES` and `BROKEN_RUNS_DOLLARS`. It costs money. It starts no new fix that could take the total past the dollar limit, counting $2 for each, which is the platform's own cap. Never put the key in a file that git tracks.

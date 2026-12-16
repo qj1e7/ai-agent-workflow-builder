@@ -6,8 +6,8 @@ can be tested without a real model:
 - GET /v1/models lists mock-model and claude-sonnet-5-5. Save the second to see a fix: the fix's
   cost count prices a model by its name, and mock-model has no price, so a fix saved under it
   ends with a hand-back at once.
-- A request that forces a tool is a draft, a choice, or the Planner reading a request typed on
-  Home (TaskRead). The canned answer follows the task's words.
+- A request that forces a tool, or offers a shape as its only one, is a draft, a choice, or the
+  Planner reading a request typed on Home (TaskRead). The canned answer follows the task's words.
   A TaskRead fills the structures the real model is asked for: the ticket search (project, kinds
   of ticket, open or done, the days since an update), what happens with what was found (one new
   ticket that lists, counts or sums them up), the project it goes in, the schedule, and the skip
@@ -54,6 +54,10 @@ fooled, so the test can show that the platform still writes only to the card's o
 POST /_admin/mode with {"mode": "slow"} makes every message answer wait 15 seconds, {"mode":
 "broken"} makes every forced tool answer carry a cut-off JSON string in place of its rows, and
 {"mode": "ok"} restores it.
+POST /_admin/plan with {"plan": {...}} makes the workflow drafter submit that plan, so a test can
+start from a workflow with a known fault, and {"plan": null} brings the release check back.
+POST /_admin/fix with {"changes": [{"block", "path", "value"}]} makes the Fix drafter submit those
+changes, a fix known to be right, and {"changes": null} brings the mock's own repairs back.
 """
 
 import argparse
@@ -201,6 +205,8 @@ SAYS = (
 OWNERS = re.compile(r"\b(?:owners?|assignees?|who owns)\b", re.IGNORECASE)
 PART_KINDS = {"When": "schedule", "Looks for": "look_for", "Does": "do", "Where it goes": "where"}
 mode = "ok"
+planned: dict[str, Any] | None = None
+repaired: list[dict[str, Any]] | None = None
 
 DRAFT: dict[str, Any] = {
     "can_do": True,
@@ -709,6 +715,29 @@ def reworded(body: dict[str, Any]) -> dict[str, Any]:
     return {"text": text}
 
 
+SHAPES = (
+    "draft",
+    "choice",
+    "questionreply",
+    "taskread",
+    "explainwording",
+    "verdict",
+    "modelcause",
+    "modelscenarios",
+    "modelnotes",
+)
+
+
+def shape_offered(body: dict[str, Any]) -> str | None:
+    """The shape a request asks for by offering it as its only tool. langchain-anthropic offers
+    it without forcing it on claude-sonnet-5-5, which takes no forced tool."""
+    tools: list[dict[str, Any]] = body.get("tools") or []
+    offered = [str(tool.get("name")) for tool in tools]
+    if len(offered) == 1 and any(shape in offered[0].lower() for shape in SHAPES):
+        return offered[0]
+    return None
+
+
 def forced(body: dict[str, Any], name: str) -> dict[str, Any]:
     lowered = name.lower()
     if mode == "broken":
@@ -826,7 +855,7 @@ def draft_step(body: dict[str, Any]) -> dict[str, Any]:
         described = {"type": "CUSTOM.wabRead", "version": None, "resource": None, "operation": None}
         return call("describe_block", described, number)
     if "submit_plan" not in calls:
-        return call("submit_plan", DRAFTED_PLAN, number)
+        return call("submit_plan", planned or DRAFTED_PLAN, number)
     return say("I couldn't draft that.")
 
 
@@ -1015,7 +1044,9 @@ def fix_changes(body: dict[str, Any]) -> dict[str, Any]:
     paths = next((json_line(s) for s in sections if s.startswith(PATHS_MARK.rstrip("\n"))), None)
     if "submit_changes" in calls or not isinstance(plan, dict) or not isinstance(paths, dict):
         return say("I couldn't fix that.")
-    changes = repairs_of(cast("dict[str, Any]", plan), cast("dict[str, list[str]]", paths))
+    changes = repaired or repairs_of(
+        cast("dict[str, Any]", plan), cast("dict[str, list[str]]", paths)
+    )
     if not changes:
         return say("I couldn't fix that.")
     return call("submit_changes", {"changes": changes}, 0)
@@ -1104,6 +1135,37 @@ def set_mode(body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
     return 200, {"mode": mode}
 
 
+def set_plan(body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
+    """The plan every draft after this submits, each block's parameters as an object, or null for
+    the release check again. A broken run starts from a workflow with a known fault."""
+    global planned
+    plan = (body or {}).get("plan")
+    if plan is None:
+        planned = None
+        return 200, {"plan": None}
+    held = cast("dict[str, Any]", plan) if isinstance(plan, dict) else {}
+    if not isinstance(held.get("blocks"), list):
+        return 400, {"error": "plan must be a plan with blocks, or null"}
+    blocks = [{**b, "parameters": json.dumps(b["parameters"])} for b in held["blocks"]]
+    planned = {**held, "blocks": blocks}
+    return 200, {"plan": str(held.get("name"))}
+
+
+def set_fix(body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
+    """The changes every Fix drafter after this submits, each value as itself, or null for the
+    repairs the mock works out again. It plays a model that knows the right fix."""
+    global repaired
+    changes = (body or {}).get("changes")
+    if changes is None:
+        repaired = None
+        return 200, {"changes": None}
+    if not isinstance(changes, list) or not changes:
+        return 400, {"error": "changes must be a list of block, path and value, or null"}
+    given = cast("list[dict[str, Any]]", changes)
+    repaired = [{**change, "value": json.dumps(change["value"])} for change in given]
+    return 200, {"changes": len(repaired)}
+
+
 def delay(method: str, path: str) -> float:
     return SLOW_SECONDS if mode == "slow" and (method, path) == ("POST", "/v1/messages") else 0.0
 
@@ -1114,6 +1176,10 @@ def answer(method: str, path: str, body: dict[str, Any] | None) -> tuple[int, di
         return 200, {"status": "ok"}
     if method == "POST" and path == "/_admin/mode":
         return set_mode(body)
+    if method == "POST" and path == "/_admin/plan":
+        return set_plan(body)
+    if method == "POST" and path == "/_admin/fix":
+        return set_fix(body)
     if method == "GET" and path == "/v1/models":
         return 200, {
             "data": [
@@ -1133,6 +1199,8 @@ def answer(method: str, path: str, body: dict[str, Any] | None) -> tuple[int, di
             wanted = cast("dict[str, Any]", chosen)
             if wanted.get("type") == "tool":
                 return 200, forced(body, str(wanted.get("name", "")))
+        if (shape := shape_offered(body)) is not None:
+            return 200, forced(body, shape)
         if body.get("tools"):
             offered = {str(tool.get("name")) for tool in body.get("tools", [])}
             if "submit_plan" in offered:

@@ -520,7 +520,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .log li.bad > span:last-child { color: var(--stop-text); }
 .log li.now > span:last-child { color: var(--wait-text); }
 /* Teams practice drawer: a dialog with Close, a click outside closes it, focus stays inside and goes back to Teams (26 Nov 2026) */
-.tdrawer { position: fixed; inset: 0 0 0 auto; width: min(440px, 100%); height: 100%; max-height: 100%; margin: 0; padding: 0; border: 0; background: var(--page); color: var(--ink); box-shadow: var(--shadow-3); }
+.tdrawer { position: fixed; inset: 0 0 0 auto; width: min(440px, 100%); height: 100%; max-height: 100%; margin: 0; padding: 0; border: 0; background: var(--bg-app); color: var(--ink); box-shadow: var(--shadow-3); }
 .tdrawer::backdrop { background: rgba(15, 26, 43, .45); }
 .tdrawer .th { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; background: #4b53bc; color: #fff; }
 .tdrawer .th h2 { font-size: var(--fs-body); }
@@ -529,6 +529,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .tdrawer .tmsg { margin: 16px 18px; padding: 14px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-1); }
 .tdrawer .tmsg .meta { color: var(--ink-2); font-size: var(--fs-small); }
 .tdrawer .tmsg .c-act { display: flex; gap: 8px; margin-top: 12px; }
+.tdrawer [data-tsaid]:focus { outline: none; }
 .toast { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 20; max-width: min(520px, calc(100% - 32px)); padding: 10px 16px; border-radius: var(--r-md); background: var(--ink); color: var(--on-ink); font-size: var(--fs-small); font-weight: 600; box-shadow: var(--shadow-3); }
 .live .toast:not([hidden]) { animation: rise var(--t-small) var(--ease-out); }
 .tap { animation: tap 420ms var(--ease-out); }
@@ -1203,7 +1204,7 @@ label.ap-opt { cursor: pointer; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in n8n</button><button type="button" data-t="tidychg">Tidy a live workflow in n8n</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in n8n</button><button type="button" data-t="zone">Set a time zone in n8n</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setuptwo">Bob approves, two needed</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Alice moves to Ask by risk</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button><button type="button" data-t="lcheck">A Jira project changed</button><button type="button" data-t="askabove">Ask above a number</button><button type="button" data-t="askcant">Count can’t be trusted</button><button type="button" data-t="askbob">Bob approves above a number</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="alert">A run stops, in Teams</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in n8n</button><button type="button" data-t="tidychg">Tidy a live workflow in n8n</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="tidy">Tidy a draft in n8n</button><button type="button" data-t="zone">Set a time zone in n8n</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="setuptwo">Bob approves, two needed</button><button type="button" data-t="setupoff">Bob opens a draft, Slack not added</button><button type="button" data-t="setupsent">Bob opens a draft Carol sent</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="chgfix">Bob approves a fixed change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Alice moves to Ask by risk</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button><button type="button" data-t="lcheck">A Jira project changed</button><button type="button" data-t="askabove">Ask above a number</button><button type="button" data-t="askcant">Count can’t be trusted</button><button type="button" data-t="askbob">Bob approves above a number</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button><button type="button" data-cause="taken">Name taken</button></div></div>
@@ -1261,6 +1262,17 @@ label.ap-opt { cursor: pointer; }
       <div class="chips" id="chips"></div>
     </div>
   </div>
+
+  <section class="read" aria-labelledby="h-alert">
+    <h2 id="h-alert">A stopped run in Teams, 16 Dec 2026 (proposed, issue #516)</h2>
+    <ul>
+      <li>Play “A run stops, in Teams”. Alice’s own chat has a card that says what happened, whether anything was written, and one button.</li>
+      <li>“Why it stopped” picks the button. “No answer” gives Retry. “A field moved” gives Fix it for me. The other three give Pause, and the card says who can help, because a retry or a fix wouldn’t.</li>
+      <li>Once she presses, the same card says what became of it, from the facts the run page reads.</li>
+      <li>The channel’s card has only “Open in AI Workflow Builder”, because Teams doesn’t tell the platform who pressed there. View as Bob to see it. He isn’t an Operator, so his own chat has no such card.</li>
+      <li>Set “Fix it for me” to Handed back, then play it with “A field moved”. The card says there is one question to answer, and its button opens the run.</li>
+    </ul>
+  </section>
 
   <section class="read" aria-labelledby="h-me">
     <h2 id="h-me">The person menu and Act as, 15 Dec 2026 (proposed, ADR 0069)</h2>
@@ -3130,6 +3142,7 @@ function discardSaved(key) {
 }
 function refresh() {
   $('#danOk').disabled = danWaits().length === 0;
+  patchTeams();
   renderSaved();
   renderNeeds();
   renderStrip();
@@ -3959,13 +3972,52 @@ function deployMsg(d, where = 'chat') {
     : `<span class="muted small">${nw('Withdrawn before an answer')}</span>`;
   return `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · ${d.sentAt}</p><p><b>${nw(`Deploy to live: ${dT(d).name}`)}</b>, ${nw('from Alice’s draft.')}</p><p class="small">${nw(`Reads ${sys('Reads')}. Changes ${sys('Changes')}.`)}</p>${d.status === 'sent' && dHigh(d) ? `<p class="small">${nw(`${d.first ? `${d.first} approved it first. ` : ''}It ${dHigh(d).replace(/^.*” /, '')}, so two different Approvers decide, one after the other.`)}</p>` : ''}${rs.length ? `<p class="small"><b>${nw('Looks risky')}</b></p><ul class="caps small">${rs.map((f) => `<li>${f.what}</li>`).join('')}</ul>` : ''}<div class="c-act">${act}</div></div>`;
 }
+/* A stopped run in Teams (issue #516). Its first words are the run page's own (ONE_ANSWER), and its one button is the one next step: Retry where a
+   retry can work now, Fix it for me where the cause is inside the workflow, and Pause where neither helps, with who can help.
+   An Operator's own chat has that button, since the platform knows who pressed there. The channel has Open in AI Workflow Builder only, as a deploy's card has (ADR 0061). */
+const ALERT_GO = { retry: 'Retry', fix: 'Fix it for me', pause: 'Pause', open: 'Open in AI Workflow Builder' };
+const alertNext = () => (moved() ? (FIXPLAN === 'off' ? 'pause' : 'fix') : refused() || taken() || modelRefused() ? 'pause' : 'retry');
+/* Who can help, then what the chat's own button does. The channel has no such button, so it says what an Operator can do. */
+function alertHelp(mine) {
+  const next = alertNext();
+  if (next === 'retry') return mine ? '' : 'An Operator can retry it.';
+  if (next === 'fix') return mine ? 'I can draft a fix. Nothing changes until an Approver approves it.' : 'An Operator can ask for a fix.';
+  const who = moved() ? 'An Operator can change it in the app.' : taken() ? 'An Operator picks the right repository in the app.' : modelRefused() ? 'An Admin checks it on Settings, AI model.' : 'An Admin checks GitHub’s key on Settings, Systems.';
+  return mine ? `${who} Pause it until then.` : who;
+}
+/* What became of it, from the same facts the run page reads: the words, and whether a person has something to do in the app. Nothing yet is null. */
+function alertSays() {
+  if (W.paused.fastapi) return ['Paused by Alice. It won’t run until an Operator resumes it.'];
+  if (W.stage !== 'stopped') return [`Alice pressed Retry at 9:01. ${{ retrying: 'It is running again.', waiting: 'It ran, and now waits for an Approver.', writing: 'Bob approved, and it is creating the ticket.', done: 'It finished, and created MOCK-22.', declined: 'Bob declined, so nothing was written.' }[W.stage]}`];
+  if (!moved() || W.fix === 'none') return null;
+  return { drafting: ['Alice asked for a fix. The agents are drafting it.'], ready: ['A fix is ready. It waits for an Approver.'], back: ['I couldn’t fix this on my own. I have one question for you in the app.', true],
+    approved: ['An Approver approved the fix. Turn the workflow back on in the app.', true], testing: [FIX.testing], on: [FIX.on], failed: [FIX.failed, true], declined: [FIX.declined, true], discarded: [FIX_DISCARDED(), true] }[W.fix];
+}
+function alertMsg(where) {
+  if (!W.order.includes('fastapi')) return '';
+  const says = alertSays();
+  const mine = where === 'chat';
+  const go = !mine ? 'open' : !says ? alertNext() : says[1] ? 'open' : '';
+  const help = alertHelp(mine);
+  return `<div class="tmsg" data-talertcard="${where}"><p class="meta"><b>AI Workflow Builder</b> · 08:01</p><p><b>${nw('FastAPI release check stopped')}</b></p><p class="small">${nw(ONE_ANSWER())}${help && !says ? ` ${nw(help)}` : ''}</p>${says ? `<p class="${W.stage === 'done' || W.fix === 'on' ? 'okline' : 'small'}" tabindex="-1" data-tsaid><b>${nw(says[0])}</b></p>` : ''}${go ? `<div class="c-act"><button class="btn" type="button" data-talert="${go}">${go === 'open' ? ALERT_GO.open : nw(ALERT_GO[go])}</button></div>` : ''}</div>`;
+}
+async function alertGo(a) {
+  if (a === 'open') { closeTeams(); return openView('run'); }
+  if (!canEdit() || alertSays()) return undefined;
+  const done = a === 'retry' ? retry() : a === 'fix' ? fixAsk() : undefined;
+  if (a === 'pause') { W.paused.fastapi = true; refresh(); }
+  $('#teams [data-tsaid]')?.focus();
+  return done;
+}
 function teamsHTML() {
   const dws = Object.values(W.dw).filter((d) => d.sentAt && ['sent', 'live', 'declined', 'discarded', 'ended', 'failed'].includes(d.status));
   const pds = Object.values(W.drafts).filter((d) => d.sentAt && ['sent', 'testing', 'ready', 'on'].includes(d.status));
   const bob = W.user === 'bob';
   const deploys = [...dws.map((d) => deployMsg(d, 'channel')), ...pds.map((d) => pDeployMsg(d, 'channel'))].join('');
   const chatMsgs = bob ? [...dws.map((d) => deployMsg(d, 'chat')), ...pds.map((d) => pDeployMsg(d, 'chat'))].join('') : '';
-  const chat = bob ? `<p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0">${nw('Chat · AI Workflow Builder · signed in as Bob')}</p>${chatMsgs || '<p class="tmsg muted">No messages yet.</p>'}` : '';
+  const own = bob ? chatMsgs || '<p class="tmsg muted">No messages yet.</p>' : NOTIFY === 'email' ? '' : alertMsg('chat');
+  const chat = own ? `<p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0">${nw(`Chat · AI Workflow Builder · signed in as ${bob ? 'Bob' : 'Alice'}`)}</p>${own}` : '';
+  const alerts = alertMsg('channel');
   const waiting = W.appr === 'waiting' || W.appr === 'approved' || W.appr === 'declined';
   const decider = W.user === 'bob' && W.appr === 'waiting';
   const act = !waiting ? '' : decider
@@ -3975,9 +4027,19 @@ function teamsHTML() {
   return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
   ${chat}
   <p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0"># Release checks · signed in as ${W.user === 'bob' ? 'Bob' : 'Alice'}</p>
-  ${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${waiting || deploys || W.ar ? '' : '<p class="tmsg muted">No messages yet. When a run needs an approval, its message shows here.</p>'}`;
+  ${alerts}${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${alerts || waiting || deploys || W.ar ? '' : `<p class="tmsg muted">No messages yet. ${nw('When a run stops or needs an approval, its message shows here.')}</p>`}`;
 }
 function openTeams() { const d = $('#teams'); d.innerHTML = teamsHTML(); if (!d.open) d.showModal(); $('[data-tclose]', d).focus(); }
+/* An open drawer follows the run, so a card says what became of it. The focus stays on the alert's words, or on Close. */
+function patchTeams() {
+  const d = $('#teams');
+  if (!d.open) return;
+  const at = !d.contains(document.activeElement) ? '' : document.activeElement.matches('[data-tclose]') ? '[data-tclose]' : '[data-tsaid]';
+  const top = d.scrollTop;
+  d.innerHTML = teamsHTML();
+  d.scrollTop = top;
+  if (at) ($(at, d) || $('[data-tclose]', d)).focus();
+}
 function closeTeams() { const d = $('#teams'); if (d.open) d.close(); $('[data-teams]').focus(); }
 $('#teams').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeTeams(); });
 $('#teams').addEventListener('cancel', (e) => { e.preventDefault(); closeTeams(); });
@@ -5511,6 +5573,19 @@ const TASKS = {
       await retry();
     },
   },
+  /* Issue #516: the card for a stopped run. “Why it stopped” in the bar picks which of the three buttons it has. */
+  alert: {
+    start: () => scene(whoWorld('alice'), true),
+    async run() {
+      await wait(700);
+      await tap($('[data-teams]'));
+      openTeams();
+      await wait(1800);
+      const b = $('#teams [data-talertcard="chat"] [data-talert]');
+      await tap(b);
+      await alertGo(b.dataset.talert);
+    },
+  },
   words: {
     start: () => scene({}, true),
     async run() {
@@ -6019,6 +6094,7 @@ app.addEventListener('click', (e) => {
   if (pick('.g-home')) { quiet(goHome()); return; }
   if (pick('[data-teams]')) { openTeams(); return; }
   if (pick('[data-tclose]')) { closeTeams(); return; }
+  if (pick('[data-talert]')) { quiet(alertGo(pick('[data-talert]').dataset.talert)); return; }
   if (pick('[data-tsetup]')) { const k = pick('[data-tsetup]').dataset.tsetup; closeTeams(); quiet(openView(`setup:${k}`)); return; }
   if (pick('[data-tdeploy]')) { const k = pick('[data-tdeploy]').dataset.tdeploy; closeTeams(); sApprove(k); toast(W.dw[k].status === 'sent' ? 'Approved. It waits for a second Approver.' : `Approved. ${dT(W.dw[k]).name} is live.`); return; }
   if (pick('[data-tpappr]')) { const k = pick('[data-tpappr]').dataset.tpappr; closeTeams(); quiet(pApprove(k)); toast('Approved. It is going live.'); return; }
