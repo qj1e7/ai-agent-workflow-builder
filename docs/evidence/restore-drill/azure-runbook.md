@@ -10,9 +10,11 @@ Three things must be true. If one is not, stop and tell the team lead.
 
 1. **The `dev` environment is up.** Step 1 checks it. If `rg-wab-dev` holds no PostgreSQL server, the drill needs a deploy first, which costs credit and is a separate decision.
 2. **The team lead has said yes to the cost** in the table below.
-3. **You have these rights on `rg-wab-dev`:** Contributor, to make and delete the drill server, and a data role on Key Vault, such as Key Vault Secrets User, to read two secrets. By default no person has the Key Vault role. If you need it, the subscription Owner gives it (`az role assignment create --assignee <you> --role "Key Vault Secrets User" --scope <vault id>`). That is a change to Azure, so note it, and remove it in step 8.
+3. **You have these rights on `rg-wab-dev`:** Contributor, to make and delete the drill server, and a data role on Key Vault, such as Key Vault Secrets User, to read two secrets. By default no person has the Key Vault role. If you need it, the subscription Owner gives it (`az role assignment create --assignee <you> --role "Key Vault Secrets User" --scope <vault id>`). That is a change to Azure, so note it. Contributor can't take the role away again, so agree now that the Owner removes it in step 8.
 
-You also need the Azure CLI (`az`, signed in with `az login`), `psql` and `openssl`.
+You also need `psql`, `openssl` and the Azure CLI (`az`, signed in with `az login`). The `az` commands here were checked against the help of Azure CLI 2.90.0, with no sign-in. `az version` shows yours. Update an older one first, because the firewall commands' options have changed their names.
+
+For step 5 you need an account that can sign in to the live Portal.
 
 ## What it costs
 
@@ -32,6 +34,8 @@ Delete the drill server the same day. A forgotten server costs USD 16 to 20 a mo
 - **Every other resource in `rg-wab-dev`,** the apps, the jobs, the registry, the state storage and the deploy identity.
 - **Terraform.** Run no `terraform apply`, `plan`, `import` or `destroy`. The drill server is made by hand and deleted by hand, so Terraform's state never knows it.
 - **GitHub secrets and variables, and repository settings.**
+
+Never start n8n, platform-api or any other app on the drill server's data. A restored n8n runs the live system's own schedules: the `schedule_tick` of the 12 Nov deploy would call the live platform-api every 5 minutes, with the real key.
 
 If a command names anything that does not end in `-drill`, read it twice before you run it.
 
@@ -93,10 +97,10 @@ The command returns when the server is ready, so the difference is the recovery 
 The drill server may not copy the live one's firewall rules. Check, and let in only your own address, on the drill server alone.
 
 ```sh
-az postgres flexible-server firewall-rule list --resource-group "$RG" --name "$DRILL" -o table
+az postgres flexible-server firewall-rule list --resource-group "$RG" --server-name "$DRILL" -o table
 MYIP=$(curl -s https://api.ipify.org)
-az postgres flexible-server firewall-rule create --resource-group "$RG" --name "$DRILL" \
-  --rule-name drill-me --start-ip-address "$MYIP" --end-ip-address "$MYIP"
+az postgres flexible-server firewall-rule create --resource-group "$RG" --server-name "$DRILL" \
+  --name drill-me --start-ip-address "$MYIP" --end-ip-address "$MYIP"
 ```
 
 The restored server keeps the live server's admin login, `wabadmin`, and its password. Read the password from Key Vault. It is the first of the two secrets you read.
@@ -111,49 +115,60 @@ Expected: the list shows `platform` and `n8n`. Never paste the password into the
 
 ## Step 4. Count the restored data and find the recovery point
 
+Count every row of every table, the way `drill-local.sh` does in Stage A.
+
 ```sh
+drill() { psql "host=$DRILL_HOST dbname=$1 user=wabadmin sslmode=require" -v ON_ERROR_STOP=1 -At -c "$2" </dev/null; }
+
 for db in platform n8n; do
-  psql "host=$DRILL_HOST dbname=$db user=wabadmin sslmode=require" -At -F ' ' -c \
-    "SELECT schemaname || '.' || relname, n_live_tup FROM pg_stat_user_tables ORDER BY 1" > "$OUT/rows-drill-$db.txt"
-done
-wc -l "$OUT"/rows-drill-*.txt
+  drill "$db" "SELECT format('%I.%I', n.nspname, c.relname) FROM pg_class c
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+               ORDER BY 1" |
+    while read -r table; do
+      echo "$db $table $(drill "$db" "SELECT count(*) FROM $table")"
+    done
+done | tee "$OUT/rows-drill.txt"
 ```
 
-`n_live_tup` is Azure's own estimate, and it can be off right after a restore. For the tables you care about, count exactly:
+Each line is a database, a table and its exact count. Do not use PostgreSQL's own estimate, `n_live_tup`, instead. A restored server starts with a recovery, and in our local test the estimate read 0 after one, for a table with 15 rows. A line with no count means `wabadmin` may not read that table, so write it down.
+
+Then find the newest event:
 
 ```sh
-psql "host=$DRILL_HOST dbname=platform user=wabadmin sslmode=require" -At -c \
-  "SELECT count(*) FROM monitoring.run_events" | tee "$OUT/run-events-drill.txt"
+drill platform "SELECT count(*), max(ts) FROM monitoring.run_events" | tee "$OUT/run-events-drill.txt"
 ```
 
-If that table name is wrong, list the real one with `\dt *.*run_events*` and use it. Then find the newest event, which gives the recovery point:
+The recovery point is how far the newest event is behind `RESTORE_TIME`, if something was running just before it. On a quiet day the newest event can be hours old with nothing lost, and step 5 tells the two apart. Write both times in the notes.
+
+The count is also the number of events the copier would send again to refill an empty Cosmos DB container.
+
+## Step 5. Compare one finished run with the Portal
+
+This needs nothing from the live server. The Portal already shows what the live system holds, so compare one run there with the same run on the drill server.
+
+Find the newest finished run that was restored:
 
 ```sh
-psql "host=$DRILL_HOST dbname=platform user=wabadmin sslmode=require" -At -c \
-  "SELECT max(ts) FROM monitoring.run_events" | tee "$OUT/newest-event-drill.txt"
+drill platform "SELECT run_id FROM monitoring.run_events
+                WHERE kind IN ('run_succeeded', 'run_rejected', 'run_failed')
+                ORDER BY ts DESC LIMIT 1" | tee "$OUT/run-compared.txt"
+export RUN_ID=$(cat "$OUT/run-compared.txt")
+drill platform "SELECT seq, to_char(ts AT TIME ZONE 'Asia/Singapore', 'DD Mon HH24:MI'), kind, summary
+                FROM monitoring.run_events WHERE run_id = '$RUN_ID' ORDER BY seq"
 ```
 
-The recovery point is how far the newest row is behind `RESTORE_TIME`. Write both times in the notes. If the column is not called `ts`, look at `\d monitoring.run_events`.
+The second command only prints. Do not save its output, because a summary can name a person and the repository is public.
 
-The run count of `monitoring.run_events` is also the number of events the copier would send again to refill an empty Cosmos DB container.
+Sign in to the Portal and open `https://<portal address>/runs/<RUN_ID>`. The last deploy's run summary on GitHub has the address. The page lists the run's steps, under **Run history** in versions newer than the 12 Nov deploy. Check three things:
 
-## Step 5. Compare with the live server (optional)
+1. Each step on the page is in the list, at the same time. The Portal shows the team's time zone, Asia/Singapore unless `TEAM_TIME_ZONE` says otherwise.
+2. The run ended the same way, and any ticket it made has the same number.
+3. The runs of your workflows in the Portal show none that finished after this one and before `RESTORE_TIME`. If one did, the restore lost it, so write down when it finished.
 
-The exact comparison needs a read of the live server. Its firewall lets in Azure services only, so a laptop cannot read it without a new rule. That rule is a change to the live server's settings, so it is **optional**. Skip it if the team lead does not want it. The drill still shows the restore works, and step 4 gives the recovery point.
+The page leaves out some events, such as an agent joining, so it shows fewer steps than the list. That is expected. A run that someone retried after `RESTORE_TIME` has more steps in the Portal.
 
-If you do it, add a rule for your address only, count, and delete the rule at once:
-
-```sh
-az postgres flexible-server firewall-rule create --resource-group "$RG" --name "$LIVE" \
-  --rule-name drill-me-read --start-ip-address "$MYIP" --end-ip-address "$MYIP"
-psql "host=$LIVE.postgres.database.azure.com dbname=platform user=wabadmin sslmode=require" -At -c \
-  "SELECT count(*) FROM monitoring.run_events WHERE ts <= '$RESTORE_TIME'" | tee "$OUT/run-events-live-as-of-restore.txt"
-az postgres flexible-server firewall-rule delete --resource-group "$RG" --name "$LIVE" \
-  --rule-name drill-me-read --yes
-az postgres flexible-server firewall-rule list --resource-group "$RG" --name "$LIVE" -o table
-```
-
-The last command must show only `allow-azure-services`. The count here, as of the restore time, should equal the drill server's count from step 4. Run only `SELECT` against the live server.
+Write "run compared, same" in the notes, or what differed.
 
 ## Step 6. Check that the n8n key opens the restored credentials
 
@@ -170,7 +185,7 @@ psql "host=$DRILL_HOST dbname=n8n user=wabadmin sslmode=require" -At -c \
 echo
 ```
 
-n8n encrypts each credential with the key in the OpenSSL way, so `openssl` can read it. Expected output: `{`, the first character of the credential's JSON. Print only that one character. Never print the whole value, it is a real secret. If you see nothing or odd characters, the key and the backup do not belong together, or n8n's format changed. Write that down, and try the Stage A way instead: run the local stack's n8n against the drill server with this key and use `n8n export:credentials --decrypted`, as `drill-local.sh` does (step 7 of that script).
+n8n encrypts each credential with the key in the OpenSSL way, so `openssl` can read it. Expected output: `{`, the first character of the credential's JSON. Print only that one character. Never print the whole value, it is a real secret. This works on n8n 2.42.6, the version we run: it was tried on a credential that a local n8n 2.42.6 had saved, with the right key and with a wrong one. If you see nothing or odd characters, the key and the backup do not belong together. Write that down and go to step 8. Do not start an n8n on the drill server to look further.
 
 Then clear the variables:
 
@@ -193,12 +208,12 @@ Do this the same day, even if an earlier step failed.
 ```sh
 az postgres flexible-server delete --resource-group "$RG" --name "$DRILL" --yes
 az postgres flexible-server list --resource-group "$RG" --query "[].name" -o tsv
-az postgres flexible-server firewall-rule list --resource-group "$RG" --name "$LIVE" -o table
+az postgres flexible-server firewall-rule list --resource-group "$RG" --server-name "$LIVE" -o table
 ```
 
-The first command deletes the drill server and its firewall rules. The second must list only `$LIVE`. The third must show only `allow-azure-services`.
+The first command deletes the drill server and its firewall rules. The second must list only `$LIVE`. The third must show only `allow-azure-services`, because the drill never changes the live server's firewall.
 
-If someone gave you a Key Vault role for the drill, remove it:
+If the Owner gave you a Key Vault role for the drill, **ask the Owner to remove it**. Contributor can't. The Owner runs:
 
 ```sh
 az role assignment delete --assignee <you> --role "Key Vault Secrets User" --scope <vault id>
@@ -212,7 +227,7 @@ Save these in `docs/evidence/restore-drill/2026-12-azure/` and add a `README.md`
 
 - the backup type and retention (`live-server.json`, `cosmos-backup-policy.json`),
 - the commands you ran, the restore time and how long the restore took,
-- the row counts, the newest event and the recovery point,
+- the row counts, the newest event, the recovery point, and how the compared run matched the Portal,
 - the n8n key check, as one line: the first character was `{`, or what went wrong,
 - anything that surprised you, and the cost you saw on Azure's cost page the next day.
 

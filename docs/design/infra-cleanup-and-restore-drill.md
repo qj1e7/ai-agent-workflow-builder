@@ -88,7 +88,7 @@ For each store: the backup type and retention, the commands run, the time to res
 - **Question 1, is `dev` up?** Open. Not in the repo. The runbook's step 1 reads it.
 - **Question 2, who runs Stage B?** Open for a person to pick.
 - **Question 3, Cosmos DB backup.** Keep periodic. It is written in `modules/cosmos/main.tf` with the reason: PostgreSQL refills the copy.
-- **Question 4, `allow_destroy`.** Item 3 removes the unread GitHub token now. The tick is left to the person who deploys, and `infra/README.md` says so.
+- **Question 4, `allow_destroy`.** Leave it off. `GH_RELEASE_TOKEN` was empty in all 24 runs of the deploy, so there should be nothing to destroy. `infra/README.md` says what to do if the plan guard stops anyway.
 
 ## Part 1, as built
 
@@ -96,8 +96,8 @@ For each store: the backup type and retention, the commands run, the time to res
 |---|---|---|
 | 1 | Done | README no longer says nothing was applied, the repository is public, and PostgreSQL 17 is marked as settled |
 | 2 | Done | [what the deploys confirmed](../evidence/deploy/what-the-deploys-confirmed.md) lists what was seen and what is open. Most of the lists stay open |
-| 3 | Done | The `github_token` variable, its secret, its setting and the deploy's line are gone. A test checks it. The deploy that brings this needs `allow_destroy` only where `GH_RELEASE_TOKEN` was set |
+| 3 | Done | The `github_token` variable, its secret, its setting and the deploy's line are gone. A test that fails on the old code checks it. The unread line in `deploy/compose.yaml` is gone too |
 | 4 | Done | Periodic, 240 minutes, 8 hours, Geo, which are the provider's defaults |
-| 5 | Done | The deploy passes `LANGFUSE_ENABLED` and `ENABLE_SIMULATION`, both off by default, and the Langfuse values. mock-github's image is still not pushed, so `ENABLE_SIMULATION` must stay off |
+| 5 | Done | The deploy passes `LANGFUSE_ENABLED` and `ENABLE_SIMULATION`, both off by default, and the Langfuse values. The Langfuse IDs, addresses and emails are secrets, because the logs are public. mock-github's image is still not pushed, so `ENABLE_SIMULATION` must stay off |
 | 6 | Done | Both settings are read by the apps today, so both are wired as optional secrets: `TEAMS_REQUESTS_WEBHOOK_URL` and `NVD_API_KEY` |
 | 7 | Done | [docs/evidence/iac/2026-12-17/](../evidence/iac/2026-12-17/README.md) |

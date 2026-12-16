@@ -66,7 +66,7 @@ infra/
 - platform-api signs in to Cosmos DB with that key (`COSMOS_KEY`), because its Cosmos DB adapter has no managed identity sign-in yet. Its identity already has the data role, so moving to identity sign-in is a code change in platform-api plus `local_authentication_enabled = false` in `modules/cosmos/main.tf`. ADR 0031 describes that end state.
 - The apps never hold a secret value in their own settings. Each Container App setting points at a Key Vault secret's URL, and Azure reads it with the app's own managed identity. Our code reads plain environment variables and never calls a Key Vault SDK, the same as in Compose.
 - **The generated secrets are also in the Terraform state file, in plain text.** That is how Terraform remembers a value so the next run keeps it. The state lives in Azure Storage with access keys turned off, so only identities with a blob data role can read it. [bootstrap/README.md](bootstrap/README.md) explains who that is. We kept stored random values over Terraform's newer write-only arguments, because a write-only value is new on every run, and a run that fails halfway would leave the database and Key Vault with different passwords.
-- agent-runtime reads GitHub with no token since DG13 (the Fable review of DG13, minor 5). Only the Planner's software search and the GitHub connection check read GitHub there, and only public repositories, so chat never shows a private repository's tags. A workflow's agents read GitHub through platform-api with GitHub's System key. The deploy no longer passes `GH_RELEASE_TOKEN`: the `github_token` variable, the Key Vault secret `github-token` and agent-runtime's `GITHUB_TOKEN` setting are gone, and `tests/n8n.tftest.hcl` checks agent-runtime gets none. **The deploy that brings this change needs `allow_destroy` ticked, and a person ticks it.** Where `GH_RELEASE_TOKEN` was set, the plan destroys the `github-token` secret and updates agent-runtime in place, and the plan guard stops on any destroy. Where it was never set, nothing is destroyed. Key Vault keeps the deleted secret for 7 days. Read the plan's list first: it should name only `github-token` and the role waits, and nothing else.
+- agent-runtime reads GitHub with no token since DG13 (the Fable review of DG13, minor 5). Only the Planner's software search and the GitHub connection check read GitHub there, and only public repositories, so chat never shows a private repository's tags. A workflow's agents read GitHub through platform-api with GitHub's System key. The deploy no longer passes `GH_RELEASE_TOKEN`: the `github_token` variable, the Key Vault secret `github-token` and agent-runtime's `GITHUB_TOKEN` setting are gone, and `tests/n8n.tftest.hcl` checks agent-runtime gets none. **Leave `allow_destroy` off for the deploy that brings this change.** `GH_RELEASE_TOKEN` was empty in all 24 runs of the deploy so far, so there should be nothing to destroy, and a tick would switch the plan guard off for everything else merged since the last deploy on 12 Nov 2026. If the guard stops the deploy, read the list it prints. Tick `allow_destroy` only when that list holds nothing but the token's secret, `module.key_vault.azurerm_key_vault_secret.this["github-token"]`, and its role, `module.app["agent-runtime"].module.identity.azurerm_role_assignment.secret_reader["GITHUB_TOKEN"]`.
 - n8n's own Jira, GitHub and Slack blocks run with keys the platform makes in n8n from Key Vault (ADR 0045, as amended): `N8N_KEY_JIRA_TOKEN` with `N8N_KEY_JIRA_URL` and, for Jira Cloud, `N8N_KEY_JIRA_EMAIL`; `N8N_KEY_GITHUB_TOKEN` with `N8N_KEY_GITHUB_URL`; and `N8N_KEY_SLACK_TOKEN`. The deploy passes each to Terraform, which stores it in Key Vault. Leave one unset and that system's blocks have no key. Each becomes that system's System key on Settings, Systems (ADR 0061, section 4), where any Operator can also add other systems or renew these. Since ADR 0061 a key may do whatever its account may, and n8n's own connection test, not a list of scopes, decides whether the platform keeps it. Every key may reach only its own system's host. **A test run reads with these keys**, so whatever the Jira account can see, any Operator can read through a test run. Use a Jira account that only browses, and sees only the projects Operators may see. platform-api refuses to start when `N8N_KEY_JIRA_TOKEN` is the `JIRA_API_TOKEN` writer's token. Use a classic GitHub token with read scopes, or none, for public repositories only. Use a Slack bot token with `chat:write` and the read scopes for channel and people lists only.
 - Approval cards go to a real Teams channel only when the secret `TEAMS_WEBHOOK_URL` is set (ADR 0036). The address carries its own signature, so the deploy passes it to Terraform as `teams_webhook_url`, Terraform stores it in Key Vault, and platform-api reads it as `TEAMS_WEBHOOK_URL`. **Before you set it, run a one-time check.** Nobody has yet confirmed how Teams shows markdown and web addresses in the card's text.
   1. In a test channel, not the real one, create a Workflows flow from "When a Teams webhook request is received" with "Post card in a chat or channel", and copy its address.
@@ -83,7 +83,6 @@ infra/
 | `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL` | not set | from secrets. `OIDC_JWKS_URL` only when it is not empty |
 | `DATABASE_URL_*` | built from `.env` | Key Vault secrets, each a full URL with `sslmode=require` |
 | `AGENT_API_KEY`, `STEP_KEY`, `CALLBACK_SIGNING_KEY` | `.env` | Key Vault secrets |
-| `GITHUB_TOKEN` | `.env`, empty by default, not read since DG13 | removed. Nothing sets it |
 | `AGENT_RUNTIME_URL`, `N8N_BASE_URL`, `PLATFORM_INTERNAL_URL` | `http://<service>:<port>` | `https://<app>.internal.<domain>` or `https://<app>.<domain>` |
 | n8n's `WEBHOOK_URL` | `http://n8n:5678/` | n8n's own address, internal or public |
 | n8n's `N8N_PROTOCOL`, `N8N_HOST`, `N8N_EDITOR_BASE_URL`, `N8N_PROXY_HOPS` | not set | not set while n8n is internal. With its editor open, `https`, `n8n.<domain>`, `https://n8n.<domain>/` and `1` |
@@ -166,9 +165,7 @@ n8n is internal unless the `N8N_EDITOR_EXTERNAL` variable is `true` ([ADR 0034](
 
 ### What the deploy must confirm
 
-The offline checks cannot show these:
-Status on 17 Dec 2026: [what the deploys confirmed](../docs/evidence/deploy/what-the-deploys-confirmed.md) lists each item below as seen on Azure or still open. None of this list has a record of being tried on Azure.
-
+The offline checks cannot show these. On 17 Dec 2026 only part of item 1 was settled: 11 deploys, from 1 to 12 Nov 2026, ran with the editor open and no list, and the bootstrap job succeeded in each. Nobody has set a list yet, so items 3 to 5 are open ([what the deploys confirmed](../docs/evidence/deploy/what-the-deploys-confirmed.md) has the runs).
 
 1. **Switch on, no list.** The editor opens at `n8n_editor_url`, which the run summary prints, and the owner can sign in. n8n's log says "N8N_INSTANCE_OWNER_MANAGED_BY_ENV is enabled". The bootstrap job succeeds and logs "owner <email>: signed in", and a test run completes, so platform-api reaches n8n at its new address.
 2. **The gate on a new environment, if one is made.** The first deploy keeps n8n internal and writes the note to the run summary. The second deploy opens it.
@@ -191,9 +188,7 @@ n8n runs the code of Code, AI Transform, the Code Tool, Sort and Item Lists in i
 
 ### What the deploy must confirm
 
-Spike P9 could not answer these, and the offline checks cannot either:
-Status on 17 Dec 2026: [what the deploys confirmed](../docs/evidence/deploy/what-the-deploys-confirmed.md) lists each item below as seen on Azure or still open. None of this list has a record of being tried on Azure.
-
+Spike P9 could not answer these, and the offline checks cannot either. All three are open on 17 Dec 2026, because the task runner's app is newer than the last deploy ([what the deploys confirmed](../docs/evidence/deploy/what-the-deploys-confirmed.md)).
 
 1. **No identity in the runner.** `az containerapp exec --name n8n-runners --resource-group rg-wab-dev --command env` lists neither `IDENTITY_ENDPOINT` nor `IDENTITY_HEADER`, nor `MSI_ENDPOINT` or `MSI_SECRET`. If any shows, stop the `n8n-runners` app, so no code runs, before anything else.
 2. **The runner reaches the broker.** The runner's log says it registered with n8n's broker, and a Code block in a test workflow runs. `az containerapp show --name n8n --resource-group rg-wab-dev --query properties.configuration.ingress.additionalPortMappings` lists 5679, internal.
@@ -250,27 +245,25 @@ Every step changes cloud resources or settings, so a person does it, and only af
 
 1. **Run the bootstrap again** as an Owner: `STATE_ACCOUNT=<name> infra/bootstrap/setup-azure.sh <owner>/<repo>`. It registers the two providers, creates the run-command role and replaces the deploy identity's RBAC Administrator assignment with the wider condition.
 2. **Register Langfuse's Entra app** in the tenant of `OIDC_ISSUER`. Make it a web app with assignment required, assign only the team's group, and add the `email` claim. Langfuse identifies people by email.
-3. **Set the variables the deploy already passes.** `.github/workflows/deploy.yml` passes these lines in its `env`, and `LANGFUSE_ENABLED` stays `false` until you set it:
+3. **Set the values the deploy already passes.** `.github/workflows/deploy.yml` passes these lines in its `env`, and `LANGFUSE_ENABLED` stays `false` until you set it:
 
    ```yaml
    TF_VAR_langfuse_enabled: ${{ vars.LANGFUSE_ENABLED || 'false' }}
-   TF_VAR_deploy_principal_object_id: ${{ vars.DEPLOY_PRINCIPAL_OBJECT_ID }}
-   TF_VAR_langfuse_entra_client_id: ${{ vars.LANGFUSE_ENTRA_CLIENT_ID }}
+   TF_VAR_deploy_principal_object_id: ${{ secrets.DEPLOY_PRINCIPAL_OBJECT_ID }}
+   TF_VAR_langfuse_entra_client_id: ${{ secrets.LANGFUSE_ENTRA_CLIENT_ID }}
    TF_VAR_langfuse_owner_email: ${{ secrets.LANGFUSE_OWNER_EMAIL }}
    TF_VAR_langfuse_allowed_ips: ${{ secrets.LANGFUSE_ALLOWED_IPS }}
    TF_VAR_langfuse_alert_email: ${{ secrets.LANGFUSE_ALERT_EMAIL }}
    ```
 
-   The owner email, the team's addresses and the alert email name people, so they are secrets on `azure-dev`, as for n8n.
+   `LANGFUSE_ENABLED` is a variable on `azure-dev`. The rest are secrets, because the deploy's logs are public and GitHub masks only secrets: two are IDs, and the owner email, the team's addresses and the alert email name people.
 4. **Deploy with `allow_destroy` ticked.** Turning Langfuse on gives platform-api, agent-runtime and the db-init job a new Key Vault secret each, which replaces their 90-second role waits, and the plan guard stops on any replace. Read the listed addresses first: they should be `time_sleep` waits only. Turning it off destroys the VM, its disk and its storage, so it needs the tick too.
 5. **Finish the Entra app.** Add `<langfuse_url>/api/auth/callback/azure-ad` as its redirect URI. Create a client secret, and put its value, not its ID, in Key Vault: `az keyvault secret set --vault-name kv-wab-dev-<suffix> --name langfuse-entra-client-secret --value <value>`. Then restart Langfuse so it reads the secret: `az vm run-command invoke --resource-group rg-wab-dev --name vm-langfuse-wab-dev --command-id RunShellScript --scripts "systemctl restart langfuse"`.
 6. **Sign in** at `langfuse_url` with the Entra account whose email is `langfuse_owner_email`. Langfuse made that account the Owner of the `CODESparks` organization and its `AI Workflow Builder` project at first start. Invite each teammate by email as a Member.
 
 ### What the first apply must confirm
 
-The offline checks cannot show these:
-Status on 17 Dec 2026: [what the deploys confirmed](../docs/evidence/deploy/what-the-deploys-confirmed.md) lists each item below as seen on Azure or still open. None of this list has a record of being tried on Azure.
-
+The offline checks cannot show these. Langfuse has never been applied, so all are open on 17 Dec 2026 ([what the deploys confirmed](../docs/evidence/deploy/what-the-deploys-confirmed.md)).
 
 - The VM boots, `systemctl status langfuse` is active, and `docker compose --file /etc/langfuse/compose.yaml ps` shows five healthy services. If not, the VM's serial log in boot diagnostics shows cloud-init's output.
 - Caddy gets a certificate, and `<langfuse_url>` opens Langfuse's sign-in page from a listed address and times out from any other.
@@ -344,21 +337,21 @@ Do these in order. Each one changes cloud resources or repository settings, so a
 
 ### The gate, as it is
 
-The repository is public (checked 17 Dec 2026). On a public repository an environment can be limited to certain branches and can also have required reviewers, "Prevent self-review" and a wait timer. What `azure-dev` has set today lives in the repository's settings, not here, and a person checks it. The code's own gate is:
+The repository is public, and its settings were read on 17 Dec 2026. The gate is:
 
-- Only code on `main` can deploy, because the `azure-dev` environment only accepts `main`. Since 29 Oct 2026 (PR #44) a pull request into `main` no longer needs a second person's approval, so what reaches `main` is checked by CI and by the team's review practice, not by a branch rule.
+- Only code on `main` can deploy, because the `azure-dev` environment accepts only `main`.
+- No pull request into `main` needs a second person's approval. The team dropped that rule on 29 Oct 2026 (PR #44), and `main` has no branch protection. So CI and the team's own reviews check what reaches `main`, and no GitHub setting does.
 - A person starts each deploy by hand. Anyone with write access to the repository can start one.
-- No second person approves each run. To make up for that, the deploy stops before any apply that would destroy or replace a resource, unless the person who starts it ticks `allow_destroy`.
+- No second person approves each run. `azure-dev` has no required reviewers. To make up for that, the deploy stops before any apply that would destroy or replace a resource, unless the person who starts it ticks `allow_destroy`.
 
-Because the repository is public, a person should also add required reviewers and "Prevent self-review" to `azure-dev`. Nothing in this folder changes repository settings.
+A public repository can add required reviewers, "Prevent self-review" and a wait timer to `azure-dev`. They would put a second person on each deploy, and the team lead decides whether to add them.
 
 ### Steps
 
-1. **Check the repository's plan.** The repository is public, so environments, environment secrets and branch protection are available. Skip this step if they are.
-2. **Add the teammates as collaborators.** They review the pull requests into `main` (step 3).
-3. **Protect `main`.** In the repository's Settings, open Branches and add a rule for `main`:
-   - Tick "Require a pull request before merging", with 1 required approval. GitHub never counts the author's own approval.
-   - Tick "Require approval of the most recent reviewable push", so a change pushed after the approval needs a new one.
+1. **Check that the repository is public, or on GitHub Pro.** On GitHub Free, a private repository has no environments and no environment secrets, so none of the gate above exists. It is public today.
+2. **Add the teammates as collaborators.** They open pull requests into `main`, and each can start a deploy.
+3. **Protect `main`, if the team lead wants it.** Today nothing in GitHub stops a direct push, only the team rule in `AGENTS.md`. To enforce that rule, open Branches in the repository's Settings and add a rule for `main`:
+   - Tick "Require a pull request before merging", and leave "Require approvals" off. The team does not ask for a teammate's approval (PR #44).
    - Tick "Do not allow bypassing the above settings", so the owner cannot push to `main` directly either.
 4. **Create the GitHub environment.** In Settings, open Environments and create `azure-dev`. Under Deployment branches and tags, choose "Selected branches and tags" and add `main` only. Keep it that way. The deploy's secrets go into this environment, not into the repository's secrets (step 7).
 
@@ -386,7 +379,7 @@ Because the repository is public, a person should also add required reviewers an
    | `FIRST_OPERATOR` | the work email of the first Operator. Needed on the first deploy |
    | `FIRST_APPROVERS` | the work emails of the first two Approvers, separated by a comma. Two different people. The first Operator may be one of them |
    | `FIRST_ADMINS` | the work emails of two different Admins, separated by a comma. Needed on the deploy that brings the Admin role, or platform-api won't start. A named person who is not on the People list is added as an Admin (ADR 0069) |
-   | `N8N_EDITOR_ALLOWED_IPS` | optional. Public IPv4 addresses or ranges that may reach n8n, separated by commas, such as `203.0.113.7,198.51.100.0/24`. Used only while `N8N_EDITOR_EXTERNAL` is `true`. Unset lets every address reach n8n's sign-in page ([n8n's editor](#n8ns-editor)) |
+   | `N8N_EDITOR_ALLOWED_IPS` | set it before the next deploy (step 8). Public IPv4 addresses or ranges that may reach n8n, separated by commas, such as `203.0.113.7,198.51.100.0/24`. Used only while `N8N_EDITOR_EXTERNAL` is `true`. Unset lets every address reach n8n's sign-in page ([n8n's editor](#n8ns-editor)) |
 
    | Variable | Value |
    |---|---|
@@ -400,7 +393,9 @@ Because the repository is public, a person should also add required reviewers an
    | `N8N_INTERNAL_ALLOWED_CIDRS` | optional. Ranges, separated by commas, that `N8N_EDITOR_ALLOWED_IPS` adds for the platform's own calls to n8n. Unset means `100.100.0.0/17,100.100.128.0/19,100.100.160.0/19,100.100.192.0/19`. Change it only if the deploy shows those calls come from elsewhere |
 
    With the GitHub CLI, each is one command, for example `gh secret set AZURE_TENANT_ID --env azure-dev` (it asks for the value) or `gh variable set AZURE_LOCATION --env azure-dev --body eastasia`.
-8. **Run the deploy.** In the Actions tab, run the `deploy` workflow on `main`. Leave `allow_destroy` off. The workflow then:
+8. **Set an address list for the n8n editor before the next deploy, then run it.** The last deploy, on 12 Nov 2026, left the editor open to every address: `N8N_EDITOR_EXTERNAL` was `true` and `N8N_EDITOR_ALLOWED_IPS` was empty. So first put the team's addresses in the secret `N8N_EDITOR_ALLOWED_IPS`, or set `N8N_EDITOR_EXTERNAL` to `false` if nobody needs the editor. The deploy then checks that n8n refuses an address outside the list. It is the first deploy with a list, so check items 3 to 5 of [What the deploy must confirm](#what-the-deploy-must-confirm) after it.
+
+   Then, in the Actions tab, run the `deploy` workflow on `main`. Leave `allow_destroy` off. The workflow:
    1. creates the registry if it is missing,
    2. copies PostgreSQL into the registry by digest, then builds and pushes our four images, tagged with the commit SHA. Our n8n image is the pinned n8n with our node pack inside (`deploy/n8n/Dockerfile`),
    3. creates the `db-init` job if it is missing and runs it, so the database roles exist before any app starts. This step also creates the Cosmos DB account, because the job reads its secrets from Key Vault and Key Vault holds the account's key. A new account takes about 5 to 10 minutes,
@@ -417,7 +412,7 @@ Because the repository is public, a person should also add required reviewers an
 
 These were not testable offline, so they are guesses until a real deploy confirms them:
 
-The first deploy settled the PostgreSQL 17 and the admin role points, and the others are still open. [What the deploys confirmed](../docs/evidence/deploy/what-the-deploys-confirmed.md) says which.
+The first deploy settled the PostgreSQL 17, the admin role and the image digest points, and the others are still open. [What the deploys confirmed](../docs/evidence/deploy/what-the-deploys-confirmed.md) says which.
 
 - **Found on the first deploy, 31 Oct 2026:** Azure now creates a Container Apps environment as an *express* environment when the create request names no environment mode, even when it names a Consumption workload profile. Express runs no jobs and reads no Key Vault references, so `db-init` failed with `ExpressEnvironmentResourceNotSupported`. The setting is `properties.environmentMode`. Only preview API versions have it, and azurerm 5.7.0 cannot set it.
   - **What the fix does.** `modules/container_env` creates the environment with azurerm as before, then sends one PATCH through the `azapi` provider that sets `environmentMode` to `WorkloadProfiles`, with API version `2025-10-02-preview`. A PATCH by hand converted the live environment this way. It went through `Archived` on the way to `WorkloadProfiles`. So an express environment left from an earlier run no longer needs deleting.
