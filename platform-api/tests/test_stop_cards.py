@@ -12,7 +12,7 @@ from platform_api.db import Database
 from platform_api.monitoring import CannotRetry, CanRetry
 from platform_api.orchestration.dispatch import RETRY_POLICY, DispatchFailure, StopNotice
 from platform_api.orchestration.n8n_calls import RETRY_UNREAD
-from platform_api.orchestration.runs import Failed, Failure, FailureReason, Lost
+from platform_api.orchestration.runs import Failed, Failure, FailureReason, Lost, Stage
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.spec import RunSpec
 from platform_api.orchestration.stop_cards import (
@@ -335,6 +335,20 @@ async def test_two_findings_of_the_live_check_in_a_day_are_two_cards(lab: Lab):
             )
         ).fetchone()
     assert row is not None and row["n"] == 1 + 2, "the stop itself, then one for each finding"
+
+
+@pytest.mark.parametrize("reason", FailureReason)
+async def test_every_kind_of_stop_has_a_card_with_something_to_do(lab: Lab, reason: FailureReason):
+    """The card is queued in the transaction that records the stop, so no reason may break it."""
+    detail = await lab.h.orchestrator.get_run(await lab.stop())
+    assert detail is not None and isinstance(detail.record.state, Failed)
+    for stage in Stage:
+        stop = replace(detail.record.state, stage=stage, failure=Failure(reason, "boom", False))
+        async with lab.h.db.transaction("orchestration") as uow:
+            await lab.stop_cards.run_moved(uow, detail.record, stop)
+        await lab.stop_cards.post(detail.record, stop, None)
+        notice = lab.channel.posted[-1]
+        assert notice.what_happened and notice.next_step
 
 
 async def test_an_approved_run_n8n_couldnt_carry_on_tells_the_team(lab: Lab):
