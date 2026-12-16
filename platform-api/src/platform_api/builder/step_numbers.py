@@ -38,10 +38,18 @@ from platform_api.shared import UserId
 
 type Written = int | None | Literal["unreadable"]
 
+_SPELLED: Final[Mapping[str, int]] = {
+    "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+    "ten": 10, "dozen": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+    "hundred": 100,
+}  # fmt: skip
 _A_NUMBER: Final = re.compile(
-    r"(?<!\w)(?<!\d[.,:/-])(?<![a-z]-)(\d{1,3})(?!\d|[.,:]\d|\s*[ap]\.?m\b)", re.IGNORECASE
+    rf"(?<!\w)(?<!\d[.,:/-])(?<![a-z]-)(\d{{1,3}}|{'|'.join(_SPELLED)})"
+    r"(?!\w|[.,:]\d|\s*[ap]\.?m\b|\s+(?:approver|people)s?\b)",
+    re.IGNORECASE,
 )
-"""A whole number that stands alone, and is no part of a time, a date or a name such as MOCK-12."""
+"""A whole number that stands alone, and is no part of a time, a date or a name such as MOCK-12,
+and not how many Approvers there are."""
 _AN_APPROVAL: Final = re.compile(
     r"\b(?:ask|approv|agree|authori[sz]|confirm|permission|review|sign(?:s|ed|ing)?[\s-]*off"
     r"|go[\s-]?ahead|check(?:s|ed|ing)?\s+with|(?:yes|ok|okay)\b)",
@@ -206,29 +214,39 @@ def _number_for(
         number = None
     if step.uncounted is not None:
         return None, None
-    if possible := _possible_numbers(words, step.written):
+    if (possible := _possible_numbers(words, step.written)) is not None:
         other = number if number is not None else None if step.ours else usual
         return None, _question((*possible, *(() if other is None else (other,))), by)
     if _EVERY_TIME.search(words) and _AN_APPROVAL.search(words):
         return None, None if step.ours else Source(EVERY_TIME_VALUE, "words", by)
+    if had is None:
+        if usual is None or step.ours or not all_still_here:
+            return None, None
+        number, given = usual, Source(str(usual), "default", None)
+        if step.written is None:
+            return number, given
     if number is not None and step.written != number:
+        # The drafter may have read in the words what code didn't.
         return None, _question((number,), by)
-    if had is not None:
-        return number, given
-    if usual is None or step.ours or not all_still_here:
-        return None, None
-    return usual, Source(str(usual), "default", None)
+    return number, given
 
 
-def _possible_numbers(words: str, drafted: Written) -> tuple[int, ...]:
-    """The numbers in the words that may be the approval's, the one the drafter read there first."""
-    numbers = [int(n) for n in _A_NUMBER.findall(words) if typed_number(str(int(n))) is not None]
+def _possible_numbers(words: str, drafted: Written) -> tuple[int, ...] | None:
+    """The numbers in the words that may be the approval's, the one the drafter read there first,
+    or None where none may be. One that no step can have, such as 0, leaves nothing to offer."""
+    numbers = [_SPELLED.get(n.lower()) or int(n) for n in _A_NUMBER.findall(words)]
     read = [n for n in numbers if n == drafted]
-    beside_an_approval = numbers if _AN_APPROVAL.search(words) else []
-    return tuple(dict.fromkeys((*read, *beside_an_approval)))[:MOST_OFFERED]
+    possible = (*read, *(numbers if _AN_APPROVAL.search(words) else ()))
+    if not possible:
+        return None
+    offered = (n for n in dict.fromkeys(possible) if typed_number(str(n)) is not None)
+    return tuple(offered)[:MOST_OFFERED]
 
 
-def _question(offers: Sequence[int], by: UserId | None) -> Source:
+def _question(offers: Sequence[int], by: UserId | None) -> Source | None:
+    """None where there is nothing to choose: a step before our own changes asks every time."""
+    if not offers:
+        return None
     return Source(EVERY_TIME_VALUE, "words", by, offers=tuple(dict.fromkeys(offers)))
 
 
