@@ -50,6 +50,7 @@ _SAME = Facts(
     went_live=(),
     saves=(),
     held={"Jira": _JIRA},
+    settings_only=frozenset(),
     calls="GitHub",
     inputs=InputsCompared(),
 )

@@ -660,6 +660,11 @@ class SystemsHeld:
     async def connectors(self) -> Mapping[str, frozenset[UserId]]:
         return await self.keys.connectors()
 
+    async def settings_only(self) -> frozenset[str]:
+        """A System key is never one: its save or the key sweep notes a new one. GitHub with no
+        System key is read with no key at all."""
+        return frozenset(self.settings_hold) - (await self.keys.places()).keys() - {"GitHub"}
+
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
 """The systems the workflow report names for a Tell (builder/workflow_report.py, TELL_PLACES)."""
@@ -713,6 +718,11 @@ class WithTell:
             for said in TELL_SYSTEMS:
                 connectors[said] = tell.chosen_by
         return connectors
+
+    async def settings_only(self) -> frozenset[str]:
+        only = await self.systems.settings_only()
+        tell = await self._tell()
+        return only | set(TELL_SYSTEMS) if tell is not None and tell.from_settings else only
 
 
 class NoN8nReads:

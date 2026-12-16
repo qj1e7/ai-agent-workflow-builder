@@ -48,9 +48,10 @@ class WhatChangedSince:
             between = _first_live(records, then.number, now.number)
             live_at = [await _live_at(conn, each) for each in between.values()]
         names = await self._people.names([each.pressed_by for each in between.values()])
-        saves, held, inputs = await asyncio.gather(
+        saves, held, settings_only, inputs = await asyncio.gather(
             self._runs.saves(worked.started_at),
             self._systems.held(),
+            self._systems.settings_only(),
             self._runs.inputs(stopped, worked),
         )
         went_live = tuple(
@@ -71,6 +72,7 @@ class WhatChangedSince:
                 went_live,
                 saves,
                 held,
+                settings_only,
                 _calls(stopped, now, record),
                 inputs,
             )

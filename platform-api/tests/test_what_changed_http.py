@@ -211,6 +211,27 @@ async def test_a_stop_before_any_step_names_the_system_the_live_check_asked(
     assert view["words"].endswith(f" Check {named} next.")
 
 
+@pytest.mark.parametrize(
+    ("saved", "key"), [(False, "Jira’s key"), (True, "Jira’s key for approved changes")]
+)
+async def test_a_stop_at_a_key_only_the_platform_s_settings_hold_is_unknown(
+    story: Story, saved: bool, key: str
+):
+    """With a Jira key an Operator saved, only the account that makes approved changes is left."""
+    async with story.v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET live_lines = %s", (json([{"system": "Jira"}]),)
+        )
+    if saved:
+        await (await story.starts()).put(jira_key("alice"))
+    await story.ran("worked")
+    view = await story.changed(await story.ran("stopped", stop=NO_WRITE_FITS))
+    assert (view["state"], view["not_checked"]) == (
+        "unknown",
+        [f"We don’t record when {key} is renewed in the platform’s settings. Check Jira next."],
+    )
+
+
 async def test_a_stop_at_no_step_says_the_other_system(story: Story):
     await story.ran("worked")
     view = await story.changed(await story.ran("stopped", stop=replace(STOP, block=None)))

@@ -487,6 +487,11 @@ class Systems(Protocol):
         since its address or account last changed (ADR 0070, section 2)."""
         ...
 
+    async def settings_only(self) -> frozenset[str]:
+        """Each system whose key, or Teams flow, only the platform's settings give, by the same
+        name. Nothing notes a new one, so a stopped run's page can't tell if it was renewed."""
+        ...
+
 
 @dataclass(frozen=True)
 class HeldNow:
@@ -507,6 +512,9 @@ class HeldNow:
 
     async def connectors(self) -> Mapping[str, frozenset[UserId]]:
         return {system: frozenset({by}) for system, by in self.savers.items()}
+
+    async def settings_only(self) -> frozenset[str]:
+        return frozenset(self.places) - self.savers.keys()
 
 
 class RepositoryIds(Protocol):

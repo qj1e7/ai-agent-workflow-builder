@@ -49,9 +49,6 @@ NOTED_WITHIN: Final = 2 * SWEEP_EVERY
 """A key renewed in the platform's settings is noted at the key sweep's next round, so a run can
 stop on it first. The second round covers a slow one."""
 
-KEYS_NOTHING_NOTES: Final = (APPROVED_JIRA, "Confluence")
-"""The systems whose key only the platform's settings hold, where no sweep sees a new one."""
-
 
 @dataclass(frozen=True)
 class WentLive:
@@ -128,7 +125,7 @@ class ChangedAfter:
 
 @dataclass(frozen=True)
 class KeyNotNoted:
-    """The run stopped at a system in KEYS_NOTHING_NOTES."""
+    """The run stopped at a system whose key, or Teams flow, only the platform's settings give."""
 
     system: str
 
@@ -208,6 +205,9 @@ class Facts:
     it or not. Those after the stop only tell whose change a place held now is."""
     held: Mapping[str, SystemPlace]
     """Where the platform holds each system to point now."""
+    settings_only: frozenset[str]
+    """Each system whose key, or Teams flow, only the platform's settings give now, by the name
+    its place has. Nothing notes a new one."""
     calls: str | None
     """The system the step it stopped at calls."""
     inputs: InputsCompared
@@ -327,9 +327,15 @@ def _settings_keys_unknown(facts: Facts, uses: set[str]) -> Iterator[CantTell]:
             after = ChangedAfter(save.connection, save.parts, save.at)
             first_after[save.connection, save.parts] = after
     yield from first_after.values()
-    for place in facts.stopped.systems or ():
-        if place.system in KEYS_NOTHING_NOTES and facts.calls == _connection(place.system):
-            yield KeyNotNoted(place.system)
+    not_noted = [
+        place.system
+        for place in facts.stopped.systems or ()
+        if place.system in facts.settings_only
+        and facts.calls in (place.system, _connection(place.system))
+    ]
+    if not_noted:
+        # Jira's reads with no key of their own sign in with the approved changes' one.
+        yield KeyNotNoted(facts.calls if facts.calls in not_noted else not_noted[0])
 
 
 def _uses(facts: Facts) -> set[str]:
@@ -571,10 +577,13 @@ def _unknown_words(unknown: CantTell, zone: ZoneInfo) -> str:
                 "matters here."
             )
         case KeyNotNoted(system):
-            name = _connection(system)
-            key = "key for approved changes" if system == APPROVED_JIRA else "key"
+            name, key = _connection(system), f"{_connection(system)}’s key"
+            if system == APPROVED_JIRA:
+                key = f"{key} for approved changes"
+            elif system in TELL_SYSTEMS:
+                name, key = "Teams", "the Teams flow’s address"
             return (
-                f"We don’t record when {name}’s {key} is renewed in the platform’s settings. "
+                f"We don’t record when {key} is renewed in the platform’s settings. "
                 f"Check {name} next."
             )
         case MayUseTheModel(version, by, at):

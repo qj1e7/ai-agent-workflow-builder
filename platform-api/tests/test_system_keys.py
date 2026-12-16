@@ -19,7 +19,7 @@ from fastapi import FastAPI
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
-from platform_api.builder.deploys import Renewal
+from platform_api.builder.deploys import APPROVED_JIRA, Renewal, SystemPlace
 from platform_api.db import Database
 from platform_api.orchestration import n8n_credentials
 from platform_api.orchestration.model_settings import KeyBox
@@ -289,6 +289,43 @@ async def test_the_systems_port_names_who_last_saved_each_key(sk: Lab):
     assert await held.key_savers() == {"Zendesk": "alice"}
     await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="bob")
     assert await held.key_savers() == {"Zendesk": "bob"}
+
+
+async def test_the_systems_port_names_each_key_only_the_platform_s_settings_hold(sk: Lab):
+    """Nothing notes a new one of those. A System key is noted, the settings' own by the sweep and
+    an Operator's by the save. GitHub with no key is read with none."""
+    places = {
+        said: SystemPlace(said, "https://a.example.test", None)
+        for said in (APPROVED_JIRA, "Jira", "Confluence", "GitHub")
+    }
+    unnoted = frozenset({APPROVED_JIRA, "Confluence"})
+    given: dict[KeySystem, N8nKey] = {
+        "jira": N8nKey(
+            "jiraSoftwareServerPatApi",
+            {"domain": "https://jira.example.test", "personalAccessToken": "a-test-token"},
+            "https://jira.example.test",
+        )
+    }
+
+    bare = platform_keys(sk, {})
+    await bare.adopt()
+    assert await SystemsHeld(wired(sk, bare), places).settings_only() == unnoted | {"Jira"}
+
+    keyed = platform_keys(sk, given)
+    await keyed.adopt()
+    assert await SystemsHeld(wired(sk, keyed), places).settings_only() == unnoted
+
+
+async def test_a_jira_key_an_operator_saved_is_not_one_only_the_settings_hold(sk: Lab):
+    places = {"Jira": SystemPlace("Jira", "https://a.example.test", None)}
+    held = SystemsHeld(sk.systems, places)
+    assert await held.settings_only() == {"Jira"}
+    saved = await sk.put(
+        "jira",
+        {"domain": "https://jira.example.test", "email": "a@example.test", "apiToken": "t-1"},
+    )
+    assert saved.status_code == 200, saved.text
+    assert await held.settings_only() == frozenset()
 
 
 async def test_a_renewal_by_someone_else_never_hides_who_chose_the_place(sk: Lab):

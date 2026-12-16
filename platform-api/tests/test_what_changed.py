@@ -93,6 +93,7 @@ SAME = Facts(
     went_live=(),
     saves=(),
     held=holding(JIRA, GITHUB),
+    settings_only=frozenset(),
     calls="GitHub",
     inputs=InputsCompared(),
 )
@@ -396,6 +397,12 @@ def test_a_key_the_platform_can_t_compare_is_unknown_and_said_once():
     assert shown(replace(SAME, saves=other)).state == "nothing_recorded"
 
 
+FLOW_NOT_NOTED = (
+    "We don’t record when the Teams flow’s address is renewed in the platform’s settings. "
+    "Check Teams next."
+)
+
+
 @pytest.mark.parametrize(
     ("used", "calls", "words"),
     [
@@ -411,15 +418,41 @@ def test_a_key_the_platform_can_t_compare_is_unknown_and_said_once():
             "We don’t record when Jira’s key for approved changes is renewed in the platform’s "
             "settings. Check Jira next.",
         ),
+        (
+            JIRA,
+            "Jira",
+            "We don’t record when Jira’s key is renewed in the platform’s settings. "
+            "Check Jira next.",
+        ),
+        (TEAMS, "Teams", FLOW_NOT_NOTED),
+        (replace(TEAMS, system="email"), "email", FLOW_NOT_NOTED),
     ],
 )
 def test_a_stop_at_a_system_whose_key_nothing_notes_is_unknown(
     used: SystemPlace, calls: str, words: str
 ):
-    facts = replace(using(used, GITHUB, held=holding(used, GITHUB)), calls=calls)
-    view = shown(facts)
+    given = replace(
+        using(used, GITHUB, held=holding(used, GITHUB)),
+        calls=calls,
+        settings_only=frozenset({used.system}),
+    )
+    view = shown(given)
     assert (view.state, view.not_checked) == ("unknown", [words])
-    assert shown(replace(facts, calls="GitHub")).state == "nothing_recorded"
+    assert shown(replace(given, calls="GitHub")).state == "nothing_recorded"
+    saved = replace(given, settings_only=frozenset())
+    assert shown(saved).state == "nothing_recorded", "one a person saved, or a sweep notes"
+
+
+def test_a_jira_with_no_key_of_its_own_is_said_once():
+    """Our reads then sign in as the account that makes approved changes, so it is one key."""
+    facts = replace(
+        using(APPROVED, JIRA, held=holding(APPROVED, JIRA)),
+        calls="Jira",
+        settings_only=frozenset({APPROVED.system, JIRA.system}),
+    )
+    assert shown(facts).not_checked == [
+        "We don’t record when Jira’s key is renewed in the platform’s settings. Check Jira next."
+    ]
 
 
 @pytest.mark.parametrize(
