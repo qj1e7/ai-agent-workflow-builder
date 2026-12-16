@@ -125,6 +125,7 @@ CHECKED = datetime(2026, 11, 9, 1, 0, tzinfo=UTC)
 
 APPROVAL_ON = datetime(2026, 12, 2, 1, 30, tzinfo=UTC)
 APPROVAL_OFF = datetime(2026, 12, 3, 2, 12, tzinfo=UTC)
+WHO_APPROVED_WHAT_TAKEN = datetime(2026, 12, 3, 2, 20, tzinfo=UTC)
 BOB_TURNED_IT_OFF = Flip(BOB.user_id, BOB.display, APPROVAL_OFF, ALICE.user_id, ALICE.display)
 """Bob asked to turn approval off, and Alice, a second Admin, confirmed it (ADR 0070)."""
 OFF_CHANGE = {"choice": "off"}
@@ -154,9 +155,21 @@ BOB_MOVED_BY_RISK = BOB_TURNED_IT_OFF
 
 
 def approval_history() -> list[HistoryLine]:
-    """Newest first: Bob asked to turn approval off and Alice confirmed it, after Alice had
-    moved to Always ask."""
+    """Newest first: Alice downloaded who approved what, after Bob asked to turn approval off and
+    she confirmed it. Before that she had moved to Always ask."""
     return [
+        HistoryLine(
+            SettingsChange(
+                WHO_APPROVED_WHAT_TAKEN,
+                "downloads",
+                ALICE.user_id,
+                None,
+                None,
+                "Alice downloaded who approved what, 3 Sep 2026 to 3 Dec 2026.",
+            ),
+            ALICE.display,
+            None,
+        ),
         HistoryLine(
             SettingsChange(
                 APPROVAL_OFF,

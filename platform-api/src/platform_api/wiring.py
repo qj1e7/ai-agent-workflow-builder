@@ -13,6 +13,7 @@ from platform_api.builder import Builder, Home, PlannerFront, TeamRequests, Watc
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, BesideDeploys, Trying, WentLive
 from platform_api.builder.change_refinements import ChangeRefinements
 from platform_api.builder.changes import Changes
+from platform_api.builder.deploy_decisions import DeployDecisions
 from platform_api.builder.deploys import (
     APPROVED_JIRA,
     GONE,
@@ -110,6 +111,7 @@ from platform_api.orchestration.connections import (
     system_identity,
     system_jira_probe,
 )
+from platform_api.orchestration.decision_records import DecisionRecords
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.dispatch import (
     PRACTICE,
@@ -246,6 +248,7 @@ class Services:
     sandbox_lists: SandboxLists | None
     trace_scores: TraceScores
     approval_control: ApprovalControl
+    decision_records: DecisionRecords
     deploys: Deploys
     planner_deploys: PlannerDeploys
     redeploys: Redeploys
@@ -415,6 +418,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.connections = services.connections
     app.state.people = services.people
     app.state.approval_control = services.approval_control
+    app.state.decision_records = services.decision_records
     app.state.system_keys = services.system_keys
     app.state.team_defaults = services.team_defaults
     app.state.deploys = services.deploys
@@ -1437,6 +1441,9 @@ async def build(settings: Settings) -> Services:
         sandbox_lists=sandbox_lists,
         trace_scores=trace_scores,
         approval_control=approval_control,
+        decision_records=DecisionRecords(
+            db, activity, DeployDecisions(db), settings.team_time_zone
+        ),
         deploys=deploys,
         planner_deploys=planner_deploys,
         redeploys=redeploys,

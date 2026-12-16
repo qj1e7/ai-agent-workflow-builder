@@ -43,6 +43,7 @@ from platform_api.n8n_door import OnlyN8nRoutes, door_for
 from platform_api.nul_guard import RefuseNul
 from platform_api.orchestration import (
     confluence_reads_http,
+    decision_records_http,
     decisions_http,
     github_reads_http,
     jira_reads_http,
@@ -160,6 +161,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.include_router(confluence_reads_http.router)
     app.include_router(github_reads_http.router)
     app.include_router(settings_http.router)
+    app.include_router(decision_records_http.router)
     app.include_router(systems_http.router)
     app.include_router(teams_http.router)
     app.include_router(people_http.router)
