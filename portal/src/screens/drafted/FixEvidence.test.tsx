@@ -118,6 +118,21 @@ describe('the approval page for a fix', () => {
     expect(words).not.toContain('No value changed.')
   })
 
+  it('ADR 0070: shows the number a step asks above, as the platform sends it, and never says each run of a step that has one', () => {
+    const same = [{ step: 'Ask an Approver', before: 1, after: 2, above_before: 20, above_after: 20 }]
+    const words = text(draw(view({ fix: { ...EVIDENCE, changes: [], approvers: same } })))
+    expect(words).toMatch(/Ask an Approver\s+Approvers it asks\s+1\s+→\s+2\s+Asks only above 20 records/)
+    const moved = [{ step: 'Ask an Approver', before: 1, after: 1, above_before: null, above_after: 30 }]
+    expect(text(draw(view({ fix: { ...EVIDENCE, changes: [], approvers: moved } })))).toContain('Asks every time → only above 30 records')
+    const one = [{ step: 'Ask an Approver', before: 1, after: 2, above_before: 1, above_after: 1 }]
+    expect(text(draw(view({ fix: { ...EVIDENCE, changes: [], approvers: one } })))).toContain('Asks only above 1 record')
+    const row = /Ask an Approver\s+Approvers it asks[^.]*?records/.exec(words)?.[0] ?? ''
+    expect(row).not.toMatch(/each run|every run/)
+    // A step with no number reads as it did.
+    const none = [{ step: 'Ask for a yes', before: 1, after: 2 }]
+    expect(text(draw(view({ fix: { ...EVIDENCE, changes: [], approvers: none } })))).not.toContain('Asks ')
+  })
+
   it('says who made the change when a person did', () => {
     expect(text(draw(view({ fix: { ...EVIDENCE, made_by: 'person', answered_by: 'Carol' } })))).toContain('Carol answered the question, and the platform made the change from the answer.')
   })
