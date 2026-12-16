@@ -263,26 +263,34 @@ def numbers_read_back(
     included. The usual number has no giver on a step that now guards our own changes."""
     earlier, now = _written(before), _written(plan)
     ours = {step.name for step in steps if step.ours}
-    guessed = {
-        had
-        for name, had in earlier.items()
-        if (given := sources.get(number_id(name))) is not None and given.how == "default"
-    }
+    given = {name: sources.get(number_id(name)) for name in earlier}
+    guesses = {earlier[name]: source for name, source in given.items() if _is_a_guess(source)}
     kept = _others(sources)
     for step, number in now.items():
-        if step in ours and step not in earlier and number in guessed:
-            # A copy of the step, or that step renamed. Nobody chose the number for it.
-            continue
-        gone = (name for name, had in earlier.items() if name not in now and had == number)
-        was = step if step in earlier else next(gone, None)
-        if was is not None and earlier[was] == number:
-            given = sources.get(number_id(was))
-            if given is not None and not (step in ours and given.how == "default"):
-                kept[number_id(step)] = given
-        elif number != "unreadable" and not (step not in earlier and number is None):
-            value = EVERY_TIME_VALUE if number is None else str(number)
-            kept[number_id(step)] = Source(value, "n8n", by)
+        if step in earlier:
+            same = earlier[step] == number
+            source = given[step] if same else _set_in_n8n(number, by)
+        elif number in guesses:
+            # A copy of the step, or that step renamed: nobody chose the number for it.
+            source = guesses[number]
+        else:
+            gone = (name for name, had in earlier.items() if name not in now and had == number)
+            was = next(gone, None)
+            new = None if number is None else _set_in_n8n(number, by)
+            source = new if was is None else given[was]
+        if source is not None and not (step in ours and _is_a_guess(source)):
+            kept[number_id(step)] = source
     return kept
+
+
+def _is_a_guess(source: Source | None) -> bool:
+    return source is not None and source.how == "default"
+
+
+def _set_in_n8n(number: Written, by: UserId | None) -> Source | None:
+    if number == "unreadable":
+        return None
+    return Source(EVERY_TIME_VALUE if number is None else str(number), "n8n", by)
 
 
 def without_usual_numbers(

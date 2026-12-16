@@ -414,6 +414,21 @@ def test_safety_a_copy_made_in_n8n_never_carries_the_usual_number_before_our_own
         assert numbers[0] is None
 
 
+def test_safety_a_copy_of_a_guess_stays_a_guess_until_a_later_edit_moves_it():
+    """Two edits in n8n: the step is copied where a number counts, then put before our changes."""
+    first = next(b for b in asks_above(20).blocks if b.name == ASK)
+    copied = asks_above(20, asking_as("Ask an Approver1", resolve_old_incidents()))
+    both = copied.model_copy(update={"blocks": [*copied.blocks, first]})
+
+    once = numbers_read_back(asks_above(20), both, {NUMBER: GUESS}, CAROL, steps_of(laid(copied)))
+    assert once[number_id("Ask an Approver1")] == GUESS
+
+    moved = asks_above(20, asking_as("Ask an Approver1", release_check()))
+    twice = read_from_n8n(both, moved, once)
+    assert twice == {}
+    assert number_in(without_usual_numbers(moved, twice, steps_of(laid(moved)))) == [None]
+
+
 def test_safety_a_number_nobody_is_named_for_is_asked_about_at_the_next_change():
     """A draft from before this change may hold one, or one a fix lowered."""
     for given in ({}, {NUMBER: Source("80", "typed", CAROL)}):
