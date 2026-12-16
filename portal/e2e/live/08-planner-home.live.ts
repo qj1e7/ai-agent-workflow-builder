@@ -55,8 +55,8 @@ async function jiraDown(backend: Backend): Promise<() => Promise<void>> {
 
 /** The number every place shows for Needs you, read from the platform: each kind it counts, added up. */
 async function platformNeeds(backend: Backend, user: string): Promise<number> {
-  const home = await backend.get<{ approvals_total: number; stopped_total: number; declined_total: number; questions_for_me_total: number; confirmations: unknown[]; connections: unknown[]; addresses: unknown[]; replied: unknown[] }>(user, '/api/v1/home')
-  return home.approvals_total + home.stopped_total + home.declined_total + home.questions_for_me_total + home.confirmations.length + home.connections.length + home.addresses.length + home.replied.length
+  const home = await backend.get<{ approvals_total: number; stopped_total: number; declined_total: number; questions_for_me_total: number; confirmations: unknown[]; connections: unknown[]; addresses: unknown[]; replied: unknown[]; unanswered: unknown[] }>(user, '/api/v1/home')
+  return home.approvals_total + home.stopped_total + home.declined_total + home.questions_for_me_total + home.confirmations.length + home.connections.length + home.addresses.length + home.replied.length + home.unanswered.length
 }
 
 /** Alice asks the team for something and bob replies, so the reply sits in her Needs you until she opens it. */
@@ -1013,7 +1013,7 @@ test.describe('with the AI model on', () => {
       await page.route('**/api/v1/home', async (route) => {
         const response = await route.fetch()
         const home = (await response.json()) as Record<string, unknown>
-        const calm = { approvals: [], approvals_total: 0, stopped: [], stopped_total: 0, declined: [], declined_total: 0, questions_for_me: [], questions_for_me_total: 0, confirmations: [], connections: [], addresses: [], replied: [] }
+        const calm = { approvals: [], approvals_total: 0, stopped: [], stopped_total: 0, declined: [], declined_total: 0, questions_for_me: [], questions_for_me_total: 0, confirmations: [], connections: [], addresses: [], replied: [], unanswered: [] }
         await route.fulfill({ response, json: { ...home, ...calm } })
       })
       await page.goto('/')

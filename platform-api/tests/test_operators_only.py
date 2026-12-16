@@ -62,6 +62,11 @@ OPEN_TO: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/team-requests/{request_id}/seen"): (
         "The asker marks their own request seen. The service refuses anyone else."
     ),
+    ("POST", "/api/v1/home/unanswered/{approval_id}/put-away"): (
+        "Whoever asked takes a request nobody answered off their own Needs you, which an "
+        "Operator whose role ended may still hold. The service refuses anyone else, and it "
+        "decides nothing (ADR 0076)."
+    ),
     ("POST", "/api/v1/approvals/{approval_id}/decisions"): (
         "Approvers decide on a request. The domain refuses anyone else and their own work, "
         "and keeps the access review's two Approvers in turn."

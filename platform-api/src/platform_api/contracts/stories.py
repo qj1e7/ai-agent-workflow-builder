@@ -763,6 +763,7 @@ def approval_view_for(
         guards=[],
         read=[],
         card=run_card(watchlist_asked(story)),
+        expires_at=story.t0 + timedelta(days=2),
     )
 
 

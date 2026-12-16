@@ -2179,6 +2179,19 @@
             "title": "Changes",
             "type": "integer"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the request ends if nobody answers, two working days after it was sent (ADR 0076). Nothing is written and nothing goes live then. Null for a request made before requests could end.",
+            "title": "Expires At"
+          },
           "first_changes": {
             "description": "The first few of them.",
             "items": {
@@ -2250,7 +2263,8 @@
           "steps",
           "step_label",
           "changes",
-          "first_changes"
+          "first_changes",
+          "expires_at"
         ],
         "title": "ApprovalItem",
         "type": "object"
@@ -2463,6 +2477,19 @@
             "title": "Digest",
             "type": "string"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the request ends if nobody answers, two working days after it was sent (ADR 0076). Nothing is written then. Null for a request made before requests ended.",
+            "title": "Expires At"
+          },
           "found": {
             "description": "What the agents found, in their own words. It is empty once the request is decided, and it can be empty before. The digest covers only the actions, so a decision never covers this text.",
             "title": "Found",
@@ -2579,6 +2606,7 @@
           "questions",
           "guards",
           "read",
+          "expires_at",
           "card"
         ],
         "title": "ApprovalView",
@@ -6010,6 +6038,19 @@
             "title": "Drafted Id",
             "type": "string"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the request ends if nobody answers, two working days after it was sent (ADR 0076). Nothing is written and nothing goes live then.",
+            "title": "Expires At"
+          },
           "kind": {
             "$ref": "#/components/schemas/DeployKind",
             "description": "What it asks about: a draft, a change to a live workflow, a fix, or Deploy to live again, so Needs you words it as its approval page does."
@@ -6064,6 +6105,7 @@
           "sent_by_name",
           "kind",
           "sent_at",
+          "expires_at",
           "link"
         ],
         "title": "DeployApprovalItem",
@@ -6386,7 +6428,7 @@
           },
           "too_few": {
             "default": false,
-            "description": "Fewer than two people could approve it, so it can't be sent, and why_not_deploy says who could.",
+            "description": "Fewer people could approve it than it needs, so it can't be sent, and why_not_deploy says so.",
             "title": "Too Few",
             "type": "boolean"
           }
@@ -11816,6 +11858,14 @@
             "title": "Stopped Total",
             "type": "integer"
           },
+          "unanswered": {
+            "description": "This person's own requests that ended with no answer, the newest first and only the newest of each workflow's runs and of its deploys: a run they started or whose schedule they own, and a Deploy to live they pressed. Part of Needs you. One leaves once they ask again or put it away.",
+            "items": {
+              "$ref": "#/components/schemas/UnansweredItem"
+            },
+            "title": "Unanswered",
+            "type": "array"
+          },
           "waiting_on_others": {
             "description": "Runs waiting for someone else's approval that this person is part of. The first 50.",
             "items": {
@@ -11861,6 +11911,7 @@
           "questions_for_me_total",
           "needs_next",
           "deploy_approvals",
+          "unanswered",
           "drafts",
           "following_up",
           "following_up_total",
@@ -21502,6 +21553,52 @@
         "title": "TroubleshootingOut",
         "type": "object"
       },
+      "UnansweredItem": {
+        "additionalProperties": false,
+        "description": "A request this person made that ended with no answer (ADR 0076).",
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "const": "run",
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/DeployKind"
+              }
+            ],
+            "description": "What the request was about: a run's next steps, or Deploy to live of a draft, a change, a fix, or a workflow a system change turned off.",
+            "title": "Kind"
+          },
+          "name": {
+            "description": "The workflow, or the change or the fix to it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_id",
+          "kind",
+          "name",
+          "use_case_id",
+          "ended_at"
+        ],
+        "title": "UnansweredItem",
+        "type": "object"
+      },
       "UnderstoodRowView": {
         "additionalProperties": false,
         "properties": {
@@ -22148,6 +22245,7 @@
                   "stopped",
                   "declined",
                   "question",
+                  "unanswered",
                   "fix"
                 ],
                 "type": "string"
@@ -22156,7 +22254,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why this workflow is in the Needs you of the person asking, or null when it is not: an approval they may give, a run of theirs that stopped, a check an Approver declined, a question to answer, or a workflow that can't run and needs a fix. It holds exactly when their Home has a row for the workflow.",
+            "description": "Why this workflow is in the Needs you of the person asking, or null when it is not: an approval they may give, a run of theirs that stopped, a check an Approver declined, a question to answer, a request of theirs nobody answered, or a workflow that can't run and needs a fix. It holds exactly when their Home has a row for the workflow.",
             "title": "Needs You"
           },
           "next_run_at": {
@@ -28778,6 +28876,93 @@
           }
         ],
         "summary": "Home Needs",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/home/unanswered/{approval_id}/put-away": {
+      "post": {
+        "description": "Takes a request nobody answered off this person's Needs you. Only whoever asked can, and only once it ended with no answer. It stays ended, and nothing else changes.",
+        "operationId": "put_unanswered_away_api_v1_home_unanswered__approval_id__put_away_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such request of yours that nobody answered"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Put Unanswered Away",
         "tags": [
           "builder"
         ]

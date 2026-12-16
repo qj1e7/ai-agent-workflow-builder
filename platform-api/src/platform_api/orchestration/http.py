@@ -428,6 +428,10 @@ class ApprovalView(WireModel):
         "shows them all before the Approver decides. Empty when it brought none."
     )
 
+    expires_at: datetime | None = Field(
+        description="When the request ends if nobody answers, two working days after it was sent "
+        "(ADR 0076). Nothing is written then. Null for a request made before requests ended."
+    )
     counted: StepCountView | None = Field(
         default=None,
         description="Why the step asked, when it asks only above a number of records (ADR 0070, "
@@ -827,6 +831,7 @@ async def get_approval(
         read=[
             ReadItemView(fields=[read_field_view(f) for f in item]) for item in detail.asked.shown
         ],
+        expires_at=detail.request.expires_at,
         counted=None if (counted := detail.asked.counted) is None else step_count_view(counted),
         card=detail.card,
     )

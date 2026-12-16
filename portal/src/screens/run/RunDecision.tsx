@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ApprovalActionView, ApprovalView } from '../../api/types'
-import { recordWords, turnWords } from './approvalWords'
+import { endsLine, recordWords, turnWords } from './approvalWords'
 import { AskDetails } from './ApprovalAsk'
 import { Change, DecideActions, Record } from './ApprovalGate'
 import { canDecideNow, standingOf, type Decision } from './decision'
@@ -67,6 +67,7 @@ export function RunDecision({ approval, found, tense, decision, facts, reasons, 
   const thread = useFocusAfter<HTMLHeadingElement>()
   const turn = turnWords(standing, nameOf)
   const record = recordWords(standing, facts, nameOf, reasons, now)
+  const ends = endsLine(approval.expires_at, 'run', now)
 
   return (
     <div className={styles['decision']}>
@@ -90,6 +91,7 @@ export function RunDecision({ approval, found, tense, decision, facts, reasons, 
         ) : (
           <>
             <p>{decidesLine({ steps, canDecide, whyNot, party, now })}</p>
+            {ends ? <p>{ends}</p> : null}
             {canDecide ? (
               <div className={panels['apprFoot']}>
                 <DecideActions decision={decision} reasons={reasons} requester={requester} questions={questions} thread={thread} />
