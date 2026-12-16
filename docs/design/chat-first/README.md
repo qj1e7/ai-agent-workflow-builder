@@ -53,6 +53,19 @@ The rest of this section describes the whole sketch, the unbuilt chat card inclu
 
 Where to click: play "A run stops, in Teams". "Why it stopped" picks the button, and "Fix it for me" set to Handed back shows a fix that needs an answer.
 
+## Always ask, Ask by risk or Off, 16 Dec 2026 (ADR 0070)
+
+This replaces the On and Off switch in every section below. Where one of them says "Approval switch", read the approval control.
+
+- **The setting.** Settings, People has three choices under "Approval before a workflow goes live". Each says what it does in one line, and the one in use says "In use". Only an Admin can pick. Anyone else sees the one in use.
+- **The rules stay folded.** "Rules for approval" opens three short lines: two Approvers for a workflow that deletes something or changes access, a second Admin for Ask by risk or Off, and a workflow's own approval step. The app folds "Rules for roles" under People the same way.
+- **Picking asks first.** A pick sends nothing. It opens a question with Cancel and one button: "Use Always ask", which happens at once, or "Ask a second Admin". The focus stays on the choices, so the arrow keys can move past one.
+- **While a request waits,** the choice in use stays, and the page says who asked and when the request ends. A second Admin sees Not now and Confirm. The one who asked sees Keep Always ask.
+- **The draft.** Under Ask by risk, a workflow that only reads and reports has "Deploy to live" as its button, and its Approves row says "Nobody. It only reads and reports." Where a page has no such row, the line beside the button says it. Any other says why it waits: "It needs an Approver, because “Create ticket” changes something."
+- **No banner under Ask by risk.** Off keeps its banner.
+
+Where to click: play "Alice moves to Ask by risk", then press "Erin confirms".
+
 ## One decision card, and what happens when nobody answers, 17 Dec 2026 (proposed, ADR 0075 and ADR 0076)
 
 Status: **proposed, not built.** Today the app's approval page and the Teams card are drawn apart, and every Teams card has one button, "Open in AI Workflow Builder".
@@ -75,19 +88,6 @@ Status: **proposed, not built.** Today the app's approval page and the Teams car
 - **Not redrawn.** The Approver's page in the sketch keeps its older layout. Where its order or words differ from this card, the card wins once ADR 0075 is accepted. The access review's card in the Teams drawer is unchanged too.
 
 Where to click: the two boards under the app window. Press a button on one card and the others follow. For the setting, open Settings, People as Alice and then as Bob. The drawer shows the card in place when you play "Bob approves a set-up".
-
-## Always ask, Ask by risk or Off, 16 Dec 2026 (ADR 0070)
-
-This replaces the On and Off switch in every section below. Where one of them says "Approval switch", read the approval control.
-
-- **The setting.** Settings, People has three choices under "Approval before a workflow goes live". Each says what it does in one line, and the one in use says "In use". Only an Admin can pick. Anyone else sees the one in use.
-- **The rules stay folded.** "Rules for approval" opens three short lines: two Approvers for a workflow that deletes something or changes access, a second Admin for Ask by risk or Off, and a workflow's own approval step. The app folds "Rules for roles" under People the same way.
-- **Picking asks first.** A pick sends nothing. It opens a question with Cancel and one button: "Use Always ask", which happens at once, or "Ask a second Admin". The focus stays on the choices, so the arrow keys can move past one.
-- **While a request waits,** the choice in use stays, and the page says who asked and when the request ends. A second Admin sees Not now and Confirm. The one who asked sees Keep Always ask.
-- **The draft.** Under Ask by risk, a workflow that only reads and reports has "Deploy to live" as its button, and its Approves row says "Nobody. It only reads and reports." Where a page has no such row, the line beside the button says it. Any other says why it waits: "It needs an Approver, because “Create ticket” changes something."
-- **No banner under Ask by risk.** Off keeps its banner.
-
-Where to click: play "Alice moves to Ask by risk", then press "Erin confirms".
 
 ## Ask above a number, 16 Dec 2026 (ADR 0070, section 5)
 
