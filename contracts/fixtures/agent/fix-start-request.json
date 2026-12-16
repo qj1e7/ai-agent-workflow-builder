@@ -45,7 +45,15 @@
     },
     "stopped_at": [
       "Read releases"
-    ]
+    ],
+    "fields": {
+      "Read releases": [
+        "kind",
+        "id",
+        "name",
+        "published_at"
+      ]
+    }
   },
   "events": [
     "Alice started a run of FastAPI release check.",

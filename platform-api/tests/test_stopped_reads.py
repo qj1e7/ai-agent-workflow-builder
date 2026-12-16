@@ -14,7 +14,7 @@ from platform_api.orchestration.n8n import N8nExecutions
 from platform_api.orchestration.recorded_samples import MADE_UP, RecordedSamples, Sample
 from platform_api.orchestration.scenarios import Play, ScenarioSpec, check, stage
 from platform_api.orchestration.simulation_driver import SimulationClient
-from platform_api.orchestration.simulation_gateway import SimulationIn, scrubbed_samples
+from platform_api.orchestration.simulation_gateway import SampleIn, SimulationIn, scrubbed_samples
 from platform_api.shared import N8nExecutionId
 from tests.fake_n8n import FakeN8n
 from tests.test_n8n_api import api_for
@@ -99,6 +99,19 @@ def test_a_read_the_version_has_no_block_for_is_left_out_and_the_gateway_never_g
     many = [read(f"Read {n}") for n in range(MOST_READS + 3)]
     _, samples = serving([REPLAY], many, {f"Read {n}" for n in range(MOST_READS + 3)})
     assert len(samples) == 2 * MOST_READS
+
+
+def test_every_case_can_tell_a_field_the_system_no_longer_sends():
+    whole = RecordedSamples().record(
+        "github.release", [github_release()], "real_run", block=READ, whole=True
+    )
+    scenarios, samples = serving([REPLAY, *KINDS], [whole], BLOCKS)
+    kept = scrubbed_samples(
+        [SampleIn.model_validate({**vars(s), "items": list(s.items)}) for s in samples]
+    )
+    assert all(stage(scenario, PLAN, kept).tells_missing for scenario in scenarios)
+    made_up = scrubbed_samples([])
+    assert not any(stage(scenario, PLAN, made_up).tells_missing for scenario in KINDS)
 
 
 @pytest.mark.anyio

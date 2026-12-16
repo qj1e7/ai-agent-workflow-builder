@@ -1340,6 +1340,9 @@ workflow_draft_result_adapter: TypeAdapter[WorkflowDraftResult] = TypeAdapter(Wo
 type FixIdText = Annotated[str, StringConstraints(pattern=r"^fix_[0-9A-Za-z]{1,40}$")]
 
 
+type ReadField = Annotated[str, Field(min_length=1, max_length=200)]
+
+
 class FixAsked(WireModel):
     """One press of Fix it for me, as the coordinator takes it."""
 
@@ -1350,6 +1353,11 @@ class FixAsked(WireModel):
     stop: StoppedRun
     version: WorkflowPlan = Field(description="The stopped version, with each key kept out.")
     stopped_at: list[RunBlockName] = Field(min_length=1)
+    fields: dict[RunBlockName, list[ReadField]] = Field(
+        default_factory=dict[RunBlockName, "list[ReadField]"],
+        description="The name of each field a read block passed on when the run stopped, never "
+        "its value. Empty when the platform can't tell.",
+    )
 
 
 class FixStartRequest(WireModel):

@@ -392,6 +392,11 @@ class SampleIn(WireIn):
         "real run's read (ADR 0072).",
     )
     items: list[dict[str, JsonValue]] = Field(max_length=SAMPLE_ITEMS)
+    whole: bool = Field(
+        default=False,
+        description="Whether the items name every field the real read had. Then a step that names "
+        "any other field stops, as it would in a real run (ADR 0064).",
+    )
 
 
 class SimulationIn(WireIn):
@@ -714,7 +719,12 @@ def scrubbed_samples(given: Sequence[SampleIn]) -> RecordedSamples:
     samples = RecordedSamples()
     for sample in given:
         samples.record(
-            sample.answer, sample.items, sample.origin, block=sample.block, sample_id=sample.id
+            sample.answer,
+            sample.items,
+            sample.origin,
+            block=sample.block,
+            sample_id=sample.id,
+            whole=sample.whole,
         )
     return samples
 

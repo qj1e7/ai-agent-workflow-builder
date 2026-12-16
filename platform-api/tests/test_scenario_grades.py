@@ -3,12 +3,14 @@ the simulated run and n8n's record of the execution, and holds them to the outco
 the scenario's kind. A pinned block is not tried, never passed. The model never grades."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
 from platform_api.monitoring import NOTHING_READ_YET
+from platform_api.orchestration.missing_fields import MissingField
 from platform_api.orchestration.n8n import ExecutionRecord
 from platform_api.orchestration.n8n_calls import ExecutionFacts, FailedExecution, failure_words
 from platform_api.orchestration.recorded_samples import RecordedSamples
@@ -157,6 +159,30 @@ def test_the_happy_path_fails_when_a_block_stops_it_before_the_yes() -> None:
     graded = grade(plan, staged(plan)["happy_path"], run, stopped)
     assert graded.verdict == "failed"
     assert graded.happened == f"“Compare” stopped it: {refused}"
+
+
+def test_a_field_the_system_no_longer_sends_stops_the_step_that_names_it() -> None:
+    """n8n ran to the yes with nothing in the field's place. A real run stops there (ADR 0064)."""
+    plan = planned(release_check())
+    case = staged(plan)["happy_path"]
+    gone = MissingField("Propose a change", "tag_name", "Read releases")
+    ended = replace(refused_write(), missing=(gone,))
+    graded = grade(plan, replace(case, tells_missing=True), reached_the_yes(), ended)
+    assert (graded.verdict, graded.stopped_at) == ("failed", "Propose a change")
+    assert graded.happened == (
+        "In “Propose a change”, the field “tag_name” is missing from what “Read releases” "
+        "passed on."
+    )
+
+
+def test_a_field_made_up_data_does_not_have_stops_nothing() -> None:
+    """Made-up data leaves out most fields a system sends, so it can't show that one is gone."""
+    plan = planned(release_check())
+    ended = replace(
+        refused_write(), missing=(MissingField("Propose a change", "author", "Read releases"),)
+    )
+    graded = grade(plan, staged(plan)["happy_path"], reached_the_yes(), ended)
+    assert graded.verdict == "passed"
 
 
 def test_the_happy_path_fails_when_the_change_is_not_the_one_its_block_names() -> None:

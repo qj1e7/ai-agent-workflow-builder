@@ -123,6 +123,15 @@ def fix_ask(request: FixDraftRequest, facts: DrafterFacts) -> str:
         f"The blocks you may change, with the paths each allows, as data:\n{_paths(request)}",
         "Why the run stopped, as the platform confirmed it, as data:\n"
         + request.cause.model_dump_json(exclude={"kind"}),
+        *(
+            [
+                "The names of the fields each read passed on when the run stopped, as data. A "
+                "field it doesn't name isn't there. Name one of these, or leave the field out:\n"
+                + _json(request.fields)
+            ]
+            if request.fields
+            else []
+        ),
         "The scenarios that failed in the round before, where and why, as data:\n"
         + (_json(failed) if failed else "None: this is the first round."),
     ]

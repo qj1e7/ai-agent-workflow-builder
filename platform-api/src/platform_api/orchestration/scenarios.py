@@ -635,6 +635,9 @@ class Staged:
     """Whether any block plays what the kind is about. When none can, it is not run."""
     plays: tuple[Played, ...] = ()
     """How it played each block other than as recorded, in the version's order."""
+    tells_missing: bool = False
+    """Whether each read serves every field the system sends, so a field a step names that isn't
+    there is one the system doesn't send (ADR 0064)."""
 
 
 def _items(
@@ -716,7 +719,19 @@ def stage(spec: ScenarioSpec, plan: SimulationPlan, samples: RecordedSamples) ->
         asks_with_nothing_proposed=sorted(plan.asks_with_nothing_proposed),
     )
     plays = _plays(filled, plan)
-    return Staged(spec.kind, spec.name, gateway, pins, github, tuple(not_tried), played, plays)
+    served = [_sample_of(filled.reads[block.name], block, samples) for block in plan.reads]
+    whole = [sample.whole for sample in served if sample is not None]
+    return Staged(
+        spec.kind,
+        spec.name,
+        gateway,
+        pins,
+        github,
+        tuple(not_tried),
+        played,
+        plays,
+        tells_missing=bool(whole) and all(whole),
+    )
 
 
 def _plays(filled: ScenarioSpec, plan: SimulationPlan) -> tuple[Played, ...]:

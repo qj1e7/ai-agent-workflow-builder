@@ -95,6 +95,12 @@ def says_a_field_is_missing(stop: OurBlockStop) -> bool:
     return _MISSING_FIELD.fullmatch(stop.headline) is not None
 
 
+def a_field_is_missing(message: str, block: str | None) -> bool:
+    """Whether the stop is of this block, for a field its data didn't have."""
+    stop = read_our_block_stop(message, block)
+    return stop is not None and says_a_field_is_missing(stop)
+
+
 def read_our_block_stop(message: str, block: str | None) -> OurBlockStop | None:
     """The headline and the rest, when the stop's words are ours for this block."""
     missing = _MISSING_FIELD.fullmatch(message)

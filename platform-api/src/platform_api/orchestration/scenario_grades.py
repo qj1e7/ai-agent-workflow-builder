@@ -42,7 +42,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 
-from platform_api.monitoring import stop_words
+from platform_api.monitoring import missing_field_words, stop_words
 from platform_api.orchestration.block_sources import source_stop
 from platform_api.orchestration.n8n import ExecutionRecord
 from platform_api.orchestration.node_classes import OURS
@@ -180,12 +180,20 @@ def _changes(count: int) -> str:
 
 
 def _seen(
-    plan: SimulationPlan, run: SimulatedRun | None, execution: ExecutionRecord | None
+    plan: SimulationPlan,
+    run: SimulatedRun | None,
+    execution: ExecutionRecord | None,
+    tells_missing: bool,
 ) -> _Seen:
     if execution is None or execution.status not in ENDED:
         return _Seen("did_not_end", f"It did not end within {WAIT_LIMIT_SECONDS} seconds.")
     if run is None:
         return _Seen("failed", FORGOTTEN_RUN)
+    if tells_missing and execution.missing:
+        # n8n goes on with nothing in the field's place, and a real run is stopped for it.
+        first = execution.missing[0]
+        said = missing_field_words(first.block, first.field, first.source)
+        return _Seen("stopped", said, first.block, named=True, said=said)
     written = run.would_have_written
     if written is not None and run.approver != "yes":
         return _Seen("wrong_write", "It asked to make changes without approval from an Approver.")
@@ -372,7 +380,7 @@ def grade(
     execution: ExecutionRecord | None,
 ) -> Graded:
     """One scenario's verdict, from the gateway's record and n8n's."""
-    seen = _seen(plan, run, execution)
+    seen = _seen(plan, run, execution, staged.tells_missing)
     pinned = {b.name for b in plan.blocks if b.mode == "pinned"}
     ran = () if execution is None else tuple(n for n in execution.ran if n not in pinned)
     failed = seen.ending in ("failed", "wrong_write", "did_not_end")

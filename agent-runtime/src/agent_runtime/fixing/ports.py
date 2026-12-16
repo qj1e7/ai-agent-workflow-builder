@@ -12,7 +12,7 @@ deadline. It must stop by then. The coordinator stops waiting for it at the dead
 Fix drafter, the Scenario writer, the simulation and the checker also get `dollars_left`, what is
 left of the fix's cost cap as code counts it, and ask no model the fix can't pay for."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Annotated, Literal, Protocol
 
@@ -108,6 +108,8 @@ class FixDraftRequest:
     of_a_draft: bool = False
     """A refinement of a drafted workflow's Check: `stopped` is the draft as the Check tried it,
     and `cause` names the blocks where a scenario failed on it."""
+    fields: Mapping[str, Sequence[str]] = field(default_factory=dict[str, Sequence[str]])
+    """The names of the fields each read passed on when the run stopped, never their values."""
 
 
 type NotDrafted = Literal["not_in_catalogue", "no_answer"]

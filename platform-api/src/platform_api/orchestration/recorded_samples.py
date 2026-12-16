@@ -4,8 +4,10 @@ Code scrubs every answer before it keeps one, and code varies the samples. The m
 an answer before it is scrubbed.
 
 Each kind of answer has an allow list: the fields kept, each with a rule for its value. A field
-the list doesn't name is left out, whatever it holds, nested objects and lists included. So names,
-emails, user and account ids, avatars and text people wrote are never kept. The rules:
+the list doesn't name keeps its name alone, with a stand-in for whatever it holds, nested objects
+and lists included, so a step that names a field can be told whether the system still sends it (ADR
+0064). So people's names, emails, user and account ids, avatars and text people wrote are never
+kept. The rules:
 
 - version: kept when it looks like a version or a tag, such as 1.2.16, v1.9.8, n8n@2.4.2 or
   cli==0.4.37. It has a dotted number, no space and no email.
@@ -40,8 +42,9 @@ import hashlib
 import json
 import re
 from collections import OrderedDict
-from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from itertools import islice
 from typing import Any, Final, Literal, cast
 
 from platform_api.orchestration.pack_defaults import parameters_as_n8n_runs
@@ -63,6 +66,9 @@ FAKE_TIME: Final = "2026-10-28T09:00:00Z"
 FAKE_ISSUE_KEY: Final = "SIM-1"
 FAKE_FLAG: Final = False
 FAKE_COUNT: Final = 3
+UNLISTED_TEXT: Final = "Made up for a simulation."
+MOST_UNLISTED: Final = 200
+"""The most fields an item keeps the names of, apart from those its list names."""
 SUFFIX: Final = "-rc.1"
 """What "suffix" adds to a version: a pre-release mark, as many tags carry one."""
 LONG_TEXT_LENGTH: Final = 5000
@@ -79,6 +85,7 @@ _EMAIL: Final = re.compile(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}|@(?!v?\d)")
 _TIME: Final = re.compile(
     r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$"
 )
+_FIELD_NAME: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _ISSUE_KEY: Final = re.compile(r"^[A-Z][A-Z0-9_]{0,19}-\d{1,9}$")
 _KEY_SHAPE: Final = re.compile(
     r"[A-Za-z0-9+/=_-]{32,}"
@@ -295,14 +302,62 @@ def scrub(answer: AnswerKind, items: Iterable[object]) -> tuple[dict[str, Json],
             if not present:
                 continue
             _put(kept, path, _kept(rule, value, kept))
+        for path, value in islice(_unlisted(rules, given), MOST_UNLISTED):
+            if _FIELD_NAME.match(path.rsplit(".", 1)[-1]) and not _KEY_SHAPE.search(path):
+                _put(kept, path, _stand_in(value))
         scrubbed.append({path: kept[path] for path in _order(rules, kept)})
     return tuple(scrubbed)
 
 
 def _order(rules: Mapping[str, Rule], kept: Mapping[str, Any]) -> list[str]:
-    """The kept top-level fields, in the allow list's order."""
+    """The kept top-level fields: the allow list's in its order, then the others."""
     tops = dict.fromkeys(path.split(".")[0] for path in rules)
-    return [top for top in tops if top in kept]
+    return [*(top for top in tops if top in kept), *(top for top in kept if top not in tops)]
+
+
+def _unlisted(rules: Mapping[str, Rule], item: Mapping[str, Any]) -> Iterator[tuple[str, object]]:
+    """Each field the list doesn't name, with its value, beside the fields it does name: at the
+    top, and inside an object the list looks into, such as a Jira issue's `fields`."""
+    inside = dict.fromkeys(["", *(path.rsplit(".", 1)[0] for path in rules if "." in path)])
+    for level in inside:
+        there, held = (True, item) if level == "" else _at(item, level)
+        if not there or not isinstance(held, dict):
+            continue
+        for name, value in cast(dict[str, object], held).items():
+            path = f"{level}.{name}" if level else name
+            if path not in rules and path not in inside:
+                yield path, value
+
+
+def _stand_in(value: object) -> Json:
+    """What a field the list doesn't name holds in its place. An object becomes nothing, so no
+    step is said to miss a field inside it."""
+    match value:
+        case "":
+            return ""
+        case str():
+            return UNLISTED_TEXT
+        case bool():
+            return False
+        case int() | float():
+            return 0
+        case list():
+            return []
+        case _:
+            return None
+
+
+def _names_all(answer: AnswerKind, given: Iterable[object], kept: Iterable[object]) -> bool:
+    """Whether the kept items name every field the read had. They don't when a name isn't a plain
+    one, or only an item past the first few has the field."""
+    rules = ALLOW_LISTS[answer].fields
+
+    def named(items: Iterable[object]) -> set[str]:
+        read = [cast(dict[str, Any], item) for item in items if isinstance(item, dict)]
+        listed = {path for item in read for path in rules if _at(item, path)[0]}
+        return listed | {path for item in read for path, _ in _unlisted(rules, item)}
+
+    return named(given) <= named(kept)
 
 
 def vary(
@@ -369,6 +424,22 @@ class Sample:
     origin: Origin
     block: str | None = None
     """The block it was recorded from, when it was."""
+    whole: bool = False
+    """Whether its items name every field the real read had, so a field they don't have is one
+    the system doesn't send (ADR 0064)."""
+
+    @property
+    def fields(self) -> tuple[str, ...]:
+        """The name of each field its items have, such as tag_name or fields.summary."""
+        return tuple(dict.fromkeys(path for item in self.items for path in _paths(item)))
+
+
+def _paths(item: Mapping[str, Json], at: str = "") -> Iterator[str]:
+    for name, value in item.items():
+        if isinstance(value, dict) and value:
+            yield from _paths(value, f"{at}{name}.")
+        else:
+            yield f"{at}{name}"
 
 
 def _made_up(answer: AnswerKind, *items: dict[str, Json]) -> Sample:
@@ -445,8 +516,11 @@ def made_up_like(real: Sample) -> Sample:
             if came and there:
                 typed = next((value for value in came if value not in (None, "")), fake)
                 _put(shaped, path, _typed_as(typed, cast(Any, fake)))
+        for item in real.items:
+            for path, value in _unlisted(ALLOW_LISTS[real.answer].fields, item):
+                _put(shaped, path, value)
         items.append(shaped)
-    return Sample(f"{real.id}_shape", real.answer, tuple(items), "made_up", real.block)
+    return replace(real, id=f"{real.id}_shape", items=tuple(items), origin="made_up")
 
 
 class RecordedSamples:
@@ -465,12 +539,16 @@ class RecordedSamples:
         *,
         block: str | None = None,
         sample_id: str | None = None,
+        whole: bool = False,
     ) -> Sample:
-        kept = scrub(answer, list(items)[:SAMPLE_ITEMS])
+        """`whole` says the items are every item a real read gave."""
+        given = list(items)
+        kept = scrub(answer, given[:SAMPLE_ITEMS])
         if sample_id is None:
             text = json.dumps([answer, block, kept], sort_keys=True)
             sample_id = "smp_" + hashlib.sha256(text.encode()).hexdigest()[:16]
-        sample = Sample(sample_id, answer, kept, origin, block)
+        whole = whole and _names_all(answer, given, kept)
+        sample = Sample(sample_id, answer, kept, origin, block, whole)
         self._recorded.pop(sample_id, None)
         self._recorded[sample_id] = sample
         while len(self._recorded) > self._limit:
@@ -520,5 +598,5 @@ def record_run(
         fields = ALLOW_LISTS[answer].fields
         items = [item for item in given if any(_at(item, path)[0] for path in fields)]
         if items:
-            kept.append(samples.record(answer, items, "real_run", block=name))
+            kept.append(samples.record(answer, items, "real_run", block=name, whole=True))
     return tuple(kept)
