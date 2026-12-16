@@ -282,6 +282,7 @@ from platform_api.orchestration.platform_keys import (
     made_key,
     name_in_n8n,
 )
+from platform_api.orchestration.recorded_samples import Sample, made_up_like
 from platform_api.orchestration.repository_pins import (
     GitHubRepositoryIds,
     RepositoryPin,
@@ -321,7 +322,7 @@ from platform_api.orchestration.sandbox_staff import (
 )
 from platform_api.orchestration.sandbox_staff import NOT_MADE as SANDBOX_NOT_MADE
 from platform_api.orchestration.scenario_grades import GRADE_RULE, WAIT_LIMIT_SECONDS
-from platform_api.orchestration.scenarios import ScenarioKind, ScenarioSpec
+from platform_api.orchestration.scenarios import Play, ScenarioKind, ScenarioSpec
 from platform_api.orchestration.schedule import (
     AT_PATTERN,
     Day,
@@ -521,6 +522,9 @@ __all__ = [
     "GRADE_RULE",
     "ScenarioKind",
     "ScenarioSpec",
+    "Play",
+    "Sample",
+    "made_up_like",
     "NotSimulated",
     "Simulated",
     "SimulationClient",

@@ -19,7 +19,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any, Final, Protocol
 from urllib.parse import quote
 
@@ -27,6 +27,7 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from platform_api.orchestration.n8n_calls import EditorList
+from platform_api.orchestration.recorded_samples import Sample
 from platform_api.orchestration.sandbox import CopyOwner
 from platform_api.orchestration.scenario_grades import WAIT_LIMIT_SECONDS
 from platform_api.orchestration.scenarios import KINDS, ScenarioSpec
@@ -188,9 +189,11 @@ class SimulationClient:
         *,
         fall_back: bool = False,
         never_propose: frozenset[str] = frozenset(),
+        samples: Sequence[Sample] = (),
     ) -> SimulationOut | NotSimulated:
         """`never_propose` names the agents the platform knows never propose, so the gateway's
-        grader counts the same Agents as known write steps as the safety checker does."""
+        grader counts the same Agents as known write steps as the safety checker does. A read that
+        names no sample is served the last of `samples` from its block."""
         body = {
             "version": version_of(version),
             "scenarios": None
@@ -198,6 +201,7 @@ class SimulationClient:
             else [s.model_dump(mode="json") for s in scenarios],
             "fall_back": fall_back,
             "never_propose": sorted(never_propose),
+            "samples": [asdict(sample) for sample in samples],
         }
         answer = await self._post("/simulation/v1/simulations", body)
         if isinstance(answer, NotSimulated):

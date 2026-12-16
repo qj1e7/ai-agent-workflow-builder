@@ -378,6 +378,13 @@ def test_fix_it_for_me_stays_off_unless_its_setting_is_on():
         settings_from_env({**LOCAL_ENV, "FIX_MODEL": "yes"})
 
 
+def test_a_fix_plays_made_up_data_alone_unless_its_setting_is_on():
+    assert settings_from_env(LOCAL_ENV).fix_real_reads is False
+    assert settings_from_env({**LOCAL_ENV, "FIX_REAL_READS": "on"}).fix_real_reads is True
+    with pytest.raises(ConfigError, match="FIX_REAL_READS takes on or off"):
+        settings_from_env({**LOCAL_ENV, "FIX_REAL_READS": "yes"})
+
+
 AZURE_TEST_PORTAL = "https://portal.grayforest-1e5c8193.eastasia.azurecontainerapps.io"
 OIDC = {**LOCAL_ENV, "AUTH_MODE": "oidc", "OIDC_ISSUER": "https://idp.test", "OIDC_AUDIENCE": "a"}
 

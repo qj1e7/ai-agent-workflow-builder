@@ -386,8 +386,10 @@ class SampleIn(WireIn):
     id: SampleId
     answer: AnswerKind
     block: BlockName | None = Field(default=None, description="The block it was recorded from.")
-    origin: Literal["real_run", "mock"] = Field(
-        default="real_run", description="Where it was recorded: a real run's read, or a mock."
+    origin: Literal["real_run", "mock", "made_up"] = Field(
+        default="real_run",
+        description="Where it came from: a real run's read, a mock, or made up in the shape of a "
+        "real run's read (ADR 0072).",
     )
     items: list[dict[str, JsonValue]] = Field(max_length=SAMPLE_ITEMS)
 
