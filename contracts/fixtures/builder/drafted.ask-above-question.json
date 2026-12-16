@@ -578,7 +578,7 @@
           "label": "Only above 20 records"
         }
       ],
-      "typed": "Only above",
+      "typed": "Another number",
       "waits": null,
       "number": {
         "above": null,

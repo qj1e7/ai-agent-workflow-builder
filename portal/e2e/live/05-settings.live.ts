@@ -129,11 +129,11 @@ test('an Operator adds Zendesk from the picker, and a wrong key shows the platfo
   expect(await everythingOnThePage(page)).not.toContain('not-a-real-token')
 })
 
-test('Team defaults lists the four defaults for an Admin, and gives an Operator who is no Admin no button to change them', async ({ page, browser }) => {
+test('Team defaults lists the five defaults for an Admin, and gives an Operator who is no Admin no button to change them', async ({ page, browser }) => {
   await openSettings(page, 'defaults')
   await expect(settingsTab(page, 'Advanced')).toHaveAttribute('aria-pressed', 'true')
   const rows = page.getByRole('list', { name: 'Team defaults' }).getByRole('listitem')
-  await expect(rows).toHaveCount(4)
+  await expect(rows).toHaveCount(5)
   await expect(page.getByRole('main')).toContainText('It never guesses a time to run.')
   const carol = await signedInAs(browser, 'carol')
   const carolPage = await carol.newPage()

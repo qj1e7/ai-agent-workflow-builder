@@ -61,6 +61,8 @@ ASK_ABOVE_PREFIX: Final = "ask_above:"
 EVERY_TIME_VALUE: Final = "every_time"
 EVERY_TIME_SAID: Final = "Every time"
 ONLY_ABOVE: Final = "Only above"
+ANOTHER_NUMBER: Final = "Another number"
+"""The button that opens a box to type the number in, beside the ones to pick."""
 PLACEHOLDER: Final = re.compile(r"<<([a-z][a-z0-9_]{0,39})>>")
 CHOOSERS: Final = frozenset({"select"})
 """Target parameters that only pick which other one applies, as Slack's select picks a channel or
@@ -390,7 +392,7 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
                 return Asking("Approval step", words, (), None, setting.always_asks)
             every = Choice(EVERY_TIME_VALUE, EVERY_TIME_SAID)
             offered = (Choice(str(n), ask_above_words(str(n))) for n in setting.offers)
-            return Asking("Approval step", words, (every, *offered), ONLY_ABOVE, None)
+            return Asking("Approval step", words, (every, *offered), ANOTHER_NUMBER, None)
 
 
 def _pick(

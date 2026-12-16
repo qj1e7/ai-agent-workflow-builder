@@ -391,6 +391,10 @@ def test_items_at_the_step_s_number_each_make_a_change_with_nobody_asked(
     events = api.stream_until("carol", run_id, {"run_succeeded"})
 
     nobody_was_asked(events, held=RELEASES, number=RELEASES)
+    ended = events[-1]["data"]
+    assert (ended["outcome"], ended["blocks"]) == ("may_have_changed", ["Post in Slack"]), (
+        "n8n's own block ran, so no page says that nothing changed"
+    )
     sent = posted()[before:]
     assert (len(sent), len(set(sent))) == (RELEASES, RELEASES), "one message for each release"
     tidy(api, use_case_id)

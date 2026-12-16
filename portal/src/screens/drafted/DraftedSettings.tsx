@@ -4,7 +4,7 @@ import { useAnswerDrafted } from '../../api/draftedQueries'
 import { pressOnce, useLatch } from '../../api/latch'
 import type { DraftedWorkflowView, DraftSettingView } from '../../api/types'
 import { Button } from '../../ui/Button'
-import { IconCheck, IconPencil } from '../../ui/icons'
+import { IconAlert, IconCheck, IconPencil } from '../../ui/icons'
 import { Words } from '../explain/Report'
 import { APPROVES, approvesLine } from '../home/approves'
 import { askNumberOf, ASK_BAD, ASK_RECORDS_LABEL, EVERY_TIME, ONLY_ABOVE } from './askNumber'
@@ -288,8 +288,8 @@ export function AskAboveRow({ view, setting, typed, onType }: AskRowProps) {
   const guess = setting.mark === 'guessed' && above !== null && typed === String(above)
   return (
     <li className={styles['part']}>
-      <span className={styles['icon']} role="img" aria-label={guess ? 'Guess' : 'Approval step'}>
-        {guess ? <IconPencil aria-hidden="true" /> : <IconCheck aria-hidden="true" />}
+      <span className={styles['icon']} role="img" aria-label={bad ? 'To fix' : guess ? 'Guess' : 'Approval step'}>
+        {bad ? <IconAlert aria-hidden="true" /> : guess ? <IconPencil aria-hidden="true" /> : <IconCheck aria-hidden="true" />}
       </span>
       <span className={styles['key']}>{setting.key}</span>
       <span className={styles['value']}>

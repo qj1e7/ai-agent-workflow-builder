@@ -875,9 +875,10 @@ no plan, what stops it, and a close task it could draft, on a line that starts w
 
 def drafted_plan(words: str) -> dict[str, Any]:
     asked = ASKS_ABOVE.search(words)
-    if asked is None:
+    if asked is None and POSTS_EACH not in words:
         return DRAFTED_PLAN
-    ask = _plan_block("Ask an Approver", "CUSTOM.wabAskForYes", 1, askAbove=int(asked.group(1)))
+    above = {} if asked is None else {"askAbove": int(asked.group(1))}
+    ask = _plan_block("Ask an Approver", "CUSTOM.wabAskForYes", 1, **above)
     monday, read, propose, _, make = DRAFTED_PLAN["blocks"]
     run_time, repository, project = DRAFTED_PLAN["settings"]
     if POSTS_EACH in words:

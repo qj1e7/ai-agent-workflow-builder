@@ -551,7 +551,7 @@
           "label": "Every time"
         }
       ],
-      "typed": "Only above",
+      "typed": "Another number",
       "waits": null,
       "number": {
         "above": null,

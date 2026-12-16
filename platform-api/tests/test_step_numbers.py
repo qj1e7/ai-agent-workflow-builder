@@ -460,7 +460,7 @@ async def test_the_card_shows_the_usual_number_as_a_guess_with_its_source(places
     assert setting["said"] == "From team defaults. A guess you can change."
     assert setting["number"] == {"above": 20, "start_at": 20}
     assert setting["choices"] == [{"value": "every_time", "label": "Every time"}]
-    assert (setting["typed"], setting["waits"]) == ("Only above", None)
+    assert (setting["typed"], setting["waits"]) == ("Another number", None)
     assert (view["asks_above"], view["asks_note"]) == (20, "At 20 or fewer, nobody is asked.")
 
 
@@ -488,7 +488,7 @@ async def test_safety_a_number_in_the_words_is_asked_about_before_the_draft_can_
         {"value": "90", "label": "Only above 90 records"},
         {"value": "20", "label": "Only above 20 records"},
     ]
-    assert (setting["typed"], setting["number"]) == ("Only above", {"above": None, "start_at": 50})
+    assert (setting["typed"], setting["number"]) == ("Another number", {"above": None, "start_at": 50})
     assert (view["asks_above"], view["asks_note"]) == (None, None)
     assert (view["can_deploy"], view["why_not_deploy"]) == (False, answer_first(1))
     assert view["report"]["needs_an_answer"] == 1

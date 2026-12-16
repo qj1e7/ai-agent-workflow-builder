@@ -94,6 +94,7 @@ describe('a number that isn’t a whole number from 1 to 100', () => {
     const html = within(<DraftedSettings view={ABOVE} ask={{ edits, type: () => undefined }} />)
     expect(text(html)).toContain('Use a whole number from 1 to 100.')
     expect(html).toMatch(/<input[^>]*aria-invalid="true"/)
+    expect(html, 'a number to fix never has a tick beside it').toMatch(/aria-label="To fix"/)
     expect(html).toMatch(/aria-describedby="ask-bad-[^"]+"/)
     expect(html).toMatch(/id="ask-bad-[^"]+" class="[^"]*" role="alert">Use a whole number from 1 to 100\./)
     expect(text(html)).toContain('any Approver except you, above a number of records. Fix the number first.')
@@ -130,7 +131,7 @@ describe('a number the person must answer', () => {
   it('asks When should “Ask an Approver” ask? with the server’s choices and a box to type in, and holds the send button', () => {
     const html = card(QUESTION)
     expect(text(html)).toContain('When should “Ask an Approver” ask?')
-    expect(buttons(html)).toEqual(expect.arrayContaining(['Every time', 'Only above 50 records', 'Only above 90 records', 'Only above 20 records', 'Only above']))
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Every time', 'Only above 50 records', 'Only above 90 records', 'Only above 20 records', 'Another number']))
     expect(buttons(html)).not.toContain('Send for approval')
     expect(text(html)).toContain('Answer 1 question first')
   })
