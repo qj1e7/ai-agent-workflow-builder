@@ -488,7 +488,10 @@ async def test_safety_a_number_in_the_words_is_asked_about_before_the_draft_can_
         {"value": "90", "label": "Only above 90 records"},
         {"value": "20", "label": "Only above 20 records"},
     ]
-    assert (setting["typed"], setting["number"]) == ("Another number", {"above": None, "start_at": 50})
+    assert (setting["typed"], setting["number"]) == (
+        "Another number",
+        {"above": None, "start_at": 50},
+    )
     assert (view["asks_above"], view["asks_note"]) == (None, None)
     assert (view["can_deploy"], view["why_not_deploy"]) == (False, answer_first(1))
     assert view["report"]["needs_an_answer"] == 1
