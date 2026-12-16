@@ -3,7 +3,8 @@
 It starts three containers of its own from images already on the machine: n8n and PostgreSQL, and
 google.py in place of Google. n8n sits on a network with no way out. The key is saved, tested and
 swept by platform-api's own code, with the Google Sheets entry the ADR proposes put in the
-catalogue here. Every container, volume and network it started is removed at the end, by id.
+catalogue here. At the end it removes each container with this run's label, by id, with its
+volumes, and its network. That counts a container Docker made and couldn't start.
 
     cd platform-api && uv run python ../docs/evidence/2026-12-17-google-sheets-key/prove.py
 """
@@ -11,6 +12,7 @@ catalogue here. Every container, volume and network it started is removed at the
 import asyncio
 import json
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -88,7 +90,6 @@ class Stack:
     def __init__(self, probe: Path) -> None:
         self.name = f"sheets-key-{secrets.token_hex(3)}"
         self.probe = probe
-        self.started: list[str] = []
         self.network = ""
         self.n8n = ""
 
@@ -164,9 +165,7 @@ class Stack:
         return f"http://{doors[0]}", database, f"http://{doors[1]}"
 
     def _run(self, *args: str) -> str:
-        started = run("docker", "run", "--detach", "--pull", "never", *args)
-        self.started.append(started)
-        return started
+        return run("docker", "run", "--detach", "--pull", "never", "--label", self.name, *args)
 
     @staticmethod
     def _port(container: str, port: int) -> str:
@@ -184,13 +183,16 @@ class Stack:
                     raise
                 time.sleep(0.5)
 
+    def _made(self) -> list[str]:
+        """By label, since a `docker run` that fails leaves a container and gives no id."""
+        return run("docker", "ps", "-aq", "--filter", f"label={self.name}").split()
+
     def remove(self) -> None:
-        for container in self.started:
+        made = self._made()
+        for container in made:
             run("docker", "rm", "--force", "--volumes", container, check=False)
-        if self.network:
-            run("docker", "network", "rm", self.network, check=False)
-        left = [c for c in self.started if run("docker", "ps", "-aq", "--filter", f"id={c}")]
-        print(f"removed {len(self.started)} containers and the network, left behind: {left}")
+        run("docker", "network", "rm", self.name, check=False)
+        print(f"removed {len(made)} containers and the network, left behind: {self._made()}")
 
 
 async def platform_database(superuser: str) -> Database:
@@ -512,6 +514,21 @@ async def web_requests(proof: Proof, home: str, key_text: str) -> None:
     await proof.api.delete_credential(other.id)
 
 
+async def can_name_the_key(api: N8nApi) -> list[str]:
+    """Every block type this n8n serves that can name a googleApi key, from its own block list: a
+    type that lists the key, or one that lets a person pick any kind, as HTTP Request does."""
+    await api.credential_types()  # signs in
+    served = (await api._http.get("/types/nodes.json")).raise_for_status().json()
+    return sorted(
+        {
+            t["name"]
+            for t in served
+            if any(c["name"] == "googleApi" for c in t.get("credentials") or [])
+            or any(p.get("type") == "credentialsSelect" for p in t.get("properties") or [])
+        }
+    )
+
+
 def holding(document: dict[str, Any]) -> dict[str, bool]:
     return {n["name"]: "credentials" in n for n in document["nodes"]}
 
@@ -546,6 +563,20 @@ async def other_google_blocks(proof: Proof, keys: PlatformKeys) -> None:
         "the ADR's rule puts the key on the Google Sheets block alone",
         [n for n, held in holding(attached).items() if held] == ["Read the sheet"],
         {"holds the key": holding(attached)},
+    )
+    types = await can_name_the_key(proof.api)
+    one_each = {"nodes": [{**named[0], "name": t, "type": t} for t in types]}
+    today, proposed = (
+        [n for n, held in holding(attach_keys(one_each, {row["id"]: key})).items() if held]
+        for key in (made, own_block_alone)
+    )
+    proof.told(
+        "of every block type in n8n's own list that can name the key, the ADR's rule gives it to "
+        "the Google Sheets block alone",
+        {n["type"] for n in steps["nodes"]} <= set(types)
+        and today == types
+        and proposed == ["n8n-nodes-base.googleSheets"],
+        {"types": len(types), "today": today, "with the ADR's rule": proposed},
     )
     ran = await proof.by_hand(attached["nodes"][:-1])
     seen = await proof.google_saw()
@@ -621,6 +652,7 @@ async def the_sweep_still_bites(proof: Proof, keys: PlatformKeys) -> None:
 
 
 def main() -> int:
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     told = Told()
     with tempfile.TemporaryDirectory(prefix="sheets-key-") as held:
         stack = Stack(Path(held).resolve())

@@ -276,9 +276,9 @@
     "check": "the key's changed time did not move after the read, so the sweep's rule keeps it",
     "holds": true,
     "seen": {
-      "made": "2026-12-16 18:14:39.999000+00:00",
-      "changed": "2026-12-16 18:14:39.997000+00:00",
-      "ours": "2026-12-16 18:14:39.997000+00:00"
+      "made": "2026-12-16 18:51:54.164000+00:00",
+      "changed": "2026-12-16 18:51:54.162000+00:00",
+      "ours": "2026-12-16 18:51:54.162000+00:00"
     }
   },
   {
@@ -547,9 +547,9 @@
     "check": "the key's changed time did not move after the write, so the sweep's rule keeps it",
     "holds": true,
     "seen": {
-      "made": "2026-12-16 18:14:39.999000+00:00",
-      "changed": "2026-12-16 18:14:39.997000+00:00",
-      "ours": "2026-12-16 18:14:39.997000+00:00"
+      "made": "2026-12-16 18:51:54.164000+00:00",
+      "changed": "2026-12-16 18:51:54.162000+00:00",
+      "ours": "2026-12-16 18:51:54.162000+00:00"
     }
   },
   {
@@ -557,8 +557,8 @@
     "holds": true,
     "seen": {
       "removed": 0,
-      "made": "2026-12-16 18:14:39.999000+00:00",
-      "changed": "2026-12-16 18:14:39.997000+00:00"
+      "made": "2026-12-16 18:51:54.164000+00:00",
+      "changed": "2026-12-16 18:51:54.162000+00:00"
     }
   },
   {
@@ -750,6 +750,54 @@
     }
   },
   {
+    "check": "of every block type in n8n's own list that can name the key, the ADR's rule gives it to the Google Sheets block alone",
+    "holds": true,
+    "seen": {
+      "types": 36,
+      "today": [
+        "@n8n/n8n-nodes-langchain.embeddingsGoogleVertex",
+        "@n8n/n8n-nodes-langchain.lmChatGoogleVertex",
+        "@n8n/n8n-nodes-langchain.toolHttpRequest",
+        "n8n-nodes-base.evaluation",
+        "n8n-nodes-base.evaluationTrigger",
+        "n8n-nodes-base.gmail",
+        "n8n-nodes-base.gmailHitlTool",
+        "n8n-nodes-base.gmailTool",
+        "n8n-nodes-base.gmailTrigger",
+        "n8n-nodes-base.googleBigQuery",
+        "n8n-nodes-base.googleBigQueryTool",
+        "n8n-nodes-base.googleBooks",
+        "n8n-nodes-base.googleBooksTool",
+        "n8n-nodes-base.googleChat",
+        "n8n-nodes-base.googleChatHitlTool",
+        "n8n-nodes-base.googleChatTool",
+        "n8n-nodes-base.googleCloudStorage",
+        "n8n-nodes-base.googleCloudStorageTool",
+        "n8n-nodes-base.googleDocs",
+        "n8n-nodes-base.googleDocsTool",
+        "n8n-nodes-base.googleDrive",
+        "n8n-nodes-base.googleDriveTool",
+        "n8n-nodes-base.googleDriveTrigger",
+        "n8n-nodes-base.googleFirebaseCloudFirestore",
+        "n8n-nodes-base.googleFirebaseCloudFirestoreTool",
+        "n8n-nodes-base.googleSheets",
+        "n8n-nodes-base.googleSheetsTool",
+        "n8n-nodes-base.googleSheetsTrigger",
+        "n8n-nodes-base.googleSlides",
+        "n8n-nodes-base.googleSlidesTool",
+        "n8n-nodes-base.googleTranslate",
+        "n8n-nodes-base.googleTranslateTool",
+        "n8n-nodes-base.graphql",
+        "n8n-nodes-base.graphqlTool",
+        "n8n-nodes-base.httpRequest",
+        "n8n-nodes-base.httpRequestTool"
+      ],
+      "with the ADR's rule": [
+        "n8n-nodes-base.googleSheets"
+      ]
+    }
+  },
+  {
     "check": "run as the ADR's rule attaches it, the key reaches the sheet and nothing else",
     "holds": true,
     "seen": {
@@ -859,9 +907,9 @@
     "holds": true,
     "seen": {
       "n8n answered": 200,
-      "changed before": "2026-12-16 18:14:39.997000+00:00",
-      "changed after": "2026-12-16 18:14:47.811000+00:00",
-      "made anew": "2026-12-16 18:14:47.873000+00:00"
+      "changed before": "2026-12-16 18:51:54.162000+00:00",
+      "changed after": "2026-12-16 18:52:01.949000+00:00",
+      "made anew": "2026-12-16 18:52:02.004000+00:00"
     }
   },
   {

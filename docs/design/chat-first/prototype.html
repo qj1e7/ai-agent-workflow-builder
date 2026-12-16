@@ -1275,9 +1275,9 @@ label.ap-opt { cursor: pointer; }
   </section>
 
   <section class="read" aria-labelledby="h-keys">
-    <h2 id="h-keys">Confluence your company hosts, and Google Sheets, 17 Dec 2026 (proposed, ADR 0078)</h2>
+    <h2 id="h-keys">Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078, not built yet)</h2>
     <ul>
-      <li>In Settings, Connections, press “Fix Confluence”. It asks for an address and an access token. Type an address at atlassian.net, and the form says it can’t take that one yet.</li>
+      <li>In Settings, Connections, press “Fix Confluence”. It asks for an address and an access token. Type an address at atlassian.net, and the form says it can’t take that one yet. Type one that starts with http, and it asks for https.</li>
       <li>Press “Add a system” and pick Google Sheets. It asks for a service account’s email and its private key, with no sign-in window.</li>
       <li>Each card says what a person should know before giving the key, and that we tested it against a stand-in.</li>
     </ul>
@@ -5177,14 +5177,14 @@ function connAct(id) {
 /* ----- The one form: drawn from what n8n says the system needs. Test connection, then done. The key is never shown back. ----- */
 const csFields = (c) => CAT[c.id].fields;
 const csFirstMissing = (c) => csFields(c).find((f) => !(c.vals[f[0]] || '').trim());
-const csReady = (c) => !!c.id && (CAT[c.id].signin ? c.signed : !csFirstMissing(c));
+const csReady = (c) => !!c.id && !csRefused(c) && (CAT[c.id].signin ? c.signed : !csFirstMissing(c));
 function csMissing(c) {
   if (CAT[c.id].signin) return `Sign in with ${CAT[c.id].signin} first`;
   return `Fill in ${csFirstMissing(c)[0]} first`;
 }
 function csTestHTML(c) {
   const n = CAT[c.id].name;
-  if (csRefused(c)) return `<p class="callout">${ICON.alert}<span>${nw('Confluence at atlassian.net can’t be connected here yet. This form takes one your company hosts.')}</span></p>`;
+  if (csRefused(c)) return `<p class="callout">${ICON.alert}<span>${nw(csRefused(c))}</span></p>`;
   const test = csReady(c) ? `<button class="btn sm" type="button" data-cstest>${nw('Test connection')}</button>` : `<span class="waiting dwait">${nw(csMissing(c))}</span>`;
   if (c.phase === 'testing') return `<span class="cs-run">${fw('safety', 20, 'working')}<span>${nw(`Asking ${n}…`)}</span></span>`;
   if (c.phase === 'pass') return `<span class="okline">${ICON.check}${nw(`${n} answered. It is Working.`)}</span><button class="btn sm" type="button" data-csdone>${nw('Done')}</button>`;
@@ -5336,10 +5336,15 @@ const JIRA_READS = 'Workflows read whatever this key can read, for anyone who bu
 CAT.confluence.notes = ['Only our own Read block reads it. n8n’s Confluence block can’t reach this server.', JIRA_READS, 'The token can do all its owner can. Use a shared account with read access only.', 'Tested against a stand-in, not yet a real Confluence server.'];
 /* Its key never goes into n8n, and only our own block uses it. */
 CAT.confluence.ours = true;
-CAT.sheets.notes = ['Share each sheet with the service account’s email. Viewer lets workflows read it, and Editor lets them change it.', 'Workflows can use any sheet shared with this account, for anyone who builds them.', 'The test only signs in. It opens no sheet.', 'Tested against a stand-in, not yet real Google.'];
+CAT.sheets.notes = ['Make a service account for this alone. Give it no roles and no domain-wide delegation. Its key has no end date, and can do all the account can.', 'Share only the sheets workflows need with its email. Viewer lets them read a sheet, and Editor lets them change it.', 'Workflows can use any sheet shared with this account, for anyone who builds them.', 'The test only signs in. It opens no sheet.', 'Tested against a stand-in, not yet real Google.'];
 const keyNotes = (S) => (S.notes ? `<ul class="ap-notes small muted" aria-label="About the ${S.name} key">${S.notes.map((t) => `<li>${nw(t)}</li>`).join('')}</ul>` : '');
-/* Confluence at atlassian.net waits for ADR 0071, so this form refuses it before anything is sent. */
-const csRefused = (c) => c.id === 'confluence' && /^(https?:\/\/)?([a-z0-9-]+\.)*atlassian\.net([/:?#]|$)/i.test((c.vals['Web address'] || '').trim());
+/* Why this form refuses Confluence's address before anything is sent: atlassian.net waits for ADR 0071, and plain http shows the token to the network. */
+function csRefused(c) {
+  const a = c.id === 'confluence' ? (c.vals['Web address'] || '').trim() : '';
+  if (/^(https?:\/\/)?([a-z0-9-]+\.)*atlassian\.net([/:?#]|$)/i.test(a)) return 'Confluence at atlassian.net can’t be connected here yet. This form takes one your company hosts.';
+  if (/^http:\/\//i.test(a)) return 'Use an address that starts with https. Without it, others on the network could read the token.';
+  return '';
+}
 /* Our Make the approved changes block writes with its own Jira account, set in the platform’s settings, so it is no form here (DG13). */
 const jiraWriteCard = () => `<article class="conn" aria-label="Jira, for approved changes"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.write}</span><div><h4 class="conn-name">${nw('Jira, for approved changes')}</h4><p class="conn-when">${nw('https://codesparks.atlassian.net · changes@codesparks.example')}</p><p class="conn-when">${nw('Set in the platform’s settings, not here.')}</p></div></div>
     <p class="s">${nw('The account our Make the approved changes block writes with.')}</p>

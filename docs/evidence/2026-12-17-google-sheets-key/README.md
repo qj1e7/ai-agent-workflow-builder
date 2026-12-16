@@ -17,7 +17,7 @@ The evidence for ADR 0078. It answers two questions about n8n's Google service a
 
 ## What it showed
 
-All 26 checks held. `output/checks.json` has what each one saw.
+All 27 checks held. `output/checks.json` has what each one saw.
 
 | Question | What happened |
 |---|---|
@@ -27,7 +27,8 @@ All 26 checks held. `output/checks.json` has what each one saw.
 | What does n8n's test check? | That Google gives a token. It opens no sheet, so it passes before anything is shared with the account. |
 | Can an HTTP Request block use the key? | No. n8n sends it unsigned, so Sheets refuses it, and any other host fails with "Domain not allowed". With n8n's switch for HTTP Request on and no allowed domains, the token went to both hosts, so the switch and the domain matter. |
 | Do n8n's Drive and BigQuery blocks take the key? | n8n lets them. Only our code can keep it off. |
-| Does our code keep it off today? | **No.** On main, a key held to its own host goes on every block that takes its kind: Drive, BigQuery, HTTP Request and the Sheets tool included. With the key kept to its own system's block, only the Google Sheets block held it, and a run reached only the sheet. |
+| How many block types can name the key? | 36 in n8n's own list, which the script reads from the running n8n. 18 list it, such as Drive, Gmail, Docs, Chat and the Vertex AI models. Three let a person pick any kind of key: HTTP Request, its older AI tool and GraphQL. The other 15 are the copies n8n makes of those for AI agents. |
+| Does our code keep it off today? | **No.** On main, a key held to its own host goes on all 36. With the key kept to its own system's block, only the Google Sheets block held it, and a run reached only the sheet. |
 | Does a drafted Google Sheets block get the key? | Not yet. The block starts on "sign in with Google", and nothing on main switches it to the service account. |
 | Can the key act as another person? | Only with n8n's "impersonate" switch on. With the switch off, a name left in the key does nothing. |
 | What if someone changes the key inside n8n? | Its changed time moved. The next sweep deleted it and made it anew, and it acted as the account again. |
@@ -39,11 +40,11 @@ All 26 checks held. `output/checks.json` has what each one saw.
 - A real Google account, or a real sheet. The stand-in answers for both.
 - What an Operator sees when a sheet isn't shared with the account. The stand-in knows one sheet and shares it.
 - A company that blocks service account keys, or refuses to share files outside.
-- n8n's Sheets trigger, which takes another kind of key and isn't in the proposed entry.
+- A run of n8n's Sheets trigger. It can use this same key (`GoogleSheetsTrigger.node.js`, line 133), but it isn't in the proposed entry, so our code keeps the key off it.
 
 ## Run it again
 
-It needs Docker, the three images and `openssl`. It takes a few minutes, and it removes its containers and network by id at the end.
+It needs Docker, the three images and `openssl`. It takes a few minutes, and it removes its containers and network at the end, also when it fails or is stopped halfway.
 
 ```sh
 cd platform-api

@@ -933,13 +933,13 @@ Act as and the Admin role wait for ADR 0069 to be accepted. Until then this is o
 
 New words: "Act as", "Back to me", "Acting as Bob, Approver.", "My notifications", "Help and tour", "Operator and Admin".
 
-## Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078, proposed)
+## Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078)
 
-Both get the key form the other systems have, on Settings, Connections and in the chat. Nothing here is built yet. It waits for ADR 0078 to be accepted. Where an older section says any Operator adds a system, read Admin (ADR 0069).
+Both get the key form the other systems have, on Settings, Connections and in the chat. ADR 0078 is accepted, and nothing here is built yet. Where an older section says any Operator adds a system, read Admin (ADR 0069).
 
-- **Confluence** asks for a web address and an access token. An address at `atlassian.net` is refused on the form, before anything is sent. The card says our Read block only reads, and that n8n's own Confluence block can't reach this server.
-- **Google Sheets** asks for a service account's email and its private key. There is no sign-in window any more. The card says to share each sheet with that email.
-- **What to know before giving the key** shows on the form and on the card, in four short lines each. The last one says we tested it against a stand-in. It goes once a real server or account has answered and the evidence is saved.
+- **Confluence** asks for a web address and an access token. An address at `atlassian.net`, or one that starts with `http`, is refused on the form, before anything is sent. The card says our Read block only reads, and that n8n's own Confluence block can't reach this server.
+- **Google Sheets** asks for a service account's email and its private key. There is no sign-in window any more. The card says to make an account for this alone, with no roles and no domain-wide delegation, and to share only the sheets workflows need with its email. This key can do more than a Slack token, so the card says so before anyone gives it.
+- **What to know before giving the key** shows on the form and on the card, in four or five short lines. The last one says we tested it against a stand-in. It goes once a real server or account has answered and the evidence is saved.
 - **ADR 0071 changes Confluence's form again.** Its drawing (PR #568) asks for the address first, and adds two ways to connect at `atlassian.net`. A Confluence the company hosts keeps these two fields and these four lines.
 
 Where to click: Settings, Connections, then "Fix Confluence", or "Add a system" and Google Sheets. Set "Test connection" to Fails to see a refused key.
