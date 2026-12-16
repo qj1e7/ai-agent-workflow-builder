@@ -449,6 +449,18 @@ async def test_a_refused_create_names_its_field_when_nobody_can_say_who_the_key_
         await connector.execute(action, WriteKey(RunId("run_1"), ProposalId("prp_1"), 0))
 
 
+async def test_a_refused_create_asks_a_busy_myself_once():
+    asked: list[str] = []
+
+    async def myself(request: httpx.Request) -> int:
+        asked.append(request.url.path)
+        return 429
+
+    with pytest.raises(JiraError, match="summary"):
+        await cloud_refusing_a_create(myself).create_issue(NewIssue("OPS", "", ""))
+    assert len(asked) == 1
+
+
 @pytest.mark.parametrize("status", [401, 403])
 async def test_a_refused_create_with_a_refused_key_is_about_the_key(status: int):
     async def myself(request: httpx.Request) -> int:

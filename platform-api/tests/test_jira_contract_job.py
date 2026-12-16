@@ -2,6 +2,7 @@
 one ended. The job's own shell steps run here against a suite whose failures all hold a made-up
 Jira account. The job runs this file too, before it reads Jira."""
 
+import base64
 import os
 import subprocess
 import sys
@@ -16,11 +17,19 @@ from tests.support import REPO
 WORKFLOW = REPO / ".github" / "workflows" / "jira-contract.yml"
 EMAIL = "dana.lim@example.com"
 ACCOUNT = "qm:5f3c0a1e:dana-lim"
+SITE = "example.atlassian.net"
+TOKEN = "made-up"
+SIGN_IN = base64.b64encode(f"{EMAIL}:{TOKEN}".encode()).decode()
 LEAKY_SUITE = f'''
 import logging, os, sys, warnings
 import pytest
 
-TICKET = {{"creator": "{ACCOUNT}", "emailAddress": "{EMAIL}"}}
+TICKET = {{
+    "creator": "{ACCOUNT}",
+    "emailAddress": "{EMAIL}",
+    "site": "{SITE}",
+    "Authorization": "Basic {SIGN_IN}",
+}}
 
 @pytest.fixture(params=["sandbox"])
 def target():
@@ -84,9 +93,9 @@ def test_the_public_log_and_summary_hold_test_names_and_outcomes_and_nothing_fro
         "CI": "true",
         "RUNNER_TEMP": str(tmp_path),
         "GITHUB_STEP_SUMMARY": str(summary),
-        "JIRA_CONTRACT_URL": "https://example.atlassian.net",
+        "JIRA_CONTRACT_URL": f"https://{SITE}",
         "JIRA_CONTRACT_EMAIL": EMAIL,
-        "JIRA_CONTRACT_TOKEN": "made-up",
+        "JIRA_CONTRACT_TOKEN": TOKEN,
     }
 
     def run(step: str) -> subprocess.CompletedProcess[str]:
@@ -101,6 +110,8 @@ def test_the_public_log_and_summary_hold_test_names_and_outcomes_and_nothing_fro
     for shown in (log, summary.read_text()):
         assert EMAIL not in shown
         assert ACCOUNT not in shown
+        assert SITE not in shown
+        assert SIGN_IN not in shown
     assert "test_fails[sandbox] FAILED" in log
     for line in ("PASSED  test_passes[sandbox]", "FAILED  test_fails[sandbox]"):
         assert line in summary.read_text()

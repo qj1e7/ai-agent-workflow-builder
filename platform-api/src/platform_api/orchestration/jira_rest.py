@@ -284,7 +284,9 @@ class JiraRestAdapter:
         down is asked once, so the refusal gets out inside the connector's deadline."""
         if self.flavor != "cloud":
             return None
-        who = await self._tried("GET", "/myself", repeatable=repeatable)
+        who = await self._tried(
+            "GET", "/myself", repeatable=repeatable, attempts=ATTEMPTS if repeatable else 1
+        )
         return None if who.status_code == 200 else who
 
     async def _tried(
@@ -295,12 +297,13 @@ class JiraRestAdapter:
         json: object = None,
         params: Mapping[str, str | int] | None = None,
         repeatable: bool = True,
+        attempts: int = ATTEMPTS,
     ) -> httpx.Response:
         """A busy Jira (429) is always tried again after its Retry-After, as it did not act. A Jira
         that is down or out of reach is tried again only for a call that can safely run twice; a
         create could have been made, so its caller looks first."""
         response: httpx.Response | None = None
-        for attempt in range(1, ATTEMPTS + 1):
+        for attempt in range(1, attempts + 1):
             try:
                 response = await self._client.request(
                     method,
@@ -311,7 +314,7 @@ class JiraRestAdapter:
                     follow_redirects=False,
                 )
             except httpx.HTTPError as error:
-                if not repeatable or attempt == ATTEMPTS:
+                if not repeatable or attempt == attempts:
                     raise JiraUnreached(
                         f"Jira could not be reached: {type(error).__name__}."
                     ) from error
@@ -320,7 +323,7 @@ class JiraRestAdapter:
                 continue
             status = response.status_code
             again = status == 429 or (repeatable and status in _RETRY_STATUSES)
-            if not again or attempt == ATTEMPTS:
+            if not again or attempt == attempts:
                 return response
             await self._sleep(_wait(response))
         assert response is not None

@@ -94,8 +94,7 @@ jobs:
 
       # This repository's logs are public, and a failed check holds what Jira answered. So pytest
       # prints each test's name and how it ended, and no failure, warning or captured output.
-      # GitHub hides a secret only where it appears whole, so the sign-in header and the site's
-      # name are hidden by hand.
+      # The log holds nothing from Jira, and tests/test_jira_contract_job.py proves it.
       - name: Run the suite against the sandbox
         env:
           PLATFORM_TEST_DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
@@ -106,9 +105,6 @@ jobs:
           JIRA_CONTRACT_PROJECT: ${{ vars.JIRA_CONTRACT_PROJECT }}
         run: |
           set -o pipefail
-          echo "::add-mask::$(printf '%s:%s' "$JIRA_CONTRACT_EMAIL" "$JIRA_CONTRACT_TOKEN" | base64 -w0)"
-          site=${JIRA_CONTRACT_URL#https://}
-          echo "::add-mask::${site%/}"
           uv run pytest tests/test_jira_contract.py -k sandbox -v --tb=no --show-capture=no -rN --disable-warnings 2>&1 |
             tee "$RUNNER_TEMP/suite.txt"
 
