@@ -722,10 +722,10 @@ class DeployApprovalView(WireModel):
         "records. At or under it a run may go on with nobody asked. Null when it asks every "
         "time (ADR 0070, section 5).",
     )
-    number_unused: str | None = Field(
+    asks_note: str | None = Field(
         default=None,
-        description="Why a step with a number asks every time all the same, naming the block "
-        "that is why, in words to show. Null otherwise.",
+        description="For a step with a number, the sentence to show after who approves: what a run "
+        "at or under the number does, or why the number isn't used. Null otherwise.",
     )
 
 

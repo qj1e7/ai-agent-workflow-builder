@@ -110,7 +110,7 @@ At deploy, nobody knows how many records a run will change. A rule on a limit wr
   - Each block between the step and such a change gives out at most one item for each item it gets, such as an If or a Filter. One that splits a list up, or reads more records, does not.
   - Nothing after the step loops back.
   - Each setting n8n puts in a web address, such as a ticket's key, is written out or read straight from the step's items, and our API checks that each value is a plain id. n8n doesn't escape them, so an id such as `../boards/1` would reach a whole board.
-  - When such an id comes from the items, no block that could write to them runs before that change, on any branch after Yes. n8n hands one item to several blocks without copying it, so a block such as Edit Fields could put another id in the place of the one our API checked. Edit Fields belongs before the step.
+  - When such an id comes from the items, no block that could write to an item runs after Yes before that item's own change, on any branch. n8n hands one item to several blocks without copying it, so a block such as Edit Fields could put another id in the place of the one our API checked. Edit Fields belongs before the step.
 
   Otherwise the step asks on every run, whatever its number, and the draft, the workflow's page and the approval page name the block that is why.
 - **The number is from 1 to 100.** The step shows its Approvers at most 100 items, and a run that brings more stops there, as today. A number code can't read, such as an expression, means the step asks every time.

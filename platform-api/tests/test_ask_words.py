@@ -128,7 +128,8 @@ async def test_the_page_bob_approves_on_reads_the_number_from_the_stored_record(
     assert [w["words"] for w in page["writes"]] == [
         f"waits for an Approver above 20 records. {SMALL}"
     ]
-    assert (page["asks_above"], page["number_unused"], page["approvers"]) == (20, None, 1)
+    assert (page["asks_above"], page["approvers"]) == (20, 1)
+    assert page["asks_note"] == "At 20 or fewer, nobody is asked."
     short = "".join(segment["text"] for segment in page["report"]["in_short"])
     assert "each after approval above 20 records, and at 20 or fewer nobody is asked." in short
 

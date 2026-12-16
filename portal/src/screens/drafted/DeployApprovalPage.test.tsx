@@ -328,15 +328,21 @@ describe('the deploy approval page an Approver reads', () => {
   })
 
   it.each([true, false])('ADR 0070: never promises an Approver on each run where the step asks only above a number (asks on each run: %s)', (asks_on_each_run) => {
-    const said = text(draw({ ...view, approvers: 1, asks_on_each_run, asks_above: 20 }, null))
-    expect(said).toContain('Who approves above 20 records Any Approver but Carol, in the Portal. At 20 or fewer, nobody is asked.')
+    const note = 'At 20 or fewer, a run may go on with nobody asked.'
+    const said = text(draw({ ...view, approvers: 1, asks_on_each_run, asks_above: 20, asks_note: note }, null))
+    expect(said).toContain(`Who approves above 20 records Any Approver but Carol, in the Portal. ${note}`)
     expect(said).not.toContain('Who approves each run')
     expect(said).not.toContain('A run that proposes a change waits for that yes')
   })
 
+  it('ADR 0070: says why a number isn’t used, beside a step that asks on each run', () => {
+    const note = 'The step’s number isn’t used, because “Split Out” could add to the items or change them.'
+    const said = text(draw({ ...view, approvers: 1, asks_above: null, asks_note: note }, null))
+    expect(said).toContain(`Who approves each run Any Approver but Carol, in the Portal. ${note}`)
+  })
+
   it('ADR 0070: says one record as one', () => {
-    const said = text(draw({ ...view, approvers: 1, asks_above: 1 }, null))
-    expect(said).toContain('Who approves above 1 record Any Approver but Carol, in the Portal. At 1 or fewer, nobody is asked.')
+    expect(text(draw({ ...view, approvers: 1, asks_above: 1 }, null))).toContain('Who approves above 1 record Any Approver')
   })
 
   it('walk 8: says nothing of cases or an Ask step when the platform sent none', () => {

@@ -54,6 +54,11 @@ class When:
         return f" At {self.above} or fewer, {self._small_runs}."
 
     @property
+    def note(self) -> str | None:
+        """`then` as a sentence of its own."""
+        return self.then.strip() or None
+
+    @property
     def in_the_sentence(self) -> str:
         """Follows "after approval", with what small runs do. Empty where it asks on each run."""
         if self.above is None:

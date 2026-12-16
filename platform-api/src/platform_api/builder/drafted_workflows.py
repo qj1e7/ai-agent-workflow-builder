@@ -1944,7 +1944,7 @@ class DraftedWorkflows:
             approvers=asked_approvers(revision.document),
             asks_on_each_run=asks_on_each_run(revision.document),
             asks_above=when.above,
-            number_unused=when.why_unused,
+            asks_note=when.note,
         )
 
     async def _side_approval(
@@ -1995,7 +1995,7 @@ class DraftedWorkflows:
             approvers=None if shown.document is None else asked_approvers(shown.document),
             asks_on_each_run=shown.document is None or asks_on_each_run(shown.document),
             asks_above=when.above,
-            number_unused=when.why_unused,
+            asks_note=when.note,
         )
 
     async def makers(self, subject_ids: Sequence[str]) -> dict[str, UserId]:
