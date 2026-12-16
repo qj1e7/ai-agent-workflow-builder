@@ -100,7 +100,7 @@ async def test_our_read_block_tries_a_move_it_couldn_t_read_again_and_says_it_mo
     answer = read_answer(await facts.sources.read(GITHUB_RELEASES, "facebook/react", None))
 
     assert answer == TryLater(
-        "GitHub says that repository moved, but its new address couldn’t be read."
+        "GitHub says that repository moved, but its new address couldn’t be read.", shown=True
     )
 
 
