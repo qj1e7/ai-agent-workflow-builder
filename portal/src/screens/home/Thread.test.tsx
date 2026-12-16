@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import drafting from '../../../../contracts/fixtures/builder/drafted.drafting.json'
+import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
 import notDrafted from '../../../../contracts/fixtures/builder/drafted.not-drafted.json'
 import editChoices from '../../../../contracts/fixtures/planner/answer.edit.choices.json'
 import question from '../../../../contracts/fixtures/planner/answer.question.json'
@@ -188,6 +189,34 @@ describe('a draft the Planner started', () => {
     expect(crosses).toContain('Can’t do: “Colour them by team” I didn’t follow this part.')
     expect(crosses, 'a part it does is no cross').not.toContain('Every Friday at 5pm')
     expect(html.indexOf('Each part of your request'), 'above the card').toBeLessThan(html.indexOf('Drafting it as an n8n workflow'))
+  })
+
+  it.each([
+    ['once it is drafted', { ...(ready as DraftedWorkflowView), revision: 1 }],
+    ['while a change to it is drafted', { ...(drafting as DraftedWorkflowView), revision: 2 }],
+  ])('gives way to one line that says what to check %s, since the drafter may have built the part', (_when, view) => {
+    const typed = 'Every Friday, post each ticket in Slack, and ask an Approver only above 22 records.'
+    const parts: PlannerReply['parts'] = [
+      { text: 'post each ticket in Slack', mark: 'cant', reason: 'cant_do', note: 'I can’t put results in Slack.', choices: [] },
+      { text: 'ask an Approver only above 22 records', mark: 'cant', reason: 'not_followed', note: null, choices: [] },
+    ]
+    let thread = threadReducer(EMPTY, { type: 'sent', text: typed, chat: 'c1', at: Date.now() })
+    thread = threadReducer(thread, { type: 'answered', reply: { trace_id: null, answer: 'draft_started', drafted_id: view.drafted_id, refused: null, parts }, typed })
+    const session = createDevSession(null)
+    const client = new QueryClient()
+    client.setQueryData(draftedKey(session.cacheScope(), view.drafted_id), view)
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <Thread thread={thread} now={new Date()} page={{ ask: () => undefined, edit: () => undefined, box: () => undefined }} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(text(html)).toContain('The Planner wasn’t sure about “post each ticket in Slack” and “ask an Approver only above 22 records”. Check that the steps cover them.')
+    expect(html).not.toContain('Each part of your request')
+    expect(text(html)).not.toContain('I can’t put results in Slack.')
   })
 
   it('draws no crosses above a draft the drafter couldn’t make, so its card says why once, with one Ask the team', () => {

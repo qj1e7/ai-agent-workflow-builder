@@ -692,6 +692,8 @@ New words: none on the card. On the drafted workflow's page, the app's own "Left
 
 Changed 16 Dec 2026, with the number on an Ask an Approver step (ADR 0070, section 5): on a drafted workflow's page that line now reads "The Planner wasn’t sure about “Colour them by team”. Check that the steps cover it." The drafter reads the whole request, so it may have built the part. The old words told a person that "asks an Approver only above 22 records" was missing from a workflow whose step asked only above 22. A card from our blocks keeps "Left out", which is true there.
 
+The chat follows, as the team lead chose on 16 Dec 2026. While the first draft is being made, the crosses stand above its card as before. Once it is ready they give way to the same line, with each part named: "The Planner wasn’t sure about “post each ticket in Slack” and “ask an Approver only above 22 records”. Check that the steps cover them." Before, the chat said "I can’t put results in Slack" above a draft that posts in Slack. When the Planner crossed every part, the line says "The Planner wasn’t sure about the request. Check that the steps cover it.", here and on the workflow's page, so it never repeats the whole request. The line stays while a change to the draft is made. It has no Ask the team of its own, since Ask for a change on the card is the next step.
+
 ## A live workflow stays on the approved repository, 13 Dec 2026 (I18)
 
 A live workflow reads the GitHub repository that was approved, by the id GitHub gives it, which stays the same through a rename or a move to another owner (ADR 0065).

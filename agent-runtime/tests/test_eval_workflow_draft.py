@@ -5,6 +5,7 @@ mounts contracts/ into the test image, where it is /contracts."""
 
 import json
 from collections.abc import Mapping
+from itertools import pairwise
 from typing import Any
 
 import evals.workflow_draft as workflow_draft
@@ -14,6 +15,7 @@ from evals.jobs import Answer
 from evals.runner import jobs_chosen, run_case
 from evals.workflow_draft import (
     WORKFLOW_DRAFT,
+    WORKFLOW_DRAFT_ASKS,
     WORKFLOW_DRAFT_KNOWLEDGE,
     WORKFLOW_DRAFT_LONG,
     WORKFLOW_DRAFT_LONG_KNOWLEDGE,
@@ -30,6 +32,7 @@ from agent_runtime.catalogue import NotInCatalogue
 from agent_runtime.contract import (
     PlanBlock,
     PlanSetting,
+    PlanWire,
     SettingPlace,
     WorkflowDrafted,
     WorkflowNotDrafted,
@@ -369,6 +372,61 @@ def test_what_waits_for_later_steps_is_named_not_scored():
         c.name for c in score(case, ask(looked_then(reference_with("access-change")), case))
     ]
     assert waiting(CASES["release-check"]) == []
+
+
+ASK = {"type": "CUSTOM.wabAskForYes", "version": 1}
+COMMENT = {
+    "name": "Add the comment",
+    "type": "n8n-nodes-base.jira",
+    "version": 1,
+    "parameters": {"resource": "issueComment", "operation": "add"},
+}
+WORDS = {"name": "Word the comment", "type": "n8n-nodes-base.set", "version": 3, "parameters": {}}
+
+
+def asking(order: list[Json], name: str = "Ask an Approver", **parameters: Any) -> Answer:
+    """A plan whose blocks run in this order, with the step wherever "ask" stands."""
+    step = {"name": name, "parameters": {"approvers": 1, **parameters}, **ASK}
+    blocks = [step if block == {"ask": True} else block for block in order]
+    wires = [
+        PlanWire(
+            from_block=a["name"],
+            exit="Yes" if a is step else "main",
+            to_block=b["name"],
+            exit_index=0,
+            input_index=0,
+        )
+        for a, b in pairwise(blocks)
+    ]
+    plan = WorkflowPlan(
+        name="Nudge",
+        blocks=[PlanBlock.model_validate(b) for b in blocks],
+        wires=wires,
+        settings=[],
+    )
+    result = WorkflowDrafted(plan=plan, catalogue=catalogue().image, sent_back=[], turns=1)
+    return Answer(result, result.model_dump_json(), None)
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        (asking([WORDS, {"ask": True}, COMMENT]), None),
+        (asking([{"ask": True}, WORDS, COMMENT]), "Word the comment is after Yes"),
+        (asking([WORDS, {"ask": True}, COMMENT], askAbove=50), None),
+        (
+            asking([WORDS, {"ask": True}, COMMENT], name="Ask above 50 tickets"),
+            "“Ask above 50 tickets” says when it asks",
+        ),
+        (asking([WORDS, {"ask": True}, COMMENT], name="Ask 2 Approvers"), None),
+        (asking([WORDS, COMMENT]), "no Ask an Approver step"),
+        (asking([WORDS, COMMENT, {"ask": True}]), "nothing after Yes"),
+    ],
+)
+def test_a_step_the_platform_can_t_count_at_is_caught(answer: Answer, why: str | None):
+    case = next(c for c in WORKFLOW_DRAFT_ASKS.cases() if c.id == "comment-worked-out")
+    broken = failed(score(case, answer))
+    assert broken.get("the_step_can_count") == why
 
 
 def test_a_run_of_every_job_leaves_the_drafter_out_unless_named():

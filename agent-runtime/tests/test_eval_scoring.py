@@ -309,6 +309,7 @@ def test_every_job_is_registered_once() -> None:
         "workflow_draft_long",
         "workflow_draft_knowledge",
         "workflow_draft_long_knowledge",
+        "workflow_draft_asks",
         "troubleshoot",
         "scenario_writer",
         "scenario_explainer",
@@ -956,6 +957,7 @@ def test_only_the_jobs_named_in_eval_jobs_run():
         "workflow_draft_long",
         "workflow_draft_knowledge",
         "workflow_draft_long_knowledge",
+        "workflow_draft_asks",
     }
     assert jobs_chosen({}) == tuple(j for j in JOBS if j.name not in named_only)
     with pytest.raises(ValueError, match="no job: nope"):

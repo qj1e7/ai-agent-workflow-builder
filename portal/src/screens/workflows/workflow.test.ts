@@ -1026,9 +1026,19 @@ describe('leftOutWords', () => {
   })
 
   it('never says a drafted workflow lacks a part, since the drafter may have built it', () => {
-    expect(leftOutWords({ agents: [], left_out: [] })).toBeNull()
-    expect(leftOutWords({ agents: [], left_out: ['asks an Approver only above 22 records'] })).toBe('The Planner wasn’t sure about “asks an Approver only above 22 records”. Check that the steps cover it.')
-    expect(leftOutWords({ agents: [], left_out: ['in Slack', 'by team'] })).toBe('The Planner wasn’t sure about “in Slack” and “by team”. Check that the steps cover them.')
+    const instruction = 'Every Friday at 5pm, find old bugs in MOCK, post each one in Slack by team, and asks an Approver only above 22 records'
+    expect(leftOutWords({ agents: [], left_out: [], instruction })).toBeNull()
+    expect(leftOutWords({ agents: [], left_out: ['asks an Approver only above 22 records'], instruction })).toBe('The Planner wasn’t sure about “asks an Approver only above 22 records”. Check that the steps cover it.')
+    expect(leftOutWords({ agents: [], left_out: ['in Slack', 'by team'], instruction })).toBe('The Planner wasn’t sure about “in Slack” and “by team”. Check that the steps cover them.')
+  })
+
+  it('names the request once when the Planner crossed every part of it', () => {
+    const parts = ['Every Monday check langchain-ai/langgraph for a new release', 'post each release in Slack', 'ask an Approver only above 22 records']
+    const instruction = `${parts[0] ?? ''}, ${parts[1] ?? ''}, and ${parts[2] ?? ''}.`
+    const whole = 'The Planner wasn’t sure about the request. Check that the steps cover it.'
+    expect(leftOutWords({ agents: [], left_out: parts, instruction })).toBe(whole)
+    expect(leftOutWords({ agents: [], left_out: [instruction], instruction })).toBe(whole)
+    expect(leftOutWords({ agents: [], left_out: parts.slice(1), instruction })).toContain('“post each release in Slack” and “ask an Approver only above 22 records”')
   })
 })
 
