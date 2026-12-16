@@ -245,6 +245,8 @@ _RULES: Final = (
     "for no approval on each run: then leave it out. The Approvers see the items that reach it, "
     "and its Yes exit passes those items on. A block after the Yes exit reads only $json or "
     "$input, never $('a block before the step').\n"
+    "- Name that block Ask an Approver. Never put a number of records in its name, even when the "
+    "person's words give one: the person sets on the card when it asks, and can change it.\n"
     "- Its approvers parameter is 1 or 2. Two means two different Approvers, one after the "
     "other. Two steps of 1 in a row are not two different Approvers, so use one step set to 2. "
     "For a change to who has access, such as removing people from a group or changing their "

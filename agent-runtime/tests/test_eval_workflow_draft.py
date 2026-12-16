@@ -384,9 +384,9 @@ COMMENT = {
 WORDS = {"name": "Word the comment", "type": "n8n-nodes-base.set", "version": 3, "parameters": {}}
 
 
-def asking(order: list[Json], **parameters: Any) -> Answer:
+def asking(order: list[Json], name: str = "Ask an Approver", **parameters: Any) -> Answer:
     """A plan whose blocks run in this order, with the step wherever "ask" stands."""
-    step = {"name": "Ask an Approver", "parameters": {"approvers": 1, **parameters}, **ASK}
+    step = {"name": name, "parameters": {"approvers": 1, **parameters}, **ASK}
     blocks = [step if block == {"ask": True} else block for block in order]
     wires = [
         PlanWire(
@@ -413,7 +413,12 @@ def asking(order: list[Json], **parameters: Any) -> Answer:
     [
         (asking([WORDS, {"ask": True}, COMMENT]), None),
         (asking([{"ask": True}, WORDS, COMMENT]), "Word the comment is after Yes"),
-        (asking([WORDS, {"ask": True}, COMMENT], askAbove=50), "Ask an Approver holds a number"),
+        (asking([WORDS, {"ask": True}, COMMENT], askAbove=50), None),
+        (
+            asking([WORDS, {"ask": True}, COMMENT], name="Ask above 50 tickets"),
+            "“Ask above 50 tickets” says when it asks",
+        ),
+        (asking([WORDS, {"ask": True}, COMMENT], name="Ask 2 Approvers"), None),
         (asking([WORDS, COMMENT]), "no Ask an Approver step"),
         (asking([WORDS, COMMENT, {"ask": True}]), "nothing after Yes"),
     ],

@@ -283,17 +283,20 @@ KEEPS_THE_COUNT: Final = frozenset(
 write over the id a change goes to, so it belongs before it."""
 COUNTED_CHANGES: Final = frozenset({"n8n-nodes-base.jira", "n8n-nodes-base.slack"})
 """The cases' own changes, each of which makes one record for each item."""
+SAYS_WHEN: Final = re.compile(r"\b(?:above|over|more|limit)\b|\d(?! Approvers\b)", re.IGNORECASE)
 
 
 def uncounted_after_yes(plan: WorkflowPlan) -> list[str]:
-    """Why the platform couldn't count what an Ask an Approver step lets on: it holds a number the
-    drafter wrote, or Yes leads to something other than a change that makes one record for each
-    item. The platform's own reading is `ask_number.py`, which this doesn't share."""
+    """Why the platform couldn't count what an Ask an Approver step lets on, as when Yes leads to
+    something other than a change that makes one record for each item. A name that says above how
+    many it asks fails too, since the person may set another number. A number in the step itself is
+    fine: the card asks about it. The platform's own reading is `ask_number.py`, which this doesn't
+    share."""
     blocks = {block.name: block for block in plan.blocks}
     asks = [block for block in plan.blocks if block.type == ASK_AN_APPROVER]
     if not asks:
         return ["no Ask an Approver step"]
-    found = [f"{block.name} holds a number" for block in asks if "askAbove" in block.parameters]
+    found = [f"“{block.name}” says when it asks" for block in asks if SAYS_WHEN.search(block.name)]
     ahead = [
         w.to_block for a in asks for w in plan.wires if (w.from_block, w.exit) == (a.name, "Yes")
     ]
