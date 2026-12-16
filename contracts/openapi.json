@@ -6274,7 +6274,7 @@
           },
           "too_few": {
             "default": false,
-            "description": "Fewer than two people could approve it, so it can't be sent, and why_not_deploy says who could.",
+            "description": "Fewer people could approve it than it needs, so it can't be sent, and why_not_deploy says so.",
             "title": "Too Few",
             "type": "boolean"
           }

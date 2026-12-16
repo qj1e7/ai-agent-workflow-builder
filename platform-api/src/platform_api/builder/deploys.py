@@ -649,11 +649,14 @@ class Deploys:
 
     async def enough(self, needs: Needs, parties: Collection[UserId]) -> Needs:
         """The same, saying why it can't be sent when fewer people could approve it than it
-        needs. Asked only of a version that needs two, as ADR 0069 keeps at least two Approvers."""
-        if needs.approvers < TWO:
+        needs. At least two people are always Approvers (ADR 0069), but its maker and whoever
+        presses can be those two, and then not even one is left (ADR 0076)."""
+        if needs.approvers == 0:
             return needs
         could = await self._approvals.could_approve(parties)
-        return needs if len(could) >= TWO else replace(needs, too_few=too_few(could))
+        if len(could) >= needs.approvers:
+            return needs
+        return replace(needs, too_few=too_few(could) if needs.approvers == TWO else NOBODY_ELSE)
 
     async def to_go_back(self, document: Mapping[str, Any], record: Deploy | None) -> Needs | None:
         """What going back to an earlier version needs, when Roll back can't put it back at once:
@@ -2073,6 +2076,9 @@ def approvers_for(choice: ApprovalChoice, level: RiskLevel, again: bool) -> int:
         return TWO
     reads = choice == "ask_by_risk" and level == "reads_and_reports"
     return 0 if reads and not again else 1
+
+
+NOBODY_ELSE: Final = "Nobody else can approve this. Ask an Admin to add an Approver."
 
 
 def too_few(could: Sequence[str]) -> str:

@@ -491,6 +491,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "by-risk",
             "deployed-reads",
             "too-few-approvers",
+            "nobody-else",
         )
     },
     "builder/drafted.answer.link.json": TypeAdapter(DraftAnswerIn),

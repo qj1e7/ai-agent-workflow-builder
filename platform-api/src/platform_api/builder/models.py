@@ -972,8 +972,8 @@ class DeployNeedsView(WireModel):
     )
     too_few: bool = Field(
         default=False,
-        description="Fewer than two people could approve it, so it can't be sent, and "
-        "why_not_deploy says who could.",
+        description="Fewer people could approve it than it needs, so it can't be sent, and "
+        "why_not_deploy says so.",
     )
 
 
