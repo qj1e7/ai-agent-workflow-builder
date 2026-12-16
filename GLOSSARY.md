@@ -108,7 +108,7 @@ A version of a workflow that went live through Deploy to live, or that one of th
 _Avoid_: Approved version (approval may be off), live version, stored version
 
 **Deploy approval**:
-An Approver's approval of one Deploy to live, bound to that exact version. An Approver who is not a party decides it, and a high-risk version needs two different ones, one after the other (ADR 0070). Each decides on its approval page, or with Approve and deploy on its Teams card, after reading what the workflow reads, what it changes and its risk notes (ADR 0061).
+An Approver's approval of one Deploy to live, bound to that exact version. An Approver who is not a party decides it, and a high-risk version needs two different ones, one after the other (ADR 0070). Each decides on its approval page, after reading what the workflow reads, what it changes and its risk notes (ADR 0061). Approve and deploy on a Teams card isn't built (ADR 0075, proposed).
 _Avoid_: Set-up approval, one-time check, sign-off
 
 **Approval control**:
@@ -443,8 +443,12 @@ The card on Settings, Systems where any Operator sets where the platform's own c
 _Avoid_: Teams webhook, Teams connection (Microsoft Teams is n8n's own Teams block, a separate system)
 
 **Approval card**:
-The Adaptive Card the platform posts in Teams for each approval request: what would be written, what the agents found, and who can decide. Its button, Open in AI Workflow Builder, opens the approval page, where the Approver decides. A deploy approval's card also has Approve and deploy, shown only to an Approver who may decide (ADR 0061). Once decided, it shows who approved or declined. The practice copy shows the same card.
+The Adaptive Card the platform posts in Teams for each approval request: what would be written, what the agents found, and who can decide. Its button, Open in AI Workflow Builder, opens the approval page, where the Approver decides. Once decided, the practice copy's card shows who approved or declined, and a real channel gets an outcome card. Approve and deploy on a deploy approval's card isn't built (ADR 0061, ADR 0075).
 _Avoid_: Teams message, notification
+
+**Decision card**:
+What an approval request says to the person who decides, the same lines in the app and in Teams: what will happen, what changed, the risk and why, how many records, who decides, and until when. Code writes those lines. An AI summary sits under them in its own box, as help and never the check (ADR 0075, proposed).
+_Avoid_: Approval summary, request form
 
 **Not checked**:
 The line on an approval that names what the run could not check, such as software it couldn't read or security advisories the platform can't read yet. It tells the Approver what their approval does not cover. On a live check, it marks a write the platform can't ask about, such as one to a system with no check yet or a value picked while the run runs (ADR 0067).
@@ -480,6 +484,14 @@ _Avoid_: Assignee, reviewer
 **Escalation**:
 Asking a step's backup because the first Approver has not answered in time. It changes who is asked, never who may decide.
 _Avoid_: Reassignment, handover
+
+**Backup Approver**:
+An Approver whom an Admin marks to be asked only when nobody else has answered. They may decide from the start like any Approver, and are never asked about their own work (ADR 0076, proposed).
+_Avoid_: Deputy, delegate, stand-in
+
+**Reminder**:
+A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076, proposed).
+_Avoid_: Nudge, chaser, escalation
 
 **Expired request**:
 An approval request that nobody answered in time. Nothing is written, as when it is declined, and it never approves itself.
