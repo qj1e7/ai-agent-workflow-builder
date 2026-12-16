@@ -1,0 +1,104 @@
+Terraform v1.16.5
+ok    accepted  Entra values, no keys URL, no GitHub token
+ok    accepted  a keys URL
+ok    accepted  a GitHub token
+ok    accepted  the first people, the Operator also an Approver
+ok    accepted  the first people with spaces and capitals
+ok    accepted  the first Admins on their own
+ok    accepted  n8n's editor open to every address
+ok    accepted  n8n's editor open to one address
+ok    accepted  n8n editor addresses and a range, with spaces
+ok    accepted  n8n editor addresses kept while the editor is closed
+ok    accepted  other inside ranges for n8n
+ok    accepted  a Teams webhook and channel
+ok    accepted  a Tell flow and its email list
+ok    accepted  the team's email list alone, a plain setting
+ok    accepted  a Data Center Jira
+ok    accepted  a Cloud Jira with its email
+ok    accepted  a Jira address with a port and a path
+ok    accepted  a Jira browse address and another project
+ok    accepted  another team time zone
+ok    accepted  UTC as the team time zone
+ok    accepted  the AI-led Planner
+ok    refused  issuer over http: oidc_issuer must be an https URL with a host and no query or fragment, made of letters, digits and . _ ~ : / % -. 
+ok    refused  issuer with no host: oidc_issuer must be an https URL with a host and no query or fragment, made of letters, digits and . _ ~ : / % -. 
+ok    refused  issuer with a query: oidc_issuer must be an https URL with a host and no query or fragment, made of letters, digits and . _ ~ : / % -. 
+ok    refused  issuer with a fragment: oidc_issuer must be an https URL with a host and no query or fragment, made of letters, digits and . _ ~ : / % -. 
+ok    refused  issuer with a quote: oidc_issuer must be an https URL with a host and no query or fragment, made of letters, digits and . _ ~ : / % -. 
+ok    refused  issuer on two lines: oidc_issuer must be an https URL with a host and no query or fragment, made of letters, digits and . _ ~ : / % -. 
+ok    refused  issuer not set: oidc_issuer must be an https URL with a host and no query or fragment, made of letters, digits and . _ ~ : / % -. 
+ok    refused  keys URL over http: oidc_jwks_url must be empty, or an https URL with a host and no query or fragment, made of letters, digits and . _ ~ : / % -. 
+ok    refused  keys URL with a query: oidc_jwks_url must be empty, or an https URL with a host and no query or fragment, made of letters, digits and . _ ~ : / % -. 
+ok    refused  audience not set: oidc_audience is not set. platform-api refuses to start without it. 
+ok    refused  Teams webhook over http: teams_webhook_url must be empty, or the https address Teams Workflows gave, with no spaces. 
+ok    refused  Tell flow over http: teams_tell_webhook_url must be empty, or the https address the Tell flow gave, with no spaces. 
+ok    refused  Tell flow with no email list: teams_tell_webhook_url needs tell_email_to, the team's email list. 
+ok    refused  email list with a name in it: Each address in tell_email_to must be an email, separated by commas. 
+ok    refused  Teams channel on two lines: teams_channel must be empty, or a channel name of at most 100 characters on one line. 
+ok    refused  a zone written as words: team_time_zone must be a time zone name, such as Asia/Singapore or Europe/London. 
+ok    refused  a zone written as an offset: team_time_zone must be a time zone name, such as Asia/Singapore or Europe/London. 
+ok    refused  a Planner that doesn't exist: planner_mode must be rules or ai_led. 
+ok    refused  audience as the api:// URI: oidc_audience is platform-api's Application (client) ID, not its api:// Application ID URI. Entra puts the client ID in the tokens' aud claim. 
+ok    refused  client ID not set: oidc_client_id must be set, and may only hold letters, digits and . _ -. The Portal refuses to start otherwise. 
+ok    refused  client ID with a space: oidc_client_id must be set, and may only hold letters, digits and . _ -. The Portal refuses to start otherwise. 
+ok    refused  client ID with a quote: oidc_client_id must be set, and may only hold letters, digits and . _ -. The Portal refuses to start otherwise. 
+ok    refused  client ID on two lines: oidc_client_id must be set, and may only hold letters, digits and . _ -. The Portal refuses to start otherwise. 
+ok    refused  scope not set: oidc_scope must be scopes separated by single spaces, made of letters, digits and . _ : / -. The Portal refuses to start otherwise. oidc_scope must include openid. The Portal refuses to start without it. 
+ok    refused  scope without openid: oidc_scope must include openid. The Portal refuses to start without it. 
+ok    refused  scope with openidx only: oidc_scope must include openid. The Portal refuses to start without it. 
+ok    refused  scope with a quote: oidc_scope must be scopes separated by single spaces, made of letters, digits and . _ : / -. The Portal refuses to start otherwise. 
+ok    refused  scope with two spaces: oidc_scope must be scopes separated by single spaces, made of letters, digits and . _ : / -. The Portal refuses to start otherwise. 
+ok    refused  scope on two lines: oidc_scope must be scopes separated by single spaces, made of letters, digits and . _ : / -. The Portal refuses to start otherwise. 
+ok    refused  an Operator and no Approvers: first_operator and first_approvers go together: one email, and two emails separated by a comma. 
+ok    refused  Approvers and no Operator: first_operator and first_approvers go together: one email, and two emails separated by a comma. 
+ok    refused  one Approver: first_approvers must name two different people, separated by a comma, so nobody has to approve their own work. 
+ok    refused  three Approvers: first_approvers must name two different people, separated by a comma, so nobody has to approve their own work. 
+ok    refused  the same Approver twice: first_approvers must name two different people, separated by a comma, so nobody has to approve their own work. 
+ok    refused  an Approver that is not an email: Each address in first_approvers must be an email. 
+ok    refused  an Operator that is not an email: first_operator must be empty or one email address. 
+ok    refused  one Admin: first_admins must name two different people, separated by a comma, because at least two people must be Admins. 
+ok    refused  three Admins: first_admins must name two different people, separated by a comma, because at least two people must be Admins. 
+ok    refused  the same Admin twice: first_admins must name two different people, separated by a comma, because at least two people must be Admins. 
+ok    refused  an Admin that is not an email: Each address in first_admins must be an email. 
+ok    refused  an n8n editor address that is a name: Each entry in n8n_editor_allowed_ips must be an IPv4 address, such as 203.0.113.7, or a range of /16 or narrower, such as 198.51.100.0/24. 
+ok    refused  an n8n editor address past 255: Each entry in n8n_editor_allowed_ips must be an IPv4 address, such as 203.0.113.7, or a range of /16 or narrower, such as 198.51.100.0/24. 
+ok    refused  an n8n editor address with a leading zero: Each entry in n8n_editor_allowed_ips must be an IPv4 address, such as 203.0.113.7, or a range of /16 or narrower, such as 198.51.100.0/24. 
+ok    refused  an IPv6 n8n editor address: Each entry in n8n_editor_allowed_ips must be an IPv4 address, such as 203.0.113.7, or a range of /16 or narrower, such as 198.51.100.0/24. 
+ok    refused  an n8n editor prefix past 32: Each entry in n8n_editor_allowed_ips must be an IPv4 address, such as 203.0.113.7, or a range of /16 or narrower, such as 198.51.100.0/24. 
+ok    refused  the whole internet for n8n's editor: Each entry in n8n_editor_allowed_ips must be an IPv4 address, such as 203.0.113.7, or a range of /16 or narrower, such as 198.51.100.0/24. n8n_editor_allowed_ips must hold public addresses. Addresses such as 10.x, 172.16.x to 172.31.x, 192.168.x and 100.64.x to 100.127.x are inside a network, so Azure never sees them. Use the address that a "what is my IP" page shows. 
+ok    refused  an n8n editor range wider than /16: Each entry in n8n_editor_allowed_ips must be an IPv4 address, such as 203.0.113.7, or a range of /16 or narrower, such as 198.51.100.0/24. 
+ok    refused  an n8n editor range that starts mid-range: A range in n8n_editor_allowed_ips must start at its first address, such as 198.51.100.0/24, not 198.51.100.7/24. 
+ok    refused  a home network address for n8n's editor: n8n_editor_allowed_ips must hold public addresses. Addresses such as 10.x, 172.16.x to 172.31.x, 192.168.x and 100.64.x to 100.127.x are inside a network, so Azure never sees them. Use the address that a "what is my IP" page shows. 
+ok    refused  an inside address for n8n's editor: n8n_editor_allowed_ips must hold public addresses. Addresses such as 10.x, 172.16.x to 172.31.x, 192.168.x and 100.64.x to 100.127.x are inside a network, so Azure never sees them. Use the address that a "what is my IP" page shows. 
+ok    refused  a good n8n editor address and a bad one: n8n_editor_allowed_ips must hold public addresses. Addresses such as 10.x, 172.16.x to 172.31.x, 192.168.x and 100.64.x to 100.127.x are inside a network, so Azure never sees them. Use the address that a "what is my IP" page shows. 
+ok    refused  an inside range that is a word: Each entry in n8n_internal_allowed_cidrs must be an IPv4 address or a range of /16 or narrower, such as 100.100.0.0/17. 
+ok    refused  an inside range wider than /16: Each entry in n8n_internal_allowed_cidrs must be an IPv4 address or a range of /16 or narrower, such as 100.100.0.0/17. 
+ok    refused  an inside range that starts mid-range: A range in n8n_internal_allowed_cidrs must start at its first address, such as 100.100.0.0/17, not 100.100.0.51/17. 
+ok    refused  a Jira over http: jira_base_url must be empty, or an https URL: a host of letters, digits, . and -, an optional port, and a path of letters, digits and . _ ~ : / % -, with no query or fragment. 
+ok    accepted  a Confluence with its token and pages
+ok    accepted  a Confluence that borrows Jira's token
+ok    refused  a Confluence over http: confluence_base_url must be empty, or an https URL: a host of letters, digits, . and -, an optional port, and a path of letters, digits and . _ ~ : / % -, with no query or fragment. 
+ok    refused  a Confluence with no token: confluence_api_token must be set when confluence_base_url is, unless Jira on the same site lends its token. 
+ok    refused  a Confluence with no pages: confluence_pages must list the pages as id=title, separated by a semicolon, such as 123456=Software inventory, when confluence_base_url is set. 
+ok    refused  a Confluence page with no id: confluence_pages must list the pages as id=title, separated by a semicolon, such as 123456=Software inventory, when confluence_base_url is set. 
+ok    refused  a Jira with no token: jira_api_token must be set when jira_base_url is. 
+ok    refused  a Jira flavor that is not one: jira_api_flavor must be datacenter or cloud. 
+ok    refused  a Cloud Jira with no email: jira_email must be set for a Cloud Jira. 
+ok    refused  a Jira browse address with no key: jira_browse_url must be empty, or an http or https address with {key} in its path, such as https://jira.example.com/browse/{key}, with no query or fragment. 
+ok    refused  a Jira browse address with a query: jira_browse_url must be empty, or an http or https address with {key} in its path, such as https://jira.example.com/browse/{key}, with no query or fragment. 
+ok    refused  a Jira browse host with an underscore: jira_browse_url must be empty, or an http or https address with {key} in its path, such as https://jira.example.com/browse/{key}, with no query or fragment. 
+ok    refused  a Jira browse address with no path: jira_browse_url must be empty, or an http or https address with {key} in its path, such as https://jira.example.com/browse/{key}, with no query or fragment. 
+ok    refused  a Jira host with an underscore: jira_base_url must be empty, or an https URL: a host of letters, digits, . and -, an optional port, and a path of letters, digits and . _ ~ : / % -, with no query or fragment. 
+ok    refused  a project key in small letters: watchlist_jira_project must be a Jira project key: a capital letter, then 1 or more capital letters, digits or underscores. 
+ok    refused  a one-letter project key: watchlist_jira_project must be a Jira project key: a capital letter, then 1 or more capital letters, digits or underscores. 
+ok    accepted  Langfuse on with its owner, Entra app and deployer
+ok    refused  Langfuse on with no deployer: deploy_principal_object_id must be the deploy identity's object ID, a GUID, when langfuse_enabled is true. 
+ok    accepted  the team's addresses for Langfuse, with spaces
+ok    accepted  an email for Langfuse's alerts
+ok    refused  Langfuse on with no owner: langfuse_owner_email must be one email address when langfuse_enabled is true. 
+ok    refused  Langfuse on with no Entra app: langfuse_entra_client_id must be an Application (client) ID, such as 11111111-2222-3333-4444-555555555555, when langfuse_enabled is true. 
+ok    refused  Langfuse on with an issuer outside Entra: Langfuse's Entra app takes its tenant from oidc_issuer, which must then be https://login.microsoftonline.com/<tenant-id>/v2.0. 
+ok    refused  a home network address for Langfuse: langfuse_allowed_ips must hold public addresses. Addresses such as 10.x, 172.16.x to 172.31.x, 192.168.x and 100.64.x to 100.127.x are inside a network, so Azure never sees them. Use the address that a "what is my IP" page shows. 
+ok    refused  the whole internet for Langfuse: Each entry in langfuse_allowed_ips must be an IPv4 address, such as 203.0.113.7, or a range of /16 or narrower, such as 198.51.100.0/24. langfuse_allowed_ips must hold public addresses. Addresses such as 10.x, 172.16.x to 172.31.x, 192.168.x and 100.64.x to 100.127.x are inside a network, so Azure never sees them. Use the address that a "what is my IP" page shows. 
+ok    refused  an alert email that is a name: langfuse_alert_email must be empty or one email address. 
+check-variables.sh: all cases behaved as expected
