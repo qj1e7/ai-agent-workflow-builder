@@ -1,0 +1,102 @@
+# The AI usage page
+
+Issue #520. An Admin sees how many AI calls each workflow made in a month and what they cost. The numbers come from Langfuse, which already records the calls (ADR 0050). The platform counts nothing again.
+
+This page records what Langfuse knows today, what it doesn't, and what we decided. We checked it on 17 Dec 2026 against the source, the API reference and the price list of Langfuse 4.80.0, the version `deploy/compose.yaml` pins. We also read the traces our own code makes with the Langfuse Python SDK 5.2.0 and a fake model. We didn't check it against a running Langfuse, so do that once before you trust the page on a new deployment. [How to check it](#how-to-check-it-on-a-real-langfuse) says how.
+
+## Does Langfuse know the price of our models?
+
+For a model called by its plain name, yes. For a name with the gateway's `azure_ai/` in front, no.
+
+Langfuse matches the model name a trace carries against patterns in its own price list, and works out the cost from the tokens when it stores the call. A trace carries the name in the provider's answer, which can differ from the name picked in Settings.
+
+| Model name on the trace | Priced by Langfuse 4.80.0 |
+|---|---|
+| `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5-5`, `claude-haiku-4-5-20251001`, `claude-sonnet-4-6` | Yes |
+| `anthropic/claude-…`, `global.anthropic.claude-…` | Yes |
+| `gpt-5-mini`, `gpt-5.4-mini`, `openai/gpt-5.2`, `gemini-2.5-flash`, `gemini-3-flash-preview` | Yes |
+| `azure_ai/claude-haiku-5-5` and every other `azure_ai/…` name | No |
+| `azure/…`, `bedrock/…`, `vertex_ai/…`, `models/gemini-…` | No |
+| A Claude 5.5 name with a date after it, such as `claude-sonnet-5-5-20260929` | No |
+| Any Qwen model | No |
+
+The AI Singapore gateway served both kinds in our own tests: `claude-sonnet-5-5` on 15 Nov 2026, and `azure_ai/claude-haiku-5-5` in the model bake-off. The Planner runs on `claude-sonnet-5-5` (ADR 0048), so its calls have a cost today.
+
+The gateway publishes no prices. Langfuse uses the maker's list price, so every cost is an estimate, in US dollars. It is not the bill.
+
+### What to add for a model with no price
+
+Add a model definition in Langfuse. It is data in Langfuse's own database, not code or configuration in this repo, so it has to be added on each deployment.
+
+- **By a person.** In Langfuse, open Settings, then Models, and add a definition with a match pattern such as `(?i)^azure_ai/claude-haiku-5-5$`, the unit `TOKENS`, and the prices per token for input, output, cache write and cache read.
+- **By a step that is safe to run again.** Read `GET /api/public/models`, and send `POST /api/public/models` only for a pattern that isn't there. ADR 0050 plans a setup script for the score configs. That script is the place for it. It isn't built, and this change doesn't build it.
+
+A definition counts only for calls stored after it was added. Earlier calls keep no cost, and the page goes on saying so.
+
+The page names each model with no price, so an Admin knows which definition to add.
+
+ADR 0032 expected a price list in git for this page. Langfuse came later and has a list of its own, so the platform keeps none.
+
+## What ties a call to a workflow
+
+No new trace field is needed. Each call carries its trace's name and session.
+
+| Trace name | Session | What the page shows |
+|---|---|---|
+| `agent-run` | Our run id | The workflow. The platform looks the run up in its own database. |
+| `planner-turn` | The chat's id | "Planner chat", a line of its own. Most chats happen before a workflow exists. |
+| Anything else | | "Not tied to a workflow", a line of its own |
+
+A run the platform doesn't know, such as one from before a restore, also goes under "Not tied to a workflow". Nothing is spread across the workflows, and nothing is left out of the total.
+
+## What Langfuse never sees
+
+The agent runtime traces the Planner's chat and the AI steps of a run. These model calls have no trace today, so neither Langfuse nor the page has them:
+
+- drafting a workflow, choosing its agents and drafting an agent card
+- explaining a workflow
+- practising a workflow, and explaining the result
+- finding a fix, a refinement, or the cause of a failed run
+- the Software watchlist's summaries
+- the test when an Admin saves a model
+- n8n's own AI blocks, which call the model without the agent runtime
+
+Drafting is likely to cost more than chatting, so the real spend is higher than the page shows. The page says this under the table. To count these calls, the agent runtime must trace them. That change starts a paid check, so it is left to its own issue.
+
+## How the page stays honest
+
+- **Langfuse is off.** It is off by default on Azure. The page says AI calls aren't counted on this platform, and shows no table and no zero.
+- **Langfuse doesn't answer.** The page says so, with Try again. A failed read is never kept, so Try again asks Langfuse again.
+- **A call with no cost.** The page counts it: "Cost not known for 12 calls". It never shows US$0.00 for it. Langfuse gives no cost to a model it has no price for, and to a call that failed.
+- **The month is still going.** The month reads "December 2026, so far".
+- **The month started before the first call Langfuse has.** The page says "Langfuse has no calls from before 14 November 2026." This covers a month before tracing was switched on, and a month whose oldest traces are gone. ADR 0050 keeps traces for 60 days, so once its nightly job is built, only the last two months are whole.
+
+Langfuse adds up costs for a group of calls, and it can't say which calls in the group had none. A group is one run or one chat, with one model. When the cheapest call in a group cost nothing, the platform counts the whole group as not known. The total still holds every cost Langfuse worked out, so it equals Langfuse's own total. The difference shows only for a run or chat that was going on while a price was added.
+
+Tokens written to Anthropic's cache count twice in the tokens read. The SDK reports them under two names that both contain "input", and Langfuse adds up every such name. The cost isn't affected, because Langfuse prices only one of the two.
+
+## What the platform reads, and what it doesn't
+
+`GET /api/v1/settings/ai-usage?month=2026-12` answers only an Admin. It uses the Settings check from #517.
+
+- It asks Langfuse's metrics API for counts and sums. It never asks for a prompt, an answer or a person.
+- The Langfuse keys stay in the platform API. They are in no answer and no log line.
+- Reading a month takes two questions to Langfuse and has 10 seconds in all. The answer is kept for a minute and shared, so ten Admins asking at once make one read.
+- Months follow the team's time zone.
+- It counts the calls of its own `LANGFUSE_TRACING_ENVIRONMENT`. On Azure, platform-api isn't given one, so it counts every environment but Langfuse's own, where the judge's calls are.
+
+Langfuse returns at most 1,000 rows. When a month has more runs than that, the platform splits the month in half and asks again, so it drops no run.
+
+## Where it sits on the screen
+
+It is a section on Settings, Advanced, right under AI model, and only an Admin sees it.
+
+We decided against a tab of its own. ADR 0066 cut Settings to three tabs. The question "what does the model cost?" comes up where the model is chosen, so it sits there. We also decided against a place on Home or in the live activity view, since the number matters about once a month.
+
+The section has one table and one month picker, and no chart. An Admin needs to compare a few workflows, which a sorted column does.
+
+## How to check it on a real Langfuse
+
+1. Start the stack with the `langfuse` profile, set the three Langfuse settings, and save a model in Settings.
+2. Ask the Planner one question, and run one workflow that has an AI step.
+3. Open Settings, Advanced, AI usage as an Admin. Both lines show, and the total equals the cost on Langfuse's own dashboard for the month.
