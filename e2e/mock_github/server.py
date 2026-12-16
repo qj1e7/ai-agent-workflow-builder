@@ -18,7 +18,14 @@ OPENTOFU = "opentofu/opentofu"
 CPYTHON = "python/cpython"
 HTTPX = "encode/httpx"
 """Not on the runtime's reviewed list, so only GitHub's search finds it."""
-MODES = ("ok", "unavailable", "not_found", "drop")
+MODES = ("ok", "unavailable", "not_found", "drop", "refused", "renamed", "replaced")
+MOVES = ("renamed", "replaced")
+"""Modes one repository takes after a person set a workflow up with it. Renamed: the old name leads
+to the same repository, with the same id, under its new name. Replaced: the old name now leads to
+a different repository, as when someone takes a freed name. The mock answers both in place, as a
+reader sees them once it followed GitHub's redirect: the platform follows one only to a public
+address, which no mock has."""
+NEW_NAME = "-renamed"
 """drop takes a request and closes the connection without a word, as a source that stops answering
 does. A simulation plays a timeout with it (ADR 0054, spike S5)."""
 REPO_NAME = re.compile(r"^[^/\s]+/[^/\s]+$")
@@ -149,16 +156,17 @@ REPO_PATH = re.compile(r"^/repos/([^/]+)/([^/]+)/?$")
 BY_ID_PATH = re.compile(r"^/repositories/(\d+)(/releases)?/?$")
 
 
-def repo_body(repo: str) -> dict[str, Any]:
-    """The part of GitHub's repository answer the finder reads: the address GitHub gives now."""
-    owner, name = repo.split("/")
+def repo_body(repo: str, renamed: str = "") -> dict[str, Any]:
+    """The part of GitHub's repository answer the finder reads: the address GitHub gives now, with
+    what a rename added to its name."""
+    owner, name = f"{repo}{renamed}".split("/")
     return {
         "id": ID_OF[repo],
         "name": name,
-        "full_name": repo,
+        "full_name": f"{owner}/{name}",
         "private": False,
         "owner": {"login": owner, "type": "Organization"},
-        "html_url": f"https://github.com/{repo}",
+        "html_url": f"https://github.com/{owner}/{name}",
         "default_branch": "main",
     }
 
@@ -352,11 +360,15 @@ def make_handler(state: State) -> type[BaseHTTPRequestHandler]:
                 if mode == "unavailable":
                     self.send_json(503, {"message": "Service Unavailable"})
                     return
+                if mode == "refused":
+                    self.send_json(401, {"message": "Bad credentials"})
+                    return
                 served = state.served
                 if served is None and mode != "not_found" and renamed_to(repo) is not None:
                     self.redirect(str(renamed_to(repo)), "/releases", url.query)
                     return
-                found = RELEASES_BY_REPO.get(repo) if served is None else served
+                held = HTTPX if mode == "replaced" else repo
+                found = RELEASES_BY_REPO.get(held) if served is None else served
                 releases = None if mode == "not_found" else found
                 if releases is None:
                     self.send_json(404, {"message": "Not Found"})
@@ -376,13 +388,17 @@ def make_handler(state: State) -> type[BaseHTTPRequestHandler]:
                 if mode == "unavailable":
                     self.send_json(503, {"message": "Service Unavailable"})
                     return
+                if mode == "refused":
+                    self.send_json(401, {"message": "Bad credentials"})
+                    return
                 if mode != "not_found" and (target := renamed_to(repo)) is not None:
                     self.redirect(target, "", url.query)
                     return
                 if mode == "not_found" or repo not in RELEASES_BY_REPO:
                     self.send_json(404, {"message": "Not Found"})
                     return
-                self.send_json(200, repo_body(repo))
+                held = HTTPX if mode == "replaced" else repo
+                self.send_json(200, repo_body(held, NEW_NAME if mode == "renamed" else ""))
             else:
                 self.send_json(404, {"message": "Not Found"})
 
@@ -416,7 +432,9 @@ def make_handler(state: State) -> type[BaseHTTPRequestHandler]:
             if not isinstance(mode, str) or mode not in MODES:
                 self.send_json(400, {"message": f"mode must be one of {list(MODES)}"})
                 return
-            if repo is None:
+            if repo is None and mode in MOVES:
+                self.send_json(400, {"message": f"{mode} needs the repo that moved"})
+            elif repo is None:
                 state.mode = mode
                 self.send_json(200, {"mode": mode})
             elif isinstance(repo, str) and REPO_NAME.match(repo):
