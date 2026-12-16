@@ -3,7 +3,12 @@
 `CountRequests` (platform_api.metrics) opens one record for each request. Whatever the request
 then runs, in tasks it starts too, writes to that record where a call to another service is made,
 so the cause never comes from a status code. Anything nobody recorded is ours, so a new or unknown
-case alerts. Work outside a request records nothing."""
+case alerts. Work outside a request records nothing.
+
+Known limits:
+- A failed call marks the request `outside` even when the code carried on without it.
+- A call we cancel ourselves marks it too.
+- Our own work done while a call is open is taken off the request's own time with the call."""
 
 import asyncio
 import time

@@ -8,7 +8,7 @@ import ast
 import asyncio
 import socket
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path
@@ -27,6 +27,7 @@ from platform_api.orchestration.store import RunRecord, Store
 from platform_api.request_cause import Cause, OutsideClient
 from platform_api.shared import RunId
 from tests.conftest import PostgresUrls, truncate_all
+from tests.http_client_support import http_uses, platform_sources
 from tests.metrics_support import KEY, WITH_METRICS, counted, own_seconds, read_page
 from tests.oidc_support import OIDC_ENV, Clock, FakeIssuer, bearer, oidc_app, token
 from tests.support import ALICE, TestClient
@@ -181,36 +182,48 @@ OUTSIDE_THE_CLIENT = {
     "orchestration/platform_addresses.py module": "VettedTransport, which OutsideClient is given",
     "orchestration/teams_setup.py post": "records its own call, as it goes by the address it read",
 }
-HTTP_MODULES = {"aiohttp", "httpcore", "requests", "urllib3", "urllib.request", "http.client"}
-HTTPX_CALLS = {
-    *("AsyncClient", "Client", "AsyncHTTPTransport", "HTTPTransport", "stream", "request"),
-    *("get", "post", "put", "patch", "delete", "head", "options"),
-}
-
-
-def calls_out(node: ast.AST, parent: ast.AST) -> bool:
-    match node:
-        case ast.Import(names=names):
-            return bool({name.name for name in names} & HTTP_MODULES)
-        case ast.ImportFrom(module="httpx", names=names):
-            return bool({name.name for name in names} & HTTPX_CALLS)
-        case ast.ImportFrom(module=module):
-            return module in HTTP_MODULES
-        case ast.Attribute(value=ast.Name(id="httpx"), attr=name) if name in HTTPX_CALLS:
-            return isinstance(parent, ast.ClassDef) or (
-                isinstance(parent, ast.Call) and parent.func is node
-            )
-        case ast.Attribute(attr="handle_async_request" | "handle_request"):
-            return True
-        case _:
-            return False
 
 
 def test_every_call_to_another_service_goes_through_the_recorded_client():
     """A client built any other way would call out unrecorded, and its failures and its waits
     would count as platform-api's own."""
-    found = {place for place, node, parent in source_nodes() if calls_out(node, parent)}
-    assert found == OUTSIDE_THE_CLIENT.keys()
+    assert _unrecorded(platform_sources()) == OUTSIDE_THE_CLIENT.keys()
+
+
+def _unrecorded(sources: Mapping[str, str]) -> set[str]:
+    return {
+        f"{use.module} {use.function}"
+        for use in http_uses(sources)
+        if use.through != "OutsideClient"
+    }
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import httpx\nhttpx.AsyncClient()",
+        "import httpx\nhttpx.get(address)",
+        "import httpx\nclass Raw(httpx.AsyncClient): ...",
+        "import requests",
+        "from urllib3 import PoolManager",
+        "transport.handle_async_request(request)",
+        "import httpx as hx\nhx.AsyncClient()",
+        "import httpx as hx\nhx.get(address)",
+        "from httpx import get as fetch\nfetch(address)",
+        "from httpx import *",
+        "import httpx\nkeep(httpx.AsyncClient)",
+        "import httpx\nkeep(httpx.AsyncHTTPTransport)",
+        "import httpx\nhx = httpx\nhx.get(address)",
+        "import aiohttp.client",
+        "from requests.sessions import Session",
+        "from urllib import request",
+        "import urllib.parse\nurllib.request.urlopen(address)",
+        "from http import client",
+        "import http\nhttp.client.HTTPSConnection(host)",
+    ],
+)
+def test_a_call_outside_the_recorded_client_is_seen_in_any_form(source: str):
+    assert _unrecorded({"new.py": source}) == {"new.py module"}
 
 
 # What a request counts as, through the whole app
