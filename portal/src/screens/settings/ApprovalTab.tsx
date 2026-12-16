@@ -24,7 +24,8 @@ export const APPROVAL_RULES = [
   'Moving to Ask by risk or Off needs a second Admin.',
   'A workflow’s own approval step still asks, whatever the choice.',
 ] as const
-export const APPROVAL_HISTORY_TITLE = 'Changes and downloads'
+export const APPROVAL_HISTORY_TITLE = 'Changes to this setting'
+export const DOWNLOADS_TITLE = 'Downloads of who approved what'
 
 /** What each choice asks before anything is sent. Always ask needs no second Admin, so it says only what changes. */
 export const ASKS: Readonly<Record<ApprovalChoice, { readonly name: string; readonly words: string; readonly yes: string }>> = {
@@ -164,6 +165,7 @@ export function ApprovalPanel({ view, myId, now: today, picked, busy, problem, o
       <Rules title={APPROVAL_RULES_TITLE} rules={APPROVAL_RULES} />
       {view.you_can_change ? <WhoApprovedWhat now={today} /> : null}
       <History area="approval" title={APPROVAL_HISTORY_TITLE} />
+      <History area="downloads" title={DOWNLOADS_TITLE} none="No downloads yet." />
     </div>
   )
 }

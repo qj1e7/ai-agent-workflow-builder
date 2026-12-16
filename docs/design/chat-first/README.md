@@ -61,7 +61,7 @@ An auditor wants to see who approved what without opening the app. So an Admin d
 - **What to press.** A From date, a To date and Download. The last three months are picked already. Two dates the wrong way round get one line that says so, and nothing downloads.
 - **Who sees it.** Only an Admin, as nobody else may read everyone's decisions in one place. Anyone else doesn't see the section, so no button refuses them.
 - **The file.** A CSV that opens in Excel, with one row for each decision: a deploy, a new schedule, going back to an older version, an Ask an Approver step in a run, and a setting a second Admin confirms. A high-risk deploy has a row for each Approver. A request nobody answered is a row too, and so is a deploy nobody had to approve, with the reason. Its last row says how many rows it holds and which days it covers.
-- **The log.** "Changes to this setting" is now "Changes and downloads", as it also names who took the file.
+- **The log.** "Downloads of who approved what", under "Changes to this setting", names who took the file. The two lists are apart, so many downloads never hide a change.
 
 Where to click: view as Alice, open Settings, People, and press Download.
 

@@ -1156,6 +1156,7 @@ label.ap-opt { cursor: pointer; }
 .ap-get { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
 .ap-get label { display: grid; gap: 4px; color: var(--ink); font-size: var(--fs-small); font-weight: 600; }
 .ap-get input { min-height: 40px; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); font: inherit; font-weight: 400; }
+.ap-get .btn { min-height: 40px; }
 .pt[data-s="note"] .ic { background: var(--sunk); color: var(--text-2); }
 
 /* Reduced motion: every animation stops and the final state shows at once */
@@ -1293,7 +1294,7 @@ label.ap-opt { cursor: pointer; }
     <ul>
       <li>Open Settings, People as Alice. “Who approved what” sits under the approval choices, with a From date, a To date and Download. The last three months are picked already.</li>
       <li>Bob isn’t an Admin here, so he doesn’t see it.</li>
-      <li>After a download, “Changes and downloads” names who took the file and the days it covers.</li>
+      <li>After a download, “Downloads of who approved what” names who took the file and the days it covers. It is apart from “Changes to this setting”, so many downloads never hide a change.</li>
     </ul>
   </section>
 
@@ -5307,7 +5308,8 @@ function apprSetHTML() {
   return `<div class="apset"><fieldset class="ap-ch"><legend class="sec-title">${nw('Approval before a workflow goes live')}</legend>${admin && !waits ? Object.keys(CHOICES).map(opt).join('') : still}</fieldset>${ask}${wait}
   <details class="d-fold" data-fold="aprules"${open}><summary>${nw('Rules for approval')}</summary><ul class="ap-notes small muted"><li>${nw('A workflow that deletes something or changes access needs two Approvers, unless approval is off.')}</li><li>${nw('Moving to Ask by risk or Off needs a second Admin.')}</li><li>${nw('A workflow’s own approval step still asks, whatever the choice.')}</li></ul></details>
   ${admin ? apGetHTML() : ''}
-  <section class="pv-sec"><h4>${nw('Changes and downloads')}</h4><ul class="rows">${[...APGET.took].reverse().map((t) => row(t, 'By Alice, today 10:20.')).join('')}${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section></div>`;
+  <section class="pv-sec"><h4>${nw('Changes to this setting')}</h4><ul class="rows">${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section>
+  <section class="pv-sec"><h4>${nw('Downloads of who approved what')}</h4>${APGET.took.length ? `<ul class="rows">${[...APGET.took].reverse().map((t) => row(t, 'By Alice, today 10:20.')).join('')}</ul>` : `<p class="small muted">${nw('No downloads yet.')}</p>`}</section></div>`;
 }
 /* Only an Admin gets the file, so nobody else sees a button that would refuse them. */
 const apDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });

@@ -134,9 +134,19 @@ describe('the Approval tab once it is ready', () => {
     }
   })
 
-  it('shows each change with who, under Changes and downloads', () => {
+  it('lists who downloaded the file apart from the changes, so neither hides the other', () => {
     const html = render()
-    expect(text(html)).toContain('Changes and downloads (3)')
+    const [changes = '', downloads = ''] = ['Changes to this setting', 'Downloads of who approved what'].map(
+      (title) => text(html.match(new RegExp(`<details[^>]*><summary>${title} .*?</details>`))?.[0] ?? ''),
+    )
+    expect(changes).toContain('Changes to this setting (3)')
+    expect(downloads).toContain('Downloads of who approved what (1)')
+    expect(downloads).toContain('Alice downloaded who approved what, 3 Sep 2026 to 3 Dec 2026.')
+    expect(changes).not.toContain('downloaded')
+  })
+
+  it('shows each change with who', () => {
+    const html = render()
     expect(text(html)).toContain('Alice confirmed turning approval off, as Bob asked.')
     expect(text(html)).toContain('Asked by Bob, decided by Alice.')
     expect(text(html)).toContain('Alice moved to Always ask.')

@@ -17,3 +17,8 @@
 .days > div {
   flex: 0 1 180px;
 }
+
+.days input,
+.days button {
+  min-height: 48px;
+}

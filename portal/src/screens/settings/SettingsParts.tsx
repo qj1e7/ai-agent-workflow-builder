@@ -43,7 +43,14 @@ export function Rules({ title, rules }: { title: string; rules: readonly string[
   )
 }
 
-export function History({ area, note, title = 'Change history' }: { area: SettingsArea; note?: string; title?: string }) {
+interface HistoryProps {
+  area: SettingsArea
+  note?: string
+  title?: string
+  none?: string
+}
+
+export function History({ area, note, title = 'Change history', none = 'No changes yet.' }: HistoryProps) {
   const history = useSettingsHistory()
   const words = useSettingsWords()
   const lines = history.data ? historyOf(history.data, area) : []
@@ -65,7 +72,7 @@ export function History({ area, note, title = 'Change history' }: { area: Settin
           ))}
         </ol>
       ) : (
-        <p className={styles['small']}>{history.isPending ? 'Loading' : 'No changes yet.'}</p>
+        <p className={styles['small']}>{history.isPending ? 'Loading' : none}</p>
       )}
       {note ? <p className={styles['small']}>{note}</p> : null}
     </details>
