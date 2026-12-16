@@ -1,0 +1,7 @@
+ok    only new and changed resources: go
+ok    a wait replaced, as when an app reads one more secret: go
+ok    a wait destroyed and not made again: stop
+ok    an app replaced: stop
+ok    the vault destroyed: stop
+ok    the vault destroyed with allow_destroy ticked: go
+check-plan-guard.sh: all cases behaved as expected
