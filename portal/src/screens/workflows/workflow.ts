@@ -32,13 +32,18 @@ export function keysRenewed(useCase: Pick<UseCaseView, 'keys_renewed'>, now: Dat
   return lines.filter((line, index) => lines.findIndex((other) => other.words === line.words) === index)
 }
 
+/** How much of a request its crossed parts hold when they are all of it. The rest is the words that join them, such as "and". */
+const MOST_OF_IT = 0.9
+
 /**
  * What a workflow was set up without, in their words (plan 4.6). Text for people to read: nothing runs from it. Null when nothing was
  * left out. A drafted workflow has no agents: the Planner crossed its parts before the drafter read the whole request, so the steps
- * may cover them, as a number on its Ask an Approver step does, and the line says only that.
+ * may cover them, as a number on its Ask an Approver step does, and the line says only that. Parts that make up the whole request
+ * aren't listed, since the page shows the request beside the line.
  */
-export function leftOutWords({ left_out: leftOut, agents }: Pick<UseCaseView, 'left_out' | 'agents'>): string | null {
+export function leftOutWords({ left_out: leftOut, agents, instruction }: Pick<UseCaseView, 'left_out' | 'agents' | 'instruction'>): string | null {
   if (leftOut.length === 0) return null
+  if (agents.length === 0 && instruction !== '' && leftOut.join(' ').length >= instruction.length * MOST_OF_IT) return 'The Planner wasn’t sure about the request. Check that the steps cover it.'
   const parts = andList(leftOut.map((words) => `“${words}”`))
   const one = leftOut.length === 1
   if (agents.length === 0) return `The Planner wasn’t sure about ${parts}. Check that the steps cover ${one ? 'it' : 'them'}.`
