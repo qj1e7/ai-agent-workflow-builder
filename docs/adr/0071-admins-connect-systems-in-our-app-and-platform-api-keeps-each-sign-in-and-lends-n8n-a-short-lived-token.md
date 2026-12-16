@@ -40,7 +40,7 @@ Either answer lets the work start. It decides only how a new token gets into n8n
 It amends three ADRs once it is accepted. They don't say so yet. Their notes go in with the acceptance.
 
 - **ADR 0045, amendment of 15 Nov 2026, point 4,** the rule in the question.
-- **ADR 0061, section 4,** which planned to relay n8n's own sign-in, and gives these systems no form until then.
+- **ADR 0061, section 4,** which planned to relay n8n's own sign-in, and gives these systems no form until then. ADR 0078 (proposed) changes that line first, for two of them only: a self-hosted Confluence, and Google Sheets by service account.
 - **ADR 0067, section 5,** whose check at a run's first call asks only about writes.
 
 ## Context
@@ -122,7 +122,7 @@ Both ways end in the same lent token, so the rest of the platform sees no differ
 | Salesforce | Signed key with an integration user | Sign in as a person |
 
 - **Why a service account first.** It has no redirect and nothing that rotates. It keeps working when a person leaves, changes their password or forgets to use it. Its access is its own, so it never reads what one person happens to see.
-- **Google's service account needs nothing new.** n8n's key for it saves no token, so the sweep leaves it alone and the form we have can take it. It is then an ordinary System key, and its private key sits in n8n as a Slack token does today, until the write proxy is built. A company that stops people sharing files outside must allow the account's address.
+- **Google's service account needs no lent token.** n8n's key for it saves no token, so the sweep leaves it alone and the form we have can take it. ADR 0078 (proposed) ran it on a real n8n, and adds one rule: the key goes only on n8n's Google Sheets block. It is then an ordinary System key, and its private key sits in n8n as a Slack token does today, until the write proxy is built. A company that stops people sharing files outside must allow the account's address.
 - **Signing in as a person** should still use a shared account, such as a support bot, never someone's own. The form says so.
 - **The self-hosted card is honest.** It says n8n's own Confluence block can't reach that server, and the drafter never proposes the block for it.
 
@@ -252,22 +252,22 @@ Nobody picks for a service account, because its access is fixed when the provide
 
 Each step is one pull request with its own tests, small enough for a person to review, unless it says otherwise. Step 1 is deployed before step 3, because a copy that doesn't know the key lock would still sweep past it. Steps 2 to 4 together meet the "Done when" of #514.
 
-**Only step 1 can go before this ADR is accepted.** It fixes a fault that is on main today, and it changes no rule. Every other step waits.
+**Of the steps here, only step 1 can go before this ADR is accepted.** It fixes a fault that is on main today, and it changes no rule. Every other step waits.
 
-**Steps 6 and 12 need no lent token, and they still wait.** A self-hosted Confluence takes a plain access token, and Google Sheets by service account is an ordinary System key. But ADR 0061, section 4, names both Confluence and Google Sheets among the systems that show on Settings, Systems "with no form" until the platform relays n8n's sign-in. Only this ADR changes that line.
+**A self-hosted Confluence and Google Sheets by service account go first, through ADR 0078 (proposed).** They were steps 6 and 12. Neither needs a lent token: one takes a plain access token, and the other is an ordinary System key. ADR 0061, section 4, gives both no form today, and ADR 0078 changes that line for these two alone. Once it is accepted, they are built in two pull requests of their own, Confluence first, and neither waits for this ADR. If it isn't accepted, both come back here and wait. The steps below keep their numbers.
 
 1. **The key lock. Can go now.** It moves from one process to the database, as section 1, point 4, says. A test runs two copies of platform-api on one database and one n8n. While one copy tries a key an Admin saves, the other sweeps. Today that sweep deletes the key, and the Admin is told the system didn't accept it. A second test has more callers waiting than the pool has connections. A third drops the holder's connection.
 2. **Confluence Cloud by service account: the form and the token.** The form, getting a token and the connection test. The stand-in answers for Atlassian. It stays hidden until step 4, because no workflow can use it yet.
 3. **Lending the token to n8n.** The new right, the key, its replacement, and Not working. One test runs a deployed workflow across two lent tokens. Another stops a copy between replacing the key and recording it, while the other copy sweeps. **This pull request changes AGENTS.md, product safety rules:** the line that starts "Real keys never go into the sandbox n8n" says n8n holds only a lent token for a system that signs in.
 4. **The stop at the run's first call.** Then Confluence Cloud is offered. **This pull request changes AGENTS.md too:** the live check's line gains the sign-in that ended.
 5. **Which of the two it was.** When Confluence refuses the token in the middle of a run, platform-api tries the sign-in itself. The stopped run then says that the sign-in is over, or that it can only read.
-6. **Self-hosted Confluence.** An address and a personal access token on Settings, Systems, with the date it ends. Our Read block, pick lists and live checks read with it.
+6. **The date a self-hosted Confluence's token ends.** The form asks for it, and the platform warns 14 days before. ADR 0078 builds the form itself and everything that reads with it.
 7. **Our own reads at atlassian.net** use the same connection, and move to the API paths these scopes allow.
 8. **Set up the app and sign in.** The app's form, start, the redirect page and finish. It stays hidden until step 9.
 9. **Refresh a person's sign-in.** Rotation, the lock on its row, attempts nobody finishes, and renewal against another account. Then signing in is offered.
 10. **Read or Read and change,** with the check before deploy, and the Site check.
 11. **Going down to Read.** The form names the live workflows that change Confluence, and saving pauses them.
-12. **Google Sheets by service account,** with the form we have. It needs none of the steps before it.
+12. **Moved to ADR 0078.** Google Sheets by service account needs none of the steps here.
 13. **Microsoft, in two pull requests.** Teams by signing in, then Outlook by Entra app. Such an app has no mailbox of its own, so the block must name one.
 14. **Salesforce** by signed key. n8n's block also reads the company's Salesforce address from the key, so the platform puts it there.
 15. **DevNet.** The certificate setting, then the proxy once NCS answers.
