@@ -726,7 +726,7 @@ def _shown(answer: CallResult) -> tuple[Outcome, int, str | None, int | None]:
         case WriteAnswer() | WouldMake():
             raise AssertionError("a simulation never writes")
         case NotAsked():
-            raise AssertionError("a simulation's step asks every time")
+            raise AssertionError("a simulation’s step asks every time")
 
 
 def _asked(of: Mapping[str, str]) -> frozenset[tuple[str, str]]:

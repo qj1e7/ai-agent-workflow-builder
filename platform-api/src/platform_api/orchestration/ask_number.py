@@ -186,7 +186,7 @@ def _one_for_each(block: Block, changes: bool) -> Operation | Passes | str:
         passes = ONE_RECORD.passing(block.type, block.version, block.parameters)
         # n8n gives an empty item out of a block that has none, when it is set to.
         return MORE_ITEMS if passes is None or block.options.get("alwaysOutputData") else passes
-    operation = ONE_RECORD.change(block.type, block.version, block.parameters)
+    operation = ONE_RECORD.changing(block.type, block.version, block.parameters)
     if operation is None:
         return MANY_RECORDS
     if operation.makes == "creates" and block.options.get("retryOnFail"):

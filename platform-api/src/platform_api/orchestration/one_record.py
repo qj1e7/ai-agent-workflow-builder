@@ -93,7 +93,7 @@ class OneRecord(BaseModel):
     changes: dict[str, Change]
     passes: dict[str, Passes]
 
-    def change(
+    def changing(
         self, node_type: str, version: object, parameters: Mapping[str, object]
     ) -> Operation | None:
         """What the block, as it is written, does to one record for each item, or None when code

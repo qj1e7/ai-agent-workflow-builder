@@ -161,13 +161,13 @@ def test_each_block_that_passes_items_on_changes_nothing_and_its_settings_are_n8
 def test_safety_a_change_counts_only_as_it_is_written(
     version: object, parameters: dict[str, object], makes: str | None
 ):
-    operation = ONE_RECORD.change(JIRA, version, parameters)
+    operation = ONE_RECORD.changing(JIRA, version, parameters)
     assert (operation and operation.makes) == makes
 
 
 def test_safety_a_block_not_on_the_list_never_counts():
     for node_type in ("httpRequest", "code", "postgres", "googleSheets", "jiraTool", "airtable"):
-        assert ONE_RECORD.change(BASE + node_type, 1, {"operation": "update"}) is None
+        assert ONE_RECORD.changing(BASE + node_type, 1, {"operation": "update"}) is None
     for node_type in ("splitOut", "code", "jira", "splitInBatches"):
         assert ONE_RECORD.passing(BASE + node_type, 1, {}) is None
 
