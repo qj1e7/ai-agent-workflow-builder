@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import get_args
 
@@ -9,6 +10,7 @@ from platform_api.monitoring.troubleshooter import (
     MISSING_START,
     SAFETY_STOPS,
     TEST_RUN_STOPS,
+    CannotRetry,
     CanRetry,
     answers,
     asks_the_model,
@@ -22,6 +24,7 @@ from platform_api.shared import (
     FINISHED_WITHOUT_THE_CHANGE,
     GONE_FROM_N8N,
     JIRA_SITE_CHANGED,
+    JIRA_SITE_CHANGED_UNASKED,
     NO_START_BLOCK,
     TEAM_TIME_ZONE,
     UNKNOWN_PUBLISHER_WORDS,
@@ -808,4 +811,94 @@ def test_affected_never_says_the_block_the_run_stopped_at_ran_before_it_stopped(
     assert both.what_affected == (
         "“Post releases in Teams” ran before the run stopped. The run stopped at “HTTP Request”, "
         "which may have done part of its work first."
+    )
+
+
+# A run at or under its Ask an Approver step's number: nobody was asked (ADR 0070, section 5).
+
+UNDER_ITS_NUMBER = [
+    failure(reason, retryable, "acting", message).model_copy(update={"nobody_asked": True})
+    for reason in get_args(FailureReason.__value__)
+    for retryable in (True, False)
+    for message in ("m", JIRA_SITE_CHANGED, JIRA_SITE_CHANGED_UNASKED, FINISHED_WITHOUT_THE_CHANGE)
+]
+CHECKS = [
+    None,
+    CanRetry(False, at_our_write=True),
+    CanRetry(False),
+    CannotRetry(f"n8n no longer has the run. {WRITE_STOP_ADVICE}"),
+]
+AN_APPROVAL = re.compile(r"(?i)approv(?!er step)")
+
+
+def every_word(stop: RunFailedData, check: CanRetry | CannotRetry | None) -> str:
+    said = answers(stop, check=check)
+    advice = explain_failure(stop, check)
+    return " ".join(
+        (
+            advice.explanation,
+            advice.likely_cause,
+            advice.suggestion,
+            said.what_happened,
+            said.what_affected,
+            said.safe_to_retry,
+        )
+    )
+
+
+@pytest.mark.parametrize("stop", UNDER_ITS_NUMBER, ids=lambda f: f"{f.reason}-{f.retryable}")
+@pytest.mark.parametrize("check", CHECKS, ids=["alone", "our-write", "after-the-step", "no-retry"])
+def test_a_run_nobody_was_asked_about_never_hears_of_an_approval(
+    stop: RunFailedData, check: CanRetry | CannotRetry | None
+):
+    assert AN_APPROVAL.search(every_word(stop, check)) is None, every_word(stop, check)
+
+
+def test_a_retry_of_a_run_nobody_was_asked_about_says_nobody_is_asked():
+    stop = failure("WriteFailed", True, "acting").model_copy(update={"nobody_asked": True})
+
+    assert explain_failure(stop).suggestion == (
+        "Retry the run. It carries on after the Ask an Approver step, so nobody is asked."
+    )
+    assert answers(stop, check=CanRetry(False, at_our_write=True)).safe_to_retry == (
+        "Yes. A retry carries on from the write, after the Ask an Approver step, so nobody is "
+        "asked. It checks the step’s count before it writes, and it finds a ticket an earlier "
+        "try made instead of making a second one."
+    )
+    assert answers(stop, check=CanRetry(False)).safe_to_retry == (
+        "Yes. A retry carries on from the step that stopped, after the Ask an Approver step, so "
+        "nobody is asked."
+    )
+    assert answers(stop).what_affected == "The write may or may not have reached Jira."
+    ended = failure("WorkflowNodeError", False, "acting", FINISHED_WITHOUT_THE_CHANGE)
+    never_made = ended.model_copy(update={"nobody_asked": True})
+    assert answers(never_made).what_affected == "The change wasn’t made."
+    assert answers(ended).what_affected == "The approved change wasn’t made."
+
+
+def test_a_run_an_approver_approved_reads_word_for_word_as_before():
+    stop = failure("WriteFailed", True, "acting")
+    again = "Retry the run. It carries on after the approval, so nobody has to approve again."
+
+    assert explain_failure(stop).explanation == (
+        "The approved write action could not be completed."
+    )
+    assert explain_failure(stop).suggestion == again
+    assert explain_failure(failure("WriteFailed", False, "acting")).explanation == (
+        "The approved write was refused."
+    )
+    moved = explain_failure(failure("SafetyDenied", False, "acting", JIRA_SITE_CHANGED))
+    assert moved.likely_cause == (
+        "The platform now uses another Jira than the one the Approvers approved, so the safety "
+        "checker stopped the write."
+    )
+    assert answers(stop).what_affected == "The approved write may or may not have reached Jira."
+    assert answers(stop, check=CanRetry(False, at_our_write=True)).safe_to_retry == (
+        "Yes. A retry carries on from the write that was already approved, so nobody has to "
+        "approve again. It checks the approval before it writes, and it finds a ticket an "
+        "earlier try made instead of making a second one."
+    )
+    assert answers(stop, check=CanRetry(False)).safe_to_retry == (
+        "Yes. A retry carries on from the step that stopped, after the approval, so nobody has "
+        "to approve again."
     )

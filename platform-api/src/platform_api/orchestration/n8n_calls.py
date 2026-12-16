@@ -57,6 +57,7 @@ from platform_api.orchestration.runs import (
     Moved,
     Outcome,
     Pending,
+    Proof,
     Proposed,
     Rejected,
     ResumeAct,
@@ -90,6 +91,7 @@ from platform_api.orchestration.write_actions import (
 from platform_api.shared import (
     DELETED_BEFORE_WORDS,
     JIRA_SITE_CHANGED,
+    JIRA_SITE_CHANGED_UNASKED,
     UNKNOWN_PUBLISHER_WORDS,
     VERSION_FAILED_CHECK,
     VERSION_NOT_DEPLOYED,
@@ -1207,7 +1209,16 @@ DENIED: Mapping[DenyReason, str] = {
     DenyReason.NOT_WHAT_WAS_COUNTED: "These are not the changes our platform counted at the Ask "
     "an Approver step.",
 }
-"""What the safety checker's refusal says on the block, and in the run's failure."""
+
+
+def denied_words(reason: DenyReason, proof: Proof) -> str:
+    """What the safety checker's refusal says on the block, and in the run's failure. A run its
+    count let go on had no Approver to name."""
+    if reason is DenyReason.TARGET_CHANGED and isinstance(proof, ByCount):
+        return JIRA_SITE_CHANGED_UNASKED
+    return DENIED[reason]
+
+
 NOT_OUR_ERROR_WORKFLOW = Refused(403, "Only our error workflow may report a failure.")
 NOT_FAILED = Refused(409, "n8n does not say this execution failed.")
 NOT_A_WATCHLIST_RUN = Refused(409, "Only the Software watchlist reads and checks the watchlist.")

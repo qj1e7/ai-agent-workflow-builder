@@ -932,6 +932,25 @@ def troubleshooting(tl: Timeline) -> TroubleshootingOut:
     )
 
 
+def nobody_asked_troubleshooting(tl: Timeline) -> TroubleshootingOut:
+    """A write Jira didn't take, in a run at or under its Ask an Approver step's number (ADR
+    0070, section 5). Nobody was asked, so no words name an approval."""
+    failure = RunFailedData(
+        stage="acting",
+        reason="WriteFailed",
+        retryable=True,
+        message="Jira did not answer",
+        block="Make the approved changes",
+        nobody_asked=True,
+    )
+    return TroubleshootingOut(
+        run_id=FAILURE.run_id,
+        failure=failure,
+        advice=explain_failure(failure),
+        answers=answers(failure, tl.last.ts.astimezone(TEAM_TIME_ZONE)),
+    )
+
+
 MISSING_REPO = "zzfake-owner/no-such-repo-xyz"
 """A repository GitHub doesn't have, as in the 25 Nov walk-through."""
 
@@ -1002,4 +1021,5 @@ def fixtures() -> dict[str, WireModel | list[WireModel]]:
         "stubs/mock-jira-tickets.json": mock_jira_tickets(success),
         "troubleshooting/failure.json": troubleshooting(failure),
         "troubleshooting/missing-repo.json": missing_repo_troubleshooting(failure),
+        "troubleshooting/nobody-asked.json": nobody_asked_troubleshooting(failure),
     }

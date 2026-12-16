@@ -105,5 +105,8 @@ def gist_of(detail: RunDetail, viewer: Principal | None) -> RunGist:
         outcome=state.outcome.value if isinstance(state, Succeeded) else None,
         stop=None
         if failed is None
-        else Stop(record.updated_at, what_happened(failed_data(failed.stage, failed.failure))),
+        else Stop(
+            record.updated_at,
+            what_happened(failed_data(failed.stage, failed.failure, failed.resume)),
+        ),
     )

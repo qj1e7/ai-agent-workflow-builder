@@ -20,6 +20,7 @@ from platform_api.shared import (
     FINISHED_WITHOUT_THE_CHANGE,
     GONE_FROM_N8N,
     JIRA_SITE_CHANGED,
+    JIRA_SITE_CHANGED_UNASKED,
     NO_START_BLOCK,
     OLD_VERSION_NOT_DEPLOYED,
     UNKNOWN_PUBLISHER_WORDS,
@@ -27,6 +28,7 @@ from platform_api.shared import (
     VERSION_NOT_DEPLOYED,
     WOULD_RUN_FOR_REAL,
     WRITE_STOP_ADVICE,
+    WRITE_STOP_ADVICE_UNASKED,
     RunId,
     as_said_now,
 )
@@ -219,6 +221,38 @@ SITE_CHANGED = Advice(
 )
 
 
+NOBODY_ASKED: Final[Sequence[tuple[Advice, Mapping[str, str]]]] = (
+    (
+        ADVICE["WriteFailed"],
+        {
+            "explanation": "The write action could not be completed.",
+            "suggestion": "Retry the run. It carries on after the Ask an Approver step, so "
+            "nobody is asked.",
+        },
+    ),
+    (
+        ADVICE["SafetyDenied"],
+        {
+            "likely_cause": "The changes are no longer the ones the platform counted, or the "
+            "action is not a registered connector operation.",
+            "suggestion": f"{WRITE_STOP_ADVICE_UNASKED} If this happens again, ask a maintainer "
+            "to check the run’s records.",
+        },
+    ),
+    (WRITE_REFUSED, {"explanation": "The write was refused."}),
+    (
+        SITE_CHANGED,
+        {
+            "explanation": JIRA_SITE_CHANGED_UNASKED,
+            "likely_cause": "The platform now uses another Jira than the one the run proposed "
+            "the ticket for, so the safety checker stopped the write.",
+        },
+    ),
+)
+"""The advice that names an approval, with what it says instead for a run at or under its Ask an
+Approver step's number, which nobody was asked about (ADR 0070, section 5)."""
+
+
 NOTHING_READ_OR_WRITTEN = "Nothing was read or written."
 NOTHING_WRITTEN = "Nothing was written."
 
@@ -321,6 +355,7 @@ the same way again, so none is offered a retry, and none is blamed on the workfl
 
 
 CHANGE_NOT_MADE = "The approved change wasn’t made."
+CHANGE_NOT_MADE_UNASKED = "The change wasn’t made."
 ENDED_WITHOUT_THE_CHANGE = Advice(
     explanation=FINISHED_WITHOUT_THE_CHANGE,
     likely_cause="No step after the Ask an Approver step made the change, as when its Yes exit "
@@ -441,11 +476,19 @@ def explain_failure(failure: RunFailedData, check: RetryCheck | None = None) -> 
     """The advice for the stop. When the platform's check refuses a retry the stop itself
     allows, what to do is the check's."""
     advice = _advice_for(failure)
+    check = _as_asked(failure, check)
     if isinstance(check, CannotRetry) and failure.retryable:
         return advice.model_copy(
             update={"suggested_action": NEXT_ACTIONS[check.next], "suggestion": check.why}
         )
     return advice
+
+
+def _as_asked(failure: RunFailedData, check: RetryCheck | None) -> RetryCheck | None:
+    """The check, whose own words name no approval for a run nobody was asked about."""
+    if failure.nobody_asked and isinstance(check, CannotRetry):
+        return replace(check, why=_unasked(check.why))
+    return check
 
 
 def alone(failure: RunFailedData) -> RetryCheck:
@@ -458,6 +501,21 @@ def alone(failure: RunFailedData) -> RetryCheck:
 
 
 def _advice_for(failure: RunFailedData) -> Advice:
+    advice = _advice_for_the_stop(failure)
+    if not failure.nobody_asked:
+        return advice
+    instead = {"suggestion": _unasked(advice.suggestion)}
+    for usual, words in NOBODY_ASKED:
+        if usual is advice:
+            instead |= words
+    return advice.model_copy(update=instead)
+
+
+def _unasked(words: str) -> str:
+    return words.replace(WRITE_STOP_ADVICE, WRITE_STOP_ADVICE_UNASKED)
+
+
+def _advice_for_the_stop(failure: RunFailedData) -> Advice:
     said = as_said_now(failure.message)
     if said == FINISHED_WITHOUT_THE_CHANGE and not failure.retryable:
         return ENDED_WITHOUT_THE_CHANGE
@@ -473,7 +531,7 @@ def _advice_for(failure: RunFailedData) -> Advice:
         return RATE_LIMITED
     if failure.reason == "WriteFailed" and not failure.retryable:
         return WRITE_REFUSED
-    if failure.reason == "SafetyDenied" and said == JIRA_SITE_CHANGED:
+    if failure.reason == "SafetyDenied" and said in (JIRA_SITE_CHANGED, JIRA_SITE_CHANGED_UNASKED):
         return SITE_CHANGED
     if failure.reason == "SafetyDenied" and said in SAFETY_STOPS:
         return SAFETY_STOPS[said]
@@ -748,6 +806,7 @@ class Answers(WireModel):
 # The log holds a write's done event only once the whole write step succeeds, and Jira can make a
 # ticket and lose its answer, so at the write step nobody can say from the log what was written.
 MAYBE_WRITTEN = "The approved write may or may not have reached Jira."
+MAYBE_WRITTEN_UNASKED = "The write may or may not have reached Jira."
 CANT_TELL_WHAT_RAN = "The platform can’t tell which steps ran before the run stopped."
 MAY_RUN_AGAIN = "A step that changes or sends something may run again."
 
@@ -763,8 +822,8 @@ def _wait_first(advice: Advice) -> str:
 
 
 def _what_affected(failure: RunFailedData, check: RetryCheck) -> str:
-    if _advice_for(failure) is ENDED_WITHOUT_THE_CHANGE:
-        return CHANGE_NOT_MADE
+    if _advice_for_the_stop(failure) is ENDED_WITHOUT_THE_CHANGE:
+        return CHANGE_NOT_MADE_UNASKED if failure.nobody_asked else CHANGE_NOT_MADE
     ours = _our_block_stop(failure)
     if ours is not None and says_a_field_is_missing(ours):
         # The stop itself says which blocks ran that could change or send something.
@@ -784,7 +843,8 @@ def _what_affected(failure: RunFailedData, check: RetryCheck) -> str:
             )
         said = " ".join(parts)
     if failure.stage == "acting":
-        return f"{MAYBE_WRITTEN} {said}".rstrip()
+        maybe = MAYBE_WRITTEN_UNASKED if failure.nobody_asked else MAYBE_WRITTEN
+        return f"{maybe} {said}".rstrip()
     return said or NOTHING_WRITTEN
 
 
@@ -841,11 +901,22 @@ def _safe_to_retry(failure: RunFailedData, check: RetryCheck) -> str:
                 f"Check first. A retry carries on at {_named(again)}, so it runs again, and it "
                 "may have done its part before the run stopped."
             )
+        case CanRetry(at_our_write=True) if failure.nobody_asked:
+            return (
+                "Yes. A retry carries on from the write, after the Ask an Approver step, so "
+                "nobody is asked. It checks the step’s count before it writes, and it finds a "
+                "ticket an earlier try made instead of making a second one."
+            )
         case CanRetry(at_our_write=True):
             return (
                 "Yes. A retry carries on from the write that was already approved, so nobody has "
                 "to approve again. It checks the approval before it writes, and it finds a ticket "
                 "an earlier try made instead of making a second one."
+            )
+        case CanRetry() if failure.stage == "acting" and failure.nobody_asked:
+            return (
+                "Yes. A retry carries on from the step that stopped, after the Ask an Approver "
+                "step, so nobody is asked."
             )
         case CanRetry() if failure.stage == "acting":
             return (
@@ -900,6 +971,7 @@ def answers(
     """The three answers to a stop. `at` is when it stopped, in the team's time zone, and
     `check` the platform's one answer to whether the run can be retried now, which the press acts
     on. Without one, the stop answers alone."""
+    check = _as_asked(failure, check)
     check = alone(failure) if check is None or not failure.retryable else check
     possible = isinstance(check, CanRetry)
     return Answers(

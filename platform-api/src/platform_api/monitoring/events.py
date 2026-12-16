@@ -229,6 +229,12 @@ class RunFailedData(WireModel):
         "(ADR 0055, section 1), whether or not a retry may go. Null for any other stop, such as "
         "an answer from where the block called, and on runs from before.",
     )
+    nobody_asked: bool = Field(
+        default=False,
+        description="The run was making a change that no Approver was asked about, as it was at "
+        "or under its Ask an Approver step's number of records (ADR 0070, section 5). So no "
+        "words about this stop name an approval.",
+    )
 
 
 class RunRetriedData(WireModel):
