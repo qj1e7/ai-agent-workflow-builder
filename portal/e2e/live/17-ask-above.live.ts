@@ -74,6 +74,9 @@ test.describe('Ask above a number', () => {
     const watch = watchPage(carol)
     const card = await drafted(carol, `${POSTS}, and asks an Approver only above ${RELEASES} records`)
 
+    const main = carol.getByRole('main')
+    await expect(main, 'the parts the Planner crossed are left to check, since the draft has both').toContainText(`The Planner wasn’t sure about “posts each release in #support in Slack” and “asks an Approver only above ${RELEASES} records”. Check that the steps cover them.`)
+    await expect(main, 'it never says it can’t do what the draft does').not.toContainText('I can’t put results in Slack')
     const row = stepRow(card)
     await expect(row, 'a number in her words is asked about, never used by itself').toContainText('When should “Ask an Approver” ask?')
     await expect(card.getByRole('button', { name: 'Send for approval' }), 'the draft can’t go before she answers').toHaveCount(0)
@@ -108,7 +111,6 @@ test.describe('Ask above a number', () => {
     const runId = await backend.checkNow('carol', id)
     await backend.waitForState(runId, ['succeeded'])
     await carol.goto(`/runs/${runId}`)
-    const main = carol.getByRole('main')
     await expect(main).toContainText(`Nobody was asked. ${RELEASES} records, and it asks above ${RELEASES}.`)
     await expect(main.getByText('Not asked', { exact: true })).toBeVisible()
     await expect(main, 'n8n’s own block posted, so the page never says nothing changed').not.toContainText('Changed nothing')
