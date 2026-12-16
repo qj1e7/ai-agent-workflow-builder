@@ -18647,7 +18647,8 @@
           "people",
           "model",
           "approval",
-          "systems"
+          "systems",
+          "downloads"
         ],
         "type": "string"
       },
@@ -31306,6 +31307,106 @@
         ]
       }
     },
+    "/api/v1/settings/approval/records": {
+      "get": {
+        "description": "Who approved what, as a CSV file for an auditor (ADR 0070): each deploy, each Ask an Approver step in a run and each setting a second Admin confirms, with the ones nobody answered and the ones that asked nobody. Both days are included, in the team's time zone. The file holds at most 50,000 rows, and its last line says when it stopped there. Only an Admin downloads it, and the settings history names who did.",
+        "operationId": "download_decision_records_api_v1_settings_approval_records_get",
+        "parameters": [
+          {
+            "description": "The first day, as 2026-09-17.",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "The first day, as 2026-09-17.",
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The last day, as 2026-12-17.",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "The last day, as 2026-12-17.",
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can download it, the person is not on the People list, or Act as was refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The two days are not a range"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Download Decision Records",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/v1/settings/connections": {
       "get": {
         "operationId": "get_connections_api_v1_settings_connections_get",
@@ -31464,7 +31565,7 @@
     },
     "/api/v1/settings/history": {
       "get": {
-        "description": "Every change to people, roles, the AI model and the approval control: who asked, and who confirmed.",
+        "description": "Every change to people, roles, systems, the AI model and the approval control: who asked, and who confirmed. The area `downloads` names who took the file of who approved what. It gives the newest 50 lines of each area.",
         "operationId": "settings_history_api_v1_settings_history_get",
         "responses": {
           "200": {

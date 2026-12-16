@@ -614,6 +614,10 @@ _Avoid_: Server time, UTC day
 A second person's approval of a setup change before it takes effect, such as making someone an Approver or using a new AI model address. Any other Admin may confirm, but never the person who asked (ADR 0069).
 _Avoid_: Approval (that is for a run's proposal), sign-off
 
+**Who approved what**:
+The file an Admin downloads for an auditor from Settings, People. It has a row for each decision in the days picked: each deploy, each Ask an Approver step in a run, and each setting a second Admin confirms. A request nobody answered is a row too, and so is a deploy or a step that asked nobody, with the reason. It is read from the records the platform already keeps, and the settings history names who took it (ADR 0070).
+_Avoid_: Approvals export, audit report, audit log (the settings history and the activity log are the logs)
+
 ### Roles
 
 **Operator**:

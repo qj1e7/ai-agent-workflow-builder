@@ -5,7 +5,7 @@ Issue #518. The plan is in [docs/design/infra-cleanup-and-restore-drill.md](../.
 | Stage | Where | Status |
 |---|---|---|
 | A | Local Compose stack | Done on 16 Dec 2026, [2026-12-16-local/](2026-12-16-local/) |
-| B | Azure `dev` | Waiting on the team's answers in the plan |
+| B | Azure `dev` | Not run. The steps are written in [azure-runbook.md](azure-runbook.md). A person with Azure access runs them after the team lead says yes, and first learns whether `dev` is up |
 
 ## Stage A, 16 Dec 2026
 

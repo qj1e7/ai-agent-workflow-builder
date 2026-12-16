@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import secrets
-from collections.abc import AsyncGenerator, Callable, Collection, Iterable
+from collections.abc import AsyncGenerator, Callable, Collection, Iterable, Mapping
 from contextlib import aclosing, asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
@@ -40,7 +40,7 @@ from platform_api.monitoring.fix_events import (
     fix_outcome_summary,
     fix_summary,
 )
-from platform_api.shared import Principal, RunId, TaskId
+from platform_api.shared import ApprovalId, Principal, RunId, TaskId, UserId
 
 CHANNEL = "run_events"
 Generation = NewType("Generation", str)
@@ -70,6 +70,24 @@ _STOP_AND_FIX_KINDS = [
     "fix_proposed",
     "fix_handed_back",
 ]
+
+_WHO_ACTED = """
+    SELECT run_id, kind, actor -> 'real' ->> 'id' AS real, data ->> 'approval_id' AS approval_id,
+        (data ->> 'step')::int AS step
+    FROM monitoring.run_events
+    WHERE run_id = ANY(%(run_ids)s) AND kind IN ('run_created', 'approval_decided')
+"""
+
+
+@dataclass(frozen=True)
+class WhoActed:
+    """Who was really signed in as each run started and as each request was decided (ADR 0069,
+    section 5). None where nobody acted as someone else, and no entry where the log has no line."""
+
+    started: Mapping[RunId, UserId | None]
+    decided: Mapping[tuple[ApprovalId, int], UserId | None]
+    """By the request and the step of it."""
+
 
 type FixRefusal = Literal[
     "not_stopped", "another_fix", "not_started", "ended", "deadline", "conflict"
@@ -288,6 +306,18 @@ class ActivityLog:
 
     async def stop(self) -> None:
         await self._hub.stop()
+
+    async def who_acted(self, run_ids: Collection[RunId]) -> WhoActed:
+        async with self._db.transaction("monitoring") as uow:
+            rows = await (await uow.conn.execute(_WHO_ACTED, {"run_ids": list(run_ids)})).fetchall()
+        return WhoActed(
+            {RunId(r["run_id"]): r["real"] for r in rows if r["kind"] == "run_created"},
+            {
+                (ApprovalId(r["approval_id"]), r["step"]): r["real"]
+                for r in rows
+                if r["kind"] == "approval_decided"
+            },
+        )
 
     async def append(
         self, uow: UnitOfWork, run_id: RunId, events: Iterable[PendingEvent]

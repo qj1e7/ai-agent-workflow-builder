@@ -1,6 +1,18 @@
 {
   "changes": [
     {
+      "at": "2026-12-03T02:20:00Z",
+      "area": "downloads",
+      "by": "alice",
+      "by_name": "Alice",
+      "confirmed_by": null,
+      "confirmed_by_name": null,
+      "confirmation_id": null,
+      "summary": "Alice downloaded who approved what, 3 Sep 2026 to 3 Dec 2026.",
+      "by_real": null,
+      "confirmed_by_real": null
+    },
+    {
       "at": "2026-12-03T02:12:00Z",
       "area": "approval",
       "by": "bob",

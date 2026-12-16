@@ -31,6 +31,8 @@ class Query:
     descending: bool
     keys: tuple[str, ...]
     """Every key the query names with key = or key in, which must exist, as in Jira."""
+    by_word: bool
+    """Whether the query searches the tickets' text."""
 
 
 _TOKEN = re.compile(
@@ -113,6 +115,7 @@ class _Parser:
         self._tokens = _tokens(text)
         self._at = 0
         self.keys: list[str] = []
+        self.by_word = False
 
     def _peek(self) -> str | None:
         return self._tokens[self._at] if self._at < len(self._tokens) else None
@@ -147,7 +150,7 @@ class _Parser:
             self._keyword("desc")
         if self._peek() is not None:
             raise JqlError(f"Error in the JQL Query: '{self._peek()}' was not expected here.")
-        return Query(where, order, descending, tuple(self.keys))
+        return Query(where, order, descending, tuple(self.keys), self.by_word)
 
     def _and(self) -> Predicate:
         parts = [self._term()]
@@ -223,6 +226,7 @@ class _Parser:
                 labels = set(values)
                 test = lambda t: bool(labels.intersection(t.labels))  # noqa: E731
             case "text", "~":
+                self.by_word = True
                 needle = values[0].casefold()
                 test = lambda t: needle in t.title.casefold() or needle in t.body.casefold()  # noqa: E731
             case "statuscategory", "=" | "!=" | "in":

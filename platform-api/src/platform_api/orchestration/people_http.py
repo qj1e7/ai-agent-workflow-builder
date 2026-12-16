@@ -49,7 +49,7 @@ from platform_api.wire import ErrorBody, WireIn, WireModel, error_response
 
 router = APIRouter()
 
-type SettingsArea = Literal["people", "model", "approval", "systems"]
+type SettingsArea = Literal["people", "model", "approval", "systems", "downloads"]
 type N8nAccountState = Literal["none", "invited", "ready"]
 
 
@@ -645,8 +645,9 @@ def decided_out(confirmation: Confirmation) -> ConfirmationDecidedOut:
 @router.get(
     "/api/v1/settings/history",
     tags=["settings"],
-    description="Every change to people, roles, the AI model and the approval control: who asked, "
-    "and who confirmed.",
+    description="Every change to people, roles, systems, the AI model and the approval control: "
+    "who asked, and who confirmed. The area `downloads` names who took the file of who approved "
+    f"what. It gives the newest {HISTORY_SHOWN} lines of each area.",
     responses=SIGNED_IN,
 )
 async def settings_history(

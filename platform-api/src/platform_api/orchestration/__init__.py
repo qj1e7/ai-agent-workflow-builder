@@ -150,6 +150,17 @@ from platform_api.orchestration.connections import (
     ConnectionState,
     calls_failing,
 )
+from platform_api.orchestration.decision_records import (
+    NOT_RECORDED,
+    ApprovalWasOff,
+    DecisionKind,
+    DecisionRecord,
+    DecisionRecords,
+    DeployFacts,
+    Kept,
+    NoAnswer,
+    Span,
+)
 from platform_api.orchestration.deploy_approvals import (
     DECLINE_REASONS,
     NOTHING_WENT_LIVE,
@@ -507,6 +518,15 @@ from platform_api.orchestration.workflow_check import (
 from platform_api.orchestration.write_actions import Binding, listed
 
 __all__ = [
+    "NOT_RECORDED",
+    "ApprovalWasOff",
+    "DecisionKind",
+    "DecisionRecord",
+    "DecisionRecords",
+    "DeployFacts",
+    "Kept",
+    "NoAnswer",
+    "Span",
     "github_answered",
     "LiveCheckDue",
     "LiveCheckFixBy",

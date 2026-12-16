@@ -1162,6 +1162,10 @@ label.ap-opt { cursor: pointer; }
 .ap-ask { display: grid; gap: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--wait-bg); color: var(--wait-text); }
 .ap-ask p { margin: 0; }
 .ap-ask .c-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.ap-get { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
+.ap-get label { display: grid; gap: 4px; color: var(--ink); font-size: var(--fs-small); font-weight: 600; }
+.ap-get input { min-height: 40px; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); font: inherit; font-weight: 400; }
+.ap-get .btn { min-height: 40px; }
 .pt[data-s="note"] .ic { background: var(--sunk); color: var(--text-2); }
 
 /* Reduced motion: every animation stops and the final state shows at once */
@@ -1303,6 +1307,15 @@ label.ap-opt { cursor: pointer; }
       <li>What you do while acting is recorded as Bob, with your name beside it. The rules see Bob, so you can draft as Alice and approve as Bob.</li>
       <li>Set “Environment” to Production and Act as is gone. Bob isn’t an Admin, so his menu never has it.</li>
       <li>My notifications asks where you hear about approvals and stopped workflows: Teams, Email, or both.</li>
+    </ul>
+  </section>
+
+  <section class="read" aria-labelledby="h-who">
+    <h2 id="h-who">Who approved what, 17 Dec 2026 (ADR 0070)</h2>
+    <ul>
+      <li>Open Settings, People as Alice. “Who approved what” sits under the approval choices, with a From date, a To date and Download. The last three months are picked already.</li>
+      <li>Bob isn’t an Admin here, so he doesn’t see it.</li>
+      <li>After a download, “Downloads of who approved what” names who took the file and the days it covers. It is apart from “Changes to this setting”, so many downloads never hide a change.</li>
     </ul>
   </section>
 
@@ -1560,6 +1573,8 @@ const CHOICES = {
 };
 const apprIs = (choice, over = {}) => ({ choice, on: choice !== 'off', pick: null, wait: false, log: [], ...over });
 let APPR = apprIs('always');
+/* The file of who approved what, which an Admin downloads for an auditor: the days it covers, and what came of the last press. */
+let APGET = { from: '2026-09-03', to: '2026-12-03', said: '', bad: false, took: [] };
 /* Whether nobody has to approve this one: approval is off, or it only reads and reports under Ask by risk. */
 const asksNobody = (reads) => !APPR.on || (reads === true && APPR.choice === 'risk');
 function vt(fn) {
@@ -5335,7 +5350,23 @@ function apprSetHTML() {
   const said = (x) => (x.ok ? row(`Moved to ${CHOICES[x.to][0]}`, x.to === 'always' ? `By ${x.by}, ${x.at}.` : `${x.by} asked and Erin confirmed, ${x.at}.`) : row(`Asked to move to ${CHOICES[x.to][0]}`, `By ${x.by}, ${x.at}.`));
   return `<div class="apset"><fieldset class="ap-ch"><legend class="sec-title">${nw('Approval before a workflow goes live')}</legend>${admin && !waits ? Object.keys(CHOICES).map(opt).join('') : still}</fieldset>${ask}${wait}
   <details class="d-fold" data-fold="aprules"${open}><summary>${nw('Rules for approval')}</summary><ul class="ap-notes small muted"><li>${nw('A workflow that deletes something or changes access needs two Approvers, unless approval is off.')}</li><li>${nw('Moving to Ask by risk or Off needs a second Admin.')}</li><li>${nw('A workflow’s own approval step still asks, whatever the choice.')}</li></ul></details>
-  <section class="pv-sec"><h4>${nw('Changes to this setting')}</h4><ul class="rows">${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section></div>`;
+  ${admin ? apGetHTML() : ''}
+  <section class="pv-sec"><h4>${nw('Changes to this setting')}</h4><ul class="rows">${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section>
+  <section class="pv-sec"><h4>${nw('Downloads of who approved what')}</h4>${APGET.took.length ? `<ul class="rows">${[...APGET.took].reverse().map((t) => row(t, 'By Alice, today 10:20.')).join('')}</ul>` : `<p class="small muted">${nw('No downloads yet.')}</p>`}</section></div>`;
+}
+/* Only an Admin gets the file, so nobody else sees a button that would refuse them. */
+const apDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+function apGetHTML() {
+  const day = (id, label) => `<label>${nw(label)}<input type="date" data-apday="${id}" value="${APGET[id]}" required></label>`;
+  return `<section class="pv-sec" aria-labelledby="apGetH"><h4 id="apGetH">${nw('Who approved what')}</h4><p class="small muted">${nw('One file for an auditor, which opens in Excel. It says who asked, who decided, and when nobody had to.')}</p>
+    <div class="ap-get">${day('from', 'From')}${day('to', 'To')}<button class="btn ghost" type="button" data-apget>${nw('Download')}</button></div>
+    <p class="small" role="${APGET.bad ? 'alert' : 'status'}">${APGET.said ? nw(APGET.said) : ''}</p></section>`;
+}
+function apGet() {
+  const { from, to } = APGET;
+  if (!from || !to || from > to) { APGET = { ...APGET, bad: true, said: 'Pick a From date that is on or before the To date.' }; refresh(); return; }
+  APGET = { ...APGET, bad: false, said: `Downloaded who-approved-what-${from}-to-${to}.csv.`, took: [...APGET.took, `Downloaded who approved what, ${apDay(from)} to ${apDay(to)}`] };
+  refresh();
 }
 /* Alice asks, and Erin confirms. Always ask is at once, and ends a request that waits. */
 function apprAsk(to) {
@@ -6102,6 +6133,7 @@ app.addEventListener('submit', (e) => {
   if (!playing) act(f);
 });
 /* Picking a choice only shows what it asks. Nothing changes until the button. */
+app.addEventListener('change', (e) => { const d = e.target.dataset?.apday; if (d) APGET = { ...APGET, [d]: e.target.value, said: '', bad: false }; });
 app.addEventListener('change', (e) => { const c = e.target.dataset?.appick; if (!c) return; APPR.pick = c; refresh(); vis(`[data-appick="${c}"]`)?.focus(); });
 app.addEventListener('input', (e) => {
   if (playing) return;
@@ -6189,6 +6221,7 @@ app.addEventListener('click', (e) => {
   if (pick('[data-tpoff]')) { if (!canEdit()) return; TP.off = pick('[data-tpoff]').dataset.tpoff; TP.open = ''; TP.msg = null; refresh(); vis('[data-tpkeep]')?.focus(); return; }
   if (pick('[data-tpkeep]')) { const k = TP.off; TP.off = ''; refresh(); vis(`[data-tpoff="${k}"]`)?.focus(); return; }
   if (pick('[data-tpoffyes]')) { if (!canEdit()) return; const k = pick('[data-tpoffyes]').dataset.tpoffyes; TP.rows[k] = { st: 'off', ch: TP.rows[k].ch }; TP.off = ''; TP.msg = { tone: 'ok', k, text: 'Disconnected. Nothing paused.' }; refresh(); vis(`[data-tpsopen="${k}"]`)?.focus(); toast('Disconnected. Nothing paused.'); return; }
+  if (pick('[data-apget]')) { apGet(); vis('[data-apget]')?.focus(); return; }
   if (pick('[data-apkeep]')) { APPR.pick = null; refresh(); vis(`[data-appick="${APPR.choice}"]`)?.focus(); return; }
   if (pick('[data-apgo]')) { W.stab = STABS().indexOf('People'); quiet(railGo('settings')); return; }
   if (pick('[data-defchg]')) { const id = pick('[data-defchg]').dataset.defchg; DEFED = DEFED === id ? null : id; refresh(); vis(`[data-defchg="${id}"]`)?.focus(); return; }
