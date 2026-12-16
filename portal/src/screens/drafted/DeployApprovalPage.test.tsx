@@ -327,6 +327,18 @@ describe('the deploy approval page an Approver reads', () => {
     expect(said).toContain('Any Approver but Carol, in the Portal. A run that proposes a change waits for that yes, and Approvers get a notice in Teams. A run that proposes nothing isn’t asked and skips the steps after Yes.')
   })
 
+  it.each([true, false])('ADR 0070: never promises an Approver on each run where the step asks only above a number (asks on each run: %s)', (asks_on_each_run) => {
+    const said = text(draw({ ...view, approvers: 1, asks_on_each_run, asks_above: 20 }, null))
+    expect(said).toContain('Who approves above 20 records Any Approver but Carol, in the Portal. At 20 or fewer, nobody is asked.')
+    expect(said).not.toContain('Who approves each run')
+    expect(said).not.toContain('A run that proposes a change waits for that yes')
+  })
+
+  it('ADR 0070: says one record as one', () => {
+    const said = text(draw({ ...view, approvers: 1, asks_above: 1 }, null))
+    expect(said).toContain('Who approves above 1 record Any Approver but Carol, in the Portal. At 1 or fewer, nobody is asked.')
+  })
+
   it('walk 8: says nothing of cases or an Ask step when the platform sent none', () => {
     const said = text(draw({ ...view, simulation: null, approvers: null }, null))
     expect(said).not.toContain('Checked on practice copies')
