@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
+from platform_api.builder.asked_steps import ask_steps
 from platform_api.builder.checks_before_deploy import fix_first
 from platform_api.builder.deploys import TEST_FAILED, AskedWrite, never_live, too_few, write_words
 from platform_api.builder.drafted_sandbox import sent_back_words
@@ -74,6 +75,7 @@ from platform_api.orchestration import (
     KnownOptions,
     Refusal,
     WorkflowPlan,
+    asked_before_writes,
     attach_keys,
     deploy_link,
     workflow_digest,
@@ -502,6 +504,36 @@ def asks_above_fixtures() -> dict[str, WireModel]:
     }
 
 
+def _asks_above_page(page: DeployApprovalView) -> DeployApprovalView:
+    """Bob's page for a version whose step asks above 20 records, as the sketch's "Bob approves
+    above a number" draws it."""
+    plan = resolve_old_incidents(20)
+    document = laid(plan, {NUMBER: Source("20", "default", None)})
+    card = _asks(plan, Source("20", "default", None), WORDS)
+    return page.model_copy(
+        update={
+            "name": plan.name,
+            "digest": workflow_digest(document),
+            "report": card.report,
+            "asks_above": card.asks_above,
+            "asks_note": card.asks_note,
+            "systems": [
+                DeploySystemView(
+                    system="PagerDuty", address="https://api.pagerduty.com", account=None
+                )
+            ],
+            "writes": [
+                DeployWriteView(
+                    block=write.block,
+                    asked=write.asked,
+                    words=write_words(AskedWrite(write.block, write.asked), ask_steps(document)),
+                )
+                for write in asked_before_writes(document)
+            ],
+        }
+    )
+
+
 def _approval(
     status: str, posted: str = "sent", approvers: int = 1, approved_by: Sequence[str] = ()
 ) -> DraftedApprovalView:
@@ -926,6 +958,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             }
         ),
         "builder/deploy-approval.bob.json": page,
+        "builder/deploy-approval.ask-above.json": _asks_above_page(page),
         "builder/deploy-approval.carol.json": page.model_copy(
             update={
                 "you_can_decide": False,

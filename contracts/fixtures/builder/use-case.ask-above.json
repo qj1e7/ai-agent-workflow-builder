@@ -1,0 +1,152 @@
+{
+  "use_case_id": "uc_01JD0",
+  "version": 1,
+  "template": "agent_cards",
+  "name": "Resolve old incidents",
+  "instruction": "Every Monday at 9:00, resolve the PagerDuty incidents nobody touched for 90 days",
+  "params": {},
+  "owner": "alice",
+  "created_at": "2026-11-04T09:30:00Z",
+  "state": "on",
+  "next_run_at": "2026-11-09T00:00:00Z",
+  "schedule": {
+    "day": "monday",
+    "at": "08:00",
+    "time_zone": "Asia/Singapore",
+    "owner_name": "Alice",
+    "starts_as": null,
+    "held": null,
+    "held_words": null
+  },
+  "plan": [
+    {
+      "key": "step_1",
+      "name": "Find old incidents",
+      "description": "Does something the checker can\u2019t describe",
+      "kind": "step",
+      "approvers": null,
+      "only_when_proposed": null,
+      "asks_above": null,
+      "number_unused": null
+    },
+    {
+      "key": "step_2",
+      "name": "Ask an Approver",
+      "description": "Waits for approval above 20 records",
+      "kind": "approval",
+      "approvers": 1,
+      "only_when_proposed": false,
+      "asks_above": 20,
+      "number_unused": null
+    },
+    {
+      "key": "step_3",
+      "name": "Resolve incidents",
+      "description": "Does something the checker can\u2019t describe",
+      "kind": "step",
+      "approvers": null,
+      "only_when_proposed": null,
+      "asks_above": null,
+      "number_unused": null
+    }
+  ],
+  "agents": [],
+  "last_run": null,
+  "needs_you": null,
+  "left_out": [],
+  "blocks": [
+    {
+      "name": "Every Monday",
+      "kind": "schedule",
+      "badge": "n8n",
+      "tag": null,
+      "next": [
+        {
+          "exit": null,
+          "to": "Record the run"
+        }
+      ]
+    },
+    {
+      "name": "Start from the Portal",
+      "kind": "start",
+      "badge": "ours",
+      "tag": null,
+      "next": [
+        {
+          "exit": null,
+          "to": "Record the run"
+        }
+      ]
+    },
+    {
+      "name": "Record the run",
+      "kind": "record",
+      "badge": "ours",
+      "tag": null,
+      "next": [
+        {
+          "exit": null,
+          "to": "Find old incidents"
+        }
+      ]
+    },
+    {
+      "name": "Find old incidents",
+      "kind": "other",
+      "badge": "n8n",
+      "tag": "Does something the checker can\u2019t describe",
+      "next": [
+        {
+          "exit": null,
+          "to": "Ask an Approver"
+        }
+      ]
+    },
+    {
+      "name": "Ask an Approver",
+      "kind": "ask",
+      "badge": "ours",
+      "tag": null,
+      "next": [
+        {
+          "exit": "Yes",
+          "to": "Resolve incidents"
+        }
+      ]
+    },
+    {
+      "name": "Resolve incidents",
+      "kind": "other",
+      "badge": "n8n",
+      "tag": "Does something the checker can\u2019t describe",
+      "next": []
+    }
+  ],
+  "grade": null,
+  "findings": [],
+  "deleted_in_n8n_at": null,
+  "moving_to_n8n": false,
+  "move_refused": null,
+  "start_refused": null,
+  "test_run_refused": null,
+  "test_run_passed": null,
+  "made_in_n8n_by": null,
+  "made_words": null,
+  "changed_outside": [],
+  "drafted_id": null,
+  "digest": null,
+  "repositories_moved": [],
+  "live_check": null,
+  "turned_off": null,
+  "deployed_without_approver": false,
+  "went_live": {
+    "approval": "approved",
+    "by": "bob",
+    "approvers": [],
+    "off_since": null
+  },
+  "keys_renewed": [],
+  "not_deployed": null,
+  "deploy_waiting": false
+}
