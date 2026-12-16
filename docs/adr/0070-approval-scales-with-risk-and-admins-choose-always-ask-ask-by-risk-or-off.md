@@ -6,6 +6,8 @@ status: accepted
 
 **Accepted on 15 Dec 2026 by the team lead, before it is built.**
 
+**Amended on 16 Dec 2026,** before building order 4: section 5 says what counts as a record and when a count can be trusted. An item with a list in it counts as one, and the step asks every time when a block after it could change more than one record for an item.
+
 **Amended on 16 Dec 2026,** as building order 3 landed: section 2 says who counts as connecting a system.
 
 **Amended on 15 Dec 2026,** as building order 1 landed: section 2 says what each risk label means and where the labels live, a setting can count as a delete or an access change, and the Tell flow matters only to a version with a Tell.
@@ -101,7 +103,15 @@ Those 303 operations belong to only ten blocks. GitLab, which Settings offers, h
 At deploy, nobody knows how many records a run will change. A rule on a limit written in the workflow would be easy to dodge, because taking the limit out would hide the number. So the number of records never sets the level. The run checks it, when the number is known.
 
 - **A condition on Ask an Approver.** The step may ask only when it holds more than a set number of records, such as "only if more than 20". Our API counts them, never n8n, and adds up every such step in the run. At or under the number, the run goes on, and the run's log says nobody was asked and why.
-- **When the count can't be trusted, it asks.** Items aren't always records. One item can hold a list of 500, and a block after the step can split it up again. In either case the step asks, whatever the count says.
+- **What counts as a record.** Each change the run proposed through our blocks, and each item the step holds when one of n8n's own blocks after it could change something, or when nothing was proposed. An item counts as one, even with a list inside it. Every Jira Cloud ticket holds a list, since its description is one, so a step that asked about every list would ask on every Jira run.
+- **When the count can't be trusted, it asks every time.** One item isn't always one change. So the number counts only when code can show, from the version's document, that each item can change at most one record:
+  - Each of n8n's own blocks after the step that could change something is on a short list of operations that change one record for each item, such as Jira's update of a ticket. The list names the block, its versions, the resource and the operation, and a setting picked by an expression is never on it. Deleting rows by a filter, clearing a sheet, an HTTP Request and a Code block are not on it, since one item can change many records there.
+  - Each block between the step and such a change gives out at most one item for each item it gets, such as an If or a Filter. One that splits a list up, or reads more records, does not.
+  - Nothing after the step loops back.
+  - Each setting n8n puts in a web address, such as a ticket's key, is written out or read straight from the step's items, and our API checks that each value is a plain id. n8n doesn't escape them, so an id such as `../boards/1` would reach a whole board.
+
+  Otherwise the step asks on every run, whatever its number, and the draft, the workflow's page and the approval page name the block that is why.
+- **The number is from 1 to 100.** The step shows its Approvers at most 100 items, and a run that brings more stops there, as today. A number code can't read, such as an expression, means the step asks every time.
 - **The write gateway.** For a write that comes after such a step, the gateway takes either an approved request, or our API's own record that the step was at or under the number (ADR 0026). That record is bound to the digest of what the step saw, as an approval is, so a change proposed after the step is refused, as today. The number is part of the version, so changing it is a new version that goes through Deploy to live.
 - **The usual number.** Admins set it under Team defaults. It starts at 20. The Planner and the workflow drafter offer the step with that number before a write with no limit by one of n8n's own blocks. The Operator decides, as for any Ask an Approver step. The step the Planner lays out before our own writes keeps asking on every run (ADR 0061, section 6).
 - **Until the condition is built,** a write with no limit gets a risk note at deploy: "No limit on how many records one run can change."
@@ -154,4 +164,5 @@ The step itself never changes the level. A workflow that removes access after an
 - **A wrong label.** An operation labelled as a read that really changes something would go live with no Approver under Ask by risk. So a label counts only for the block versions it names, the checks that keep the class file true to n8n's image still run, and tests list every operation that can lead to no Approver. Correcting a label doesn't recheck workflows that are already live.
 - **A delete code can't see.** A Code block or an HTTP Request can delete without saying so. It gets one Approver and a risk note, as today.
 - **A report can hold private data.** A workflow that only reads can still post what it read to the team's own channel with no Approver. The key on Settings, Systems decides what it can read, so Admins should add keys that see only what the whole team may see.
+- **A wrong entry on the one-record list.** An operation listed there that can change many records from one item would let a run go past its number with nobody asked. So the list is short, names exact versions, and starts with the systems Settings offers. Anything not on it asks every time.
 - **The count is per run.** A workflow that changes 20 records every five minutes never goes over 20. The approval page shows when it runs, beside what it changes.
