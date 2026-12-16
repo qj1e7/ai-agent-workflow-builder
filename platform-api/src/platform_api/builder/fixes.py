@@ -118,6 +118,7 @@ from platform_api.orchestration import (
     STEP_APPROVERS,
     STOP_MESSAGE_LIMIT,
     TYPE_OF,
+    Above,
     AgentRejected,
     AgentUnavailable,
     Approved,
@@ -136,8 +137,11 @@ from platform_api.orchestration import (
     SetUpFinished,
     SetUpState,
     StoppedRun,
+    Unreadable,
     WorkflowPlan,
     approvers_of,
+    guarded_by_asks,
+    number_of,
     workflow_digest,
 )
 from platform_api.shared import (
@@ -784,30 +788,91 @@ def _without(parameters: Mapping[str, JsonValue], key: str) -> dict[str, JsonVal
     return {k: v for k, v in parameters.items() if k != key}
 
 
-def asks_of(plan: WorkflowPlan, sources: Sources) -> dict[str, int]:
-    """Each Ask an Approver step, with how many Approvers it asks as it is laid out."""
-    laid = cast(Mapping[str, Mapping[str, JsonValue]], _resolved(counted(plan, sources)))
-    return {b.name: approvers_of(laid[b.name]) for b in plan.blocks if b.type == TYPE_OF["ask"]}
+@dataclass(frozen=True)
+class AskNow:
+    """An Ask an Approver step as a plan lays it out."""
+
+    approvers: int
+    number: int | None
+    """The number of records written in it, used or not (ADR 0070, section 5)."""
+    above: int | None
+    """The number in use. None when the step asks on each run."""
+
+    def asks_less_often_than(self, was: AskNow) -> bool:
+        """Its number is higher, or it has one where the step asked on each run."""
+        return any(
+            now is not None and (before is None or now > before)
+            for before, now in ((was.number, self.number), (was.above, self.above))
+        )
+
+
+def asks_of(plan: WorkflowPlan, sources: Sources) -> dict[str, AskNow]:
+    """Each Ask an Approver step as it is laid out. Whether its number is in use is read from the
+    whole plan, since a value in another block can decide it."""
+    laid = counted(plan, sources)
+    filled = _filled(laid)
+    try:
+        when = {g.ask: g.when for g in guarded_by_asks(_drawn(laid, filled))}
+    except Unreadable:
+        when = {}
+    steps: dict[str, AskNow] = {}
+    for name in (b.name for b in plan.blocks if b.type == TYPE_OF["ask"]):
+        number, above = number_of(filled[name]), when.get(name)
+        steps[name] = AskNow(
+            approvers_of(filled[name]),
+            number if isinstance(number, int) else None,
+            above.records if isinstance(above, Above) else None,
+        )
+    return steps
+
+
+def _drawn(plan: WorkflowPlan, filled: Mapping[str, Mapping[str, JsonValue]]) -> dict[str, object]:
+    """The plan's blocks and wires as an n8n workflow holds them."""
+    exits: dict[str, list[list[Mapping[str, object]]]] = {}
+    for wire in plan.wires:
+        outputs = exits.setdefault(wire.from_block, [])
+        outputs.extend([] for _ in range(wire.exit_index + 1 - len(outputs)))
+        target = {"node": wire.to_block, "type": "main", "index": wire.input_index}
+        outputs[wire.exit_index].append(target)
+    return {
+        "nodes": [
+            {"name": b.name, "type": b.type, "typeVersion": b.version, "parameters": filled[b.name]}
+            for b in plan.blocks
+        ],
+        "connections": {name: {"main": outputs} for name, outputs in exits.items()},
+    }
 
 
 def approvers_kept(
     stopped: WorkflowPlan, fixed: WorkflowPlan, was: Sources, now: Sources | None = None
 ) -> bool:
-    """Every Ask an Approver step of the stopped version is still there and asks at least as
-    many Approvers: a step a person chose stays binding (ADR 0061), so no model lowers it. A plan
-    has no way to turn a block off, so a step turned off is a step gone."""
+    """Every Ask an Approver step of the stopped version is still there, asks at least as many
+    Approvers, and asks as often: a step a person chose stays binding (ADR 0061), so no model
+    lowers it. A plan has no way to turn a block off, so a step turned off is a step gone."""
     after = asks_of(fixed, was if now is None else now)
-    return all(after.get(step, 0) >= count for step, count in asks_of(stopped, was).items())
+    return all(
+        step in after
+        and after[step].approvers >= before.approvers
+        and not after[step].asks_less_often_than(before)
+        for step, before in asks_of(stopped, was).items()
+    )
 
 
 def approvers_between(
     stopped: WorkflowPlan, fixed: WorkflowPlan, was: Sources, now: Sources
 ) -> list[FixApproversView]:
-    before, after = asks_of(stopped, was), asks_of(fixed, now)
+    before = asks_of(stopped, was)
     return [
-        FixApproversView(step=step, before=before[step], after=count)
-        for step, count in after.items()
-        if step in before and before[step] != count
+        FixApproversView(
+            step=step,
+            before=before[step].approvers,
+            after=after.approvers,
+            above_before=before[step].above,
+            above_after=after.above,
+        )
+        for step, after in asks_of(fixed, now).items()
+        if step in before
+        and (after.approvers != before[step].approvers or after.asks_less_often_than(before[step]))
     ]
 
 
