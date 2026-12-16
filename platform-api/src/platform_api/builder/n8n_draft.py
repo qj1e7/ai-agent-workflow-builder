@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from platform_api.builder.ask_words import when_asked
 from platform_api.builder.models import N8nBlockKind, N8nBlockView, N8nExitView
 from platform_api.orchestration import (
     ASK_EXITS,
@@ -114,12 +115,20 @@ def approval_steps(document: Mapping[str, Any]) -> tuple[ApprovalStep, ...]:
         guarded = guarded_by_asks(document)
     except Unreadable:
         return ()
+
+    def waits(block: str) -> str:
+        count = fewest_approvers(guarded, block) or 1
+        when = when_asked((g.when for g in guarded if block in g.blocks), (g.when for g in guarded))
+        return (
+            f"It waits for {_approvers(count)} {when.words}, before {_made(block)} is made."
+            f"{when.then}"
+        )
+
     return tuple(
         ApprovalStep(
             write.block,
             write.asked,
-            f"It waits for {_approvers(fewest_approvers(guarded, write.block) or 1)} on each run, "
-            f"before {_made(write.block)} is made."
+            waits(write.block)
             if write.asked
             else f"Nothing waits for an Approver on each run before {_made(write.block)} is made.",
         )

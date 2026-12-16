@@ -1,0 +1,166 @@
+"""What every page says of an Ask an Approver step with a number of records (ADR 0070, section 5):
+the number, that small runs go on with nobody asked, or why the number isn't used. A step with no
+number keeps the words it had, which the other tests of these pages hold."""
+
+from copy import deepcopy
+from typing import Any
+
+import pytest
+
+from platform_api.builder.ask_words import when_asked
+from platform_api.builder.asked_steps import ask_steps
+from platform_api.builder.cards import VERSION_CHECKER, plan_for_cards
+from platform_api.builder.deploys import AskedWrite, write_words
+from platform_api.builder.explain import explain_facts
+from platform_api.builder.layout import CREATE_TICKET, lay_out
+from platform_api.builder.n8n_draft import approval_steps
+from platform_api.builder.workflow_report import EachRun, block_steps, glance
+from platform_api.orchestration.n8n_calls import EVERY_TIME, Above, AsksWhen, EveryTime, NotCounted
+from tests.test_layout import RELEASE_CHECK
+from tests.test_use_case_plan import asking
+from tests.test_workflow_report import (
+    HTTP_REQUEST,
+    ask_after_a_proposal,
+    ask_then,
+    ask_without_a_write,
+    report_of,
+    text,
+)
+
+SMALL = "At 20 or fewer, nobody is asked"
+UNUSED = (
+    "The step’s number isn’t used, because “HTTP Request” could change more than one record for an "
+    "item"
+)
+
+
+def above(document: dict[str, Any], number: object = 20) -> dict[str, Any]:
+    changed = deepcopy(document)
+    for node in changed["nodes"]:
+        if node["type"] == "CUSTOM.wabAskForYes":
+            node["parameters"]["askAbove"] = number
+    return changed
+
+
+def test_a_write_s_short_words_say_the_number_and_what_small_runs_do():
+    """In the sentence itself, so the Approver's summary and its Changes row say it too."""
+    report = report_of(above(lay_out(RELEASE_CHECK)))
+    said = ", each after approval above 20 records, and at 20 or fewer nobody is asked."
+    assert said in text(report.in_short)
+    assert said in text(dict(glance(report.when, report.touches))["Changes"])
+
+
+@pytest.mark.parametrize(
+    ("approvers", "who"),
+    [
+        (1, "It asks an Approver only above 20 records, and waits for approval."),
+        (
+            2,
+            "It asks 2 Approvers only above 20 records, and waits for both to approve, one after "
+            "the other.",
+        ),
+    ],
+)
+def test_a_step_with_no_write_after_it_says_them_too(approvers: int, who: str):
+    said = text(report_of(above(ask_without_a_write(approvers))).in_short)
+    assert f"{who} {SMALL}." in said
+    assert "on each run" not in said
+
+
+def test_a_step_after_a_proposal_says_its_number_too():
+    said = text(report_of(above(ask_after_a_proposal(1))).in_short)
+    assert f"It asks an Approver only above 20 records, and waits for approval. {SMALL}." in said
+
+
+def test_each_write_says_when_it_waits():
+    document = above(lay_out(RELEASE_CHECK))
+    report = report_of(document)
+
+    [write] = [a for a in report.approves if isinstance(a.decides, EachRun)]
+    [step] = approval_steps(document)
+
+    assert write.words == (
+        "Waits for an Approver above 20 records, who decides in the Portal. Nobody who started "
+        f"the run or made the workflow can approve it. {SMALL}."
+    )
+    assert step.words == (
+        f"It waits for an Approver above 20 records, before each ticket is made. {SMALL}."
+    )
+
+
+@pytest.mark.parametrize(
+    ("approvers", "words"),
+    [
+        (1, f"waits for an Approver above 20 records. {SMALL}"),
+        (2, f"waits for 2 Approvers above 20 records, one after the other. {SMALL}"),
+    ],
+)
+def test_the_deploy_page_tells_the_approver_that_small_runs_ask_nobody(approvers: int, words: str):
+    asks = ask_steps(above(asking(lay_out(RELEASE_CHECK), approvers)))
+    assert write_words(AskedWrite(CREATE_TICKET, True, approvers=approvers), asks) == words
+
+
+def test_the_setting_and_the_run_line_say_the_number():
+    document = above(ask_after_a_proposal(1))
+    [step] = [s for s in block_steps(document) if s.kind == "approval"]
+    labels = [text(s.label) for s in report_of(above(lay_out(RELEASE_CHECK))).settings]
+
+    assert (step.asks_above, step.number_unused) == (20, None)
+    assert "Who approves above 20 records" in labels
+    assert "Who approves on each run" not in labels
+
+
+def test_a_number_that_isn_t_used_names_the_block_that_is_why():
+    document = above(ask_then(deepcopy(HTTP_REQUEST)))
+    [step] = [s for s in block_steps(document) if s.kind == "approval"]
+    asks = ask_steps(document)
+
+    [write] = report_of(document, "n8n").approves
+    assert ", each after approval." in text(report_of(document, "n8n").in_short)
+    assert write.words.endswith(f" {UNUSED}.") and "on each run" in write.words
+    assert (step.asks_above, step.number_unused) == (None, f"{UNUSED}.")
+    assert write_words(AskedWrite("HTTP Request", True), asks) == (
+        f"waits for an Approver on each run. {UNUSED}"
+    )
+
+
+NOT_USED = EveryTime(NotCounted("Delete", "can change many records at once"))
+
+
+@pytest.mark.parametrize(
+    "other", [EVERY_TIME, Above(5), NOT_USED], ids=["each run", "another number", "not used"]
+)
+def test_steps_that_differ_never_say_that_nobody_is_asked(other: AsksWhen):
+    """A run at or under the highest number may still meet the other step, which asks."""
+    steps = [Above(20), other]
+    when = when_asked(steps, steps)
+    assert when.words == "above 20 records"
+    assert when.then == " At 20 or fewer, a run may go on with nobody asked."
+
+
+def test_one_record_is_one_record():
+    assert when_asked([Above(1)], [Above(1)]).words == "above 1 record"
+
+
+def test_an_agent_s_write_says_small_runs_write_with_no_approval():
+    when = when_asked([Above(20)], [Above(20)])
+    _, ask, write = plan_for_cards([VERSION_CHECKER], 1, when)
+    assert (ask.asks_above, ask.description.endswith(f" {SMALL}.")) == (20, True)
+    assert write.description.endswith(
+        ", written after approval above 20 records, and at 20 or fewer nobody is asked."
+    )
+
+
+def test_safety_a_rewording_must_keep_the_number():
+    """The AI model rewords the short words only while each fact stays in its sentence."""
+    small = ["20 or fewer", "nobody"]
+    writing = [f.together for f in explain_facts(report_of(above(lay_out(RELEASE_CHECK))))]
+    asking_only = [f.together for f in explain_facts(report_of(above(ask_without_a_write(1))))]
+    assert any(together[-3:] == ["approval above 20 records", *small] for together in writing)
+    assert ["above 20 records"] in asking_only and small in asking_only
+
+
+def test_safety_a_block_s_name_shaped_like_a_key_is_hidden():
+    secret = "gh" + "p_" + "a1B2" * 9
+    when = when_asked([EveryTime(NotCounted(secret, "can change many records at once"))], [])
+    assert secret not in when.then

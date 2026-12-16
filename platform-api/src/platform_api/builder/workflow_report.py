@@ -16,6 +16,7 @@ from typing import Any, Final, Literal, Protocol
 
 from pydantic import JsonValue
 
+from platform_api.builder.ask_words import ON_EACH_RUN, When, when_asked
 from platform_api.builder.cards import card_spec
 from platform_api.builder.models import BlockKind as PlanKind
 from platform_api.builder.models import BlockView, CardView, N8nBlockKind
@@ -222,7 +223,9 @@ class Cleared:
 @dataclass(frozen=True)
 class EachRun:
     approvers: int
-    """How many Approvers approve on each run, one after the other."""
+    """How many Approvers approve it, one after the other."""
+    when: When = ON_EACH_RUN
+    """On each run, or only on one above the step's number of records (ADR 0070, section 5)."""
 
 
 @dataclass(frozen=True)
@@ -352,8 +355,8 @@ NOTHING_STARTS = "Nothing starts it. When it runs"
 CHANGES_NOTHING_ELSE = " It changes nothing else."
 CHANGES_NOTHING = " It changes nothing."
 ASK_HOLDS = {
-    1: " It asks an Approver on each run, and waits for approval.",
-    2: " It asks 2 Approvers on each run, and waits for both to approve, one after the other.",
+    1: " It asks an Approver {when}, and waits for approval.",
+    2: " It asks 2 Approvers {when}, and waits for both to approve, one after the other.",
 }
 """Said of a version with an Ask an Approver step and no write: its steps after the yes change
 nothing, yet the run still waits for the Approvers."""
@@ -367,9 +370,9 @@ Nothing to change, asking nobody (the Fable review of W11b, minor 5)."""
 NOT_YET = "Can’t run on this platform"
 NOT_CONNECTED = "Not connected, so it never runs"
 WAITS = {
-    1: "Waits for an Approver on each run, who decides in the Portal. Nobody who started the "
+    1: "Waits for an Approver {when}, who decides in the Portal. Nobody who started the "
     "run or made the workflow can approve it.",
-    2: "Waits for two Approvers on each run, one after the other, who decide in the Portal. "
+    2: "Waits for two Approvers {when}, one after the other, who decide in the Portal. "
     "Nobody who started the run or made the workflow can approve it.",
 }
 UNASKED_WRITE = "Makes its changes with no approval on each run."
@@ -379,7 +382,8 @@ WRITES_UNASKED = "Runs with no approval on each run."
 POSTS_UNASKED = "Posts with no approval on each run."
 NO_YES_EACH_RUN = ", with no approval on each run"
 EACH_AFTER_YES = ", each after approval"
-"""Said of a write, ours or n8n's own, that every path reaches after an Ask an Approver step."""
+"""Said of a write, ours or n8n's own, that every path reaches after an Ask an Approver step. One
+that asks only above a number of records says so after it (`When.in_the_sentence`)."""
 NO_WORDS_YET = "a message with no words written yet"
 """A post's words when its block writes none, so the summary never shows empty quotes."""
 RUNS_CODE = "runs the code written in "
@@ -487,6 +491,7 @@ def _report(
         team.tell_flow,
         loose,
         _asked_by(document),
+        _asked_when(document),
         tell_in_practice=team.tell_in_practice,
     )
     used = [cards[a] for a in _agents(flow) if a in cards]
@@ -509,6 +514,7 @@ def _report(
             touches,
             asked_approvers(document) or 0,
             asks_on_each_run(document),
+            version_asks_when(document),
         ),
         tuple(_step(version, n) for n in order),
         touches,
@@ -562,6 +568,8 @@ class _Version:
     asked_by: Mapping[str, int] = field(default_factory=dict[str, int])
     """Each write, ours or n8n's own, that every path reaches after an Ask an Approver step,
     with the fewest Approvers a step that guards it asks (DG-ASK)."""
+    asked_when: Mapping[str, When] = field(default_factory=dict[str, When])
+    """Each Ask an Approver step, and each write one guards, with when it asks."""
     tell_in_practice: bool = False
     """A Teams post goes to the practice Teams copy (`Team.tell_in_practice`)."""
 
@@ -669,15 +677,22 @@ def _step(version: _Version, name: str) -> Step:
     tag = (
         NOT_CONNECTED
         if name in version.unconnected
-        else tag_of(block, name in version.held, name in version.unasked)
+        else tag_of(
+            block,
+            name in version.held,
+            name in version.unasked,
+            version.asked_when.get(name, ON_EACH_RUN),
+        )
     )
     return Step(_quote(name), ours, tag)
 
 
-def tag_of(block: Block, held: bool = False, unasked: bool = False) -> str:
+def tag_of(
+    block: Block, held: bool = False, unasked: bool = False, when: When = ON_EACH_RUN
+) -> str:
     """What the block does, in the few words its step on the run line and the report show. Our
     write says it writes after approval only where an Ask an Approver step guards every path to
-    it (ADR 0061)."""
+    it (ADR 0061), and above how many records where the step has a number in use."""
     seen = face(block.type, block.version, block.parameters)
     match seen.kind:
         case "write" if unasked:
@@ -688,8 +703,15 @@ def tag_of(block: Block, held: bool = False, unasked: bool = False) -> str:
             return f"Reads {_read_system(block.parameters)}"
         case "shape" | "system":
             return seen.tag or UNCLASSED
+        case "ask" | "write":
+            return f"{OUR_TAGS[seen.kind]}{_above(when)}"
         case kind:
             return OUR_TAGS.get(kind, UNCLASSED)
+
+
+def _above(when: When) -> str:
+    """Follows "after approval": nothing where the step asks on each run."""
+    return "" if when.above is None else f" {when.words}"
 
 
 OFF_THE_LINE: frozenset[N8nBlockKind] = frozenset(
@@ -712,6 +734,7 @@ def block_steps(document: Mapping[str, Any] | None) -> list[BlockView]:
     guarded = guarded_by_asks(document)
     approvers = {g.ask: g.approvers for g in guarded}
     only_when_proposed = {g.ask: not g.asks_with_nothing_proposed for g in guarded}
+    when = _asked_when(document)
     on_line = [block for block in blocks if block.kind not in OFF_THE_LINE]
     loose = unconnected(flow)
     return [
@@ -720,10 +743,16 @@ def block_steps(document: Mapping[str, Any] | None) -> list[BlockView]:
             name=block.name,
             description=NOT_CONNECTED
             if block.name in loose
-            else tag_of(flow.blocks[block.name], unasked=block.name not in asked),
+            else tag_of(
+                flow.blocks[block.name],
+                unasked=block.name not in asked,
+                when=when.get(block.name, ON_EACH_RUN),
+            ),
             kind=LINE_KINDS.get(block.kind, "step"),
             approvers=approvers.get(block.name),
             only_when_proposed=only_when_proposed.get(block.name),
+            asks_above=when[block.name].above if block.name in approvers else None,
+            number_unused=when[block.name].why_unused if block.name in approvers else None,
         )
         for number, block in enumerate(on_line, start=1)
     ]
@@ -893,7 +922,8 @@ def _count(parameters: Mapping[str, JsonValue]) -> int | None:
 def _writes(version: _Version, name: str) -> list[Touch]:
     """What a Make the approved changes block writes: each change proposed before it, by an
     agent's write tool or a Propose a change block."""
-    flow, cards, unasked = version.flow, version.cards, name in version.unasked
+    flow, cards = version.flow, version.cards
+    then = NO_YES_EACH_RUN if name in version.unasked else _after_yes(version, name)
     before = _before(flow, name)
     proposed: dict[tuple[str, Quoted | None, str], None] = {}
     for earlier in (n for n in version.order if n in before):
@@ -918,17 +948,21 @@ def _writes(version: _Version, name: str) -> list[Touch]:
                 continue
     quoted = _quote(name)
     if not proposed:
-        phrase = _write_phrase("make the changes proposed in the run", None, unasked)
+        phrase = _write_phrase("make the changes proposed in the run", None, then)
         return [Touch("writes", None, None, quoted, phrase)]
     return [
-        Touch("writes", system, at, quoted, _write_phrase(verb, at, unasked))
+        Touch("writes", system, at, quoted, _write_phrase(verb, at, then))
         for system, at, verb in proposed
     ]
 
 
-def _write_phrase(verb: str, at: Quoted | None, unasked: bool) -> Words:
+def _write_phrase(verb: str, at: Quoted | None, then: str) -> Words:
     where: Words = () if at is None else (" in ", at)
-    return (f"can {verb}", *where, NO_YES_EACH_RUN if unasked else EACH_AFTER_YES)
+    return (f"can {verb}", *where, then)
+
+
+def _after_yes(version: _Version, name: str) -> str:
+    return f"{EACH_AFTER_YES}{version.asked_when.get(name, ON_EACH_RUN).in_the_sentence}"
 
 
 def _then(version: _Version, name: str) -> str:
@@ -937,7 +971,7 @@ def _then(version: _Version, name: str) -> str:
     approval (W16h A3)."""
     if name in version.held:
         return HELD
-    return EACH_AFTER_YES if name in version.asked_by else NO_YES_EACH_RUN
+    return _after_yes(version, name) if name in version.asked_by else NO_YES_EACH_RUN
 
 
 def _verb(rule: ToolRule) -> str:
@@ -1088,6 +1122,39 @@ def _asked_by(document: Mapping[str, Any]) -> dict[str, int]:
     }
 
 
+def _asked_when(document: Mapping[str, Any]) -> dict[str, When]:
+    guarded = guarded_by_asks(document)
+    steps = [g.when for g in guarded]
+    return {g.ask: when_asked([g.when], steps) for g in guarded} | {
+        write.block: when_asked((g.when for g in guarded if write.block in g.blocks), steps)
+        for write in asked_before_writes(document)
+        if write.asked
+    }
+
+
+def version_asks_when(document: Mapping[str, Any]) -> When:
+    """When the version's Ask an Approver steps ask, whether or not a write follows. On each run
+    when it has none, or the checker can't read it."""
+    try:
+        steps = [g.when for g in guarded_by_asks(document)]
+    except Unreadable:
+        return ON_EACH_RUN
+    return when_asked(steps, steps)
+
+
+def writes_asked_when(document: Mapping[str, Any]) -> When:
+    """When the steps before the version's own writes ask, beside `each_run_approvers`."""
+    try:
+        guarded = guarded_by_asks(document)
+        ours = [write.block for write in asked_before_writes(document) if write.ours]
+    except Unreadable:
+        return ON_EACH_RUN
+    return when_asked(
+        (g.when for g in guarded if any(block in g.blocks for block in ours)),
+        (g.when for g in guarded),
+    )
+
+
 def asks_on_each_run(document: Mapping[str, Any]) -> bool:
     """Whether every Ask an Approver step of the version asks on each run, as one with no
     proposal before it does, or one that guards one of n8n's own changes. A step after a
@@ -1124,6 +1191,12 @@ def each_run_approvers(document: Mapping[str, Any]) -> int | None:
     return min(asked[write.block] for write in ours)
 
 
+def _waits(version: _Version, name: str, count: int) -> WriteApproval:
+    when = version.asked_when.get(name, ON_EACH_RUN)
+    words = f"{WAITS[count].format(when=when.words)}{when.then}"
+    return WriteApproval(_quote(name), EachRun(count, when), words)
+
+
 def _approves(version: _Version, approvers: int) -> Iterable[WriteApproval]:
     """Whether each write waits for an Approver on each run, and for how many: the most the
     run's cards need or the step that guards it asks, as the gateway's request does."""
@@ -1138,13 +1211,12 @@ def _approves(version: _Version, approvers: int) -> Iterable[WriteApproval]:
                 yield WriteApproval(quoted, Unasked(), UNASKED_WRITE)
             else:
                 count = max(approvers, version.asked_by.get(name, 1))
-                yield WriteApproval(quoted, EachRun(count), WAITS[count])
+                yield _waits(version, name, count)
         elif (seen.kind is None and not seen.ours) or (seen.kind == "system" and _posts(block)):
             if name in version.held:
                 yield WriteApproval(quoted, CantRunYet(), f"{NOT_YET}.")
             elif name in version.asked_by:
-                count = version.asked_by[name]
-                yield WriteApproval(quoted, EachRun(count), WAITS[count])
+                yield _waits(version, name, version.asked_by[name])
             elif seen.kind == "system":
                 yield WriteApproval(quoted, Unasked(), POSTS_UNASKED)
             else:
@@ -1172,7 +1244,13 @@ def _when(
     return (NOTHING_STARTS,)
 
 
-def _in_short(when: Words, touches: Sequence[Touch], asks: int = 0, each_run: bool = True) -> Words:
+def _in_short(
+    when: Words,
+    touches: Sequence[Touch],
+    asks: int = 0,
+    each_run: bool = True,
+    asked: When = ON_EACH_RUN,
+) -> Words:
     reads = list(
         dict.fromkeys((t.system, t.place, t.count) for t in touches if t.action == "reads")
     )
@@ -1187,7 +1265,12 @@ def _in_short(when: Words, touches: Sequence[Touch], asks: int = 0, each_run: bo
     writes = any(t.action == "writes" for t in touches)
     said.append(CHANGES_NOTHING_ELSE if writes else CHANGES_NOTHING)
     if asks and not writes:
-        said.append((ASK_HOLDS if each_run else ASK_HOLDS_A_PROPOSAL)[asks])
+        # A run above the number asks only when it proposed something too, where each step is
+        # after a proposal, so "only" holds for both.
+        numbered = asked.above is not None
+        only = "only " if numbered and asked.alike else ""
+        holds = ASK_HOLDS if each_run or numbered else ASK_HOLDS_A_PROPOSAL
+        said.append(f"{holds[asks].format(when=f'{only}{asked.words}')}{asked.then}")
     return tuple(said)
 
 
@@ -1354,7 +1437,9 @@ def _set_settings(
             else ("Any Approver" if count == 1 else f"{count} Approvers, one after the other",)
             + _only_for(document)
         )
-        settings.append(Setting(("Who approves on each run",), who, "set", said))
+        when = ON_EACH_RUN if asks is None else writes_asked_when(document)
+        then: Words = (f".{when.then.removesuffix('.')}",) if when.then else ()
+        settings.append(Setting((f"Who approves {when.words}",), (*who, *then), "set", said))
     return tuple(settings)
 
 

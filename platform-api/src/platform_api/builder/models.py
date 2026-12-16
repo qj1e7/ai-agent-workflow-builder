@@ -60,7 +60,7 @@ class BlockView(WireModel):
     kind: BlockKind
     approvers: int | None = Field(
         default=None,
-        description="On a workflow's Ask an Approver step: how many Approvers decide on each run, "
+        description="On a workflow's Ask an Approver step: how many Approvers decide, "
         "one after the other. Null on every other step, and in a template's list.",
     )
     only_when_proposed: bool | None = Field(
@@ -69,6 +69,17 @@ class BlockView(WireModel):
         "it asks only on a run that proposes a change, as every path to it passes a block that "
         "proposes. A run that proposes nothing leaves it by Nothing to change, and nobody is "
         "asked. Null on every other step.",
+    )
+    asks_above: int | None = Field(
+        default=None,
+        description="On an Ask an Approver step drawn from the workflow's own blocks: it asks "
+        "only when a run holds more than this many records. Null when it asks on each run (ADR "
+        "0070, section 5).",
+    )
+    number_unused: str | None = Field(
+        default=None,
+        description="Why an Ask an Approver step with a number asks on each run all the same, "
+        "naming the block that is why, in words to show. Null on every other step.",
     )
 
 

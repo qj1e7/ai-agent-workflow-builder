@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 from psycopg import sql
 from pydantic import TypeAdapter
 
+from platform_api.builder.ask_words import when_asked
 from platform_api.builder.asked_steps import ask_steps, write_approvers
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.checks_before_deploy import LiveLine, WriteLines, places_named
@@ -154,11 +155,10 @@ POLL: Final = timedelta(seconds=2)
 """How soon to look at a test run again."""
 WORK_EVERY: Final = timedelta(seconds=5)
 
-ASKED_WORDS: Final = "waits for an Approver on each run"
-TWO_ASKED_WORDS: Final = "waits for 2 Approvers on each run, one after the other"
 SKIPPED_WORDS: Final = "skips the Ask an Approver step on some paths"
 NO_STEP_WORDS: Final = "runs with no approval on each run"
-"""Each reads after the write's quoted name, as one sentence on the approval page (W16h A3)."""
+"""Each reads after the write's quoted name on the approval page, which adds the full stop (W16h
+A3). `write_words` says the rest."""
 TEST_FAILED: Final = "The check stopped, so it never went live. The workflow stays as it was."
 TEST_DIDNT_START: Final = (
     "The check didn’t start, so it never went live. The workflow stays as it was."
@@ -2066,16 +2066,22 @@ def reasons_json(reasons: Iterable[Reason]) -> list[dict[str, str | None]]:
 
 
 def write_words(write: AskedWrite, asks: Mapping[str, AskStep]) -> str:
-    """How the deploy approval page says whether the write waits for an Approver on each run,
-    and for how many. One no step guards waits for nobody, and one a step guards on some paths
-    only says some paths skip it. A trigger that registers itself says so instead, since nothing
-    asks before a run starts."""
+    """How the deploy approval page says whether the write waits for an Approver, for how many, and
+    whether on each run or only above the step's number of records. One no step guards waits for
+    nobody, and one a step guards on some paths only says some paths skip it. A trigger that
+    registers itself says so instead, since nothing asks before a run starts."""
     if write.registers_in is not None:
         return f"starts runs from {write.registers_in} and registers itself there"
+    guarding = [a for a in asks.values() if any(step.block == write.block for step in a.guards)]
     if not write.asked:
-        guarded = any(step.block == write.block for ask in asks.values() for step in ask.guards)
-        return SKIPPED_WORDS if guarded else NO_STEP_WORDS
-    return ASKED_WORDS if write.approvers == 1 else TWO_ASKED_WORDS
+        return SKIPPED_WORDS if guarding else NO_STEP_WORDS
+    when = when_asked((ask.when for ask in guarding), (ask.when for ask in asks.values()))
+    waits = (
+        f"waits for an Approver {when.words}."
+        if write.approvers == 1
+        else f"waits for 2 Approvers {when.words}, one after the other."
+    )
+    return f"{waits}{when.then}".removesuffix(".")
 
 
 AGAIN: Final = "again_"

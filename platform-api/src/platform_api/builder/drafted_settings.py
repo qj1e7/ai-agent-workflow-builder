@@ -36,6 +36,7 @@ from platform_api.orchestration import (
     SettingMark,
     SettingPlace,
     WorkflowPlan,
+    number_of,
 )
 from platform_api.shared import UserId
 
@@ -148,6 +149,9 @@ class SettingNow:
     """It fills where Propose a change writes, which takes only the team's own Jira projects."""
     asks: bool = False
     """For the Approvers: the plan has an Ask an Approver step, so two Approvers can be asked."""
+    numbered: bool = False
+    """For the Approvers: a step there has a number of records, so it may not ask on each run
+    (ADR 0070, section 5). The safety check's report says when it asks."""
 
 
 @dataclass(frozen=True)
@@ -200,7 +204,9 @@ def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
                 )
             )
     writes = [b.name for b in plan.blocks if b.type == TYPE_OF["write"]]
-    asks = any(b.type == TYPE_OF["ask"] for b in plan.blocks)
+    steps = [b for b in plan.blocks if b.type == TYPE_OF["ask"]]
+    asks = bool(steps)
+    numbered = any(number_of(step.parameters) is not None for step in steps)
     given = sources.get(APPROVERS)
     filled = given is not None and given.value in APPROVER_COUNTS
     filled = filled and (asks or given is not None and given.value == ANY_APPROVER)
@@ -211,12 +217,13 @@ def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
             SettingNow(
                 APPROVERS,
                 "approvers",
-                "Who approves on each run",
+                "Who approves" if numbered else "Who approves on each run",
                 given.value if filled and given is not None else None,
                 mark,
                 given if filled else None,
                 writes[0] if len(writes) == 1 else None,
                 asks=asks,
+                numbered=numbered,
             )
         )
     return tuple(settings)
@@ -344,7 +351,7 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
             return Asking("Words", f"What should “{setting.label}” be?", (), TYPE_ONE, None)
         case "approvers":
             about = "its writes" if setting.block is None else f"“{setting.block}”"
-            words = f"Who approves {about} on each run?"
+            words = f"Who approves {about}{'' if setting.numbered else ' on each run'}?"
             counts = (ANY_APPROVER, TWO_APPROVERS) if setting.asks else (ANY_APPROVER,)
             return Asking("Approval from", words, tuple(Choice(c, c) for c in counts), None, None)
         case "key":

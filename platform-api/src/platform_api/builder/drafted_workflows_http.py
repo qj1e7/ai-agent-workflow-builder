@@ -388,7 +388,7 @@ async def refine_drafted(
     "/deploy-approvals/{approval_id}",
     description="A deploy approval as its page shows it: code's report of the exact version its "
     "digest binds, each system it uses with the address and account its deploy record keeps, "
-    "whether each write waits for an Approver on each run, and whether the signed-in person may "
+    "whether each write waits for an Approver, and when, and whether the signed-in person may "
     "decide it now. A party to it never may, and nobody may while today's rules find a flag in "
     "it or a setting still needed. Anyone on the team who is signed in may read it.",
     responses={**SIGNED_IN, 404: error_response(NO_SUCH_APPROVAL)},
