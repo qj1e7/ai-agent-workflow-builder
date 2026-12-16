@@ -79,6 +79,13 @@ from agent_runtime.fixing.starter import (
 from agent_runtime.github import GitHubConnection, GitHubReleaseSource
 from agent_runtime.guarded import GuardedModels
 from agent_runtime.jira import JiraReaderFor, PlatformJiraFor, no_jira
+from agent_runtime.metrics import (
+    CountRequests,
+    MetricsPage,
+    MetricsPort,
+    RequestTimes,
+    page_registry,
+)
 from agent_runtime.model_access import ModelProbe, chat_for, summarizer_for
 from agent_runtime.model_calls import MODEL_CALLS_HEADER, seen
 from agent_runtime.monitoring.langfuse_tracing import LangfuseSettings, LangfuseTracing
@@ -95,6 +102,7 @@ from agent_runtime.registries import (
     NpmRegistrySource,
 )
 from agent_runtime.release_source import ReleasesFor, ReleaseSource
+from agent_runtime.request_cause import OutsideClient
 from agent_runtime.scenario_explaining import explain_failures
 from agent_runtime.scenario_writing import write_scenarios
 from agent_runtime.summary import (
@@ -232,6 +240,17 @@ def _drafter_knowledge(env: Mapping[str, str]) -> KnowledgeAt | None:
         raise SettingsError(str(unusable)) from unusable
 
 
+SHORTEST_METRICS_KEY: Final = 32
+
+
+def metrics_key_from_env(env: Mapping[str, str]) -> str | None:
+    """WAB_METRICS_KEY opens the metrics page (ADR 0073). Without it, that port stays shut."""
+    key = env.get("WAB_METRICS_KEY", "").strip()
+    if key and len(key) < SHORTEST_METRICS_KEY:
+        raise SettingsError(f"WAB_METRICS_KEY needs at least {SHORTEST_METRICS_KEY} characters")
+    return key or None
+
+
 def _nvd_key(env: Mapping[str, str]) -> str | None:
     key = env.get("NVD_API_KEY", "").strip()
     if not all(33 <= ord(character) < 127 for character in key):
@@ -300,6 +319,7 @@ class Settings:
     drafter_knowledge: KnowledgeAt | None = None
     """DRAFTER_KNOWLEDGE_URL and DRAFTER_KNOWLEDGE_TOKEN: where n8n-mcp answers the drafter's
     knowledge tools. None keeps the drafter as it was (ADR 0060)."""
+    metrics_key: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Self:
@@ -330,6 +350,7 @@ class Settings:
             drafter_model=env.get("DRAFTER_MODEL", "").strip() or DEFAULT_DRAFTER_MODEL,
             n8n_catalogue=Path(env.get("N8N_CATALOGUE", "").strip() or IN_THE_IMAGE),
             drafter_knowledge=_drafter_knowledge(env),
+            metrics_key=metrics_key_from_env(env),
         )
 
     @property
@@ -343,7 +364,7 @@ class Callbacks(Protocol):
 
 class HttpCallbacks:
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
-        self._client = httpx.Client(
+        self._client = OutsideClient(
             transport=transport, timeout=CALLBACK_TIMEOUT_SECONDS, follow_redirects=False
         )
 
@@ -563,6 +584,12 @@ def create_app(
         if found is not None:
             response.headers[MODEL_CALLS_HEADER] = str(found)
         return response
+
+    if config.metrics_key is not None:
+        # Added last, so they sit outside the rest: each request is counted once it has ended.
+        registry = page_registry()
+        app.add_middleware(CountRequests, times=RequestTimes(registry))
+        app.add_middleware(MetricsPort, page=MetricsPage(config.metrics_key, registry))
 
     key_header = APIKeyHeader(name=KEY_HEADER, auto_error=False)
 

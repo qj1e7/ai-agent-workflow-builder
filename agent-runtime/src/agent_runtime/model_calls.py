@@ -6,7 +6,10 @@ It sees every call of the request through LangChain's callbacks, whichever part 
 summaries of a run that fall back to the built-in sentence included.
 
 Only one of four plain words is said, or `failed` with the provider's status and the model's
-name, never the provider's own words, which can quote the key."""
+name, never the provider's own words, which can quote the key.
+
+It also tells the request's record when a call to the AI provider began, ended and failed, for the
+metrics page (ADR 0073)."""
 
 import re
 from collections.abc import Generator
@@ -23,9 +26,11 @@ from langchain_core.tracers.context import register_configure_hook
 
 from agent_runtime.contract import ProblemReason
 from agent_runtime.model_access import REFUSALS, problem_for
+from agent_runtime.request_cause import this_request
 
 MODEL_CALLS_HEADER: Final = "X-Model-Calls"
 type CallsFound = Literal["answered", "key_refused", "out_of_credit", "unreachable"]
+NOBODY_ANSWERED: Final[frozenset[ProblemReason]] = frozenset({"unreachable", "too_slow"})
 MODEL_NAME: Final = re.compile(r"[A-Za-z0-9._:/@+-]{1,200}")
 """The model names the header may carry, so nothing else ever goes in it."""
 
@@ -53,6 +58,7 @@ class CallsSeen(BaseCallbackHandler):
         self.failed: CallsFailed | None = None
         self.unreachable = False
         self._models: dict[UUID, str] = {}
+        self._request = this_request()
 
     def on_chat_model_start(
         self,
@@ -63,20 +69,27 @@ class CallsSeen(BaseCallbackHandler):
         metadata: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
+        self._request.call_began()
         name = (metadata or {}).get("ls_model_name")
         if isinstance(name, str) and MODEL_NAME.fullmatch(name):
             self._models[run_id] = name
 
     def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
+        self._request.call_ended()
         self._models.pop(run_id, None)
         self.answered = True
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
+        self._request.call_ended()
         model = self._models.pop(run_id, None)
         if not isinstance(error, Exception):
             return
         reason = problem_for(error).reason
         status: object = getattr(error, "status_code", None)
+        if isinstance(status, int):
+            self._request.call_answered(status)
+        elif reason in NOBODY_ANSWERED:
+            self._request.call_failed()
         if reason in REFUSALS:
             self.refused = reason
         elif reason == "unreachable":

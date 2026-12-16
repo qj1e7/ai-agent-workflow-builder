@@ -21,6 +21,7 @@ from agent_runtime.contract import (
     ProblemReason,
 )
 from agent_runtime.guarded import GuardedModels, GuardedTransport
+from agent_runtime.request_cause import OutsideClient
 from agent_runtime.summary import (
     SUMMARY_TIMEOUT_SECONDS,
     ChatFor,
@@ -116,7 +117,7 @@ class ModelProbe:
         models: GuardedModels | None = None,
     ) -> None:
         self._policy = policy
-        self._client = client or httpx.Client(
+        self._client = client or OutsideClient(
             transport=GuardedTransport(policy),
             timeout=LIST_TIMEOUT_SECONDS,
             follow_redirects=False,
