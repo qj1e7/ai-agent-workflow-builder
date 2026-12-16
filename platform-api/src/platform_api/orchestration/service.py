@@ -1583,6 +1583,11 @@ class Orchestrator:
             details = await self._details(uow, await self._store.list_runs(uow))
         return await self._checked(details)
 
+    async def use_cases_of(self, run_ids: Collection[RunId]) -> dict[RunId, UseCaseId]:
+        """Whose run each id is. An id that is no run of ours is left out."""
+        async with self._db.transaction("orchestration") as uow:
+            return await self._store.use_cases_of(uow, run_ids)
+
     async def newest_runs(
         self, use_case_ids: Sequence[UseCaseId], viewer: Principal | None = None
     ) -> dict[UseCaseId, RunGist]:

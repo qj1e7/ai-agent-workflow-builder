@@ -1,0 +1,53 @@
+{
+  "state": "counted",
+  "month": "2026-12",
+  "so_far": true,
+  "months": [
+    "2026-12",
+    "2026-11"
+  ],
+  "workflows": [
+    {
+      "use_case_id": "uc_01JB7",
+      "name": "LangGraph release check",
+      "deleted": false,
+      "usage": {
+        "calls": 34,
+        "tokens_in": 212400,
+        "tokens_out": 17900,
+        "cost_usd": 0.6038,
+        "calls_without_cost": 0
+      }
+    },
+    {
+      "use_case_id": "uc_01JC3",
+      "name": "Weekly closed-ticket summary",
+      "deleted": false,
+      "usage": {
+        "calls": 17,
+        "tokens_in": 96200,
+        "tokens_out": 8120,
+        "cost_usd": 0.2736,
+        "calls_without_cost": 0
+      }
+    }
+  ],
+  "planner_chat": {
+    "calls": 128,
+    "tokens_in": 1104000,
+    "tokens_out": 60800,
+    "cost_usd": 2.816,
+    "calls_without_cost": 0
+  },
+  "untied": null,
+  "total": {
+    "calls": 179,
+    "tokens_in": 1412600,
+    "tokens_out": 86820,
+    "cost_usd": 3.6934,
+    "calls_without_cost": 0
+  },
+  "models_without_price": [],
+  "failed_without_cost": 0,
+  "no_calls_before": null
+}

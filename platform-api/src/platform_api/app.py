@@ -31,7 +31,7 @@ from platform_api.builder import http as builder_http
 from platform_api.builder.answer_limit import AnswerLimit
 from platform_api.db import Database
 from platform_api.dev_live_check import dev_router as live_check_dev_router
-from platform_api.monitoring import Copier
+from platform_api.monitoring import Copier, ai_usage_http
 from platform_api.monitoring import http as monitoring_http
 from platform_api.n8n_door import OnlyN8nRoutes, door_for
 from platform_api.nul_guard import RefuseNul
@@ -170,6 +170,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.include_router(teams_http.router)
     app.include_router(people_http.router)
     app.include_router(monitoring_http.router)
+    app.include_router(ai_usage_http.router)
 
     @app.get("/healthz", tags=["health"])
     def healthz() -> Health:

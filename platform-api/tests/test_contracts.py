@@ -47,6 +47,7 @@ from platform_api.builder.simulation_views import UseCaseSimulationView
 from platform_api.builder.team_defaults_http import TeamDefaultIn, TeamDefaultsOut
 from platform_api.contracts.explain_stories import explain_fixtures
 from platform_api.monitoring.agent_events import AgentEventPost
+from platform_api.monitoring.ai_usage_http import AiUsageOut
 from platform_api.monitoring.events import (
     DeniedReason,
     RunFailedData,
@@ -366,6 +367,10 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/save.saved.json": TypeAdapter(SaveOut),
     "settings/save.awaiting_confirmation.json": TypeAdapter(SaveOut),
     "settings/save.too_slow.json": TypeAdapter(SaveOut),
+    "settings/ai-usage.so_far.json": TypeAdapter(AiUsageOut),
+    "settings/ai-usage.no_price.json": TypeAdapter(AiUsageOut),
+    "settings/ai-usage.not_read.json": TypeAdapter(AiUsageOut),
+    "settings/ai-usage.not_counted.json": TypeAdapter(AiUsageOut),
     "settings/approval.always.carol.json": TypeAdapter(ApprovalControlView),
     "settings/approval.by-risk.alice.json": TypeAdapter(ApprovalControlView),
     "settings/approval.waiting-by-risk.alice.json": TypeAdapter(ApprovalControlView),

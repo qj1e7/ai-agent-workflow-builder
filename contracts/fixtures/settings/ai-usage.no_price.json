@@ -1,0 +1,61 @@
+{
+  "state": "counted",
+  "month": "2026-11",
+  "so_far": false,
+  "months": [
+    "2026-12",
+    "2026-11"
+  ],
+  "workflows": [
+    {
+      "use_case_id": "uc_01JB7",
+      "name": "LangGraph release check",
+      "deleted": false,
+      "usage": {
+        "calls": 21,
+        "tokens_in": 131000,
+        "tokens_out": 11200,
+        "cost_usd": 0.374,
+        "calls_without_cost": 0
+      }
+    },
+    {
+      "use_case_id": "uc_01JA1",
+      "name": "React release check",
+      "deleted": true,
+      "usage": {
+        "calls": 12,
+        "tokens_in": 67300,
+        "tokens_out": 5700,
+        "cost_usd": null,
+        "calls_without_cost": 12
+      }
+    }
+  ],
+  "planner_chat": {
+    "calls": 64,
+    "tokens_in": 540000,
+    "tokens_out": 30100,
+    "cost_usd": 1.381,
+    "calls_without_cost": 3
+  },
+  "untied": {
+    "calls": 1,
+    "tokens_in": 9400,
+    "tokens_out": 800,
+    "cost_usd": 0.0031,
+    "calls_without_cost": 0
+  },
+  "total": {
+    "calls": 98,
+    "tokens_in": 747700,
+    "tokens_out": 47800,
+    "cost_usd": 1.7581,
+    "calls_without_cost": 15
+  },
+  "models_without_price": [
+    "azure_ai/claude-haiku-5-5"
+  ],
+  "failed_without_cost": 3,
+  "no_calls_before": "2026-11-14"
+}

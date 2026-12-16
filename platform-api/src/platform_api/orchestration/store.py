@@ -678,6 +678,17 @@ class Store:
         )
         return DecidedPage(decided, int(rows[0]["total"]) if rows else 0)
 
+    async def use_cases_of(
+        self, uow: UnitOfWork, run_ids: Collection[RunId]
+    ) -> dict[RunId, UseCaseId]:
+        rows = await (
+            await uow.conn.execute(
+                "SELECT run_id, use_case_id FROM orchestration.runs WHERE run_id = ANY(%s)",
+                (list(run_ids),),
+            )
+        ).fetchall()
+        return {RunId(row["run_id"]): UseCaseId(row["use_case_id"]) for row in rows}
+
     async def load_runs(self, uow: UnitOfWork, run_ids: Collection[RunId]) -> list[RunRecord]:
         if not run_ids:
             return []
