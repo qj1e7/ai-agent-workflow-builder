@@ -196,6 +196,34 @@ def labelled_settings(entry: Labelled, pick: str, path: str) -> bool:
             {"updateFields": {"lobbyBypassScope": "everyone"}},
             "access",
         ),
+        (
+            "zendesk",
+            "organization",
+            ["create"],
+            {"additionalFields": {"domain_names": "example.com"}},
+            "access",
+        ),
+        (
+            "zendesk",
+            "organization",
+            ["update"],
+            {"updateFields": {"domain_names": "example.com"}},
+            "access",
+        ),
+        (
+            "zammad",
+            "organization",
+            ["create"],
+            {"additionalFields": {"domain": "example.com"}},
+            "access",
+        ),
+        (
+            "zammad",
+            "organization",
+            ["update"],
+            {"updateFields": {"domain_assignment": True}},
+            "access",
+        ),
         ("gmail", "messageLabel", ["add"], {"labelIds": ["TRASH"]}, "delete"),
         ("gmail", "thread", ["addLabels"], {"labelIds": ["TRASH"]}, "delete"),
         ("serviceNow", "tableRecord", ["create", "update"], {"tableName": "sys_user"}, "access"),
@@ -589,6 +617,9 @@ def test_a_setting_that_sounds_high_risk_is_unless_a_person_said_why_not():
         ("bambooHr", 1, {"resource": "file", "operation": "upload"}, "access"),
         # So does SecurityScorecard, and n8n leaves its default, shared, out of what it keeps.
         ("securityScorecard", 1, {"resource": "portfolio", "operation": "update"}, "access"),
+        # What others outside, or everyone in Metabase, can read from then on.
+        ("misp", 1, {"resource": "event", "operation": "publish"}, "access"),
+        ("metabase", 1, {"resource": "databases", "operation": "addNewDatasource"}, "access"),
         # Its history is gone, and Firebase's Create replaces all that is stored at the path.
         ("uptimeRobot", 1, {"resource": "monitor", "operation": "reset"}, "delete"),
         ("googleFirebaseRealtimeDatabase", 1, {}, "delete"),
@@ -653,6 +684,10 @@ MOVE = {"resource": "message", "operation": "move"}
 RECORD = {"resource": "tableRecord", "operation": "update"}
 MODEL = {"resource": "custom", "operation": "create"}
 DOCUMENT = {"resource": "document", "operation": "create"}
+NAMED = {"resource": "document", "operation": "update"}
+INCIDENT = {"resource": "incident", "operation": "update"}
+CONTACT_EDIT = {"resource": "contact", "operation": "update"}
+CHROMEBOOK = {"resource": "device", "operation": "changeStatus"}
 ROW = {"resource": "row", "operation": "upsert"}
 
 
@@ -796,12 +831,58 @@ def picked(value: str, name: str | None = None) -> Json:
         (BASE + "serviceNow", {**RECORD, "tableName": "sys_user_has_role"}, "access"),
         (BASE + "serviceNow", {**RECORD, "tableName": "SYS_USER"}, "access"),
         (BASE + "serviceNow", {**RECORD, "tableName": "change_request"}, "change"),
-        (BASE + "serviceNow", {**RECORD, "tableName": "={{ $json.table }}"}, "other"),
+        (BASE + "serviceNow", {**RECORD, "tableName": "={{ $json.table }}"}, "access"),
+        (BASE + "serviceNow", {**RECORD, "tableName": "u_our_own_table"}, "access"),
+        (BASE + "microsoftDataverse", {**ROW, "entitySet": picked("")}, "other"),
         # The table's name is put in a web address as it is, so one that could lead to another
         # table counts as the strictest.
         (BASE + "serviceNow", {**RECORD, "tableName": "incident/../sys_user"}, "access"),
         (BASE + "serviceNow", {**RECORD, "tableName": "sys%5Fuser"}, "access"),
         (BASE + "serviceNow", {**RECORD, "tableName": "sys_\tuser"}, "access"),
+        # So does the record's id, beside an ordinary table.
+        (BASE + "serviceNow", {**RECORD, "tableName": "incident", "id": "5f2a"}, "change"),
+        (
+            BASE + "serviceNow",
+            {**RECORD, "tableName": "incident", "id": "../sys_user/5f"},
+            "access",
+        ),
+        (BASE + "serviceNow", {**RECORD, "tableName": "..", "id": "5f"}, "access"),
+        (BASE + "serviceNow", {**RECORD, "tableName": ".", "id": "5f"}, "access"),
+        (BASE + "erpNext", {**NAMED, "docType": "Task", "documentName": "SINV/2026/001"}, "change"),
+        (BASE + "erpNext", {**NAMED, "docType": "Task", "documentName": "../User/ann"}, "access"),
+        (BASE + "erpNext", {**NAMED, "docType": "Task", "documentName": ".%2E/User/ann"}, "access"),
+        (BASE + "serviceNow", {**INCIDENT, "id": "5f2a"}, "change"),
+        (BASE + "serviceNow", {**INCIDENT, "id": "../sys_user/5f"}, "access"),
+        # n8n keeps a document type as it goes in the address, with %20 for a space.
+        (BASE + "erpNext", {**DOCUMENT, "docType": "Sales%20Order"}, "change"),
+        (BASE + "erpNext", {**DOCUMENT, "docType": "User%20Permission"}, "access"),
+        (BASE + "erpNext", {**DOCUMENT, "docType": "Custom%20Role"}, "access"),
+        (BASE + "erpNext", {**DOCUMENT, "docType": "%55ser"}, "access"),
+        (BASE + "erpNext", {**DOCUMENT, "docType": "User%20"}, "access"),
+        (BASE + "serviceNow", {**RECORD, "tableName": "%53YS_USER"}, "access"),
+        (BASE + "erpNext", {**DOCUMENT, "docType": "Task%252F..%252FUser"}, "access"),
+        # ServiceNow keeps its contacts among its users.
+        (BASE + "serviceNow", {**RECORD, "tableName": "customer_contact"}, "access"),
+        # A record that is code can change who has access, whoever runs it.
+        (BASE + "erpNext", {**DOCUMENT, "docType": "Server%20Script"}, "access"),
+        (BASE + "odoo", {**MODEL, "customResource": picked("ir.actions.server")}, "access"),
+        (BASE + "serviceNow", {**RECORD, "tableName": "sys_script_include"}, "access"),
+        (BASE + "serviceNow", {**RECORD, "tableName": "sysevent_script_action"}, "access"),
+        (BASE + "odoo", {**MODEL, "customResource": picked("ir.config_parameter")}, "access"),
+        (BASE + "odoo", {**MODEL, "customResource": picked("auth.oauth.provider")}, "access"),
+        (BASE + "serviceNow", {**RECORD, "tableName": "oauth_entity"}, "access"),
+        (BASE + "erpNext", {**DOCUMENT, "docType": "Social%20Login%20Key"}, "access"),
+        (BASE + "odoo", {**MODEL, "customResource": picked("ir.attachment")}, "change"),
+        # Whether a contact may see all the tickets of their company.
+        (BASE + "freshdesk", {**CONTACT_EDIT, "additionalFields": {"job_title": "Lead"}}, "change"),
+        (
+            BASE + "freshdesk",
+            {**CONTACT_EDIT, "additionalFields": {"view_all_tickets": False}},
+            "access",
+        ),
+        (BASE + "gSuiteAdmin", {**CHROMEBOOK, "action": "disable"}, "access"),
+        (BASE + "gSuiteAdmin", {**CHROMEBOOK, "action": "reenable"}, "change"),
+        (BASE + "gSuiteAdmin", CHROMEBOOK, "change"),
         (BASE + "erpNext", {**DOCUMENT, "docType": "Sales Order"}, "change"),
         (BASE + "erpNext", {**DOCUMENT, "docType": "User"}, "access"),
         (BASE + "erpNext", {**DOCUMENT, "docType": "Task\\..\\User"}, "access"),
