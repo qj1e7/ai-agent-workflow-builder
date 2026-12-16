@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from platform_api.orchestration.node_classes import On
-from platform_api.orchestration.system_catalogue import CATALOGUE, NAME_OF_KIND
+from platform_api.orchestration.system_catalogue import CATALOGUE
 from platform_api.settings import KeySystem
 
 
@@ -26,6 +26,8 @@ class MadeKey:
 
     kind: str
     """Its n8n credential type."""
+    name: str
+    """What n8n holds it under."""
     blocks: frozenset[str]
     """The n8n node types of its own system."""
     bound: bool
@@ -38,9 +40,17 @@ class MadeKey:
         return node_type in self.blocks or self.bound
 
 
+def name_in_n8n(system: str) -> str:
+    """A System key's one name in n8n, its system's. n8n writes it over any other name a block
+    gives the key, and a version n8n didn't keep as it was sent never goes live."""
+    found = CATALOGUE.get(cast(Any, system))
+    return system if found is None else found.name
+
+
 def made_key(system: str, kind: str, bound: bool) -> MadeKey:
     found = CATALOGUE.get(cast(Any, system))
-    return MadeKey(kind, frozenset(() if found is None else found.blocks), bound)
+    blocks = frozenset(() if found is None else found.blocks)
+    return MadeKey(kind, name_in_n8n(system), blocks, bound)
 
 
 @dataclass(frozen=True)
@@ -51,7 +61,7 @@ class KeySpec:
     on: On
     node_type: str
     name: str
-    """What n8n's editor calls it."""
+    """What the safety checker's report calls it."""
     said: str
     """The system in a person's words."""
     picks: str
@@ -121,8 +131,8 @@ def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dic
         if kind is None:
             node.pop("credentials", None)
             continue
-        name = spec.name if spec is not None else NAME_OF_KIND.get(kind, kind)
-        node["credentials"] = {kind: {"id": by_kind[kind][0], "name": name}}
+        key_id, key = by_kind[kind]
+        node["credentials"] = {kind: {"id": key_id, "name": key.name}}
         if spec is None:
             continue
         parameters = node.setdefault("parameters", {})
