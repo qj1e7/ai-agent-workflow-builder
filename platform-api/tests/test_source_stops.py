@@ -2,11 +2,13 @@
 source, the block, what went wrong and the tries n8n made. The troubleshooter explains the stop
 from the same facts (spike S5, docs/evidence/2026-11-24-simulation-spike)."""
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
-from platform_api.monitoring.events import RunFailedData
+from platform_api.key_shapes import HIDDEN
+from platform_api.monitoring.events import RunFailed, RunFailedData, activity_event_adapter
 from platform_api.monitoring.source_stops import (
     REQUEST_LIMIT_SECONDS,
     SourceStop,
@@ -26,7 +28,9 @@ from platform_api.orchestration.n8n_calls import (
     block_failure,
     failure_words,
 )
-from platform_api.shared import N8nExecutionId
+from platform_api.orchestration.runs import Failed, Failure, FailureReason, ResumeWork, Stage
+from platform_api.orchestration.store import dump_state, load_state
+from platform_api.shared import N8nExecutionId, RunId
 
 # n8n-workflow 2.42.3's own words for each connection error, which n8n 2.42.6 puts on the block
 # (dist/cjs/errors/abstract/node.error.js). The spike saw the first and third on real blocks.
@@ -364,6 +368,57 @@ def test_a_key_n8n_quotes_from_what_the_run_read_is_never_in_the_words():
     )
     beside_the_limit = stopped(GITHUB, "x" * (MESSAGE_LIMIT - 20) + " " + key)
     assert "ghp" not in beside_the_limit, "a key cut short is still hidden"
+
+
+def test_jira_s_own_id_of_a_field_stays_in_the_words_and_nothing_else_after_key_does():
+    """A person needs it to find the field in Jira."""
+    said = "Bad request: key=customfield_10010 can’t be set"
+    assert stopped(GITHUB, said) == f"“Get releases” failed in n8n: {said}."
+    for at_the_end in ("(key=customfield_10010).", "key=customfield_10010,"):
+        assert at_the_end.rstrip(".") in stopped(GITHUB, at_the_end)
+    for hidden in (
+        "key=customfield_" + "abcdef",
+        "key=customfield_10010" + "abcdef",
+        "key=customfield_10010,name=" + "abcdef",
+        "token=customfield_10010",
+        "api_key=customfield_10010",
+        "key=" + "0123456789",
+    ):
+        words = stopped(GITHUB, f"Bad request: {hidden}")
+        assert words == f"“Get releases” failed in n8n: Bad request: {HIDDEN}.", hidden
+
+
+def test_a_stop_kept_before_keys_were_hidden_is_read_with_them_hidden():
+    """The run page, its history and a hand-back read it from the run or from its events."""
+    key = "ghp" + "_" + "Zx9" * 12
+    kept = f"“Get releases” failed in n8n: 'note' expects a number but we got '{key}'."
+    read = kept.replace(key, HIDDEN)
+    failure = Failure(FailureReason.WORKFLOW_NODE_ERROR, kept, True, "Get releases")
+    failed = Failed(RunId("run_1"), Stage.WORKING, failure, ResumeWork(1))
+    name, data = dump_state(failed)
+    assert key in data["failure"]["message"]
+
+    state = load_state(name, data)
+    event = activity_event_adapter.validate_python(
+        {
+            "run_id": "run_1",
+            "seq": 1,
+            "ts": datetime(2026, 12, 1, tzinfo=UTC),
+            "actor": {"kind": "platform", "id": "platform", "display": "Platform"},
+            "kind": "run_failed",
+            "summary": f"The run failed (WorkflowNodeError): {kept}",
+            "data": {
+                "stage": "working",
+                "reason": "WorkflowNodeError",
+                "retryable": True,
+                "message": kept,
+            },
+        }
+    )
+
+    assert isinstance(state, Failed) and state.failure.message == read
+    assert isinstance(event, RunFailed) and event.data.message == read
+    assert event.summary == f"The run failed (WorkflowNodeError): {read}"
 
 
 def test_our_own_blocks_keep_their_words():

@@ -3573,7 +3573,7 @@ def _with_today_s_key_names(revision: Revision) -> Revision:
     if revision.document is None:
         return revision
     renamed = named_as_n8n_holds_them(revision.document)
-    if renamed is None or workflow_digest(revision.document) != revision.digest:
+    if renamed == revision.document or workflow_digest(revision.document) != revision.digest:
         return revision
     return replace(
         revision,
