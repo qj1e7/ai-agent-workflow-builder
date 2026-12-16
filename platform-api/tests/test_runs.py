@@ -301,6 +301,7 @@ def test_failing_keeps_where_to_resume(state, stage, resume):
         "block": None,
         "live_check": None,
         "own_error": None,
+        "nobody_asked": False,
     }
 
 

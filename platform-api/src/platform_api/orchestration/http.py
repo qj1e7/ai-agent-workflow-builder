@@ -653,7 +653,7 @@ def run_view(detail: RunDetail, viewer: Principal) -> RunView:
                 reason=state.failure.reason.value,
                 retryable=isinstance(detail.retry, CanRetry),
                 message=state.failure.message,
-                what_happened=what_happened(failed_data(state.stage, state.failure)),
+                what_happened=what_happened(failed_data(state.stage, state.failure, state.resume)),
             )
         case Skipped():
             return SkippedView(**base, waiting_run_id=state.waiting)

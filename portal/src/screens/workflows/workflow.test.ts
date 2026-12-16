@@ -1020,9 +1020,15 @@ describe('the Versions words', () => {
 
 describe('leftOutWords', () => {
   it('quotes each part in their words, and says nothing when nothing was left out', () => {
-    expect(leftOutWords([])).toBeNull()
-    expect(leftOutWords(['Friday'])).toBe('Left out: “Friday”. It was set up without that part.')
-    expect(leftOutWords(['from GitLab', 'colour them by team'])).toBe('Left out: “from GitLab” and “colour them by team”. It was set up without those parts.')
+    expect(leftOutWords({ ...AGENTS, left_out: [] })).toBeNull()
+    expect(leftOutWords({ ...AGENTS, left_out: ['Friday'] })).toBe('Left out: “Friday”. It was set up without that part.')
+    expect(leftOutWords({ ...AGENTS, left_out: ['from GitLab', 'colour them by team'] })).toBe('Left out: “from GitLab” and “colour them by team”. It was set up without those parts.')
+  })
+
+  it('never says a drafted workflow lacks a part, since the drafter may have built it', () => {
+    expect(leftOutWords({ agents: [], left_out: [] })).toBeNull()
+    expect(leftOutWords({ agents: [], left_out: ['asks an Approver only above 22 records'] })).toBe('The Planner wasn’t sure about “asks an Approver only above 22 records”. Check that the steps cover it.')
+    expect(leftOutWords({ agents: [], left_out: ['in Slack', 'by team'] })).toBe('The Planner wasn’t sure about “in Slack” and “by team”. Check that the steps cover them.')
   })
 })
 

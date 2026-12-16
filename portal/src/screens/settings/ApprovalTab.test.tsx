@@ -69,6 +69,13 @@ const panel = (view: ApprovalControlView, { myId = 'bob', picked = null, problem
     </QueryClientProvider>,
   )
 
+describe('ADR 0070: no rule says a workflow’s own step asks on each run', () => {
+  it('says it asks whatever the choice, as the sketch does, since a step may ask only above a number of records', () => {
+    expect(APPROVAL_RULES).toContain('A workflow’s own approval step still asks, whatever the choice.')
+    expect(APPROVAL_RULES.join(' ')).not.toMatch(/each run|every run/)
+  })
+})
+
 describe('the Approval tab while the capability is planned', () => {
   it('is not on People until the registry says ready, and its address opens People', () => {
     const html = render({ state: 'planned' })

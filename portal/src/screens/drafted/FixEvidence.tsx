@@ -11,6 +11,17 @@ export const NO_CHECKS = 'The platform has no checks to show for this fix.'
 /** An Ask an Approver step's count has a row of its own, before the data rows: a fix may raise it and never lowers it. */
 const APPROVERS_IT_ASKS = 'Approvers it asks'
 
+const records = (above: number): string => `only above ${String(above)} ${above === 1 ? 'record' : 'records'}`
+
+/** When a step asks, from the number the platform sends before and after (ADR 0070, section 5). Nothing for a step that never had one. */
+function asksWords(step: Fix['approvers'][number]): string | null {
+  const before = step.above_before ?? null
+  const after = step.above_after ?? null
+  if (before === null && after === null) return null
+  if (before === after) return `Asks ${records(after ?? 0)}`
+  return `Asks ${before === null ? 'every time' : records(before)} → ${after === null ? 'every time' : records(after)}`
+}
+
 /** ADR 0055, amended 6 Dec 2026: a fix of a change is decided on everything that differs from the version in use, the change first. */
 const WHAT_DIFFERS = 'What differs from the version in use'
 const THE_FIX_S_PART = 'The fix’s part'
@@ -39,6 +50,7 @@ function FixPart({ fix, readList = true }: { fix: Fix; readList?: boolean }) {
           {fix.approvers.map((step) => (
             <li key={`approvers:${step.step}`}>
               <b>{step.step}</b> <span className="muted">{APPROVERS_IT_ASKS}</span> <s>{step.before}</s> <span aria-hidden="true">→</span> <b>{step.after}</b>
+              {asksWords(step) ? <span className="muted"> {asksWords(step)}</span> : null}
             </li>
           ))}
           {fix.changes.map((line) => (

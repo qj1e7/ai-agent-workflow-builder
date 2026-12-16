@@ -1527,8 +1527,9 @@ class Orchestrator:
         may run a block that has pinned output for real (DG-PIN). `executions`: the run's,
         oldest first, whose newest a retry picks up."""
         if not state.failure.retryable:
-            stopped = failed_data(state.stage, state.failure)
-            return CannotRetry(cannot_retry(state.stage, state.failure), next_step(stopped))
+            stopped = failed_data(state.stage, state.failure, state.resume)
+            why = cannot_retry(state.stage, state.failure, state.resume)
+            return CannotRetry(why, next_step(stopped))
         starts_again = not isinstance(state.resume, ResumeAct)
         target = record.spec.n8n
         if target is None:

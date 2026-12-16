@@ -119,7 +119,11 @@ async def test_the_seed_adds_only_what_is_missing(places_lab: PlacesLab):
 
     await places_lab.defaults.seed("MOCK")
 
-    assert await places_lab.defaults.values() == {"jira_project": "OPS", "approvers": None}
+    assert await places_lab.defaults.values() == {
+        "jira_project": "OPS",
+        "approvers": None,
+        "ask_above": "20",
+    }
 
 
 async def test_a_new_draft_shows_the_defaults_as_guesses_and_asks_the_time(
@@ -224,6 +228,7 @@ async def test_two_approvers_is_a_default_an_admin_sets_and_it_is_kept_with_who(
     assert await places_lab.defaults.values() == {
         "jira_project": "MOCK",
         "approvers": TWO_APPROVERS,
+        "ask_above": "20",
     }
 
 

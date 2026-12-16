@@ -3,19 +3,45 @@ number of records (ADR 0070, section 5). One place, so no two pages say it diffe
 
 Pure."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Final
 
 from platform_api.orchestration import (
+    ASK_ABOVE,
     EVERY_TIME,
     HIDDEN,
     KEY_SHAPE,
+    MANY_RECORDS,
     Above,
     AsksWhen,
     EveryTime,
+    NotCounted,
+    number_of,
     records_words,
 )
+
+USUAL_AT_FIRST: Final = 20
+"""The team's usual number until an Admin changes it under Team defaults."""
+USE_A_WHOLE_NUMBER: Final = "Use a whole number from 1 to 100."
+WHY_SAID: Final[Mapping[str, str]] = {MANY_RECORDS: "can change many records at once"}
+"""A reason in the sketch's words, where it has its own."""
+
+
+def asks_every_time(because: NotCounted) -> str:
+    """Why a step asks on each run and takes no number, whether or not it has one."""
+    return f"Asks every time, because {_why(because)}."
+
+
+def _why(because: NotCounted) -> str:
+    block = KEY_SHAPE.sub(HIDDEN, because.block)
+    return f"“{block}” {WHY_SAID.get(because.why, because.why)}"
+
+
+def typed_number(typed: str) -> int | None:
+    """The number a person typed, or None for anything but a whole number from 1 to 100."""
+    number = number_of({ASK_ABOVE: typed})
+    return number if isinstance(number, int) else None
 
 
 @dataclass(frozen=True)
@@ -35,8 +61,7 @@ class When:
         """Why a step with a number asks on each run all the same, naming the block that is why."""
         match self.asks:
             case EveryTime(because=because) if because is not None:
-                block = KEY_SHAPE.sub(HIDDEN, because.block)
-                return f"The step’s number isn’t used, because “{block}” {because.why}."
+                return f"The step’s number isn’t used, because {_why(because)}."
             case _:
                 return None
 

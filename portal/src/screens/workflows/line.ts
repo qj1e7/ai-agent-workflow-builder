@@ -33,6 +33,8 @@ export function templateLine(useCase: Pick<UseCaseView, 'schedule' | 'plan' | 'b
     if (station.spot.at === 'gate') {
       const ask = useCase.plan.find((block) => block.key === station.key) ?? useCase.plan.find((block) => block.kind === 'approval')
       const who = gateTag(ask?.approvers ?? 1)
+      // A step with a number asks only above it (ADR 0070, section 5); a step that asks every time says nothing more.
+      if (who && typeof ask?.asks_above === 'number') return `${who}, above ${String(ask.asks_above)} ${ask.asks_above === 1 ? 'record' : 'records'}`
       return who && ask?.only_when_proposed === true ? `${who}, when it proposes a change` : who
     }
     return TAGS[station.spot.at]

@@ -53,6 +53,9 @@ WRITE_STOP_ADVICE = (
 for what this run made, so it can make it twice. The run's failure summary, the retry refusal and
 the AI troubleshooter all use this one text (ADR 0035). The approved change may be n8n's own
 step's, not only a ticket the platform makes."""
+WRITE_STOP_ADVICE_UNASKED = WRITE_STOP_ADVICE.replace("the approved change", "the change")
+"""The same, for a run at or under its Ask an Approver step's number, which nobody was asked about
+(ADR 0070, section 5)."""
 NO_START_BLOCK = "the workflow has no Start from the Portal block to start it"
 """Why n8n can't take a start from the Portal. The run stops at once, since trying again can't
 start it, and the troubleshooter names the block."""
@@ -97,6 +100,12 @@ JIRA_SITE_CHANGED = (
 )
 """Why the safety checker stopped a write approved for another Jira site (ADR 0041). The run's
 failure, the retry refusal and the AI troubleshooter give it, then WRITE_STOP_ADVICE."""
+JIRA_SITE_CHANGED_UNASKED = (
+    "Jira’s settings changed after the run proposed the ticket, so the platform did not make it "
+    "in another Jira."
+)
+"""The same stop, for a run at or under its Ask an Approver step's number, which nobody was asked
+about (ADR 0070, section 5)."""
 VERSION_FAILED_CHECK = "This version failed the check."
 VERSION_NOT_DEPLOYED = "This version isn’t live."
 OLD_VERSION_NOT_DEPLOYED = "This version isn’t deployed to live."
@@ -115,8 +124,10 @@ BEFORE_WRITE_STOP_ADVICE = "Start a new run."
 """What to do after a stop before the write step that retrying cannot fix: nothing was written."""
 
 
-def stop_advice(at_write_step: bool) -> str:
-    return WRITE_STOP_ADVICE if at_write_step else BEFORE_WRITE_STOP_ADVICE
+def stop_advice(at_write_step: bool, nobody_asked: bool = False) -> str:
+    if not at_write_step:
+        return BEFORE_WRITE_STOP_ADVICE
+    return WRITE_STOP_ADVICE_UNASKED if nobody_asked else WRITE_STOP_ADVICE
 
 
 class Role(Enum):

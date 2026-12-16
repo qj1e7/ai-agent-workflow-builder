@@ -392,6 +392,13 @@
   white-space: normal;
 }
 
+/* Which of Every time and Only above is in use shows by colour and by its pressed state, never by colour alone to a screen reader. */
+.picks > button[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-ink);
+}
+
 /* In a narrow card each key sits above its words, as the Planner's parts list does, so the words keep the card's width. */
 @container settings (max-width: 420px) {
   .part {
@@ -424,6 +431,30 @@
 .input:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+
+.asks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.askNumber {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.askNumber .input {
+  flex: 0 0 5.5ch;
+  width: 6ch;
+  min-width: 6ch;
+  text-align: end;
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--stop);
 }
 
 .chip {

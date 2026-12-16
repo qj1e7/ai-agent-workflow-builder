@@ -396,3 +396,19 @@ describe('the line over a request that proposes nothing, for each reader (walk 1
     expect(lead(unsent, 'alice')).toBe('Waiting for an Approver.')
   })
 })
+
+describe('ADR 0070: an approval for a run above its step’s number', () => {
+  // No fixture carries `counted` yet, so the one the platform's schema describes is built here.
+  const counted = { above: 20, records: 37, steps_before: 0, tries_before: 0, line: '37 records. This step asks above 20.' }
+
+  it('says the platform’s own line, after what was found and before what it wants', () => {
+    const said = text(draw({ ...BOB, counted }))
+    expect(said).toContain(`${FOUND} 37 records. This step asks above 20.`)
+    expect(said.indexOf('37 records.')).toBeLessThan(said.indexOf('wants to'))
+  })
+
+  it('says nothing more for a step that asks every time', () => {
+    expect(text(draw({ ...BOB, counted: null }))).not.toContain('This step asks above')
+    expect(text(draw(BOB))).not.toContain('This step asks above')
+  })
+})

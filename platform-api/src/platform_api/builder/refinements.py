@@ -46,6 +46,7 @@ from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall
 from platform_api.builder.fixes import (
     NotStored,
     all_clear,
+    approvers_kept,
     changed_blocks,
     named_digest,
     plan_key,
@@ -571,6 +572,9 @@ class Refinements:
             await self._unchanged(fix_id)
             return FixRevisionOut(version=row.revision, digest=named_digest(row.digest))
         if not settings_kept(original, plan):
+            raise NotStored(SETTING)
+        if not approvers_kept(original, plan, {}):
+            # A step that would ask on fewer runs, as with a higher number of records.
             raise NotStored(SETTING)
         if (
             not part

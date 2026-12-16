@@ -378,25 +378,35 @@ def _leg_dispatched(leg: Leg, attempt: int) -> PendingEvent:
     )
 
 
-def _what_next(stage: Stage, failure: Failure) -> str:
+def _what_next(stage: Stage, failure: Failure, resume: ResumeWork | ResumeAct | None) -> str:
     """Before the write step nothing can have been written, so a new run is safe. At the write
     step a new run can make a second ticket, so the advice is to look for this run's ticket
     first. A stop that can be retried says so, because a retry resumes the same approved
     proposal."""
     if failure.retryable:
         return " You can retry."
-    return " " + stop_advice(stage is Stage.ACTING)
+    return " " + stop_advice(stage is Stage.ACTING, nobody_asked(resume))
 
 
-def cannot_retry(stage: Stage, failure: Failure) -> str:
+def cannot_retry(
+    stage: Stage, failure: Failure, resume: ResumeWork | ResumeAct | None = None
+) -> str:
     return (
         f"{failure.reason.value} cannot be retried: {sentence(failure.message)} "
-        f"{stop_advice(stage is Stage.ACTING)}"
+        f"{stop_advice(stage is Stage.ACTING, nobody_asked(resume))}"
     )
 
 
-def failed_data(stage: Stage, failure: Failure) -> RunFailedData:
-    """A stop as its run_failed event records it, which the AI troubleshooter reads."""
+def nobody_asked(resume: ResumeWork | ResumeAct | None) -> bool:
+    """The run stopped as it made changes its count let go on, so no Approver was asked."""
+    return isinstance(resume, ResumeAct) and isinstance(resume.proof, ByCount)
+
+
+def failed_data(
+    stage: Stage, failure: Failure, resume: ResumeWork | ResumeAct | None = None
+) -> RunFailedData:
+    """A stop as its run_failed event records it, which the AI troubleshooter reads. `resume` is
+    where a retry carries on, whose proof says whether anybody was asked."""
     return RunFailedData(
         stage=stage.value,
         reason=failure.reason.value,
@@ -405,16 +415,19 @@ def failed_data(stage: Stage, failure: Failure) -> RunFailedData:
         block=failure.block,
         own_error=failure.own_error,
         live_check=failure.live_check,
+        nobody_asked=nobody_asked(resume),
     )
 
 
-def run_failed(stage: Stage, failure: Failure) -> PendingEvent:
-    tail = _what_next(stage, failure)
+def run_failed(
+    stage: Stage, failure: Failure, resume: ResumeWork | ResumeAct | None = None
+) -> PendingEvent:
+    tail = _what_next(stage, failure, resume)
     return PendingEvent(
         PLATFORM,
         "run_failed",
         f"The run failed ({failure.reason.value}): {sentence(failure.message)}{tail}",
-        failed_data(stage, failure),
+        failed_data(stage, failure, resume),
     )
 
 
@@ -603,7 +616,7 @@ class Acting:
         resume = ResumeAct(self.proposal_id, self.proof, self.attempt + 1, self.unread)
         return Moved(
             Failed(self.run_id, Stage.ACTING, failure, resume),
-            (run_failed(Stage.ACTING, failure),),
+            (run_failed(Stage.ACTING, failure, resume),),
         )
 
 

@@ -495,7 +495,7 @@ test.describe('with the AI model on', () => {
     return backend.get('alice', `/api/v1/use-cases/${newest?.use_case_id ?? ''}`)
   }
 
-  test('ANS-cross and ANS-left-out: a clause the Planner didn’t follow is crossed above the drafted card, and the workflow it deploys keeps it as Left out', async ({ browser, backend }, info) => {
+  test('ANS-cross and ANS-left-out: a clause the Planner didn’t follow is crossed above the drafted card, and the workflow it deploys says to check it', async ({ browser, backend }, info) => {
     test.slow()
     const context = await devContext(browser, 'alice', { reducedMotion: true })
     const page = await context.newPage()
@@ -528,7 +528,7 @@ test.describe('with the AI model on', () => {
     const made = await backend.get<{ left_out: string[] }>('alice', `/api/v1/use-cases/${useCaseId}`)
     expect(made.left_out, 'the workflow keeps her words for the part with a cross').toEqual(['Colour them by team'])
     await page.goto(`/workflows/${useCaseId}`)
-    await expect(main(page)).toContainText('Left out: “Colour them by team”. It was set up without that part.')
+    await expect(main(page)).toContainText('The Planner wasn’t sure about “Colour them by team”. Check that the steps cover it.')
     await shot(page, info, 'r5-left-out-page')
     assertClean(watch)
     await context.close()

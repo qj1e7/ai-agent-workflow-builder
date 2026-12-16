@@ -690,6 +690,8 @@ Where to click: send the sample draft's words with ". Colour them by team" added
 
 New words: none on the card. On the drafted workflow's page, the app's own "Left out: “Colour them by team”. It was set up without that part."
 
+Changed 16 Dec 2026, with the number on an Ask an Approver step (ADR 0070, section 5): on a drafted workflow's page that line now reads "The Planner wasn’t sure about “Colour them by team”. Check that the steps cover it." The drafter reads the whole request, so it may have built the part. The old words told a person that "asks an Approver only above 22 records" was missing from a workflow whose step asked only above 22. A card from our blocks keeps "Left out", which is true there.
+
 ## A live workflow stays on the approved repository, 13 Dec 2026 (I18)
 
 A live workflow reads the GitHub repository that was approved, by the id GitHub gives it, which stays the same through a rename or a move to another owner (ADR 0065).

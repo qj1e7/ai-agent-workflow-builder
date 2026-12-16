@@ -553,6 +553,7 @@
       ],
       "typed": null,
       "waits": null,
+      "number": null,
       "how": "words",
       "name": null,
       "linkable": false
@@ -579,6 +580,7 @@
       ],
       "typed": "Type one",
       "waits": null,
+      "number": null,
       "how": "words",
       "name": null,
       "linkable": true
@@ -605,6 +607,7 @@
       ],
       "typed": null,
       "waits": null,
+      "number": null,
       "how": "words",
       "name": null,
       "linkable": true
@@ -635,11 +638,14 @@
       ],
       "typed": null,
       "waits": null,
+      "number": null,
       "how": null,
       "name": null,
       "linkable": false
     }
   ],
+  "asks_above": null,
+  "asks_note": null,
   "question": "approvers",
   "notes": [],
   "in_n8n": null,

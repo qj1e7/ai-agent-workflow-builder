@@ -4,10 +4,10 @@ import { cx } from '../../ui/cx'
 import { IconCheck, IconMessage, IconX } from '../../ui/icons'
 import { usePauseUnseen } from '../../ui/loops'
 import { motionAllowed } from '../../ui/motion'
-import { STEP_ICON, STEP_STATE_WORDS } from '../../ui/StepLine'
+import { NOT_ASKED_SR, STEP_ICON, STEP_STATE_WORDS } from '../../ui/StepLine'
 import { TicketLink } from '../jira/TicketKeys'
 import type { Station, Under } from './runModel'
-import { LINK_INTO, type Link } from './stage'
+import { linkInto, type Link } from './stage'
 import { sentToWords, UNSENT_WORDS, workingWords, type Settled } from './words'
 import styles from './RunLine.module.css'
 
@@ -103,7 +103,7 @@ export function RunLine({ stations, arrivedLive, settled, small = false, hidden,
         <ol className={styles['track']} style={{ '--n': stations.length } as CSSProperties} aria-label={noRun ? 'Steps in order' : 'Steps of this run'} ref={pauseUnseen}>
           {stations.map((station, index) => {
             const next = stations[index + 1]
-            const link = next && !unjoined?.has(next.key) ? LINK_INTO[next.state] : null
+            const link = next && !unjoined?.has(next.key) ? linkInto(next) : null
             const grows = link === 'solid' && arrived >= 0 && (index === arrived - 1 || index === arrived - 2)
             const { state } = station
             const StepPicture = STEP_ICON[station.icon]
@@ -143,7 +143,7 @@ export function RunLine({ stations, arrivedLive, settled, small = false, hidden,
                   </span>
                 </span>
                 <span className={styles['label']}>
-                  {noRun ? null : <span className="visually-hidden">{STEP_STATE_WORDS[state]}</span>}
+                  {noRun ? null : <span className="visually-hidden">{station.notAsked ? NOT_ASKED_SR : STEP_STATE_WORDS[state]}</span>}
                   {station.label}
                 </span>
                 {station.under ? (

@@ -61,7 +61,6 @@ from platform_api.orchestration.n8n_calls import (
     CLOCKS_DIFFER,
     CONFLUENCE_PAGE,
     DELETED_BEFORE,
-    DENIED,
     GITHUB_RELEASES,
     JIRA_TICKETS,
     N8N_BEHIND_AT_MOST,
@@ -159,6 +158,7 @@ from platform_api.orchestration.n8n_calls import (
     carries_on,
     counted_for,
     decide_link,
+    denied_words,
     fail_by_report,
     missing_failure,
     not_shown,
@@ -2029,7 +2029,7 @@ class NodeCalls:
         )
         match verdict:
             case Deny(reason):
-                words = DENIED[reason]
+                words = denied_words(reason, acting.proof)
                 failure = Failure(FailureReason.SAFETY_DENIED, words, False, call.node_name)
                 denied = write_denied(DENIED_ON_THE_WIRE[reason], words)
                 await self._commit(uow, record, acting.fail(failure).preceded_by(denied))

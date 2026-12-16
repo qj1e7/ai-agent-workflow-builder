@@ -106,7 +106,7 @@ describe('the Planner’s short answers, as the chat-first sketch draws them', (
     const reply: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: true, parts: [asked('list me the steps to use this app', 'will_do')] }
     const html = draw(reply, { registry: REGISTRY })
     expect(text(html)).toBe(
-      'How to start This app runs repetitive work for you. Tell me the task and I’ll draft it. A draft goes live only through Send for approval. Tell me what should run by itself, in your own words, like “Keep track of the LangGraph version”. Check the card I make, and change anything I guessed. Press Send for approval. I check it first, which writes nothing, and ask an Approver to say yes. Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal. Keep track of the LangGraph version',
+      'How to start This app runs repetitive work for you. Tell me the task and I’ll draft it. A draft goes live only through Send for approval. Tell me what should run by itself, in your own words, like “Keep track of the LangGraph version”. Check the card I make, and change anything I guessed. Press Send for approval. I check it first, which writes nothing, and ask an Approver to say yes. Where an Ask an Approver step comes before a write, the write waits for an Approver, on each run or only above a number of records. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal. Keep track of the LangGraph version',
     )
     expect(buttons(html)).toEqual(['Keep track of the LangGraph version'])
     expect(html).toContain('aria-label="Try one"')

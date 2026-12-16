@@ -15,6 +15,8 @@
   "risky": 0,
   "approval_steps": [],
   "settings": [],
+  "asks_above": null,
+  "asks_note": null,
   "question": null,
   "notes": [],
   "in_n8n": null,

@@ -834,7 +834,7 @@ DRAFTED_PLAN: dict[str, Any] = {
 """The one plan the mock drafts: the release check, as a drafter that read the catalogue would."""
 ASKS_ABOVE = re.compile(r"\basks? an Approver only above (\d+) records?\b", re.IGNORECASE)
 """Words only a test writes: the plan's Ask an Approver step gets this number (ADR 0070, section
-5), which nobody can set in the app yet. Each of the words below changes that plan once more."""
+5), and the card asks about it. Each of the words below changes that plan once more."""
 A_SECOND_TICKET = "and a second ticket about its notes"
 SECOND_TICKET = _plan_block(
     "Propose a second ticket",
@@ -875,9 +875,10 @@ no plan, what stops it, and a close task it could draft, on a line that starts w
 
 def drafted_plan(words: str) -> dict[str, Any]:
     asked = ASKS_ABOVE.search(words)
-    if asked is None:
+    if asked is None and POSTS_EACH not in words:
         return DRAFTED_PLAN
-    ask = _plan_block("Ask an Approver", "CUSTOM.wabAskForYes", 1, askAbove=int(asked.group(1)))
+    above = {} if asked is None else {"askAbove": int(asked.group(1))}
+    ask = _plan_block("Ask an Approver", "CUSTOM.wabAskForYes", 1, **above)
     monday, read, propose, _, make = DRAFTED_PLAN["blocks"]
     run_time, repository, project = DRAFTED_PLAN["settings"]
     if POSTS_EACH in words:

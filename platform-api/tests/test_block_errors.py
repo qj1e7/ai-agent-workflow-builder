@@ -145,6 +145,7 @@ async def test_the_kept_run_can_be_retried_and_its_cause_is_inside_the_workflow(
         "(reading 'map') [line 4].",
         "block": CODE_BLOCK,
         "live_check": None,
+        "nobody_asked": False,
     }
     assert stop.own_error == "code"
     assert inside_the_workflow(stop)

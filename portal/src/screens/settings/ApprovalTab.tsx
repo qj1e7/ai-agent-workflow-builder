@@ -21,7 +21,7 @@ export const APPROVAL_RULES_TITLE = 'Rules for approval'
 export const APPROVAL_RULES = [
   'A workflow that deletes something or changes access needs two Approvers, unless approval is off.',
   'Moving to Ask by risk or Off needs a second Admin.',
-  'A workflow’s own approval step still asks on each run.',
+  'A workflow’s own approval step still asks, whatever the choice.',
 ] as const
 export const APPROVAL_HISTORY_TITLE = 'Changes to this setting'
 

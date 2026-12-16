@@ -2603,6 +2603,12 @@
           "title": "Message",
           "type": "string"
         },
+        "nobody_asked": {
+          "default": false,
+          "description": "The run was making a change that no Approver was asked about, as it was at or under its Ask an Approver step's number of records (ADR 0070, section 5). So no words about this stop name an approval.",
+          "title": "Nobody Asked",
+          "type": "boolean"
+        },
         "own_error": {
           "anyOf": [
             {

@@ -408,7 +408,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       )}
       {/* The sentence Explain answers with, so the chat and the page say the same thing (principle 7). */}
       <p className={styles['sentence']}>{sentenceOf(useCase)}</p>
-      {leftOutWords(useCase.left_out) ? <Note>{leftOutWords(useCase.left_out)}</Note> : null}
+      {leftOutWords(useCase) ? <Note>{leftOutWords(useCase)}</Note> : null}
       {repositoriesMoved(useCase).map((moved) => (
         <Note key={moved}>{moved}</Note>
       ))}

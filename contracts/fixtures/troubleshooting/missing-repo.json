@@ -7,7 +7,8 @@
     "message": "Stopped before it read anything. GitHub can\u2019t find zzfake-owner/no-such-repo-xyz, so \u201cRead release\u201d stopped. The workflow may name the wrong one, or it may have been renamed, deleted or made private.",
     "block": "Read release",
     "live_check": null,
-    "own_error": null
+    "own_error": null,
+    "nobody_asked": false
   },
   "advice": {
     "explanation": "GitHub can\u2019t find zzfake-owner/no-such-repo-xyz, so \u201cRead release\u201d stopped.",

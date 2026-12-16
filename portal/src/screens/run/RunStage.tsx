@@ -5,7 +5,7 @@ import { cx } from '../../ui/cx'
 import { IconBrief, IconCheck, IconClock, IconPlay, IconReplay, IconTag, IconTicket, IconX, type Icon } from '../../ui/icons'
 import { usePauseUnseen } from '../../ui/loops'
 import { motionAllowed } from '../../ui/motion'
-import { STEP_ICON, STEP_STATE_WORDS } from '../../ui/StepLine'
+import { NOT_ASKED_SR, STEP_ICON, STEP_STATE_WORDS } from '../../ui/StepLine'
 import { RunLine, UnderStep } from './RunLine'
 import type { StepState } from '../../ui/StepLine'
 import type { Phase, Station } from './runModel'
@@ -13,7 +13,7 @@ import {
   carriedBy,
   geometryOf,
   lightAfter,
-  LINK_INTO,
+  linkInto,
   plannerFaceOf,
   playsOf,
   runIsOver,
@@ -192,7 +192,7 @@ function Node({ node, size, play, beat, moving, stopNote }: NodeProps) {
         ) : null}
       </span>
       {/* The state is for a screen reader, in the step line's words, first as the step line has it. The pill and the shapes say it on screen, and a timer says a step is at work. */}
-      <span className="visually-hidden">{STEP_STATE_WORDS[node.state]}</span>
+      <span className="visually-hidden">{node.notAsked ? NOT_ASKED_SR : STEP_STATE_WORDS[node.state]}</span>
       <span className={styles['name']}>{node.label}</span>
       {node.under ? (
         <span className={styles['under']}>
@@ -233,7 +233,7 @@ function WireDraw({ wire, stage, geometry, play, moving, clip }: WireProps) {
   return (
     <g
       className={cx(styles['wire'], planner && styles[wire.kind], ridden && styles['ridden'])}
-      data-link={planner ? undefined : LINK_INTO[into?.state ?? 'todo']}
+      data-link={planner ? undefined : into ? linkInto(into) : 'todo'}
       data-hand={planner ? wire.kind : undefined}
       data-worked={worked || undefined}
       style={ridden && play ? ({ '--arrive': seconds(play.arrive ?? 0), '--work': seconds((play.close ?? 0) - (play.arrive ?? 0)), '--tone': toneOf(stage, wire) === 'wait' ? 'var(--wait-line)' : 'var(--run)' } as CSSProperties) : undefined}

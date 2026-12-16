@@ -25,6 +25,8 @@ export interface SendWay {
   readonly variant?: 'primary' | 'secondary'
   /** The one button waits, as the set-up card does until it knows the version it drew. */
   readonly disabled?: boolean
+  /** A number the platform wouldn't take: the one button says so, in place of its word, and waits (ADR 0070, section 5). */
+  readonly fixFirst?: string
   readonly describedBy?: string
 }
 
@@ -71,7 +73,7 @@ export function useSend(way: SendWay): Send {
       })
   }
   const press = (anyway: boolean) =>
-    way.disabled === true
+    way.disabled === true || way.fixFirst !== undefined
       ? undefined
       : run(async () => {
           const result = await trySend({ simulation: way.simulation, start: way.start, read: way.read, deploy: way.deploy, anyway, onChecking: () => setPhase('checking') })
@@ -109,8 +111,8 @@ export function useSend(way: SendWay): Send {
       )
     } else {
       button = (
-        <Button {...common} loading={phase !== 'idle'} disabled={way.disabled === true} onClick={() => press(false)}>
-          {sendWord(way.atOnce)}
+        <Button {...common} loading={phase !== 'idle'} disabled={way.disabled === true || way.fixFirst !== undefined} onClick={() => press(false)}>
+          {way.fixFirst ?? sendWord(way.atOnce)}
         </Button>
       )
     }

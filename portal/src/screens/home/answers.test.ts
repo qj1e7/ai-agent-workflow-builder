@@ -237,12 +237,12 @@ describe('How to start, from the registry', () => {
       'Tell me what should run by itself, in your own words, like “Keep track of the LangGraph version”.',
       'Check the card I make, and change anything I guessed.',
       'Press Send for approval. I check it first, which writes nothing, and ask an Approver to say yes.',
-      'Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal.',
+      'Where an Ask an Approver step comes before a write, the write waits for an Approver, on each run or only above a number of records. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal.',
     ])
   })
 
   it('names Teams only while the platform can ask there, and no example it doesn’t have', () => {
-    expect(startSteps(withTeams('needs_setup')).at(-1)).toBe('Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval.')
+    expect(startSteps(withTeams('needs_setup')).at(-1)).toBe('Where an Ask an Approver step comes before a write, the write waits for an Approver, on each run or only above a number of records. Without one, it is made with no approval.')
     expect(startSteps({ ...CAPS, examples: [] })[0]).toBe('Tell me what should run by itself, in your own words.')
   })
 })

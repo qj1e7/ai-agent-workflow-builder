@@ -57,11 +57,11 @@ One whole plan of a drafted workflow. The first comes from the person's words. E
 _Avoid_: Version (that is a set-up workflow's)
 
 **Drafted setting**:
-A value a drafted workflow needs, such as its run time, a Jira project, a channel, who approves at an Ask an Approver step, or a System key. Each is filled, guessed or needed, and the card says where a filled one came from: the person's words, a choice, what they typed, what they typed in n8n, a pasted link, or the team's defaults. A run time, a Jira project, a channel or an address a notice posts to, the Approvers and a key are never guessed, except that a team default fills a Jira project or the Approvers as a guess the card shows (ADR 0051, DG14).
+A value a drafted workflow needs, such as its run time, a Jira project, a channel, who approves at an Ask an Approver step, or a System key. Each is filled, guessed or needed, and the card says where a filled one came from: the person's words, a choice, what they typed, what they typed in n8n, a pasted link, or the team's defaults. A run time, a Jira project, a channel or an address a notice posts to, the Approvers and a key are never guessed, except that a team default fills a Jira project, the Approvers or an Ask above as a guess the card shows (ADR 0051, DG14, ADR 0070).
 _Avoid_: Parameter (that is a block's, in n8n)
 
 **Team defaults**:
-The Jira project and who approves that a new draft copies in, as guesses the card shows in one Defaults row with Change. Who approves is Any Approver on the team, or 2 Approvers, one after the other, which each Ask an Approver step of the draft then asks (DG15). Each is a value or Ask each time, and any Operator changes them on Settings, Team defaults, with no approval. Each change is kept with who made it. Nothing reads them at run time, so a change reaches a live workflow only through a version drafted after it and deployed. A run time is never filled from them (DG14).
+The Jira project, who approves, and the usual number that a new draft copies in, as guesses the card shows with Change. Who approves is Any Approver on the team, or 2 Approvers, one after the other, which each Ask an Approver step of the draft then asks (DG15). The first two are a value or Ask each time. The usual number is the Ask above a step starts at, 20 until it is changed, where code can trust the count (ADR 0070). An Admin changes them on Settings, Team defaults, with no approval. Each change is kept with who made it. Nothing reads them at run time, so a change reaches a live workflow only through a version drafted after it and deployed. A run time is never filled from them (DG14).
 _Avoid_: Settings (the page), presets
 
 **Paste a link**:
@@ -116,7 +116,7 @@ The team's one setting that decides how Deploy to live waits for a deploy approv
 _Avoid_: Approval switch (its older form, On and Off), approval toggle, bypass
 
 **Ask above**:
-The number of records, from 1 to 100, that an Ask an Approver step may have. A run that holds more waits for an Approver. At or under it nobody is asked, the run goes on as after a yes, and its log says so. A record is a change the run proposed, or an item the step holds when one of n8n's own blocks after it could change something. Our API counts them, never n8n, and adds up every such step in the run, and every try of it. When code can't show that each item changes at most one record, the step asks on every run and each page names the block that is why (ADR 0070).
+The number of records, from 1 to 100, that an Ask an Approver step may have. A run that holds more waits for an Approver. At or under it nobody is asked, the run goes on as after a yes, and its log says so. A record is a change the run proposed, or an item the step holds when one of n8n's own blocks after it could change something. Our API counts them, never n8n, and adds up every such step in the run, and every try of it. Only a person, or the usual number on a new step, sets it. A number in their words makes the card ask. When code can't show that each item changes at most one record, the step asks on every run and each page names the block that is why (ADR 0070).
 _Avoid_: Threshold, limit, auto-approve
 
 **Risk level**:

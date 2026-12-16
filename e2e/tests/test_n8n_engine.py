@@ -288,11 +288,13 @@ Slack block posts one message for each item it gets."""
 
 def live_with_a_number(api: Api, words: str, number: int) -> str:
     """A workflow drafted from these words whose Ask an Approver step asks only above this many
-    records, put live with Bob's yes. The mock model puts the number in the plan, since nobody can
-    set it in the app yet. Its deploy page says what Bob approves: small runs ask nobody."""
+    records, put live with Bob's yes. The words only make the card ask about the number, so Carol
+    presses it. Its deploy page says what Bob approves: small runs ask nobody."""
     view = drafted_by(api, "carol", f"{words}, and asks an Approver only above {records(number)}")
     if view["question"] == APPROVERS:
         view = answer(api, "carol", view, APPROVERS, choice=ANY_APPROVER)
+    assert view["question"] == "ask_above:Ask an Approver" and not view["can_deploy"]
+    view = answer(api, "carol", view, view["question"], choice=str(number))
     path = f"/api/v1/drafted-workflows/{view['drafted_id']}/deploy"
     sent = api.post("carol", path, {"revision": view["revision"]}, expect=(200,)).json()
     approval = f"/api/v1/deploy-approvals/{sent['approval']['approval_id']}"
@@ -389,6 +391,10 @@ def test_items_at_the_step_s_number_each_make_a_change_with_nobody_asked(
     events = api.stream_until("carol", run_id, {"run_succeeded"})
 
     nobody_was_asked(events, held=RELEASES, number=RELEASES)
+    ended = events[-1]["data"]
+    assert (ended["outcome"], ended["blocks"]) == ("may_have_changed", ["Post in Slack"]), (
+        "n8n's own block ran, so no page says that nothing changed"
+    )
     sent = posted()[before:]
     assert (len(sent), len(set(sent))) == (RELEASES, RELEASES), "one message for each release"
     tidy(api, use_case_id)

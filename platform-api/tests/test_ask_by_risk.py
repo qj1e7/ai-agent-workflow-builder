@@ -32,7 +32,7 @@ from platform_api.shared import ApprovalId, Digest, UserId
 from tests.support import ALICE, CAROL, ask_by_risk
 from tests.test_deploys import record, turned_off
 from tests.test_drafted_layout import block, laid, release_check, setting, wire
-from tests.test_drafted_workflows import HELD, Lab, Rules, drafted, lab
+from tests.test_drafted_workflows import HELD, WORDS, Lab, Rules, drafted, lab
 from tests.test_fix_keeps_the_number import numbered
 from tests.test_two_approvers import deletes, seen
 
@@ -92,9 +92,11 @@ async def by_risk(lab: Lab) -> None:
     await ask_by_risk(lab.control)
 
 
-async def made(lab: Lab, plan: WorkflowPlan, user: str = "carol") -> dict[str, Any]:
+async def made(
+    lab: Lab, plan: WorkflowPlan, user: str = "carol", words: str = WORDS
+) -> dict[str, Any]:
     lab.drafter.answers = [drafted(plan)]
-    view = await lab.start(user=user)
+    view = await lab.start(user=user, words=words)
     return await seen(lab, view, "carol")
 
 
@@ -349,7 +351,10 @@ async def test_safety_approval_off_never_turns_off_an_ask_an_approver_step(
     when each run asks at the step, which is all a run reads there."""
     connect(lab)
     await turned_off(lab)
-    view = await made(lab, numbered(number, release_check()))
+    words = WORDS if number is None else f"{WORDS}, and ask an Approver only above {number} records"
+    view = await made(lab, numbered(number, release_check()), words=words)
+    if number is not None:
+        view = await lab.answer(view, view["question"], "carol", choice=str(number))
     await press(lab, view)
     await lab.work()
 

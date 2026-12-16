@@ -54,7 +54,8 @@ import {
   YES_DISCARD,
 } from './drafted'
 import { ChecksBeforeDeploy } from './ChecksBeforeDeploy'
-import { DraftedSettings } from './DraftedSettings'
+import { DraftedSettings, unfixedOf, unsavedOf, useAskEdits } from './DraftedSettings'
+import { FIX_THE_NUMBER } from './askNumber'
 import { Refinement } from './Refinement'
 import { useSend, type Send } from './SendDraft'
 import { SimulationResult } from './SimulationResult'
@@ -312,7 +313,12 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
   const refine = useRefine(view.drafted_id)
   const askForChange = useAskForChange()
   const offered = view.refinement?.state === 'offered' && view.refinement.can_start
+  const ask = useAskEdits()
+  const unfixed = view.state === 'draft' && unfixedOf(view, ask.edits)
   const send = useSend({
+    // A number that isn't one holds the button, and so does one still on its way to the platform, which would send the old number.
+    ...(unfixed ? { fixFirst: FIX_THE_NUMBER } : {}),
+    disabled: view.state === 'draft' && !unfixed && unsavedOf(view, ask.edits),
     simulation: view.simulation,
     atOnce: goesAtOnce(view),
     start: view.simulation?.can_try_again ? () => simulate.mutateAsync(view.revision) : null,
@@ -368,7 +374,7 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
           ))}
         </ul>
       ) : null}
-      <DraftedSettings view={view} />
+      <DraftedSettings view={view} ask={ask} />
       <ChecksBeforeDeploy view={view} />
       {problem ?? send.problem ? (
         <p className={styles['problem']} role="alert">

@@ -184,7 +184,7 @@ def _stopped(run: OpenRun, state: Failed, viewer: Principal) -> Stopped | None:
     return Stopped(
         run=_facts(record),
         stopped_at=record.updated_at,
-        failure=failed_data(state.stage, state.failure),
+        failure=failed_data(state.stage, state.failure, state.resume),
         retry=run.retry,
     )
 

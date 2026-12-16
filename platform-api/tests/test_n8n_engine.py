@@ -96,6 +96,7 @@ from platform_api.shared import (
     TEAM_TIME_ZONE,
     VERSION_NOT_DEPLOYED,
     WRITE_STOP_ADVICE,
+    WRITE_STOP_ADVICE_UNASKED,
     CountId,
     N8nExecutionId,
     Principal,
@@ -1337,6 +1338,24 @@ async def test_safety_n8n_s_retry_never_makes_uncounted_changes_nobody_was_asked
     assert await e.orchestrator.retry(run_id, ALICE) == NotRetryable(RETRY_UNCOUNTED)
     await e.tick(timedelta(seconds=3))
     assert e.records.retries == [] and await e.outbox(RETRY) == []
+
+
+@pytest.mark.parametrize("waited", [False, True], ids=["no-failed-step", "stopped-at-a-wait"])
+async def test_a_refused_retry_names_no_approval_where_nobody_was_asked(e: Engine, waited: bool):
+    run_id, execution = await stopped_at_the_write_kept_retryable(e)
+    e.stopped_at(execution, {"name": "Make the changes", "type": TYPE_OF["write"]})
+    held = e.failures.failed[execution]
+    e.failures.failed[execution] = (
+        replace(held, waited=True) if waited else replace(held, block=None, end="canceled")
+    )
+    asked = await e.orchestrator.retry(run_id, ALICE)
+    assert isinstance(asked, NotRetryable) and WRITE_STOP_ADVICE in asked.detail
+
+    await let_on_by_its_count(e, run_id)
+
+    unasked = await e.orchestrator.retry(run_id, ALICE)
+    assert isinstance(unasked, NotRetryable) and WRITE_STOP_ADVICE_UNASKED in unasked.detail
+    assert "approved" not in unasked.detail
 
 
 async def test_safety_a_retry_pressed_before_n8n_s_record_changed_is_checked_again(e: Engine):

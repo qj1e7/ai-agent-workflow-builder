@@ -44,9 +44,17 @@ from platform_api.builder.planner_deploys import DEPLOYING, PlannerDeployView
 from platform_api.builder.redeploys import CHANGED_IN_N8N, NOTHING_MOVED, DeployAgainView
 from platform_api.builder.redeploys import DEPLOYING as DEPLOYING_AGAIN
 from platform_api.builder.redeploys import WAITING as WAITS_FOR_AN_APPROVER_AGAIN
+from platform_api.builder.workflow_report import block_steps
 from platform_api.contracts.cards_stories import INSTRUCTION, USE_CASE_NAME, VALUES
 from platform_api.contracts.cards_stories import USE_CASE as AGENT_USE_CASE
-from platform_api.contracts.drafted_stories import NEEDS_ONE, NEEDS_TWO, NORMAL_OFF, READS_ONLY
+from platform_api.contracts.drafted_stories import (
+    NEEDS_ONE,
+    NEEDS_TWO,
+    NORMAL_OFF,
+    READS_ONLY,
+    laid,
+    resolve_old_incidents,
+)
 from platform_api.contracts.stories import (
     ALICE,
     BOB,
@@ -457,6 +465,18 @@ LIVE_READS_ONLY = TURNED_ON.model_copy(
     update={"went_live": WentLiveView(approval="not_needed", by=UserId("alice"), off_since=None)}
 )
 """Deployed to live by Alice under Ask by risk: it only reads and reports (ADR 0070)."""
+_STEPS = laid(resolve_old_incidents(20))
+LIVE_ASKS_ABOVE = TURNED_ON.model_copy(
+    update={
+        "name": "Resolve old incidents",
+        "instruction": "Every Monday at 9:00, resolve the PagerDuty incidents nobody touched for "
+        "90 days",
+        "plan": block_steps(_STEPS),
+        "blocks": blocks_of(_STEPS),
+        "agents": [],
+    }
+)
+"""A live workflow whose Ask an Approver step asks only above 20 records (ADR 0070, section 5)."""
 
 
 def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
@@ -494,6 +514,7 @@ def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
         "builder/use-case.turned-on.json": TURNED_ON,
         "builder/use-case.live-approval-off.json": LIVE_WITH_APPROVAL_OFF,
         "builder/use-case.live-reads-only.json": LIVE_READS_ONLY,
+        "builder/use-case.ask-above.json": LIVE_ASKS_ABOVE,
         **{f"builder/planner-deploy.{name}.json": view for name, view in PLANNER_DEPLOYS.items()},
         **{f"builder/deploy-again.{name}.json": view for name, view in DEPLOY_AGAIN.items()},
     }

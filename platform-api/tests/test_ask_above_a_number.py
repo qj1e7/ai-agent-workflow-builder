@@ -11,6 +11,8 @@ import psycopg
 import pytest
 
 from platform_api.monitoring import NotAskedData
+from platform_api.monitoring.events import RunFailedData
+from platform_api.monitoring.troubleshooter import explain_failure
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
@@ -30,11 +32,13 @@ from platform_api.orchestration.n8n_calls import (
     Refused,
     Waiting,
     WriteAnswer,
+    denied_words,
 )
 from platform_api.orchestration.runs import (
     DEADLINES,
     Acting,
     AwaitingApproval,
+    ByApproval,
     ByCount,
     Counted,
     Failed,
@@ -47,7 +51,13 @@ from platform_api.orchestration.runs import (
 from platform_api.orchestration.service import Retried
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.write_actions import DenyReason
-from platform_api.shared import RunId
+from platform_api.shared import (
+    JIRA_SITE_CHANGED,
+    JIRA_SITE_CHANGED_UNASKED,
+    ApprovalId,
+    CountId,
+    RunId,
+)
 from tests.support import ALICE, BOB, NOW, SPEC
 from tests.test_ask_an_approver import ASK, REMOVE, TELL
 from tests.test_n8n_calls import SAFE_BY_ALICE, WORKFLOW
@@ -301,6 +311,48 @@ async def test_with_a_proposal_the_run_makes_exactly_it_under_the_deploy(w: Writ
         "write_action_done",
         "run_succeeded",
     ]
+
+
+async def stop(w: Writes) -> tuple[str, RunFailedData]:
+    [(summary, data)] = [
+        (e.summary, e.data)
+        for e in await w.h.log.read_after((await w.run()).run_id, 0)
+        if isinstance(e.data, RunFailedData)
+    ]
+    return summary, data
+
+
+async def test_a_write_that_fails_after_the_count_never_hears_of_an_approval(w: Writes):
+    """The troubleshooter's words follow the proof the run stopped with."""
+    asks_above(w, 20)
+    await reach(w, tickets(2), changes=1)
+    w.flaky.down = {"T1"}
+    await w.write()
+
+    _, data = await stop(w)
+
+    assert (data.reason, data.retryable, data.nobody_asked) == ("WriteFailed", True, True)
+    assert explain_failure(data).suggestion == (
+        "Retry the run. It carries on after the Ask an Approver step, so nobody is asked."
+    )
+
+
+async def test_a_write_that_fails_after_an_approver_s_yes_reads_as_before(w: Writes):
+    await w.acting()
+    w.flaky.down = {PROPOSE.title}
+    await w.write()
+
+    _, data = await stop(w)
+
+    assert (data.reason, data.nobody_asked) == ("WriteFailed", False)
+    assert "after the approval, so nobody has to approve again" in explain_failure(data).suggestion
+
+
+def test_a_jira_that_moved_names_an_approver_only_for_a_run_one_approved():
+    moved, approved = DenyReason.TARGET_CHANGED, ByApproval(ApprovalId("apr_1"))
+    assert denied_words(moved, approved) == DENIED[moved] == JIRA_SITE_CHANGED
+    assert denied_words(moved, ByCount(CountId("cnt_1"))) == JIRA_SITE_CHANGED_UNASKED
+    assert "pprove" not in JIRA_SITE_CHANGED_UNASKED
 
 
 async def test_a_write_after_the_step_with_nothing_to_make_makes_nothing(w: Writes):

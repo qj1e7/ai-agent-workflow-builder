@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from psycopg.types.json import Jsonb
 
-from platform_api.builder.ask_words import ON_EACH_RUN
+from platform_api.builder.ask_words import ON_EACH_RUN, USUAL_AT_FIRST
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import library_card
 from platform_api.builder.checks_before_deploy import (
@@ -89,6 +89,7 @@ from platform_api.builder.drafted_settings import (
     Sources,
     Unread,
     as_read_back,
+    ask_above_words,
     asking,
     counted,
     never_guessed,
@@ -145,6 +146,14 @@ from platform_api.builder.simulations import (
     Claimed,
     DraftVersion,
     Simulations,
+)
+from platform_api.builder.step_numbers import (
+    number_settings,
+    numbers_at_the_start,
+    numbers_read_back,
+    steps_of,
+    with_number,
+    without_usual_numbers,
 )
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.team_defaults import TeamDefaults, copied_into
@@ -1090,7 +1099,13 @@ class DraftedWorkflows:
         if isinstance(read, NotReadBack):
             return None
         plan = never_guessed(read.plan)
-        sources = as_read_back(plan, carried(base.sources, plan, read.sources, by))
+        sources = numbers_read_back(
+            base.plan,
+            plan,
+            as_read_back(plan, carried(base.sources, plan, read.sources, by)),
+            by,
+            steps_of(document),
+        )
         return await self._laid_as_held(
             VersionPlan(
                 base.use_case_id,
@@ -1451,10 +1466,12 @@ class DraftedWorkflows:
                 return refused
             newest = kept.newest
             assert newest.plan is not None
-            setting = next(
-                (s for s in settings_of(newest.plan, newest.sources) if s.id == answer.setting),
-                None,
+            assert newest.document is not None
+            settings = (
+                *settings_of(newest.plan, newest.sources),
+                *number_settings(newest.document, newest.sources),
             )
+            setting = next((s for s in settings if s.id == answer.setting), None)
             if setting is None:
                 return Refused(NO_SUCH_SETTING)
             options = await self._options()
@@ -1470,8 +1487,12 @@ class DraftedWorkflows:
                 return Refused(read.words)
             if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
                 return Refused(N8N_NOT_READY)
-            plan = with_answer(
-                newest.plan, setting.id, read.value, "filled" if read.filled else "needed"
+            plan = (
+                with_number(newest.plan, setting.block or "", read.value)
+                if setting.kind == "ask_above"
+                else with_answer(
+                    newest.plan, setting.id, read.value, "filled" if read.filled else "needed"
+                )
             )
             how: How = "link" if named else "chose" if answer.choice is not None else "typed"
             source = Source(read.value, how, person.user_id, None if named is None else named.name)
@@ -1616,9 +1637,14 @@ class DraftedWorkflows:
             if isinstance(read, NotReadBack):
                 return await self._put_back(uow, kept, copy, person, Refused(read.words))
             plan = never_guessed(read.plan)
-            sources = as_read_back(
-                plan, carried(opened.sources, plan, read.sources, person.user_id)
+            sources = numbers_read_back(
+                opened.plan,
+                plan,
+                as_read_back(plan, carried(opened.sources, plan, read.sources, person.user_id)),
+                person.user_id,
+                steps := steps_of(back),
             )
+            plan = without_usual_numbers(plan, sources, steps)
             laid = await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.made)
             if not read.notes and runs_as(opened.document, laid.document):
                 # Opened and Done with nothing changed: the revision it was opened from is still
@@ -1838,7 +1864,7 @@ class DraftedWorkflows:
         await _insert_revision(
             conn, kept.drafted_id, number, made, laid, self._copies.building, now
         )
-        if not needs_nothing(made.plan, made.sources):
+        if not needs_nothing(made.plan, made.sources, laid.document):
             return NewRevision(number, None)
         return NewRevision(number, await self._simulations.claim(conn, laid.document, now))
 
@@ -2413,11 +2439,28 @@ class DraftedWorkflows:
         before = _drafted_before(kept, number)
         earlier: Sources = {} if before is None else before.sources
         defaulted: dict[str, Source] = {}
+        usual: int | None = None
         if self._defaults is not None:
             # Copied now, as guesses: nothing reads a team default once the draft is made (DG14).
             defaults = await self._defaults.values()
             plan, defaulted = copied_into(plan, earlier, defaults, await self._options())
-        sources = carried(earlier, plan, defaulted, kept.revision(number).asked_by)
+            usual = await self._defaults.usual_number()
+        revision = kept.revision(number)
+        sources = carried(earlier, plan, defaulted, revision.asked_by)
+        plan, sources = numbers_at_the_start(
+            plan,
+            sources,
+            # Laid out first, since a value in another block can decide whether a count is sure.
+            steps_of(
+                await self._check(
+                    kept.use_case_id, plan, error_workflow, sources, kept.made, self._zone
+                )
+            ),
+            None if before is None else before.plan,
+            revision.words,
+            usual,
+            revision.asked_by,
+        )
         laid = await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.made)
         claimed = await _finish(
             self._db,
@@ -2429,7 +2472,7 @@ class DraftedWorkflows:
             grade=laid.grade,
             findings=laid.findings,
             sources=sources,
-            simulations=self._simulations if needs_nothing(plan, sources) else None,
+            simulations=self._simulations if needs_nothing(plan, sources, laid.document) else None,
             sandbox=self._copies.building,
         )
         await self._started(kept.drafted_id, NewRevision(number, claimed))
@@ -2523,8 +2566,8 @@ class DraftedWorkflows:
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
         known = await self._facts.known()
         cards = {c.card_id: c for c in await self._cards.list()}
-        settings = settings_of(plan, sources)
-        givers = [s.source.by for s in settings if s.source is not None and s.source.by]
+        settings = (*settings_of(plan, sources), *number_settings(document, sources))
+        givers = [s.source.by for s in settings if s.source and s.source.by]
         names = await self._approvals.names(givers) if givers else {}
         tell = await self._tell.now()
         report = workflow_report(
@@ -2771,6 +2814,8 @@ class DraftedWorkflows:
             and (sandbox is None or sandbox.state == "removed")
         )
         question = next_question(checked.settings, options) if editing else None
+        when = version_asks_when(newest.document)
+        usual = USUAL_AT_FIRST if self._defaults is None else await self._defaults.usual_number()
         if why is None and sandbox is not None:
             why = SANDBOX_HOLDS.get(sandbox.state)
         if editing and kept.set_up_at is not None and moved is None:
@@ -2817,8 +2862,15 @@ class DraftedWorkflows:
                 ],
                 "checks": check_views(checks),
                 "settings": setting_views(
-                    checked.settings, options, viewer and viewer.user_id, checked.names, listed_at
+                    checked.settings,
+                    options,
+                    viewer and viewer.user_id,
+                    checked.names,
+                    listed_at,
+                    usual,
                 ),
+                "asks_above": when.above,
+                "asks_note": when.note,
                 "question": None if question is None else question.id,
                 "notes": list(newest.notes),
                 "can_edit_in_n8n": editing and built and await self._may_edit_in_n8n(viewer),
@@ -2989,7 +3041,8 @@ def drafts_for(catalogue: str, n8n_version: str | None) -> bool:
 def _answered_words(setting: SettingNow, read: Answered) -> str:
     """The answer, as the revision's words: code's label and the value, never a key's."""
     label = setting.label if setting.block is None else f"{setting.label} {setting.block}"
-    return f"{label}: {read.value}"
+    value = ask_above_words(read.value) if setting.kind == "ask_above" else read.value
+    return f"{label}: {value}"
 
 
 def cant_edit(
@@ -3374,10 +3427,11 @@ async def _finish(
         return await simulations.claim(uow.conn, document, uow.now)
 
 
-def needs_nothing(plan: WorkflowPlan, sources: Sources) -> bool:
+def needs_nothing(plan: WorkflowPlan, sources: Sources, document: Mapping[str, Any]) -> bool:
     """No setting is still needed, by the count the card shows. Only then is it simulated,
     since a blank would fail every case."""
-    needed = sum(s.mark == "needed" for s in settings_of(plan, sources))
+    settings = (*settings_of(plan, sources), *number_settings(document, sources))
+    needed = sum(s.mark == "needed" for s in settings)
     return needed + len(strays(plan)) == 0
 
 
@@ -3580,7 +3634,11 @@ def _writes_elsewhere(setting: SettingNow, facts: DrafterFacts, project: str) ->
 def _sources_of(held: Mapping[str, Any] | None) -> dict[str, Source]:
     return {
         setting_id: Source(
-            str(s["value"]), s["how"], None if s["by"] is None else UserId(s["by"]), s.get("name")
+            str(s["value"]),
+            s["how"],
+            None if s["by"] is None else UserId(s["by"]),
+            s.get("name"),
+            tuple(s.get("offers", ())),
         )
         for setting_id, s in (held or {}).items()
     }
@@ -3607,6 +3665,7 @@ def _sources_json(sources: Sources) -> Jsonb:
         {
             k: {"value": s.value, "how": s.how, "by": s.by}
             | ({} if s.name is None else {"name": s.name})
+            | ({"offers": list(s.offers)} if s.offers else {})
             for k, s in sources.items()
         }
     )

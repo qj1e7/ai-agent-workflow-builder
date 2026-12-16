@@ -558,6 +558,7 @@
       ],
       "typed": null,
       "waits": null,
+      "number": null,
       "how": "words",
       "name": null,
       "linkable": false
@@ -584,6 +585,7 @@
       ],
       "typed": "Type one",
       "waits": null,
+      "number": null,
       "how": "link",
       "name": "langchain-ai/langgraph",
       "linkable": true
@@ -610,6 +612,7 @@
       ],
       "typed": null,
       "waits": null,
+      "number": null,
       "how": "words",
       "name": null,
       "linkable": true
@@ -640,11 +643,14 @@
       ],
       "typed": null,
       "waits": null,
+      "number": null,
       "how": "chose",
       "name": null,
       "linkable": false
     }
   ],
+  "asks_above": null,
+  "asks_note": null,
   "question": null,
   "notes": [],
   "in_n8n": null,

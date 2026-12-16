@@ -8,13 +8,17 @@ use."""
 
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
+from platform_api.builder.ask_words import USUAL_AT_FIRST
+from platform_api.builder.asked_steps import ask_steps
 from platform_api.builder.checks_before_deploy import fix_first
 from platform_api.builder.deploys import TEST_FAILED, AskedWrite, never_live, too_few, write_words
 from platform_api.builder.drafted_sandbox import sent_back_words
 from platform_api.builder.drafted_settings import (
     ANY_APPROVER,
     APPROVERS,
+    EVERY_TIME_VALUE,
     TWO_APPROVERS,
     Source,
     Sources,
@@ -59,18 +63,32 @@ from platform_api.builder.simulation_views import (
     SimulationView,
     UseCaseSimulationView,
 )
-from platform_api.builder.workflow_report import Drafted, Team, workflow_report
+from platform_api.builder.step_numbers import (
+    number_id,
+    number_settings,
+    numbers_at_the_start,
+    steps_of,
+    with_number,
+)
+from platform_api.builder.workflow_report import (
+    Drafted,
+    Team,
+    version_asks_when,
+    workflow_report,
+)
 from platform_api.orchestration import (
     DECLINE_REASONS,
     DrafterFacts,
     KnownOptions,
     Refusal,
     WorkflowPlan,
+    asked_before_writes,
     attach_keys,
     deploy_link,
     workflow_digest,
 )
 from platform_api.orchestration.agents import FailureNote
+from platform_api.orchestration.platform_keys import MadeKey
 from platform_api.orchestration.scenario_grades import EXPECTED, NOT_PLAYED, WAIT_LIMIT_SECONDS
 from platform_api.orchestration.simulation_gateway import PlayOut
 from platform_api.orchestration.simulation_model import note_words
@@ -88,11 +106,15 @@ WORDS = (
 )
 STARTED = datetime(2026, 11, 17, 1, 0, tzinfo=UTC)
 SENT = STARTED + timedelta(minutes=3)
+PAGERDUTY = "n8n-nodes-base.pagerDuty"
+PAGERDUTY_KEY = {
+    "wab-pagerduty": MadeKey("pagerDutyApi", "PagerDuty", frozenset({PAGERDUTY}), bound=True)
+}
 KNOWN = KnownOptions(
     frozenset(),
     {"jira.create_ticket": frozenset({"MOCK"})},
     {},
-    {},
+    PAGERDUTY_KEY,
 )
 OPTIONS = DrafterFacts(
     jira_projects=["MOCK", "SUP"],
@@ -187,11 +209,100 @@ def release_check(run_time: str | None) -> WorkflowPlan:
     )
 
 
+def _asks_before(name: str, read: object, change: object) -> WorkflowPlan:
+    """Every Monday, reads a list, asks an Approver, then changes each item with one of n8n's
+    own blocks."""
+    blocks = [
+        {
+            **_block("Every Monday", "n8n-nodes-base.scheduleTrigger", rule="<<run_time>>"),
+            "version": 1.2,
+        },
+        read,
+        _block("Ask an Approver", "CUSTOM.wabAskForYes"),
+        change,
+    ]
+    names = [str(cast(dict[str, object], b)["name"]) for b in blocks]
+    exits = [("main", 0), ("main", 0), ("Yes", 1)]
+    return WorkflowPlan.model_validate(
+        {
+            "name": name,
+            "blocks": blocks,
+            "wires": [
+                {"from_block": a, "exit": e, "to_block": b, "exit_index": i, "input_index": 0}
+                for a, b, (e, i) in zip(names, names[1:], exits, strict=False)
+            ],
+            "settings": [
+                _setting(
+                    "run_time", "run_time", "When it runs", "monday 09:00", "Every Monday", "rule"
+                )
+            ],
+        }
+    )
+
+
+def resolve_old_incidents(number: int | None = None) -> WorkflowPlan:
+    """n8n's PagerDuty block changes one incident for each item, so code can trust a count and
+    the step may ask only above a number (ADR 0070, section 5). The sketch's own example closes
+    Jira tickets, which a draft can't put live yet: n8n's own Jira block waits for a write key."""
+    plan = _asks_before(
+        "Resolve old incidents",
+        _block(
+            "Find old incidents",
+            PAGERDUTY,
+            resource="incident",
+            operation="getAll",
+            returnAll=True,
+            options={"statuses": ["acknowledged"]},
+        ),
+        _block(
+            "Resolve incidents",
+            PAGERDUTY,
+            resource="incident",
+            operation="update",
+            incidentId="={{ $json.id }}",
+            email="oncall@example.test",
+            updateFields={"status": "resolved"},
+        ),
+    )
+    value = EVERY_TIME_VALUE if number is None else str(number)
+    return with_number(plan, "Ask an Approver", value)
+
+
+def send_leavers() -> WorkflowPlan:
+    """The sketch's example of a step that takes no number: an HTTP Request can change many
+    records at once, so the step asks every time."""
+    return _asks_before(
+        "Send leavers to the HR API",
+        {
+            **_block(
+                "Read this week’s leavers",
+                "n8n-nodes-base.httpRequest",
+                url="https://hr.example.com/leavers?week=this",
+            ),
+            "version": 4.2,
+        },
+        {
+            **_block(
+                "Send to the HR API",
+                "n8n-nodes-base.httpRequest",
+                method="POST",
+                url="https://hr.example.com/removals",
+            ),
+            "version": 4.2,
+        },
+    )
+
+
 def drafted_release_check(
     run_time: str | None, sources: Sources | None = None
 ) -> tuple[WorkflowPlan, dict[str, object]]:
     plan = release_check(run_time)
-    laid = lay_out_drafted(
+    return plan, laid(plan, sources)
+
+
+def laid(plan: WorkflowPlan, sources: Sources | None = None) -> dict[str, object]:
+    """The plan as a draft of it is laid out."""
+    laid_out = lay_out_drafted(
         DraftedLayout(
             USE_CASE_ID,
             f"https://portal.example/workflows/{USE_CASE_ID}",
@@ -201,7 +312,7 @@ def drafted_release_check(
         ),
         {s.id: s.value for s in plan.settings if s.value is not None},
     )
-    return plan, attach_keys(laid, KNOWN.keys)
+    return attach_keys(laid_out, KNOWN.keys)
 
 
 def simulation(state: SimulationState, **changes: object) -> SimulationView:
@@ -311,11 +422,27 @@ def _view(
         sources["repository"] = Source(
             "langchain-ai/langgraph", "link", CAROL, "langchain-ai/langgraph"
         )
-    settings = settings_of(plan, sources)
+    return _card(plan, document, sources, answered, **changes)
+
+
+def _card(
+    plan: WorkflowPlan,
+    document: dict[str, object],
+    sources: Sources,
+    answered: bool,
+    **changes: object,
+) -> DraftedWorkflowView:
+    given = settings_of(plan, sources)
+    settings = (*given, *number_settings(document, sources))
     report = workflow_report(
-        Drafted(document, {}, report_settings(settings, CAROL, NAMES)),
+        Drafted(
+            document,
+            {},
+            report_settings(settings, CAROL, NAMES),
+        ),
         Team(ERROR_WORKFLOW, ZONE, KNOWN, tell_flow=True),
     )
+    when = version_asks_when(document)
     needed = report.needs_an_answer
     question = next_question(settings, OPTIONS)
     view = DraftedWorkflowView(
@@ -337,6 +464,8 @@ def _view(
             for step in approval_steps(document)
         ],
         settings=setting_views(settings, OPTIONS, CAROL, NAMES),
+        asks_above=when.above,
+        asks_note=when.note,
         question=None if question is None else question.id,
         notes=[],
         in_n8n=None,
@@ -353,6 +482,83 @@ def _view(
         sandbox=_sandbox(state="built", workflow_id=SANDBOX_COPY),
     )
     return view.model_copy(update=changes)
+
+
+NUMBER = number_id("Ask an Approver")
+
+
+def _asks(plan: WorkflowPlan, source: Source | None, words: str) -> DraftedWorkflowView:
+    """Carol's draft whose step asks before one of n8n's own blocks changes something, with who
+    gave the step's number: the team's defaults, until she chooses."""
+    sources = {"run_time": Source("monday 09:00", "words", CAROL)}
+    if source is not None:
+        sources[NUMBER] = source
+    answered = source is not None and source.by == CAROL
+    return _card(plan, laid(plan, sources), sources, answered, words=words)
+
+
+def _asked_about(plan: WorkflowPlan, words: str) -> DraftedWorkflowView:
+    """The draft code makes of a plan whose words may say above how many records to ask: the card
+    asks, and the step asks every time until Carol answers."""
+    steps = steps_of(laid(plan))
+    asked, sources = numbers_at_the_start(plan, {}, steps, None, words, USUAL_AT_FIRST, CAROL)
+    given = {"run_time": Source("monday 09:00", "words", CAROL), **sources}
+    return _card(asked, laid(asked, given), given, False, words=words)
+
+
+def asks_above_fixtures() -> dict[str, WireModel]:
+    """A draft's Ask an Approver step, asking above a number or every time (ADR 0070, section 5)."""
+    words = "Every Monday at 9:00, resolve the PagerDuty incidents nobody touched for 90 days"
+    typed = Source("50", "typed", CAROL)
+    every = Source(EVERY_TIME_VALUE, "chose", CAROL)
+    leavers = "Every Monday at 9:00, send this week’s leavers to the HR API"
+    asks = f"{words}, and ask an Approver only above 50 records"
+    return {
+        "builder/drafted.ask-above.json": _asks(
+            resolve_old_incidents(20), Source("20", "default", None), words
+        ),
+        "builder/drafted.ask-above-question.json": _asked_about(resolve_old_incidents(50), asks),
+        "builder/drafted.ask-above-chosen.json": _asks(resolve_old_incidents(50), typed, words),
+        "builder/drafted.ask-every-time.json": _asks(resolve_old_incidents(), every, words),
+        "builder/drafted.ask-not-counted.json": _asks(send_leavers(), None, leavers),
+        "builder/drafted.answer.offered-number.json": DraftAnswerIn(
+            revision=1, setting=NUMBER, choice="50"
+        ),
+        "builder/drafted.answer.number.json": DraftAnswerIn(revision=1, setting=NUMBER, typed="50"),
+        "builder/drafted.answer.every-time.json": DraftAnswerIn(
+            revision=1, setting=NUMBER, choice=EVERY_TIME_VALUE
+        ),
+    }
+
+
+def _asks_above_page(page: DeployApprovalView) -> DeployApprovalView:
+    """Bob's page for a version whose step asks above 20 records, as the sketch's "Bob approves
+    above a number" draws it."""
+    plan = resolve_old_incidents(20)
+    document = laid(plan, {NUMBER: Source("20", "default", None)})
+    card = _asks(plan, Source("20", "default", None), WORDS)
+    return page.model_copy(
+        update={
+            "name": plan.name,
+            "digest": workflow_digest(document),
+            "report": card.report,
+            "asks_above": card.asks_above,
+            "asks_note": card.asks_note,
+            "systems": [
+                DeploySystemView(
+                    system="PagerDuty", address="https://api.pagerduty.com", account=None
+                )
+            ],
+            "writes": [
+                DeployWriteView(
+                    block=write.block,
+                    asked=write.asked,
+                    words=write_words(AskedWrite(write.block, write.asked), ask_steps(document)),
+                )
+                for write in asked_before_writes(document)
+            ],
+        }
+    )
 
 
 def _approval(
@@ -468,7 +674,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
         ],
         after_yes=None,
     )
-    return {
+    return asks_above_fixtures() | {
         "builder/drafted.drafting.json": ready.model_copy(
             update={
                 "name": None,
@@ -779,6 +985,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             }
         ),
         "builder/deploy-approval.bob.json": page,
+        "builder/deploy-approval.ask-above.json": _asks_above_page(page),
         "builder/deploy-approval.carol.json": page.model_copy(
             update={
                 "you_can_decide": False,

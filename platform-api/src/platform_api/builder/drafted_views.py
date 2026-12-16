@@ -8,8 +8,16 @@ from typing import Final, Literal
 
 from pydantic import Field
 
+from platform_api.builder.ask_words import USUAL_AT_FIRST
 from platform_api.builder.checks_before_deploy import Check, CheckState
-from platform_api.builder.drafted_settings import Asking, How, SettingNow, asking, shown
+from platform_api.builder.drafted_settings import (
+    EVERY_TIME_VALUE,
+    Asking,
+    How,
+    SettingNow,
+    asking,
+    shown,
+)
 from platform_api.builder.explain import Segment, WorkflowExplained, segments
 from platform_api.builder.models import (
     ApprovalStepView,
@@ -189,6 +197,19 @@ class PlaceChoicesOut(WireModel):
     )
 
 
+class StepNumberView(WireModel):
+    """Above how many records an Ask an Approver step asks (ADR 0070, section 5). Answer the
+    setting with choice every_time, or with typed as the number was typed."""
+
+    above: int | None = Field(
+        description="The number it has. Null while it asks every time, or while it is needed."
+    )
+    start_at: int = Field(
+        description="What the box holds when Only above is picked: the number it has, else the "
+        "first number its question offers, else the team's usual number."
+    )
+
+
 class DraftSettingView(WireModel):
     """One setting of the newest revision, with the question that fills it. Code writes every
     word, and a string from the plan, such as its label, is a quoted segment."""
@@ -204,7 +225,15 @@ class DraftSettingView(WireModel):
         "text",
         "approvers",
         "key",
-    ]
+        "ask_above",
+    ] = Field(
+        description="ask_above is when an Ask an Approver step asks, every time or only above a "
+        "number of records, with the step's name quoted in label. One for each step that could "
+        "use a number. It is needed while a number in the person's words may be the approval's, "
+        "or while the drafter moved the one it had: its choices are then Every time and each "
+        "number that may be meant, and the step asks every time until it is answered. A step "
+        "that guards our own proposed changes has one only while it is needed or has a number."
+    )
     key: str = Field(description="The short words before its question, as When or Jira.")
     label: list[Segment]
     value: str | None = Field(description="As a person reads it. Null while it is needed.")
@@ -221,7 +250,13 @@ class DraftSettingView(WireModel):
     )
     waits: str | None = Field(
         description="Why it can't be answered now, as for a write key, which comes in a later "
-        "step. It then has no choices."
+        "step. It then has no choices. For ask_above, why the step asks every time and takes no "
+        "number, naming the block that is why. It is then the row's only words."
+    )
+    number: StepNumberView | None = Field(
+        default=None,
+        description="For ask_above where a number counts. Null for any other kind, and for a "
+        "step that asks every time, where waits says why.",
     )
     how: Literal["words", "chose", "typed", "n8n", "default", "link"] | None = Field(
         description="How its value was given. default is a team default, which the card shows in "
@@ -388,7 +423,19 @@ class DraftedWorkflowView(WireModel):
         "Approver step stands before it on every path. Empty when it writes nothing."
     )
     settings: list[DraftSettingView] = Field(
-        description="Every setting, in the plan's order, then the write keys and the Approvers."
+        description="Every setting, in the plan's order, then the write keys, the Approvers and "
+        "each Ask an Approver step's number of records."
+    )
+    asks_above: int | None = Field(
+        default=None,
+        description="Its Ask an Approver steps ask only above this many records in a run (ADR "
+        "0070, section 5). The highest number in use, when the steps differ, so another step may "
+        "still ask at fewer records or every time. Null when no step uses a number.",
+    )
+    asks_note: str | None = Field(
+        default=None,
+        description="A sentence for the number: what a run at or under it does, or why the number "
+        "isn't used. Null when no step has one.",
     )
     question: str | None = Field(
         description="The id of the one setting the card asks for now, in the ADR's order. Null "
@@ -751,7 +798,7 @@ class DraftDeployIn(WireIn):
 
 class DraftAnswerIn(WireIn):
     revision: int = Field(ge=1, description="The revision the question was asked on.")
-    setting: str = Field(min_length=1, max_length=120)
+    setting: str = Field(min_length=1, max_length=200)
     choice: str | None = Field(
         default=None, max_length=200, description="One of the question's choices, as its value."
     )
@@ -788,8 +835,13 @@ def report_settings(
     settings: Sequence[SettingNow], viewer: UserId | None, names: Mapping[UserId, str]
 ) -> tuple[DraftSetting, ...]:
     """Each setting as the workflow report shows it, with where its value came from in words
-    for this viewer."""
-    return tuple(_draft_setting(s, _said(s, viewer, names)) for s in settings)
+    for this viewer. The report says itself when each step asks, so a step's number is here only
+    while it is a question to answer."""
+    return tuple(
+        _draft_setting(s, _said(s, viewer, names))
+        for s in settings
+        if s.kind != "ask_above" or s.mark == "needed"
+    )
 
 
 def setting_views(
@@ -798,13 +850,26 @@ def setting_views(
     viewer: UserId | None,
     names: Mapping[UserId, str],
     listed_at: str | None = None,
+    usual: int = USUAL_AT_FIRST,
 ) -> list[DraftSettingView]:
     """Each setting as the draft card shows it, with its question and choices. `listed_at` is when
-    Slack last listed its channels, once it stopped answering."""
+    Slack last listed its channels, once it stopped answering. `usual` is the team's usual number
+    of records, which a step that asks every time offers first."""
     return [
-        _setting_view(s, asking(s, options, listed_at), _said(s, viewer, names), options.names)
+        _setting_view(
+            s, asking(s, options, listed_at), _said(s, viewer, names), options.names, usual
+        )
         for s in settings
     ]
+
+
+def _number_view(setting: SettingNow, usual: int) -> StepNumberView | None:
+    if setting.kind != "ask_above" or setting.always_asks is not None:
+        return None
+    if setting.offers:
+        return StepNumberView(above=None, start_at=setting.offers[0])
+    above = None if setting.value in (None, EVERY_TIME_VALUE) else int(setting.value)
+    return StepNumberView(above=above, start_at=usual if above is None else above)
 
 
 def _name_of(setting: SettingNow, names: Mapping[str, str]) -> str | None:
@@ -815,7 +880,7 @@ def _name_of(setting: SettingNow, names: Mapping[str, str]) -> str | None:
 
 
 def _setting_view(
-    setting: SettingNow, question: Asking, said: str, names_of: Mapping[str, str]
+    setting: SettingNow, question: Asking, said: str, names_of: Mapping[str, str], usual: int
 ) -> DraftSettingView:
     label = _label(setting)
     return DraftSettingView(
@@ -830,6 +895,7 @@ def _setting_view(
         choices=[DraftChoiceView(value=c.value, label=c.label) for c in question.choices],
         typed=question.typed,
         waits=question.waits,
+        number=_number_view(setting, usual),
         how=None if setting.source is None else setting.source.how,
         name=_name_of(setting, names_of),
         linkable=setting.kind in LINKED,
@@ -845,12 +911,22 @@ SAID_BY: Final[Mapping[How, tuple[str, str]]] = {
     "default": (FROM_DEFAULTS, FROM_DEFAULTS),
     "link": ("From your link", "From {name}’s link"),
 }
+FROM_THE_USUAL: Final = "From team defaults. A guess you can change."
+NUMBER_SET: Final = "Set in this draft"
+NO_NUMBER: Final = "No number is set"
 GUESSED: Final = "I guessed"
 NEEDED: Final = "Needed"
 
 
 def _said(setting: SettingNow, viewer: UserId | None, names: Mapping[UserId, str]) -> str:
     """Where a value came from, in words for whoever reads it."""
+    if setting.kind == "ask_above" and setting.mark != "needed":
+        if setting.always_asks is not None:
+            return setting.always_asks
+        if setting.mark == "guessed":
+            return FROM_THE_USUAL
+        if setting.source is None:
+            return NO_NUMBER if setting.value == EVERY_TIME_VALUE else NUMBER_SET
     if setting.mark == "guessed":
         return FROM_DEFAULTS if setting.source is not None else GUESSED
     if setting.mark == "needed" or setting.source is None:
@@ -868,7 +944,7 @@ def _said(setting: SettingNow, viewer: UserId | None, names: Mapping[UserId, str
 
 def _label(setting: SettingNow) -> str | Words:
     """The plan's label, shown in quotes, or code's own words for a setting the builder adds."""
-    if setting.kind == "key":
+    if setting.kind in ("key", "ask_above"):
         return (f"{setting.label} ", quoted(setting.block or ""))
     if setting.kind == "approvers":
         return (setting.label,)

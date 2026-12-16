@@ -1634,7 +1634,7 @@ def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
             assert "fix_rel_c1" in said and "fix_rel_d1" in said
             assert "fix_rel_c2" not in said and "fix_rel_d2" not in said
             assert conn.execute("SELECT version_num FROM builder.alembic_version").fetchone() == (
-                "0068",
+                "0069",
             )
             assert conn.execute(
                 "SELECT count(*) FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'"
@@ -2025,3 +2025,32 @@ def test_builder_migration_0068_gives_a_level_to_what_was_high_and_lets_only_rea
         finally:
             upgrade("builder", postgres.owner)
             conn.execute("DELETE FROM builder.deploys WHERE deploy_id LIKE 'dep_%'")
+
+
+def test_builder_migration_0069_names_who_made_each_change_from_before(postgres: PostgresUrls):
+    """ADR 0070, section 5. A change from before keeps its words, and names its person from them.
+    Going back drops the usual number, which the code before can't read."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("builder", postgres.owner, "0068")
+            conn.execute(
+                "INSERT INTO builder.team_default_changes (key, value, changed_by, summary,"
+                " changed_at) VALUES ('jira_project', 'OPS', 'alice',"
+                " 'Alice Tan set the Jira project to OPS.', now())"
+            )
+            upgrade("builder", postgres.owner)
+            assert conn.execute(
+                "SELECT changed_by_name, was, changed_by_real FROM builder.team_default_changes"
+            ).fetchall() == [("Alice Tan", None, None)]
+            conn.execute(
+                "INSERT INTO builder.team_defaults (key, value) VALUES ('ask_above', '20')"
+            )
+            downgrade("builder", postgres.owner, "0068")
+            assert conn.execute("SELECT key FROM builder.team_defaults").fetchall() == []
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(
+                    "INSERT INTO builder.team_defaults (key, value) VALUES ('ask_above', '20')"
+                )
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE FROM builder.team_default_changes")

@@ -335,6 +335,14 @@ describe('the deploy approval page an Approver reads', () => {
     expect(said).not.toContain('A run that proposes a change waits for that yes')
   })
 
+  it('ADR 0070: has a row Asks an Approver in What it does, in the platform’s own numbers, as the sketch draws it', () => {
+    const said = text(draw({ ...view, approvers: 1, asks_above: 20, asks_note: 'At 20 or fewer, nobody is asked.' }, null))
+    expect(said).toContain('Asks an Approver Above 20 records. At 20 or fewer, nobody is asked.')
+    const one = text(draw({ ...view, approvers: 1, asks_above: 1, asks_note: 'At 1 or fewer, nobody is asked.' }, null))
+    expect(one).toContain('Asks an Approver Above 1 record. At 1 or fewer, nobody is asked.')
+    expect(text(draw({ ...view, approvers: 1, asks_above: null }, null))).not.toContain('Asks an Approver Above')
+  })
+
   it('ADR 0070: says why a number isn’t used, beside a step that asks on each run', () => {
     const note = 'The step’s number isn’t used, because “Split Out” could add to the items or change them.'
     const said = text(draw({ ...view, approvers: 1, asks_above: null, asks_note: note }, null))

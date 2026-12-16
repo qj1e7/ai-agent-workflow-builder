@@ -43,10 +43,7 @@ from tests.test_workflow_report import (
 __all__ = ["lab"]
 
 SMALL = "At 20 or fewer, nobody is asked"
-UNUSED = (
-    "The step’s number isn’t used, because “HTTP Request” could change more than one record for an "
-    "item"
-)
+UNUSED = "The step’s number isn’t used, because “HTTP Request” can change many records at once"
 
 
 def above(document: dict[str, Any], number: object = 20) -> dict[str, Any]:
@@ -119,7 +116,9 @@ def test_the_deploy_page_tells_the_approver_that_small_runs_ask_nobody(approvers
 async def test_the_page_bob_approves_on_reads_the_number_from_the_stored_record(lab: Lab):
     """As the deploy record keeps it, since that is what each run reads at the step."""
     connect(lab)
-    view = await made(lab, numbered(20, release_check()))
+    words = "Raise a ticket for each release, and ask an Approver only above 20 records"
+    asked = await made(lab, numbered(20, release_check()), words=words)
+    view = await lab.answer(asked, asked["question"], "carol", choice="20")
     await press(lab, view)
 
     path = f"/api/v1/deploy-approvals/{await approval_of(lab, view)}"

@@ -70,6 +70,7 @@ from platform_api.orchestration.approval_control import ApprovalControl
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.n8n_calls import NodeOption, SourceRead
 from platform_api.orchestration.people_store import People
+from platform_api.orchestration.platform_keys import MadeKey
 from platform_api.orchestration.sandbox import CopyOwner, sandbox_form
 from platform_api.orchestration.sandbox_staff import NO_SANDBOX, SET_PASSWORD
 from platform_api.orchestration.simulation_gateway import DocumentOut
@@ -400,13 +401,15 @@ class Facts:
     writes: dict[str, frozenset[str]] = field(
         default_factory=lambda: {"jira.create_ticket": frozenset({"MOCK"})}
     )
+    keys: dict[str, MadeKey] = field(default_factory=dict[str, MadeKey])
+    """The keys the platform made in n8n, by their id."""
 
     @property
     def sources(self) -> Listed:
         return Listed(self.reads)
 
     async def known(self) -> KnownOptions:
-        return KnownOptions(frozenset(), self.writes, {}, {})
+        return KnownOptions(frozenset(), self.writes, {}, self.keys)
 
 
 HELD = {

@@ -32,10 +32,17 @@ export function keysRenewed(useCase: Pick<UseCaseView, 'keys_renewed'>, now: Dat
   return lines.filter((line, index) => lines.findIndex((other) => other.words === line.words) === index)
 }
 
-/** What a workflow was set up without, in their words (plan 4.6). Text for people to read: nothing runs from it. Null when nothing was left out. */
-export function leftOutWords(leftOut: readonly string[]): string | null {
+/**
+ * What a workflow was set up without, in their words (plan 4.6). Text for people to read: nothing runs from it. Null when nothing was
+ * left out. A drafted workflow has no agents: the Planner crossed its parts before the drafter read the whole request, so the steps
+ * may cover them, as a number on its Ask an Approver step does, and the line says only that.
+ */
+export function leftOutWords({ left_out: leftOut, agents }: Pick<UseCaseView, 'left_out' | 'agents'>): string | null {
   if (leftOut.length === 0) return null
-  return `Left out: ${andList(leftOut.map((words) => `“${words}”`))}. It was set up without ${leftOut.length === 1 ? 'that part' : 'those parts'}.`
+  const parts = andList(leftOut.map((words) => `“${words}”`))
+  const one = leftOut.length === 1
+  if (agents.length === 0) return `The Planner wasn’t sure about ${parts}. Check that the steps cover ${one ? 'it' : 'them'}.`
+  return `Left out: ${parts}. It was set up without ${one ? 'that part' : 'those parts'}.`
 }
 
 export interface Viewer {

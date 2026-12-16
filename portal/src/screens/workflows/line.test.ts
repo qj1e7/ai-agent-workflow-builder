@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import agentUseCase from '../../../../contracts/fixtures/cards/use-case.json'
+import askAbove from '../../../../contracts/fixtures/builder/use-case.ask-above.json'
 import type { UseCaseView } from '../../api/types'
 import { templateLine } from './line'
 
 const AGENTS = agentUseCase as UseCaseView
+const ABOVE = askAbove as UseCaseView
 const EVERY_DAY = { day: 'every_day', at: '08:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null } as const
 
 describe('the workflow’s own line, the run line before any run', () => {
@@ -22,6 +24,15 @@ describe('the workflow’s own line, the run line before any run', () => {
     const under = (useCase: typeof two) => templateLine(useCase, (approvers) => `asks ${approvers}`).find((step) => step.label === 'Ask an Approver')?.under
     expect(under(AGENTS)).toEqual({ kind: 'note', text: 'asks 1' })
     expect(under(two)).toEqual({ kind: 'note', text: 'asks 2' })
+  })
+
+  it('ADR 0070: says the number under a step that asks only above one, and nothing more under one that asks every time', () => {
+    const under = (useCase: UseCaseView) => templateLine(useCase, () => 'Bob or Dan').find((step) => step.label === 'Ask an Approver')?.under
+    expect(under(ABOVE)).toEqual({ kind: 'note', text: 'Bob or Dan, above 20 records' })
+    const one = { ...ABOVE, plan: ABOVE.plan.map((block) => (block.kind === 'approval' ? { ...block, asks_above: 1 } : block)) }
+    expect(under(one)).toEqual({ kind: 'note', text: 'Bob or Dan, above 1 record' })
+    const every = { ...ABOVE, plan: ABOVE.plan.map((block) => (block.kind === 'approval' ? { ...block, asks_above: null } : block)) }
+    expect(under(every)).toEqual({ kind: 'note', text: 'Bob or Dan' })
   })
 
   it('says Writes after approval only where an Ask an Approver step stands before the write', () => {

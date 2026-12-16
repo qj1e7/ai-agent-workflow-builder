@@ -18,6 +18,9 @@ export const LINK_INTO: Readonly<Record<StepState, Link>> = {
   notrun: 'todo',
 }
 
+/** The link into a step: a step nobody was asked at is joined solid, since the run did go that way (ADR 0070). */
+export const linkInto = (step: { readonly state: StepState; readonly notAsked?: boolean }): Link => (step.notAsked ? 'solid' : LINK_INTO[step.state])
+
 /** A step the run has reached: at work, waiting, done, stopped or declined. A skipped step was never reached. */
 const REACHED: ReadonlySet<StepState> = new Set(['now', 'wait', 'done', 'err', 'no'])
 export const reached = (state: StepState): boolean => REACHED.has(state)
@@ -40,6 +43,7 @@ export interface StageNode {
   readonly key: string
   readonly label: string
   readonly state: StepState
+  readonly notAsked?: true
   /** An agent's face, or the step's icon when no agent is at the step. */
   readonly picture: 'face' | 'icon'
   readonly agent: AgentRef | null
@@ -98,6 +102,7 @@ export function stageOf(stations: readonly Station[], plannerTookPart = true): S
       key: station.key,
       label: station.label,
       state: station.state,
+      ...(station.notAsked ? { notAsked: true as const } : {}),
       picture: station.spot.at === 'agent' && station.agent !== null ? 'face' : 'icon',
       agent: station.agent,
       face: station.face,
@@ -108,7 +113,7 @@ export function stageOf(stations: readonly Station[], plannerTookPart = true): S
   )
   const wires = stations.flatMap((station, index): Wire[] => {
     if (index === 0) return []
-    const track: Wire = { id: `track:${index}`, kind: reached(station.state) ? 'track' : 'todo', from: index - 1, to: index }
+    const track: Wire = { id: `track:${index}`, kind: reached(station.state) || station.notAsked === true ? 'track' : 'todo', from: index - 1, to: index }
     const plan = plannerTookPart ? wireOf(station, index) : null
     return plan ? [track, plan] : [track]
   })

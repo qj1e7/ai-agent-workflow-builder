@@ -244,8 +244,8 @@ export type TeamDefaultOut = Schemas['TeamDefaultOut']
 export type TeamDefaultsOut = Schemas['TeamDefaultsOut']
 export type TeamDefaultKey = TeamDefaultOut['key']
 /** The defaults the platform lets an Operator change. */
-export type ChangeableDefault = 'jira_project' | 'approvers'
-export const isChangeableDefault = (key: TeamDefaultKey): key is ChangeableDefault => key === 'jira_project' || key === 'approvers'
+export type ChangeableDefault = 'jira_project' | 'approvers' | 'ask_above'
+export const isChangeableDefault = (key: TeamDefaultKey): key is ChangeableDefault => key === 'jira_project' || key === 'approvers' || key === 'ask_above'
 export type DraftedInN8nView = Schemas['DraftedInN8nView']
 export type DeployApprovalItem = Schemas['DeployApprovalItem']
 export type DraftedApprovalView = Schemas['DraftedApprovalView']

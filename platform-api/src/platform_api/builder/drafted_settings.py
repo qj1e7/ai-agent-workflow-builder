@@ -3,8 +3,9 @@
 Code, never a model, marks each setting, writes each question and reads each answer. A setting
 is filled when code found it in the person's words or the person chose or typed it, guessed when
 the drafter picked it and the person can change it, and needed while nobody has given it. The
-drafter writes the plan's settings. The builder adds the two it never writes: who says yes on each
-run to a write through our blocks, and the write key each of n8n's own blocks that writes needs.
+drafter writes the plan's settings. The builder adds the ones it never writes: who says yes on each
+run to a write through our blocks, the write key each of n8n's own blocks that writes needs, and
+above how many records an Ask an Approver step asks (`step_numbers`).
 
 Five kinds are never guessed: the run time, the Jira project, a channel or an address a notice
 posts to, the Approvers and a write key. A place the class file names as where a notice posts,
@@ -20,6 +21,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
+from platform_api.builder.ask_words import USE_A_WHOLE_NUMBER, typed_number
 from platform_api.builder.versions import SCHEDULE_TYPE, schedule_words
 from platform_api.orchestration import (
     NODE_CLASSES,
@@ -37,10 +39,11 @@ from platform_api.orchestration import (
     SettingPlace,
     WorkflowPlan,
     number_of,
+    records_words,
 )
 from platform_api.shared import UserId
 
-type Kind = SettingKind | Literal["approvers", "key"]
+type Kind = SettingKind | Literal["approvers", "key", "ask_above"]
 type How = Literal["words", "chose", "typed", "n8n", "default", "link"]
 type Mark = SettingMark
 
@@ -53,6 +56,13 @@ TWO_APPROVERS: Final = "2 Approvers, one after the other"
 only to a plan with a step to count (DG15)."""
 APPROVER_COUNTS: Final[Mapping[str, int]] = {ANY_APPROVER: 1, TWO_APPROVERS: 2}
 KEY_PREFIX: Final = "key:"
+ASK_ABOVE_PREFIX: Final = "ask_above:"
+"""An Ask an Approver step's number of records, by the step's name (ADR 0070, section 5)."""
+EVERY_TIME_VALUE: Final = "every_time"
+EVERY_TIME_SAID: Final = "Every time"
+ONLY_ABOVE: Final = "Only above"
+ANOTHER_NUMBER: Final = "Another number"
+"""The button that opens a box to type the number in, beside the ones to pick."""
 PLACEHOLDER: Final = re.compile(r"<<([a-z][a-z0-9_]{0,39})>>")
 CHOOSERS: Final = frozenset({"select"})
 """Target parameters that only pick which other one applies, as Slack's select picks a channel or
@@ -87,9 +97,10 @@ ORDER: Final[Mapping[Kind, int]] = {
     "text": 2,
     "key": 3,
     "approvers": 4,
+    "ask_above": 5,
 }
 """What the workflow can't start without first, then where it reads, writes and posts, then the
-keys, then the Approvers."""
+keys, then the Approvers, then above how many records a step asks."""
 TYPE_A_TIME: Final = "Type a time"
 TYPE_ONE: Final = "Type one"
 KEYS_LATER: Final = "It needs a write key. Write keys come in a later step."
@@ -107,6 +118,7 @@ UNREAD: Final[Mapping[Kind, str]] = {
     "text": "Type a few words.",
     "approvers": "Pick one of the choices.",
     "key": KEYS_LATER,
+    "ask_above": USE_A_WHOLE_NUMBER,
 }
 NOT_A_CHOICE: Final = "Pick one of the choices."
 PICK_THE_DAY: Final = "Pick how often it runs first."
@@ -127,6 +139,9 @@ class Source:
     by: UserId | None
     name: str | None = None
     """The system's own name for a value a pasted link gave, as a Confluence page's title."""
+    offers: tuple[int, ...] = ()
+    """For a step that asks every time until the person says above how many records: the numbers
+    they may have meant, which its question offers."""
 
 
 type Sources = Mapping[str, Source]
@@ -144,7 +159,7 @@ class SettingNow:
     source: Source | None
     """How a filled value was given."""
     block: str | None = None
-    """For the Approvers and a key: the block it is for, shown in quotes."""
+    """For the Approvers, a key and a step's number: the block it is for, shown in quotes."""
     writes: bool = False
     """It fills where Propose a change writes, which takes only the team's own Jira projects."""
     asks: bool = False
@@ -152,6 +167,11 @@ class SettingNow:
     numbered: bool = False
     """For the Approvers: a step there has a number of records, so it may not ask on each run
     (ADR 0070, section 5). The safety check's report says when it asks."""
+    always_asks: str | None = None
+    """For a step's number: why the step asks every time and takes none, as code can't trust a
+    count there."""
+    offers: tuple[int, ...] = ()
+    """For a step's number still needed: the numbers its question offers."""
 
 
 @dataclass(frozen=True)
@@ -297,7 +317,15 @@ def shown(setting: SettingNow) -> str | None:
     if setting.kind == "run_time":
         reading = run_time_of(setting.value)
         return setting.value if reading is None else schedule_words(*reading)
+    if setting.kind == "ask_above":
+        return ask_above_words(setting.value)
     return setting.value
+
+
+def ask_above_words(value: str) -> str:
+    if value == EVERY_TIME_VALUE:
+        return EVERY_TIME_SAID
+    return f"{ONLY_ABOVE} {records_words(int(value))}"
 
 
 def next_question(settings: Sequence[SettingNow], facts: DrafterFacts) -> SettingNow | None:
@@ -358,6 +386,13 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
             return Asking(
                 "Key", f"Which write key should “{setting.block}” use?", (), None, KEYS_LATER
             )
+        case "ask_above":
+            words = f"When should “{setting.block}” ask?"
+            if setting.always_asks is not None:
+                return Asking("Approval step", words, (), None, setting.always_asks)
+            every = Choice(EVERY_TIME_VALUE, EVERY_TIME_SAID)
+            offered = (Choice(str(n), ask_above_words(str(n))) for n in setting.offers)
+            return Asking("Approval step", words, (every, *offered), ANOTHER_NUMBER, None)
 
 
 def _pick(
@@ -452,6 +487,9 @@ def passes(kind: Kind, typed: str, facts: DrafterFacts) -> str | None:
             return typed if _EMAIL.fullmatch(typed) else None
         case "text":
             return typed if 0 < len(typed) <= TEXT_LIMIT and typed.isprintable() else None
+        case "ask_above":
+            number = typed_number(typed)
+            return None if number is None else str(number)
         case "approvers" | "key":
             return None
 
