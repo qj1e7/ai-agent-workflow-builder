@@ -48,6 +48,7 @@ from platform_api.orchestration import (
     SandboxRefused,
     copy_owner,
 )
+from platform_api.request_cause import apart
 
 log = logging.getLogger(__name__)
 
@@ -354,7 +355,7 @@ class SandboxCopies:
         in the background. One that won't go is kept as it is, for the sweep."""
         if not self.available or drafted_id in self._removing:
             return
-        task = asyncio.create_task(self._remove(drafted_id))
+        task = asyncio.create_task(self._remove(drafted_id), context=apart())
         self._removing[drafted_id] = task
         task.add_done_callback(lambda _: self._removing.pop(drafted_id, None))
 
@@ -479,7 +480,7 @@ class SandboxCopies:
         if key in self._going:
             return
         self._asked[key] = self._db.clock()
-        task = asyncio.create_task(self._make(drafted_id, number, kept, adopt))
+        task = asyncio.create_task(self._make(drafted_id, number, kept, adopt), context=apart())
         self._going[key] = task
         task.add_done_callback(lambda _: self._going.pop(key, None))
 

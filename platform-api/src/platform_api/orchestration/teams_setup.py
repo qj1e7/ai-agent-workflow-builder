@@ -38,6 +38,7 @@ from platform_api.orchestration.teams_flows import (
     mark_of,
     read_flow,
 )
+from platform_api.request_cause import outside_call
 from platform_api.shared import Principal, UserId, may_change_settings, real_of
 
 log = logging.getLogger(__name__)
@@ -109,8 +110,10 @@ class FlowPoster:
                 json=dict(body),
                 extensions={"timeout": httpx.Timeout(FLOW_SECONDS).as_dict()},
             )
-            response = await self._transport.handle_async_request(request)
-            await response.aclose()
+            with outside_call() as record:
+                response = await self._transport.handle_async_request(request)
+                record.call_answered(response.status_code)
+                await response.aclose()
         except Exception as error:
             raise FlowDidNotAnswer(type(error).__name__) from None
         return response.status_code

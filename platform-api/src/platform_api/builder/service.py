@@ -237,6 +237,7 @@ from platform_api.orchestration import (
     workflow_digest,
     write_tools_used,
 )
+from platform_api.request_cause import not_set_up
 from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, RunId, UseCaseId, UserId, new_id
 
 log = logging.getLogger(__name__)
@@ -1726,7 +1727,7 @@ class Builder:
         as one kept from n8n's editor before the drift check, is never put back. Asked again once
         done, it answers the same."""
         if self._n8n is None:
-            return N8nNotReady(NOT_CONNECTED)
+            return N8nNotReady(not_set_up(NOT_CONNECTED))
         writes = await self.writes_before(use_case_id)
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
@@ -2268,7 +2269,7 @@ class Builder:
         workflow_id = row["n8n_workflow_id"]
         version_id = row["n8n_version_id"]
         if self._n8n is None:
-            return N8nNotReady("This platform is not connected to n8n.")
+            return N8nNotReady(not_set_up(NOT_CONNECTED))
         if is_on(after) and row["deleted_in_n8n_at"] is not None:
             return N8nNotReady(DELETED_IN_N8N)
         if is_on(after) and version_id is None:

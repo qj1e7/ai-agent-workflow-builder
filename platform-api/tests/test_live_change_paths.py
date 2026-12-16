@@ -367,7 +367,7 @@ def test_the_n8n_clients_are_built_only_where_the_platform_is_wired():
     http = {
         module
         for module, node in _nodes(ast.Call)
-        if _called_name(node) in {"AsyncClient", "Client"}
+        if _called_name(node) in {"AsyncClient", "Client", "OutsideClient"}
         and (not isinstance(node.func, ast.Attribute) or ast.unparse(node.func.value) == "httpx")
     }
     assert http - BUILDS_N8N_CLIENTS == HTTP_CLIENTS.keys(), (
