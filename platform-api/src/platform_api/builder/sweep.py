@@ -102,8 +102,7 @@ _OWN = """
     FROM builder.use_cases u
     JOIN builder.use_case_versions v
       ON v.use_case_id = u.use_case_id AND v.version = u.current_version
-    WHERE u.engine = 'own' AND u.n8n_workflow_id IS NOT NULL
-      AND u.deleted_at IS NULL AND u.deleted_in_n8n_at IS NULL
+    WHERE u.engine = 'own' AND u.deleted_at IS NULL AND u.deleted_in_n8n_at IS NULL
 """
 _KNOWN = (
     "SELECT n8n_workflow_id, restoring_in_n8n, deleted_at, deleted_in_n8n_at"
@@ -314,7 +313,7 @@ class VersionsSweep:
         self._settle = settle
 
     async def sweep(self, use_case_id: str | None = None) -> list[Seen]:
-        """One look at every workflow n8n carries, or at one."""
+        """One look at every workflow n8n carries or is to carry, or at one."""
         async with self._lock:
             self._last[use_case_id] = self._db.clock()
             return await self._sweep(use_case_id)
@@ -428,6 +427,9 @@ class VersionsSweep:
             log.info("digested the versions of %s again under this release's rule", use_case_id)
             row["digest"] = again.get(row["digest"], row["digest"])
         workflow_id = row["n8n_workflow_id"]
+        if workflow_id is None:
+            # A draft Deploy to live hasn't moved into n8n yet: only its digests are looked after.
+            return None
         workflow = await self._n8n.look(workflow_id)
         if isinstance(lifecycle_of(row), Draft):
             if workflow is not None and workflow.active_version_id is not None:

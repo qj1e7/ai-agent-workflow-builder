@@ -3,8 +3,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import Field, TypeAdapter
+from pydantic import AfterValidator, Field, TypeAdapter
 
+from platform_api.key_shapes import keys_hidden
 from platform_api.monitoring.agent_events import (
     AgentFailedData,
     AgentJoinedData,
@@ -205,11 +206,15 @@ class RunRejectedData(WireModel):
     )
 
 
+StopWords = Annotated[str, AfterValidator(keys_hidden)]
+"""Hidden as an event is read too: a run that stopped before 17 Dec 2026 may hold a key."""
+
+
 class RunFailedData(WireModel):
     stage: FailureStage
     reason: FailureReason
     retryable: bool
-    message: str
+    message: StopWords
     block: str | None = Field(
         default=None,
         description="The block the run stopped at, by its name in n8n: the block whose call the "
@@ -442,6 +447,7 @@ class RunRejected(_Envelope):
 
 class RunFailed(_Envelope):
     kind: Literal["run_failed"] = "run_failed"
+    summary: StopWords
     data: RunFailedData
 
 

@@ -395,6 +395,15 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .fx-note { margin: 0; font-size: var(--fs-small); color: var(--text-2); }
 .fx .c-act { margin: 0; justify-content: flex-start; flex-direction: row; flex-wrap: wrap; }
 
+/* What changed since it last worked: facts from the platform's records, under the answers and their button, so nothing above moves once it is read */
+.wc { display: grid; gap: 6px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.wc h4 { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
+.wc p, .wc ul { margin: 0; }
+.wc ul { padding-inline-start: 18px; display: grid; gap: 4px; }
+.wc .small { font-size: var(--fs-small); color: var(--text-2); }
+.wc summary { cursor: pointer; font-weight: 600; font-size: var(--fs-small); color: var(--text-2); }
+.wc details[open] summary { margin-bottom: 6px; }
+
 /* Side panel and pages */
 .panel { min-height: 0; overflow-y: auto; background: var(--surface); padding: 18px 24px 28px; box-shadow: -1px 0 0 var(--line); view-transition-name: panel; }
 .main.split { grid-template-columns: minmax(0, 1fr) minmax(380px, 440px); }
@@ -1240,6 +1249,7 @@ label.ap-opt { cursor: pointer; }
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button><button type="button" data-cause="taken">Name taken</button></div></div>
+    <div class="ctl"><span class="lbl" id="wc-l">What changed</span><div class="seg" id="wcSeg" role="group" aria-labelledby="wc-l"><button type="button" data-wc="cause">As the cause says</button><button type="button" data-wc="all">All three</button><button type="button" data-wc="unknown">Can’t check it all</button><button type="button" data-wc="never">Never worked</button></div></div>
     <div class="ctl"><span class="lbl" id="rmv-l">React’s repository</span><div class="seg" id="rmvSeg" role="group" aria-labelledby="rmv-l"><button type="button" data-rmv="same">In place</button><button type="button" data-rmv="moved">Moved</button></div></div>
     <div class="ctl"><span class="lbl" id="lc-l">Live check of MOCK</span><div class="seg" id="lcSeg" role="group" aria-labelledby="lc-l"><button type="button" data-lc="fits">Fits</button><button type="button" data-lc="found">Doesn’t fit, found today</button><button type="button" data-lc="nofit">Doesn’t fit, run stopped</button><button type="button" data-lc="refused">Key refused</button><button type="button" data-lc="silent">No answer</button></div></div>
     <div class="ctl"><span class="lbl" id="lcb-l">React writes with</span><div class="seg" id="lcbSeg" role="group" aria-labelledby="lcb-l"><button type="button" data-lcb="ours">Our block</button><button type="button" data-lcb="n8n">n8n’s block</button></div></div>
@@ -1294,6 +1304,17 @@ label.ap-opt { cursor: pointer; }
       <div class="chips" id="chips"></div>
     </div>
   </div>
+
+  <section class="read" aria-labelledby="h-wc">
+    <h2 id="h-wc">What changed since it last worked, 17 Dec 2026 (proposed, issue #516)</h2>
+    <ul>
+      <li>Open FastAPI release check’s stopped run. Under the AI troubleshooter’s answers, the page says what changed since the last run that worked, so the person knows where to look.</li>
+      <li>“As the cause says” follows “Why it stopped”. “No answer” found nothing, so it points at GitHub, the system the step calls. “A field moved”, “Refused the read” and “AI model refused” each show the change that explains it.</li>
+      <li>“All three” shows a new version, a renewed key and an empty read. How the steps differ waits behind one fold.</li>
+      <li>“Can’t check it all” never says that nothing changed. “Never worked” is a workflow’s first run.</li>
+      <li>Everyone on the team reads the same lines. The side panel and the chat’s card don’t have them.</li>
+    </ul>
+  </section>
 
   <section class="read" aria-labelledby="h-alert">
     <h2 id="h-alert">A stopped run in Teams, 16 Dec 2026 (proposed, issue #516)</h2>
@@ -2144,6 +2165,22 @@ const TODAY = { get stopped() { return stopWhy(); }, retrying: 'Retrying', waiti
 const RUNPILL = { stopped: ['Stopped', 'err'], retrying: ['Running', 'run'], waiting: ['Waiting for approval', 'wait'], writing: ['Approved by Bob', 'run'], done: ['Done', 'ok'], declined: ['Declined', 'idle'] };
 const ONE_ANSWER = () => (moved() ? 'GitHub answered, but “Read release” couldn’t find the field “tag”. Nothing was written, and a retry would stop in the same place.' : taken() ? `${TAKEN} Nothing was written, and a retry would stop in the same place.` : refused() ? 'GitHub refused the read. Nothing was written, and a retry would be refused the same way.' : modelRefused() ? 'The AI model refused the call, so the agents couldn’t finish. Nothing was written, and a retry is safe once the AI model works again.' : 'GitHub didn’t answer at 8:00. Nothing was written, and a retry is safe.');
 const qaHTML = () => (W.stage === 'stopped' ? `<div><dd>${nw(ONE_ANSWER())}</dd></div>` : QA[W.stage].map(([k, v]) => `<div><dt>${k}</dt><dd>${k === 'Result' && W.stage === 'declined' ? `Bob declined${W.reason ? `: ${lower(W.reason)}` : ''}. Nothing was written.` : v}</dd></div>`).join(''));
+/* What changed since it last worked (#516, step 3): a new version, a connection it uses, or what its steps passed on. Code states each from the platform's records, never the AI. Only the full page has it, because the card and the side panel stay a summary. */
+let WC = 'cause';
+const WC_SINCE = '18 Nov, 08:00';
+const WC_STEPS = ['Changed “Read release”.', 'Added “Newer than ours?”.'];
+const WC_KEY = 'GitHub’s key was renewed on 18 Nov, 17:30, by Carol.';
+const WC_ALL = ['Version 3 went live on 18 Nov, 16:10. Carol deployed it.', WC_KEY, '“Read release” passed on no records. Last time it passed on 14.'];
+const wcByCause = () => (moved() ? ['“Read release” no longer passes on “tag”, which a step uses.'] : refused() ? [WC_KEY] : modelRefused() ? ['The AI model’s settings were changed on 18 Nov, 11:05, by Bob.'] : []);
+function changedHTML() {
+  const head = `<h4>${nw('What changed since it last worked')}</h4>`;
+  if (WC === 'never') return `${head}<p>${nw('This workflow hasn’t worked yet, so there’s no earlier run to compare.')}</p>`;
+  if (WC === 'unknown') return `${head}<p>${nw(`We found no change since it last worked on ${WC_SINCE}, but we couldn’t check everything.`)}</p><p class="small">${nw('n8n didn’t answer, so we can’t compare what its steps passed on.')}</p>`;
+  const lines = WC === 'all' ? WC_ALL : wcByCause();
+  if (!lines.length) return `${head}<p>${nw(`Nothing we record changed since it last worked on ${WC_SINCE}. Check GitHub next.`)}</p>`;
+  const steps = WC === 'all' ? `<details><summary>${nw('More about this version')}</summary><ul class="small">${WC_STEPS.map((l) => `<li>${l}</li>`).join('')}</ul></details>` : '';
+  return `${head}<ul>${lines.map((l) => `<li>${nw(l)}</li>`).join('')}</ul>${steps}<p class="small">${nw(`It last worked on ${WC_SINCE}.`)}</p>`;
+}
 const runCard = () => `<div class="card" data-live="run" data-spec="run">
   <div class="c-head"><b>FastAPI release check</b><span class="pill" data-live="run-pill"></span></div>
   ${runLine()}
@@ -2226,7 +2263,7 @@ const stageHTML = () => `<div class="stage-wrap"><div class="stage" data-stage>
   <ol class="talk" data-talk aria-label="What the agents said"></ol>
   <ol class="stations" data-stations aria-label="Steps"></ol>
   <p class="sysdot" data-sys hidden style="left:calc(20% - 150px);top:242px">${ICON.code}${nw(moved() ? 'GitHub, no “tag” field' : taken() ? 'GitHub, another repository' : refused() ? 'GitHub, refused' : modelRefused() ? 'AI model, refused' : 'GitHub, no answer')}</p>
-  <section class="fix" data-fix hidden aria-label="AI troubleshooter" style="--dl:2.4s">${fw('trouble', 52)}<div><p class="fix-who">AI troubleshooter</p><dl class="qa" data-live="run-qa"></dl><span class="c-act" data-live="run-act"></span><div class="fx" data-live="run-fix" hidden></div></div></section>
+  <section class="fix" data-fix hidden aria-label="AI troubleshooter" style="--dl:2.4s">${fw('trouble', 52)}<div><p class="fix-who">AI troubleshooter</p><dl class="qa" data-live="run-qa"></dl><span class="c-act" data-live="run-act"></span><div class="fx" data-live="run-fix" hidden></div><section class="wc" data-live="run-changed" aria-label="What changed since it last worked"></section></div></section>
   <ul class="key" aria-label="Key"><li><i class="ok"></i>Done</li><li><i class="run"></i>${nw('At work')}</li><li><i class="wait"></i>${nw('Waits for a person')}</li><li><i class="stop"></i>Stopped</li><li><i class="todo"></i>${nw('Not reached yet')}</li></ul>
 </div></div>`;
 function stNow(id, st) {
@@ -3025,6 +3062,12 @@ function patchRun(el) {
   setFace(el, 'trouble', TR_FACE[W.stage]);
   $$('[data-live="run-act"]', el).forEach((p) => { p.innerHTML = W.stage === 'stopped' && canEdit() ? (refused() || taken() ? `<button class="btn" type="button" data-change="fastapi">${nw('Change it')}</button>` : moved() ? '' : '<button class="btn retry" type="button">Retry</button>') : ''; });
   $$('[data-live="run-fix"]', el).forEach(patchFix);
+  $$('[data-live="run-changed"]', el).forEach((p) => {
+    const open = $('details', p)?.open;
+    p.hidden = W.stage !== 'stopped';
+    p.innerHTML = p.hidden ? '' : changedHTML();
+    if (open && $('details', p)) $('details', p).open = true;
+  });
 }
 function patchAppr(el) {
   const map = { waiting: [W.user === 'bob' ? 'Needs your approval' : 'Waiting for approval', 'wait'], approved: ['Approved', 'ok'], declined: ['Declined', 'idle'], none: ['Not sent', 'idle'] };
@@ -6167,6 +6210,8 @@ $('#causeSeg').addEventListener('click', (e) => { const b = e.target.closest('bu
 $('#fixSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { FIXPLAN = b.dataset.fixplan; press($('#fixSeg'), 'data-fixplan', FIXPLAN); refresh(); } });
 press($('#fixSeg'), 'data-fixplan', FIXPLAN);
 press($('#causeSeg'), 'data-cause', 'quiet');
+$('#wcSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { WC = b.dataset.wc; press($('#wcSeg'), 'data-wc', WC); refresh(); } });
+press($('#wcSeg'), 'data-wc', WC);
 press($('#rmvSeg'), 'data-rmv', 'same');
 /* What the software finder says, for the Planner's card: one clear match, several, none, still looking, slow, or a trouble (25 Nov). */
 $('#finderSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; W.finder = b.dataset.finder; press($('#finderSeg'), 'data-finder', W.finder); $$('[data-parts]').forEach(patchParts); });

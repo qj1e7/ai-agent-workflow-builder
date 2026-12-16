@@ -3,6 +3,7 @@ import type { FixOffer, FixView, TroubleshootingOut } from '../../api/types'
 /** The stop's one next step, as the AI troubleshooter names it. */
 export type NextStep = TroubleshootingOut['answers']['next']
 import { fixEnd, type FixHandBack, type FixState } from './runModel'
+import { failureText, fit } from './support'
 import { fixWords } from './words'
 
 /** Where a fix stands. The platform's state wins once it answers, the activity until then, and the deadline over both while nothing ended it. */
@@ -33,6 +34,9 @@ export const HAND_BACK_WORDS: Readonly<Record<FixHandBack, string>> = {
   not_replayed: 'The practice copies couldn’t replay the stop, so no fix could be proven.',
 }
 export const TIME_LIMIT = HAND_BACK_WORDS.time_limit
+/** The most of the stop's words a hand-back shows, since n8n may quote a long value the run read. All of them wait behind Details above it. */
+const STOP_ROOM = 240
+const STOPPED_WITH = 'The run stopped with this message:'
 
 const STAGES: Readonly<Record<NonNullable<ReturnType<typeof fixEnd>> | 'drafting', FixStage>> = { drafting: 'drafting', proposed: 'ready', handed_back: 'handed_back' }
 
@@ -52,11 +56,13 @@ export function fixLine(fix: FixState, view: Pick<FixView, 'fix_id' | 'state' | 
   return own.said
 }
 
-/** Why a fix was handed back: the platform's words for this fix once it answers, the same as its hand-back in the run's history, and the reason code the hand-back carried until then. The time limit when only the deadline passed. Null while the fix goes on. */
-export function handedBackWords(fix: FixState, view: Pick<FixView, 'fix_id' | 'why_handed_back'> | undefined, now: number): string | null {
+/** Why a fix was handed back: the platform's words for this fix once it answers, the same as its hand-back in the run's history, and the reason code the hand-back carried until then. The time limit when only the deadline passed. Null while the fix goes on. When no cause was confirmed, the message the run stopped with (`stopped`) follows, so the person sees what to change. Its own words say whether n8n or the platform wrote it. */
+export function handedBackWords(fix: FixState, view: Pick<FixView, 'fix_id' | 'why_handed_back'> | undefined, now: number, stopped: string): string | null {
   if (fixEnd(fix, now) !== 'handed_back') return null
-  if (view !== undefined && view.fix_id === fix.id && view.why_handed_back) return view.why_handed_back
-  return fix.why === null ? TIME_LIMIT : HAND_BACK_WORDS[fix.why]
+  const own = view !== undefined && view.fix_id === fix.id ? view.why_handed_back : null
+  const why = own || (fix.why === null ? TIME_LIMIT : HAND_BACK_WORDS[fix.why])
+  const message = fix.why === 'no_cause' ? fit(failureText(stopped), STOP_ROOM) : ''
+  return message === '' ? why : `${why} ${STOPPED_WITH} ${message}`
 }
 
 export type Ask = { readonly is: 'button' } | { readonly is: 'note'; readonly words: string } | { readonly is: 'change'; readonly words: string }

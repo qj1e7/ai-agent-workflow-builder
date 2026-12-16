@@ -221,8 +221,8 @@ function Question({ fixId, question, operator }: { fixId: string; question: FixQ
   )
 }
 
-function HandedBack({ fix, view, now, operator }: { fix: FixState; view: FixView | undefined; now: number; operator: boolean }) {
-  const why = handedBackWords(fix, view, now)
+function HandedBack({ fix, view, now, operator, stopped }: { fix: FixState; view: FixView | undefined; now: number; operator: boolean; stopped: string }) {
+  const why = handedBackWords(fix, view, now, stopped)
   return (
     <>
       <dl className={styles['said']}>
@@ -260,7 +260,7 @@ function HandedBack({ fix, view, now, operator }: { fix: FixState; view: FixView
   )
 }
 
-function Next({ stage, fix, view, operator, approverId, now }: { stage: FixStage; fix: FixState; view: FixView | undefined; operator: boolean; approverId: string | null; now: number }) {
+function Next({ stage, fix, view, operator, approverId, now, stopped }: { stage: FixStage; fix: FixState; view: FixView | undefined; operator: boolean; approverId: string | null; now: number; stopped: string }) {
   switch (stage) {
     case 'ready':
     case 'approved':
@@ -292,7 +292,7 @@ function Next({ stage, fix, view, operator, approverId, now }: { stage: FixStage
         </>
       )
     case 'handed_back':
-      return <HandedBack fix={fix} view={view} now={now} operator={operator} />
+      return <HandedBack fix={fix} view={view} now={now} operator={operator} stopped={stopped} />
     default:
       return null
   }
@@ -333,8 +333,8 @@ export function useFixLeads(props: FixingProps): boolean {
  * and the platform's own state says where the fix stands, in its own words. Past its deadline a fix reads as ended, never as
  * spinning. An Operator asks for one when the platform says it can start, and everyone else reads why not.
  */
-export function FixSection(props: FixingProps & { loadedUpTo?: number }) {
-  const { runId, useCaseId, fix, operator, now, loadedUpTo, approverId = null } = props
+export function FixSection(props: FixingProps & { loadedUpTo?: number; stopped: string }) {
+  const { runId, useCaseId, fix, operator, now, loadedUpTo, approverId = null, stopped } = props
   const { view, started, stage, ask } = useFixing(props)
   if (started) {
     return (
@@ -355,7 +355,7 @@ export function FixSection(props: FixingProps & { loadedUpTo?: number }) {
     <div className={styles['fix']}>
       <FixCrew fix={fix} now={now} line={ended ? null : fixLine(fix, view, now)} {...(loadedUpTo === undefined ? {} : { loadedUpTo })} />
       {ended ? <p className={styles['head']}>{HANDED_BACK_HEAD}</p> : null}
-      <Next stage={stage} fix={fix} view={view} operator={operator} approverId={approverId} now={now} />
+      <Next stage={stage} fix={fix} view={view} operator={operator} approverId={approverId} now={now} stopped={stopped} />
       {fix.spent ? <p className={styles['hint']}>{spentLine(fix.spent)}</p> : null}
       {view?.can_discard ? <DiscardFix view={view} /> : null}
       {ask === null ? null : <Ask runId={runId} useCaseId={useCaseId} ask={ask} />}

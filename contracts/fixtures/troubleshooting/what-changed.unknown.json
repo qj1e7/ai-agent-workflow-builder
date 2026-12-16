@@ -1,0 +1,9 @@
+{
+  "run_id": "run_01JB9",
+  "state": "unknown",
+  "words": "We found no change since it last worked on 3 Nov, 09:00, but we couldn\u2019t check everything.",
+  "changes": [],
+  "not_checked": [
+    "n8n didn\u2019t answer, so we can\u2019t compare what its steps passed on."
+  ]
+}
