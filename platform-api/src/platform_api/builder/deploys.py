@@ -1480,6 +1480,18 @@ async def counted(conn: Connection, use_case_id: str, run_digest: str) -> Deploy
     return None if row is None else _deploy(row)
 
 
+async def all_counted(conn: Connection, use_case_id: str) -> list[Deploy]:
+    """Every record that counts of a workflow, oldest first."""
+    rows = await (
+        await conn.execute(
+            "SELECT * FROM builder.deploys WHERE use_case_id = %s AND state IN ('on', 'carried')"
+            " ORDER BY pressed_at, deploy_id",
+            (use_case_id,),
+        )
+    ).fetchall()
+    return [_deploy(row) for row in rows]
+
+
 async def never_deployed(conn: Connection, use_case_ids: Sequence[str]) -> set[str]:
     """Of these workflows, the ones whose version in use no record counts for (`counted`), so
     each run stops at its first call, while none of their deploys is past its approval on its

@@ -26,6 +26,7 @@ from platform_api.builder import (
     team_defaults_http,
     team_requests_http,
     watchlist_http,
+    what_changed_http,
 )
 from platform_api.builder import http as builder_http
 from platform_api.builder.answer_limit import AnswerLimit
@@ -148,6 +149,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.include_router(team_defaults_http.router)
     app.include_router(fix_http.router)
     app.include_router(fixes_http.router)
+    app.include_router(what_changed_http.router)
     app.include_router(changes_http.router)
     app.include_router(refine_http.router)
     app.include_router(change_refine_http.router)
