@@ -100,7 +100,9 @@ def platform_keys(db: Database, n8n: FakeN8n, env: Mapping[str, str]) -> Platfor
         return PLATFORM_PROJECT
 
     keys = n8n_keys(settings_from_env({**LOCAL_ENV, **env}))
-    return PlatformKeys(db, api_for(n8n), keys, KeyBox("a-test-sealing-secret"), home)
+    return PlatformKeys(
+        db, api_for(n8n), keys, KeyBox("a-test-sealing-secret"), home, outside=httpx.AsyncClient()
+    )
 
 
 def writer_token(env: Mapping[str, str]) -> str:

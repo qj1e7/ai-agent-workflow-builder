@@ -6,7 +6,7 @@ reaches only its own host, and the sweep keeps System keys and deletes every oth
 import base64
 import hashlib
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from ipaddress import ip_address
@@ -99,6 +99,24 @@ ADDRESSES = PlatformAddresses(
 
 
 @dataclass
+class Outside:
+    """The systems the platform tests itself, at the far end of its own calls. Each answers as
+    PagerDuty does a key that works, unless a test says otherwise."""
+
+    answer: Callable[[httpx.Request], Awaitable[httpx.Response]] | None = None
+    seen: list[httpx.Request] = field(default_factory=list[httpx.Request])
+
+    async def _answered(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        if self.answer is not None:
+            return await self.answer(request)
+        return httpx.Response(200, json={"abilities": ["teams"]})
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self._answered))
+
+
+@dataclass
 class Lab:
     db: Database
     n8n: FakeN8n
@@ -106,6 +124,7 @@ class Lab:
     systems: SystemKeys
     client: httpx.AsyncClient
     app: FastAPI
+    outside: Outside
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -130,7 +149,9 @@ class Lab:
         return [(c["by"], c["summary"]) for c in reversed(changes) if c["area"] == "systems"]
 
 
-def system_keys_lab(db: Database, people: People) -> tuple[SystemKeys, PlatformKeys, FakeN8n]:
+def system_keys_lab(
+    db: Database, people: People, outside: Outside | None = None
+) -> tuple[SystemKeys, PlatformKeys, FakeN8n]:
     n8n = FakeN8n()
     api = api_for(n8n)
 
@@ -140,7 +161,14 @@ def system_keys_lab(db: Database, people: People) -> tuple[SystemKeys, PlatformK
     async def pin() -> str:
         return "2.42.6"
 
-    keys = PlatformKeys(db, api, GIVEN, KeyBox("a-test-sealing-secret"), home)
+    keys = PlatformKeys(
+        db,
+        api,
+        GIVEN,
+        KeyBox("a-test-sealing-secret"),
+        home,
+        outside=(outside or Outside()).client(),
+    )
     return SystemKeys(db, keys, api, ADDRESSES, people, pin), keys, n8n
 
 
@@ -148,13 +176,14 @@ def system_keys_lab(db: Database, people: People) -> tuple[SystemKeys, PlatformK
 async def sk(db: Database) -> AsyncIterator[Lab]:
     people = People(db)
     assert await people.seed_dev(DEV_PEOPLE)
-    systems, keys, n8n = system_keys_lab(db, people)
+    outside = Outside()
+    systems, keys, n8n = system_keys_lab(db, people, outside)
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.system_keys = systems
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield Lab(db, n8n, keys, systems, client, app)
+        yield Lab(db, n8n, keys, systems, client, app, outside)
 
 
 async def test_any_operator_adds_a_system_whose_test_passes_and_the_row_names_who(sk: Lab):
@@ -384,15 +413,15 @@ async def test_sign_in_systems_need_setup_and_draw_no_form(sk: Lab):
     assert [o["system"] for o in listed["offered"]] == list(CATALOGUE), "in the sketch's order"
 
 
-async def test_pagerduty_is_offered_and_kept_with_no_test(sk: Lab):
-    form = await sk.call("alice", "GET", "/api/v1/settings/systems/pagerduty/form")
-    added = await sk.put("pagerduty", {"apiToken": "pd-token-1234"})
+async def test_a_system_whose_test_n8n_lost_is_kept_and_never_said_to_work(sk: Lab):
+    """An upgrade of n8n can drop a test the platform counts on."""
+    sk.n8n.test_answer = lambda _: ("Error", "No testing function found for this credential.")
 
-    assert form.json()["tested"] is False
+    added = await sk.put("zendesk", ZENDESK)
+
     assert added.status_code == 200, added.text
     assert added.json()["test"] == "not_available"
     assert added.json()["system"]["state"] == "not_tested"
-    assert not [c for c in sk.n8n.calls if c.endswith("/test")], "n8n has no test to run"
 
 
 async def test_the_form_is_drawn_from_n8n_with_every_field_it_shows_with_no_default_required(
@@ -685,13 +714,22 @@ def wired(
     return systems
 
 
-def platform_keys(sk: Lab, given: Mapping[KeySystem, N8nKey]) -> PlatformKeys:
+def platform_keys(
+    sk: Lab, given: Mapping[KeySystem, N8nKey], outside: httpx.AsyncClient | None = None
+) -> PlatformKeys:
     """platform-api's keys after a restart, with what the settings give then."""
 
     async def home() -> str:
         return PLATFORM_PROJECT
 
-    return PlatformKeys(sk.db, api_for(sk.n8n), given, KeyBox("a-test-sealing-secret"), home)
+    return PlatformKeys(
+        sk.db,
+        api_for(sk.n8n),
+        given,
+        KeyBox("a-test-sealing-secret"),
+        home,
+        outside=outside or sk.outside.client(),
+    )
 
 
 async def test_github_is_added_on_systems_and_the_next_read_goes_to_the_operator_s_place(sk: Lab):
@@ -1098,7 +1136,6 @@ async def test_a_renewal_whose_record_can_t_be_written_leaves_n8n_s_key_as_it_wa
                 {**ZENDESK, "apiToken": "zen-new-5678"},
                 "https://acme.zendesk.com",
                 "ops@example.test",
-                True,
                 "carol",
             )
         )

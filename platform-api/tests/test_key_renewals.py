@@ -4,6 +4,7 @@ that version, says who renewed the key and when, quietly."""
 
 from datetime import datetime, timedelta
 
+import httpx
 import pytest
 
 from platform_api.builder.deploys import Renewal
@@ -63,14 +64,13 @@ def jira_key(by: str) -> Putting:
         data,
         "https://jira.example.test",
         "bot@example.test",
-        True,
         by,
     )
 
 
 def github_key(by: str) -> Putting:
     data = {"server": "https://api.github.com", "user": "", "accessToken": by}
-    return Putting("github", "GitHub", "githubApi", data, "https://api.github.com", None, True, by)
+    return Putting("github", "GitHub", "githubApi", data, "https://api.github.com", None, by)
 
 
 async def test_a_run_s_log_says_a_key_was_renewed_after_its_version_was_deployed(v: Versions):
@@ -81,7 +81,14 @@ async def test_a_run_s_log_says_a_key_was_renewed_after_its_version_was_deployed
         return PLATFORM_PROJECT
 
     h = v.own.lab.h
-    keys = PlatformKeys(h.db, api_for(FakeN8n()), {}, KeyBox("a-test-sealing-secret"), home)
+    keys = PlatformKeys(
+        h.db,
+        api_for(FakeN8n()),
+        {},
+        KeyBox("a-test-sealing-secret"),
+        home,
+        outside=httpx.AsyncClient(),
+    )
     await keys.put(github_key("alice"))
     await keys.put(github_key("bob"))
     h.advance(timedelta(minutes=1))
