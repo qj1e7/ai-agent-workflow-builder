@@ -381,6 +381,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/team-defaults.carol.json": TypeAdapter(TeamDefaultsOut),
     "settings/team-default.in.json": TypeAdapter(TeamDefaultIn),
     "settings/team-default.ask.in.json": TypeAdapter(TeamDefaultIn),
+    "settings/team-default.number.in.json": TypeAdapter(TeamDefaultIn),
     "settings/systems.alice.json": TypeAdapter(SystemsView),
     "settings/systems.carol.json": TypeAdapter(SystemsView),
     "settings/system.form.zendesk.json": TypeAdapter(SystemFormOut),

@@ -2,12 +2,14 @@ from datetime import UTC, datetime
 
 from platform_api.auth import ApprovalChange, Me, RealPerson
 from platform_api.builder.drafted_settings import ANY_APPROVER, TWO_APPROVERS
+from platform_api.builder.team_defaults import LABELS
 from platform_api.builder.team_defaults_http import (
     ASKED as ASKED_EACH_TIME,
 )
 from platform_api.builder.team_defaults_http import (
     TEAMS_CHANNEL,
     TIME_ZONE,
+    USUAL_NUMBER,
     DefaultChangeOut,
     DefaultChoiceOut,
     TeamDefaultIn,
@@ -397,11 +399,13 @@ APPROVED_CHANGES = ApprovedChanges(
 """The JIRA_ account approved changes are written with, apart from Jira's read key (DG13)."""
 
 DEFAULT_CHANGED = datetime(2026, 12, 4, 2, 5, tzinfo=UTC)
+NUMBER_MOVED = datetime(2026, 12, 16, 2, 20, tzinfo=UTC)
 
 
 def team_defaults(principal: Principal) -> TeamDefaultsOut:
     """The team's defaults as an Admin, Alice, or an Operator who is no Admin, Carol, reads them
-    (DG14): the Jira project from the watchlist's, who approves asked each time."""
+    (DG14): the Jira project from the watchlist's, who approves asked each time, and the usual
+    number, which Alice moved from 20 to 25 (ADR 0070, section 5)."""
     can = may_change_settings(principal.roles)
     projects = [("MOCK", "Practice board"), ("SUP", "Support"), ("OPS", "Operations")]
     return TeamDefaultsOut(
@@ -444,10 +448,37 @@ def team_defaults(principal: Principal) -> TeamDefaultsOut:
                 can_change=False,
                 why_short=None,
             ),
+            TeamDefaultOut(
+                key="ask_above",
+                label=LABELS["ask_above"],
+                value="25",
+                words=USUAL_NUMBER,
+                choices=[],
+                can_change=can,
+                why_short=None,
+                first_value="20",
+            ),
         ],
         you_can_change=can,
         changes=[
-            DefaultChangeOut(summary="Alice set the Jira project to OPS.", at=DEFAULT_CHANGED)
+            DefaultChangeOut(
+                key="ask_above",
+                label=LABELS["ask_above"],
+                was="20",
+                value="25",
+                by="Alice",
+                summary="Alice moved the records before an Approver is asked from 20 to 25.",
+                at=NUMBER_MOVED,
+            ),
+            DefaultChangeOut(
+                key="jira_project",
+                label=LABELS["jira_project"],
+                was=None,
+                value="OPS",
+                by="Alice",
+                summary="Alice set the Jira project to OPS.",
+                at=DEFAULT_CHANGED,
+            ),
         ],
     )
 
@@ -458,6 +489,7 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/team-defaults.carol.json": team_defaults(CAROL),
         "settings/team-default.in.json": TeamDefaultIn(value="OPS"),
         "settings/team-default.ask.in.json": TeamDefaultIn(value=None),
+        "settings/team-default.number.in.json": TeamDefaultIn(value="25"),
         "settings/systems.alice.json": systems_view(ALICE),
         "settings/systems.carol.json": systems_view(CAROL),
         "settings/system.form.zendesk.json": form_out(system_form("zendesk")),

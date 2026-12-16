@@ -238,6 +238,14 @@ async def approvers_default_set_by_bob(lab: Lab) -> str:
     return "bob"
 
 
+async def usual_number_moved_by_alice(lab: Lab) -> str:
+    """ADR 0070, section 5: any Admin moves the usual number, with no approval."""
+    body = {"value": "35"}
+    changed = await lab.call("alice", "PUT", "/api/v1/settings/team-defaults/ask_above", body)
+    assert changed.status_code == 200, changed.text
+    return "alice"
+
+
 async def schedule_saved_by_carol(v: Versions) -> str:
     """DG7: a new time on a deployed workflow is a new version, carried in Carol's name."""
     use_case_id, _ = await made(v.own, on=True)
@@ -328,6 +336,7 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "settings.systems": ByPerson("settings", system_added_by_bob, changed_by),
     "defaults.jira_project": ByPerson("settings", jira_default_set_by_alice, changed_by),
     "defaults.approvers": ByPerson("settings", approvers_default_set_by_bob, changed_by),
+    "defaults.ask_above": ByPerson("settings", usual_number_moved_by_alice, changed_by),
     "deploy.pressed": ByPerson("lab", deploy_pressed_by_carol, by),
     "deploy.approval_off": ByPerson("lab", deployed_by_alice_with_approval_off, by),
     "deploy.approval_not_needed": ByPerson("lab", a_report_deployed_by_carol_under_ask_by_risk, by),

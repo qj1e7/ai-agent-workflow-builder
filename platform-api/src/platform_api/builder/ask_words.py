@@ -3,19 +3,34 @@ number of records (ADR 0070, section 5). One place, so no two pages say it diffe
 
 Pure."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Final
 
 from platform_api.orchestration import (
+    ASK_ABOVE,
     EVERY_TIME,
     HIDDEN,
     KEY_SHAPE,
+    MANY_RECORDS,
     Above,
     AsksWhen,
     EveryTime,
+    number_of,
     records_words,
 )
+
+USUAL_AT_FIRST: Final = 20
+"""The team's usual number until an Admin changes it under Team defaults."""
+USE_A_WHOLE_NUMBER: Final = "Use a whole number from 1 to 100."
+WHY_SAID: Final[Mapping[str, str]] = {MANY_RECORDS: "can change many records at once"}
+"""A reason in the sketch's words, where it has its own."""
+
+
+def typed_number(typed: str) -> int | None:
+    """The number a person typed, or None for anything but a whole number from 1 to 100."""
+    number = number_of({ASK_ABOVE: typed})
+    return number if isinstance(number, int) else None
 
 
 @dataclass(frozen=True)

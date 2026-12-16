@@ -1,6 +1,7 @@
-"""Team defaults (DG14): the Jira project and who approves, each a value or "Ask each time". Who
-approves is any Approver on the team, or 2 Approvers, one after the other, at each Ask an Approver
-step (DG15).
+"""Team defaults (DG14): the Jira project and who approves, each a value or "Ask each time", and
+the usual number of records above which an Ask an Approver step asks, which always has a value (ADR
+0070, section 5). Who approves is any Approver on the team, or 2 Approvers, one after the other,
+at each Ask an Approver step (DG15).
 
 A default is copied into a draft's plan when the draft is made, as a guess the card shows with
 Change, and nothing reads it at run time. So changing a default changes no live workflow until a
@@ -16,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Literal
 
+from platform_api.builder.ask_words import USE_A_WHOLE_NUMBER, USUAL_AT_FIRST, typed_number
 from platform_api.builder.drafted_settings import (
     ANY_APPROVER,
     APPROVERS,
@@ -26,14 +28,15 @@ from platform_api.builder.drafted_settings import (
 from platform_api.builder.place_links import Named, NotAdded, Reach, ours_first
 from platform_api.db import Database
 from platform_api.orchestration import TYPE_OF, DrafterFacts, PlanSetting, RolesNow, WorkflowPlan
-from platform_api.shared import Principal, UserId, may_change_settings
+from platform_api.shared import Principal, acting_name, may_change_settings, real_of
 
-type DefaultKey = Literal["jira_project", "approvers"]
+type DefaultKey = Literal["jira_project", "approvers", "ask_above"]
 
-KEYS: Final[tuple[DefaultKey, ...]] = ("jira_project", "approvers")
+KEYS: Final[tuple[DefaultKey, ...]] = ("jira_project", "approvers", "ask_above")
 LABELS: Final[Mapping[DefaultKey, str]] = {
     "jira_project": "Jira project",
     "approvers": "Who approves",
+    "ask_above": "Records before an Approver is asked",
 }
 ONLY_ADMINS: Final = "Only an Admin can change Settings."
 NOT_A_CHOICE: Final = "Pick one of the choices, or Ask each time."
@@ -45,7 +48,10 @@ SHOWN: Final = 20
 class DefaultChange:
     key: DefaultKey
     value: str | None
-    by: UserId
+    was: str | None
+    """The value before. None for Ask each time, and for a change from before it was kept."""
+    by_name: str
+    """As the list shows who made it: "Alice, acting as Bob" while Alice acted as Bob."""
     summary: str
     at: datetime
 
@@ -69,11 +75,14 @@ class NotAChoice:
 SAID: Final[Mapping[DefaultKey, str]] = {
     "jira_project": "the Jira project",
     "approvers": "who approves",
+    "ask_above": "the records before an Approver is asked",
 }
 
 
-def change_words(person: str, key: DefaultKey, value: str | None) -> str:
+def change_words(person: str, key: DefaultKey, was: str | None, value: str | None) -> str:
     label = SAID[key]
+    if key == "ask_above":
+        return f"{person} moved {label} from {was} to {value}."
     if value is None:
         return f"{person} set {label} to Ask each time."
     return f"{person} set {label} to {value}."
@@ -133,9 +142,14 @@ class TeamDefaults:
 
     async def seed(self, jira_project: str) -> None:
         """The defaults the platform's settings gave before DG14: the watchlist's Jira project,
-        and the Approvers asked each time. Only a missing key is added, so it can run twice."""
+        and the Approvers asked each time, then the usual number. Only a missing key is added, so
+        it can run twice."""
         async with self._db.transaction("builder") as uow:
-            for key, value in (("jira_project", jira_project), ("approvers", None)):
+            for key, value in (
+                ("jira_project", jira_project),
+                ("approvers", None),
+                ("ask_above", str(USUAL_AT_FIRST)),
+            ):
                 await uow.conn.execute(
                     "INSERT INTO builder.team_defaults (key, value) VALUES (%(key)s, %(value)s)"
                     " ON CONFLICT (key) DO NOTHING",
@@ -148,20 +162,30 @@ class TeamDefaults:
                 await conn.execute("SELECT key, value FROM builder.team_defaults")
             ).fetchall()
         found: dict[str, Any] = {row["key"]: row["value"] for row in rows}
+        found["ask_above"] = found.get("ask_above") or str(USUAL_AT_FIRST)
         return {key: found.get(key) for key in KEYS}
+
+    async def usual_number(self) -> int:
+        """Above how many records a new Ask an Approver step asks."""
+        return int((await self.values())["ask_above"] or USUAL_AT_FIRST)
 
     async def now(self) -> DefaultsNow:
         async with self._db.connection("builder") as conn:
             rows = await (
                 await conn.execute(
-                    "SELECT key, value, changed_by, summary, changed_at"
+                    "SELECT key, value, was, changed_by_name, summary, changed_at"
                     " FROM builder.team_default_changes ORDER BY id DESC LIMIT %(n)s",
                     {"n": SHOWN},
                 )
             ).fetchall()
         changes = tuple(
             DefaultChange(
-                r["key"], r["value"], UserId(r["changed_by"]), r["summary"], r["changed_at"]
+                r["key"],
+                r["value"],
+                r["was"],
+                r["changed_by_name"],
+                r["summary"],
+                r["changed_at"],
             )
             for r in rows
         )
@@ -169,7 +193,9 @@ class TeamDefaults:
 
     async def choices(self, key: DefaultKey) -> tuple[tuple[Named, ...], str | None]:
         """What the default can be set to, and why some may be missing, as when Jira can't list
-        its projects just now."""
+        its projects just now. The usual number is typed, so it has none."""
+        if key == "ask_above":
+            return (), None
         if key == "approvers":
             return (Named(ANY_APPROVER, ANY_APPROVER), Named(TWO_APPROVERS, TWO_APPROVERS)), None
         listed = NotAdded() if self._reach is None else await self._reach.listed("jira_project")
@@ -180,11 +206,17 @@ class TeamDefaults:
     ) -> DefaultsNow | NotAnAdmin | NotAChoice:
         if not may_change_settings(person.roles):
             return NotAnAdmin()
-        if value is not None:
+        if key == "ask_above":
+            number = None if value is None else typed_number(value)
+            if number is None:
+                return NotAChoice(USE_A_WHOLE_NUMBER)
+            value = str(number)
+        elif value is not None:
             offered, _ = await self.choices(key)
             if value not in {named.value for named in offered}:
                 return NotAChoice()
-        if (await self.values())[key] == value:
+        was = (await self.values())[key]
+        if was == value:
             return await self.now()
         # The roles are read again at the moment of writing, not as the request came in. The
         # People list sits in another context's schema, so its transaction stays open, holding
@@ -194,10 +226,14 @@ class TeamDefaults:
                 roles = await self._people.roles_now(held, person.user_id)
                 if roles is None or not may_change_settings(roles):
                     return NotAnAdmin()
-            await self._write(key, value, person)
+            await self._write(key, was, value, person)
         return await self.now()
 
-    async def _write(self, key: DefaultKey, value: str | None, person: Principal) -> None:
+    async def _write(
+        self, key: DefaultKey, was: str | None, value: str | None, person: Principal
+    ) -> None:
+        name = acting_name(person.display, None if person.real is None else person.real.display)
+        who = name if person.real is None else f"{name},"
         async with self._db.transaction("builder") as uow:
             await uow.conn.execute(
                 "INSERT INTO builder.team_defaults (key, value, changed_by, changed_at)"
@@ -208,13 +244,17 @@ class TeamDefaults:
             )
             await uow.conn.execute(
                 "INSERT INTO builder.team_default_changes"
-                " (key, value, changed_by, summary, changed_at)"
-                " VALUES (%(key)s, %(value)s, %(by)s, %(summary)s, %(at)s)",
+                " (key, was, value, changed_by, changed_by_real, changed_by_name, summary,"
+                " changed_at) VALUES (%(key)s, %(was)s, %(value)s, %(by)s, %(real)s, %(name)s,"
+                " %(summary)s, %(at)s)",
                 {
                     "key": key,
+                    "was": was,
                     "value": value,
                     "by": person.user_id,
-                    "summary": change_words(person.display, key, value),
+                    "real": real_of(person),
+                    "name": name,
+                    "summary": change_words(who, key, was, value),
                     "at": uow.now,
                 },
             )
