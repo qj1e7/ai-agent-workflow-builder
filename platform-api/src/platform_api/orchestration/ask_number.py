@@ -36,6 +36,7 @@ from platform_api.orchestration.workflow_check import (
     Block,
     Flow,
     after_yes,
+    asks,
     parse,
     starts,
 )
@@ -50,7 +51,7 @@ RUNS_AGAIN: Final = "can run more than once in a run"
 SKIPS_THE_STEP: Final = "can run without this step"
 MANY_RECORDS: Final = "could change more than one record for an item"
 MADE_TWICE: Final = "could make a record twice, as it tries again when it fails"
-MORE_ITEMS: Final = "can give out more items than it gets"
+MORE_OR_CHANGED: Final = "could add to the items or change them"
 SECOND_CHANGE: Final = "can change one more record for the same item"
 
 
@@ -145,7 +146,28 @@ def _counted(
             if field is None:
                 return NotCounted(name, unchecked_id(setting))
             ids[field] = None
+    if ids:
+        for name in _before_a_change(flow, ask, changes):
+            block = flow.blocks[name]
+            if ONE_RECORD.passing(block.type, block.version, block.parameters) is None:
+                return NotCounted(name, MORE_OR_CHANGED)
     return tuple(ids)
+
+
+def _before_a_change(flow: Flow, ask: str, changes: frozenset[str]) -> tuple[str, ...]:
+    """Each block an item can reach after Yes with no change made for it yet, on any branch. n8n
+    hands the same item to each of them without copying it, so one that writes to its item could
+    put another id in the place of the one our API checked."""
+    reached: dict[str, None] = {}
+    stack = [edge.target for edge in flow.after(ask) if edge.exit == YES]
+    while stack:
+        name = stack.pop()
+        if name in reached or name in changes or asks(flow, name):
+            continue
+        reached[name] = None
+        stack.extend(edge.target for edge in flow.after(name))
+        stack.extend(inside for by, inside in flow.run_by if by == name)
+    return tuple(reached)
 
 
 _NAME = r"\.[A-Za-z_][A-Za-z0-9_]*"
@@ -187,7 +209,9 @@ def _one_for_each(block: Block, changes: bool) -> Operation | Passes | str:
     if not changes:
         passes = ONE_RECORD.passing(block.type, block.version, block.parameters)
         # n8n gives an empty item out of a block that has none, when it is set to.
-        return MORE_ITEMS if passes is None or block.options.get("alwaysOutputData") else passes
+        return (
+            MORE_OR_CHANGED if passes is None or block.options.get("alwaysOutputData") else passes
+        )
     operation = ONE_RECORD.changing(block.type, block.version, block.parameters)
     if operation is None:
         return MANY_RECORDS

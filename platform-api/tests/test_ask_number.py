@@ -246,6 +246,71 @@ def test_the_number_counts_when_each_item_changes_at_most_one_record(
     assert when(nodes, links) == Above(20, ids)
 
 
+SELECTED = block(
+    "Set the fields",
+    BASE + "set",
+    3.4,
+    includeOtherFields=True,
+    include="selected",
+    includeFields="ticket",
+)
+"""Edit Fields that keeps some fields by reference, so what it sets inside them, such as
+`ticket.key`, is written into the step's own item (n8n 2.42.6)."""
+SPLIT = block("List the comments", BASE + "splitOut")
+OFF = {**block("Turned off", BASE + "noOp"), "disabled": True}
+
+
+@pytest.mark.parametrize(
+    ("nodes", "links", "why"),
+    [
+        pytest.param(
+            [SELECTED, update(key=THE_STEPS_KEY)],
+            [(ASK, 1, SELECTED["name"]), (SELECTED["name"], 0, "Update ticket")],
+            SELECTED["name"],
+            id="on the way to the change",
+        ),
+        pytest.param(
+            [SELECTED, update()],
+            [(ASK, 1, SELECTED["name"]), (ASK, 1, "Update ticket")],
+            SELECTED["name"],
+            id="beside it",
+        ),
+        pytest.param(
+            [IF, SELECTED, update()],
+            [(ASK, 1, "Update ticket"), (ASK, 1, IF["name"]), (IF["name"], 0, SELECTED["name"])],
+            SELECTED["name"],
+            id="beside it, further on",
+        ),
+        pytest.param(
+            [OFF, SELECTED, update()],
+            [(ASK, 1, "Update ticket"), (ASK, 1, OFF["name"]), (OFF["name"], 0, SELECTED["name"])],
+            None,
+            id="beside it, after a block turned off",
+        ),
+        pytest.param(
+            [SPLIT, update()],
+            [(ASK, 1, SPLIT["name"]), (ASK, 1, "Update ticket")],
+            SPLIT["name"],
+            id="a block code knows nothing about, beside it",
+        ),
+    ],
+)
+def test_safety_a_block_that_could_write_to_the_items_before_the_change_asks_every_time(
+    nodes: Sequence[Mapping[str, Any]], links: Sequence[tuple[str, int, str]], why: str | None
+):
+    """n8n hands one item to each block without copying it, so a block on any branch after Yes
+    could change an id our API checked before the change reads it."""
+    asks = when(nodes, links)
+    assert isinstance(asks, EveryTime)
+    if why is not None:
+        assert asks.because == NotCounted(why, MORE)
+
+
+def test_a_block_beside_a_change_whose_id_is_written_out_has_nothing_to_write_to():
+    links = [(ASK, 1, SPLIT["name"]), (ASK, 1, "Update ticket")]
+    assert when([SPLIT, update(key="MOCK-1")], links) == Above(20, ())
+
+
 @pytest.mark.parametrize(
     ("written", "ids"),
     [
@@ -372,7 +437,7 @@ def on_the_way(node: Mapping[str, Any]) -> Any:
 
 
 MANY = "could change more than one record for an item"
-MORE = "can give out more items than it gets"
+MORE = "could add to the items or change them"
 
 
 @pytest.mark.parametrize(

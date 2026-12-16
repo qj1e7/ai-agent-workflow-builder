@@ -73,7 +73,7 @@
     "n8n-nodes-base.noOp": {"versions": [1], "keeps": true},
     "CUSTOM.wabRecordTheRun": {"versions": [1], "keeps": true},
     "CUSTOM.wabTell": {"versions": [1], "keeps": true},
-    "n8n-nodes-base.set": {"versions": [3, 3.1, 3.2, 3.3, 3.4, 3.5], "keeps": false, "unless": ["duplicateItem"]},
+    "n8n-nodes-base.set": {"versions": [3, 3.1, 3.2, 3.3, 3.4, 3.5], "keeps": false, "only": {"include": "all"}, "unless": ["duplicateItem"]},
     "n8n-nodes-base.merge": {"versions": [3, 3.1, 3.2], "keeps": false, "only": {"mode": "append"}},
     "CUSTOM.wabMakeApprovedChanges": {"versions": [1], "keeps": false}
   }
