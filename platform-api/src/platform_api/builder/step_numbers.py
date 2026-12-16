@@ -13,7 +13,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
-from platform_api.builder.ask_words import asks_every_time
+from platform_api.builder.ask_words import asks_every_time, typed_number
 from platform_api.builder.drafted_settings import (
     ASK_ABOVE_PREFIX,
     EVERY_TIME_VALUE,
@@ -36,21 +36,67 @@ from platform_api.shared import UserId
 
 type Written = int | None | Literal["unreadable"]
 
-_COUNTED: Final = (
-    r"(?:record|item|ticket|issue|change|account|incident|row|message|card|task|user)s?|people"
+_ABOVE: Final = (
+    r"(?:above|over|more\s+than)\s+(\d{1,3})(?:\s+(?:(?:record|item|ticket|issue|change|account|"
+    r"incident|row|message|card|task|user)s?|people))?"
 )
-ABOVE_IN_WORDS: Final = re.compile(
-    rf"\b(?:above|over|more than)\s+(\d{{1,3}})(?=\s+(?:{_COUNTED})\b|\s*[.,;)]|\s*$)",
+_ENDS: Final = (
+    r"(?=\s*$|\s+(?:and(?!\s+(?:above|over|more))|before|instead|now|change|would\s+change|at\s+once|"
+    r"in\s+(?:a|one|the|each)\s+run)\b)"
+)
+"""What may follow the number. More words, such as "messages in a channel", could make it a
+number of something else."""
+_WHEN: Final = (
+    r"(?:\s+(?:it|only|just|is|needed|required|if|when|whenever|for|there|are|a|the|run|has|holds|"
+    r"finds))*\s+"
+)
+_APPROVALS: Final = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        # "ask an Approver only above 20 records", "with approval for more than 20 tickets"
+        r"\b(?:ask(?:s|ing)?\s+(?:(?:for|an?|the|any|one|two|2|both|my|our|of)\s+)*approv(?:ers?|al)|"
+        rf"approv(?:als?|es?))\b{_WHEN}{_ABOVE}{_ENDS}",
+        # "ask Bob only above 20 records". "Ask Jira if there are more than 20" may be a question.
+        r"\bask(?:s|ing)?(?:\s+(?-i:[A-Z])\w*){0,2}"
+        rf"(?:\s+(?:only|just)(?:\s+(?:if|when)\s+there\s+are)?)?\s+{_ABOVE}{_ENDS}",
+        # "above 20 records ask an Approver", "more than 20 tickets need approval"
+        rf"^\s*(?:(?:and|only|if|when|for|anything|there|are)\s+)*{_ABOVE}"
+        r"\s+(?:(?:needs?|must|should|gets?|an?|the|any|have|has|waits?|for)\s+)*(?:ask|approv)",
+    )
+)
+"""A clause about the approval that says above how many records it asks. Only these count. Any
+other number in a person's words, such as 90 days or channels with more than 90 messages, is
+about something else."""
+_CLAUSE: Final = re.compile(
+    r"[;:!?()\n]|\.(?=\s|$)|,(?!\d|\s*(?:(?:or|and)\s+)?(?:above|over|more)\b)", re.IGNORECASE
+)
+_EVERY_TIME: Final = re.compile(
+    r"\balways\s+(?:ask|approv|(?:get|need|want|wait|require|have|be)\w*\s+(?:\w+\s+){0,3}"
+    r"(?:approv|ask|yes\b))"
+    r"|\b(?:ask|approv)\w*\b[^.\n]{0,60}\b(?:every|each)\s+(?:time|run)\b"
+    r"|\bapprov(?:al|e|es)\s+(?:(?:for|of)\s+)?(?:every|each|all)\b",
     re.IGNORECASE,
 )
-"""A number of records in a person's words. Only these count: any other number there, such as 90
-days, is never read as one."""
-EVERY_TIME_IN_WORDS: Final = re.compile(
-    r"\balways\s+(?:ask|get|need|wait)|\b(?:ask|approv)\w*\b[^.\n]{0,60}"
-    r"\b(?:every|each)\s+(?:time|run)\b",
-    re.IGNORECASE,
+_EACH_TIME_FIRST: Final = re.compile(
+    r"\b(?:every|each)\s+(?:time|run)\b[^.\n]{0,60}\b(?:ask|approv)", re.IGNORECASE
 )
-"""Words that ask for an approval on every run."""
+
+
+def asked_in(words: str) -> str | None:
+    """When a person's words say to ask, as a setting's value: every time, which wins over any
+    number there, or above the one number their words give the approval."""
+    if _EVERY_TIME.search(words):
+        return EVERY_TIME_VALUE
+    numbers = {
+        int(found.group(1))
+        for clause in _CLAUSE.split(words)
+        for approval in _APPROVALS
+        for found in approval.finditer(clause)
+    }
+    if numbers == {0} or (not numbers and _EACH_TIME_FIRST.search(words)):
+        return EVERY_TIME_VALUE
+    number = next(iter(numbers)) if len(numbers) == 1 else None
+    return None if number is None or typed_number(str(number)) is None else str(number)
 
 
 @dataclass(frozen=True)
@@ -157,33 +203,42 @@ def numbers_at_the_start(
     is the draft's plan until now, whose steps keep what they had, `words` what this plan was
     drafted from, and `usual` the team's usual number, if it keeps one."""
     earlier = {} if before is None else _written(before)
-    said = {int(number) for number in ABOVE_IN_WORDS.findall(words)}
-    every = EVERY_TIME_IN_WORDS.search(words) is not None
+    names = [step.name for step in steps]
+    all_still_here = all(name in names for name in earlier)
+    said = asked_in(words)
     kept = _others(sources)
     for step in steps:
         if step.written == "unreadable":
             continue
-        was = _same_step(step.name, earlier, [s.name for s in steps])
+        was = _same_step(step.name, earlier, names)
         given = None if was is None else sources.get(number_id(was))
-        if step.written is not None and step.written in said:
-            given = Source(str(step.written), "words", by)
-        elif every and not step.ours:
-            given = Source(EVERY_TIME_VALUE, "words", by)
-        elif was is None:
-            fits = usual is not None and step.takes_a_number
-            given = Source(str(usual), "default", None) if fits else None
-        else:
-            # The drafter may take a number away, which asks more often, and never gives one.
-            number = earlier[was] if step.written is not None and step.takes_a_number else None
-            if number is None or number == "unreadable":
-                given = given if given is not None and given.value == EVERY_TIME_VALUE else None
-            elif given is None or given.value != str(number):
-                plan = with_number(plan, step.name, str(number))
-                continue
-        plan = with_number(plan, step.name, EVERY_TIME_VALUE if given is None else given.value)
-        if given is not None:
+        number: Written = None
+        if said == EVERY_TIME_VALUE:
+            given = None if step.ours else Source(said, "words", by)
+        elif said is not None and (
+            step.written == int(said) or (len(steps) == 1 and step.uncounted is None)
+        ):
+            number, given = int(said), Source(said, "words", by)
+        elif was is not None:
+            number = _kept(step, earlier[was], given)
+        elif usual is not None and step.takes_a_number and all_still_here:
+            # With an earlier step gone, this may be that one renamed, and not a new one.
+            number, given = usual, Source(str(usual), "default", None)
+        value = EVERY_TIME_VALUE if number is None else str(number)
+        plan = with_number(plan, step.name, value)
+        if given is not None and given.value == value:
             kept[number_id(step.name)] = given
     return plan, kept
+
+
+def _kept(step: Step, number: Written, given: Source | None) -> int | None:
+    """The number a step goes on with through a change in the chat that says nothing of it. One
+    the person chose stays. The drafter may take a guess away, which asks more often, and never
+    gives one. A guess never stays on a step that guards our own changes."""
+    if not isinstance(number, int) or step.uncounted is not None:
+        return None
+    guessed = given is not None and given.how == "default"
+    return None if guessed and (step.written is None or step.ours) else number
 
 
 def numbers_read_back(

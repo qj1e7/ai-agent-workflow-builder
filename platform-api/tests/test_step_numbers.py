@@ -95,6 +95,8 @@ def test_safety_a_step_guarding_our_own_proposals_never_gets_one():
 
     assert started(plan) == ([None], None)
     assert started(asks_above(50, plan)) == ([None], None)
+    guessed = (asks_above(20), {NUMBER: GUESS})
+    assert started(asks_above(20, plan), "Raise a ticket instead", guessed) == ([None], None)
     assert number_settings(laid(plan), {}) == ()
 
 
@@ -106,13 +108,69 @@ def test_a_number_the_drafter_made_up_is_never_the_person_s():
     "words",
     [
         "Close old tickets, and ask an Approver only above 50 records",
-        "Close old tickets. Ask Bob if there are more than 50 tickets.",
+        "Close old tickets. Ask Bob only if there are more than 50 tickets.",
+        "Close old tickets. Ask an Approver if a run has more than 50 tickets.",
+        "Close old tickets, with approval for more than 50 tickets",
+        "Close old tickets. Above 50 records ask an Approver.",
+        "Close channels with more than 90 messages, and ask an Approver only above 50 records",
+        "Ask above 50 instead",
         "Close old tickets, ask an Approver only over 50",
         "Close old tickets, and asks an Approver only above 50 records, then tells Slack",
     ],
 )
 def test_a_number_in_the_person_s_words_is_theirs(words: str):
     assert started(asks_above(50), words) == ([50], Source("50", "words", CAROL))
+
+
+def test_a_number_in_the_person_s_words_counts_when_the_drafter_missed_it():
+    """The team's 20 would ask less often than the 10 they asked for."""
+    words = "Close old tickets, and ask an Approver only above 10 records"
+    theirs = ([10], Source("10", "words", CAROL))
+    assert started(resolve_old_incidents(), words) == theirs
+    assert started(asks_above(90), words) == theirs
+
+
+NOT_ABOUT_THE_APPROVAL = [
+    "Close channels with more than 90 messages",
+    "Ask an Approver before closing channels with more than 90 messages",
+    "Ask an Approver and close channels with more than 90 messages",
+    "Ask an Approver when there are more than 90 messages in a channel",
+    "Close channels with more than 90 messages, and ask an Approver",
+    "Channels with more than 90 messages need approval",
+    "Ask Jira if there are more than 90 tickets",
+    "Tell the Approvers when there are more than 90 tickets",
+    "Ask an Approver above 90 days",
+    "Ask an Approver above 90% full",
+    "Ask an Approver above 90 or 95 records",
+]
+
+
+@pytest.mark.parametrize("words", NOT_ABOUT_THE_APPROVAL)
+def test_safety_a_number_about_something_else_is_never_the_person_s(words: str):
+    assert started(asks_above(90), words) == ([20], GUESS)
+
+
+@pytest.mark.parametrize("words", NOT_ABOUT_THE_APPROVAL)
+def test_safety_a_number_about_something_else_never_moves_what_the_person_chose(words: str):
+    """The drafter reads the same words, and may write the number or drop the one there."""
+    every = Source(EVERY_TIME_VALUE, "chose", CAROL)
+    ten = Source("10", "typed", CAROL)
+    for drafted_one in (asks_above(90), asks_above(10), resolve_old_incidents()):
+        chose_every = (resolve_old_incidents(), {NUMBER: every})
+        assert started(drafted_one, words, chose_every) == ([None], every)
+        assert started(drafted_one, words, (asks_above(10), {NUMBER: ten})) == ([10], ten)
+
+
+def test_safety_two_numbers_for_the_approval_are_neither_the_person_s():
+    words = "Ask an Approver above 50 records. On Fridays, ask an Approver above 10 records"
+    for written in (10, 50):
+        assert started(asks_above(written), words) == ([20], GUESS)
+    ten = Source("10", "typed", CAROL)
+    assert started(asks_above(50), words, (asks_above(10), {NUMBER: ten})) == ([10], ten)
+    assert started(asks_above(50), "Ask an Approver above 50 records, or above 10 on Fridays") == (
+        [20],
+        GUESS,
+    )
 
 
 def test_a_number_in_the_words_stands_on_a_step_before_our_own_changes_too():
@@ -129,6 +187,10 @@ def test_a_number_in_the_words_stands_on_a_step_before_our_own_changes_too():
         "Close old tickets, and ask an Approver every time",
         "Always ask an Approver before closing old tickets",
         "Close old tickets with approval on each run",
+        "Always get an approval before closing old tickets",
+        "Each time it runs, ask an Approver",
+        "Bob must approve every ticket",
+        "Ask an Approver above 0 records",
     ],
 )
 def test_words_that_say_every_time_are_never_turned_into_a_number(words: str):
@@ -136,6 +198,19 @@ def test_words_that_say_every_time_are_never_turned_into_a_number(words: str):
     assert started(resolve_old_incidents(), words) == ([None], every)
     before = (asks_above(20), {NUMBER: GUESS})
     assert started(asks_above(20), words, before) == ([None], every)
+
+
+def test_safety_every_time_in_the_words_wins_over_any_number_there():
+    every = Source(EVERY_TIME_VALUE, "words", CAROL)
+    ten = {NUMBER: Source("10", "typed", CAROL)}
+    for words in (
+        "Always ask an Approver, we often have more than 50 tickets",
+        "Ask an Approver every time, above 50 records too",
+        "Ask an Approver above 50 records. Ask an Approver every time.",
+    ):
+        assert started(asks_above(50), words) == ([None], every)
+        assert started(asks_above(50), words, (asks_above(10), ten)) == ([None], every)
+        assert started(asks_above(50, release_check()), words) == ([None], None)
 
 
 def test_a_change_in_the_chat_keeps_the_number_and_who_gave_it():
@@ -159,9 +234,69 @@ def test_safety_a_draft_from_before_never_gets_a_number_from_a_change_in_the_cha
     assert started(asks_above(30), "Make it Tuesday", before) == ([None], None)
 
 
-def test_a_number_the_drafter_took_away_asks_every_time():
-    before = (asks_above(50), {NUMBER: Source("50", "typed", CAROL)})
-    assert started(resolve_old_incidents(), "Drop the limit", before) == ([None], None)
+def test_the_drafter_takes_away_only_a_guess_never_a_number_the_person_chose():
+    typed = Source("50", "typed", CAROL)
+    dropped = resolve_old_incidents()
+    assert started(dropped, "Make it Tuesday", (asks_above(50), {NUMBER: typed})) == ([50], typed)
+    assert started(dropped, "Make it Tuesday", (asks_above(20), {NUMBER: GUESS})) == ([None], None)
+    ours, words = asks_above(5, release_check()), Source("5", "words", CAROL)
+    [step] = steps_of(laid(ours))
+    kept = started(ours, "Make it Tuesday", (ours, {number_id(step.name): words}))
+    assert kept == ([5], words), "nor one before our own changes"
+
+
+def with_a_second_step(plan: WorkflowPlan, name: str) -> WorkflowPlan:
+    """The plan with one more Ask an Approver step and change, after the same read."""
+    blocks, wires = {b.name: b for b in plan.blocks}, plan.wires
+    ask = next(b for b in plan.blocks if b.type == TYPE_OF["ask"])
+    into = next(w for w in wires if w.to_block == ask.name)
+    out = next(w for w in wires if w.from_block == ask.name)
+    again = blocks[out.to_block].model_copy(update={"name": "Resolve again"})
+    return plan.model_copy(
+        update={
+            "blocks": [*plan.blocks, ask.model_copy(update={"name": name}), again],
+            "wires": [
+                *wires,
+                into.model_copy(update={"to_block": name}),
+                out.model_copy(update={"from_block": name, "to_block": again.name}),
+            ],
+        }
+    )
+
+
+def each_step(
+    plan: WorkflowPlan, words: str, before: tuple[WorkflowPlan, Sources]
+) -> dict[str, tuple[object, Source | None]]:
+    steps = steps_of(laid(plan))
+    assert all(step.takes_a_number for step in steps)
+    filled, kept = numbers_at_the_start(plan, before[1], steps, before[0], words, 20, CAROL)
+    asks = [b for b in filled.blocks if b.type == TYPE_OF["ask"]]
+    return {b.name: (b.parameters.get("askAbove"), kept.get(number_id(b.name))) for b in asks}
+
+
+EVERY_TIME_CHOSEN = (
+    resolve_old_incidents(),
+    {NUMBER: Source(EVERY_TIME_VALUE, "chose", CAROL)},
+)
+ADD_ONE = "Ask Dan too, before a second change"
+
+
+def test_safety_a_step_renamed_as_another_is_added_never_starts_at_the_usual_number():
+    """Neither name says which step the person set to every time, so both ask every time."""
+    for written in (None, 20, 90):
+        plan = with_a_second_step(renamed_step(asks_above(written)), "Ask Dan")
+        assert each_step(plan, ADD_ONE, EVERY_TIME_CHOSEN) == {
+            "Ask Bob": (None, None),
+            "Ask Dan": (None, None),
+        }
+
+
+def test_a_really_new_second_step_starts_at_the_usual_number_as_a_guess():
+    plan = with_a_second_step(resolve_old_incidents(), "Ask Dan")
+    assert each_step(plan, ADD_ONE, EVERY_TIME_CHOSEN) == {
+        ASK: (None, EVERY_TIME_CHOSEN[1][NUMBER]),
+        "Ask Dan": (20, GUESS),
+    }
 
 
 def test_a_number_code_can_t_read_stays_as_it_is_and_asks_every_time():
