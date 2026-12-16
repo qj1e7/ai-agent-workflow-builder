@@ -1,0 +1,41 @@
+{
+  "wording": "Every Monday at 9:00, it reads GitHub \u201cwatchlist\u201d. It can make the changes proposed in the run, each after approval above 20 records, and at 20 or fewer nobody is asked. It changes nothing else.",
+  "facts": [
+    {
+      "kind": "runs",
+      "together": [
+        "Monday",
+        "9:00"
+      ],
+      "negated": false
+    },
+    {
+      "kind": "reads",
+      "together": [
+        "reads",
+        "GitHub",
+        "watchlist"
+      ],
+      "negated": false
+    },
+    {
+      "kind": "writes",
+      "together": [
+        "make",
+        "approval above 20 records",
+        "20 or fewer",
+        "nobody"
+      ],
+      "negated": false
+    },
+    {
+      "kind": "changes",
+      "together": [
+        "changes",
+        "nothing",
+        "else"
+      ],
+      "negated": true
+    }
+  ]
+}

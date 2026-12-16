@@ -25,7 +25,9 @@
       "description": "Checks a public GitHub repository for a new release and proposes a Jira ticket for it.",
       "kind": "agent",
       "approvers": null,
-      "only_when_proposed": null
+      "only_when_proposed": null,
+      "asks_above": null,
+      "number_unused": null
     },
     {
       "key": "approval_gate",
@@ -33,7 +35,9 @@
       "description": "An Approver reviews what the agents propose in the Portal before anything is written. Teams gets a notice.",
       "kind": "approval",
       "approvers": 1,
-      "only_when_proposed": null
+      "only_when_proposed": null,
+      "asks_above": null,
+      "number_unused": null
     },
     {
       "key": "jira_create_ticket",
@@ -41,7 +45,9 @@
       "description": "Create a Jira ticket, written only after approval.",
       "kind": "write_action",
       "approvers": null,
-      "only_when_proposed": null
+      "only_when_proposed": null,
+      "asks_above": null,
+      "number_unused": null
     }
   ],
   "agents": [

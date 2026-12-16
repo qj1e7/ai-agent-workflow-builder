@@ -47,6 +47,12 @@ describe('Ask an Approver, asking', () => {
     expect(approvers?.options?.map((o) => ('value' in o ? o.value : null))).toEqual([1, 2]);
   });
 
+  it('has a number of records, 0 unless set and never an expression, and asks every time at 0', () => {
+    const number = new AskForYes().description.properties.find((p) => p.name === 'askAbove');
+    expect(number).toMatchObject({ type: 'number', default: 0, noDataExpression: true });
+    expect(number?.typeOptions).toMatchObject({ minValue: 0, maxValue: 100 });
+  });
+
   it('sends our API every item it was given, for the Approvers to read in full', async () => {
     const api = new FakeApi().answers(200, { status: 'waiting', request_id: 'req-9f1c' });
     const input = LEAVERS.map((json) => ({ json }));
@@ -70,6 +76,31 @@ describe('Ask an Approver, asking', () => {
     const out = await new AskForYes().execute.call(ctx);
     expect(waits).toEqual([]);
     expect(out).toEqual([[], [], [], input]);
+  });
+
+  it('leaves by Yes with the same items, without waiting, when our API asked nobody', async () => {
+    const customData: CustomData = {};
+    const api = new FakeApi().answers(200, { status: 'not_asked' });
+    const input = LEAVERS.map((json) => ({ json }));
+    const { ctx, waits } = executeContext({ api, input, customData });
+    expect(await new AskForYes().execute.call(ctx)).toEqual([[], input, [], []]);
+    expect(waits).toEqual([]);
+    const late = webhookContext({ body: wake('yes'), customData });
+    expect(await new AskForYes().webhook.call(late.ctx)).toEqual({ noWebhookResponse: true });
+  });
+
+  it('passes on the values our API checked, not one that reads another way outside JSON', async () => {
+    const sly = { toJSON: () => 'MOCK-12', toString: () => '../boards/1' };
+    const api = new FakeApi().answers(200, { status: 'not_asked' });
+    const { ctx } = executeContext({ api, input: [{ json: { key: sly }, pairedItem: { item: 0 } }] });
+    const [, yes] = await new AskForYes().execute.call(ctx);
+    expect(yes).toEqual([{ json: { key: 'MOCK-12' }, pairedItem: { item: 0 } }]);
+  });
+
+  it('leaves its number out of the ask, since our API reads it from the deploy record', async () => {
+    const api = new FakeApi().answers(200, { status: 'not_asked' });
+    await new AskForYes().execute.call(executeContext({ api, params: { askAbove: 37 } }).ctx);
+    expect(JSON.stringify(api.sent)).not.toContain('37');
   });
 
   it('wakes only for the request our API says it is waiting on', async () => {

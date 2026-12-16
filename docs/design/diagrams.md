@@ -853,6 +853,19 @@ erDiagram
         timestamptz ended_at "set with ended"
         text execution_id "the waiting n8n execution"
         text resume_url "sealed, set with execution_id"
+        jsonb counted "the run's records and the step's number, null with no number"
+    }
+    step_counts["orchestration.step_counts"] {
+        text count_id PK
+        text run_id FK, UK
+        text execution_id UK "each try of the run counts again"
+        text step UK
+        integer here "records this call brought"
+        integer records "the run's so far"
+        integer above "1 to 100, null when it asks every time"
+        boolean asked
+        text digest "what the step saw"
+        timestamptz counted_at
     }
     approval_decisions["orchestration.approval_decisions"] {
         text approval_id PK, FK
@@ -991,6 +1004,7 @@ erDiagram
     runs ||--o{ leg_attempts : "tried in legs"
     runs ||--o{ proposals : "proposes"
     runs ||--o{ approval_requests : "asks"
+    runs ||--o{ step_counts : "counted at each step that asks"
     proposals ||--o{ approval_requests : "covered by"
     approval_requests ||--o{ approval_decisions : "decided in steps"
     proposals ||--o{ write_executions : "written as"

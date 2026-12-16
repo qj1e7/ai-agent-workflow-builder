@@ -6,16 +6,17 @@ files away from n8n's secrets. Bootstrap fails the start unless all of these hol
 
 - n8n loads every type the class file names and all of our blocks, none of the seven left out,
   and no community or fetched block (`loaded_findings`);
-- the settings the deploy gives n8n keep `$env` closed, run code in the external task runner,
-  refuse the deprecated blocks, keep the file blocks out of n8n's own folders and `/proc`, and
-  let code load no module of its own choosing (`deployed_findings`). The deploy gives bootstrap the
-  same block of settings it gives n8n: `x-n8n-guards` in deploy/compose.yaml and
-  `local.n8n_guards` in infra/envs/dev/main.tf;
+- the settings the deploy gives n8n keep `$env` closed, run code in the external task runner, run
+  expressions in n8n's `vm` engine, refuse the deprecated blocks, keep the file blocks out of
+  n8n's own folders and `/proc`, and let code load no module of its own choosing
+  (`deployed_findings`). The deploy gives bootstrap the same block of settings it gives n8n:
+  `x-n8n-guards` in deploy/compose.yaml and `local.n8n_guards` in infra/envs/dev/main.tf;
 - what n8n itself shows of those settings agrees (`shown_findings`), and what n8n does when
   bootstrap runs a workflow by hand: it refuses each deprecated block (`DEPRECATED`), refuses an
   expression that reads `$env` with its own words (`env_probe`) while the same block runs a plain
-  one (`fields_probe`), and runs a Python Code block, which only the external task runner can
-  (`python_probe`). A run that doesn't start or doesn't end in time fails the check.
+  one (`fields_probe`), keeps an item as it was when an expression writes to it (`item_probe`),
+  and runs a Python Code block, which only the external task runner can (`python_probe`). A run
+  that doesn't start or doesn't end in time fails the check.
 
 Pure. The folder rules know where n8n's image keeps its own files (`N8NS_FOLDERS`).
 """
@@ -33,6 +34,7 @@ SAFE: Mapping[str, str] = {
     "NODES_EXCLUDE": json.dumps(sorted(LEFT_OUT), separators=(",", ":")),
     "N8N_BLOCK_ENV_ACCESS_IN_NODE": "true",
     "N8N_RUNNERS_MODE": "external",
+    "N8N_EXPRESSION_ENGINE": "vm",
     "N8N_DEPRECATED_NODES_BLOCK": "true",
     "N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES": "true",
     "N8N_RESTRICT_FILE_ACCESS_TO": "/home/node/.n8n-files",
@@ -119,6 +121,11 @@ def deployed_findings(settings: Mapping[str, str]) -> list[str]:
             "N8N_RUNNERS_MODE must be external, so code runs in the task runner’s own container "
             "and never in n8n’s"
         )
+    if said.get("N8N_EXPRESSION_ENGINE") != "vm":
+        findings.append(
+            "N8N_EXPRESSION_ENGINE must be vm, or an expression in one block can change the items "
+            "the blocks after it get, the ids our API checked included"
+        )
     for name, why in (
         ("N8N_DEPRECATED_NODES_BLOCK", "Function, Function Item and LangChain Code run in n8n"),
         ("N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES", "the file blocks could reach n8n’s own folders"),
@@ -194,6 +201,10 @@ ENV_REFUSED = "access to env vars denied"
 """n8n's own words when an expression reads `$env` while N8N_BLOCK_ENV_ACCESS_IN_NODE is on."""
 FIELDS_RAN = {"home": "ok"}
 """What the Edit Fields control gives back when it ran."""
+ITEM_KEPT = {"wrote": "changed", "item": "as it was"}
+"""What the item probe gives back when an expression wrote to its item and changed nothing."""
+ITEM_CHANGED = {**ITEM_KEPT, "item": "changed"}
+"""What it gives back on n8n's `legacy` engine."""
 
 
 def deprecated_probe(node_type: str) -> dict[str, Any]:
@@ -207,19 +218,32 @@ def env_probe() -> dict[str, Any]:
     """A workflow whose Edit Fields block reads `$env`, which the running n8n must refuse with
     `ENV_REFUSED` while N8N_BLOCK_ENV_ACCESS_IN_NODE is on. It reads HOME, which holds nothing
     secret."""
-    return _fields_probe("n8n refuses $env", "={{ $env.HOME }}")
+    return _fields_probe("n8n refuses $env", home="={{ $env.HOME }}")
 
 
 def fields_probe() -> dict[str, Any]:
     """The `$env` probe's control: the same block, version and parameters with a plain
     expression, which must give back `FIELDS_RAN`. Only then does the `$env` run's refusal show
     that `$env` is closed, and not that the block no longer runs on this pin."""
-    return _fields_probe("Edit Fields runs", "=ok")
+    return _fields_probe("Edit Fields runs", home="=ok")
 
 
-def _fields_probe(what: str, value: str) -> dict[str, Any]:
-    assignment = {"id": "home", "name": "home", "value": value, "type": "string"}
-    parameters = {"assignments": {"assignments": [assignment]}, "options": {}}
+def item_probe() -> dict[str, Any]:
+    """A workflow whose Edit Fields block writes to its item in one expression and reads it in the
+    next, which must give back `ITEM_KEPT`. Our API checks the ids in an Ask an Approver step's
+    items before it lets a run at or under the step's number go on (ADR 0070, section 5), so no
+    expression after the step may put another in their place. n8n's `vm` engine runs each
+    expression on a copy of the item, and its `legacy` engine on the item itself."""
+    return _fields_probe(
+        "an expression can’t change an item",
+        wrote="={{ $json.item = 'changed' }}",
+        item="={{ $json.item ?? 'as it was' }}",
+    )
+
+
+def _fields_probe(what: str, **fields: str) -> dict[str, Any]:
+    assignments = [{"id": n, "name": n, "value": v, "type": "string"} for n, v in fields.items()]
+    parameters = {"assignments": {"assignments": assignments}, "options": {}}
     return _probe(what, "n8n-nodes-base.set", 3.4, parameters)
 
 

@@ -230,6 +230,9 @@ class FakeN8n:
         doesn't know the block's version; "never_ends"; or "breaks", with another error."""
         self.fields_work = True
         """Edit Fields gives back what it was given, as on a pin that still has version 3.4."""
+        self.engine = "vm"
+        """N8N_EXPRESSION_ENGINE as n8n runs with it. With "legacy", an expression that writes to
+        an item changes it."""
         self.python_run = "ok"
         """How a Python Code run goes: "ok", as with the external task runner connected;
         "down", with none; or "never_ends"."""
@@ -265,6 +268,9 @@ class FakeN8n:
             if not self.fields_work:
                 return ran_ok(name, {"home": None})
             assigned = parameters["assignments"]["assignments"]
+            if "$json.item = " in json.dumps(assigned):
+                kept = "changed" if self.engine == "legacy" else "as it was"
+                return ran_ok(name, {"wrote": "changed", "item": kept})
             return ran_ok(name, {a["name"]: str(a["value"]).removeprefix("=") for a in assigned})
         return ran_ok(name, {})
 
@@ -577,6 +583,7 @@ def test_bootstrap_is_not_ready_unless_n8n_loads_every_built_in_block_but_the_tw
     [
         ({"N8N_RUNNERS_MODE": "internal"}, {}, "N8N_RUNNERS_MODE must be external"),
         ({"N8N_BLOCK_ENV_ACCESS_IN_NODE": None}, {}, "N8N_BLOCK_ENV_ACCESS_IN_NODE must be true"),
+        ({"N8N_EXPRESSION_ENGINE": None}, {}, "N8N_EXPRESSION_ENGINE must be vm"),
         ({"N8N_RESTRICT_FILE_ACCESS_TO": ""}, {}, "N8N_RESTRICT_FILE_ACCESS_TO is empty"),
         ({"N8N_RUNNERS_INSECURE_MODE": "true"}, {}, "N8N_RUNNERS_INSECURE_MODE must be unset"),
         ({}, {"allowedModules": {"builtIn": ["*"]}}, "NODE_FUNCTION_ALLOW_BUILTIN set"),
@@ -591,6 +598,7 @@ def test_bootstrap_is_not_ready_unless_n8n_loads_every_built_in_block_but_the_tw
     ids=[
         "internal-runner",
         "env-open",
+        "engine-unpinned",
         "files-open",
         "insecure",
         "modules",
@@ -675,6 +683,22 @@ def test_bootstrap_is_not_ready_when_edit_fields_doesn_t_run_as_the_env_check_ex
     assert main(env_for(postgres.owner)) == 1
 
     assert "n8n’s Edit Fields check gave back something else" in capsys.readouterr().out
+    assert engine_status(postgres.owner) == GUARDS_FAIL
+
+
+def test_safety_bootstrap_is_not_ready_when_an_expression_can_change_an_item(
+    postgres: PostgresUrls, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    """Our API checks the ids of an Ask an Approver step's items before it lets a small run on
+    (ADR 0070, section 5), so no block after the step may rewrite one. Bootstrap asks n8n itself,
+    as it does about `$env`."""
+    truncate_all(postgres.owner)
+    n8n = serve(monkeypatch, FakeN8n([]))
+    n8n.engine = "legacy"
+
+    assert main(env_for(postgres.owner)) == 1
+
+    assert "N8N_EXPRESSION_ENGINE must be vm on n8n itself" in capsys.readouterr().out
     assert engine_status(postgres.owner) == GUARDS_FAIL
 
 

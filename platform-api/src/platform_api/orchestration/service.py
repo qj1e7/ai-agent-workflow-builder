@@ -99,6 +99,7 @@ from platform_api.orchestration.n8n_calls import (
     GuardedStep,
     RetryFrom,
     StartKind,
+    unless_uncounted,
 )
 from platform_api.orchestration.n8n_starts import (
     RunStarts,
@@ -133,6 +134,7 @@ from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
     Begin,
+    ByApproval,
     Expired,
     Failed,
     Failure,
@@ -195,6 +197,7 @@ from platform_api.orchestration.write_actions import (
     AuthorizedWrite,
     Deny,
     DenyReason,
+    OnRequest,
     OnTheSharedEngine,
     Proposal,
     ProposedIntent,
@@ -324,12 +327,14 @@ def _links(state: RunState) -> tuple[ProposalId | None, ApprovalId | None]:
             return pid, None
         case (
             AwaitingApproval(proposal_id=pid, approval_id=aid)
-            | Acting(proposal_id=pid, approval_id=aid)
+            | Acting(proposal_id=pid, proof=ByApproval(aid))
             | Rejected(proposal_id=pid, approval_id=aid)
             | Expired(proposal_id=pid, approval_id=aid)
             | Lost(proposal_id=pid, approval_id=aid)
         ):
             return pid, aid
+        case Acting(proposal_id=pid):
+            return pid, None
         case _:
             return None, None
 
@@ -607,6 +612,7 @@ async def enqueue_announcement(
             "guards": [guard_line(g) for g in asked.guards],
             "read": list(asked.item_lines[:READ_SHOWN]),
             "read_count": len(asked.items),
+            "counted": "" if asked.counted is None else asked.counted.why,
         },
         uow.now,
     )
@@ -708,6 +714,8 @@ DENIED_ON_THE_WIRE: Mapping[DenyReason, DeniedReason] = {
     DenyReason.EXPIRED: "expired",
     DenyReason.TEST_RUN: "test_run",
     DenyReason.NOT_DEPLOYED: "not_deployed",
+    DenyReason.OVER_ITS_NUMBER: "not_approved",
+    DenyReason.NOT_WHAT_WAS_COUNTED: "digest_mismatch",
 }
 
 
@@ -1122,18 +1130,17 @@ class Orchestrator:
             await self._store.record_leg_attempt(uow, run_id, Leg.ACT, acting.attempt, execution)
             record = await self._commit(uow, record, moved)
             proposal = await self._store.load_proposal(uow, acting.proposal_id)
-            assert acting.approval_id is not None, (
+            assert isinstance(acting.proof, ByApproval), (
                 "the shared run workflow writes only with an approval"
             )
-            request = await self._store.load_approval(uow, acting.approval_id)
+            request = await self._store.load_approval(uow, acting.proof.approval_id)
             assert proposal is not None and request is not None
             decisions = await self._store.load_decisions(uow, request.id)
             verdict = check(
                 acting,
                 WritingRun(record.spec.use_case_id, record.spec.stops_at_gate, OnTheSharedEngine()),
                 proposal,
-                request,
-                decisions,
+                OnRequest(request, tuple(decisions)),
                 self._gateway.registry,
                 self._gateway.sites,
             )
@@ -1530,9 +1537,10 @@ class Orchestrator:
             return CannotRetry(NOT_CHECKED)
         test = record.spec.test or record.spec.stops_at_gate
         execution = executions[-1] if executions else None
-        match await self._retries.retry_from(
+        found = await self._retries.retry_from(
             target.workflow_id, execution, test, starts_again, executions[:-1]
-        ):
+        )
+        match unless_uncounted(state, found):
             case CannotRetry() as refused:
                 return refused
             case FromTheTrigger(changed=changed, again=again) if starts_again:
@@ -1891,7 +1899,7 @@ class Orchestrator:
             if self._retries is None
             else await self._retries.retry_from(workflow_id, execution, test, False, earlier)
         )
-        match checked:
+        match unless_uncounted(None if record is None else record.state, checked):
             case CannotRetry(why=why) if why == RETRY_UNREAD:
                 raise DispatchFailure(why)
             case CannotRetry(why=why):
@@ -1932,6 +1940,7 @@ class Orchestrator:
             guards=tuple(payload.get("guards", ())),
             read=tuple(payload.get("read", ())),
             read_count=payload.get("read_count", 0),
+            counted=payload.get("counted", ""),
         )
         ref = await _through_channel(self._channel.announce(notice))
         async with self._db.transaction("orchestration") as uow:

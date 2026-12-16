@@ -20,6 +20,8 @@ from platform_api.builder.deploys import (
 )
 from platform_api.builder.versions import run_digest
 from platform_api.orchestration import (
+    EVERY_TIME,
+    Above,
     ApprovalChoice,
     DeployAsk,
     RiskLevel,
@@ -31,6 +33,7 @@ from tests.support import ALICE, CAROL, ask_by_risk
 from tests.test_deploys import record, turned_off
 from tests.test_drafted_layout import block, laid, release_check, setting, wire
 from tests.test_drafted_workflows import HELD, Lab, Rules, drafted, lab
+from tests.test_fix_keeps_the_number import numbered
 from tests.test_two_approvers import deletes, seen
 
 pytestmark = pytest.mark.anyio
@@ -336,6 +339,26 @@ async def test_with_approval_off_the_record_keeps_the_level_too(lab: Lab):
         "off",
         "reads_and_reports",
     )
+
+
+@pytest.mark.parametrize("number", [20, None])
+async def test_safety_approval_off_never_turns_off_an_ask_an_approver_step(
+    lab: Lab, number: int | None
+):
+    """ADR 0070, section 5: the version goes live with nobody asked, and its record still says
+    when each run asks at the step, which is all a run reads there."""
+    connect(lab)
+    await turned_off(lab)
+    view = await made(lab, numbered(number, release_check()))
+    await press(lab, view)
+    await lab.work()
+
+    done = await record(lab, view["drafted_id"])
+
+    assert (done.state, done.approval) == ("on", "off")
+    assert done.described is not None
+    [step] = done.described.asks.values()
+    assert (step.approvers, step.when) == (1, EVERY_TIME if number is None else Above(number))
 
 
 async def test_deploy_to_live_again_asks_one_even_for_a_version_that_only_reads(lab: Lab):

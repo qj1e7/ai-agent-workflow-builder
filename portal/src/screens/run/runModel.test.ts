@@ -39,8 +39,8 @@ const at = (iso: string) => Date.parse(iso)
 /** When the step's timer counts from: only the step at work has one. */
 const since = (station: Station | undefined) => (station?.under?.kind === 'timer' ? station.under.since : null)
 
-function event(seq: number, kind: string, data: Record<string, unknown>, actor = { kind: 'platform', id: 'platform', display: 'Platform' }, ts = '2026-11-04T02:20:00Z'): RunEvent {
-  const result = parseEvent({ run_id: 'run_01JB9', seq, ts, actor, summary: '', kind, data }, runId('run_01JB9'))
+function event(seq: number, kind: string, data: Record<string, unknown>, actor = { kind: 'platform', id: 'platform', display: 'Platform' }, ts = '2026-11-04T02:20:00Z', summary = ''): RunEvent {
+  const result = parseEvent({ run_id: 'run_01JB9', seq, ts, actor, summary, kind, data }, runId('run_01JB9'))
   if (!result.ok) throw new Error(result.problem)
   return result.event
 }
@@ -305,6 +305,27 @@ describe('a key renewed after the version was deployed', () => {
     const item = model.chat.at(-1)
     expect(item && lineOf(item, (id) => id, null)).toEqual({ speaker: { kind: 'platform' }, text: said, tone: 'plain' })
     expect(model.phase).toEqual(done.phase)
+  })
+})
+
+describe('a step nobody was asked at', () => {
+  const said = 'Nobody was asked. 12 records, and it asks above 20.'
+  const ASK_AND_WRITE: PlanBlock[] = [
+    { key: 'ask', name: 'Ask an Approver', kind: 'approval', icon: 'gate' },
+    { key: 'write', name: 'Make the approved changes', kind: 'write_action', icon: 'write' },
+  ]
+  const model = foldAll(emptyModel, [
+    event(1, 'run_created', { started_by: 'alice', use_case_id: 'uc_1' }),
+    event(2, 'not_asked', { step: 'Ask an Approver', records: 12, number: 20 }, undefined, undefined, said),
+    event(3, 'run_succeeded', { outcome: 'written' }),
+  ])
+
+  it('says so in the platform\'s words, and never reads as approved', () => {
+    const item = model.chat.find((entry) => entry.kind === 'notAsked')
+    expect(item && lineOf(item, (id) => id, null)).toEqual({ speaker: { kind: 'platform' }, text: said, tone: 'plain' })
+    expect(model.chat.some((entry) => entry.kind === 'decided')).toBe(false)
+    expect(model.approvedBy).toEqual([])
+    expect(line(model, ASK_AND_WRITE).find((station) => station.label === 'Ask an Approver')?.state).toBe('skip')
   })
 })
 

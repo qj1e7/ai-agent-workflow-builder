@@ -1,0 +1,80 @@
+{
+  "changes": {
+    "n8n-nodes-base.jira": {
+      "versions": [1],
+      "operations": {
+        "issue.create": {"makes": "creates", "address": [], "if_set": ["site", "additionalFields.updateHistory"]},
+        "issue.update": {"makes": "edits", "address": ["issueKey"], "if_set": ["site"]},
+        "issueComment.add": {"makes": "creates", "address": ["issueKey"], "if_set": ["site", "options.expand"]},
+        "issueComment.update": {"makes": "edits", "address": ["issueKey", "commentId"], "if_set": ["site", "options.expand", "options.wikiMarkup"]},
+        "issueComment.remove": {"makes": "edits", "address": ["issueKey", "commentId"], "if_set": ["site"]}
+      }
+    },
+    "n8n-nodes-base.github": {
+      "versions": [1, 1.1],
+      "operations": {
+        "issue.create": {"makes": "creates", "address": ["owner", "repository"]},
+        "issue.createComment": {"makes": "creates", "address": ["owner", "repository", "issueNumber"]},
+        "issue.edit": {"makes": "edits", "address": ["owner", "repository", "issueNumber"]},
+        "issue.lock": {"makes": "edits", "address": ["owner", "repository", "issueNumber"], "if_set": ["lockReason"]}
+      }
+    },
+    "n8n-nodes-base.serviceNow": {
+      "versions": [1],
+      "operations": {
+        "incident.create": {"makes": "creates", "address": []}
+      }
+    },
+    "n8n-nodes-base.pagerDuty": {
+      "versions": [1],
+      "operations": {
+        "incident.create": {"makes": "creates", "address": []},
+        "incident.update": {"makes": "edits", "address": ["incidentId"]},
+        "incidentNote.create": {"makes": "creates", "address": ["incidentId"]}
+      }
+    },
+    "n8n-nodes-base.linear": {
+      "versions": [1, 1.1],
+      "operations": {
+        "issue.create": {"makes": "creates", "address": []},
+        "issue.update": {"makes": "edits", "address": []},
+        "comment.addComment": {"makes": "creates", "address": []}
+      }
+    },
+    "n8n-nodes-base.trello": {
+      "versions": [1],
+      "operations": {
+        "card.create": {"makes": "creates", "address": []},
+        "card.delete": {"makes": "edits", "address": ["id"]},
+        "cardComment.create": {"makes": "creates", "address": ["cardId"]},
+        "cardComment.delete": {"makes": "edits", "address": ["cardId", "commentId"]}
+      }
+    },
+    "n8n-nodes-base.asana": {
+      "versions": [1],
+      "operations": {
+        "task.create": {"makes": "creates", "address": []},
+        "task.move": {"makes": "edits", "address": ["section"]},
+        "taskComment.add": {"makes": "creates", "address": ["id"]},
+        "taskComment.remove": {"makes": "edits", "address": ["id"]}
+      }
+    },
+    "n8n-nodes-base.slack": {
+      "versions": [2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7],
+      "operations": {
+        "message.post": {"makes": "creates", "address": []}
+      }
+    }
+  },
+  "passes": {
+    "n8n-nodes-base.if": {"versions": [2, 2.1, 2.2, 2.3], "keeps": true},
+    "n8n-nodes-base.filter": {"versions": [2, 2.1, 2.2, 2.3], "keeps": true},
+    "n8n-nodes-base.switch": {"versions": [3, 3.1, 3.2, 3.3, 3.4], "keeps": true, "unless": ["options.allMatchingOutputs"]},
+    "n8n-nodes-base.noOp": {"versions": [1], "keeps": true},
+    "CUSTOM.wabRecordTheRun": {"versions": [1], "keeps": true},
+    "CUSTOM.wabTell": {"versions": [1], "keeps": true},
+    "n8n-nodes-base.set": {"versions": [3, 3.1, 3.2, 3.3, 3.4, 3.5], "keeps": false, "writes": true, "unless": ["duplicateItem"]},
+    "n8n-nodes-base.merge": {"versions": [3, 3.1, 3.2], "keeps": false, "only": {"mode": "append"}},
+    "CUSTOM.wabMakeApprovedChanges": {"versions": [1], "keeps": false}
+  }
+}

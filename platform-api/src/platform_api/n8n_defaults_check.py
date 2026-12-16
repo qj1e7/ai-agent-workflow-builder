@@ -3,9 +3,10 @@ step 12): n8n's defaults for the settings bootstrap checks, and the task runner 
 config, which decides what code in the runner may load.
 
 On each new pin it reads, as the images hold them:
-- `@n8n/config`'s security, nodes and runners configs in the n8n image, which must still default
-  the file blocks to `~/.n8n-files`, block n8n's own folders, refuse the deprecated blocks, and
-  keep the runner's insecure mode off;
+- `@n8n/config`'s security, nodes, runners and expression engine configs in the n8n image, which
+  must still default the file blocks to `~/.n8n-files`, block n8n's own folders, refuse the
+  deprecated blocks, keep the runner's insecure mode off, and take and default to the `vm`
+  expression engine, since n8n only warns of a value it doesn't take and runs its default;
 - `/etc/n8n-task-runners.json` in the runner image, which must still let JavaScript load only
   `crypto` and `moment`, keep its flags against code made from strings, and let Python import
   nothing;
@@ -25,6 +26,7 @@ CONFIGS: Mapping[str, str] = {
     "security": "config/configs/security.config.js",
     "nodes": "config/configs/nodes.config.js",
     "runners": "config/configs/runners.config.js",
+    "expressions": "config/configs/expression-engine.config.js",
 }
 """Where each of `@n8n/config`'s compiled configs sits under the sources folder."""
 RUNNERS_CONFIG = "runners/n8n-task-runners.json"
@@ -51,8 +53,18 @@ DEFAULTS: tuple[tuple[str, str, str], ...] = (
         "this.insecureMode = false;",
         "N8N_RUNNERS_INSECURE_MODE no longer defaults to off",
     ),
+    (
+        "expressions",
+        "this.engine = 'vm';",
+        "N8N_EXPRESSION_ENGINE no longer defaults to vm",
+    ),
+    (
+        "expressions",
+        "const expressionEngineSchema = zod_1.default.enum(['legacy', 'vm', 'quickjs']);",
+        "N8N_EXPRESSION_ENGINE no longer takes vm, or takes another engine",
+    ),
 )
-"""For each config, a default written as n8n 2.42.6 compiles it, and what it means when it goes."""
+"""For each config, a line written as n8n 2.42.6 compiles it, and what it means when it goes."""
 
 JS_BUILTIN = frozenset({"crypto"})
 JS_EXTERNAL = frozenset({"moment"})

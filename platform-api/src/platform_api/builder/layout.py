@@ -33,6 +33,7 @@ from platform_api.orchestration import (
     VERSION_CHECKER_ID,
     WATCHLIST_CHECKER,
     WATCHLIST_PLACE,
+    Above,
     BlockKind,
     Day,
     Document,
@@ -45,6 +46,7 @@ from platform_api.orchestration import (
     block_id,
     face,
     free_name,
+    guarded_by_asks,
     name_in_n8n,
     pin_for_tests,
     read_flow,
@@ -258,7 +260,7 @@ class _Canvas:
                 "errorWorkflow": plan.error_workflow,
             },
         }
-        return pin_for_tests(record_runs(laid, self.key))
+        return pin_for_tests(with_approval_line(record_runs(laid, self.key)))
 
 
 def _starts(canvas: _Canvas, plan: LayoutPlan) -> list[str]:
@@ -296,18 +298,52 @@ def _note(
     waits = (
         ""
         if not changes
-        else f" Each change to {systems} waits for an Approver in the Portal before it is made."
+        else f" Each change to {systems} {WAITS[False]}"
         if asked
         else f" Changes to {systems} are made with no approval on each run."
         if asked is False
-        else f" A change to {systems} waits for an Approver in the Portal only where an Ask an"
-        " Approver step stands before it."
+        else f" A change to {systems} {WAITS_AT_A_STEP[False]}"
     )
     content = (
         f"## {name}\n{what}\n\nSet up in the Portal: {portal_link}\n\n"
         f"Safe to change here: when it runs, and the words in a block.{waits}"
     )
     canvas.node(ABOUT, "note", 0, -2, {"content": content, "height": 260, "width": 460})
+
+
+WAITS: Final[Mapping[bool, str]] = {
+    False: "waits for an Approver in the Portal before it is made.",
+    True: "waits for an Approver in the Portal before it is made, when the run holds more records "
+    "than the step’s number.",
+}
+WAITS_AT_A_STEP: Final[Mapping[bool, str]] = {
+    False: "waits for an Approver in the Portal only where an Ask an Approver step stands before "
+    "it.",
+    True: "waits for an Approver in the Portal only where an Ask an Approver step stands before it "
+    "and the run holds more records than the step’s number.",
+}
+"""How the note's line on approval ends, by whether a step of the version asks only above a number
+of records (ADR 0070, section 5). It doesn't say the number, which the step itself shows."""
+
+
+def with_approval_line(document: Document) -> Document:
+    """The document with its note's line on approval true of its own steps, as a change may give a
+    step a number or take it away. A line a person rewrote stays as it is."""
+    try:
+        numbered = any(isinstance(g.when, Above) for g in guarded_by_asks(document))
+    except Unreadable:
+        return document
+    result: Document = deepcopy(document)
+    for node in cast(list[dict[str, Any]], result.get("nodes") or []):
+        if (content := _note_content(node)) is not None:
+            node["parameters"]["content"] = _approval_line(content, numbered)
+    return result
+
+
+def _approval_line(content: str, numbered: bool) -> str:
+    for ends in (WAITS, WAITS_AT_A_STEP):
+        content = content.replace(ends[not numbered], ends[numbered])
+    return content
 
 
 def release_check(plan: LayoutPlan, repo: str, project: str) -> Document:
@@ -563,15 +599,17 @@ def with_note_line(document: Document, line: NoteLine) -> Document:
 
 
 def without_note_line(parameters: Mapping[str, Any]) -> dict[str, Any]:
-    """A note's parameters with the line that says who made it and who changed it taken out, so a
-    change compares only what a person wrote."""
+    """A note's parameters with the line that says who made it and who changed it taken out, and
+    its line on approval as for a step with no number, so a change compares only what a person
+    wrote."""
     content = _note_content({"type": STICKY_NOTE, "parameters": parameters})
     if content is None:
         return dict(parameters)
+    content = _approval_line(content, numbered=False)
     heading, _, rest = content.partition("\n")
     said, _, after = rest.partition("\n")
     if not any(said.startswith(words) for words in (*MADE_BY.values(), *MADE_BY_A_PERSON_BEFORE)):
-        return dict(parameters)
+        return {**parameters, "content": content}
     return {**parameters, "content": f"{heading}\n{after}"}
 
 

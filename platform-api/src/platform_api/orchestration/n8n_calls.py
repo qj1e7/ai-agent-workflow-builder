@@ -24,6 +24,7 @@ from typing import Any, Final, Literal, Protocol
 
 from platform_api.monitoring import (
     NOTHING_READ_YET,
+    CannotRetry,
     missing_field_words,
     not_found_words,
     our_block_words,
@@ -46,6 +47,8 @@ from platform_api.orchestration.runs import (
     TEST_PASSED,
     Acting,
     AwaitingApproval,
+    ByCount,
+    Counted,
     Expired,
     Failed,
     Failure,
@@ -230,6 +233,44 @@ class GuardedStep:
 
 
 @dataclass(frozen=True)
+class NotCounted:
+    """Why a step with a number asks every time anyway: the block, and what it does, as a phrase
+    that follows its name."""
+
+    block: str
+    why: str
+
+
+@dataclass(frozen=True)
+class EveryTime:
+    """The step asks on each run. `because` is set when it has a number that can't be used."""
+
+    because: NotCounted | None = None
+    asks: Literal["every_time"] = "every_time"
+
+
+type IdField = tuple[str, ...]
+"""A field of an item the step passes on, by the names that lead to it."""
+
+
+@dataclass(frozen=True)
+class Above:
+    """The step asks only a run that holds more than this many records, or one with an id our API
+    can't check."""
+
+    records: int
+    ids: tuple[IdField, ...] = ()
+    """The fields whose values n8n puts in a web address after the step. Each must be a plain id
+    (`one_record.plain_id`), since n8n doesn't escape it."""
+    asks: Literal["above"] = "above"
+
+
+type AsksWhen = EveryTime | Above
+EVERY_TIME: Final = EveryTime()
+"""What a step with no number does, and one whose record doesn't say."""
+
+
+@dataclass(frozen=True)
 class AskStep:
     approvers: int
     """How many Approvers decide, one after the other: 1 or 2."""
@@ -238,6 +279,9 @@ class AskStep:
     """Every path to the step passes one of our blocks that adds to a run's proposal, as the
     version's document lays it out (`workflow_check.after_a_proposal`). False for a record that
     doesn't say, so its step asks (walk 9, major M1)."""
+    when: AsksWhen = EVERY_TIME
+    """On each run, or only above a number of records. A record that doesn't say asks on each run
+    (ADR 0070, section 5)."""
 
     @property
     def asks_with_nothing_proposed(self) -> bool:
@@ -301,6 +345,8 @@ class Asked:
 
     guards: tuple[GuardedStep, ...] = ()
     items: tuple[Mapping[str, Json], ...] = ()
+    counted: Counted | None = None
+    """None for a step that asks every time, and for a request from before ADR 0070's number."""
 
     @property
     def shown(self) -> tuple[tuple[ShownField, ...], ...]:
@@ -997,7 +1043,13 @@ class NothingToChange:
     pass
 
 
-type AskAnswer = Waiting | NothingToChange
+@dataclass(frozen=True)
+class NotAsked:
+    """The run holds no more records than the step's number, so the block leaves by Yes with the
+    items it has and nobody is asked (ADR 0070, section 5)."""
+
+
+type AskAnswer = Waiting | NothingToChange | NotAsked
 
 type ChangeStatus = Literal["made", "already_made", "not_made"]
 
@@ -1150,6 +1202,10 @@ DENIED: Mapping[DenyReason, str] = {
     DenyReason.EXPIRED: "The request expired before it was approved.",
     DenyReason.TEST_RUN: TEST_RUN_WRITES_NOTHING.detail,
     DenyReason.NOT_DEPLOYED: "This version was never deployed to live, so it writes nothing.",
+    DenyReason.OVER_ITS_NUMBER: "This run holds more records than its Ask an Approver step lets "
+    "through, so an Approver must approve them.",
+    DenyReason.NOT_WHAT_WAS_COUNTED: "These are not the changes our platform counted at the Ask "
+    "an Approver step.",
 }
 """What the safety checker's refusal says on the block, and in the run's failure."""
 NOT_OUR_ERROR_WORKFLOW = Refused(403, "Only our error workflow may report a failure.")
@@ -1393,6 +1449,13 @@ exit, without running the block's code (n8n 2.42.6, spikes 4 Dec 2026). For our 
 that is No answer, and the platform is never asked, so the run would report that nobody answered
 and its No answer branch would run with nobody deciding. Only a run that can't start again from
 its trigger meets it."""
+RETRY_UNCOUNTED = (
+    "Nobody was asked about this run’s changes, and a retry could make some of them again without "
+    "counting them, so the run can’t be retried. Check what it already changed before you start a "
+    "new run, which may make the same changes again."
+)
+"""n8n's own retry starts after the Ask an Approver step that let the run go on at its number, so
+the step isn't called and what a block makes again is never counted (ADR 0070, section 5)."""
 
 
 def retry_refusal(
@@ -1423,6 +1486,20 @@ def retry_refusal(
             return RETRY_VERSION_FAILED
 
 
+def unless_uncounted(
+    state: RunState | None, found: RetryFrom | CannotRetry
+) -> RetryFrom | CannotRetry:
+    """Refuses n8n's own retry of a run its count let go on where a block that stopped could make
+    its changes again. A run that starts again from its trigger calls the step, which counts."""
+    match state, found:
+        case Failed(resume=ResumeAct(proof=ByCount())), FromTheTrigger() as carried if (
+            carried.runs_again_in_n8n() != ()
+        ):
+            return CannotRetry(RETRY_UNCOUNTED, ran=carried.changed)
+        case _:
+            return found
+
+
 def _besides(person: UserId, joined: tuple[UserId, ...]) -> tuple[UserId, ...]:
     return tuple(other for other in joined if other != person)
 
@@ -1446,12 +1523,11 @@ def rejoin(
             acting = Acting(
                 state.run_id,
                 act.proposal_id,
-                act.approval_id,
+                act.proof,
                 act.attempt,
                 execution,
                 deadline(Acting, now),
                 act.unread,
-                act.deployed_by,
             )
             return Moved(acting, (execution_linked(execution, mode),))
         case Failed(failure=failure):

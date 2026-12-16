@@ -294,6 +294,8 @@ export const APPROVE_AND_DEPLOY = 'Approve and deploy'
 export const APPROVE_THEN_ANOTHER = 'Approve and ask a second'
 export const WHO_APPROVES_EACH_RUN = 'Who approves each run'
 export const WHO_APPROVES_A_PROPOSAL = 'Who approves changes'
+/** For a step that asks only above a number of records (ADR 0070, section 5), which may ask nobody on a run. */
+export const whoApprovesAbove = (records: number): string => `Who approves above ${records} ${records === 1 ? 'record' : 'records'}`
 /** What an Ask an Approver step after a proposal does, said once for the workflow page and the Approver's page (principle 7). */
 export const proposalRule = (): string =>
   `A run that proposes a change waits for that yes, and Approvers get a notice in Teams. A run that proposes nothing isn’t asked and skips the steps after Yes.`

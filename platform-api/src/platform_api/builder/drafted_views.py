@@ -147,8 +147,9 @@ class DeployWriteView(WireModel):
     asked: bool = Field(description="Every path to it passes an Ask an Approver step.")
     words: str = Field(
         description="What follows the write's quoted name in one sentence: waits for an Approver "
-        "on each run, or skips the Ask an Approver step on some paths. For a trigger that "
-        "registers itself in its system, starts runs from <system> and registers itself there."
+        "on each run or above its step's number of records, or skips the Ask an Approver step on "
+        "some paths. For a trigger that registers itself in its system, starts runs from <system> "
+        "and registers itself there."
     )
 
 
@@ -504,12 +505,20 @@ class FixScenarioView(WireModel):
 
 
 class FixApproversView(WireModel):
-    """An Ask an Approver step whose Approver count the fix changes, as each version lays it
-    out. A fix may raise it and never lowers it."""
+    """An Ask an Approver step whose Approver count the fix changes, or that asks on fewer runs
+    after it, as each version lays it out. A fix may ask more Approvers, never fewer."""
 
     step: str
     before: int
     after: int
+    above_before: int | None = Field(
+        default=None,
+        description="The step asked only above this many records. Null when it asked on each run.",
+    )
+    above_after: int | None = Field(
+        default=None,
+        description="The step asks only above this many records. Null when it asks on each run.",
+    )
 
 
 type FixCheck = Literal[
@@ -635,8 +644,8 @@ class AgainEvidenceView(WireModel):
 
 class DeployApprovalView(WireModel):
     """A deploy approval as its page shows it: code's report of the exact version the digest
-    binds, what the deploy record says it reaches and whether each write waits for an Approver on
-    each run, and whether this person may decide it now, by the run gate's own rule."""
+    binds, what the deploy record says it reaches and whether each write waits for an Approver, and
+    when, and whether this person may decide it now, by the run gate's own rule."""
 
     approval_id: str
     drafted_id: str
@@ -668,7 +677,7 @@ class DeployApprovalView(WireModel):
         "Empty for a fix or a change until they deploy the same way."
     )
     writes: list[DeployWriteView] = Field(
-        description="Each of its writes, and whether it waits for an Approver on each run."
+        description="Each of its writes, and whether it waits for an Approver, and when."
     )
     after_yes: AfterYesView | None = Field(
         description="A fix's or a change's state once approved. Null until it is approved, and "
@@ -698,7 +707,7 @@ class DeployApprovalView(WireModel):
     approvers: int | None = Field(
         default=None,
         description="For a drafted workflow's deploy, a fix or a change: how many Approvers its "
-        "Ask an Approver step asks on each run, one after the other, whether or not a write "
+        "Ask an Approver step asks, one after the other, whether or not a write "
         "follows. Null when it has no such step.",
     )
     asks_on_each_run: bool = Field(
@@ -706,6 +715,17 @@ class DeployApprovalView(WireModel):
         description="False when its Ask an Approver step comes after a proposal, so it asks only "
         "when a run proposes a change, as the workflow page says it. The same reading the "
         "workflow's short words use.",
+    )
+    asks_above: int | None = Field(
+        default=None,
+        description="Its Ask an Approver step asks only when a run holds more than this many "
+        "records. At or under it a run may go on with nobody asked. Null when it asks every "
+        "time (ADR 0070, section 5).",
+    )
+    asks_note: str | None = Field(
+        default=None,
+        description="For a step with a number, the sentence to show after who approves: what a run "
+        "at or under the number does, or why the number isn't used. Null otherwise.",
     )
 
 

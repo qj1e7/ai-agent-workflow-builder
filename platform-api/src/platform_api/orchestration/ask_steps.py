@@ -15,6 +15,8 @@ from typing import Any, Final
 
 from pydantic import JsonValue
 
+from platform_api.orchestration.ask_number import asks_when
+from platform_api.orchestration.n8n_calls import EVERY_TIME, AsksWhen
 from platform_api.orchestration.workflow_check import (
     Flow,
     after_a_proposal,
@@ -49,6 +51,8 @@ class Guarded:
     after_a_proposal: bool = False
     """Every path to the step passes one of our blocks that adds to a run's proposal
     (`workflow_check.after_a_proposal`)."""
+    when: AsksWhen = EVERY_TIME
+    """On each run, or only above the step's number of records (ADR 0070, section 5)."""
 
     @property
     def asks_with_nothing_proposed(self) -> bool:
@@ -78,20 +82,24 @@ def guarded_by_asks(document: Mapping[str, Any]) -> tuple[Guarded, ...]:
     changes = frozenset(w.block for w in asked_before_writes(document) if not w.ours)
     proposed = after_a_proposal(flow)
     return tuple(
-        _guarded(flow, block.name, approvers_of(block.parameters), changes, proposed)
+        _guarded(document, flow, block.name, changes, proposed)
         for block in flow.blocks.values()
         if asks(flow, block.name)
     )
 
 
 def _guarded(
-    flow: Flow, ask: str, approvers: int, changes: frozenset[str], proposed: frozenset[str]
+    document: Mapping[str, Any],
+    flow: Flow,
+    ask: str,
+    changes: frozenset[str],
+    proposed: frozenset[str],
 ) -> Guarded:
     after = after_yes(flow, ask)
     changed = after & changes
     return Guarded(
         ask,
-        approvers,
+        approvers_of(flow.blocks[ask].parameters),
         tuple(name for name in flow.blocks if name in after),
         changed,
         frozenset(
@@ -100,6 +108,7 @@ def _guarded(
             if _kind(flow, name) in RESHAPES and _leads_to(flow, name, after, changed)
         ),
         ask in proposed,
+        asks_when(document, flow, ask, changed),
     )
 
 

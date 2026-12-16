@@ -5,13 +5,10 @@ observed. The platform makes no member account in its n8n (ADR 0058, decision 5)
 here is one n8n's owner invited by hand, as anyone who reached the owner could."""
 
 import json
-import os
 
-import httpx
 from harness import N8N_OWNER, Api, Json
 from test_n8n_versions import Member
 
-MOCK_SLACK = os.environ.get("MOCK_SLACK_URL", "http://mock-slack:8500")
 PLATFORM_KEYS = {"wab-jira-read", "wab-github-read", "wab-slack-send"}
 CHANNEL = "C0E2E16"
 
@@ -33,12 +30,6 @@ def platform_keys(api: Api) -> dict[str, Json]:
         return held if set(held) >= PLATFORM_KEYS else None
 
     return api.poll("the platform to make its Jira, GitHub and Slack keys in n8n", made)
-
-
-def sent_to_slack() -> list[Json]:
-    answer = httpx.get(f"{MOCK_SLACK}/_sent", timeout=10)
-    answer.raise_for_status()
-    return list(answer.json()["sent"])
 
 
 def test_member_cannot_select_platform_credential(api: Api):

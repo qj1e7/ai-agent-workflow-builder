@@ -16,7 +16,7 @@ import { DraftPill } from '../home/Building'
 import { andList } from '../run/words'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { StatusPills } from '../workflows/Status'
-import { deployOfAFix, AGAIN_TITLE, approveWords, askWho, decideLine, proposalRule, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, highRiskWords, deployLines, declinedWords, GONE_WORDS, movedLine, NOT_CONNECTED_RISK, notConnectedWords, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
+import { deployOfAFix, AGAIN_TITLE, approveWords, askWho, decideLine, proposalRule, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, whoApprovesAbove, deployFrom, highRiskWords, deployLines, declinedWords, GONE_WORDS, movedLine, NOT_CONNECTED_RISK, notConnectedWords, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
 import { deployOfAChange, ChangeChecks, ChangeWhat } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
 import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
@@ -293,17 +293,24 @@ function Glance({ report }: { report: DeployApprovalView['report'] }) {
   )
 }
 
+function whenAsked({ asks_above: above, asks_on_each_run: eachRun }: DeployApprovalView): { title: string; rule: string } {
+  if (above != null) return { title: whoApprovesAbove(above), rule: '' }
+  return eachRun ? { title: WHO_APPROVES_EACH_RUN, rule: '' } : { title: WHO_APPROVES_A_PROPOSAL, rule: proposalRule() }
+}
+
 /** Who approves on each run, and each write's own line: Details, not the decision (I2). Null when there is neither. */
 function WhoApproves({ view }: { view: DeployApprovalView }) {
   const writes = view.change || view.fix ? null : <WritesPerRun view={view} />
   if (!view.approvers && (writes === null || view.writes.length === 0)) return null
+  const when = whenAsked(view)
   return (
     <section className={styles['more']} aria-label="Who approves">
       {writes}
       {view.approvers ? (
         <p className={styles['note']}>
-          <b>{view.asks_on_each_run ? WHO_APPROVES_EACH_RUN : WHO_APPROVES_A_PROPOSAL}</b> {askWho(view.approvers, view.approval.sent_by)}
-          {view.asks_on_each_run ? '' : ` ${proposalRule()}`}
+          <b>{when.title}</b> {askWho(view.approvers, view.approval.sent_by)}
+          {when.rule && ` ${when.rule}`}
+          {view.asks_note && ` ${view.asks_note}`}
         </p>
       ) : null}
     </section>

@@ -10,9 +10,18 @@ import os
 import time
 from typing import Any
 
-import httpx
 import pytest
-from harness import N8N_OWNER, WAIT_SECONDS, Api, Json, approval_requested, bob_decides, fail
+from harness import (
+    MOCK_SLACK_URL,
+    N8N_OWNER,
+    WAIT_SECONDS,
+    Api,
+    Json,
+    approval_requested,
+    bob_decides,
+    fail,
+    sent_to_slack,
+)
 from test_drafted_workflow import ANY_APPROVER, APPROVERS, SETTLED, WORDS, answer, drafted_now
 
 P2_WORDS = WORDS.replace("09:00", "08:00")
@@ -20,7 +29,6 @@ P2_WORDS = WORDS.replace("09:00", "08:00")
 (SAME_WORDS_WITHIN), and the practice systems test drafts WORDS as Carol right after P2."""
 
 LANGGRAPH = {"GitHub repository": "langchain-ai/langgraph", "Jira project": "MOCK"}
-MOCK_SLACK = os.environ.get("MOCK_SLACK_URL", "http://mock-slack:8500")
 PEOPLE = {"alice", "bob", "carol"}
 NOT_A_PERSON = {"platform", "workflow", "agent", "safety_checker"}
 SWEEP_SECONDS = 150
@@ -46,12 +54,6 @@ def set_up(api: Api, name: str, *, on: bool) -> Json:
 
 def tidy(api: Api, use_case_id: str) -> None:
     api.delete("alice", f"/api/v1/use-cases/{use_case_id}", expect=(200,))
-
-
-def sent_to_slack() -> list[Json]:
-    answer = httpx.get(f"{MOCK_SLACK}/_sent", timeout=10)
-    answer.raise_for_status()
-    return list(answer.json()["sent"])
 
 
 def teams_messages(api: Api) -> list[Json]:
@@ -263,7 +265,7 @@ def with_an_unpinned_post(workflow_id: str) -> str:
         "position": [0, 400],
         "parameters": {
             "method": "POST",
-            "url": f"{MOCK_SLACK}/api/chat.postMessage",
+            "url": f"{MOCK_SLACK_URL}/api/chat.postMessage",
             "sendBody": True,
             "bodyParameters": {"parameters": [{"name": "text", "value": "e2e P5"}]},
         },

@@ -53,6 +53,7 @@ NEW_NOTES: Final = frozenset({"not_checked_in_practice"})
 LATER_FIELDS: Final = frozenset({"when"})
 """Report fields added after the snapshot, which say nothing of the writes it guards: I2's When
 row for the Approver's page."""
+EVERY_TIME: Final = {"because": None, "asks": "every_time"}
 
 type Answers = dict[str, Any]
 
@@ -86,6 +87,20 @@ def _report(document: Mapping[str, Any]) -> object:
     return found
 
 
+def _without_every_time(found: Answers) -> Answers:
+    """Each step and each approval also says when it asks (ADR 0070, section 5), which the snapshot
+    is older than. None of its documents has a number, so each must say every time: only that
+    answer is left out, and any other fails test 4."""
+    steps = found["guarded_by_asks"] if isinstance(found["guarded_by_asks"], list) else []
+    for step in cast(list[Answers], steps):
+        if step.get("when") == EVERY_TIME:
+            del step["when"]
+    for approval in found["workflow_report"].get("approves", []):
+        if approval["decides"].get("when") == {"asks": EVERY_TIME, "alike": True}:
+            del approval["decides"]["when"]
+    return found
+
+
 def answers(document: Mapping[str, Any]) -> Answers:
     """What each reader the amendment leaves alone says of the document, as plain JSON."""
     found = {
@@ -95,7 +110,7 @@ def answers(document: Mapping[str, Any]) -> Answers:
         "skipped_in_tests": _asked(lambda: skipped_in_tests(document)),
         "workflow_report": _report(document),
     }
-    return cast(Answers, json.loads(json.dumps(found, default=_plain)))
+    return _without_every_time(json.loads(json.dumps(found, default=_plain)))
 
 
 def digest(document: Mapping[str, Any]) -> str:

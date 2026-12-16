@@ -15,6 +15,7 @@ from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
     Begin,
+    ByApproval,
     Caller,
     Failed,
     Failure,
@@ -74,8 +75,8 @@ PENDING = Pending(RUN, 1, HOLDER, NOW)
 WORKING = Working(RUN, HOLDER, 1, 1, NOW, NOW)
 PROPOSED = Proposed(RUN, PROPOSAL, HOLDER, 1, NOW)
 AWAITING = AwaitingApproval(RUN, PROPOSAL, APPROVAL)
-ACTING_UNCLAIMED = Acting(RUN, PROPOSAL, APPROVAL, 1, None, NOW)
-ACTING = Acting(RUN, PROPOSAL, APPROVAL, 1, HOLDER, NOW)
+ACTING_UNCLAIMED = Acting(RUN, PROPOSAL, ByApproval(APPROVAL), 1, None, NOW)
+ACTING = Acting(RUN, PROPOSAL, ByApproval(APPROVAL), 1, HOLDER, NOW)
 WRITTEN = Succeeded(RUN, Outcome.WRITTEN, (TICKET,))
 NOTHING_WRITTEN = Succeeded(RUN, Outcome.NOTHING_TO_WRITE, ())
 REJECTED = Rejected(RUN, PROPOSAL, APPROVAL, UserId("bob"), 0)
@@ -242,7 +243,9 @@ def test_proposed_opens_the_approval_and_ends_the_work_leg():
 
 def test_approval_moves_to_acting_and_dispatches_the_act_leg():
     moved = AWAITING.approve(NOW)
-    assert moved.state == Acting(RUN, PROPOSAL, APPROVAL, 1, None, NOW + DEADLINES[Acting])
+    assert moved.state == Acting(
+        RUN, PROPOSAL, ByApproval(APPROVAL), 1, None, NOW + DEADLINES[Acting]
+    )
     assert kinds(moved.events) == ["leg_dispatched"]
     assert moved.events[0].data.model_dump() == {"leg": "act", "attempt": 1}
 
@@ -281,7 +284,9 @@ def test_acting_claims_the_act_leg_then_succeeds():
         pytest.param(PENDING, Stage.PENDING, ResumeWork(2), id="pending"),
         pytest.param(WORKING, Stage.WORKING, ResumeWork(2), id="working"),
         pytest.param(PROPOSED, Stage.PROPOSED, ResumeWork(2), id="proposed"),
-        pytest.param(ACTING, Stage.ACTING, ResumeAct(PROPOSAL, APPROVAL, 2), id="acting"),
+        pytest.param(
+            ACTING, Stage.ACTING, ResumeAct(PROPOSAL, ByApproval(APPROVAL), 2), id="acting"
+        ),
     ],
 )
 def test_failing_keeps_where_to_resume(state, stage, resume):
@@ -348,7 +353,9 @@ def test_retry_after_a_work_leg_failure_starts_the_work_leg_again():
 def test_retry_after_an_act_leg_failure_keeps_the_approval():
     failed = ACTING.fail(WRITE_DOWN).state
     moved = failed.retry(ALICE, LATER)
-    assert moved.state == Acting(RUN, PROPOSAL, APPROVAL, 2, None, LATER + DEADLINES[Acting])
+    assert moved.state == Acting(
+        RUN, PROPOSAL, ByApproval(APPROVAL), 2, None, LATER + DEADLINES[Acting]
+    )
     assert moved.events[1].data.model_dump() == {"leg": "act", "attempt": 2}
 
 

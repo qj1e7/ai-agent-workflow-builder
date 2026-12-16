@@ -138,11 +138,12 @@ run "n8n_and_bootstrap_get_the_same_guards_and_n8n_has_no_allow_list" {
     condition = (
       local.n8n_guards.N8N_BLOCK_ENV_ACCESS_IN_NODE == "true" &&
       local.n8n_guards.N8N_RUNNERS_MODE == "external" &&
+      local.n8n_guards.N8N_EXPRESSION_ENGINE == "vm" &&
       local.n8n_guards.N8N_DEPRECATED_NODES_BLOCK != "false" &&
       local.n8n_guards.N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES != "false" &&
       trimspace(local.n8n_guards.N8N_RESTRICT_FILE_ACCESS_TO) != ""
     )
-    error_message = "The guards must keep $env closed, run code in the external runner, refuse the deprecated blocks and keep the file blocks in their own folder."
+    error_message = "The guards must keep $env closed, run code in the external runner, run expressions in the vm engine, refuse the deprecated blocks and keep the file blocks in their own folder."
   }
 
   assert {

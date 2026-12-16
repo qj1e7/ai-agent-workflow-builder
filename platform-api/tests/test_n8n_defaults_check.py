@@ -39,6 +39,15 @@ RUNNERS = """let TaskRunnersConfig = class TaskRunnersConfig {
     }
 };
 """
+EXPRESSIONS = """const expressionEngineSchema = zod_1.default.enum(['legacy', 'vm', 'quickjs']);
+const frontendExpressionEngineSchema = zod_1.default.enum(['legacy', 'quickjs']);
+let ExpressionEngineConfig = class ExpressionEngineConfig {
+    constructor() {
+        this.engine = 'vm';
+        this.frontendEngine = 'legacy';
+    }
+};
+"""
 RUNNER_CONFIG: dict[str, Any] = {
     "task-runners": [
         {
@@ -68,7 +77,13 @@ PINS = {
 
 
 def sources(tmp_path: Path, **changed: str) -> Path:
-    texts = {"security": SECURITY, "nodes": NODES, "runners": RUNNERS, **changed}
+    texts = {
+        "security": SECURITY,
+        "nodes": NODES,
+        "runners": RUNNERS,
+        "expressions": EXPRESSIONS,
+        **changed,
+    }
     for name, file in CONFIGS.items():
         path = tmp_path / file
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,6 +125,16 @@ def test_the_pinned_defaults_and_runner_config_pass(tmp_path: Path) -> None:
             "runners",
             RUNNERS.replace("insecureMode = false", "insecureMode = true"),
             "N8N_RUNNERS_INSECURE_MODE no longer defaults to off",
+        ),
+        (
+            "expressions",
+            EXPRESSIONS.replace("this.engine = 'vm'", "this.engine = 'legacy'"),
+            "N8N_EXPRESSION_ENGINE no longer defaults to vm",
+        ),
+        (
+            "expressions",
+            EXPRESSIONS.replace("['legacy', 'vm', 'quickjs']", "['legacy', 'quickjs']"),
+            "N8N_EXPRESSION_ENGINE no longer takes vm",
         ),
     ],
 )

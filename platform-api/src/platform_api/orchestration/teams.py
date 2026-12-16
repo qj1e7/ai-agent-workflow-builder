@@ -209,6 +209,7 @@ def _what(notice: ApprovalNotice) -> list[CardElement]:
     return [
         _runs(_plain(notice.use_case_name, weight="bolder"), TextRun(text=wants)),
         *_asking("wait", [_runs(TextRun(text=waits))]),
+        *([_runs(_plain(notice.counted))] if notice.counted else []),
         *owner,
         *_listed_lines(lines),
     ]
