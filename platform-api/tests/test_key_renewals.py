@@ -4,7 +4,6 @@ that version, says who renewed the key and when, quietly."""
 
 from datetime import datetime, timedelta
 
-import httpx
 import pytest
 
 from platform_api.builder.deploys import Renewal
@@ -18,6 +17,7 @@ from tests.test_n8n_access import PLATFORM_PROJECT
 from tests.test_n8n_api import api_for
 from tests.test_n8n_lifecycle import made, version_row
 from tests.test_n8n_versions import Versions, lab, on_n8n, v
+from tests.test_system_keys import Outside
 
 pytestmark = pytest.mark.anyio
 
@@ -87,7 +87,7 @@ async def test_a_run_s_log_says_a_key_was_renewed_after_its_version_was_deployed
         {},
         KeyBox("a-test-sealing-secret"),
         home,
-        outside=httpx.AsyncClient(),
+        outside=Outside().client(),
     )
     await keys.put(github_key("alice"))
     await keys.put(github_key("bob"))

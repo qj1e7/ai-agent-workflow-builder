@@ -33,7 +33,7 @@ from tests.fake_n8n import FakeN8n
 from tests.support import LOCAL_ENV
 from tests.test_n8n_access import PLATFORM_PROJECT
 from tests.test_n8n_api import api_for
-from tests.test_system_keys import ADDRESSES, Lab, sk, wired
+from tests.test_system_keys import ADDRESSES, Lab, Outside, sk, wired
 
 __all__ = ["sk"]
 
@@ -101,7 +101,7 @@ def platform_keys(db: Database, n8n: FakeN8n, env: Mapping[str, str]) -> Platfor
 
     keys = n8n_keys(settings_from_env({**LOCAL_ENV, **env}))
     return PlatformKeys(
-        db, api_for(n8n), keys, KeyBox("a-test-sealing-secret"), home, outside=httpx.AsyncClient()
+        db, api_for(n8n), keys, KeyBox("a-test-sealing-secret"), home, outside=Outside().client()
     )
 
 

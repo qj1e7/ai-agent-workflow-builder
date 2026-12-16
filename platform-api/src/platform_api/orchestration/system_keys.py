@@ -6,7 +6,8 @@ last bootstrap read. What a person fills in is held to it, and the address it na
 address of the platform's own, read as written and as it resolves now, before n8n is asked to
 test anything (DG-NET). n8n then tries the key under an id of its own, and only a key that passes,
 or one nothing can test, becomes the system's key (`PlatformKeys.put`). For a system n8n has no
-test for, our API tests it instead (orchestration/key_tests.py). The key is never shown back.
+test for, or too loose a one, our API tests it instead (orchestration/key_tests.py). The key is
+never shown back.
 
 `places` is each system's address and account as its key holds them, which deploy records keep.
 A change to either pauses the live workflows that use the system (builder/sweep.py), and their

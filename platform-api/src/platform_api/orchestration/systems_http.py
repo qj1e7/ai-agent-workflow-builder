@@ -262,15 +262,18 @@ async def get_system_form(
     tags=["settings"],
     description=(
         "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for "
-        "a system n8n can't test, by the platform with one call that only reads. Nothing changes "
-        "unless the test passes, or nothing can test it. An address of the platform's own is "
-        "refused before anything is asked. Any Operator may, with no approval."
+        "a system n8n can't test well enough, by the platform with calls that only read. Nothing "
+        "changes unless the test passes, or nothing can test it. An address of the platform's own "
+        "is refused before anything is asked. Any Operator may, with no approval."
     ),
     responses={
         **SETTINGS_EDITORS_ONLY,
         404: error_response(NO_SUCH_SYSTEM),
         422: error_response("What was filled in, or the test, says the key won't work"),
-        503: error_response("It couldn't be tested now, or the key can't be kept"),
+        503: error_response(
+            "It couldn't be tested now, the answer didn't say if the key works, or the key can't "
+            "be kept"
+        ),
     },
 )
 async def put_system(
@@ -299,7 +302,10 @@ async def put_system(
     responses={
         **SETTINGS_EDITORS_ONLY,
         404: error_response(NOT_ADDED),
-        503: error_response("It couldn't be tested now"),
+        503: error_response(
+            "It couldn't be tested now, or the answer didn't say if the key works. The last "
+            "result stays"
+        ),
     },
 )
 async def check_system(

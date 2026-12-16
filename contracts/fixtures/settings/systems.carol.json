@@ -28,7 +28,7 @@
       "account": null,
       "from_settings": true,
       "state": "working",
-      "state_words": null,
+      "state_words": "Slack knows this token. What it may do, such as post in a channel, wasn\u2019t checked.",
       "tested_at": "2026-12-03T02:07:00Z",
       "added_by": null,
       "added_by_name": null,

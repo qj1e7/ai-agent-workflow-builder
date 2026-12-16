@@ -370,7 +370,12 @@ PAGERDUTY_ROW = system_row(
 )
 ADDED = (
     JIRA_ROW,
-    system_row("slack", "https://slack.com/api", from_settings=True),
+    system_row(
+        "slack",
+        "https://slack.com/api",
+        from_settings=True,
+        state_words=OWN_TESTS["slack"].worked,
+    ),
     ZENDESK_ROW,
     PAGERDUTY_ROW,
 )

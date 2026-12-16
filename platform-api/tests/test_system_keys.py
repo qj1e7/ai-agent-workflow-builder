@@ -59,6 +59,8 @@ NAMES: Mapping[str, str] = {
     "jira.example.test": "203.0.113.11",
     "slack.com": "203.0.113.12",
     "api.pagerduty.com": "203.0.113.13",
+    "api.datadoghq.eu": "203.0.113.17",
+    "api.linear.app": "203.0.113.18",
     "gitlab.example.test": "203.0.113.14",
     "db.devnet.example": "10.20.0.8",
     "sneaky.example.test": "172.18.0.4",
@@ -98,19 +100,29 @@ ADDRESSES = PlatformAddresses(
 """The platform's own hosts, and the one private host the team named (PRIVATE_SYSTEM_HOSTS)."""
 
 
+WORKS: Mapping[str, dict[str, Any]] = {
+    "/abilities": {"abilities": ["teams"]},
+    "/api/auth.test": {"ok": True, "team": "Acme", "user": "bot"},
+    "/api/v1/validate": {"valid": True},
+    "/api/v2/validate_keys": {"status": "ok"},
+    "/graphql": {"data": {"viewer": {"id": "made-up-id"}}},
+}
+"""What each read of our own connection tests answers for a key that works."""
+
+
 @dataclass
 class Outside:
     """The systems the platform tests itself, at the far end of its own calls. Each answers as
-    PagerDuty does a key that works, unless a test says otherwise."""
+    for a key that works, unless a test says otherwise."""
 
-    answer: Callable[[httpx.Request], Awaitable[httpx.Response]] | None = None
+    answer: Callable[[httpx.Request], Awaitable[httpx.Response | None]] | None = None
+    """What a test makes of a call, or None to let it work."""
     seen: list[httpx.Request] = field(default_factory=list[httpx.Request])
 
     async def _answered(self, request: httpx.Request) -> httpx.Response:
         self.seen.append(request)
-        if self.answer is not None:
-            return await self.answer(request)
-        return httpx.Response(200, json={"abilities": ["teams"]})
+        said = None if self.answer is None else await self.answer(request)
+        return said or httpx.Response(200, json=WORKS[request.url.path])
 
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self._answered))

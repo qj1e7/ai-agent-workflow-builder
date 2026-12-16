@@ -31810,7 +31810,7 @@
     },
     "/api/v1/settings/systems/{system}": {
       "put": {
-        "description": "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for a system n8n can't test, by the platform with one call that only reads. Nothing changes unless the test passes, or nothing can test it. An address of the platform's own is refused before anything is asked. Any Operator may, with no approval.",
+        "description": "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for a system n8n can't test well enough, by the platform with calls that only read. Nothing changes unless the test passes, or nothing can test it. An address of the platform's own is refused before anything is asked. Any Operator may, with no approval.",
         "operationId": "put_system_api_v1_settings_systems__system__put",
         "parameters": [
           {
@@ -31892,7 +31892,7 @@
                 }
               }
             },
-            "description": "It couldn't be tested now, or the key can't be kept"
+            "description": "It couldn't be tested now, the answer didn't say if the key works, or the key can't be kept"
           }
         },
         "security": [
@@ -31986,7 +31986,7 @@
                 }
               }
             },
-            "description": "It couldn't be tested now"
+            "description": "It couldn't be tested now, or the answer didn't say if the key works. The last result stays"
           }
         },
         "security": [

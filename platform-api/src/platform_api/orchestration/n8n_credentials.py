@@ -75,6 +75,9 @@ MAKE_AGAIN = timedelta(hours=1)
 """A key n8n would not take is tried again this often, with the same data."""
 TEST_DAILY = timedelta(days=1)
 """How often the sweep tests each key again, so Settings, Systems says whether it still works."""
+TEST_AGAIN = timedelta(hours=1)
+"""How soon the sweep tests a key again when its daily test found nothing out, so a system that
+goes on giving an answer the platform can't read isn't asked every minute."""
 TRYING = "wab-t-"
 """The id a key under test starts with, for the moment it exists. The sweep never runs then."""
 TRY_AGAIN_SAID: Final = ("Expression timed out", "EAI_AGAIN")
@@ -411,7 +414,7 @@ class PlatformKeys:
     async def _tested(
         self, key: str, system_id: str, address: str | None, data: Mapping[str, Any] | None
     ) -> Tested:
-        """Our own connection test for a system n8n has none for, and n8n's for any other. From
+        """Our own connection test for a system that has one, and n8n's for any other. From
         n8n, a 500, its 5-second limit and a lookup that failed for now are its own trouble, not
         the key's (spike DG-S1, change 6)."""
         assert self._api is not None
@@ -449,8 +452,13 @@ class PlatformKeys:
         except (N8nError, httpx.HTTPError) as error:
             tested = TryLater(f"{CANT_TEST_NOW} ({answered(error)})")
         found = state_of(tested)
-        if found is not None:
-            async with self._db.transaction("orchestration") as uow:
+        async with self._db.transaction("orchestration") as uow:
+            if found is None:
+                await uow.conn.execute(
+                    "UPDATE orchestration.system_keys SET checked_at = %s WHERE id = %s",
+                    (uow.now, row["id"]),
+                )
+            else:
                 await uow.conn.execute(
                     "UPDATE orchestration.system_keys SET state = %s, state_words = %s,"
                     " tested_at = %s WHERE id = %s",
@@ -569,8 +577,10 @@ class PlatformKeys:
                 present = named and row["n8n_created_at"] is not None
                 same = _same(row["kind"], data, row["fingerprint"], self._mark)
                 if same and present:
-                    last = row["tested_at"]
-                    if last is None or self._db.clock() - last >= TEST_DAILY:
+                    now, last = self._db.clock(), row["tested_at"]
+                    if last is None or (
+                        now - last >= TEST_DAILY and now - row["checked_at"] >= TEST_AGAIN
+                    ):
                         await self._test_again(row)
                     continue
                 if (
