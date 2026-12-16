@@ -207,18 +207,36 @@ def internal_without_a_key(app: FastAPI) -> list[str]:
     ]
 
 
+CLOUD_TELLS_A_STRANGER: Mapping[str, tuple[int, Any]] = {
+    "POST /practice-jira/rest/api/3/search/jql": (200, {"issues": [], "isLast": True}),
+    "POST /practice-jira/rest/api/3/issue/{key}/transitions": (
+        404,
+        {
+            "errorMessages": ["Issue does not exist or you do not have permission to see it."],
+            "errors": {},
+        },
+    ),
+}
+"""Jira Cloud gives a refused key the answer it gives a stranger (issue #341). The whole answer is
+held here, so one that carried a ticket would fail."""
+
+
 def practice_jira_without_its_token(app: FastAPI) -> dict[str, int]:
     client = TestClient(app, raise_server_exceptions=False)
-    answered = {
-        f"{method} {path}": client.request(
-            method, path.replace("{version}", "2").replace("{key}", "x"), json={}
-        )
+    paths = {
+        f"{method} {path.replace('{version}', version)}": method
         for method, path, _ in changes(app, "/practice-jira/rest/")
+        for version in ("2", "3")
+    }
+    answered = {
+        change: client.request(method, change.split(" ", 1)[1].replace("{key}", "x"), json={})
+        for change, method in paths.items()
     }
     return {
         change: response.status_code
         for change, response in answered.items()
         if response.status_code != 401
+        and (response.status_code, response.json()) != CLOUD_TELLS_A_STRANGER.get(change)
     }
 
 
@@ -357,5 +375,6 @@ def test_the_walk_names_a_practice_jira_change_that_skips_its_token():
     app = with_route(add, "/practice-jira/rest")
     app.state.practice_jira = PracticeJira(cast(Database, object()), "practice-token", "http://x")
     assert practice_jira_without_its_token(app) == {
-        "POST /practice-jira/rest/api/{version}/fake": 200
+        "POST /practice-jira/rest/api/2/fake": 200,
+        "POST /practice-jira/rest/api/3/fake": 200,
     }
