@@ -70,11 +70,11 @@ We tried the n8n and Portal changes on 17 Dec 2026. Each page answered on 9464 w
 | n8n's and Python's default numbers, such as memory | n8n, platform-api, agent-runtime | fixed by each library |
 
 - **A route is its pattern,** such as `/api/v1/runs/{run_id}`, never the address someone asked for. An address that matches nothing counts as `unmatched`, and an unknown method as `other`. The Portal has three routes: page, asset and api. Health checks aren't counted.
-- **The cause says whose fault an answer is.** It has three fixed values. One function in each service sets it, where the call is made, and never from the status code:
+- **The cause says whose fault an answer is.** It has three fixed values. One function in each service sets it, where the call is made, and never from the status code. The Portal has one exception, as the row for `outside` says:
 
   | Cause | When |
   |---|---|
-  | `outside` | The request really called another service, such as Jira, Entra ID, n8n or the AI provider, and the call failed or didn't answer |
+  | `outside` | The request really called another service, such as Jira, Entra ID, n8n or the AI provider, and the call failed or didn't answer. On the Portal, nginx's own `502` with no address for platform-api is one too: it means the name wasn't found, and nginx leaves nothing else to tell it by |
   | `not_set_up` | The code answers that a person hasn't connected a part yet. It is no fault, and Errors never counts it |
   | `ours` | Everything else. It is the default, so a new or unknown case alerts |
 
@@ -82,7 +82,7 @@ We tried the n8n and Portal changes on 17 Dec 2026. Each page answered on 9464 w
 - **n8n's numbers have no cause and need none.** They cover its editor and its API, not calls to a workflow's webhook. We tried three things against a system that was silent: a run, a key test and turning on a trigger. None added a `5xx`.
 - **Never a label:** a person, an email, a workflow's name or id, a run's id, an address, or any text a person wrote. n8n's settings that add a workflow's name or id, a path or a webhook stay off. A test reads every label on each page and fails on a name that isn't on the list.
 - **Run numbers come from our own records,** so they match the app. They leave out test runs, by the marks a run already carries. n8n's own count isn't used, because it includes the daily self-test, which fails on purpose.
-- **A stream isn't timed.** The live activity view stays open for minutes, so only its start counts.
+- **A stream isn't timed.** The live activity view stays open for minutes, so its minutes never count. platform-api counts a stream when it starts. The Portal counts one when it ends, as `outside` and with no time of its own, because nginx knows a request only once it is over. So a stream that is still open isn't on the Portal's page yet. No alert needs it there.
 
 ### 4. Five service alerts
 
