@@ -48,5 +48,6 @@
   "requester": "alice",
   "questions": [],
   "guards": [],
-  "read": []
+  "read": [],
+  "counted": null
 }

@@ -45,6 +45,7 @@ from platform_api.builder.planner_deploys import PlannerDeployView
 from platform_api.builder.redeploys import DeployAgainView
 from platform_api.builder.simulation_views import UseCaseSimulationView
 from platform_api.builder.team_defaults_http import TeamDefaultIn, TeamDefaultsOut
+from platform_api.contracts.explain_stories import explain_fixtures
 from platform_api.monitoring.agent_events import AgentEventPost
 from platform_api.monitoring.events import (
     DeniedReason,
@@ -139,7 +140,6 @@ from platform_api.wire import FailureStage, RunOutcome
 from platform_api.wire import Leg as WireLeg
 from platform_api.wire import StepName as WireStepName
 from tests.support import FIXTURES
-from tests.test_workflow_report import GOLDEN
 
 pytestmark = pytest.mark.skipif(
     not FIXTURES.exists(), reason="contracts/ is not in the test image. CI runs this on the host."
@@ -524,11 +524,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/deploy-approval.second-of-two.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.you-were-first.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.withdrawn.json": TypeAdapter(DeployApprovalView),
-    **{
-        f"builder/explain-wording.{path.stem}.json": TypeAdapter(CodeWording)
-        for path in GOLDEN.glob("*.json")
-        if isinstance(json.loads(path.read_text()), dict)
-    },
+    **{path: TypeAdapter(CodeWording) for path in explain_fixtures()},
 }
 
 

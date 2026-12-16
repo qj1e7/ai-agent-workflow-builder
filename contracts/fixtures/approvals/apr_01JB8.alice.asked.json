@@ -56,5 +56,6 @@
     }
   ],
   "guards": [],
-  "read": []
+  "read": [],
+  "counted": null
 }

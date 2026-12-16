@@ -243,6 +243,7 @@
             "leg_dispatched": "#/components/schemas/LegDispatched",
             "live_check_asked": "#/components/schemas/LiveCheckAsked",
             "live_check_stopped": "#/components/schemas/LiveCheckStopped",
+            "not_asked": "#/components/schemas/NotAsked",
             "read": "#/components/schemas/Read",
             "run_created": "#/components/schemas/RunCreated",
             "run_expired": "#/components/schemas/RunExpired",
@@ -362,6 +363,9 @@
           },
           {
             "$ref": "#/components/schemas/Read"
+          },
+          {
+            "$ref": "#/components/schemas/NotAsked"
           },
           {
             "$ref": "#/components/schemas/FixStarted"
@@ -2419,6 +2423,17 @@
             "title": "Approval Id",
             "type": "string"
           },
+          "counted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepCountView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the step asked, when it asks only above a number of records (ADR 0070, section 5). Null for a step that asks every time."
+          },
           "digest": {
             "title": "Digest",
             "type": "string"
@@ -2690,9 +2705,11 @@
             "title": "Request Id"
           },
           "status": {
+            "description": "not_asked: the run holds no more records than the step's number, so the block leaves by Yes with the items it has and nobody is asked.",
             "enum": [
               "waiting",
-              "nothing_to_change"
+              "nothing_to_change",
+              "not_asked"
             ],
             "title": "Status",
             "type": "string"
@@ -2844,8 +2861,20 @@
                 "type": "null"
               }
             ],
-            "description": "On a workflow's Ask an Approver step: how many Approvers decide on each run, one after the other. Null on every other step, and in a template's list.",
+            "description": "On a workflow's Ask an Approver step: how many Approvers decide, one after the other. Null on every other step, and in a template's list.",
             "title": "Approvers"
+          },
+          "asks_above": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On an Ask an Approver step drawn from the workflow's own blocks: it asks only when a run holds more than this many records. Null when it asks on each run (ADR 0070, section 5).",
+            "title": "Asks Above"
           },
           "description": {
             "title": "Description",
@@ -2861,6 +2890,18 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "number_unused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why an Ask an Approver step with a number asks on each run all the same, naming the block that is why, in words to show. Null on every other step.",
+            "title": "Number Unused"
           },
           "only_when_proposed": {
             "anyOf": [
@@ -5830,7 +5871,7 @@
       },
       "DeployApprovalView": {
         "additionalProperties": false,
-        "description": "A deploy approval as its page shows it: code's report of the exact version the digest\nbinds, what the deploy record says it reaches and whether each write waits for an Approver on\neach run, and whether this person may decide it now, by the run gate's own rule.",
+        "description": "A deploy approval as its page shows it: code's report of the exact version the digest\nbinds, what the deploy record says it reaches and whether each write waits for an Approver, and\nwhen, and whether this person may decide it now, by the run gate's own rule.",
         "properties": {
           "after_yes": {
             "anyOf": [
@@ -5870,8 +5911,20 @@
                 "type": "null"
               }
             ],
-            "description": "For a drafted workflow's deploy, a fix or a change: how many Approvers its Ask an Approver step asks on each run, one after the other, whether or not a write follows. Null when it has no such step.",
+            "description": "For a drafted workflow's deploy, a fix or a change: how many Approvers its Ask an Approver step asks, one after the other, whether or not a write follows. Null when it has no such step.",
             "title": "Approvers"
+          },
+          "asks_above": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its Ask an Approver step asks only when a run holds more than this many records. At or under it a run may go on with nobody asked. Null when it asks every time (ADR 0070, section 5).",
+            "title": "Asks Above"
           },
           "asks_on_each_run": {
             "default": true,
@@ -5955,6 +6008,18 @@
             ],
             "description": "How many Approvers it asks, and why when it is two. Null for a request with no deploy record."
           },
+          "number_unused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a step with a number asks every time all the same, naming the block that is why, in words to show. Null otherwise.",
+            "title": "Number Unused"
+          },
           "report": {
             "$ref": "#/components/schemas/WorkflowExplained"
           },
@@ -5994,7 +6059,7 @@
             "title": "Why Not"
           },
           "writes": {
-            "description": "Each of its writes, and whether it waits for an Approver on each run.",
+            "description": "Each of its writes, and whether it waits for an Approver, and when.",
             "items": {
               "$ref": "#/components/schemas/DeployWriteView"
             },
@@ -6339,7 +6404,7 @@
             "type": "string"
           },
           "words": {
-            "description": "What follows the write's quoted name in one sentence: waits for an Approver on each run, or skips the Ask an Approver step on some paths. For a trigger that registers itself in its system, starts runs from <system> and registers itself there.",
+            "description": "What follows the write's quoted name in one sentence: waits for an Approver on each run or above its step's number of records, or skips the Ask an Approver step on some paths. For a trigger that registers itself in its system, starts runs from <system> and registers itself there.",
             "title": "Words",
             "type": "string"
           }
@@ -8542,7 +8607,7 @@
                 "type": "null"
               }
             ],
-            "description": "How many Approvers approve on each run, one after the other. Null unless each_run.",
+            "description": "How many Approvers approve it, one after the other. Null unless each_run.",
             "title": "Approvers"
           },
           "block": {
@@ -8550,7 +8615,7 @@
             "type": "string"
           },
           "decides": {
-            "description": "each_run: Approvers approve it on each run. unasked: it runs once deployed, with no approval on each run, as some path to it skips the Ask an Approver step or it is one of n8n's own blocks. cant_run: the workflow has a stop on it, so it can't run on this platform.",
+            "description": "each_run: Approvers approve it on each run, or only above its step's number of records, as the words say. unasked: it runs once deployed, with no approval on each run, as some path to it skips the Ask an Approver step or it is one of n8n's own blocks. cant_run: the workflow has a stop on it, so it can't run on this platform.",
             "enum": [
               "each_run",
               "unasked",
@@ -9003,8 +9068,32 @@
       },
       "FixApproversView": {
         "additionalProperties": false,
-        "description": "An Ask an Approver step whose Approver count the fix changes, as each version lays it\nout. A fix may raise it and never lowers it.",
+        "description": "An Ask an Approver step whose Approver count the fix changes, or that asks on fewer runs\nafter it, as each version lays it out. A fix may ask more Approvers, never fewer.",
         "properties": {
+          "above_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step asks only above this many records. Null when it asks on each run.",
+            "title": "Above After"
+          },
+          "above_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step asked only above this many records. Null when it asked on each run.",
+            "title": "Above Before"
+          },
           "after": {
             "title": "After",
             "type": "integer"
@@ -13352,6 +13441,79 @@
           "failed"
         ],
         "type": "string"
+      },
+      "NotAsked": {
+        "additionalProperties": false,
+        "description": "An Ask an Approver step let the run go on at or under its number of records (ADR 0070,\nsection 5). Nobody approved it. A retry of the step adds no line.",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/NotAskedData"
+          },
+          "kind": {
+            "const": "not_asked",
+            "default": "not_asked",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "NotAsked",
+        "type": "object"
+      },
+      "NotAskedData": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "description": "The step asks above this many records.",
+            "title": "Number",
+            "type": "integer"
+          },
+          "records": {
+            "description": "How many records the run held, with every such step it reached before.",
+            "title": "Records",
+            "type": "integer"
+          },
+          "step": {
+            "description": "The Ask an Approver step, by its name in the workflow.",
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "records",
+          "number"
+        ],
+        "title": "NotAskedData",
+        "type": "object"
       },
       "Note": {
         "maxLength": 1000,
@@ -18972,6 +19134,33 @@
           "not_checked"
         ],
         "type": "string"
+      },
+      "StepCountView": {
+        "additionalProperties": false,
+        "properties": {
+          "above": {
+            "description": "The step asks above this many records.",
+            "title": "Above",
+            "type": "integer"
+          },
+          "line": {
+            "description": "Why it asked, in plain words.",
+            "title": "Line",
+            "type": "string"
+          },
+          "records": {
+            "description": "How many records the run held at the step, as our API counted them, with every such step it reached before.",
+            "title": "Records",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "records",
+          "above",
+          "line"
+        ],
+        "title": "StepCountView",
+        "type": "object"
       },
       "StepFinished": {
         "additionalProperties": false,
@@ -25747,7 +25936,7 @@
     },
     "/api/v1/deploy-approvals/{approval_id}": {
       "get": {
-        "description": "A deploy approval as its page shows it: code's report of the exact version its digest binds, each system it uses with the address and account its deploy record keeps, whether each write waits for an Approver on each run, and whether the signed-in person may decide it now. A party to it never may, and nobody may while today's rules find a flag in it or a setting still needed. Anyone on the team who is signed in may read it.",
+        "description": "A deploy approval as its page shows it: code's report of the exact version its digest binds, each system it uses with the address and account its deploy record keeps, whether each write waits for an Approver, and when, and whether the signed-in person may decide it now. A party to it never may, and nobody may while today's rules find a flag in it or a setting still needed. Anyone on the team who is signed in may read it.",
         "operationId": "read_deploy_approval_api_v1_deploy_approvals__approval_id__get",
         "parameters": [
           {
@@ -37500,7 +37689,7 @@
     },
     "/internal/v1/n8n/calls/ask": {
       "post": {
-        "description": "Asks the workflow's Approvers for approval of the run's proposal. n8n holds the wait, and our API wakes the execution with the decision. A check stops here.",
+        "description": "Asks the workflow's Approvers for approval of the run's proposal. n8n holds the wait, and our API wakes the execution with the decision. A step with a number in the deploy record asks only when our API counts more records than that in the run. A check stops here.",
         "operationId": "ask_internal_v1_n8n_calls_ask_post",
         "parameters": [
           {
@@ -37610,7 +37799,7 @@
     },
     "/internal/v1/n8n/calls/propose": {
       "post": {
-        "description": "Adds one change at an allowed place to the run's proposal. Nothing is written here: Make the approved changes makes it, once an Approver approves it where an Ask an Approver step stands before it, and with no approval on each run where the deploy record asks for none.",
+        "description": "Adds one change at an allowed place to the run's proposal. Nothing is written here: Make the approved changes makes it, once an Approver approves it where an Ask an Approver step stands before it, and with no approval at or under the step's number of records, or where the deploy record asks for none.",
         "operationId": "propose_internal_v1_n8n_calls_propose_post",
         "parameters": [
           {

@@ -260,6 +260,7 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
     case 'read':
       return { speaker: platform, text: item.line, tone: 'plain' }
     case 'renewed':
+    case 'notAsked':
       return { speaker: platform, text: item.line, tone: 'plain' }
     case 'liveCheck':
       return { speaker: platform, text: item.line, tone: item.bad ? 'bad' : 'plain' }

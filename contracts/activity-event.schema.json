@@ -2178,6 +2178,79 @@
       "title": "LiveCheckStoppedData",
       "type": "object"
     },
+    "NotAsked": {
+      "additionalProperties": false,
+      "description": "An Ask an Approver step let the run go on at or under its number of records (ADR 0070,\nsection 5). Nobody approved it. A retry of the step adds no line.",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "data": {
+          "$ref": "#/$defs/NotAskedData"
+        },
+        "kind": {
+          "const": "not_asked",
+          "default": "not_asked",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "actor",
+        "summary",
+        "data"
+      ],
+      "title": "NotAsked",
+      "type": "object"
+    },
+    "NotAskedData": {
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "description": "The step asks above this many records.",
+          "title": "Number",
+          "type": "integer"
+        },
+        "records": {
+          "description": "How many records the run held, with every such step it reached before.",
+          "title": "Records",
+          "type": "integer"
+        },
+        "step": {
+          "description": "The Ask an Approver step, by its name in the workflow.",
+          "title": "Step",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "records",
+        "number"
+      ],
+      "title": "NotAskedData",
+      "type": "object"
+    },
     "OwnError": {
       "enum": [
         "code",
@@ -3584,6 +3657,7 @@
       "leg_dispatched": "#/$defs/LegDispatched",
       "live_check_asked": "#/$defs/LiveCheckAsked",
       "live_check_stopped": "#/$defs/LiveCheckStopped",
+      "not_asked": "#/$defs/NotAsked",
       "read": "#/$defs/Read",
       "run_created": "#/$defs/RunCreated",
       "run_expired": "#/$defs/RunExpired",
@@ -3703,6 +3777,9 @@
     },
     {
       "$ref": "#/$defs/Read"
+    },
+    {
+      "$ref": "#/$defs/NotAsked"
     },
     {
       "$ref": "#/$defs/FixStarted"
