@@ -9,13 +9,18 @@ set, the same tests run against a real sandbox too:
     JIRA_CONTRACT_EMAIL    the account's email, for Cloud
     JIRA_CONTRACT_PROJECT  a project the account may write to
 
-Every ticket a test makes carries a fresh marker, so the tests never assume an empty Jira.
+Every ticket a test makes carries a fresh marker, so the tests never assume an empty Jira. It also
+carries the label wab-contract-test, so a person can find and delete the ones left in a sandbox.
+
+Cloud's search trails a write, so a test that searches for what it just wrote asks with `finds`,
+which waits for it. The practice Jira's Cloud misses each new ticket in the first word search, so
+a test that doesn't wait fails in CI, not only against a sandbox (issue #341).
 """
 
 import asyncio
 import os
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -40,6 +45,7 @@ from platform_api.orchestration.jira import (
     MetaNotOffered,
     MetaRefused,
     NewIssue,
+    SearchResult,
     jira_site,
     write_label,
 )
@@ -63,6 +69,10 @@ PRACTICE_BASE = "http://platform-api:8000/practice-jira"
 PORTAL = "http://localhost:8080"
 MARKUP = "*bold* _it_ -gone- {code}x{code} [a link|https://evil.test] !img.png! h1. top"
 SANDBOX = os.environ.get("JIRA_CONTRACT_URL", "").strip()
+TEST_LABEL = "wab-contract-test"
+SEARCH_LAG_SECONDS = 60
+"""How long a sandbox's search may trail a write. Atlassian says seconds for most changes, and up to
+minutes: https://developer.atlassian.com/cloud/jira/platform/search-and-reconcile/"""
 TIME_LIMIT = 10.0
 """Seconds a test that waits on a deadline or on two tries at once may take."""
 
@@ -86,7 +96,10 @@ class Target:
     base_url: str
     practice: PracticeJira | None = None
 
-    def adapter(self, auth: JiraAuth) -> JiraRestAdapter:
+    def with_a_wrong_key(self) -> JiraRestAdapter:
+        """Signs in as this Jira's flavor does, with a key it never gave."""
+        email = os.environ.get("JIRA_CONTRACT_EMAIL") or PRACTICE_EMAIL
+        auth = JiraAuth.of(self.flavor, f"wrong-{marker()}", email)
         return JiraRestAdapter(self.base_url, self.flavor, auth, self.client, sleep=self.waits)
 
     @property
@@ -139,10 +152,14 @@ async def target(request: pytest.FixtureRequest, db: Database) -> AsyncIterator[
         )
         async with httpx.AsyncClient(timeout=20) as client:
             jira = JiraRestAdapter(SANDBOX, flavor, auth, client, sleep=waits)
+            reach = await jira.check()
+            if reach != "working":
+                pytest.fail(f"Nothing was tried, because the sandbox's sign-in is {reach}.")
             yield Target(name, flavor, project, jira, waits, client, SANDBOX)
         return
     flavor = "cloud" if name == "practice-cloud" else "datacenter"
     practice = PracticeJira(db, practice_token(SIGNING_KEY), PORTAL)
+    practice.index_lag = 1
     transport = httpx.ASGITransport(app=practice_app(practice))
     async with httpx.AsyncClient(transport=transport) as client:
         auth = JiraAuth.of(flavor, practice_token(SIGNING_KEY), PRACTICE_EMAIL)
@@ -155,8 +172,25 @@ def marker() -> str:
 
 
 async def made(target: Target, title: str, body: str = "", label: str | None = None) -> str:
-    labels = (label,) if label else ()
+    labels = (TEST_LABEL, label) if label else (TEST_LABEL,)
     return await target.jira.create_issue(NewIssue(target.project, title, body, labels))
+
+
+async def finds(target: Target, query: IssueSearch, keys: list[str]) -> SearchResult:
+    """The search, asked until it answers these tickets, for as long as Jira's search may trail a
+    write."""
+    give_up = asyncio.get_running_loop().time() + SEARCH_LAG_SECONDS
+    tries = 0
+    while True:
+        tries += 1
+        result = await target.jira.search(query)
+        found = [issue.key for issue in result.issues]
+        late = asyncio.get_running_loop().time() > give_up
+        if found == keys or late or (target.practice is not None and tries > 1):
+            assert found == keys, f"after {tries} tries"
+            return result
+        if target.practice is None:
+            await asyncio.sleep(2)
 
 
 def as_stored(target: Target, body: str) -> str:
@@ -194,10 +228,8 @@ async def test_a_search_matches_any_word_in_the_projects_newest_first(target: Ta
     first, second = marker(), marker()
     older = await made(target, f"Older {first}")
     newer = await made(target, "Newer", f"The body names {second}.")
-    found = (await target.jira.search(IssueSearch((target.project,), (first, second)))).issues
-    assert [issue.key for issue in found] == [newer, older]
-    only = (await target.jira.search(IssueSearch((target.project,), (second,)))).issues
-    assert [issue.key for issue in only] == [newer]
+    await finds(target, IssueSearch((target.project,), (first, second)), [newer, older])
+    await finds(target, IssueSearch((target.project,), (second,)), [newer])
 
 
 async def test_a_ticket_reads_back_its_type_last_update_and_no_owner(target: Target):
@@ -216,29 +248,23 @@ async def test_a_search_filters_by_created_day_and_last_update_and_type(target: 
     project = (target.project,)
     after = issue.created_at + timedelta(minutes=2)
     before = issue.created_at - timedelta(minutes=2)
-    assert (
-        await target.jira.search(IssueSearch(project, (word,), created_since=after))
-    ).issues == []
-    made_since = await target.jira.search(IssueSearch(project, (word,), created_since=before))
-    assert [i.key for i in made_since.issues] == [key]
-    quiet = IssueSearch(project, (word,), updated_before=issue.updated_at - timedelta(minutes=2))
-    assert (await target.jira.search(quiet)).issues == []
+    await finds(target, IssueSearch(project, (word,), created_since=before), [key])
+    await finds(target, IssueSearch(project, (word,), created_since=after), [])
     updated = IssueSearch(project, (word,), updated_before=issue.updated_at + timedelta(minutes=2))
-    assert [i.key for i in (await target.jira.search(updated)).issues] == [key]
-    tasks = IssueSearch(project, (word,), issue_types=("task",))
-    assert [i.key for i in (await target.jira.search(tasks)).issues] == [key]
-    assert (
-        await target.jira.search(IssueSearch(project, (word,), issue_types=("Epic",)))
-    ).issues == []
+    await finds(target, updated, [key])
+    quiet = IssueSearch(project, (word,), updated_before=issue.updated_at - timedelta(minutes=2))
+    await finds(target, quiet, [])
+    await finds(target, IssueSearch(project, (word,), issue_types=("task",)), [key])
+    await finds(target, IssueSearch(project, (word,), issue_types=("Epic",)), [])
 
 
 async def test_a_search_says_when_it_was_cut_off_at_the_limit(target: Target):
     word = marker()
     keys = [await made(target, f"Cut {index} {word}") for index in range(3)]
-    cut = await target.jira.search(IssueSearch((target.project,), (word,), limit=2))
-    assert [i.key for i in cut.issues] == keys[:0:-1] and cut.cut_off
-    whole = await target.jira.search(IssueSearch((target.project,), (word,), limit=3))
-    assert len(whole.issues) == 3 and not whole.cut_off
+    whole = await finds(target, IssueSearch((target.project,), (word,), limit=3), keys[::-1])
+    assert not whole.cut_off
+    cut = await finds(target, IssueSearch((target.project,), (word,), limit=2), keys[:0:-1])
+    assert cut.cut_off
 
 
 async def test_moving_a_ticket_to_done_sets_its_status_and_resolution_day(target: Target):
@@ -248,17 +274,11 @@ async def test_moving_a_ticket_to_done_sets_its_status_and_resolution_day(target
     await target.jira.move_to_done(done_key)
     issue = await target.jira.get_issue(done_key)
     assert issue is not None and issue.status == "Done" and issue.done_at is not None
-    done = (await target.jira.search(IssueSearch((target.project,), (word,), status="Done"))).issues
-    assert [i.key for i in done] == [done_key]
-    to_do = (
-        await target.jira.search(IssueSearch((target.project,), (word,), status="To Do"))
-    ).issues
-    assert [i.key for i in to_do] == [open_key]
+    project = (target.project,)
+    await finds(target, IssueSearch(project, (word,), status="Done"), [done_key])
+    await finds(target, IssueSearch(project, (word,), status="To Do"), [open_key])
     since = datetime.now(UTC) - timedelta(days=1)
-    recent = (
-        await target.jira.search(IssueSearch((target.project,), (word,), done_since=since))
-    ).issues
-    assert [i.key for i in recent] == [done_key]
+    await finds(target, IssueSearch(project, (word,), done_since=since), [done_key])
 
 
 async def test_done_tickets_answers_the_done_ones_and_skips_a_key_that_is_gone(target: Target):
@@ -289,12 +309,41 @@ async def test_a_ticket_with_no_title_is_refused_for_good(target: Target):
     assert "summary" in str(refused.value).lower()
 
 
-async def test_a_wrong_token_is_a_failure_that_may_be_retried(target: Target):
-    wrong = target.adapter(JiraAuth.bearer("not-the-token"))
-    with pytest.raises(JiraUnavailable) as failed:
-        await wrong.get_issue(f"{target.project}-1")
-    assert failed.value.retryable is True
-    assert "token" in str(failed.value)
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda t, jira: jira.get_issue(f"{t.project}-1"), id="reading a ticket"),
+        pytest.param(lambda t, jira: jira.search(IssueSearch((t.project,), ("wab",))), id="search"),
+        pytest.param(lambda t, jira: jira.projects(), id="listing projects"),
+        pytest.param(lambda t, jira: jira.done_tickets([f"{t.project}-1"]), id="the Done check"),
+        pytest.param(
+            lambda t, jira: jira.create_issue(NewIssue(t.project, "Never made", "", (TEST_LABEL,))),
+            id="making a ticket",
+        ),
+    ],
+)
+async def test_a_wrong_token_is_a_failure_that_may_be_retried_and_never_nothing_there(
+    target: Target, call: Callable[[Target, JiraRestAdapter], Awaitable[object]]
+):
+    """Cloud answers most calls with a wrong key as it answers a stranger: no such ticket, no
+    projects, an empty search. None of those may read as an answer about the team's Jira."""
+    wrong = target.with_a_wrong_key()
+    with pytest.raises(JiraUnavailable, match="Jira refused the token") as failed:
+        await call(target, wrong)
+    assert (failed.value.retryable, failed.value.status) == (True, 401)
+    assert await wrong.check() == "token_refused"
+
+
+async def test_cloud_refuses_a_bearer_token(target: Target):
+    if target.flavor != "cloud":
+        pytest.skip("Data Center signs in with a bearer token")
+    bearer = JiraRestAdapter(
+        target.base_url, "cloud", JiraAuth.bearer(marker()), target.client, sleep=target.waits
+    )
+    with pytest.raises(JiraRefused) as refused:
+        await bearer.get_issue(f"{target.project}-1")
+    assert refused.value.status == 403
+    assert await bearer.check() == "token_refused"
 
 
 async def test_errors_come_in_jiras_own_shape(target: Target):
@@ -307,8 +356,9 @@ async def test_errors_come_in_jiras_own_shape(target: Target):
     assert response.status_code == 400
     body = response.json()
     assert isinstance(body["errorMessages"], list) and isinstance(body["errors"], dict)
-    assert "summary" in body["errors"]
-    anonymous = await target.client.get(f"{target.base_url}/rest/api/{version}/project/MOCK")
+    said = [*body["errors"], *body["errorMessages"]]
+    assert any("summary" in part.lower() for part in said), said
+    anonymous = await target.client.get(f"{target.base_url}/rest/api/{version}/myself")
     assert anonymous.status_code == 401
 
 
@@ -589,9 +639,8 @@ async def test_done_since_means_the_same_moment_in_jiras_own_time_zone(target: T
     later = issue.done_at + timedelta(minutes=2)
     earlier = issue.done_at - timedelta(minutes=2)
     project = (target.project,)
-    assert (await target.jira.search(IssueSearch(project, (word,), done_since=later))).issues == []
-    found = (await target.jira.search(IssueSearch(project, (word,), done_since=earlier))).issues
-    assert [i.key for i in found] == [key]
+    await finds(target, IssueSearch(project, (word,), done_since=earlier), [key])
+    await finds(target, IssueSearch(project, (word,), done_since=later), [])
 
 
 # Create metadata (ADR 0067): what the live check reads. Every test reads only.
@@ -652,8 +701,7 @@ async def test_a_project_that_does_not_exist_is_never_taken_to_fit(target: Targe
 
 
 async def test_a_refused_key_is_key_refused_at_once(target: Target):
-    email = os.environ.get("JIRA_CONTRACT_EMAIL") or PRACTICE_EMAIL
-    jira = target.adapter(JiraAuth.of(target.flavor, f"wrong-{marker()}", email))
+    jira = target.with_a_wrong_key()
     assert await jira.create_metadata(target.project, "Task") == MetaRefused()
     assert target.waits.seconds == []
 

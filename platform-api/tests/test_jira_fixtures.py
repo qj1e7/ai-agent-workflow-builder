@@ -369,15 +369,22 @@ async def test_moving_to_done_takes_the_transition_into_the_done_category(flavor
     assert json.loads(seen[1].content) == {"transition": {"id": "41"}}
 
 
-@pytest.mark.parametrize("flavor", ["datacenter", "cloud"])
-async def test_jiras_errors_read_as_its_own_words(flavor: JiraFlavor):
+@pytest.mark.parametrize(
+    ("flavor", "said"),
+    [
+        ("datacenter", "summary: You must specify a summary of the issue"),
+        ("cloud", "Field 'summary' is required"),
+    ],
+)
+async def test_jiras_errors_read_as_its_own_words_and_name_the_field(flavor: JiraFlavor, said: str):
     seen: list[httpx.Request] = []
     answers = {
         ("POST", "/issue"): (400, "error.400.json"),
         ("GET", "/issue/OPS-9"): (404, "error.404.json"),
+        ("GET", "/myself"): (200, "myself.json"),
     }
     jira = jira_answering(flavor, answers, seen)
-    with pytest.raises(JiraRefused, match="summary: You must specify a summary of the issue"):
+    with pytest.raises(JiraRefused, match=said):
         await jira.create_issue(NewIssue("OPS", "", ""))
     assert await jira.get_issue("OPS-9") is None
 
