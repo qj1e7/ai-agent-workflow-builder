@@ -1,0 +1,127 @@
+name: jira-contract
+
+# The Jira contract suite (ADR 0035, #341) against a real Jira Cloud sandbox, by hand and once a week.
+# Each run makes 16 tickets, labelled wab-contract-test, in the one project that the repository
+# variable JIRA_CONTRACT_PROJECT names. A person sets that variable to say the project may be written
+# to, so nothing runs without it. docs/evidence/jira-contract/README.md says how to set it up.
+on:
+  workflow_dispatch:
+  schedule:
+    # Monday, 09:17 in Singapore.
+    - cron: '17 1 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jira-contract
+
+jobs:
+  settings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Check the sandbox's settings
+        id: check
+        env:
+          SITE: ${{ secrets.JIRA_URL }}
+          ACCOUNT: ${{ secrets.JIRA_USER }}
+          TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          PROJECT: ${{ vars.JIRA_CONTRACT_PROJECT }}
+        run: |
+          stop() {
+            echo "::$1 title=Jira contract suite::Nothing ran. $2"
+            echo "Nothing ran. $2" >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            [ "$1" = notice ] && exit 0
+            exit 1
+          }
+          missing=()
+          [ -n "$SITE" ] || missing+=(JIRA_URL)
+          [ -n "$ACCOUNT" ] || missing+=(JIRA_USER)
+          [ -n "$TOKEN" ] || missing+=(JIRA_API_TOKEN)
+          if [ ${#missing[@]} -gt 0 ]; then
+            stop notice "These repository secrets are missing: ${missing[*]}."
+          fi
+          if [ -z "$PROJECT" ]; then
+            why="The repository variable JIRA_CONTRACT_PROJECT names no project. Set it to the key of a sandbox project that tests may write tickets in."
+            [ "$GITHUB_EVENT_NAME" = schedule ] && stop notice "$why"
+            stop error "$why"
+          fi
+          [[ "$PROJECT" =~ ^[A-Z][A-Z0-9_]+$ ]] || stop error "JIRA_CONTRACT_PROJECT is not a Jira project key, such as SCRUM."
+          [[ "$SITE" =~ ^https://[A-Za-z0-9.-]+/?$ ]] || stop error "The secret JIRA_URL must be only the site's address, such as https://example.atlassian.net."
+          [[ "$ACCOUNT" =~ ^[^[:space:]\<\>\"\']+@[^[:space:]\<\>\"\']+$ ]] || stop error "The secret JIRA_USER must be only the account's email address."
+          [[ "$TOKEN" =~ [[:space:]\"\'] ]] && stop error "The secret JIRA_API_TOKEN must be only the token, with no spaces or quotes."
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+  suite:
+    needs: settings
+    if: needs.settings.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # The adapter's own records need a database. It is thrown away with the job.
+      postgres:
+        image: postgres:17@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: platform-api
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          enable-cache: false
+
+      - name: Install
+        run: uv sync --locked
+
+      # This repository's logs are public. GitHub hides a secret only where it appears whole, so the
+      # sign-in header and the site's name are hidden by hand, and pytest shows no call's arguments.
+      # The last filter hides the Jira accounts that a failed check prints with a ticket.
+      - name: Run the suite against the sandbox
+        env:
+          PLATFORM_TEST_DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
+          JIRA_CONTRACT_URL: ${{ secrets.JIRA_URL }}
+          JIRA_CONTRACT_FLAVOR: cloud
+          JIRA_CONTRACT_EMAIL: ${{ secrets.JIRA_USER }}
+          JIRA_CONTRACT_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_CONTRACT_PROJECT: ${{ vars.JIRA_CONTRACT_PROJECT }}
+        run: |
+          set -o pipefail
+          echo "::add-mask::$(printf '%s:%s' "$JIRA_CONTRACT_EMAIL" "$JIRA_CONTRACT_TOKEN" | base64 -w0)"
+          site=${JIRA_CONTRACT_URL#https://}
+          echo "::add-mask::${site%/}"
+          uv run pytest tests/test_jira_contract.py -k sandbox -v --tb=short --show-capture=no -rs 2>&1 |
+            sed -uE "s/(creator|assignee)=('[^']*'|\"[^\"]*\")/\1=hidden/g; s/[0-9]{6}:[0-9a-f-]{36}|\b[0-9a-f]{24}\b/hidden/g" |
+            tee "$RUNNER_TEMP/suite.txt"
+
+      - name: Say which tests ran
+        if: ${{ !cancelled() }}
+        run: |
+          out="$RUNNER_TEMP/suite.txt"
+          if [ ! -f "$out" ]; then exit 0; fi
+          {
+            echo "### The Jira contract suite against the sandbox"
+            echo '```'
+            sed -nE 's/^tests\/test_jira_contract\.py::(.*) (PASSED|FAILED|ERROR|SKIPPED).*/\2  \1/p' "$out" | sort
+            tail -n 1 "$out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if ! grep -qE '\[sandbox.*\] PASSED' "$out"; then
+            echo "::error title=Jira contract suite::No test passed against the sandbox."
+            exit 1
+          fi

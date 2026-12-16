@@ -6,6 +6,8 @@ status: accepted
 
 **Accepted on 13 Dec 2026, as built (ADR status sweep).**
 
+> Amended on 17 Dec 2026 (#341): what a real Jira Cloud site answers, in the section of that name below.
+
 The operator asked on 1 Nov 2026 that every practice copy is built "as if it is linking with the actual app itself", so moving to the real one has no friction. Today the practice Jira is a table inside platform-api with our own routes and fields. Nothing speaks Jira's REST API, and there is no real adapter. So the move to a real Jira would mean new code that has never run, and the practice copy hides what a real Jira does: issue types, required fields, rate limits and its own errors. ADR 0005 asked for a mock adapter and a real adapter for every outside system. This ADR changes that for Jira: one real adapter, and two Jiras it can talk to.
 
 The operator chose "Both, switchable". NCS may run Jira Data Center inside DevNet or use Jira Cloud (`docs/design/devnet-move.md`, question 3), so the platform speaks both.
@@ -79,6 +81,15 @@ It checks the `Authorization` header, answers errors in Jira's own shape (`{"err
 
 The approval gate, the safety checker and `write_actions.check` do not change. Every write still needs its approval first, and only an `AuthorizedWrite` reaches the gateway. The gateway still records each write before and after it calls Jira. The `JiraPort` is reached only through the gateway's connector for writes, and through reads that need no approval. n8n still holds no Jira key (ADR 0026).
 
+## What a real Jira Cloud site answers (17 Dec 2026)
+
+On 21 Nov 2026 the contract suite ran against a Cloud sandbox for the first time, and 5 tests failed (`docs/evidence/jira-contract/2026-11-21-cloud-sandbox.txt`, #341). The practice Jira had passed them all, because as Cloud it answered like Data Center. It now answers as Cloud does in each of these, and the adapter takes them in.
+
+- **A wrong key looks like an empty Jira.** Cloud lets anyone make most calls. It answers a wrong or expired key as it answers a stranger: 404 for a ticket or a project, an empty list of projects, and an empty search with a 200, which Atlassian says is not a bug ([JRACLOUD-97088](https://jira.atlassian.com/browse/JRACLOUD-97088)). Only `/myself` says 401. Our `record-jira-createmeta` job met the same on 14 Dec 2026: 404 for the project, and 401 from `/myself`. So a workflow with an expired key would have reported that it found no tickets. On Cloud, the adapter now believes "nothing there" or a refusal only once `/myself` has answered 200. A 401 there reads as a refused key, in a read, a write and the live check (ADR 0067). If `/myself` doesn't answer, Jira didn't answer. This costs one more read, and only when Cloud finds nothing or refuses. A site that lets strangers see some projects would still show a refused key those projects.
+- **A field left out is named in a sentence.** Cloud's 400 says `"errorMessages": ["Field 'summary' is required"]` with an empty `errors`, where Data Center names the field in `errors`. The adapter reads both, so the person still sees which field was wrong.
+- **Word search trails a write.** A ticket made a moment ago is missing from a `text ~` search. The search by label and the search by key found it at once in the same run. The contract tests wait for a word search, up to 60 seconds.
+- **We don't use `reconcileIssues`.** Cloud's search takes it to include up to 50 named issues at once, whatever the index holds. It takes Jira's issue ids. The adapter knows tickets by key, our records keep the key, and the account that reads isn't the one that writes, so nothing that searches knows an id. A workflow that makes a ticket and needs it later in the same run doesn't have to search: Make the approved changes hands on each ticket's key and link. If a workflow ever has to search for its own ticket, keep the id beside the key in `orchestration.jira_writes` and send the run's own ids with the search.
+
 ## Considered options
 
 - **The practice Jira in its own container, like `mock-github`.** It would be the most like a real Jira, with its own address. But it is a new service: a new image, Terraform for a new Container App on Azure, and more of the tight Docker disk. Inside platform-api, it is reached over HTTP with the same paths and headers, so the adapter can't tell the difference.
@@ -89,10 +100,10 @@ The approval gate, the safety checker and `write_actions.check` do not change. E
 
 ## Consequences
 
-- **A contract suite proves the switch.** One test suite runs the adapter against a target. In CI the target is always the practice server, in both flavors. When `JIRA_CONTRACT_URL` is set, with its flavor, token and project, the same tests run against a real sandbox. Sanitised real answers live in `contracts/fixtures/jira/`, and the practice server's answers are checked against them.
+- **A contract suite proves the switch.** One test suite runs the adapter against a target. In CI the target is always the practice server, in both flavors. When `JIRA_CONTRACT_URL` is set, with its flavor, token and project, the same tests run against a real sandbox. The `jira-contract` job does so by hand and once a week, only in the project a person named for it (`docs/evidence/jira-contract/README.md`). Sanitised real answers live in `contracts/fixtures/jira/`, and the practice server's answers are checked against them.
 - **The deploy gains settings, not resources.** Compose and Terraform pass the new settings, and Key Vault gets a slot, `jira-api-token`, which is empty by default so the practice Jira is used. The Container Apps change in place.
 - **NCS has to tell us** whether Jira is Data Center or Cloud and which version, how the service account signs in, the issue type and any required fields, whether labels are allowed, and which status means Done. These are question 3 in `docs/design/devnet-move.md`.
-- **Jira Cloud's search can lag behind a create** for a few seconds. A try after a crash starts only once the earlier claim has ended, 25 seconds after it began, so the label search still finds a ticket created just before a crash.
+- **Jira Cloud's search can lag behind a create,** by seconds for most changes and, Atlassian says, by up to minutes. A try after a crash starts only once the earlier claim has ended, 25 seconds after it began, so the label search should find a ticket created just before a crash. If Cloud lagged for longer, that try would make a second ticket.
 - **A deploy with a real Jira and `PRACTICE_SYSTEMS` on** still serves the practice Teams, but not the practice Jira. The Portal learns nothing from `PRACTICE_SYSTEMS`. It hides its Practice Jira page when its own `JIRA_BROWSE_URL` is set, and Terraform sets that whenever `JIRA_BASE_URL` is set. Compose leaves it to the person who sets a real Jira.
 - **The practice table stays in the orchestration schema,** so no database role changes. Its rows gain labels, an issue type and the account that made them, and its run columns may be empty for a ticket made by hand. The connector's record is a new table, `orchestration.jira_writes`, in the same schema.
 - **Confluence can follow the same pattern** when it gets its ADR (ADR 0023): a port, one REST adapter, and a practice server that speaks its API.

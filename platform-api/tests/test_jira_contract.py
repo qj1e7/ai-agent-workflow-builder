@@ -35,6 +35,7 @@ from platform_api.orchestration.jira import (
     PRACTICE_SITE,
     CreateMeta,
     IssueSearch,
+    JiraError,
     JiraFlavor,
     JiraIssue,
     JiraRefused,
@@ -68,7 +69,7 @@ SIGNING_KEY = "test-callback-key"
 PRACTICE_BASE = "http://platform-api:8000/practice-jira"
 PORTAL = "http://localhost:8080"
 MARKUP = "*bold* _it_ -gone- {code}x{code} [a link|https://evil.test] !img.png! h1. top"
-SANDBOX = os.environ.get("JIRA_CONTRACT_URL", "").strip()
+SANDBOX = os.environ.get("JIRA_CONTRACT_URL", "").strip().rstrip("/")
 TEST_LABEL = "wab-contract-test"
 SEARCH_LAG_SECONDS = 60
 """How long a sandbox's search may trail a write. Atlassian says seconds for most changes, and up to
@@ -177,20 +178,17 @@ async def made(target: Target, title: str, body: str = "", label: str | None = N
 
 
 async def finds(target: Target, query: IssueSearch, keys: list[str]) -> SearchResult:
-    """The search, asked until it answers these tickets, for as long as Jira's search may trail a
-    write."""
-    give_up = asyncio.get_running_loop().time() + SEARCH_LAG_SECONDS
-    tries = 0
-    while True:
-        tries += 1
+    """The search, asked again until it answers these tickets, for as long as Jira's search may
+    trail a write."""
+    waits = [0] if target.practice is not None else [2] * (SEARCH_LAG_SECONDS // 2)
+    result = await target.jira.search(query)
+    for seconds in waits:
+        if [issue.key for issue in result.issues] == keys:
+            break
+        await asyncio.sleep(seconds)
         result = await target.jira.search(query)
-        found = [issue.key for issue in result.issues]
-        late = asyncio.get_running_loop().time() > give_up
-        if found == keys or late or (target.practice is not None and tries > 1):
-            assert found == keys, f"after {tries} tries"
-            return result
-        if target.practice is None:
-            await asyncio.sleep(2)
+    assert [issue.key for issue in result.issues] == keys
+    return result
 
 
 def as_stored(target: Target, body: str) -> str:
@@ -331,7 +329,6 @@ async def test_a_wrong_token_is_a_failure_that_may_be_retried_and_never_nothing_
     with pytest.raises(JiraUnavailable, match="Jira refused the token") as failed:
         await call(target, wrong)
     assert (failed.value.retryable, failed.value.status) == (True, 401)
-    assert await wrong.check() == "token_refused"
 
 
 async def test_cloud_refuses_a_bearer_token(target: Target):
@@ -340,9 +337,9 @@ async def test_cloud_refuses_a_bearer_token(target: Target):
     bearer = JiraRestAdapter(
         target.base_url, "cloud", JiraAuth.bearer(marker()), target.client, sleep=target.waits
     )
-    with pytest.raises(JiraRefused) as refused:
+    with pytest.raises(JiraError) as refused:
         await bearer.get_issue(f"{target.project}-1")
-    assert refused.value.status == 403
+    assert refused.value.status in {401, 403}
     assert await bearer.check() == "token_refused"
 
 
@@ -703,6 +700,7 @@ async def test_a_project_that_does_not_exist_is_never_taken_to_fit(target: Targe
 async def test_a_refused_key_is_key_refused_at_once(target: Target):
     jira = target.with_a_wrong_key()
     assert await jira.create_metadata(target.project, "Task") == MetaRefused()
+    assert await jira.check() == "token_refused"
     assert target.waits.seconds == []
 
 

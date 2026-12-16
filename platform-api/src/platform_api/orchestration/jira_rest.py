@@ -55,6 +55,8 @@ FIELDS: Final = (
 )
 KEYS_PER_SEARCH: Final = 50
 _RETRY_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
+_STRANGERS_STATUSES: Final = frozenset({400, 403, 404})
+"""What Cloud may answer a key it doesn't accept, besides a 401."""
 META_CALL_SECONDS: Final = 3.0
 """The longest one create metadata call may take (ADR 0067). The live check gives up after it."""
 META_PAGE_SIZE: Final = 50
@@ -253,9 +255,37 @@ class JiraRestAdapter:
         params: Mapping[str, str | int] | None = None,
         repeatable: bool = True,
     ) -> httpx.Response:
-        """One call to Jira. A busy Jira (429) is always tried again after its Retry-After, as
-        it did not act. A Jira that is down or out of reach is tried again only for a call that
-        can safely run twice; a create could have been made, so its caller looks first."""
+        """One call to Jira, and what Jira says of the key when the answer may be a stranger's."""
+        response = await self._tried(method, path, json=json, params=params, repeatable=repeatable)
+        if response.status_code not in _STRANGERS_STATUSES:
+            return response
+        problem = await self._key_problem()
+        return response if problem is None else problem
+
+    async def _key_problem(self) -> httpx.Response | None:
+        """What /myself answers when it isn't 200, on Cloud.
+
+        Cloud doesn't refuse a wrong or expired key on a call anyone may make. It answers as it
+        would a stranger: no such ticket, no projects, or a search that found nothing, with a 200
+        (JRACLOUD-97088). Only /myself says 401. So on Cloud an answer that nothing is there
+        counts only once /myself has answered."""
+        if self.flavor != "cloud":
+            return None
+        who = await self._tried("GET", "/myself")
+        return None if who.status_code == 200 else who
+
+    async def _tried(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: object = None,
+        params: Mapping[str, str | int] | None = None,
+        repeatable: bool = True,
+    ) -> httpx.Response:
+        """A busy Jira (429) is always tried again after its Retry-After, as it did not act. A Jira
+        that is down or out of reach is tried again only for a call that can safely run twice; a
+        create could have been made, so its caller looks first."""
         response: httpx.Response | None = None
         for attempt in range(1, ATTEMPTS + 1):
             try:
@@ -289,7 +319,7 @@ class JiraRestAdapter:
         detail = f" Jira said: {said}" if said else ""
         if status == 401:
             return JiraUnavailable(
-                f"Jira refused the token while it {doing}. Replace the Jira token "
+                f"Jira refused the token, so it could not {doing}. Replace the Jira token "
                 "(JIRA_API_TOKEN), then retry.",
                 status,
             )
@@ -335,11 +365,21 @@ class JiraRestAdapter:
         """What Jira's create screen asks of a new ticket of this issue type in this project, for
         the live check (ADR 0067). It reads the project's issue types and that issue type's
         fields, every page. Its calls are its own: one try each, no wait for Retry-After, and at
-        most `timeout` seconds each. It never raises, and it keeps none of Jira's words."""
+        most `timeout` seconds each. It never raises, and it keeps none of Jira's words. On Cloud,
+        a project or issue types that aren't there may mean a refused key (`_key_problem`), so
+        /myself is asked too."""
         base = f"/issue/createmeta/{quote(project, safe='')}/issuetypes"
         listed = await self._meta_pages(base, timeout)
         if isinstance(listed, MetaGone) and listed.status == 404 and self.flavor == "datacenter":
             return await self._older_than_createmeta(timeout) or listed
+        if self.flavor == "cloud" and (
+            listed == [] or isinstance(listed, MetaGone | MetaForbidden)
+        ):
+            who = await self._meta_call("/myself", {}, timeout)
+            if isinstance(who, MetaRefused | MetaForbidden):
+                return MetaRefused()
+            if isinstance(who, MetaNoAnswer):
+                return who
         if not isinstance(listed, list):
             return listed
         types = tuple(t for raw in listed if (t := _meta_issue_type(raw)) is not None)
@@ -429,7 +469,7 @@ class JiraRestAdapter:
     async def whoami(self) -> str:
         """The platform's own Jira account, from Jira's /myself. Asked once."""
         if self._me is None:
-            response = await self._call("GET", "/myself")
+            response = await self._tried("GET", "/myself")
             if response.status_code != 200:
                 raise self._failure(response, "say which account the token is")
             body = _body(response)
@@ -523,6 +563,8 @@ class JiraRestAdapter:
         projects = [json_object(raw) for raw in json_list(body)]
         if not isinstance(body, list):
             raise JiraUnavailable("Jira gave projects that could not be read.")
+        if not projects and (problem := await self._key_problem()) is not None:
+            raise self._failure(problem, "list the projects")
         return [
             JiraProject(str(project["key"]), str(project["name"]))
             for project in projects
@@ -542,7 +584,10 @@ class JiraRestAdapter:
             raise JiraUnavailable("Jira gave search results that could not be read.")
         issues = [self._issue(raw) for raw in json_list(body.get("issues"))]
         if self.flavor == "cloud":
-            return SearchResult(issues, cut_off=body.get("isLast") is False)
+            more = body.get("isLast") is False
+            if not issues and not more and (problem := await self._key_problem()) is not None:
+                raise self._failure(problem, "search")
+            return SearchResult(issues, cut_off=more)
         total = body.get("total")
         return SearchResult(issues, cut_off=isinstance(total, int) and total > len(issues))
 
