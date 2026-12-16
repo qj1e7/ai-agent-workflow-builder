@@ -932,3 +932,17 @@ The round initial at the foot of the rail opens a menu: your name and roles, the
 Act as and the Admin role wait for ADR 0069 to be accepted. Until then this is only a sketch.
 
 New words: "Act as", "Back to me", "Acting as Bob, Approver.", "My notifications", "Help and tour", "Operator and Admin".
+
+## What changed since it last worked, 17 Dec 2026 (#516, step 3)
+
+A stopped run's page says what changed since the workflow last worked, so a person who isn't technical knows where to look. It sits last in the AI troubleshooter's card, under the answers and their button, so no button moves when it is read. The code works it out from the platform's records. No AI model has a part in it.
+
+- It names three kinds of change: a new version that went live, a connection that was changed (its address, account or key), and what the steps passed on. Each says when and who, where the platform recorded it.
+- How a new version's steps differ waits behind "More about this version".
+- With no change found, it says so and points at the other system. If something couldn't be checked, it says that instead, with why. It never calls an unknown "nothing changed".
+- A workflow that never finished a run has nothing to compare, and the page says so.
+- Everyone on the team reads the same lines. A test run doesn't have them, and neither do the side panel and the chat's card.
+
+Where to click: open the page of the FastAPI release check's stopped run, then set What changed to each choice. "As the cause says" follows Why it stopped.
+
+New words: "What changed since it last worked", "More about this version", "What we couldn’t check", "It last worked on 18 Nov, 08:00.", "Nothing we record changed since it last worked on 18 Nov, 08:00. Check the other system next.", "We found no change since it last worked on 18 Nov, 08:00, but we couldn’t check everything." and "This workflow hasn’t worked yet, so there’s no earlier run to compare."
