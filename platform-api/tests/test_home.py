@@ -1,7 +1,7 @@
 import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -317,8 +317,26 @@ async def test_an_approver_sees_a_run_waiting_for_their_yes_with_what_it_would_c
         "first_changes": [
             {"connector": "jira", "operation": "create_ticket", "title": "New release"}
         ],
+        "expires_at": "2026-11-05T02:14:00Z",
     }
     assert home["waiting_on_others"] == []
+
+
+async def test_a_request_sent_on_friday_at_16_00_ends_on_tuesday_at_16_00_wherever_it_waits(
+    lab: Lab,
+):
+    """ADR 0076, build step 1: two working days from Friday at 16:00 in the team's zone, which is
+    Singapore, on the run's approval and on both Needs you rows."""
+    lab.h.clock["now"] = datetime(2026, 11, 6, 8, 0, tzinfo=UTC)
+    tuesday = "2026-11-10T08:00:00Z"
+    await waiting_run(lab, await workflow(lab), by="carol")
+    await lab.setups.send(ASK, "dep_1")
+
+    bob = await lab.home("bob")
+    (run,), (deploy,) = bob["approvals"], bob["deploy_approvals"]
+    page = (await lab.call("bob", "GET", f"/api/v1/approvals/{run['approval_id']}")).json()
+
+    assert (run["expires_at"], deploy["expires_at"], page["expires_at"]) == (tuesday,) * 3
 
 
 async def test_a_run_whose_starter_left_the_list_names_no_one(lab: Lab):
@@ -825,6 +843,7 @@ async def test_a_set_up_approval_is_in_needs_you_for_each_approver_who_may_decid
             "made_by_name": None,
             "use_case_id": None,
             "sent_at": bob["deploy_approvals"][0]["sent_at"],
+            "expires_at": "2026-11-05T02:14:00Z",
             "link": f"/deploy-approvals/{request.id}",
         }
     ]

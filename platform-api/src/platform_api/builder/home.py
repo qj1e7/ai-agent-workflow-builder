@@ -54,6 +54,10 @@ LISTED = 50
 NAME_SHOWN = 80
 NEEDS_LISTS = ("approvals", "stopped", "declined", "questions_for_me")
 WAITING_LIST = "waiting_on_others"
+ENDS = (
+    "When the request ends if nobody answers, two working days after it was sent (ADR 0076). "
+    "Nothing is written and nothing goes live then."
+)
 NEXT = "Pass it as `after` to read the next page. Null when every row has been sent."
 
 
@@ -79,6 +83,9 @@ class ApprovalItem(WireModel):
     step_label: str
     changes: int = Field(description="How many changes the run would write.")
     first_changes: list[ChangeLine] = Field(description="The first few of them.")
+    expires_at: datetime | None = Field(
+        description=f"{ENDS} Null for a request made before requests could end."
+    )
 
 
 class ConfirmationItem(WireModel):
@@ -188,6 +195,7 @@ class DeployApprovalItem(WireModel):
         default=None, description="The workflow it belongs to. Null when it is not known."
     )
     sent_at: datetime
+    expires_at: datetime | None = Field(description=ENDS)
     link: str = Field(description="Its approval page, as the Teams card opens it.")
 
 
@@ -540,6 +548,7 @@ def _approval(ask: Ask, names: dict[UserId, str]) -> ApprovalItem:
         step_label=ask.step_label,
         changes=ask.changes,
         first_changes=[_change(c) for c in ask.first_changes],
+        expires_at=ask.expires_at,
     )
 
 
@@ -629,6 +638,7 @@ def _set_up(
         made_by_name=maker,
         use_case_id=None if subject is None else subject.use_case_id,
         sent_at=request.created_at,
+        expires_at=request.expires_at,
         link=deploy_link(request.id),
     )
 

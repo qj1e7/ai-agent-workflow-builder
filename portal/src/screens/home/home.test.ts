@@ -612,7 +612,13 @@ describe('each row of Needs you in a few words', () => {
   })
 
   it('says a request needs your yes, amber, as the Approver’s row does in the sketch', () => {
-    expect(lineOf(approval, NOW)).toEqual({ tone: 'wait', subject: 'Software watchlist', rest: 'needs your approval', short: 'needs your approval' })
+    expect(lineOf(approval, SAME_DAY)).toEqual({ tone: 'wait', subject: 'Software watchlist', rest: 'needs your approval, ends tomorrow at 10:14', short: 'needs your approval' })
+  })
+
+  it('says nothing about an end for a request from before requests ended (ADR 0076)', () => {
+    const [run] = BOB.approvals
+    const old = needsOf({ ...BOB, approvals: [{ ...run!, expires_at: null }] }).shown.find((need) => need.kind === 'approval') as Need
+    expect(lineOf(old, SAME_DAY).rest).toBe('needs your approval')
   })
 
   it('names a connection that doesn’t work in red, and a key that runs out with its day, amber', () => {
@@ -669,7 +675,7 @@ describe('a deploy approval waiting for this person’s yes', () => {
   it('says whose draft it is in the approval page’s words, and its one button opens the approval page', () => {
     const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'deploy') as Need
     expect(wordsOf(setup, NOW)).toMatchObject({ tone: 'wait', title: 'Release check', meta: 'Deploy to live, from Carol’s draft' })
-    expect(lineOf(setup, NOW)).toEqual({ tone: 'wait', subject: 'Release check', rest: 'needs your approval to go live', short: 'needs your approval' })
+    expect(lineOf(setup, new Date('2026-11-18T10:00:00+08:00'))).toEqual({ tone: 'wait', subject: 'Release check', rest: 'needs your approval to go live, ends tomorrow at 9:03', short: 'needs your approval' })
     const change = { ...setup, item: { ...(setup as Extract<Need, { kind: 'deploy' }>).item, name: 'a change to Release check' } } as Need
     expect(lineOf(change, NOW).subject, 'a row starts with a capital, as a change’s name doesn’t (walk 4, minor 16)').toBe('A change to Release check')
     expect(actionsOf(setup)).toEqual([{ kind: 'open', label: 'Review and decide', to: row?.link }])

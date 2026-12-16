@@ -1,7 +1,7 @@
 """What Home answers to bob, who may decide a run alice started, to alice, whose run waits and whose
 other run stopped, and to someone on a team with no workflows yet."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from platform_api.builder.home import (
     AddressItem,
@@ -70,6 +70,7 @@ def home_for_bob() -> HomeOut:
                 first_changes=[
                     ChangeLine(connector="jira", operation="create_ticket", title=TICKET_TITLE)
                 ],
+                expires_at=SUCCESS.t0 + timedelta(days=2),
             )
         ],
         approvals_total=1,
@@ -109,6 +110,7 @@ def home_for_bob() -> HomeOut:
                 kind="draft",
                 made_by_name="Carol",
                 sent_at=SENT,
+                expires_at=SENT + timedelta(days=2),
                 link=deploy_link(ApprovalId(APPROVAL_ID)),
             )
         ],

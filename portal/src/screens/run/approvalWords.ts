@@ -1,6 +1,6 @@
 import { connectorLabel } from '../../api/labels'
 import type { ApprovalActionView, ApprovalStepView, ApprovalView, Refusal, WriteActionView } from '../../api/types'
-import { runWhen } from '../workflows/times'
+import { endsWhen, runWhen } from '../workflows/times'
 import type { Standing } from './decision'
 import { andList, count, LOST_TAIL, sentence, settledWhen, stageWords, UNSENT_WORDS, type NameOf, type StageFacts, type StageTone } from './words'
 
@@ -16,6 +16,12 @@ export function approvalTitle(actions: readonly Pick<WriteActionView, 'connector
   const where = new Set(actions.map((action) => connectorLabel(action.connector)))
   return `Write ${count(actions.length, 'change')}${where.size === 1 ? ` in ${[...where].join('')}` : ''}`
 }
+
+const IF_NOBODY_ANSWERS = { run: 'nothing is written', deploy: 'nothing goes live' } as const
+
+/** When a waiting request ends by itself, and what that means (ADR 0076). Null for a request made before requests ended. */
+export const endsLine = (expiresAt: string | null, of: keyof typeof IF_NOBODY_ANSWERS, now: Date): string | null =>
+  expiresAt === null ? null : `Ends ${endsWhen(expiresAt, now)}. If nobody answers, ${IF_NOBODY_ANSWERS[of]}.`
 
 /** "Approval, from Alice’s FastAPI release check": whose workflow asks. */
 export function kindWords(approval: Pick<ApprovalView, 'owner' | 'use_case_name'>, nameOf: NameOf): string {

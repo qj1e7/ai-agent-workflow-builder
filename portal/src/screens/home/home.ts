@@ -6,7 +6,7 @@ import { count, declineTail, factsOf, stageWords, withCurrentNames } from '../ru
 import { requestKindWords, requestPath } from '../workflows/requests'
 import { movedHeadline, notFoundHeadline, softwarePath } from '../software/software'
 import { liveCheckLine, START_AGAIN, stopLead } from '../liveCheckWords'
-import { lineWhen, OPEN_IN_N8N, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
+import { endsWhen, lineWhen, OPEN_IN_N8N, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
 import type { PanelItem } from '../../ui/sidePanel'
 import { TEST_AGAIN } from '../run/testAgain'
 
@@ -198,8 +198,6 @@ function approvalWords(item: ApprovalItem, now: Date): ItemWords {
 const startsAWord = (name: string): string => (/^an? (change|fix)\b/.test(name) ? upperFirst(name) : name)
 
 /** A drafted workflow's deploy approval, in the page's own words, as the Approvers who can say yes read it. */
-const NEEDS_YOUR_YES_TO_GO_LIVE = 'needs your approval to go live'
-
 function deployWords(item: DeployApprovalItem): ItemWords {
   return { tone: 'wait', title: item.name, meta: deployTitle(item.kind, item.sent_by_name, item.made_by_name ?? null), lines: [], note: null, why: null }
 }
@@ -455,6 +453,8 @@ function connectionLine(item: ConnectionItem, now: Date): NeedLine {
 /** A run's stage words after its name, as a row and the strip write them: "FastAPI release check stopped". */
 const afterName = (words: string): string => words.charAt(0).toLowerCase() + words.slice(1)
 
+const andEnds = (expiresAt: string | null, now: Date): string => (expiresAt === null ? '' : `, ends ${endsWhen(expiresAt, now)}`)
+
 export function lineOf(need: Need, now: Date): NeedLine {
   switch (need.kind) {
     case 'stopped': {
@@ -462,9 +462,9 @@ export function lineOf(need: Need, now: Date): NeedLine {
       return line('err', need.item.use_case_name, `${stopped} ${atWhen(need.item.stopped_at, now)}`, stopped)
     }
     case 'approval':
-      return line('wait', need.item.use_case_name, 'needs your approval')
+      return line('wait', need.item.use_case_name, `needs your approval${andEnds(need.item.expires_at, now)}`, 'needs your approval')
     case 'deploy':
-      return line('wait', startsAWord(need.item.name), NEEDS_YOUR_YES_TO_GO_LIVE, 'needs your approval')
+      return line('wait', startsAWord(need.item.name), `needs your approval to go live${andEnds(need.item.expires_at, now)}`, 'needs your approval')
     case 'connection':
       return connectionLine(need.item, now)
     case 'address':

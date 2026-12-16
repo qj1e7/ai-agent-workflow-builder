@@ -49,6 +49,7 @@ class Ask:
     step_label: str
     changes: int
     first_changes: tuple[Change, ...]
+    expires_at: datetime | None
 
 
 type Because = Literal["started", "retried", "owns", "decided_earlier"]
@@ -171,6 +172,7 @@ def _waiting_or_ask(run: OpenRun, viewer: Principal) -> Ask | Waiting | None:
             step_label=request.policy.steps[step].label,
             changes=len(proposal.actions),
             first_changes=_changes(proposal),
+            expires_at=request.expires_at,
         )
     if viewer.user_id in request.parties or reason is Refusal.DECIDED_EARLIER_STEP:
         return Waiting(_facts(run.record), step, steps, _because(run.record, viewer.user_id))
