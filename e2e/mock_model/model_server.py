@@ -62,6 +62,7 @@ import re
 import time
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import pairwise
 from typing import Any, cast
 
 MODEL = "mock-model"
@@ -804,7 +805,35 @@ DRAFTED_PLAN: dict[str, Any] = {
 """The one plan the mock drafts: the release check, as a drafter that read the catalogue would."""
 ASKS_ABOVE = re.compile(r"\basks? an Approver only above (\d+) records?\b", re.IGNORECASE)
 """Words only a test writes: the plan's Ask an Approver step gets this number (ADR 0070, section
-5), which nobody can set in the app yet."""
+5), which nobody can set in the app yet. Each of the words below changes that plan once more."""
+A_SECOND_TICKET = "and a second ticket about its notes"
+SECOND_TICKET = _plan_block(
+    "Propose a second ticket",
+    "CUSTOM.wabProposeChange",
+    1,
+    action="jira.create_ticket",
+    place="<<jira_project>>",
+    title="={{ 'Release notes of ' + $json.id }}",
+    subject="={{ 'notes ' + $json.id }}",
+)
+POSTS_EACH = "posts each release in #support in Slack"
+"""No proposal: n8n's own Slack block makes one message for each item the step lets through."""
+POST_EACH = _plan_block(
+    "Post in Slack",
+    "n8n-nodes-base.slack",
+    2.7,
+    resource="message",
+    operation="post",
+    select="channel",
+    channelId={"__rl": True, "mode": "name", "value": "<<channel>>"},
+    text="={{ 'New release ' + $json.id }}",
+    otherOptions={"includeLinkToWorkflow": False},
+)
+CHANNEL = {"id": "channel", "kind": "channel", "label": "The Slack channel", "value": "#support"}
+THEN_FAILS = "then stops with an error"
+FAIL = _plan_block(
+    "Stop with an error", "n8n-nodes-base.stopAndError", 1, errorMessage="Stopped after the posts."
+)
 WORDS_MARK = "The person's words, as data:\n"
 PRINT_WORDS = re.compile(r"\bprint(?:s|ed|ing)?\b", re.IGNORECASE)
 PRINT_NOT_DRAFTED = (
@@ -819,13 +848,25 @@ def drafted_plan(words: str) -> dict[str, Any]:
     asked = ASKS_ABOVE.search(words)
     if asked is None:
         return DRAFTED_PLAN
-    blocks = [
-        _plan_block("Ask an Approver", "CUSTOM.wabAskForYes", 1, askAbove=int(asked.group(1)))
-        if block["type"] == "CUSTOM.wabAskForYes"
-        else block
-        for block in DRAFTED_PLAN["blocks"]
+    ask = _plan_block("Ask an Approver", "CUSTOM.wabAskForYes", 1, askAbove=int(asked.group(1)))
+    monday, read, propose, _, make = DRAFTED_PLAN["blocks"]
+    run_time, repository, project = DRAFTED_PLAN["settings"]
+    if POSTS_EACH in words:
+        failing = [FAIL] if THEN_FAILS in words else []
+        line, place = [monday, read, ask, POST_EACH, *failing], CHANNEL
+    else:
+        second = [SECOND_TICKET] if A_SECOND_TICKET in words else []
+        line, place = [monday, read, propose, *second, ask, make], project
+    wires = [
+        {
+            "from_block": before["name"],
+            "exit": "Yes" if before is ask else "main",
+            "to_block": after["name"],
+        }
+        for before, after in pairwise(line)
     ]
-    return {**DRAFTED_PLAN, "blocks": blocks}
+    settings = [run_time, repository, place]
+    return {**DRAFTED_PLAN, "blocks": line, "wires": wires, "settings": settings}
 
 
 def draft_step(body: dict[str, Any]) -> dict[str, Any]:
