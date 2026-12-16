@@ -36,6 +36,7 @@ from platform_api.orchestration.n8n_calls import (
 from platform_api.orchestration.recorded_samples import RecordedSamples, Sample, record_run
 from platform_api.orchestration.workflow_check import (
     ERROR_WORKFLOW,
+    may_have_read,
     pin_for_tests,
     skipped_in_tests,
 )
@@ -1861,6 +1862,7 @@ def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExec
     block = record.failed_block or (named[0] if named else None)
     waited = block is not None and record.ran.get(str(block.get("name"))) == "waiting"
     own = None if end != "error" or not record.failed_with else own_error(record.failed_with, block)
+    worked = {name for name, status in record.ran.items() if status == "success"}
     return FailedExecution(
         execution_id,
         _facts(record),
@@ -1871,6 +1873,7 @@ def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExec
         waited,
         end,
         own,
+        record.workflow is not None and may_have_read(record.workflow, worked),
     )
 
 

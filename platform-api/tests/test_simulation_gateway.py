@@ -476,13 +476,14 @@ def test_a_place_not_found_is_refused_for_every_source_as_the_live_read_refuses_
     assert (missing.status_code, missing.json()) == (422, {"detail": SOURCE_NOT_FOUND})
 
 
-def test_mock_github_failing_is_a_try_again() -> None:
-    gateway = Gateway(github=FakeGitHub(ReadFailed("GitHub has no repository a/b.")))
+def test_mock_github_failing_is_a_try_again_in_words_the_block_shows() -> None:
+    """As our API answers a read whose source is down, so the block shows why (#554)."""
+    gateway = Gateway(github=FakeGitHub(ReadFailed("GitHub didn’t answer.")))
     with gateway.client:
         gateway.run(scenario({"Read releases": {"serve": "mock"}}))
         answer = gateway.call("calls/read", READ)
-        assert answer.status_code == 503
-        assert answer.json()["detail"] == "GitHub has no repository a/b."
+        assert answer.status_code == 424
+        assert answer.json()["detail"] == "GitHub didn’t answer."
 
 
 def test_a_block_the_scenario_cannot_answer_is_refused(gw: Gateway) -> None:

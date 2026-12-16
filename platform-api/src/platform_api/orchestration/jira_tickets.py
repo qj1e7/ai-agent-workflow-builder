@@ -20,9 +20,9 @@ from platform_api.orchestration.n8n_calls import (
     READ_LIMIT,
     CutOff,
     NodeOption,
-    ReadFailed,
     ReadRefused,
     SourceRead,
+    no_answer,
     refuses,
 )
 from platform_api.orchestration.write_actions import Json
@@ -134,7 +134,8 @@ class JiraTickets:
             page = await self._jira.jql(jql, READ_LIMIT)
         except JiraError as error:
             if not refuses(error.status):
-                return ReadFailed(str(error))
+                log.warning("Jira did not answer a Read block in %s: %s", place, error)
+                return no_answer("Jira", error.status)
             log.warning("Jira refused a Read block's query in %s: %s", place, error)
             return ReadRefused(QUERY_REFUSED.format(project=place))
         items = [self._item(issue) for issue in page.issues if issue.project == place]

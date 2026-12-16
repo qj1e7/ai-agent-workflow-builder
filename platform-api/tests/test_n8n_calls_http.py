@@ -21,6 +21,7 @@ from platform_api.orchestration.n8n_calls import (
     ReadCall,
     RecordCall,
     Recorded,
+    TryLater,
     Waiting,
     WouldMake,
     WriteAnswer,
@@ -74,6 +75,9 @@ TWO_OF_THREE = WriteAnswer(
     ),
 )
 
+GITHUB_DOWN = TryLater("GitHub didn’t answer.", shown=True)
+"""A block shows only a 4xx answer's words, and n8n tries again after any error (api.ts)."""
+
 CASES = [
     pytest.param("/calls/read", READ, {}, None, 401, id="no-key"),
     pytest.param("/calls/read", READ, {"X-Wab-Node-Key": "wrong"}, None, 401, id="wrong-key"),
@@ -90,6 +94,7 @@ CASES = [
     pytest.param("/calls/read", READ, NODE_KEY, ANOTHER_EXECUTION, 409, id="read-another"),
     pytest.param("/calls/read", READ, NODE_KEY, unknown("place", "x"), 422, id="read-unknown"),
     pytest.param("/calls/read", READ, NODE_KEY, BUSY, 503, id="read-busy"),
+    pytest.param("/calls/read", READ, NODE_KEY, GITHUB_DOWN, 424, id="read-source-down"),
     pytest.param("/calls/agent", AGENT, NODE_KEY, None, 200, id="agent"),
     pytest.param(
         "/calls/agent",

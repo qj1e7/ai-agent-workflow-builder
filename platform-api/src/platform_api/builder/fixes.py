@@ -48,6 +48,7 @@ from platform_api.builder.checks_before_deploy import ASK_NOW, Check, checks_wai
 from platform_api.builder.deploys import AFTER_THE_MOVE, NEXT, Deploy, Deploys, Pressing, Stop
 from platform_api.builder.drafted_settings import (
     PLACEHOLDER,
+    Asking,
     SettingNow,
     Source,
     Sources,
@@ -131,6 +132,7 @@ from platform_api.orchestration import (
     Declined,
     DeployApprovals,
     DeployAsk,
+    DrafterFacts,
     ExplainReworded,
     FixAccepted,
     FixAsked,
@@ -619,6 +621,24 @@ def fix_state(row: FixRow, now: datetime) -> FixState:
     if row.handed_back_at is not None or now >= row.ends_by:
         return "handed_back"
     return "drafting"
+
+
+def _a_place_stood_in_the_way(row: FixRow) -> bool:
+    """Whether the fix was refused for changing a place, which only a person may change. A fix
+    starts only from a broken setting or a missing field, so no other hand-back is about one. An
+    older hand-back kept no more than that the fix was refused."""
+    return row.handed_back_why == "widened" and row.refused_by in (
+        None,
+        "changes_a_persons_setting",
+    )
+
+
+def _offers_only_its_own(shown: Asking, setting: SettingNow) -> bool:
+    return (
+        bool(shown.choices)
+        and shown.typed is None
+        and all(choice.value == setting.value for choice in shown.choices)
+    )
 
 
 def said(row: FixRow, state: FixState) -> str:
@@ -1633,13 +1653,13 @@ class Fixes:
         if (answer.choice is None) == (answer.typed is None):
             return Refused(NO_QUESTION)
         ran = await self._ran(row)
-        asked = None if ran is None else await self._question(row, ran)
+        facts = await self._drafted.drafter_facts()
+        asked = None if ran is None else await self._question(row, ran, facts)
         if ran is None or asked is None or asked.id != answer.setting:
             return Refused(NO_QUESTION)
         if await self._stale(row):
             await self._drop(fix_id, "stale")
             return Refused(STALE)
-        facts = await self._drafted.drafter_facts()
         read = read_answer(asked, facts, choice=answer.choice, typed=answer.typed)
         if isinstance(read, Unread):
             return Refused(read.words)
@@ -2219,16 +2239,21 @@ class Fixes:
         answer = await self._wordings.reword(asked)
         return answer.text if isinstance(answer, ExplainReworded) else None
 
-    async def _question(self, row: FixRow, ran: VersionPlan) -> SettingNow | None:
+    async def _question(
+        self, row: FixRow, ran: VersionPlan, facts: DrafterFacts
+    ) -> SettingNow | None:
         """The one place a handed-back fix asks for: one only a person fills, in the blocks the
-        cause named, else where the run stopped."""
+        cause named, else where the run stopped. None when no other place could help (#554)."""
         if fix_state(row, self._db.clock()) != "handed_back" or row.stored_at is not None:
+            return None
+        if not _a_place_stood_in_the_way(row):
             return None
         part = await self._failed_part(row)
         settings = settings_of(ran.plan, ran.sources)
         for planned in ran.plan.settings:
             if planned.kind in ASKED_KINDS and any(p.block in part for p in planned.fills):
-                return next(s for s in settings if s.id == planned.id)
+                setting = next(s for s in settings if s.id == planned.id)
+                return None if _offers_only_its_own(asking(setting, facts), setting) else setting
         return None
 
     async def _failed_part(self, row: FixRow) -> set[str]:
@@ -2262,9 +2287,10 @@ class Fixes:
         question = None
         if state == "handed_back":
             ran = await self._ran(row)
-            asked = None if ran is None else await self._question(row, ran)
+            facts = await self._drafted.drafter_facts()
+            asked = None if ran is None else await self._question(row, ran, facts)
             if asked is not None:
-                shown = asking(asked, await self._drafted.drafter_facts())
+                shown = asking(asked, facts)
                 question = FixQuestionView(
                     setting=asked.id,
                     key=shown.key,

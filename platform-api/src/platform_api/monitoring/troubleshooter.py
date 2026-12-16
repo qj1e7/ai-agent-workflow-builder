@@ -408,12 +408,13 @@ def source_advice(stop: SourceStop) -> Advice:
             suggestion=f"Check that the workflow names the right one and that it still exists on "
             f"{source}, then start a new run.",
         )
+    reader = "the platform" if stop.delay == "outage" else "n8n"
     return Advice(
         explanation=headline(stop),
         likely_cause=CAUSES[stop.delay],
         suggested_action="retry",
         suggestion="Retry the run in a few minutes. If it stops here again, check that "
-        f"{source} is up and that n8n can reach it.",
+        f"{source} is up and that {reader} can reach it.",
     )
 
 
@@ -696,6 +697,7 @@ The cause only says what the run met, and the rule table beside it says what to 
 SOURCE_KINDS: Final[Mapping[Delay, FailureKind]] = {
     "no_answer": "no_answer",
     "cut_off": "no_answer",
+    "outage": "no_answer",
     "unreachable": "no_answer",
     "refused": "refused",
     "not_found": "not_found",

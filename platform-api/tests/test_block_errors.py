@@ -87,6 +87,32 @@ async def test_n8n_s_own_record_says_whether_a_block_failed_on_its_own_error(cas
     assert failed.own_error == given["own_error"]
 
 
+@pytest.mark.parametrize(
+    ("earlier", "status", "may"),
+    [
+        (("n8n-nodes-base.github", 1.1), "success", True),
+        (("n8n-nodes-base.github", 1.1), "error", False),
+        (("n8n-nodes-base.httpRequest", 4.2), "success", True),
+        (("n8n-nodes-base.aBlockNobodyClassed", 1), "success", True),
+        (("n8n-nodes-base.set", 3.4), "success", False),
+        (("n8n-nodes-base.scheduleTrigger", 1.2), "success", False),
+        (("CUSTOM.wabRead", 1), "success", False),
+    ],
+)
+async def test_n8n_s_record_says_whether_its_own_blocks_may_have_read_before_the_stop(
+    earlier: tuple[str, float], status: str, may: bool
+):
+    """#554: "Stopped before it read anything" showed after n8n's GitHub block had read. Our own
+    block's read is in the platform's record of its calls, so it isn't counted here."""
+    case = spike_cases()["x-http-expr-missing-node"]
+    record = record_of(case["block"], case["error"])
+    node_type, version = earlier
+    before = {"name": "Before", "type": node_type, "typeVersion": version, "parameters": {}}
+    record["workflowData"]["nodes"].append(before)
+    record["data"]["resultData"]["runData"]["Before"] = [{"executionStatus": status}]
+    assert (await failed_in(record)).may_have_read == may
+
+
 async def test_a_code_block_s_unnamed_error_is_its_own_only_when_n8n_checked_what_it_returned():
     """n8n names no error it raised itself (UserError), so the name alone can't tell them apart.
     Its check of what the code returned is in the code (spike case code-bad-return, and the

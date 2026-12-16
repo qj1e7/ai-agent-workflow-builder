@@ -20,9 +20,10 @@ method keeps n8n's own 300 s, and a block may set a limit of its own."""
 
 NOTHING_READ_YET: Final = "Stopped before it read anything."
 
-type Delay = Literal["no_answer", "refused", "cut_off", "unreachable", "not_found"]
-"""What went wrong with the connection, as far as n8n's words for it tell, or that the source has
-no such place, as our platform's words for a Read block say (`not_found_words`)."""
+type Delay = Literal["no_answer", "refused", "cut_off", "unreachable", "not_found", "outage"]
+"""What went wrong with the connection, as far as n8n's words for it tell. Our platform's words
+for a Read block say the last two: the source has no such place (`not_found_words`), or it didn't
+answer our platform (`no_answer_words`)."""
 
 N8N_DELAYS: Final[Mapping[str, Delay]] = {
     "The connection was aborted, perhaps the server is offline": "no_answer",
@@ -49,6 +50,7 @@ _HAPPENED: Final[Mapping[Delay, str]] = {
     "cut_off": "closed the connection",
     "unreachable": "could not be reached",
     "not_found": "can’t find {place}",
+    "outage": "didn’t answer",
 }
 CAUSES: Final[Mapping[Delay, str]] = {
     "no_answer": "Nothing came back in that time, so it may be down, busy or out of reach.",
@@ -63,6 +65,7 @@ CAUSES: Final[Mapping[Delay, str]] = {
     "not_found": (
         "The workflow may name the wrong one, or it may have been renamed, deleted or made private."
     ),
+    "outage": "It may be down or busy, so a retry may work.",
 }
 """The likely cause, from what n8n's words show and no further."""
 
@@ -125,6 +128,25 @@ def not_found_in(message: str | None) -> tuple[str, str] | None:
     return None if found is None else (found.group("source"), found.group("place"))
 
 
+def no_answer_words(source: str) -> str:
+    """What our platform answers a block whose source was down or out of reach. The block shows
+    them in n8n, and `no_answer_in` reads them back from n8n's record."""
+    return f"{source} didn’t answer."
+
+
+def limited_words(source: str) -> str:
+    return f"{source} is limiting how often we can ask it. Try again later."
+
+
+OUTAGE_SOURCES: Final = ("GitHub", "Jira", "Confluence")
+"""The sources our platform reads for a block. Only these are read back as an outage."""
+
+
+def no_answer_in(message: str | None) -> str | None:
+    """The source, when the words are our platform's for one that didn't answer."""
+    return next((s for s in OUTAGE_SOURCES if message == no_answer_words(s)), None)
+
+
 def headline(stop: SourceStop) -> str:
     """One sentence: the source, what went wrong, the block and the tries."""
     source = stop.source or SOURCE_UNKNOWN
@@ -144,7 +166,8 @@ _READ: Final = re.compile(
     r"|(?P<refused>refused the connection)"
     r"|(?P<cut_off>closed the connection)"
     r"|(?P<unreachable>could not be reached)"
-    r"|(?P<not_found>can['’]t find (?P<place>\S+?)))"
+    r"|(?P<not_found>can['’]t find (?P<place>\S+?))"
+    r"|(?P<outage>didn['’]t answer))"
     r', so ["“](?P<block>.+)["”] stopped(?: after (?P<tries>[0-9]+) tries)?\. '
 )
 
@@ -160,10 +183,12 @@ def read_stop(message: str) -> SourceStop | None:
     source = found.group("source")
     if delay == "not_found" and source not in NOT_FOUND_SOURCES:
         return None
+    if delay == "outage" and source not in OUTAGE_SOURCES:
+        return None
     count, unit = found.group("count"), found.group("unit")
     per = {"second": 1000, **dict(_UNITS)}
     limit = None if count is None else round(float(count) * per[unit])
-    if delay not in ("no_answer", "not_found"):
+    if delay not in ("no_answer", "not_found", "outage"):
         limit = REQUEST_LIMIT_SECONDS * 1000
     return SourceStop(
         None if source == SOURCE_UNKNOWN else source,

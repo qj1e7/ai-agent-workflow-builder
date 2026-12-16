@@ -263,6 +263,7 @@ REFUSALS: dict[int | str, dict[str, Any]] = {
     404: error_response("The source has no such place, as a repository GitHub doesn't have"),
     409: error_response("The run has stopped, or another execution carries it"),
     422: error_response("The block names something our platform does not allow"),
+    424: error_response("The source didn't answer, as when GitHub is down. Try the call again"),
     503: {"model": RetryOut, "description": "Try the same call again soon"},
 }
 
@@ -292,8 +293,11 @@ def _answered(
             return TellOut(status=status, line=line)
         case Refused(status, detail):
             return JSONResponse(status_code=status, content={"detail": detail})
-        case TryLater(detail):
-            return JSONResponse(status_code=503, content=RetryOut(detail=detail).model_dump())
+        case TryLater(detail, shown=True) as later:
+            return JSONResponse(status_code=later.status, content={"detail": detail})
+        case TryLater(detail) as later:
+            retry = RetryOut(detail=detail).model_dump()
+            return JSONResponse(status_code=later.status, content=retry)
 
 
 async def _call(calls: NodeCalls, body: _From, work: Work) -> AnswerOut | JSONResponse:

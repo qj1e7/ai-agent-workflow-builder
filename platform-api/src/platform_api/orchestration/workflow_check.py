@@ -22,7 +22,7 @@ import json
 import re
 import unicodedata
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
@@ -47,6 +47,7 @@ from platform_api.orchestration.node_classes import (
     BlockKind,
     Off,
     OffBecause,
+    OnType,
     Runs,
     Use,
 )
@@ -954,6 +955,24 @@ def pin_for_tests(document: Mapping[str, Any]) -> dict[str, Any]:
 def skipped_in_tests(document: Mapping[str, Any]) -> list[str]:
     """Each block a test run skips by its pin, in the document's order."""
     return _run_for_real(document)
+
+
+def may_have_read(document: Mapping[str, Any], ran: Collection[str]) -> bool:
+    """Whether one of n8n's own blocks in `ran` may have read something: any but its triggers and
+    the blocks that only route or reshape what they are given. The answer is yes for a block the
+    class file doesn't know, so a stop never says nothing was read when something may have been."""
+    nodes = document.get("nodes")
+    for node in cast(list[object], nodes if isinstance(nodes, list) else []):
+        if not isinstance(node, Mapping):
+            continue
+        block = cast(Mapping[str, Any], node)
+        node_type = str(block.get("type"))
+        if block.get("name") not in ran or _ours(node_type):
+            continue
+        entry = NODE_CLASSES.entry(node_type)
+        if not isinstance(entry, OnType) or entry.block not in QUIET_IN_TESTS:
+            return True
+    return False
 
 
 def _run_for_real(document: Mapping[str, Any]) -> list[str]:

@@ -18,6 +18,7 @@ of Confluence's words.
 import asyncio
 import base64
 import html
+import logging
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -34,9 +35,12 @@ from platform_api.orchestration.n8n_calls import (
     ReadFailed,
     ReadItems,
     ReadRefused,
+    no_answer,
     refuses,
 )
 from platform_api.settings import ConfluencePage, ConfluenceSettings
+
+log = logging.getLogger(__name__)
 
 type Sleep = Callable[[float], Awaitable[None]]
 type ConfluenceReach = Literal["working", "token_refused", "not_answering"]
@@ -446,7 +450,12 @@ class ConfluencePages:
         try:
             read = await self.read_page(page_id)
         except ConfluenceError as error:
-            return ReadRefused(str(error)) if refuses(error.status) else ReadFailed(str(error))
+            if refuses(error.status):
+                return ReadRefused(str(error))
+            if isinstance(error, ConfluenceRefused):
+                return ReadFailed(str(error))
+            log.warning("Confluence did not answer a Read block for page %s: %s", page_id, error)
+            return no_answer("Confluence", error.status)
         if read is None:
             return ReadRefused(f"Confluence has no page {page_id} now.")
         return [

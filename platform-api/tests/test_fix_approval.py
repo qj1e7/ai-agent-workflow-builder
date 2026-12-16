@@ -1094,6 +1094,33 @@ async def test_a_new_version_of_the_workflow_drops_a_fix_that_still_waits(fix_la
 # The hand-back
 
 
+@pytest.mark.parametrize("why", ["gave_up", "no_progress", "not_replayed", "no_answer"])
+async def test_a_hand_back_about_no_place_asks_for_none(fix_lab: FixLab, why: str):
+    """#554: a mistake in a ticket's title asked "Which Jira project should it use?"."""
+    fix_lab.records.stopped_at = READ
+    await fix_lab.set_up_and_stop()
+    fix_id = (await fix_lab.ask())["fix_id"]
+    data = {"fix_id": fix_id, "why": why}
+    await fix_lab.internal("/events", {"kind": "fix_handed_back", "data": data})
+    assert (await fix_lab.view(fix_id))["question"] is None
+    answered = await fix_lab.call(
+        "carol",
+        "POST",
+        f"/api/v1/fixes/{fix_id}/answers",
+        {"setting": "repository", "typed": "langchain-ai/langgraph-py"},
+    )
+    assert answered.status_code == 409, "nothing was asked, so no answer is taken"
+
+
+async def test_a_hand_back_never_offers_only_the_project_in_use(fix_lab: FixLab):
+    """#554: the one choice was the project the workflow already used."""
+    await fix_lab.set_up_and_stop()
+    fix_id = (await fix_lab.ask())["fix_id"]
+    data = {"fix_id": fix_id, "why": "widened"}
+    await fix_lab.internal("/events", {"kind": "fix_handed_back", "data": data})
+    assert (await fix_lab.view(fix_id))["question"] is None
+
+
 async def test_a_hand_back_asks_for_the_setting_a_fix_may_not_change(fix_lab: FixLab):
     fix_lab.records.stopped_at = READ
     await fix_lab.set_up_and_stop()
@@ -1598,10 +1625,10 @@ async def test_an_answered_hand_back_shows_the_platform_s_own_cause_not_the_refu
     refused = {
         "version": fixed(fix_lab.stopped()).model_dump(mode="json"),
         "cause": CAUSE,
-        "widened_by": "adds_a_write",
+        "widened_by": "changes_a_persons_setting",
     }
     assert (await fix_lab.internal("/refusals", refused)).status_code == 204
-    data = {"fix_id": fix_id, "why": "widened", "widened_by": "adds_a_write"}
+    data = {"fix_id": fix_id, "why": "widened", "widened_by": "changes_a_persons_setting"}
     noted = await fix_lab.internal("/events", {"kind": "fix_handed_back", "data": data})
     assert noted.json() == {"refused": None}, noted.text
     answered = await fix_lab.call(
