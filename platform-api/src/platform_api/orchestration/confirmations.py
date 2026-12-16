@@ -25,8 +25,11 @@ from platform_api.shared import Principal, Role, UserId, may_change_settings
 
 ConfirmationId = NewType("ConfirmationId", str)
 
-type Area = Literal["people", "model", "approval", "systems"]
+type Area = Literal["people", "model", "approval", "systems", "downloads"]
+"""What a line of the settings history is about. `downloads` names who took a file, so it counts
+apart from the changes."""
 HISTORY_SHOWN = 50
+"""How many lines of each area the settings history shows, so a busy one hides no other's."""
 
 LOCK_PEOPLE = "LOCK TABLE orchestration.people IN SHARE ROW EXCLUSIVE MODE"
 """The lock every change to people and roles takes, and every save or decision of a model
@@ -402,12 +405,12 @@ class ConfirmationStore:
     async def changes(
         self, uow: UnitOfWork, area: Area | None = None, limit: int = HISTORY_SHOWN
     ) -> list[SettingsChange]:
+        """The newest lines of each area, or of one, at most `limit` of each. Newest first."""
         rows = await (
             await uow.conn.execute(
-                "SELECT changed_at, area, changed_by, confirmed_by, confirmation_id, summary, "
-                "changed_by_real, confirmed_by_real "
-                "FROM orchestration.settings_changes "
-                "WHERE %s::text IS NULL OR area = %s ORDER BY id DESC LIMIT %s",
+                "SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY area ORDER BY id DESC)"
+                " AS place FROM orchestration.settings_changes) c "
+                "WHERE (%s::text IS NULL OR area = %s) AND place <= %s ORDER BY id DESC",
                 (area, area, limit),
             )
         ).fetchall()

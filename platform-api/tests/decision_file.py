@@ -13,6 +13,7 @@ from platform_api.builder.deploy_decisions import DeployDecisions
 from platform_api.db import Database
 from platform_api.monitoring import ActivityLog
 from platform_api.orchestration import DecisionRecords
+from platform_api.orchestration.decision_records import MOST_ROWS
 from platform_api.orchestration.people_store import People
 from tests.support import LOCAL_ENV
 from tests.test_drafted_workflows import TEAM_TIME_ZONE
@@ -42,6 +43,10 @@ class DecisionFile:
         return [tuple(row[c] for c in columns) for row in self.rows]
 
 
+def decision_records_for(db: Database, most: int = MOST_ROWS) -> DecisionRecords:
+    return DecisionRecords(db, ActivityLog(db), DeployDecisions(db), TEAM_TIME_ZONE, most=most)
+
+
 async def ask(
     db: Database,
     user: str | None = "alice",
@@ -49,15 +54,13 @@ async def ask(
     last: date | str | None = None,
     *,
     act_as: str | None = None,
-    most: int = 50_000,
+    most: int = MOST_ROWS,
 ) -> httpx.Response:
     """A GET of the file, for today and the days around it unless days are given."""
     today = db.clock().date()
     app = create_app({**LOCAL_ENV, "ACT_AS": "on"})
     app.state.people = People(db)
-    app.state.decision_records = DecisionRecords(
-        db, ActivityLog(db), DeployDecisions(db), TEAM_TIME_ZONE, most=most
-    )
+    app.state.decision_records = decision_records_for(db, most)
     headers = {} if user is None else {"X-Dev-User": user}
     if act_as is not None:
         headers["X-Act-As"] = act_as
@@ -77,7 +80,7 @@ async def download(
     last: date | str | None = None,
     *,
     act_as: str | None = None,
-    most: int = 50_000,
+    most: int = MOST_ROWS,
 ) -> DecisionFile:
     answered = await ask(db, user, first, last, act_as=act_as, most=most)
     assert answered.status_code == 200, answered.text

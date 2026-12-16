@@ -18613,7 +18613,8 @@
           "people",
           "model",
           "approval",
-          "systems"
+          "systems",
+          "downloads"
         ],
         "type": "string"
       },
@@ -31376,7 +31377,7 @@
     },
     "/api/v1/settings/history": {
       "get": {
-        "description": "Every change to people, roles, the AI model and the approval control: who asked, and who confirmed.",
+        "description": "Every change to people, roles, systems, the AI model and the approval control: who asked, and who confirmed. The area `downloads` names who took the file of who approved what. It gives the newest 50 lines of each area.",
         "operationId": "settings_history_api_v1_settings_history_get",
         "responses": {
           "200": {

@@ -5,7 +5,7 @@ import csv
 import io
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Final
 
 from platform_api.orchestration.decision_records import (
@@ -30,6 +30,9 @@ LEVELS: Final[Mapping[RiskLevel, str]] = {
     "high": "High risk",
 }
 NOBODY: Final = "Nobody"
+IN_THE_APP: Final = "In the app"
+"""Where every answer so far was given: a Teams card's one button opens the app (ADR 0069, section
+5), and no release took an answer any other way."""
 EMPTY_MEANS: Final = (
     f"An empty cell means the column doesn’t apply. “{NOT_RECORDED.value}” means the platform "
     "didn’t keep it."
@@ -94,7 +97,9 @@ class _Words:
             "Decision": self.decision,
             "Reason or comment": self.reason,
             "Records": lambda r: r.records,
-            "How it was answered": self.how,
+            "How it was answered": lambda r: (
+                IN_THE_APP if isinstance(r.outcome, Answered) else None
+            ),
             "Request id": lambda r: r.request_id,
         }
 
@@ -108,11 +113,27 @@ class _Words:
             return f"End of file. {rows} {'row' if rows == 1 else 'rows'}, {days}. {took} " + (
                 EMPTY_MEANS
             )
-        day = day_words(found.stopped_at.astimezone(found.zone).date())
         return (
-            f"This file stops here, at its limit of {rows} rows, and there are more. Download "
-            f"again from {day} to get the rest. It was asked {days}. {took} {EMPTY_MEANS}"
+            f"This file stops here, at its limit of {rows} rows, and there are more. "
+            f"{self.go_on(self.day(found.stopped_at))} It was asked {days}. {took} {EMPTY_MEANS}"
         )
+
+    def go_on(self, stopped: date) -> str:
+        """How to get what was left out. A file covers whole days, so asking again from the day
+        it began on would give the same rows."""
+        if self.day(self.found.records[0].at) < stopped:
+            return f"Download again from {day_words(stopped)} to go on."
+        words = (
+            f"{day_words(stopped)} alone has more rows than one file holds, so no file has the "
+            "rest of that day. The platform still keeps them in its database."
+        )
+        if stopped == self.found.last:
+            return words
+        after = day_words(stopped + timedelta(days=1))
+        return f"{words} Download again from {after} for the days after it."
+
+    def day(self, at: datetime) -> date:
+        return at.astimezone(self.found.zone).date()
 
     def when(self, at: datetime) -> str:
         here = at.astimezone(self.found.zone)
@@ -151,7 +172,3 @@ class _Words:
                 return off if then is None else f"{off} {then}"
             case reason:
                 return reason
-
-    def how(self, record: DecisionRecord) -> Cell:
-        """No store keeps whether an answer came in the app or in Teams."""
-        return NOT_RECORDED if isinstance(record.outcome, Answered) else None

@@ -37,6 +37,8 @@ from platform_api.orchestration.runs import Failed
 from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.shared import N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
+from tests.decision_file import PATH as DECISION_FILE
+from tests.decision_file import decision_records_for
 from tests.fake_n8n import FakeN8n
 from tests.support import ALICE, LOCAL_ENV, approval_off
 from tests.test_ask_by_risk import by_risk, connect, press, reads_and_tells
@@ -215,6 +217,12 @@ async def approval_off_asked_by_bob(lab: Lab) -> str:
     return "bob"
 
 
+async def who_approved_what_downloaded_by_alice(lab: Lab) -> str:
+    taken = await lab.call("alice", "GET", f"{DECISION_FILE}?from=2026-11-01&to=2026-11-30")
+    assert taken.status_code == 200, taken.text
+    return "alice"
+
+
 async def system_added_by_bob(lab: Lab) -> str:
     """DG9: any Admin (ADR 0069) adds a system on Settings, Systems, with no approval."""
     body = {"fields": {"subdomain": "acme", "email": "ops@example.test", "apiToken": "zen-1234"}}
@@ -334,6 +342,7 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "settings.model": ByPerson("settings", model_saved_by_alice, changed_by),
     "settings.approval": ByPerson("settings", approval_off_asked_by_bob, changed_by),
     "settings.systems": ByPerson("settings", system_added_by_bob, changed_by),
+    "settings.downloads": ByPerson("settings", who_approved_what_downloaded_by_alice, changed_by),
     "defaults.jira_project": ByPerson("settings", jira_default_set_by_alice, changed_by),
     "defaults.approvers": ByPerson("settings", approvers_default_set_by_bob, changed_by),
     "defaults.ask_above": ByPerson("settings", usual_number_moved_by_alice, changed_by),
@@ -543,6 +552,7 @@ async def settings(db: Database) -> AsyncIterator[Lab]:
     app.state.approval_control = ApprovalControl(db, people)
     app.state.system_keys, _, _ = system_keys_lab(db, people)
     app.state.team_defaults = TeamDefaults(db, None, ["MOCK"], "Asia/Singapore")
+    app.state.decision_records = decision_records_for(db)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield Lab(db, client)

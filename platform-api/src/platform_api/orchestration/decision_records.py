@@ -206,7 +206,7 @@ class DecisionRecords:
             real = None if person.real is None else person.real.display
             await ConfirmationStore().record_change(
                 uow,
-                "approval",
+                "downloads",
                 person.user_id,
                 f"{acting_name(person.display, real)}{',' if real else ''} downloaded who "
                 f"approved what, {day_words(first)} to {day_words(last)}.",

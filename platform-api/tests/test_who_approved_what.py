@@ -44,6 +44,7 @@ BOB_IS = "Bob (bob@example.test)"
 CAROL_IS = "Carol (carol@example.test)"
 WHO = ("Decided by", "Decision")
 KEPT_NOWHERE = "not recorded"
+IN_THE_APP = "In the app"
 
 
 def named(name: str) -> WorkflowPlan:
@@ -82,7 +83,7 @@ async def test_a_deploy_one_approver_approved_has_every_column(drafts: Lab):
         "Decision": "Approved",
         "Reason or comment": "",
         "Records": "",
-        "How it was answered": KEPT_NOWHERE,
+        "How it was answered": IN_THE_APP,
         "Request id": approval,
     }
     assert asked <= decided and asked.endswith(" +08:00")
@@ -276,7 +277,7 @@ async def test_a_run_s_step_says_who_decided_and_how_many_records_it_held(w: Wri
         BOB_IS,
         "Approved",
     )
-    assert (row["Records"], row["How it was answered"]) == ("21", KEPT_NOWHERE)
+    assert (row["Records"], row["How it was answered"]) == ("21", IN_THE_APP)
     assert row["Request id"] == await w.approval_id()
 
 
@@ -475,22 +476,39 @@ async def test_an_empty_range_still_gives_a_file_that_says_so(db: Database):
     assert headers["cache-control"] == "no-store"
 
 
-async def test_safety_a_file_that_stops_at_its_limit_says_so_and_where_to_go_on(
-    w: Writes,
-):
+async def test_safety_a_file_that_stops_at_its_limit_says_so_and_where_to_go_on(w: Writes):
+    """A file covers whole days, so asking again from the day it stopped on gives new rows only
+    when that day isn't the one it began on."""
     await people_in(w.h.db)
     asks_above(w, 20)
-    for execution in ("101", "102", "103"):
+    w.h.clock["now"] = datetime(2026, 11, 2, 4, tzinfo=UTC)
+    for execution, later in (
+        ("101", timedelta(days=1)),
+        ("102", timedelta(hours=1)),
+        ("103", timedelta(hours=1)),
+        ("104", timedelta(days=1)),
+        ("105", timedelta()),
+    ):
         await reach(w, tickets(2), execution=execution)
-        w.h.advance(timedelta(hours=1))
-
-    whole = await download(w.h.db, most=3)
-    assert (len(whole.rows), whole.end.startswith("End of file. 3 rows")) == (3, True)
-    cut = await download(w.h.db, most=2)
-    assert len(cut.rows) == 2
-    assert cut.end.startswith(
-        "This file stops here, at its limit of 2 rows, and there are more. Download again from "
+        w.h.advance(later)
+    first, busy, last = date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 4)
+    stops = "This file stops here, at its limit of 2 rows, and there are more. "
+    busy_day = (
+        "3 Nov 2026 alone has more rows than one file holds, so no file has the rest of that day. "
+        "The platform still keeps them in its database. "
     )
+
+    whole = await download(w.h.db, first=first, last=last, most=5)
+    assert (len(whole.rows), whole.end.startswith("End of file. 5 rows")) == (5, True)
+    cut = await download(w.h.db, first=first, last=last, most=2)
+    assert len(cut.rows) == 2
+    assert cut.end.startswith(f"{stops}Download again from 3 Nov 2026 to go on. It was asked ")
+    again = await download(w.h.db, first=busy, last=last, most=2)
+    assert again.end.startswith(
+        f"{stops}{busy_day}Download again from 4 Nov 2026 for the days after it. It was asked "
+    )
+    one_day = await download(w.h.db, first=busy, last=busy, most=2)
+    assert one_day.end.startswith(f"{stops}{busy_day}It was asked ")
 
 
 async def test_days_are_the_team_s_own_and_neighbouring_ranges_share_no_row(w: Writes):
@@ -527,7 +545,7 @@ async def test_safety_only_an_admin_downloads_it(db: Database):
     declared_status(app, "GET", PATH, unknown)
     async with db.connection("orchestration") as conn:
         logged = await conn.execute(
-            "SELECT 1 FROM orchestration.settings_changes WHERE area = 'approval'"
+            "SELECT 1 FROM orchestration.settings_changes WHERE area = 'downloads'"
         )
         assert await logged.fetchone() is None
 
@@ -550,11 +568,29 @@ async def test_safety_each_download_is_in_the_settings_history_with_who_really_d
     await download(db, first="2026-11-01", last="2026-11-30", act_as="bob")
 
     [newest, *_] = await People(db).history(5)
-    assert newest.change.area == "approval"
+    assert newest.change.area == "downloads"
     assert newest.change.summary == (
         "Alice, acting as Bob, downloaded who approved what, 1 Nov 2026 to 30 Nov 2026."
     )
     assert (newest.change.changed_by, newest.change.changed_by_real) == ("bob", "alice")
+
+
+async def test_safety_sixty_downloads_leave_an_older_approval_change_in_the_history(
+    control_lab: ControlLab,
+):
+    waiting = await control_lab.ask("bob", OFF)
+    assert (await control_lab.decide("alice", waiting, "confirm")).status_code == 201
+    before = [c["summary"] for c in await control_lab.history()]
+    assert len(before) == 2
+
+    for _ in range(60):
+        await download(control_lab.db)
+
+    assert [c["summary"] for c in await control_lab.history()] == before
+    shown = (await control_lab.call("carol", "GET", "/api/v1/settings/history")).json()["changes"]
+    downloads = [c["summary"] for c in shown if c["area"] == "downloads"]
+    assert len(downloads) == 50
+    assert downloads[0].startswith("Alice downloaded who approved what, ")
 
 
 async def test_a_download_is_not_itself_a_decision_in_the_file(db: Database):
