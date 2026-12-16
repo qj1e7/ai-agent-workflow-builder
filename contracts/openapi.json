@@ -5653,13 +5653,55 @@
             "title": "At",
             "type": "string"
           },
+          "by": {
+            "description": "Who made it, by name, as Alice, or Alice, acting as Bob while Act as is on.",
+            "title": "By",
+            "type": "string"
+          },
+          "key": {
+            "$ref": "#/components/schemas/DefaultKey"
+          },
+          "label": {
+            "description": "The row's own label.",
+            "title": "Label",
+            "type": "string"
+          },
           "summary": {
-            "description": "Who changed what, as Alice set Jira project to OPS.",
+            "description": "Who changed what, as Alice set the Jira project to OPS.",
             "title": "Summary",
             "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value it was set to. Null is Ask each time.",
+            "title": "Value"
+          },
+          "was": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value before. Null for Ask each time, and for a change from before 16 Dec 2026, which didn't keep it. Never null for ask_above.",
+            "title": "Was"
           }
         },
         "required": [
+          "key",
+          "label",
+          "was",
+          "value",
+          "by",
           "summary",
           "at"
         ],
@@ -5685,6 +5727,14 @@
         ],
         "title": "DefaultChoiceOut",
         "type": "object"
+      },
+      "DefaultKey": {
+        "enum": [
+          "jira_project",
+          "approvers",
+          "ask_above"
+        ],
+        "type": "string"
       },
       "DeniedReason": {
         "enum": [
@@ -6537,7 +6587,7 @@
             "type": "integer"
           },
           "setting": {
-            "maxLength": 120,
+            "maxLength": 200,
             "minLength": 1,
             "title": "Setting",
             "type": "string"
@@ -6798,6 +6848,7 @@
             "type": "string"
           },
           "kind": {
+            "description": "ask_above is when an Ask an Approver step asks, every time or only above a number of records, with the step's name quoted in label. One for each step that could use a number, and none for a step that guards our own proposed changes.",
             "enum": [
               "run_time",
               "jira_project",
@@ -6807,7 +6858,8 @@
               "confluence_page",
               "text",
               "approvers",
-              "key"
+              "key",
+              "ask_above"
             ],
             "title": "Kind",
             "type": "string"
@@ -6844,6 +6896,17 @@
             ],
             "description": "The system's own name for the value, as a Confluence page's title or a Jira project's name. Null when the platform knows none.",
             "title": "Name"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepNumberView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For ask_above where a number counts. Null for any other kind, and for a step that asks every time, where waits says why."
           },
           "question": {
             "description": "Its question, which a guessed one's Change asks too.",
@@ -6888,7 +6951,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why it can't be answered now, as for a write key, which comes in a later step. It then has no choices.",
+            "description": "Why it can't be answered now, as for a write key, which comes in a later step. It then has no choices. For ask_above, why the step asks every time and takes no number, naming the block that is why. It is then the row's only words.",
             "title": "Waits"
           }
         },
@@ -7435,6 +7498,30 @@
             "title": "Approval Steps",
             "type": "array"
           },
+          "asks_above": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its Ask an Approver steps ask only above this many records in a run (ADR 0070, section 5). The highest number, when the steps differ. Null when a step asks on each run, or it has none.",
+            "title": "Asks Above"
+          },
+          "asks_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence for the number: what a run at or under it does, or why the number isn't used. Null when no step has one.",
+            "title": "Asks Note"
+          },
           "blocks": {
             "description": "Its blocks in the order a run meets them.",
             "items": {
@@ -7641,7 +7728,7 @@
             "description": "The newest revision's copy in n8n (ADR 0058). Null while drafting or when not drafted."
           },
           "settings": {
-            "description": "Every setting, in the plan's order, then the write keys and the Approvers.",
+            "description": "Every setting, in the plan's order, then the write keys, the Approvers and each Ask an Approver step's number of records.",
             "items": {
               "$ref": "#/components/schemas/DraftSettingView"
             },
@@ -17529,6 +17616,12 @@
             "title": "Message",
             "type": "string"
           },
+          "nobody_asked": {
+            "default": false,
+            "description": "The run was making a change that no Approver was asked about, as it was at or under its Ask an Approver step's number of records (ADR 0070, section 5). So no words about this stop name an approval.",
+            "title": "Nobody Asked",
+            "type": "boolean"
+          },
           "own_error": {
             "anyOf": [
               {
@@ -19259,6 +19352,35 @@
         ],
         "type": "string"
       },
+      "StepNumberView": {
+        "additionalProperties": false,
+        "description": "Above how many records an Ask an Approver step asks (ADR 0070, section 5). Answer the\nsetting with choice every_time, or with typed as the number was typed.",
+        "properties": {
+          "above": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The number it has. Null while it asks every time.",
+            "title": "Above"
+          },
+          "start_at": {
+            "description": "What the box holds when Only above is picked: the number it has, else the team's usual number.",
+            "title": "Start At",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "above",
+          "start_at"
+        ],
+        "title": "StepNumberView",
+        "type": "object"
+      },
       "StepOutcome": {
         "enum": [
           "proposed",
@@ -20095,7 +20217,7 @@
                 "type": "null"
               }
             ],
-            "description": "One of the row's choices, or null.",
+            "description": "One of the row's choices, or null. For ask_above, a whole number from 1 to 100 as it was typed.",
             "title": "Value"
           }
         },
@@ -20113,19 +20235,33 @@
             "type": "boolean"
           },
           "choices": {
-            "description": "What an Operator can set it to, besides Ask each time. Empty for a row nobody can change here.",
+            "description": "What an Admin can set it to, besides Ask each time. Empty for ask_above and for a row nobody can change here.",
             "items": {
               "$ref": "#/components/schemas/DefaultChoiceOut"
             },
             "title": "Choices",
             "type": "array"
           },
+          "first_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For ask_above, the number the platform was set up with, for the last line of Changes. Null for every other row.",
+            "title": "First Value"
+          },
           "key": {
+            "description": "ask_above is a number of records, typed and never picked, so its row has no choices.",
             "enum": [
               "jira_project",
               "approvers",
               "teams_channel",
-              "time_zone"
+              "time_zone",
+              "ask_above"
             ],
             "title": "Key",
             "type": "string"
@@ -20143,7 +20279,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null is Ask each time.",
+            "description": "Null is Ask each time. For ask_above, the number, as 20, never null.",
             "title": "Value"
           },
           "why_short": {
@@ -20180,7 +20316,7 @@
         "additionalProperties": false,
         "properties": {
           "changes": {
-            "description": "The newest changes first.",
+            "description": "The newest changes of every default, newest first, in one list.",
             "items": {
               "$ref": "#/components/schemas/DefaultChangeOut"
             },
@@ -20195,7 +20331,7 @@
             "type": "array"
           },
           "you_can_change": {
-            "description": "An Operator may change them, with no approval.",
+            "description": "An Admin may change them, with no approval.",
             "title": "You Can Change",
             "type": "boolean"
           }
@@ -31988,7 +32124,7 @@
     },
     "/api/v1/settings/team-defaults": {
       "get": {
-        "description": "The team's defaults (DG14): the Jira project and who approves, each a value or Ask each time (null), with what each can be set to, and the Teams channel and time zone, which can't be changed here yet. A new draft copies them in as guesses it shows, and nothing reads them at run time. Anyone signed in may read them.",
+        "description": "The team's defaults (DG14): the Jira project and who approves, each a value or Ask each time (null), with what each can be set to, the Teams channel and time zone, which can't be changed here yet, and the usual number of records above which an Ask an Approver step asks (ADR 0070). A new draft copies them in as guesses it shows, and nothing reads them at run time. Anyone signed in may read them.",
         "operationId": "read_team_defaults_api_v1_settings_team_defaults_get",
         "responses": {
           "200": {
@@ -32051,7 +32187,7 @@
     },
     "/api/v1/settings/team-defaults/{key}": {
       "put": {
-        "description": "Set one default to one of its choices, or to Ask each time (null). Any Operator, with no approval. The change is kept with who made it. It changes no live workflow: only a draft made after it copies it in. 409 when the value isn't one of the row's choices.",
+        "description": "Set one default to one of its choices, or to Ask each time (null). ask_above takes a whole number from 1 to 100, never null. Any Admin, with no approval. The change is kept with who made it and the value before. It changes no draft already made and no live workflow: only a draft made after it copies it in. 409, with the words to show, when the value isn't one of the row's choices or such a number.",
         "operationId": "change_team_default_api_v1_settings_team_defaults__key__put",
         "parameters": [
           {
@@ -32061,7 +32197,8 @@
             "schema": {
               "enum": [
                 "jira_project",
-                "approvers"
+                "approvers",
+                "ask_above"
               ],
               "title": "Key",
               "type": "string"

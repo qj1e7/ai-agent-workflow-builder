@@ -94,7 +94,8 @@ describe('the Team defaults tab', () => {
 
   it('lists the changes, with the platform’s own words', () => {
     const html = panel(ALICE)
-    expect(text(html)).toContain('Changes to these defaults (1)')
+    expect(text(html)).toContain('Changes to these defaults (2)')
+    expect(text(html)).toContain('Alice moved the records before an Approver is asked from 20 to 25.')
     expect(text(html)).toContain('Alice set the Jira project to OPS.')
   })
 

@@ -22,6 +22,8 @@
     }
   ],
   "settings": [],
+  "asks_above": null,
+  "asks_note": null,
   "question": null,
   "notes": [],
   "in_n8n": null,

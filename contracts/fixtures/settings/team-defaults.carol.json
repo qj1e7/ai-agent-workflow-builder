@@ -20,7 +20,8 @@
         }
       ],
       "can_change": false,
-      "why_short": null
+      "why_short": null,
+      "first_value": null
     },
     {
       "key": "approvers",
@@ -38,7 +39,8 @@
         }
       ],
       "can_change": false,
-      "why_short": null
+      "why_short": null,
+      "first_value": null
     },
     {
       "key": "teams_channel",
@@ -47,7 +49,8 @@
       "words": "Workflows post to one Teams channel, so there is nothing to pick yet.",
       "choices": [],
       "can_change": false,
-      "why_short": null
+      "why_short": null,
+      "first_value": null
     },
     {
       "key": "time_zone",
@@ -56,12 +59,37 @@
       "words": "The platform\u2019s settings set it, and every workflow runs on it.",
       "choices": [],
       "can_change": false,
-      "why_short": null
+      "why_short": null,
+      "first_value": null
+    },
+    {
+      "key": "ask_above",
+      "label": "Records before an Approver is asked",
+      "value": "25",
+      "words": "The usual number for a new Ask an Approver step. A step can use another.",
+      "choices": [],
+      "can_change": false,
+      "why_short": null,
+      "first_value": "20"
     }
   ],
   "you_can_change": false,
   "changes": [
     {
+      "key": "ask_above",
+      "label": "Records before an Approver is asked",
+      "was": "20",
+      "value": "25",
+      "by": "Alice",
+      "summary": "Alice moved the records before an Approver is asked from 20 to 25.",
+      "at": "2026-12-16T02:20:00Z"
+    },
+    {
+      "key": "jira_project",
+      "label": "Jira project",
+      "was": null,
+      "value": "OPS",
+      "by": "Alice",
       "summary": "Alice set the Jira project to OPS.",
       "at": "2026-12-04T02:05:00Z"
     }
