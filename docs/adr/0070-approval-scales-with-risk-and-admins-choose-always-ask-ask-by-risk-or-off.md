@@ -10,6 +10,8 @@ status: accepted
 
 **Amended on 16 Dec 2026,** as building order 3 landed: section 2 says who counts as connecting a system.
 
+**Amended on 16 Dec 2026,** after the team lead went through the risk labels: section 2 says what they decided, how a setting that picks from a system's own list is labelled, and which labels no person has checked.
+
 **Amended on 15 Dec 2026,** as building order 1 landed: section 2 says what each risk label means and where the labels live, a setting can count as a delete or an access change, and the Tell flow matters only to a version with a Tell.
 
 Today every Deploy to live gets the same check. A workflow that only reads release notes waits for an Approver, and so does one that deletes accounts, and one Approver is enough for both. The only other choice is to turn approval off for everything. So the check is slow where nothing can go wrong, and thin where a mistake can't be undone.
@@ -73,6 +75,29 @@ On something the workflow makes new, a setting counts only when it opens it to t
 - Archiving is a change, so it needs one Approver, except where it is how the system deletes.
 - Creating or editing an account of a system is an access change, as removing one is, so it needs two.
 - RSS Read at a public address typed in full only reads, though it sends a GET as an HTTP Request does. All it opens is an address its author already has.
+
+**What the team lead decided** on 16 Dec 2026, after Claude checked the rows in question against the code of n8n 2.42.6:
+
+- These need two Approvers only when a setting makes them risky:
+  - Slack's profile update, when it changes an email or another person's profile.
+  - A customer in HaloPSA, WooCommerce or Magento, when it sets a password. In HaloPSA, also when an update switches the login on or off.
+  - An email that goes to the trash, by a Gmail label, or a move or an update in Outlook.
+  - A Teams online meeting, when everyone may skip the lobby.
+  - A record in any table of ServiceNow, Odoo, ERPNext or Dataverse, when the table holds users, groups, roles or permissions.
+- These always need two:
+  - BambooHR's update of a file or an employee document. It sends whether the employee may see it on every edit, even when nobody set that.
+  - BambooHR's upload of a file and SecurityScorecard's update of a portfolio, for the same reason. The team lead was not asked about these two. A review found them, and the rules above decide them.
+  - Uptime Robot's reset of a monitor, which deletes its history.
+  - Firebase Realtime Database's Create, which replaces all that is stored at the path.
+- The other rows stay as they were.
+
+**A list only the system knows.** n8n can't name ServiceNow's tables or Gmail's labels, since each system has its own. For such a setting the label file names the values that delete or change access, and says what every other value is. ServiceNow, ERPNext and Dataverse put a table's name in a web address as it is, so a name that could lead to another table counts as changing access. Three limits follow:
+
+- A table a team made itself to hold users or roles counts as an ordinary one.
+- An Outlook folder's id doesn't say which folder it is. The name n8n keeps beside it does, so Deleted Items counts by its English name. Any other folder says code can't tell, and gets one Approver.
+- A table or a folder an expression picks says code can't tell too, like any setting an expression picks.
+
+**What a person has checked.** The team lead's answers cover 42 rows, which hold 326 of the 3,591 operations: labels a second AI questioned, every operation that can lead to no Approver, the systems the team is most likely to use, and the rules behind the labels. Nobody on the team has checked the rest one by one. A second AI did read the 1,842 labels that ask for one Approver, leaving out plain reads such as "get". Another 19 rows, about systems the team is unlikely to use, are still open.
 
 Those 303 operations belong to only ten blocks. GitLab, which Settings offers, has no entry, and neither do the blocks for Microsoft Entra ID and Okta. The sponsor's access review would remove access through blocks like these, and unlabelled they would need one Approver. So:
 

@@ -486,7 +486,7 @@
       "file": {"default": "download", "delete": ["delete"], "change": ["copy", "upload"], "other": ["download", "getAll"]}
     },
     "fields": {
-      "bucket.create": {"additionalFields.acl": {"authenticatedread": "access", "private": "change", "publicread": "access", "publicreadwrite": "access", "awsexecread": "access", "bucketownerfullcontrol": "access", "bucketownerread": "access"}, "additionalFields.grantFullControl": {"true": "access"}, "additionalFields.grantRead": {"true": "access"}, "additionalFields.grantReadAcp": {"true": "access"}, "additionalFields.grantWrite": {"true": "access"}, "additionalFields.grantWriteAcp": {"true": "access"}},
+      "bucket.create": {"additionalFields.acl": {"authenticatedread": "access", "private": "change", "publicread": "access", "publicreadwrite": "access"}, "additionalFields.grantFullControl": {"true": "access"}, "additionalFields.grantRead": {"true": "access"}, "additionalFields.grantReadAcp": {"true": "access"}, "additionalFields.grantWrite": {"true": "access"}, "additionalFields.grantWriteAcp": {"true": "access"}},
       "file.copy": {"additionalFields.acl": {"authenticatedread": "access", "private": "change", "publicread": "access", "publicreadwrite": "access", "awsexecread": "access", "bucketownerfullcontrol": "access", "bucketownerread": "access"}, "additionalFields.grantFullControl": {"true": "access"}, "additionalFields.grantRead": {"true": "access"}, "additionalFields.grantReadAcp": {"true": "access"}, "additionalFields.grantWriteAcp": {"true": "access"}},
       "file.upload": {"additionalFields.acl": {"authenticatedread": "access", "private": "change", "publicread": "access", "publicreadwrite": "access", "awsexecread": "access", "bucketownerfullcontrol": "access", "bucketownerread": "access"}, "additionalFields.grantFullControl": {"true": "access"}, "additionalFields.grantRead": {"true": "access"}, "additionalFields.grantReadAcp": {"true": "access"}, "additionalFields.grantWriteAcp": {"true": "access"}}
     }
@@ -541,15 +541,12 @@
     "default": "employee",
     "picks": {
       "employee": {"default": "create", "change": ["create", "update"], "other": ["get", "getAll"]},
-      "employeeDocument": {"default": "delete", "delete": ["delete"], "change": ["update", "upload"], "other": ["download", "getAll"]},
-      "file": {"default": "delete", "delete": ["delete"], "change": ["update", "upload"], "other": ["download", "getAll"]},
+      "employeeDocument": {"default": "delete", "delete": ["delete"], "access": ["update"], "change": ["upload"], "other": ["download", "getAll"]},
+      "file": {"default": "delete", "delete": ["delete"], "access": ["update", "upload"], "other": ["download", "getAll"]},
       "companyReport": {"default": "get", "other": ["get"]}
     },
     "fields": {
-      "employeeDocument.update": {"updateFields.shareWithEmployee": "access"},
-      "employeeDocument.upload": {"options.share": {"true": "access"}},
-      "file.update": {"updateFields.shareWithEmployee": "access"},
-      "file.upload": {"options.share": {"true": "access"}}
+      "employeeDocument.upload": {"options.share": {"true": "access"}}
     }
   },
   "n8n-nodes-base.bannerbear": {
@@ -939,6 +936,10 @@
     "default": "document",
     "picks": {
       "document": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "document.create": {"docType": {"user": "access", "user group": "access", "user permission": "access", "role": "access", "role profile": "access", "has role": "access", "custom docperm": "access", "docperm": "access", "docshare": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}},
+      "document.update": {"docType": {"user": "access", "user group": "access", "user permission": "access", "role": "access", "role profile": "access", "has role": "access", "custom docperm": "access", "docperm": "access", "docshare": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}}
     }
   },
   "n8n-nodes-base.evaluation": {
@@ -1081,6 +1082,11 @@
       "message": {"default": "send", "delete": ["delete"], "change": ["reply", "send", "addLabels", "markAsRead", "markAsUnread", "removeLabels", "sendAndWait"], "other": ["get", "getAll"]},
       "messageLabel": {"default": "add", "change": ["add", "remove"]},
       "thread": {"default": "getAll", "delete": ["delete", "trash"], "change": ["addLabels", "removeLabels", "reply", "untrash"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "message.addLabels": {"labelIds": {"trash": "delete", "*": "change"}},
+      "messageLabel.add": {"labelIds": {"trash": "delete", "*": "change"}},
+      "thread.addLabels": {"labelIds": {"trash": "delete", "*": "change"}}
     }
   },
   "n8n-nodes-base.goToWebinar": {
@@ -1207,7 +1213,7 @@
   },
   "n8n-nodes-base.googleFirebaseRealtimeDatabase": {
     "picks": {
-      "": {"default": "create", "delete": ["delete"], "change": ["create", "push", "update"], "other": ["get"]}
+      "": {"default": "create", "delete": ["create", "delete"], "change": ["push", "update"], "other": ["get"]}
     }
   },
   "n8n-nodes-base.googlePerspective": {
@@ -1280,6 +1286,10 @@
       "ticket": {"default": "delete", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
       "site": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
       "user": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "user.create": {"additionalFields.password": "access"},
+      "user.update": {"updateFields.password": "access", "updateFields.inactive": "access"}
     }
   },
   "n8n-nodes-base.harvest": {
@@ -1516,6 +1526,10 @@
       "invoice": {"default": "create", "change": ["create"]},
       "order": {"default": "cancel", "change": ["cancel", "ship"], "other": ["get", "getAll"]},
       "product": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "customer.create": {"additionalFields.password": "access"},
+      "customer.update": {"updateFields.password": "access"}
     }
   },
   "n8n-nodes-base.mailcheck": {
@@ -1622,6 +1636,11 @@
     "default": "row",
     "picks": {
       "row": {"default": "getAll", "delete": ["delete"], "change": ["create", "upsert", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "row.create": {"entitySet": {"systemusers": "access", "teams": "access", "roles": "access", "fieldsecurityprofiles": "access", "fieldpermissions": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}},
+      "row.update": {"entitySet": {"systemusers": "access", "teams": "access", "roles": "access", "fieldsecurityprofiles": "access", "fieldpermissions": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}},
+      "row.upsert": {"entitySet": {"systemusers": "access", "teams": "access", "roles": "access", "fieldsecurityprofiles": "access", "fieldpermissions": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}}
     }
   },
   "n8n-nodes-base.microsoftDynamicsCrm": {
@@ -1678,6 +1697,10 @@
       "calendar": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
       "contact": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
       "event": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "message.move": {"folderId": {"deleteditems": "delete", "deleted items": "delete", "deleted items/*": "delete", "recoverableitemsdeletions": "delete", "*/mail/deleteditems*": "delete", "*/mail/recoverableitemsdeletions*": "delete", "*": "other"}},
+      "message.update": {"updateFields.folderId": {"deleteditems": "delete", "deleted items": "delete", "deleted items/*": "delete", "recoverableitemsdeletions": "delete", "*/mail/deleteditems*": "delete", "*/mail/recoverableitemsdeletions*": "delete", "*": "other"}}
     }
   },
   "n8n-nodes-base.microsoftSharePoint": {
@@ -1704,6 +1727,10 @@
       "chat": {"default": "create", "change": ["create"], "other": ["get", "getAll"]},
       "chatMember": {"default": "getAll", "access": ["add", "remove"], "other": ["getAll"]},
       "onlineMeeting": {"default": "create", "delete": ["deleteMeeting"], "change": ["create", "createOrGet", "update"], "other": ["get"]}
+    },
+    "fields": {
+      "onlineMeeting.create": {"options.lobbyBypassScope": {"everyone": "access", "invited": "change", "organization": "change", "organizationandfederated": "change", "organizationexcludingguests": "change", "organizer": "change"}},
+      "onlineMeeting.update": {"updateFields.lobbyBypassScope": {"everyone": "access", "invited": "change", "organization": "change", "organizationandfederated": "change", "organizationexcludingguests": "change", "organizer": "change"}}
     }
   },
   "n8n-nodes-base.microsoftToDo": {
@@ -1895,6 +1922,10 @@
       "contact": {"default": ["create", "getAll"], "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
       "note": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
       "activity": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
+    },
+    "fields": {
+      "custom.create": {"customResource": {"res.users": "access", "res.users.apikeys": "access", "res.groups": "access", "ir.model.access": "access", "ir.rule": "access", "*": "change"}},
+      "custom.update": {"customResource": {"res.users": "access", "res.users.apikeys": "access", "res.groups": "access", "ir.model.access": "access", "ir.rule": "access", "*": "change"}}
     }
   },
   "n8n-nodes-base.okta": {
@@ -2197,7 +2228,7 @@
       "file": {"default": "download", "delete": ["delete"], "change": ["copy", "upload"], "other": ["download", "getAll"]}
     },
     "fields": {
-      "bucket.create": {"additionalFields.acl": {"authenticatedread": "access", "private": "change", "publicread": "access", "publicreadwrite": "access", "awsexecread": "access", "bucketownerfullcontrol": "access", "bucketownerread": "access"}, "additionalFields.grantFullControl": {"true": "access"}, "additionalFields.grantRead": {"true": "access"}, "additionalFields.grantReadAcp": {"true": "access"}, "additionalFields.grantWrite": {"true": "access"}, "additionalFields.grantWriteAcp": {"true": "access"}},
+      "bucket.create": {"additionalFields.acl": {"authenticatedread": "access", "private": "change", "publicread": "access", "publicreadwrite": "access"}, "additionalFields.grantFullControl": {"true": "access"}, "additionalFields.grantRead": {"true": "access"}, "additionalFields.grantReadAcp": {"true": "access"}, "additionalFields.grantWrite": {"true": "access"}, "additionalFields.grantWriteAcp": {"true": "access"}},
       "file.copy": {"additionalFields.acl": {"authenticatedread": "access", "private": "change", "publicread": "access", "publicreadwrite": "access", "awsexecread": "access", "bucketownerfullcontrol": "access", "bucketownerread": "access"}, "additionalFields.grantFullControl": {"true": "access"}, "additionalFields.grantRead": {"true": "access"}, "additionalFields.grantReadAcp": {"true": "access"}, "additionalFields.grantWriteAcp": {"true": "access"}},
       "file.upload": {"additionalFields.acl": {"authenticatedread": "access", "private": "change", "publicread": "access", "publicreadwrite": "access", "awsexecread": "access", "bucketownerfullcontrol": "access", "bucketownerread": "access"}, "additionalFields.grantFullControl": {"true": "access"}, "additionalFields.grantRead": {"true": "access"}, "additionalFields.grantReadAcp": {"true": "access"}, "additionalFields.grantWriteAcp": {"true": "access"}}
     }
@@ -2246,12 +2277,9 @@
       "company": {"default": "getFactor", "other": ["getFactor", "getFactorHistorical", "getHistoricalScore", "getScorecard", "getScorePlan"]},
       "industry": {"default": "getFactor", "other": ["getFactor", "getFactorHistorical", "getScore"]},
       "invite": {"default": "create", "access": ["create"]},
-      "portfolio": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["getAll"]},
+      "portfolio": {"default": "create", "delete": ["delete"], "access": ["update"], "change": ["create"], "other": ["getAll"]},
       "portfolioCompany": {"default": "add", "change": ["add", "remove"], "other": ["getAll"]},
       "report": {"default": "getAll", "other": ["download", "generate", "getAll"]}
-    },
-    "fields": {
-      "portfolio.update": {"privacy": "access"}
     }
   },
   "n8n-nodes-base.segment": {
@@ -2313,6 +2341,10 @@
       "user": {"default": "get", "access": ["create", "delete", "update"], "other": ["get", "getAll"]},
       "userGroup": {"default": "getAll", "other": ["getAll"]},
       "userRole": {"default": "getAll", "other": ["getAll"]}
+    },
+    "fields": {
+      "tableRecord.create": {"tableName": {"sys_user": "access", "sys_user_group": "access", "sys_user_grmember": "access", "sys_user_role": "access", "sys_user_has_role": "access", "sys_user_role_contains": "access", "sys_group_has_role": "access", "sys_user_delegate": "access", "sys_security_acl": "access", "sys_security_acl_role": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}},
+      "tableRecord.update": {"tableName": {"sys_user": "access", "sys_user_group": "access", "sys_user_grmember": "access", "sys_user_role": "access", "sys_user_has_role": "access", "sys_user_role_contains": "access", "sys_group_has_role": "access", "sys_user_delegate": "access", "sys_security_acl": "access", "sys_security_acl_role": "access", "*[/\\?#%\t\n\r]*": "access", "*": "change"}}
     }
   },
   "n8n-nodes-base.set": "other",
@@ -2341,6 +2373,10 @@
       "user": {"default": "info", "change": ["updateProfile"], "other": ["info", "getAll", "getPresence", "getProfile", "lookupByEmail"]},
       "userGroup": {"default": "create", "access": ["updateUsers"], "change": ["create", "disable", "enable", "update"], "other": ["getAll", "getUsers"]},
       "userProfile": {"default": "get", "change": ["update"], "other": ["get"]}
+    },
+    "fields": {
+      "user.updateProfile": {"options.email": "access", "options.user": "access"},
+      "userProfile.update": {"additionalFields.email": "access", "additionalFields.user": "access"}
     }
   },
   "n8n-nodes-base.sms77": {
@@ -2489,8 +2525,8 @@
       "case": {"default": "getAll", "change": ["create", "executeResponder", "update"], "other": ["count", "getAll", "get"]}
     },
     "fields": {
-      "case.update": {"updateFields.status": {"new": "change", "updated": "change", "ignored": "change", "imported": "change", "ok": "change", "deleted": "delete", "open": "change", "resolved": "change", "cancel": "change", "completed": "change", "inprogress": "change", "waiting": "change"}},
-      "observable.update": {"updateFields.status": {"new": "change", "updated": "change", "ignored": "change", "imported": "change", "ok": "change", "deleted": "delete", "open": "change", "resolved": "change", "cancel": "change", "completed": "change", "inprogress": "change", "waiting": "change"}}
+      "case.update": {"updateFields.status": {"deleted": "delete", "open": "change", "resolved": "change"}},
+      "observable.update": {"updateFields.status": {"ok": "change", "deleted": "delete"}}
     }
   },
   "n8n-nodes-base.theHiveProject": {
@@ -2603,7 +2639,7 @@
     "default": "account",
     "picks": {
       "account": {"default": "get", "other": ["get"]},
-      "monitor": {"default": "getAll", "delete": ["delete"], "change": ["create", "reset", "update"], "other": ["get", "getAll"]},
+      "monitor": {"default": "getAll", "delete": ["delete", "reset"], "change": ["create", "update"], "other": ["get", "getAll"]},
       "alertContact": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
       "maintenanceWindow": {"default": "getAll", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]},
       "publicStatusPage": {"default": "getAll", "delete": ["delete"], "change": ["create"], "other": ["get", "getAll"]}
@@ -2692,7 +2728,9 @@
       "order": {"default": "create", "delete": ["delete"], "change": ["create", "update"], "other": ["get", "getAll"]}
     },
     "fields": {
-      "order.update": {"updateFields.status": {"draft": "change", "pending": "change", "private": "change", "publish": "change", "cancelled": "change", "completed": "change", "failed": "change", "on-hold": "change", "processing": "change", "refunded": "change", "trash": "delete"}}
+      "order.update": {"updateFields.status": {"pending": "change", "cancelled": "change", "completed": "change", "failed": "change", "on-hold": "change", "processing": "change", "refunded": "change", "trash": "delete"}},
+      "customer.create": {"additionalFields.password": "access"},
+      "customer.update": {"updateFields.password": "access"}
     }
   },
   "n8n-nodes-base.wordpress": {

@@ -26,11 +26,17 @@ and any other counts as the strictest of them, since some blocks take one writte
 as S3's `public-read` for `publicRead`. On something new, a setting
 counts only when it opens it to the outside or shares it, since nobody had access before.
 
+Some settings pick from a list the system holds, such as ServiceNow's tables or Gmail's labels, so
+n8n names no values. The file then names the ones that delete or change access, and `*` is every
+other. A name may hold a pattern, such as a folder inside Deleted Items. Where a block puts
+the value in a web address as it is, one pattern takes whatever could lead it elsewhere.
+
 tests/test_node_risks.py holds the file to contracts/n8n/catalogue.json, which pack smoke holds to
 the image, so a new n8n version can't add an operation nobody labelled.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Literal, cast
 
@@ -43,6 +49,8 @@ type Label = Literal["delete", "access", "change", "other"]
 type HighRisk = Literal["delete", "access"]
 
 RISKS_FILE = Path(__file__).with_name("node_risks.json")
+REST = "*"
+"""Every value of a system's own list that the file doesn't name."""
 CUSTOM_CALL = "__CUSTOM_API_CALL__"
 """What n8n adds to the operations of a block with a key: a request the person writes."""
 
@@ -182,6 +190,8 @@ def _by_fields(entry: Labelled, pick: str, parameters: Mapping[str, object]) -> 
             continue
         elif isinstance(label, str):
             found.append(label)
+        elif REST in label:
+            found.extend(_in_a_list(label, each) for each in _chosen(value))
         elif expression(value) is not None:
             found.append("other")
         elif "true" in label:
@@ -190,6 +200,27 @@ def _by_fields(entry: Labelled, pick: str, parameters: Mapping[str, object]) -> 
         else:
             found.append(label.get(_written(value)) or _worst(label.values()))
     return found
+
+
+def _chosen(value: object) -> Sequence[object]:
+    """What a setting picks from a system's list: one value, several, or a value n8n keeps with the
+    name it showed. The name can only add a risk, as an Outlook folder's id says nothing."""
+    if isinstance(value, list):
+        return cast(list[object], value)
+    if isinstance(value, Mapping) and "__rl" in value:
+        kept = cast(Mapping[str, object], value)
+        return [kept.get("value"), kept.get("cachedResultName", "")]
+    return [cast(object, value)]
+
+
+def _in_a_list(labels: Mapping[str, Label], value: object) -> Label:
+    if not isinstance(value, str) or expression(value) is not None:
+        return "other"
+    written = _written(value).strip()
+    for name, label in labels.items():
+        if name != REST and fnmatchcase(written, name):
+            return label
+    return labels[REST]
 
 
 def _written(value: object) -> str:
