@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from platform_api.db import Database
+from platform_api.orchestration.recorded_samples import Sample
 from platform_api.orchestration.runs import (
     AwaitingApproval,
     Expired,
@@ -37,6 +38,8 @@ _FROM_N8N: Mapping[str, NodeState] = {
 
 class ExecutionReads(Protocol):
     async def ran(self, execution_id: N8nExecutionId) -> Mapping[str, str] | None: ...
+
+    async def reads(self, execution_id: N8nExecutionId) -> tuple[Sample, ...]: ...
 
 
 @dataclass(frozen=True)
@@ -113,3 +116,18 @@ class RunsInN8n:
             nodes,
             read_n8n,
         )
+
+    async def reads(self, run_id: RunId) -> tuple[Sample, ...]:
+        """What each read block returned in the run's last execution, with private details removed
+        (ADR 0072). Raises N8nError or httpx.HTTPError when n8n didn't answer."""
+        async with self._db.connection("orchestration") as conn:
+            last = await (
+                await conn.execute(
+                    "SELECT execution_id FROM orchestration.executions"
+                    " WHERE run_id = %s ORDER BY linked_at DESC LIMIT 1",
+                    (run_id,),
+                )
+            ).fetchone()
+        if last is None or self._executions is None:
+            return ()
+        return await self._executions.reads(N8nExecutionId(last["execution_id"]))

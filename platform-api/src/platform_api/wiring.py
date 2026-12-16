@@ -56,6 +56,7 @@ from platform_api.builder.service import (
     NotThatVersion,
 )
 from platform_api.builder.simulations import Simulations
+from platform_api.builder.stopped_reads import StoppedReads
 from platform_api.builder.team_defaults import TeamDefaults
 from platform_api.builder.tell_records import DeployTellRecords
 from platform_api.builder.use_case_simulations import UseCaseSimulations
@@ -1386,6 +1387,7 @@ async def build(settings: Settings) -> Services:
             simulation_model if uses_model else None,
             fixes,
             fixes,
+            StoppedReads(db, RunsInN8n(db, n8n.landing)) if settings.fix_real_reads else None,
         ),
         fixes=fixes,
         changes=changes,

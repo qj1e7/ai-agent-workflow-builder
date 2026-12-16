@@ -246,6 +246,10 @@ class Settings:
     """FIX_MODEL. Off, nobody can start Fix it for me (ADR 0055), so its coordinator makes no paid
     call. On, an Operator may ask for a fix on a stopped run. The coordinator holds each fix to
     $2 in the runtime, and platform-api to one Scenario writer call and 4 explainer calls."""
+    fix_real_reads: bool = False
+    """FIX_REAL_READS. On, a fix's practice runs replay what the stopped run read, with private
+    details removed (ADR 0072). Off, they play made-up data alone. It stays off in DevNet until
+    NCS agrees to what is kept."""
     blocks_api: BlocksApi | None = None
     """WAB_API_URL. Without it platform-api listens only on PLATFORM_API_PORT, and n8n calls it
     there, as before DG-NET."""
@@ -734,7 +738,8 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         langfuse=langfuse_from_env(env),
         trace_pseudonym_key=_secret(env, "TRACE_PSEUDONYM_KEY"),
         simulation=simulation_with_its_editor(env),
-        fix_model=fix_model_from_env(env),
+        fix_model=on_or_off(env, "FIX_MODEL"),
+        fix_real_reads=on_or_off(env, "FIX_REAL_READS"),
         blocks_api=blocks_api_from_env(env),
         platform_services=platform_services_from_env(env),
         private_system_hosts=private_system_hosts_from_env(env),
@@ -907,14 +912,15 @@ def _is_ip_address(host: str) -> bool:
     return True
 
 
-def fix_model_from_env(env: Mapping[str, str]) -> bool:
-    match env.get("FIX_MODEL", "").strip().lower() or "off":
+def on_or_off(env: Mapping[str, str], name: str) -> bool:
+    """Off unless it is set on."""
+    match env.get(name, "").strip().lower() or "off":
         case "on":
             return True
         case "off":
             return False
         case other:
-            raise ConfigError(f"FIX_MODEL takes on or off, not {other!r}.")
+            raise ConfigError(f"{name} takes on or off, not {other!r}.")
 
 
 def answers_per_minute_from_env(env: Mapping[str, str]) -> int:

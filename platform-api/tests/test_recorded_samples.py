@@ -1,6 +1,7 @@
 """Recorded samples (ADR 0054, section 6). A real answer is kept only as its allow list says: every
 field the list doesn't name is left out, text people wrote is replaced, a value that breaks its
-field's shape is left out, and key shapes are masked. Code varies the samples for odd data.
+field's shape becomes a made-up one of the same type (ADR 0072), and key shapes are masked. Code
+varies the samples for odd data.
 
 Every person here is made up at run time, and none is a real person."""
 
@@ -24,7 +25,9 @@ from platform_api.orchestration.recorded_samples import (
     SUFFIX,
     AnswerKind,
     RecordedSamples,
+    Sample,
     answer_of,
+    made_up_like,
     record_run,
     scrub,
     vary,
@@ -174,14 +177,43 @@ def test_a_jira_status_outside_the_fixed_words_becomes_to_do() -> None:
     [
         ("published_at", "yesterday"),
         ("published_at", 1_793_000_000),
-        ("prerelease", "false"),
+        ("published_at", 1.5),
+        ("prerelease", "ask Priya"),
+        ("prerelease", 1),
+        ("draft", ["someone"]),
         ("tag_name", "release with spaces"),
         ("tag_name", "no-version-here"),
+        ("tag_name", True),
+        ("body", {"by": "someone"}),
     ],
 )
-def test_a_value_that_breaks_its_fields_shape_is_left_out(field: str, value: object) -> None:
+def test_a_value_that_breaks_its_fields_shape_becomes_a_made_up_one_of_its_type(
+    field: str, value: object
+) -> None:
     [kept] = scrub("github.release", [{**github_release(), field: value}])
-    assert field not in kept
+    assert kept[field] != value
+    assert isinstance(kept[field], int if isinstance(value, float) else type(value))
+
+
+@pytest.mark.parametrize("value", [None, ""])
+@pytest.mark.parametrize("field", ["tag_name", "name", "published_at", "prerelease", "body"])
+def test_a_field_that_is_there_and_empty_stays_so(field: str, value: object) -> None:
+    [kept] = scrub("github.release", [{**github_release(), field: value}])
+    assert kept[field] == value
+
+
+@pytest.mark.parametrize("value", ["true", "false"])
+def test_a_yes_or_no_that_comes_as_text_is_kept(value: str) -> None:
+    [kept] = scrub("github.release", [{**github_release(), "prerelease": value}])
+    assert kept["prerelease"] == value
+
+
+def test_a_releases_name_stays_when_its_tag_is_gone() -> None:
+    release = github_release("2.0.1")
+    del release["tag_name"]
+    [kept] = scrub("github.release", [release])
+    assert "tag_name" not in kept
+    assert kept["name"] == MADE_UP["github.release"].items[0]["name"], "never the text itself"
 
 
 @pytest.mark.parametrize(
@@ -197,10 +229,10 @@ def test_a_value_that_breaks_its_fields_shape_is_left_out(field: str, value: obj
     ],
     ids=["digits", "digits-then-space", "dotted", "time", "read-id", "key-letters", "key-digits"],
 )
-def test_a_long_value_is_refused_at_once_whatever_its_shape(
+def test_a_long_value_is_replaced_at_once_whatever_its_shape(
     answer: AnswerKind, path: str, value: str
 ) -> None:
-    """A value longer than its field ever is is left out before any pattern reads it, so a long
+    """A value longer than its field ever is is replaced before any pattern reads it, so a long
     run of digits can't make a pattern take long. The body may be 2 MB."""
     *parents, last = path.split(".")
     item: dict[str, Any] = {}
@@ -211,7 +243,7 @@ def test_a_long_value_is_refused_at_once_whatever_its_shape(
     started = time.perf_counter()
     [kept] = scrub(answer, [item])
     assert time.perf_counter() - started < 0.05
-    assert last not in json.dumps(kept)
+    assert value not in json.dumps(kept)
 
 
 def test_a_value_with_the_shape_of_a_key_is_masked() -> None:
@@ -219,6 +251,18 @@ def test_a_value_with_the_shape_of_a_key_is_masked() -> None:
     [kept] = scrub("github.release", [github_release(tag=made_up_key)])
     assert kept["tag_name"] == MASKED
     assert made_up_key not in json.dumps(kept)
+    assert scrub("github.release", [kept]) == (kept,), "the gateway removes them a second time"
+
+
+@pytest.mark.parametrize("tag", ["n8n@2.4.2", "n8n@v2.4.2", "cli==0.4.37"])
+def test_a_package_and_its_version_are_kept(tag: str) -> None:
+    [kept] = scrub("github.release", [github_release(tag=tag)])
+    assert kept["tag_name"] == tag
+
+
+def test_a_tag_that_names_an_account_is_not_kept() -> None:
+    [kept] = scrub("github.release", [github_release(tag="someone@corp.1.2")])
+    assert (kept["tag_name"], kept["name"]) == ("1.2.16", "1.2.16")
 
 
 def test_a_scrub_of_a_scrubbed_answer_changes_nothing() -> None:
@@ -284,6 +328,53 @@ def test_every_variation_an_answer_takes_keeps_it_a_valid_item(answer: AnswerKin
     for variation in ALLOW_LISTS[answer].varies:
         varied = vary(sample.items, answer, [variation])
         assert isinstance(varied, tuple) and varied != sample.items, (answer, variation)
+
+
+def test_a_variation_leaves_out_a_field_the_item_does_not_have() -> None:
+    varied = vary(({"name": "1.2.16", "prerelease": True},), "github.release", ["suffix"])
+    assert varied == ({"name": "1.2.16", "prerelease": True},)
+
+
+# The made-up twin of a real read (ADR 0072)
+
+
+def real(answer: AnswerKind, *items: dict[str, Any]) -> Sample:
+    return RecordedSamples().record(answer, items, "real_run", block="Read it")
+
+
+@pytest.mark.parametrize("answer", list(ALLOW_LISTS))
+def test_a_read_in_the_shape_we_know_gets_the_made_up_values(answer: AnswerKind) -> None:
+    made_up = made_up_like(real(answer, *map(dict, MADE_UP[answer].items)))
+    assert made_up.items == MADE_UP[answer].items
+    assert (made_up.block, made_up.origin) == ("Read it", "made_up")
+
+
+def test_a_made_up_sample_takes_the_real_reads_fields_and_types_never_its_values() -> None:
+    release = {**github_release("9.9.9"), "prerelease": "true"}
+    del release["published_at"]
+    made_up = made_up_like(real("github.release", release))
+    assert made_up.id != real("github.release", release).id
+    for item, usual in zip(made_up.items, MADE_UP["github.release"].items, strict=True):
+        assert item == {
+            **{k: v for k, v in usual.items() if k != "published_at"},
+            "prerelease": "false",
+        }
+
+
+def test_a_field_one_item_has_is_there_and_an_empty_one_keeps_its_made_up_value() -> None:
+    first, second = github_release("2.0.1"), github_release("2.0.0")
+    del first["body"]
+    first["name"] = second["name"] = None
+    made_up = made_up_like(real("github.release", first, second))
+    assert made_up.items[0]["body"] == RELEASE_NOTES
+    assert made_up.items[0]["name"] == MADE_UP["github.release"].items[0]["name"]
+
+
+def test_a_nested_field_takes_the_real_reads_shape_too() -> None:
+    issue = jira_issue(person())
+    del issue["fields"]["status"]
+    fields: Any = made_up_like(real("jira.issue", issue)).items[0]["fields"]
+    assert set(fields) == {"summary", "created", "updated"}
 
 
 def test_a_variation_an_answer_has_no_field_for_is_refused_in_words() -> None:
@@ -386,3 +477,9 @@ def test_a_block_that_ran_with_nothing_or_failed_records_nothing() -> None:
     version = {"nodes": [{**node("CUSTOM.wabRead"), "name": "Read releases"}]}
     for run_data in ({}, {"Read releases": []}, {"Read releases": [{"error": {"message": "x"}}]}):
         assert record_run(RecordedSamples(), version, run_data) == ()
+
+
+def test_an_error_a_read_passes_on_is_not_a_read() -> None:
+    version = {"nodes": [{**node("CUSTOM.wabRead"), "name": "Read releases"}]}
+    passed_on = [{"data": {"main": [[{"json": {"error": "GitHub didn't answer"}}]]}}]
+    assert record_run(RecordedSamples(), version, {"Read releases": passed_on}) == ()
