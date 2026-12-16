@@ -1,5 +1,6 @@
 import { notOnTheList } from '../api/me'
 import type { Me, Role } from '../api/types'
+import { TEAMS_NOTE } from '../shell/TeamsPanel'
 import type { TourPlace } from './places'
 
 /** One thing a step can say, while `place` is on the page. */
@@ -40,7 +41,7 @@ export const STEPS: readonly TourStep[] = [
       { place: 'home', say: 'The box isn’t here yet, because no AI model is connected. An Admin can connect one in Settings.', absent: true },
       HOME,
     ],
-    why: 'Nothing is sent until you press Send.',
+    why: 'Nothing is sent until you press Enter or Send. You don’t need to send it.',
     done: 'type',
   },
   {
@@ -72,7 +73,7 @@ export const STEPS: readonly TourStep[] = [
     roles: ['approver'],
     label: 'Look at Teams',
     looks: [{ place: 'teams', say: 'Press Teams. When a run stops or needs an approval, its message shows there.' }],
-    why: 'This one is a practice copy. Press Close to carry on.',
+    why: `${TEAMS_NOTE} But Approve and Decline there are real. Press Close to carry on.`,
     done: 'press',
   },
   {
@@ -137,7 +138,7 @@ export const STEPS: readonly TourStep[] = [
     onlyFor: (me) => me.can_act_as === true && me.real_person == null,
     label: 'Find Act as',
     looks: [{ place: 'person-menu', say: 'Press your round initial. Under Act as, you can use the app as someone else.' }],
-    why: 'What you do then is recorded as them, with your name beside it.',
+    why: 'What you do then is recorded as them. The activity log and the settings history name you too.',
     done: 'press',
   },
 ]

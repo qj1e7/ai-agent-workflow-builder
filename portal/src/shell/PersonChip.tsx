@@ -9,7 +9,7 @@ import type { OidcSession } from '../api/session'
 import { WHAT_IT_CAN_DO_PATH } from '../screens/agents/agents'
 import { focusAfter } from '../ui/ActionMenu'
 import { tourMark } from '../tour/mark'
-import { useOpenTour } from '../tour/Tour'
+import { useStartTour } from '../tour/TourProvider'
 import { cx } from '../ui/cx'
 import { personTone } from '../ui/personTone'
 import styles from './PersonChip.module.css'
@@ -156,7 +156,7 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
   const panelId = useId()
   const act = useActAs()
   const navigate = useNavigate()
-  const openTour = useOpenTour()
+  const openTour = useStartTour()
   const canActAs = person.can_act_as === true
   // Only an Admin's menu reads the People list, and only while the menu is open.
   const people = usePeopleList({ staleTime: 30_000, enabled: open && canActAs && person.real_person == null })
@@ -204,6 +204,7 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
 
   function startTour() {
     setOpen(false)
+    button.current?.focus()
     openTour?.()
   }
 

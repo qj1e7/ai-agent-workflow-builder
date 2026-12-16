@@ -20,7 +20,10 @@ import { PersonMenu } from '../shell/PersonChip'
 import { PLACES, type TourPlace } from './places'
 import { stepsFor, STEPS } from './steps'
 import { TourCard } from './Tour'
-import { cornerFor, FRESH, lookOf, moveTour, NOT_HERE, parseTour, stepNow, type TourProgress } from './progress'
+import { FRESH, parseTour, type TourProgress } from './kept'
+import { lookOf, moveTour, NOT_HERE, stepNow } from './progress'
+import { spotFor, type Around } from './spot'
+import { hasTour } from './TourProvider'
 
 const NOW = new Date('2026-11-03T15:00:00+08:00')
 const CAROL: Me = { id: 'carol', display: 'Carol', roles: ['operator'] }
@@ -80,6 +83,11 @@ describe('who gets which steps', () => {
     expect(ids({ ...CAROL, roles: [] })).toEqual([])
     expect(ids({ ...CAROL, on_list: false })).toEqual([])
   })
+
+  it('offers the tour to exactly the people it has steps for', () => {
+    const people: readonly Me[] = [CAROL, BOB, ERIN, ALICE, { ...CAROL, roles: [] }, { ...CAROL, on_list: false }]
+    for (const person of people) expect(hasTour(person)).toBe(ids(person).length > 0)
+  })
 })
 
 describe('the step table', () => {
@@ -130,7 +138,7 @@ describe('what a step says', () => {
   const said = (id: string, html: string, pathname = '/') => lookOf(step(id), on(html), pathname)
 
   it('points at the thing itself when it is on the page', () => {
-    expect(said('describe', page('/'))).toMatchObject({ place: 'planner-box', why: 'Nothing is sent until you press Send.' })
+    expect(said('describe', page('/'))).toMatchObject({ place: 'planner-box', why: 'Nothing is sent until you press Enter or Send. You don’t need to send it.' })
     expect(said('open-workflow', page('/workflows'), '/workflows')).toMatchObject({ place: 'workflow-row' })
   })
 
@@ -186,6 +194,11 @@ describe('how far a person got', () => {
     expect(go(done, { type: 'leave' }, { type: 'open' })).toEqual({ open: true, passed: {} })
   })
 
+  it('keeps a step done when another tab skips it afterwards', () => {
+    const done = go(FRESH, { type: 'open' }, { type: 'pass', id: 'describe', how: 'done' })
+    expect(go(done, { type: 'pass', id: 'describe', how: 'skipped' }).passed).toEqual({ describe: 'done' })
+  })
+
   it('reads back what it kept, and starts afresh from anything else', () => {
     const kept: TourProgress = { open: true, passed: { describe: 'done', gone: 'skipped' } }
     expect(parseTour(JSON.stringify(kept))).toEqual(kept)
@@ -195,30 +208,40 @@ describe('how far a person got', () => {
 })
 
 describe('where the card sits', () => {
-  const view = { width: 1440, height: 900, left: 92, top: 0, foot: 0 }
-  const card = { width: 340, height: 220 }
   const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height })
+  const wide = { width: 1440, height: 900, left: 92, top: 0, foot: 0 }
+  const zoomed = { width: 640, height: 360, left: 0, top: 56, foot: 0 }
+  const sizes = { whole: { width: 340, height: 200 }, line: { width: 200, height: 47 } }
+  const spot = (view: typeof wide, around: Partial<Around>, now: Parameters<typeof spotFor>[0] = 'bottom-right') => spotFor(now, sizes, view, { clear: [], target: null, focused: null, ...around })
 
   it('is docked bottom right, and moves only when it would cover what the step points at', () => {
-    expect(cornerFor('right', card, view, box(300, 200, 600, 80), [])).toBe('right')
-    expect(cornerFor('right', card, view, box(1200, 760, 100, 40), [])).toBe('left')
-    expect(cornerFor('right', card, view, box(110, 700, 1300, 60), [])).toBe('top')
-    expect(cornerFor('right', card, view, null, [])).toBe('right')
+    expect(spot(wide, {})).toEqual({ corner: 'bottom-right', folded: false })
+    expect(spot(wide, { target: box(300, 200, 600, 80) })).toEqual({ corner: 'bottom-right', folded: false })
+    expect(spot(wide, { target: box(1200, 760, 100, 40) })).toEqual({ corner: 'bottom-left', folded: false })
+    expect(spot(wide, { target: box(110, 700, 1300, 60) })).toEqual({ corner: 'top-right', folded: false })
   })
 
   it('stays where it moved to while that corner is clear, so it never jumps back and forth', () => {
-    expect(cornerFor('left', card, view, box(300, 200, 600, 80), [])).toBe('left')
+    expect(spot(wide, { target: box(300, 200, 600, 80) }, 'bottom-left')).toEqual({ corner: 'bottom-left', folded: false })
   })
 
-  it('moves off Approve and Decline too, but never onto what the step points at', () => {
-    const narrow = { ...view, width: 700, left: 0, top: 60 }
-    const buttons = box(40, 640, 620, 90)
-    expect(cornerFor('right', card, narrow, box(480, 5, 60, 50), [buttons])).toBe('top')
-    expect(cornerFor('right', card, narrow, box(500, 120, 60, 30), [buttons])).toBe('right')
+  it('never sits on a decision or an open menu, even when that means covering part of a big target', () => {
+    const narrow = { ...wide, width: 700, left: 0, top: 60 }
+    expect(spot(narrow, { clear: [box(40, 640, 620, 90)], target: box(0, 60, 700, 840) })).toEqual({ corner: 'top-right', folded: false })
   })
 
-  it('stays put when every corner covers as much', () => {
-    expect(cornerFor('left', card, { ...view, width: 700, left: 0, top: 60 }, box(0, 60, 700, 840), [])).toBe('left')
+  it('keeps a little away from a decision, so it never touches the ring the keyboard draws round it', () => {
+    expect(spot(wide, { clear: [box(1000, 640, 300, 44)] })).toEqual({ corner: 'bottom-left', folded: false })
+  })
+
+  it('folds to its line where no corner has room for all of it, and where it would hide what the step points at', () => {
+    expect(spot(zoomed, { clear: [box(20, 180, 600, 44)] })).toEqual({ corner: 'bottom-right', folded: true })
+    expect(spot(zoomed, { clear: [box(20, 280, 600, 44)], target: box(300, 120, 60, 44) })).toEqual({ corner: 'top-right', folded: true })
+    expect(spot({ ...zoomed, foot: 110 }, {})).toEqual({ corner: 'bottom-right', folded: true })
+  })
+
+  it('goes out of sight when an open menu leaves no room even for the line', () => {
+    expect(spot({ ...zoomed, width: 360 }, { clear: [box(30, 56, 320, 600)] })).toBeNull()
   })
 })
 
@@ -227,9 +250,12 @@ describe('the card', () => {
   const card = (props: Partial<Parameters<typeof TourCard>[0]> = {}) =>
     renderToStaticMarkup(<TourCard steps={steps} progress={{ open: true, passed: { describe: 'done' } }} look={{ place: 'rail-home', say: 'Press Home in the menu.', why: null, itself: false }} ticked={false} onSkip={() => undefined} onLeave={() => undefined} onAgain={() => undefined} {...props} />)
 
+  /** Show less and Show more are always drawn, and seen only where the card has no room, which the browser test covers. */
+  const shown = (html: string) => text(html).replace(/ Show less Show more$/, '')
+
   it('says which step it is and what to do, and always has Skip this step, Leave the tour and Start again', () => {
     const html = card()
-    expect(text(html)).toBe('Step 2 of 5 See what needs you Press Home in the menu. Skip this step Leave the tour Start again')
+    expect(shown(html)).toBe('Step 2 of 5 See what needs you Press Home in the menu. Skip this step Leave the tour Start again')
     expect(text(html)).not.toContain('Next')
   })
 
@@ -245,7 +271,7 @@ describe('the card', () => {
 
   it('ends by saying what was done and what was skipped, and how to open it again', () => {
     const passed = Object.fromEntries(steps.map((step) => [step.id, 'done'] as const))
-    expect(text(card({ progress: { open: true, passed } }))).toBe('Help and tour That’s the tour You did all 5 steps. To open it again, press your round initial, then Help and tour. Leave the tour Start again')
+    expect(shown(card({ progress: { open: true, passed } }))).toBe('Help and tour That’s the tour You did all 5 steps. To open it again, press your round initial, then Help and tour. Leave the tour Start again')
     expect(text(card({ progress: { open: true, passed: { ...passed, describe: 'skipped' } } }))).toContain('You did 4 steps and skipped 1.')
   })
 })

@@ -1,5 +1,5 @@
 import { settingsTabsFor, type SettingsTab } from '../screens/settings/settings'
-import { DECISION_ID } from '../screens/run/Chat'
+import type { DECISION_ID } from '../screens/run/Chat'
 import type { MarkedPlace } from './mark'
 
 const marked = (place: MarkedPlace) => `[data-tour="${place}"]`
@@ -29,11 +29,20 @@ export const PLACES = {
 
 export type TourPlace = keyof typeof PLACES
 
+const drawn = (element: Element): boolean => element.getClientRects().length > 0
+
 /** The first one drawn on the page, in view or not. */
 export function placeOnPage(place: TourPlace): HTMLElement | null {
-  for (const element of document.querySelectorAll<HTMLElement>(PLACES[place])) if (element.getClientRects().length > 0) return element
+  for (const element of document.querySelectorAll<HTMLElement>(PLACES[place])) if (drawn(element)) return element
   return null
 }
 
-/** The buttons that decide something, on a deploy approval or a run, which the card keeps clear of. */
-export const decisionOnPage = (): HTMLElement | null => document.querySelector<HTMLElement>(`${marked('decision')}, #${DECISION_ID}`)
+/** The run's own id for it. Only the type is imported, so a new id fails the type check and the run page's code stays out of the tour's. */
+const RUN_DECISION: typeof DECISION_ID = 'decision'
+
+/** What the card never covers: an open menu, every button of a decision, and each button that acts with the buttons right beside it, such as Keep it beside Yes. */
+export function keepClear(): readonly Element[] {
+  const found = new Set(document.querySelectorAll(`[role="menu"], ${marked('decision')} button, #${RUN_DECISION} button`))
+  for (const button of document.querySelectorAll('button[data-acts]')) for (const beside of button.parentElement?.children ?? []) if (beside.matches('button')) found.add(beside)
+  return [...found].filter(drawn)
+}

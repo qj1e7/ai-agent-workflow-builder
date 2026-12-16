@@ -14,7 +14,7 @@ import { PlatformDown, platformIsDown } from './shell/PlatformDown'
 import { PRODUCT } from './shell/product'
 import { Rail } from './shell/Rail'
 import { AppRoutes } from './shell/routes'
-import { Tour, TourProvider } from './tour/Tour'
+import { TourProvider } from './tour/TourProvider'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { Toast } from './ui/Toast'
 import { useFromChat } from './ui/fromChat'
@@ -110,7 +110,6 @@ export function App({ now = WALL_CLOCK }: { now?: () => Date }) {
             </main>
           </ApprovalColumn>
         </div>
-        <Tour />
         <ActAsNotice />
       </TourProvider>
     </ChatProvider>
