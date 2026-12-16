@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 
-from platform_api.builder.deploys import Deploy, all_counted, reached_at
+from platform_api.builder.deploys import Deploy, Systems, all_counted, reached_at
 from platform_api.builder.versions import Version, versions_of
 from platform_api.builder.what_changed import (
     Facts,
@@ -25,10 +25,11 @@ class Names(Protocol):
 
 
 class WhatChangedSince:
-    def __init__(self, db: Database, runs: SinceItWorked, people: Names) -> None:
+    def __init__(self, db: Database, runs: SinceItWorked, people: Names, systems: Systems) -> None:
         self._db = db
         self._runs = runs
         self._people = people
+        self._systems = systems
 
     async def of(self, run_id: RunId) -> WhatChanged | NotStopped | None:
         """None when the platform has no such run."""

@@ -1445,7 +1445,9 @@ async def build(settings: Settings) -> Services:
         redeploys=redeploys,
         live_checks=live_checks,
         live_check_daily=live_check_daily,
-        what_changed=WhatChangedSince(db, SinceItWorked(db, n8n.landing), deploy_approvals),
+        what_changed=WhatChangedSince(
+            db, SinceItWorked(db, n8n.landing), deploy_approvals, systems
+        ),
         copier=copier,
         cosmos=cosmos,
         waker=waker,
