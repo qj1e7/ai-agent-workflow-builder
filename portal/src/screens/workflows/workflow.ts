@@ -2,13 +2,14 @@ import { ApiError } from '../../api/client'
 import { againMoving } from '../../api/draftedQueries'
 import { lowerStart } from '../../api/labels'
 import { pressOnce, type Latch, type Outcome } from '../../api/latch'
-import type { Day, DeployAgainView, LiveCheckView, Me, RunView, UseCaseView, VersionSchedule, VersionView, WorkflowScheduleSave } from '../../api/types'
+import type { Day, DeployAgainView, LiveCheckView, Me, PersonOut, RunView, UseCaseView, VersionSchedule, VersionView, WorkflowScheduleSave } from '../../api/types'
 import { agentIdentity } from '../../ui/agents'
 import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stageWords, type NameOf, type NextRun, type StageFacts } from '../run/words'
+import { orList } from '../run/approvalWords'
 import { faceId } from '../agents/agents'
 import { renewedWords } from '../settings/systems'
 import { heldWords, repeatWords, upgradeTicketWords } from '../software/software'
-import { againLines, curly, LIVE_UNASKED, movedLine, proposalRule, type DeployLine } from '../drafted/drafted'
+import { againLines, curly, LIVE_UNASKED, movedLine, type DeployLine } from '../drafted/drafted'
 import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, UNKNOWN_PUBLISHER } from './n8nChange'
 import { livePageLine, opensInN8n } from '../liveCheckWords'
 import { STATE_LABEL, type WorkflowState } from './stateWords'
@@ -62,22 +63,6 @@ export type LastRun = NonNullable<UseCaseView['last_run']>
 
 /** The runs a row calls Running. Anything counting running workflows asks this, so a count never outruns the rows. */
 export const isRunning = (run: { readonly state: RunState } | null): boolean => run !== null && IN_PROGRESS.has(run.state)
-
-/** The workflow's Ask an Approver step, as its version's line draws it, with how many Approvers decide and whether it asks only on a run that proposes a change. Null when no step stands before its writes. */
-export const askStepOf = (useCase: Pick<UseCaseView, 'plan'>): { readonly approvers: number; readonly writes: boolean; readonly onlyWhenProposed: boolean } | null => {
-  const step = useCase.plan.find((block) => block.kind === 'approval')
-  return step ? { approvers: step.approvers ?? 1, writes: useCase.plan.some((block) => block.kind === 'write_action'), onlyWhenProposed: step.only_when_proposed === true } : null
-}
-
-/**
- * What the Ask an Approver step does on each run, and nothing it doesn't (ADR 0061). A write with no such step before it is made with no approval.
- * A step after a proposal asks only when the run proposes a change. Who says yes, and how many, is said once, above it (W16h B6).
- */
-export function approvalRule(writes = true, onlyWhenProposed = false): string {
-  if (!writes && onlyWhenProposed) return proposalRule()
-  if (!writes) return 'Each run waits for that yes. Approvers get a notice in Teams.'
-  return 'The writes after the Ask an Approver step wait for that yes on each run. Approvers get a notice in Teams.'
-}
 
 export interface Status {
   readonly state: WorkflowState
@@ -347,7 +332,7 @@ const RELEASE_CHECK_CARD = 'crd_version_checker'
 export function sentenceOf(
   useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'plan' | 'instruction' | 'template' | 'params'> & Partial<Pick<UseCaseView, 'made_words'>>,
 ): string {
-  if (isWatchlist(useCase)) return watchlistSentence(useCase, askStepOf(useCase) !== null)
+  if (isWatchlist(useCase)) return watchlistSentence(useCase, useCase.plan.some((block) => block.kind === 'approval'))
   const checker = useCase.agents.find((agent) => agent.card_id === RELEASE_CHECK_CARD)
   const repo = checker?.values['GitHub repository']
   if (!checker || typeof repo !== 'string' || repo.trim() === '') return useCase.made_words ?? `First asked: “${useCase.instruction}”`
@@ -894,38 +879,28 @@ export function wentLiveShort(useCase: Pick<UseCaseView, 'went_live'>, nameOf: N
   return live.approval === 'approved' ? `approved by ${nameOf(live.by)}` : 'deployed with approval off'
 }
 
-/**
- * Who says yes, as the sketch has it, with the count its step asks and where they decide: "Any Approver but you, in the Portal." Nobody
- * says yes to their own work, so the owner is named, as "you" when it is the person reading. The whole rule is one tap away, in `ownWorkRule`.
- */
-export function whoSaysYes(owner: string, viewer: Pick<Viewer, 'id'>, nameOf: NameOf, approvers: number, schedule: Scheduled | null = null): string {
-  const shown = (id: string) => (id === viewer.id ? 'you' : nameOf(id))
-  // The rule below names the people on a scheduled run too, so this line names the same ones (walk, 12 Dec 2026).
-  const names = [shown(owner)]
-  const starter = schedule?.starts_as ? shown(schedule.starts_as) : null
-  if (starter !== null && !names.includes(starter)) names.push(starter)
-  const setBy = schedule?.owner_name
-  if (setBy && !names.includes(setBy) && !(setBy === nameOf(owner) || setBy === starter)) names.push(setBy)
-  const but = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-  return approvers === 1 ? `Any Approver but ${but}, in the Portal.` : `${approvers} Approvers but ${but}, one after the other, in the Portal.`
-}
-
-type Scheduled = Pick<NonNullable<UseCaseView['schedule']>, 'owner_name' | 'starts_as'>
+/** More names than this don't fit under a step, so the step says how many can approve instead. */
+const NAMES_UNDER_A_STEP = 3
 
 /**
- * The rule the approval gate keeps, in full: the people on a run can't approve it. A scheduled run starts as whoever put the version in
- * use live (D5), and the schedule's owner is on it too, so is named when it is someone else. A draft runs nothing until someone deploys
- * it (walk, 12 Dec 2026).
+ * Who can approve at a workflow's Ask an Approver step, by name: "Bob or Erin". Nobody approves their own work, so it leaves out whoever
+ * the platform says a run is the work of: the owner, whoever a scheduled run starts as and whoever set the time. Someone who starts or
+ * retries one run can't approve that run, which its own page says. Nothing while the People list is unknown.
  */
-export function ownWorkRule(useCase: { readonly state: UseCaseView['state']; readonly schedule: Scheduled | null }, nameOf: NameOf): string {
-  const rule = 'Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.'
-  const { schedule } = useCase
-  if (!schedule) return rule
-  if (useCase.state === 'draft') return `${rule} Once it’s live, a scheduled run starts as whoever deployed it.`
-  if (!schedule.starts_as) return rule
-  const starter = nameOf(schedule.starts_as)
-  const owner = schedule.owner_name && schedule.owner_name !== starter ? ` ${schedule.owner_name}, who set its schedule, can’t approve it either.` : ''
-  return `${rule} A scheduled run starts as ${starter}.${owner}`
+export function whoCanApprove(
+  useCase: { readonly owner: string; readonly schedule: Pick<NonNullable<UseCaseView['schedule']>, 'owner_name' | 'starts_as'> | null },
+  people: readonly Pick<PersonOut, 'id' | 'display' | 'approver'>[] | undefined,
+  me: string,
+  approvers: number,
+): string {
+  if (!people) return ''
+  const { owner, schedule } = useCase
+  const can = people.filter((person) => person.approver && person.id !== owner && person.id !== schedule?.starts_as && person.display !== schedule?.owner_name)
+  if (can.length < approvers) return 'Needs another Approver'
+  const names = [...can.filter((person) => person.id === me).map(() => 'You'), ...can.filter((person) => person.id !== me).map((person) => person.display)]
+  if (approvers === 1) return names.length > NAMES_UNDER_A_STEP ? `Any of ${names.length} Approvers` : orList(names)
+  if (names.length > NAMES_UNDER_A_STEP) return `${approvers} of ${names.length} Approvers, in turn`
+  return names.length === approvers ? `${andList(names)}, in turn` : `${approvers} of ${orList(names)}, in turn`
 }
 
 /** What Delete takes away, said before the person confirms. */

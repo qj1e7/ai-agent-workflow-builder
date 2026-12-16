@@ -17,6 +17,13 @@ describe('the workflow’s own line, the run line before any run', () => {
     ])
   })
 
+  it('says who can approve under an Ask an Approver step, for the number it asks', () => {
+    const two = { ...AGENTS, plan: AGENTS.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 2 } : block)) }
+    const under = (useCase: typeof two) => templateLine(useCase, (approvers) => `asks ${approvers}`).find((step) => step.label === 'Ask an Approver')?.under
+    expect(under(AGENTS)).toEqual({ kind: 'note', text: 'asks 1' })
+    expect(under(two)).toEqual({ kind: 'note', text: 'asks 2' })
+  })
+
   it('says Writes after approval only where an Ask an Approver step stands before the write', () => {
     const noGate = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'approval') }
     expect(templateLine(noGate).map((step) => step.under)).toEqual([

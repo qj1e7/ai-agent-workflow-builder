@@ -136,8 +136,8 @@ export async function pickFromMore(page: Page, name: string): Promise<void> {
   await page.getByRole('menuitem', { name }).click()
 }
 
-/** Opens History or Who approves on a workflow page. They are folded, so their rows are out of the accessibility tree until then. */
-export async function openFold(page: Page, summary: 'History' | 'Who approves'): Promise<void> {
+/** Opens History on a workflow page. It is folded, so its rows are out of the accessibility tree until then. */
+export async function openFold(page: Page, summary: 'History'): Promise<void> {
   const fold = page.getByRole('main').locator('details').filter({ has: page.locator('summary', { hasText: summary }) })
   if ((await fold.getAttribute('open')) === null) await fold.locator('summary').click()
 }

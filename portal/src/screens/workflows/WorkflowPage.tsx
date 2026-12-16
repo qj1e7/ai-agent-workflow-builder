@@ -7,6 +7,7 @@ import { newIdempotencyKey } from '../../api/idempotency'
 import { useLatch } from '../../api/latch'
 import { useDisplayName } from '../../api/people'
 import { useMe, useRuns, useStartRun, useUseCase, useWatchlist } from '../../api/queries'
+import { usePeopleList } from '../../api/settingsQueries'
 import type { Me, UseCaseView } from '../../api/types'
 import { useDeleteWorkflow, useMoveWorkflow, useRereadWorkflow, useRollback, useSaveWorkflowSchedule, useSweepOnFocus } from '../../api/workflowQueries'
 import { OperatorsNote } from '../../shell/OperatorsNote'
@@ -39,8 +40,6 @@ import { DEPLOY_AGAIN } from '../drafted/drafted'
 import { useWorkflowChange } from '../../api/changeQueries'
 import { useHome } from '../../api/homeQueries'
 import {
-  approvalRule,
-  askStepOf,
   bannerOf,
   changeProblem,
   changeWords,
@@ -55,7 +54,6 @@ import {
   moreOf,
   movedBanner,
   nextRunWords,
-  ownWorkRule,
   OPEN_IN_N8N,
   pageOf,
   placeOf,
@@ -75,7 +73,7 @@ import {
   scheduleSavedWords,
   viewerOf,
   wentLiveWords,
-  whoSaysYes,
+  whoCanApprove,
   type Banner,
   type MoreKey,
   type PageButton,
@@ -202,6 +200,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const id = useCase.use_case_id
   const runs = useRuns({ poll: REFRESH_MS })
   const nameOf = useDisplayName()
+  const people = usePeopleList().data
   const words = useErrorWords()
   const navigate = useNavigate()
   const viewer = viewerOf(me)
@@ -233,7 +232,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   useSweepOnFocus(viewer.operator, id)
 
   const recent = runsOf(runs.data ?? [], id)
-  const flow = flowOf(useCase, useFlowRun(newestLiveRun(recent), (useCase.blocks?.length ?? 0) > 0), now)
+  const flow = flowOf(useCase, useFlowRun(newestLiveRun(recent), (useCase.blocks?.length ?? 0) > 0), now, (approvers) => whoCanApprove(useCase, people, viewer.id, approvers))
   const paused = isOff(useCase.state)
   const isDraft = useCase.state === 'draft'
   const controls = controlsOf(useCase, viewer)
@@ -247,7 +246,6 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const deployAgain = useDeployAgainPress(id)
   const base = bannerOf({ useCase, viewer, now, nameOf, sandbox: sandbox.kind === 'offered' })
   const banner = outside && !again.isError ? movedBanner(base, again.data ?? null, useCase.changed_outside ?? [], viewer) : base
-  const ask = askStepOf(useCase)
   const wentLive = isDraft ? null : wentLiveWords(useCase, now, nameOf)
   const howLive = isDraft ? null : wentLiveShort(useCase, nameOf)
   const draft = useDraft(useCase, viewer)
@@ -483,14 +481,6 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
           {useCase.version >= 2 ? <Versions useCase={useCase} now={now} nameOf={nameOf} operator={viewer.operator} say={say} /> : null}
         </div>
       </details>
-      {ask ? (
-        <details className={styles['fold']}>
-          <summary>Who approves</summary>
-          <p>{whoSaysYes(useCase.owner, viewer, nameOf, ask.approvers, isDraft ? null : useCase.schedule)}</p>
-          <p>{approvalRule(ask.writes, ask.onlyWhenProposed)}</p>
-          <p>{ownWorkRule(useCase, nameOf)}</p>
-        </details>
-      ) : null}
       {isDraft ? <UseCaseSimulation useCaseId={id} onWorkflowPage testLineShown={draft !== null} /> : null}
       {asking ? (
         <DeleteDialog

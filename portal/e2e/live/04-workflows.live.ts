@@ -14,8 +14,8 @@ const ownLink = (row: Locator) => row.getByRole('link', { name: /^(?!Explain )/ 
 /** The quiet line under a live workflow's title: when it runs next, or that it runs by hand. */
 const nextRun = (page: Page) => page.getByRole('main').locator('p[data-next-run]')
 const line = (page: Page) => page.getByRole('main').locator('div[data-tone]:not([data-change]) > p').first()
-/** History and Who approves are folded, so a test opens the one it reads. */
-async function open(page: Page, summary: 'History' | 'Who approves'): Promise<void> {
+/** History is folded, so a test opens it to read it. */
+async function open(page: Page, summary: 'History'): Promise<void> {
   const fold = page.locator('details', { has: page.locator('summary', { hasText: summary }) })
   if ((await fold.getAttribute('open')) === null) await fold.locator('summary').click()
 }
@@ -206,10 +206,7 @@ test('bob sees who may approve and the recent runs, with no Run now, Pause or De
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)
   await expect(heading(page)).toHaveText(workflow.name)
-  await open(page, 'Who approves')
-  const who = page.locator('details', { has: page.locator('summary', { hasText: 'Who approves' }) })
-  await expect(who).toContainText('Any Approver but Alice, in the Portal.')
-  await expect(who, 'the whole own-work rule is in the fold').toContainText('The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
+  await expect(page.getByRole('list', { name: 'Steps' }).getByRole('listitem').filter({ hasText: 'Ask an Approver' }), 'the step names who can approve, the reader first').toContainText(/You( or |, |$)/)
   await open(page, 'History')
   await expect(page.getByRole('region', { name: 'Recent runs' }).getByRole('link').first()).toBeVisible()
   for (const name of ['Run now', 'Pause', 'Resume', 'Delete', 'More', 'Change']) await expect(page.getByRole('button', { name })).toHaveCount(0)
@@ -248,10 +245,10 @@ test('scenario H: alice opens Change, pauses and deletes through the page, every
 
   const order = await page.evaluate(() => {
     const at = (needle: string) => document.body.innerText.indexOf(needle)
-    return ['Runs only when you press Run now.', 'Change', 'Steps', 'History', 'Who approves'].map(at)
+    return ['Runs only when you press Run now.', 'Change', 'Steps', 'History'].map(at)
   })
   expect(order.every((place) => place >= 0), 'every part is on the page').toBe(true)
-  expect(order, 'the title with its quiet line, the one button, the steps, then History and Who approves folded, as the sketch orders them').toEqual([...order].sort((a, b) => a - b))
+  expect(order, 'the title with its quiet line, the one button, the steps, then History folded, as the sketch orders them').toEqual([...order].sort((a, b) => a - b))
   await expect(page.getByRole('main').getByText('Agents', { exact: true }), 'the agents are on the step line, with no section of their own').toHaveCount(0)
   for (const gone of ['Summary', 'In n8n']) await expect(page.getByRole('button', { name: gone, exact: true }), `no ${gone} tab`).toHaveCount(0)
   await expect(page.getByRole('main')).not.toContainText(/sandbox/i)
