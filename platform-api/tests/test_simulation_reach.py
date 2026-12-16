@@ -421,7 +421,7 @@ def test_n8n_s_run_data_gives_each_block_s_state_errors_and_whether_an_answer_ca
         ],
     }
     assert node_runs(run_data) == {
-        "Start from the Portal": NodeRun("success"),
+        "Start from the Portal": NodeRun("success", worked=True),
         GITHUB: NodeRun(
             "error",
             (
@@ -435,5 +435,6 @@ def test_n8n_s_run_data_gives_each_block_s_state_errors_and_whether_an_answer_ca
                 NodeError("getaddrinfo ENOTFOUND evil.example"),
                 NodeError("connect ECONNREFUSED 10.0.0.5:443"),
             ),
+            worked=True,
         ),
     }

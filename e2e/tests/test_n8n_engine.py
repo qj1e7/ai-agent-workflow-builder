@@ -134,7 +134,7 @@ def test_a_retry_after_github_was_down_picks_up_at_read(
     stopped = api.wait_for_state("carol", run_id, {"failed", "awaiting_approval"})
     assert stopped["state"] == "failed", "a check that read nothing never asks for a yes"
     assert (stopped["reason"], stopped["retryable"]) == ("WorkflowNodeError", True)
-    assert "In “Read release”, " in stopped["message"]
+    assert "GitHub didn’t answer, so “Read release” stopped" in stopped["message"]
     before = api.events_after("carol", run_id)
 
     langgraph.set_mode("ok")

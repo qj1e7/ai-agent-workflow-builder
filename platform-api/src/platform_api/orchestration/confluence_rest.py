@@ -35,7 +35,7 @@ from platform_api.orchestration.n8n_calls import (
     ReadFailed,
     ReadItems,
     ReadRefused,
-    no_answer,
+    not_read,
     refuses,
 )
 from platform_api.settings import ConfluencePage, ConfluenceSettings
@@ -141,6 +141,10 @@ class ConfluenceRefused(ConfluenceError):
 
 class ConfluenceUnavailable(ConfluenceError):
     """Confluence could not be reached, or was busy or down. Asking again later may work."""
+
+
+class ConfluenceUnreached(ConfluenceUnavailable):
+    """No answer came from Confluence at all."""
 
 
 @dataclass(frozen=True)
@@ -364,7 +368,7 @@ class ConfluenceRest:
                 )
             except httpx.HTTPError as error:
                 if attempt == ATTEMPTS:
-                    raise ConfluenceUnavailable(
+                    raise ConfluenceUnreached(
                         f"Confluence could not be reached: {type(error).__name__}."
                     ) from error
             else:
@@ -452,10 +456,9 @@ class ConfluencePages:
         except ConfluenceError as error:
             if refuses(error.status):
                 return ReadRefused(str(error))
-            if isinstance(error, ConfluenceRefused):
-                return ReadFailed(str(error))
             log.warning("Confluence did not answer a Read block for page %s: %s", page_id, error)
-            return no_answer("Confluence", error.status)
+            said = None if isinstance(error, ConfluenceUnreached) else str(error)
+            return not_read("Confluence", error.status, said)
         if read is None:
             return ReadRefused(f"Confluence has no page {page_id} now.")
         return [

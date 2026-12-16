@@ -12,7 +12,13 @@ import httpx
 import pytest
 
 from platform_api.db import Database
-from platform_api.orchestration.jira import JiraIssue, JiraProject, SearchResult
+from platform_api.orchestration.jira import (
+    JiraIssue,
+    JiraProject,
+    JiraUnavailable,
+    JiraUnreached,
+    SearchResult,
+)
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import QUERY_REFUSED, JiraTickets
 from platform_api.orchestration.n8n_calls import (
@@ -26,6 +32,7 @@ from platform_api.orchestration.n8n_calls import (
     TryLater,
     read_answer,
 )
+from platform_api.orchestration.system_jira import CANT_READ
 from tests.conftest import PostgresUrls, truncate_all
 from tests.practice import PracticeKit
 
@@ -245,6 +252,36 @@ async def test_a_query_jira_refuses_is_refused_in_our_words_and_jira_is_asked_on
     assert "'nosuchfield'" in caplog.text
     assert isinstance(read_answer(read), Refused)
     assert searches(kit) == 1
+
+
+@pytest.mark.parametrize(
+    ("failed", "said"),
+    [
+        (JiraUnreached("Jira could not be reached: ConnectTimeout."), "Jira didn’t answer."),
+        (JiraUnavailable("Jira could not search. Jira said: x", 503), "Jira didn’t answer."),
+        (
+            JiraUnavailable("Jira could not search.", 429),
+            "Jira is limiting how often we can ask it. Try again later.",
+        ),
+        (JiraUnavailable(CANT_READ), CANT_READ),
+        (
+            JiraUnavailable("Jira could not search. Jira said: x", 302),
+            "Jira sent an answer that could not be read.",
+        ),
+    ],
+    ids=["out of reach", "down", "limited", "a key we can't use", "a sign-in page"],
+)
+async def test_a_read_that_gave_nothing_says_why_and_never_in_jira_s_words(
+    failed: JiraUnavailable, said: str
+):
+    """#554 and its review: only a Jira that gave no answer is said not to have answered."""
+
+    class Failing(Jira):
+        async def jql(self, jql: str, limit: int) -> SearchResult:
+            raise failed
+
+    read = await JiraTickets(Failing()).read(JIRA_TICKETS, "MOCK", None)
+    assert read_answer(read) == TryLater(said, shown=True)
 
 
 async def test_a_jira_that_is_down_is_tried_again_later(db: Database):

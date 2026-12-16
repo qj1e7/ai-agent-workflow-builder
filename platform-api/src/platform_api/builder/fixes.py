@@ -55,6 +55,7 @@ from platform_api.builder.drafted_settings import (
     Unread,
     asking,
     counted,
+    place_at,
     read_answer,
     settings_of,
     with_answer,
@@ -139,7 +140,9 @@ from platform_api.orchestration import (
     FixStartRequest,
     ModelAccess,
     N8nError,
+    PlanSetting,
     RunInN8n,
+    SettingPlace,
     SetUpFinished,
     SetUpState,
     StoppedRun,
@@ -623,21 +626,31 @@ def fix_state(row: FixRow, now: datetime) -> FixState:
     return "drafting"
 
 
-def _a_place_stood_in_the_way(row: FixRow) -> bool:
-    """Whether the fix was refused for changing a place, which only a person may change. A fix
-    starts only from a broken setting or a missing field, so no other hand-back is about one. An
-    older hand-back kept no more than that the fix was refused."""
-    return row.handed_back_why == "widened" and row.refused_by in (
-        None,
-        "changes_a_persons_setting",
-    )
+def _tried_to_move(setting: PlanSetting, stopped: WorkflowPlan, refused: WorkflowPlan) -> bool:
+    """Whether the refused draft names another place than the stopped version, where the setting
+    stands."""
+    for fill in setting.fills:
+        there = _stands_at(refused, fill)
+        if there is not None and there != _stands_at(stopped, fill):
+            return True
+    return False
 
 
-def _offers_only_its_own(shown: Asking, setting: SettingNow) -> bool:
+def _stands_at(plan: WorkflowPlan, fill: SettingPlace) -> object:
+    """The value at the place, the setting's own when its placeholder stands there."""
+    block = next((b for b in plan.blocks if b.name == fill.block), None)
+    value = None if block is None else place_at(block.parameters, fill.parameter)
+    held = PLACEHOLDER.fullmatch(value) if isinstance(value, str) else None
+    if held is None:
+        return value
+    return next((s.value for s in plan.settings if s.id == held.group(1)), None)
+
+
+def _offers_only_its_own(shown: Asking, value: str | None) -> bool:
     return (
         bool(shown.choices)
         and shown.typed is None
-        and all(choice.value == setting.value for choice in shown.choices)
+        and all(choice.value == value for choice in shown.choices)
     )
 
 
@@ -2242,19 +2255,36 @@ class Fixes:
     async def _question(
         self, row: FixRow, ran: VersionPlan, facts: DrafterFacts
     ) -> SettingNow | None:
-        """The one place a handed-back fix asks for: one only a person fills, in the blocks the
-        cause named, else where the run stopped. None when no other place could help (#554)."""
+        """The one place a handed-back fix asks for: one only a person may change, which the
+        refused draft tried to change, in the blocks the cause named, else where the run stopped.
+        None when there is none, or its only choice is the place it already names (#554)."""
         if fix_state(row, self._db.clock()) != "handed_back" or row.stored_at is not None:
             return None
-        if not _a_place_stood_in_the_way(row):
+        refused = await self._refused_draft(row.fix_id)
+        if refused is None:
             return None
         part = await self._failed_part(row)
-        settings = settings_of(ran.plan, ran.sources)
+        settings = {s.id: s for s in settings_of(ran.plan, ran.sources)}
         for planned in ran.plan.settings:
-            if planned.kind in ASKED_KINDS and any(p.block in part for p in planned.fills):
-                setting = next(s for s in settings if s.id == planned.id)
-                return None if _offers_only_its_own(asking(setting, facts), setting) else setting
+            if (
+                planned.kind in ASKED_KINDS
+                and any(p.block in part for p in planned.fills)
+                and _tried_to_move(planned, ran.plan, refused)
+                and not _offers_only_its_own(asking(settings[planned.id], facts), planned.value)
+            ):
+                return settings[planned.id]
         return None
+
+    async def _refused_draft(self, fix_id: str) -> WorkflowPlan | None:
+        """The draft the runtime's scope check refused, when the fix kept one."""
+        async with self._db.connection("builder") as conn:
+            kept = await (
+                await conn.execute(
+                    "SELECT refused_plan FROM builder.fixes WHERE fix_id = %s", (fix_id,)
+                )
+            ).fetchone()
+        plan = None if kept is None else kept["refused_plan"]
+        return None if plan is None else WorkflowPlan.model_validate(plan)
 
     async def _failed_part(self, row: FixRow) -> set[str]:
         confirmed = [

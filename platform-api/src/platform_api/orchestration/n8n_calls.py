@@ -867,9 +867,18 @@ def refuses(status: int | None) -> bool:
     return status is not None and 400 <= status < 500 and status not in (408, 429)
 
 
-def no_answer(source: str, status: int | None) -> ReadFailed:
-    """A read whose source was down, out of reach or asked too often."""
-    return ReadFailed(limited_words(source) if status == 429 else no_answer_words(source))
+def not_read(source: str, status: int | None, said: str | None = None) -> ReadFailed:
+    """Why a read its source didn't refuse gave nothing, in the words the block shows. A source
+    that is down, slow or out of reach didn't answer. `said` is the reader's own plain words when
+    the cause was something else, such as a key the platform can't use, and is never the source's.
+    Any other status is an answer the reader couldn't use, such as a sign-in page elsewhere."""
+    if status == 429:
+        return ReadFailed(limited_words(source))
+    if status is None:
+        return ReadFailed(said or no_answer_words(source))
+    if status == 408 or status >= 500:
+        return ReadFailed(no_answer_words(source))
+    return ReadFailed(f"{source} sent an answer that could not be read.")
 
 
 type ReadItems = Sequence[Mapping[str, Json]]

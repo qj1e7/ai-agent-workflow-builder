@@ -265,6 +265,8 @@ async def test_a_confluence_that_is_down_is_tried_three_times(wiki: FakeWiki):
     with pytest.raises(ConfluenceUnavailable):
         await wiki.pages_allowed().read_page(INVENTORY.id)
     assert len(wiki.seen) == 3
+    read = await wiki.pages_allowed().read(CONFLUENCE_PAGE, INVENTORY.id, None)
+    assert read == ReadFailed("Confluence didn’t answer."), "the Read block shows these words"
 
 
 async def test_not_connected_it_lists_no_page_and_reads_none():

@@ -95,6 +95,6 @@ A walk-through on 25 Nov read a repository GitHub doesn't have (`zzfake-owner/no
 
 When GitHub was down, our Read block's stop said "our platform could not do this step (HTTP 503)" and never named GitHub (#554). Our API knew the cause, but a block shows only a 4xx answer's words.
 
-- **Our API answers 424 with the words.** A source that is down or out of reach answers the block "GitHub didn't answer.", and one that limits us says so. GitHub, Jira and Confluence all do. n8n tries again after any error, so its tries don't change. Our API's own trouble is still a 503.
+- **Our API answers 424 with the words.** A source that is down or out of reach answers the block "GitHub didn't answer.", and one that limits us says so. GitHub, Jira and Confluence all do. n8n tries again after any error, so its tries don't change. A key the platform can't use, or an answer it can't read, says that instead. Our API's own trouble is still a 503.
 - **The stop is a source stop.** It says `GitHub didn't answer, so "Read new releases" stopped after 3 tries.` and that a retry may work. The platform keeps no new data, since the words are read back from n8n's record, as for a place the source doesn't have.
-- **"Stopped before it read anything" shows only when that is certain.** It is left out when one of n8n's own blocks that may read ran before the stop.
+- **"Stopped before it read anything" shows only when that is certain.** It is left out when one of n8n's own blocks that may read ran before the stop, or when n8n's record can't show what ran.

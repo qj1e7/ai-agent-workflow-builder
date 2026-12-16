@@ -14,7 +14,13 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Final, Protocol
 
-from platform_api.orchestration.jira import JiraError, JiraIssue, JiraProject, SearchResult
+from platform_api.orchestration.jira import (
+    JiraError,
+    JiraIssue,
+    JiraProject,
+    JiraUnreached,
+    SearchResult,
+)
 from platform_api.orchestration.n8n_calls import (
     JIRA_TICKETS,
     READ_LIMIT,
@@ -22,7 +28,7 @@ from platform_api.orchestration.n8n_calls import (
     NodeOption,
     ReadRefused,
     SourceRead,
-    no_answer,
+    not_read,
     refuses,
 )
 from platform_api.orchestration.write_actions import Json
@@ -135,7 +141,8 @@ class JiraTickets:
         except JiraError as error:
             if not refuses(error.status):
                 log.warning("Jira did not answer a Read block in %s: %s", place, error)
-                return no_answer("Jira", error.status)
+                said = None if isinstance(error, JiraUnreached) else str(error)
+                return not_read("Jira", error.status, said)
             log.warning("Jira refused a Read block's query in %s: %s", place, error)
             return ReadRefused(QUERY_REFUSED.format(project=place))
         items = [self._item(issue) for issue in page.issues if issue.project == place]

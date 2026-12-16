@@ -68,7 +68,7 @@ from platform_api.orchestration.n8n_calls import (
     WorkflowFacts,
     WriteEntry,
     check_start,
-    no_answer,
+    not_read,
     run_stopped,
     start_signature,
 )
@@ -215,7 +215,7 @@ class FakeSources:
             return NotFoundAtSource("GitHub", place)
         if self.refusing is not None:
             return ReadRefused(self.refusing)
-        return no_answer("GitHub", 503) if self.down else self.items
+        return not_read("GitHub", 503) if self.down else self.items
 
 
 @dataclass
