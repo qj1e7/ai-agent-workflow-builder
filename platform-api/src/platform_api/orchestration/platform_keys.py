@@ -142,3 +142,28 @@ def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dic
         if parameters.get(spec.picks, spec.picked) != spec.by_kind[kind]:
             parameters[spec.picks] = spec.by_kind[kind]
     return attached
+
+
+_NAMED_BEFORE: Mapping[str, frozenset[str]] = {
+    KEYS["jira"].id: frozenset({"The platform's Jira key, reads only", "jiraSoftwareServerPatApi"}),
+    KEYS["github"].id: frozenset({"The platform's GitHub key, reads only"}),
+    KEYS["slack"].id: frozenset({"The platform's Slack key, posts only"}),
+}
+"""The names a document stored before 16 Dec 2026 (#551) may give each key, by the key's id. Every
+other key had its one name already."""
+_NAME_OF_ID: Mapping[str, str] = {spec.id: name_in_n8n(spec.system) for spec in KEYS.values()}
+
+
+def named_as_n8n_holds_them(document: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The document with each key it names as the platform did before #551 under the name n8n holds
+    it by, or None when it names none so. Nothing else in it differs, the key itself included."""
+    renamed = deepcopy(dict(document))
+    found = False
+    for node in cast(list[dict[str, Any]], renamed.get("nodes") or []):
+        for named in cast(Mapping[str, Any], node.get("credentials") or {}).values():
+            if isinstance(named, dict):
+                key = cast(dict[str, Any], named)
+                if key.get("name") in _NAMED_BEFORE.get(str(key.get("id")), ()):
+                    key["name"] = _NAME_OF_ID[key["id"]]
+                    found = True
+    return renamed if found else None
