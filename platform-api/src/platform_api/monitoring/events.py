@@ -321,7 +321,7 @@ class ReadData(WireModel):
 class NotAskedData(WireModel):
     step: str = Field(description="The Ask an Approver step, by its name in the workflow.")
     records: int = Field(
-        description="How many records the run held, with every such step it reached before."
+        description="How many records the run held, with its earlier such steps and tries."
     )
     number: int = Field(description="The step asks above this many records.")
 
@@ -511,7 +511,7 @@ class Read(_Envelope):
 
 class NotAsked(_Envelope):
     """An Ask an Approver step let the run go on at or under its number of records (ADR 0070,
-    section 5). Nobody approved it. A retry of the step adds no line."""
+    section 5). Nobody approved it. Each try of the run that reaches the step adds a line."""
 
     kind: Literal["not_asked"] = "not_asked"
     data: NotAskedData

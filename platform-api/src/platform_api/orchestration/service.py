@@ -99,6 +99,7 @@ from platform_api.orchestration.n8n_calls import (
     GuardedStep,
     RetryFrom,
     StartKind,
+    unless_uncounted,
 )
 from platform_api.orchestration.n8n_starts import (
     RunStarts,
@@ -1536,9 +1537,10 @@ class Orchestrator:
             return CannotRetry(NOT_CHECKED)
         test = record.spec.test or record.spec.stops_at_gate
         execution = executions[-1] if executions else None
-        match await self._retries.retry_from(
+        found = await self._retries.retry_from(
             target.workflow_id, execution, test, starts_again, executions[:-1]
-        ):
+        )
+        match unless_uncounted(state, found):
             case CannotRetry() as refused:
                 return refused
             case FromTheTrigger(changed=changed, again=again) if starts_again:
@@ -1897,7 +1899,7 @@ class Orchestrator:
             if self._retries is None
             else await self._retries.retry_from(workflow_id, execution, test, False, earlier)
         )
-        match checked:
+        match unless_uncounted(None if record is None else record.state, checked):
             case CannotRetry(why=why) if why == RETRY_UNREAD:
                 raise DispatchFailure(why)
             case CannotRetry(why=why):

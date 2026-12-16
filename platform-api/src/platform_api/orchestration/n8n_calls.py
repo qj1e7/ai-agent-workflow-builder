@@ -24,6 +24,7 @@ from typing import Any, Final, Literal, Protocol
 
 from platform_api.monitoring import (
     NOTHING_READ_YET,
+    CannotRetry,
     missing_field_words,
     not_found_words,
     our_block_words,
@@ -46,6 +47,7 @@ from platform_api.orchestration.runs import (
     TEST_PASSED,
     Acting,
     AwaitingApproval,
+    ByCount,
     Counted,
     Expired,
     Failed,
@@ -1447,6 +1449,13 @@ exit, without running the block's code (n8n 2.42.6, spikes 4 Dec 2026). For our 
 that is No answer, and the platform is never asked, so the run would report that nobody answered
 and its No answer branch would run with nobody deciding. Only a run that can't start again from
 its trigger meets it."""
+RETRY_UNCOUNTED = (
+    "Nobody was asked about this run’s changes, and a retry could make some of them again without "
+    "counting them, so the run can’t be retried. Check what it already changed before you start a "
+    "new run, which may make the same changes again."
+)
+"""n8n's own retry starts after the Ask an Approver step that let the run go on at its number, so
+the step isn't called and what a block makes again is never counted (ADR 0070, section 5)."""
 
 
 def retry_refusal(
@@ -1475,6 +1484,20 @@ def retry_refusal(
             return RETRY_NOT_DEPLOYED
         case _:
             return RETRY_VERSION_FAILED
+
+
+def unless_uncounted(
+    state: RunState | None, found: RetryFrom | CannotRetry
+) -> RetryFrom | CannotRetry:
+    """Refuses n8n's own retry of a run its count let go on where a block that stopped could make
+    its changes again. A run that starts again from its trigger calls the step, which counts."""
+    match state, found:
+        case Failed(resume=ResumeAct(proof=ByCount())), FromTheTrigger() as carried if (
+            carried.runs_again_in_n8n() != ()
+        ):
+            return CannotRetry(RETRY_UNCOUNTED, ran=carried.changed)
+        case _:
+            return found
 
 
 def _besides(person: UserId, joined: tuple[UserId, ...]) -> tuple[UserId, ...]:
