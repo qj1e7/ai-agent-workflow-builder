@@ -32,7 +32,7 @@ from platform_api.orchestration.runs import (
     Proof,
     WriteDone,
 )
-from platform_api.shared import CountId, Digest, ProposalId, RunId, UseCaseId, UserId
+from platform_api.shared import CountId, Digest, ProposalId, RunId, UseCaseId, UserId, listed
 
 type Json = str | int | float | bool | None | Mapping[str, Json] | Sequence[Json]
 
@@ -401,13 +401,6 @@ def intent(action: WriteAction) -> str:
     if _is_ticket(action):
         return _ticket_phrase(str(action.target.get("project", "?")), shown_title(action))
     return f"{action.operation} on {action.connector}"
-
-
-def listed(items: Sequence[str]) -> str:
-    """Items as English reads them: "a", "a and b", "a, b and c"."""
-    if len(items) <= 1:
-        return "".join(items)
-    return ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def intents(actions: Sequence[WriteAction]) -> tuple[str, ...]:

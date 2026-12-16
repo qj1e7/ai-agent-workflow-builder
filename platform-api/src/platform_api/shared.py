@@ -74,6 +74,25 @@ come, and a retry can't run an execution n8n finished (walk 4, minor 4). A run w
 approval or without one, so the words name none (the Fable review of walk 4's fixes, minor 6)."""
 
 
+def sentence(text: str) -> str:
+    """text with one closing full stop. A model's summary often brings its own."""
+    return text if text.endswith((".", "!", "?", "…")) else f"{text}."
+
+
+def listed(items: Sequence[str]) -> str:
+    """Items as English reads them: "a", "a and b", "a, b and c"."""
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def either(items: Sequence[str]) -> str:
+    """Items of which one will do: "a", "a or b", "a, b or c"."""
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " or " + items[-1]
+
+
 def would_run_for_real(blocks: list[str]) -> str:
     """Why a test run did not start: these blocks have no pinned output, so n8n would run them
     for real. The platform pins each in every version it lays out or reads back, before it is

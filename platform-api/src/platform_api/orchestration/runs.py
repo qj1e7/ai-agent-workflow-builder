@@ -42,6 +42,7 @@ from platform_api.shared import (
     TaskId,
     UserId,
     named,
+    sentence,
     stop_advice,
 )
 from platform_api.wire import ApprovalStepView, LiveCheckStop, OwnError, StepOutcome, Trigger
@@ -341,11 +342,6 @@ def _step_started(step: StepName, execution: N8nExecutionId, try_number: int) ->
         f"Workflow step {step.value} started (n8n execution {execution}).",
         StepStartedData(step=step.value, n8n_execution_id=execution, try_number=try_number),
     )
-
-
-def sentence(text: str) -> str:
-    """text with one closing full stop. A model's summary often brings its own."""
-    return text if text.endswith((".", "!", "?", "…")) else f"{text}."
 
 
 def step_finished(

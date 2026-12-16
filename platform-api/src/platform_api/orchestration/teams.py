@@ -31,9 +31,8 @@ from platform_api.orchestration.dispatch import (
     SetUpNotice,
     StopNotice,
 )
-from platform_api.orchestration.runs import sentence
-from platform_api.orchestration.write_actions import listed, one_line
-from platform_api.shared import ApprovalId, RunId, new_id
+from platform_api.orchestration.write_actions import one_line
+from platform_api.shared import ApprovalId, RunId, either, listed, new_id, sentence
 from platform_api.wire import WireModel
 
 CARD_VERSION = "1.4"
@@ -173,14 +172,8 @@ def _plain(
     return TextRun(text=one_line(inert(text), limit), weight=weight, color=color)
 
 
-def _either(names: tuple[str, ...]) -> str:
-    if len(names) <= 1:
-        return "".join(names)
-    return ", ".join(names[:-1]) + " or " + names[-1]
-
-
 def _who(step: AskedStep) -> str:
-    return _either(step.who) if step.who else "Any Approver"
+    return either(step.who) if step.who else "Any Approver"
 
 
 def _changes(count: int) -> str:
