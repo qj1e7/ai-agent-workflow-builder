@@ -1,7 +1,6 @@
 {
   "system": "zendesk",
   "name": "Zendesk",
-  "tested": true,
   "note": null,
   "fields": [
     {

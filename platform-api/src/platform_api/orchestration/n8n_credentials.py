@@ -41,6 +41,15 @@ import httpx
 
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.confirmations import ConfirmationStore
+from platform_api.orchestration.key_tests import (
+    OWN_TESTS,
+    NoTest,
+    NotPassed,
+    Passed,
+    Tested,
+    TryLater,
+    run_own_test,
+)
 from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
 from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
 from platform_api.orchestration.platform_keys import MadeKey, made_key, name_in_n8n
@@ -66,12 +75,16 @@ MAKE_AGAIN = timedelta(hours=1)
 """A key n8n would not take is tried again this often, with the same data."""
 TEST_DAILY = timedelta(days=1)
 """How often the sweep tests each key again, so Settings, Systems says whether it still works."""
+TEST_AGAIN = timedelta(hours=1)
+"""How soon the sweep tests a key again when its last test found nothing out, so a system that
+goes on giving an answer the platform can't read isn't asked every minute."""
 TRYING = "wab-t-"
 """The id a key under test starts with, for the moment it exists. The sweep never runs then."""
 TRY_AGAIN_SAID: Final = ("Expression timed out", "EAI_AGAIN")
 """What n8n says when it couldn't test a key now, which says nothing of the key (spike DG-S1,
 change 6): its 5-second limit to work out the key's address, and a lookup that failed for now."""
 CANT_TEST_NOW: Final = "n8n couldn’t test it just now. Try again in a minute."
+CANT_OPEN: Final = "The platform can’t open the key it keeps, so it can’t test it. Add it again."
 COULDNT_TEST: Final = "n8n couldn’t test {name} with what was filled in, so check each field."
 DATABASE_DIDNT_CONNECT: Final = (
     "{name} didn’t take these details, or couldn’t be reached with them, so check each one."
@@ -93,37 +106,14 @@ class Vault(Protocol):
         ...
 
 
-@dataclass(frozen=True)
-class Passed:
-    pass
-
-
-@dataclass(frozen=True)
-class NotPassed:
-    """The system, or n8n, didn't take the key. The words are n8n's, with any secret taken out."""
-
-    words: str
-
-
-@dataclass(frozen=True)
-class TryLater:
-    words: str
-
-
-@dataclass(frozen=True)
-class NoTest:
-    """n8n has no connection test for the type, as for PagerDuty."""
-
-
-type Tested = Passed | NotPassed | TryLater | NoTest
 type KeyState = Literal["working", "not_working", "not_tested"]
 
 
 def state_of(tested: Tested) -> tuple[KeyState, str | None] | None:
     """What a test says of the key, or None when it says nothing of it."""
     match tested:
-        case Passed():
-            return "working", None
+        case Passed(words=words):
+            return "working", words
         case NotPassed(words=words):
             return "not_working", words
         case NoTest():
@@ -200,7 +190,6 @@ class Putting:
     data: Mapping[str, Any]
     address: str
     account: str | None
-    tested: bool
     by: str
     by_real: UserId | None = None
     """The person really signed in while they acted as by (ADR 0069, section 5)."""
@@ -227,6 +216,8 @@ class PlatformKeys:
         keys: Mapping[KeySystem, N8nKey],
         vault: Vault | None = None,
         home: Callable[[], Awaitable[str | None]] | None = None,
+        *,
+        outside: httpx.AsyncClient,
     ) -> None:
         self._db = db
         self._api = api
@@ -240,9 +231,12 @@ class PlatformKeys:
         self._plant_failed: str | None = None
         """Why the last try to plant the daily key failed, until one succeeds."""
         self._sendable: dict[str, frozenset[str]] = {}
+        self._outside = outside
+        """Where our own connection tests call a system from, so it must vet each address as it
+        connects (`VettedTransport`)."""
 
     async def close(self) -> None:
-        return None
+        await self._outside.aclose()
 
     @property
     def keeps_keys(self) -> bool:
@@ -282,9 +276,9 @@ class PlatformKeys:
 
     async def put(self, putting: Putting) -> Put:
         """An Operator's key for a system, tried first under a key of its own, which is deleted
-        after. Only a key that passes, or one n8n can't test, takes the system's place: the old key
-        is deleted and the new one made with the system's fixed id, so every workflow that names
-        it keeps working. One that fails changes nothing."""
+        after. Only a key that passes, or one nothing can test, takes the system's place: the old
+        key is deleted and the new one made with the system's fixed id, so every workflow that
+        names it keeps working. One that fails changes nothing."""
         if self._api is None or self._vault is None:
             return Put(TryLater(CANT_TEST_NOW))
         async with self._lock:
@@ -380,7 +374,7 @@ class PlatformKeys:
             return Put(tried)
 
     async def check(self, system: str) -> Tested | None:
-        """n8n's test of the key the system has now, kept as its state. None when it has none."""
+        """A test of the key the system has now, kept as its state. None when it has none."""
         if self._api is None:
             return None
         async with self._lock:
@@ -410,21 +404,26 @@ class PlatformKeys:
         except httpx.HTTPError:
             return TryLater(CANT_TEST_NOW)
         try:
-            if not putting.tested:
-                return NoTest()
-            return await self._tested(trial, putting.system, secrets_in(putting.data))
+            return await self._tested(trial, putting.system, putting.address, putting.data)
         finally:
             try:
                 await self._api.delete_credential(trial)
             except (N8nError, httpx.HTTPError) as error:
                 log.warning("could not delete the key tried for %s: %s", putting.name, error)
 
-    async def _tested(self, key: str, system_id: str, hidden: Sequence[str]) -> Tested:
-        """n8n's connection test. A 500, n8n's 5-second limit and a lookup that failed for now
-        are n8n's own trouble, not the key's (spike DG-S1, change 6)."""
+    async def _tested(
+        self, key: str, system_id: str, address: str | None, data: Mapping[str, Any] | None
+    ) -> Tested:
+        """Our own connection test for a system that has one, and n8n's for any other. From
+        n8n, a 500, its 5-second limit and a lookup that failed for now are its own trouble, not
+        the key's (spike DG-S1, change 6)."""
         assert self._api is not None
         system = CATALOGUE.get(cast(Any, system_id))
         name = system_id if system is None else system.name
+        if (own := OWN_TESTS.get(cast(Any, system_id))) is not None:
+            if address is None or data is None:
+                return TryLater(CANT_OPEN)
+            return await run_own_test(self._outside, own, name, address, data)
         try:
             works, said = await self._api.test_credential(key)
         except N8nError as error:
@@ -442,26 +441,30 @@ class PlatformKeys:
             return NoTest()
         if outside_ssrf(system_id):
             return NotPassed(DATABASE_DIDNT_CONNECT.format(name=name))
+        hidden = () if data is None else secrets_in(data)
         return NotPassed(_scrubbed(f"{name} didn’t accept it. n8n said: {said}", hidden))
 
     async def _test_again(self, row: Mapping[str, Any]) -> Tested:
         try:
-            tested = await self._tested(row["id"], row["system"], self._secrets_of(row))
+            tested = await self._tested(
+                row["id"], row["system"], row["address"], self._data_of(row)
+            )
         except (N8nError, httpx.HTTPError) as error:
             tested = TryLater(f"{CANT_TEST_NOW} ({answered(error)})")
         found = state_of(tested)
-        if found is not None:
-            async with self._db.transaction("orchestration") as uow:
+        async with self._db.transaction("orchestration") as uow:
+            if found is None:
+                await uow.conn.execute(
+                    "UPDATE orchestration.system_keys SET checked_at = %s WHERE id = %s",
+                    (uow.now, row["id"]),
+                )
+            else:
                 await uow.conn.execute(
                     "UPDATE orchestration.system_keys SET state = %s, state_words = %s,"
                     " tested_at = %s WHERE id = %s",
                     (*found, uow.now, row["id"]),
                 )
         return tested
-
-    def _secrets_of(self, row: Mapping[str, Any]) -> tuple[str, ...]:
-        data = self._data_of(row)
-        return () if data is None else secrets_in(data)
 
     async def adopt(self) -> None:
         """Each key Key Vault gives through the platform's settings becomes its system's System
@@ -574,8 +577,9 @@ class PlatformKeys:
                 present = named and row["n8n_created_at"] is not None
                 same = _same(row["kind"], data, row["fingerprint"], self._mark)
                 if same and present:
-                    last = row["tested_at"]
-                    if last is None or self._db.clock() - last >= TEST_DAILY:
+                    now, last = self._db.clock(), row["tested_at"]
+                    due = last is None or now - last >= TEST_DAILY
+                    if due and now - row["checked_at"] >= TEST_AGAIN:
                         await self._test_again(row)
                     continue
                 if (
@@ -643,7 +647,8 @@ class PlatformKeys:
                     print_,
                     made.created_at,
                     made.updated_at,
-                    uow.now,
+                    # Due now, so the next sweep tests the key if the test below is cut off.
+                    uow.now - TEST_AGAIN,
                     self._bound(name, data),
                     row["id"],
                 ),

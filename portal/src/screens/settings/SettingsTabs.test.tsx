@@ -160,17 +160,17 @@ describe('the Settings tabs', () => {
 })
 
 describe('the Connections tab mark', () => {
-  it('marks the tab when a system does not work, and not when all work or one only has no test', () => {
+  it('marks the tab when a system does not work, and not when all work or one is only not tested', () => {
     const broken = withSystem('zendesk', { state: 'not_working', state_words: 'x' })
     expect(render({ tab: 'people', systems: broken })).toMatch(/Connections[^<]*<span class="[^"]*dot[^"]*"/)
-    expect(render({ tab: 'people', systems: ALICE_SYSTEMS })).not.toMatch(/Connections[^<]*<span class="[^"]*dot[^"]*"/)
+    expect(render({ tab: 'people', systems: withSystem('pagerduty', { state: 'not_tested', state_words: null }) })).not.toMatch(/Connections[^<]*<span class="[^"]*dot[^"]*"/)
     expect(render({ tab: 'people' })).not.toMatch(/Connections[^<]*<span class="[^"]*dot[^"]*"/)
   })
 
   it('is what an old Connections address opens', () => {
     const html = render({ tab: 'systems', systems: ALICE_SYSTEMS, address: '/settings?tab=connections' })
     expect(html).toMatch(/<button type="button" aria-pressed="true">Connections/)
-    expect(text(html)).toContain('3 of 4 working.')
+    expect(text(html)).toContain('4 of 4 working.')
   })
 })
 
