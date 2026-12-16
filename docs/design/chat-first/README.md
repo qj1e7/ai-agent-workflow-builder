@@ -50,7 +50,8 @@ The team lead approved the drawings of four pages and of the run page's motion. 
 - A workflow that is simply live has no box. The next run is a quiet line under the title, and its one button (Change) sits beside More.
 - The box stays for a stop, a pause with its reason, a live check that doesn't fit, a change waiting in n8n, and a change made outside. Each keeps its words and its button.
 - "Steps · last run today 8:00" heads the steps. There is no legend, and no "No system access" or "Waits for approval" under a step.
-- "History · approved by Bob". Who approves stays folded.
+- "History · approved by Bob", folded.
+- The Ask an Approver step names who can approve: "Bob or Dan", or "You or Dan" to Bob. With two Approvers it says "Bob and Dan, in turn". Where the names don't fit, it gives a count, "Any of 5 Approvers", and where too few can approve, "Needs another Approver". There is no Who approves fold (team lead, 16 Dec 2026): it only repeated the general rules.
 - Where to click: play "Browse" for a stopped run, then Workflows in the rail and "React release check" for a live one.
 
 ### The Workflows list
@@ -105,7 +106,7 @@ The sketch now draws one way to build and four states. Turn on New words to see 
 ### A workflow's page, status first
 
 - Name, state pill, and the one button. A live workflow shows only its next run as a quiet line. The sentence on where it stands sits in a box only for a stop, a pause, a live check that doesn't fit or a change.
-- The steps sit on one line. History (runs and versions) and Who approves are folded.
+- The steps sit on one line. History (runs and versions) is folded.
 - More holds Run now, Pause or Resume, Change (when it is not the button), Roll back, Open in n8n (only for people with n8n access) and Delete last. Delete asks in the menu.
 - Gone: the In n8n tab, the Summary tab, "Make a sandbox copy to change", "Edit in the sandbox", the "Opens in n8n as" lines and the long Who approves paragraph.
 - The Software watchlist uses the same page and keeps its own list section.

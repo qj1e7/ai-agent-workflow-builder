@@ -140,8 +140,11 @@ const buttons = (html: string) => [...mainOf(html).matchAll(/<button\b[^>]*>([\s
 const whenOf = (useCase: UseCaseView) => [whenWords(useCase).words, whenWords(useCase).small].filter(Boolean).join(' ')
 /** The next run, as the page's line says it. */
 const nextOf = (useCase: UseCaseView) => heldNote(useCase) ?? (runsOnlyByHand(useCase) ? '' : nextRunWords(useCase, NOW))
-/** The folded Who approves. */
-const whoOf = (html: string) => text(/<summary>Who approves<\/summary>([\s\S]*?)<\/details>/.exec(mainOf(html))?.[1] ?? '')
+/** What the Ask an Approver step says under its name: who can approve. */
+const whoOf = (html: string) => {
+  const step = [...mainOf(html).matchAll(/<li [^>]*>[\s\S]*?<\/li>/g)].map((m) => text(m[0])).find((words) => words.startsWith('Ask an Approver'))
+  return step?.replace('Ask an Approver', '').trim()
+}
 /** The quiet line under the title that says when a live workflow runs next. */
 const nextLineOf = (html: string) => text(/<p [^>]*data-next-run[^>]*>([\s\S]*?)<\/p>/.exec(mainOf(html))?.[1] ?? '')
 /** The page's one sentence, the banner's line, for the states that keep their box. */
@@ -190,7 +193,7 @@ describe('a workflow page', () => {
     expect(mainOf(render())).toMatch(/<h2 id="flow-steps">Steps<\/h2>/)
     expect(line).toContain('Run now Check release')
     expect(line).toContain('Check release Reads only')
-    expect(line).toContain('Ask an Approver Create Jira tickets')
+    expect(line).toContain('Ask an Approver Bob Create Jira tickets')
     expect(line).toContain('Create Jira tickets Writes after approval')
     expect(line).not.toMatch(/No system access|Waits for approval/)
   })
@@ -209,33 +212,24 @@ describe('a workflow page', () => {
     expect(text(mainOf(render()))).not.toContain('Key renewed')
   })
 
-  it('says when it runs in its one line, and who says yes in the folded Who approves', () => {
+  it('says when it runs in its one line, and the Ask an Approver step names who can approve', () => {
     const html = render()
     expect(whenOf(AGENTS)).toBe('Runs only when you press Run now.')
     expect(nextLineOf(html)).toBe('Runs only when you press Run now.')
     expect(mainOf(html), 'a live workflow with nothing else to say has no box').not.toMatch(/class="[^"]*_banner_/)
     expect(mainOf(html), 'a workflow with no schedule has no next run to give').not.toContain('>Next run</h2>')
-    expect(whoOf(html)).toBe('Any Approver but you, in the Portal. The writes after the Ask an Approver step wait for that yes on each run. Approvers get a notice in Teams. Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
+    expect(whoOf(html), 'Alice is an Approver too, and it is her own work').toBe('Bob')
+    expect(text(mainOf(html))).not.toMatch(/Who approves|Nobody approves their own work/)
   })
 
-  it('says how many Approvers its Ask an Approver step asks (walk 4, minor 11)', () => {
+  it('says when too few people can approve at its Ask an Approver step', () => {
     const two: UseCaseView = { ...AGENTS, plan: AGENTS.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 2 } : block)) }
-    expect(whoOf(render({ useCase: two }))).toMatch(/^2 Approvers but you, one after the other, in the Portal\. The writes after the Ask an Approver step wait for that yes on each run\. Approvers get a notice in Teams\./)
-  })
-
-  it('walk 8: a workflow whose Ask an Approver step has no write after it never talks of writes after it', () => {
-    const none: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'write_action').map((block) => (block.kind === 'approval' ? { ...block, approvers: 2 } : block)) }
-    const said = whoOf(render({ useCase: none }))
-    expect(said).toMatch(/^2 Approvers but you, one after the other, in the Portal\. Each run waits for that yes\. Approvers get a notice in Teams\./)
-    expect(said).not.toContain('The writes after')
-    expect(whoOf(render({ useCase: { ...none, plan: none.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 1 } : block)) } }))).toContain('Each run waits for that yes.')
+    expect(whoOf(render({ useCase: two }))).toBe('Needs another Approver')
   })
 
   it('says a step after a proposal asks only when a run proposes a change (the Fable review of W11b, minor 5)', () => {
-    const proposed: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'write_action').map((block) => (block.kind === 'approval' ? { ...block, approvers: 2, only_when_proposed: true } : block)) }
-    const said = whoOf(render({ useCase: proposed }))
-    expect(said).toMatch(/^2 Approvers but you, one after the other, in the Portal\. A run that proposes a change waits for that yes, and Approvers get a notice in Teams\. A run that proposes nothing isn’t asked and skips the steps after Yes\./)
-    expect(said).not.toContain('Each run waits')
+    const proposed: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'write_action').map((block) => (block.kind === 'approval' ? { ...block, only_when_proposed: true } : block)) }
+    expect(whoOf(render({ useCase: proposed }))).toBe('Bob, when it proposes a change')
   })
 
   it('says from its deploy record how its version went live, inside the History fold, and who turned approval off (walk 4, minor 12)', () => {
@@ -263,15 +257,8 @@ describe('a workflow page', () => {
   it('claims no approval at all for a workflow whose version has no Ask an Approver step (walk 4, major 1)', () => {
     const removed: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'approval') }
     const html = render({ useCase: removed })
-    expect(mainOf(html)).not.toContain('>Who approves</summary>')
     expect(sentenceOf(removed)).toBe('Check langchain-ai/langgraph on GitHub for a new release when an Operator presses Run now. If there is one, create an upgrade ticket in Jira project MOCK.')
     expect(text(mainOf(html))).not.toMatch(/Waits for approval|Writes after approval|Ask an Approver/)
-  })
-
-  it('says the own-work rule once, in the section, under no heading of its own (W16h B6)', () => {
-    const html = mainOf(render({ useCase: SCHEDULED }))
-    expect(html).not.toContain('Who can’t approve')
-    expect(whoOf(html)).toContain('Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run. A scheduled run starts as Carol.')
   })
 
   it('gives its schedule’s day and time, and its next run in its one line', () => {
@@ -379,10 +366,10 @@ describe('a workflow page', () => {
     expect(mainOf(html)).not.toContain('href="/?change=')
   })
 
-  it('orders the page as the sketch does: the title row with its next run, the steps, then History and Who approves folded, with no Agents section', () => {
+  it('orders the page as the sketch does: the title row with its next run, the steps, then History folded, with no Agents section', () => {
     const html = mainOf(render({ runs: [{ ...(done as RunView), use_case_id: 'uc_01JD0' }], useCase: { ...AGENTS, next_run_at: '2026-11-09T01:00:00Z', schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Carol', held: null } } }))
     const at = (needle: string) => html.indexOf(needle)
-    const order = [at('<h1'), at('Next run'), html.search(MORE), at('Check release'), at('<summary>History</summary>'), at('>Recent runs</h2>'), at('<summary>Who approves</summary>')]
+    const order = [at('<h1'), at('Next run'), html.search(MORE), at('Check release'), at('<summary>History</summary>'), at('>Recent runs</h2>')]
     expect(order.every((place) => place >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(html).not.toContain('Agents')
@@ -432,7 +419,7 @@ describe('a workflow page', () => {
 
   it('gives an Approver who may approve and the recent runs, but no manage buttons', () => {
     const html = render({ me: BOB, runs: [{ ...(done as RunView), use_case_id: 'uc_01JD0' }] })
-    expect(whoOf(html)).toMatch(/^Any Approver but Alice, in the Portal\. The writes after the Ask an Approver step wait for that yes on each run\. Approvers get a notice in Teams\. Nobody approves their own work./)
+    expect(whoOf(html)).toBe('You')
     expect(text(mainOf(html))).toContain('Recent runs')
     expect(mainOf(html)).toContain('href="/runs/run_01JB8"')
     expect(buttons(html).filter((label) => /Run now|Pause|Resume|Delete|More/.test(label))).toEqual([])
@@ -605,9 +592,6 @@ describe('the rest of the workflow page', () => {
     expect(words).not.toContain('last run stopped')
   })
 
-  it('says the one approval rule where the page names who says yes', () => {
-    expect(text(mainOf(render()))).toContain('Who approves Any Approver but you, in the Portal. The writes after the Ask an Approver step wait for that yes on each run. Approvers get a notice in Teams.')
-  })
 })
 
 describe('no Explain on the workflow page', () => {
@@ -764,9 +748,9 @@ describe('the page as the sketch lays it out', () => {
     expect(text(html).match(/Paused\. It won’t run/g)).toHaveLength(1)
   })
 
-  it('shows the steps, then History and Who approves folded, both closed until opened', () => {
+  it('shows the steps, then History folded, closed until opened', () => {
     const html = mainOf(render({ useCase: SCHEDULED }))
-    const order = ['Next run', 'Check release', '<summary>History</summary>', '<summary>Who approves</summary>'].map((needle) => at(html, needle))
+    const order = ['Next run', 'Check release', '<summary>History</summary>'].map((needle) => at(html, needle))
     expect(order.every((place) => place >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(html).not.toMatch(/<details[^>]*\sopen/)

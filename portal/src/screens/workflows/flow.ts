@@ -2,7 +2,7 @@ import type { UseCaseView } from '../../api/types'
 import type { StepIcon, StepState } from '../../ui/StepLine'
 import { emptyModel, foldWire, planOf, stationsOf, TEST_STOPS_HERE, type AgentRef, type BlocksRan } from '../run/runModel'
 import { stageFactsOf, stageWords, type StageFacts } from '../run/words'
-import { templateLine } from './line'
+import { templateLine, type GateTag } from './line'
 import { lineWhen } from './times'
 
 /** A run as the page has read it: its events, from the endpoint the run page uses. */
@@ -51,8 +51,8 @@ export function ranWords(startedAt: string, now: Date): string {
  * states from the run's events, folded as the run page folds them, or, once n8n's own record of the ended run is in, from that record, so a
  * block it never ran reads Not run. A step the run did not reach reads as not reached, and one it skipped as skipped. A run with no events draws no state: nothing is guessed.
  */
-export function flowOf(useCase: Pick<UseCaseView, 'schedule' | 'plan' | 'blocks' | 'agents' | 'template'>, run: FlowRun | null, now: Date): Flow {
-  const designed = templateLine(useCase)
+export function flowOf(useCase: Pick<UseCaseView, 'schedule' | 'plan' | 'blocks' | 'agents' | 'template'>, run: FlowRun | null, now: Date, gateTag?: GateTag): Flow {
+  const designed = templateLine(useCase, gateTag)
   const tagOf = (station: (typeof designed)[number]) => (station.under?.kind === 'note' ? station.under.text : '')
   if (run === null || run.events.length === 0) {
     return { steps: designed.map((station) => ({ key: station.key, label: station.label, icon: station.icon, agent: station.agent, tag: tagOf(station), state: null })), note: null, ranWhen: null }

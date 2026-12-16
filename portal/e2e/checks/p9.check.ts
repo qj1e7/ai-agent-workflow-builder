@@ -902,7 +902,7 @@ test('@roles only an Operator sees Run now, Pause, Resume and Delete', async ({ 
         ['paused', paused],
       ] as const) {
         await page.goto(`/workflows/${workflow.id}`)
-        await expect(page.getByText('Who approves')).toBeVisible()
+        await expect(page.locator('summary', { hasText: 'History' })).toBeVisible()
         await page.waitForTimeout(300)
         seen[user][label] = (await mainButtons(page)).filter((b) => MANAGE.includes(b))
         if (label === 'paused') await shotTo(page, 'safety', `roles-${user}-paused.png`, true)
@@ -925,7 +925,7 @@ async function decideShown(browser: Browser, user: string, id: string): Promise<
   await expect(rowOf(page, id)).toBeVisible()
   const list = await rowOf(page, id).getByRole('link', { name: 'Review and decide' }).count()
   await page.goto(`/workflows/${id}`)
-  await expect(page.getByText('Who approves')).toBeVisible()
+  await expect(page.locator('summary', { hasText: 'History' })).toBeVisible()
   await expect(recentRuns(page).getByRole('link').first()).toBeVisible()
   const onPage = await page.getByRole('main').getByRole('link', { name: 'Review and decide' }).count()
   await context.close()
@@ -1214,7 +1214,7 @@ test('@words the Workflows pages, and every message a press brings, use no retir
     const links = await page.locator('li[data-workflow-id] h2 a[href^="/workflows/"]').evaluateAll((elements) => elements.map((e) => e.getAttribute('href') ?? ''))
     for (const href of links.slice(0, 8)) {
       await page.goto(href)
-      await expect(page.getByText('Who approves')).toBeVisible()
+      await expect(page.locator('summary', { hasText: 'History' })).toBeVisible()
       await page.waitForTimeout(300)
       scan(href, await text())
     }

@@ -57,7 +57,6 @@ import {
   nextRunAt,
   nextRunLine,
   nextRunWords,
-  ownWorkRule,
   placeOf,
   PLACES_IN_PAGE_ORDER,
   showsRunNow,
@@ -79,7 +78,7 @@ import {
   runsOf,
   timesZone,
   whenWords,
-  whoSaysYes,
+  whoCanApprove,
   workflowPath,
   versionWords,
   undoneWords,
@@ -923,35 +922,35 @@ describe('the status banner', () => {
   })
 })
 
-describe('who says yes', () => {
-  it('says the sketch’s line to the owner, and names the owner to anyone else', () => {
-    expect(whoSaysYes('alice', ALICE, nameOf, 1)).toBe('Any Approver but you, in the Portal.')
-    expect(whoSaysYes('alice', BOB, nameOf, 1)).toBe('Any Approver but Alice, in the Portal.')
-    expect(whoSaysYes('alice', BOB, nameOf, 2)).toBe('2 Approvers but Alice, one after the other, in the Portal.')
+describe('who can approve at an Ask an Approver step', () => {
+  const person = (id: string, approver = true) => ({ id, display: id.charAt(0).toUpperCase() + id.slice(1), approver })
+  const PEOPLE = [person('alice', false), person('bob'), person('erin'), person('carol', false)]
+  const own = (extra: Partial<Parameters<typeof whoCanApprove>[0]> = {}) => ({ owner: 'alice', schedule: null, ...extra })
+
+  it('names the Approvers, the reader first as You', () => {
+    expect(whoCanApprove(own(), PEOPLE, 'alice', 1)).toBe('Bob or Erin')
+    expect(whoCanApprove(own(), PEOPLE, 'erin', 1)).toBe('You or Bob')
   })
 
-  it('names everyone the rule below names: the owner, whoever a scheduled run starts as, and whoever set the time', () => {
-    const schedule = { starts_as: 'carol', owner_name: 'Alice' } as Parameters<typeof whoSaysYes>[4]
-    expect(whoSaysYes('bob', BOB, nameOf, 1, schedule)).toBe('Any Approver but you, Carol and Alice, in the Portal.')
-    expect(whoSaysYes('alice', BOB, nameOf, 1, schedule)).toBe('Any Approver but Alice and Carol, in the Portal.')
+  it('leaves out everyone whose work a run is: the owner, whoever a scheduled run starts as and whoever set the time', () => {
+    const all = ['alice', 'bob', 'carol', 'dave', 'erin'].map((id) => person(id))
+    expect(whoCanApprove(own({ schedule: { starts_as: 'carol', owner_name: 'Dave' } }), all, 'alice', 1)).toBe('Bob or Erin')
   })
 
-  it('keeps the whole rule one tap away: the owner, a run’s starter and whoever retries it can’t say yes to it', () => {
-    const rule = 'Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.'
-    expect(ownWorkRule({ state: 'on', schedule: null }, nameOf)).toBe(rule)
-    expect(ownWorkRule({ state: 'on', schedule: { owner_name: 'Carol', starts_as: 'carol' } }, nameOf)).toBe(`${rule} A scheduled run starts as Carol.`)
-    expect(ownWorkRule({ state: 'on', schedule: { owner_name: null, starts_as: 'carol' } }, nameOf), 'a schedule set in n8n has no owner').toBe(`${rule} A scheduled run starts as Carol.`)
+  it('says two Approvers decide in turn', () => {
+    expect(whoCanApprove(own(), PEOPLE, 'alice', 2)).toBe('Bob and Erin, in turn')
+    expect(whoCanApprove(own(), [...PEOPLE, person('dan')], 'alice', 2)).toBe('2 of Bob, Erin or Dan, in turn')
   })
 
-  it('names whoever put the version in use live as a scheduled run’s starter, and a schedule’s owner as a party too (walk, 12 Dec 2026)', () => {
-    const rule = 'Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.'
-    expect(ownWorkRule({ state: 'on', schedule: { owner_name: 'Carol', starts_as: 'alice' } }, nameOf), 'Alice deployed Carol’s draft (D5)').toBe(
-      `${rule} A scheduled run starts as Alice. Carol, who set its schedule, can’t approve it either.`,
-    )
-    expect(ownWorkRule({ state: 'draft', schedule: { owner_name: 'Alice', starts_as: null } }, nameOf), 'a draft runs nothing until someone deploys it').toBe(
-      `${rule} Once it’s live, a scheduled run starts as whoever deployed it.`,
-    )
-    expect(ownWorkRule({ state: 'on', schedule: { owner_name: 'Alice', starts_as: null } }, nameOf), 'a version whose publisher nobody knows starts no run').toBe(rule)
+  it('gives a count where the names would not fit', () => {
+    const many = ['bob', 'dan', 'erin', 'farah', 'gita'].map((id) => person(id))
+    expect(whoCanApprove(own(), many, 'alice', 1)).toBe('Any of 5 Approvers')
+    expect(whoCanApprove(own(), many, 'alice', 2)).toBe('2 of 5 Approvers, in turn')
+  })
+
+  it('says when too few can approve, and guesses nothing before the People list is in', () => {
+    expect(whoCanApprove(own({ owner: 'bob' }), [person('bob')], 'bob', 1)).toBe('Needs another Approver')
+    expect(whoCanApprove(own(), undefined, 'alice', 1)).toBe('')
   })
 })
 

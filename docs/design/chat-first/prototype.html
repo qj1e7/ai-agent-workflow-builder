@@ -291,7 +291,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .kv4 .linkbtn { margin-inline-start: 8px; }
 .kv4 + .parts { margin-top: 12px; }
 .chk-line svg { width: 16px; height: 16px; flex: none; }
-.flow-lite .fn-kind { display: none; }
+.flow-lite .fn-kind:not(.who) { display: none; }
 .flow-lite { min-width: 0; max-width: 100%; contain: inline-size; }
 .flow-lite .flow { min-width: 100%; width: max-content; }
 .flow-lite .fn { flex: 1 0 112px; width: auto; min-height: 76px; }
@@ -1820,12 +1820,15 @@ const CANT = [
 /* A workflow page draws its steps as boxes, with the last run on them. */
 const FN = { done: 'done', now: 'now', wait: 'wait', err: 'err', no: 'no' };
 const FN_SAY = { done: 'Done', now: 'At work', wait: 'Waits for a person', err: 'Stopped here', no: 'Declined', '': 'Not reached' };
+/* An Ask an Approver step on a workflow's page names who can approve (16 Dec 2026). Alice owns these, so she is never one of them. */
+const whoCan = () => (W.user === 'bob' ? 'You or Dan' : 'Bob or Dan');
+const whoInTurn = () => (W.user === 'bob' ? 'You and Dan, in turn' : 'Bob and Dan, in turn');
 function flowHTML(steps, st = {}, o = {}) {
   return `<div class="flow-scroll"><ol class="flow${o.note || o.notes ? ' has-note' : ''}" aria-label="Steps">${steps.map((s) => {
     const c = FN[st[s.id]] || '';
     const n = o.notes ? o.notes[s.id] : o.note && o.note.id === s.id ? o.note : null;
     const note = n ? `<p class="fn-note ${n.tone}">${n.tone === 'err' ? ICON.x : n.tone === 'quiet' ? '' : ICON.gate}<span>${n.text}</span></p>` : '';
-    return `<li class="fn k-${s.kind}${c ? ` ${c}` : ''}${s.added ? ' added' : ''}" data-id="${s.id}"><span class="fn-top"><span class="fn-ico${s.agent ? ' agent' : ''}">${s.agent ? fw(s.agent, 28) : ICON[s.icon]}</span><span class="fn-name">${s.id === 'when' && o.first ? o.first : s.short}</span></span><span class="fn-kind">${s.tag || KIND[s.kind]}</span><span class="fn-badge" aria-hidden="true">${c === 'err' ? ICON.x : c === 'wait' ? ICON.gate : ICON.check}</span>${o.run ? `<span class="vh">${FN_SAY[c]}.</span>` : ''}${note}</li>`;
+    return `<li class="fn k-${s.kind}${c ? ` ${c}` : ''}${s.added ? ' added' : ''}" data-id="${s.id}"><span class="fn-top"><span class="fn-ico${s.agent ? ' agent' : ''}">${s.agent ? fw(s.agent, 28) : ICON[s.icon]}</span><span class="fn-name">${s.id === 'when' && o.first ? o.first : s.short}</span></span>${o.who && s.kind === 'gate' ? `<span class="fn-kind who">${nw(/2 Approvers/.test(s.short) ? whoInTurn() : whoCan())}</span>` : `<span class="fn-kind">${s.tag || KIND[s.kind]}</span>`}<span class="fn-badge" aria-hidden="true">${c === 'err' ? ICON.x : c === 'wait' ? ICON.gate : ICON.check}</span>${o.run ? `<span class="vh">${FN_SAY[c]}.</span>` : ''}${note}</li>`;
   }).join('')}</ol></div>`;
 }
 function flowKey(st, steps) {
@@ -2352,7 +2355,7 @@ const versRows = (id) => W.hist[id].map((h, i) => `<li><span><b>Version ${h.v}${
 const lastRun = (id) => (rnLast(id) ? `Today: ${lower(runFound(rnLast(id)).replace(/\.$/, ''))}` : id === 'fastapi' ? `Today 8:00: ${lower(TODAY[W.stage])}` : W.hist[id].length === 1 && W.hist[id][0].on === 'just now' ? 'No runs yet' : id === 'swl' ? 'Mon 9:00: nothing new' : 'Today 8:00: nothing new');
 const lastWhen = (id) => { const m = /^(Today(?: \d+:\d\d)?|\w{3} \d+:\d\d)(?=:)/.exec(lastRun(id)); return m ? lower(m[1]) : ''; };
 const nextRun = (id) => (W.paused[id] ? 'Paused' : cap(firstRun(W.wf[id].sched)));
-/* One path (ADR 0066, item 4): a workflow's page is its name and state, one sentence on where it stands, the one button for that state, its steps as one line, then History and Who approves folded. Everything else is in More. */
+/* One path (ADR 0066, item 4): a workflow's page is its name and state, one sentence on where it stands, the one button for that state, its steps as one line, with who can approve named on the Ask an Approver step, then History folded. Everything else is in More. */
 const rdStatus = () => {
   const op = canEdit();
   if (W.rd === 'sent') return [nw(op ? 'Paused. Sent for approval, so an Approver can turn it back on.' : 'Alice asked to deploy it to live again. It waits for your approval.'), 'wait', op ? '' : `<button class="btn" type="button" data-open="rdappr">${nw('Review')}</button>`];
@@ -2442,7 +2445,6 @@ function wfView(id, full = false) {
     <section class="st-card steps-card" aria-labelledby="stepsH${id}"><p class="steps-h"><b id="stepsH${id}">${nw('Steps')}</b><span data-live="wf-ran"></span></p><div data-live="wf-flow"></div></section>
     ${list}
     <details class="d-fold" data-fold="hist"><summary>History<span class="muted" data-live="wf-by"></span></summary><div data-live="wf-hist"></div></details>
-    <details class="d-fold"><summary>${nw('Who approves')}</summary><p data-live="wf-who"></p></details>
   </div>`;
 }
 const wlPage = () => wfView('swl', true);
@@ -3033,9 +3035,8 @@ function patchWf(el) {
   setH($('[data-live="wf-by"]', el), wfState(id)[0] === 'Live' && W.hist[id] ? nw(' · approved by Bob') : '');
   const steps = stepsOf(id);
   const ran = lastRun(id) !== 'No runs yet';
-  setH($('[data-live="wf-flow"]', el), `<div class="flow-lite">${flowHTML(steps, ran ? lastStates(id) : {}, { first: short(f.sched), run: ran })}</div>`);
+  setH($('[data-live="wf-flow"]', el), `<div class="flow-lite">${flowHTML(steps, ran ? lastStates(id) : {}, { first: short(f.sched), run: ran, who: true })}</div>`);
   setH($('[data-live="wf-hist"]', el), wfHist(id));
-  setH($('[data-live="wf-who"]', el), nw(approvesLine(f.yes ? PER_TICKET : '')));
 }
 /* Saved drafts (I5): each set-up card someone left unfinished, theirs alone. Open puts it back in the chat as it was. Discard asks first,
    and Undo in the message after puts it back. They are never workflows, so Workflows and the rail's count leave them out. */
@@ -4864,9 +4865,8 @@ function dwBody(k, full) {
   return `<div class="pg-head"><div><h3 class="page-title">${T.name}</h3><p class="muted">${T.whenLong(dVal(d, T.settings[0]).value)}</p></div><div class="pv-actions">${dwMore(k, st)}</div></div>
     <div class="st-card"><div class="st-top"><span class="pill lg" data-s="${s}">${stw(t)}</span><p class="st-line" data-tone="${st.tone}">${st.line}</p></div><div class="st-act">${st.btn}</div></div>
     ${dLeftOut(d)}
-    <div class="flow-lite">${flowHTML(dBlocks(d), {}, { first: T.whenShort(dVal(d, T.settings[0]).value) })}</div>
-    <details class="d-fold" data-fold="hist"><summary>History</summary><div class="two"><section><h4 class="sec-title">Recent runs</h4><ul class="rows">${runs}</ul></section><section><h4 class="sec-title">Versions</h4><ul class="rows">${vers}</ul></section></div></details>
-    <details class="d-fold"><summary>${nw('Who approves')}</summary><p>${dApprovesRow(d).replace(/<button.*?<\/button>/, '')}</p></details>`;
+    <div class="flow-lite">${flowHTML(dBlocks(d), {}, { first: T.whenShort(dVal(d, T.settings[0]).value), who: true })}</div>
+    <details class="d-fold" data-fold="hist"><summary>History</summary><div class="two"><section><h4 class="sec-title">Recent runs</h4><ul class="rows">${runs}</ul></section><section><h4 class="sec-title">Versions</h4><ul class="rows">${vers}</ul></section></div></details>`;
 }
 function slogView(k) {
   const d = W.dw[k];
