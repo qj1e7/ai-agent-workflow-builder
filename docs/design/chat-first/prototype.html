@@ -1575,7 +1575,7 @@ const THEN = { jira: 'Create 1 Jira ticket', tell: 'Tell me here' };
 const DAY = { wkd: 'weekday', man: 'by hand', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 const short = (s) => (s.day === 'man' ? 'By hand' : s.day === 'wkd' ? `Weekdays ${s.time || '…'}` : `${s.day ? DAY[s.day].slice(0, 3) : 'Daily'} ${s.time || '…'}`);
 const long = (s) => (s.day === 'man' ? 'Only when I run it' : `Every ${s.day ? DAY[s.day] : 'day'} at ${s.time}`);
-const lower = (t) => (/^(GitHub|Bob|Alice|MOCK|Jira|Teams|FastAPI|React|LangGraph)\b/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1));
+const lower = (t) => (/^(GitHub|Bob|Alice|MOCK|Jira|Teams|FastAPI|React|LangGraph|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1));
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const sameS = (a, b) => (a.day || null) === (b.day || null) && a.time === b.time;
 const firstRun = (s) => (s.day === 'man' ? 'when you press Run now' : s.day === 'wkd' ? `weekday, ${s.time}` : s.day ? `${DAY[s.day]}, ${s.time}` : `tomorrow, ${s.time}`);
@@ -4335,7 +4335,7 @@ const DT = {
     who: (v, has, n) => (has('yes') ? [['Close tickets', n ? `Waits for an Approver above ${n} records, in the Teams channel ${v('teams')}.` : `Waits on each run for an Approver in the Teams channel ${v('teams')}.`]] : []),
     perRun: (has, n) => (has('yes') ? (n ? `“Close tickets” waits for an Approver above ${n} records, because Alice asked for that step.` : '“Close tickets” waits for an Approver on each run, because Alice asked for that step.') : 'Nothing in it waits for an Approver on each run. This approval is the only look before it closes anything.'),
     risks: [
-      { id: 'native_write', block: 'close', what: 'Closes Jira tickets with n8n’s own block', why: 'It closes every ticket it finds on each run.' },
+      { id: 'native_write', block: 'close', what: 'Closes Jira tickets with n8n’s own block', why: 'No limit on how many tickets one run can close.' },
     ],
     fixed: () => [...FIXED, 'Pinned test output on “Close tickets”, so the check changes and sends nothing.'],
   },
