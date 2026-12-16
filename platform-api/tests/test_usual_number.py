@@ -2,6 +2,7 @@
 Admins set it under Team defaults, it starts at 20, and each change is kept with who made it and
 the old and the new number."""
 
+import asyncio
 from dataclasses import replace
 from typing import Any
 
@@ -61,6 +62,21 @@ async def test_a_change_keeps_who_made_it_and_the_old_and_the_new_number(places_
         "SUP",
         "Alice",
     )
+
+
+async def test_safety_two_changes_at_once_each_name_the_number_they_replaced(
+    places_lab: PlacesLab,
+):
+    await asyncio.gather(put(places_lab, "alice", "30"), put(places_lab, "bob", "50"))
+
+    changes = [(c["was"], c["value"]) for c in (await read(places_lab))["changes"]]
+    assert changes in ([("30", "50"), ("20", "30")], [("50", "30"), ("20", "50")])
+
+
+async def test_the_same_number_saved_twice_at_once_is_one_change(places_lab: PlacesLab):
+    await asyncio.gather(*(put(places_lab, who, "60") for who in ("alice", "bob")))
+
+    assert len((await read(places_lab))["changes"]) == 1
 
 
 async def test_saving_the_number_it_has_keeps_no_change(places_lab: PlacesLab):

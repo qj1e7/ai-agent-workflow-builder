@@ -26,7 +26,7 @@ from platform_api.builder.drafted_settings import (
     Sources,
 )
 from platform_api.builder.place_links import Named, NotAdded, Reach, ours_first
-from platform_api.db import Database
+from platform_api.db import Connection, Database
 from platform_api.orchestration import TYPE_OF, DrafterFacts, PlanSetting, RolesNow, WorkflowPlan
 from platform_api.shared import Principal, acting_name, may_change_settings, real_of
 
@@ -158,9 +158,11 @@ class TeamDefaults:
 
     async def values(self) -> dict[DefaultKey, str | None]:
         async with self._db.connection("builder") as conn:
-            rows = await (
-                await conn.execute("SELECT key, value FROM builder.team_defaults")
-            ).fetchall()
+            return await self._read(conn)
+
+    @staticmethod
+    async def _read(conn: Connection) -> dict[DefaultKey, str | None]:
+        rows = await (await conn.execute("SELECT key, value FROM builder.team_defaults")).fetchall()
         found: dict[str, Any] = {row["key"]: row["value"] for row in rows}
         found["ask_above"] = found.get("ask_above") or str(USUAL_AT_FIRST)
         return {key: found.get(key) for key in KEYS}
@@ -215,9 +217,6 @@ class TeamDefaults:
             offered, _ = await self.choices(key)
             if value not in {named.value for named in offered}:
                 return NotAChoice()
-        was = (await self.values())[key]
-        if was == value:
-            return await self.now()
         # The roles are read again at the moment of writing, not as the request came in. The
         # People list sits in another context's schema, so its transaction stays open, holding
         # the person's row, until the default is written: no role change lands in between.
@@ -226,15 +225,20 @@ class TeamDefaults:
                 roles = await self._people.roles_now(held, person.user_id)
                 if roles is None or not may_change_settings(roles):
                     return NotAnAdmin()
-            await self._write(key, was, value, person)
+            await self._write(key, value, person)
         return await self.now()
 
-    async def _write(
-        self, key: DefaultKey, was: str | None, value: str | None, person: Principal
-    ) -> None:
+    async def _write(self, key: DefaultKey, value: str | None, person: Principal) -> None:
+        """One change at a time, so each names the value it replaced."""
         name = acting_name(person.display, None if person.real is None else person.real.display)
         who = name if person.real is None else f"{name},"
         async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended('team-default:' || %s, 0))", (key,)
+            )
+            was = (await self._read(uow.conn))[key]
+            if was == value:
+                return
             await uow.conn.execute(
                 "INSERT INTO builder.team_defaults (key, value, changed_by, changed_at)"
                 " VALUES (%(key)s, %(value)s, %(by)s, %(at)s)"

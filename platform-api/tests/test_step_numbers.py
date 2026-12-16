@@ -17,6 +17,7 @@ from platform_api.builder.step_numbers import (
     numbers_at_the_start,
     numbers_read_back,
     steps_of,
+    without_usual_numbers,
 )
 from platform_api.contracts.drafted_stories import (
     PAGERDUTY_KEY,
@@ -350,7 +351,7 @@ def test_a_number_code_can_t_read_shows_as_every_time():
 
 
 def read_from_n8n(before: WorkflowPlan, after: WorkflowPlan, sources: Sources) -> Sources:
-    return numbers_read_back(before, after, sources, CAROL)
+    return numbers_read_back(before, after, sources, CAROL, steps_of(laid(after)))
 
 
 def test_a_number_set_in_n8n_is_the_person_s_and_an_unchanged_guess_stays_a_guess():
@@ -364,8 +365,38 @@ def test_a_number_set_in_n8n_is_the_person_s_and_an_unchanged_guess_stays_a_gues
     }
     assert read_from_n8n(resolve_old_incidents(), resolve_old_incidents(), {}) == {}
     assert read_from_n8n(asks_above(20), renamed_step(asks_above(20)), guess) == {
-        number_id("Ask Bob"): Source("20", "n8n", CAROL)
+        number_id("Ask Bob"): GUESS
     }
+
+
+def asking_as(name: str, plan: WorkflowPlan) -> WorkflowPlan:
+    """The plan with its Ask an Approver step under this name."""
+    was = next(b.name for b in plan.blocks if b.type == TYPE_OF["ask"])
+    return WorkflowPlan.model_validate_json(plan.model_dump_json().replace(was, name))
+
+
+@pytest.mark.parametrize("name", [ASK, "Ask Bob"], ids=["same-name", "renamed"])
+def test_safety_an_edit_in_n8n_never_leaves_the_usual_number_before_our_own_changes(name: str):
+    """ADR 0061, section 6. In n8n the person put the step before what our blocks propose."""
+    after = asks_above(20, asking_as(name, release_check()))
+    steps = steps_of(laid(after))
+    assert [step.ours for step in steps] == [True]
+
+    sources = read_from_n8n(asks_above(20), after, {NUMBER: GUESS})
+
+    assert sources == {}
+    assert number_in(without_usual_numbers(after, sources, steps)) == [None]
+    typed = {NUMBER: TYPED}
+    kept = read_from_n8n(asks_above(10), asks_above(10, after), typed)
+    assert list(kept.values()) == [TYPED]
+    assert number_in(without_usual_numbers(asks_above(10, after), kept, steps)) == [10]
+
+
+def test_safety_a_number_nobody_is_named_for_is_asked_about_at_the_next_change():
+    """A draft from before this change may hold one, or one a fix lowered."""
+    for given in ({}, {NUMBER: Source("80", "typed", CAROL)}):
+        before = (asks_above(40), given)
+        assert asked_about(asks_above(40), "Make it Tuesday", before) == (40,)
 
 
 # The draft's card, through the API.

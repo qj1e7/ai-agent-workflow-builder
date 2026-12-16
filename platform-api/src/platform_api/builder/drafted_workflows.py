@@ -153,6 +153,7 @@ from platform_api.builder.step_numbers import (
     numbers_read_back,
     steps_of,
     with_number,
+    without_usual_numbers,
 )
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.team_defaults import TeamDefaults, copied_into
@@ -1099,7 +1100,11 @@ class DraftedWorkflows:
             return None
         plan = never_guessed(read.plan)
         sources = numbers_read_back(
-            base.plan, plan, as_read_back(plan, carried(base.sources, plan, read.sources, by)), by
+            base.plan,
+            plan,
+            as_read_back(plan, carried(base.sources, plan, read.sources, by)),
+            by,
+            steps_of(document),
         )
         return await self._laid_as_held(
             VersionPlan(
@@ -1637,7 +1642,9 @@ class DraftedWorkflows:
                 plan,
                 as_read_back(plan, carried(opened.sources, plan, read.sources, person.user_id)),
                 person.user_id,
+                steps := steps_of(back),
             )
+            plan = without_usual_numbers(plan, sources, steps)
             laid = await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.made)
             if not read.notes and runs_as(opened.document, laid.document):
                 # Opened and Done with nothing changed: the revision it was opened from is still

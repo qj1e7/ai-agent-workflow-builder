@@ -217,6 +217,9 @@ def _number_for(
         return None, _question((*possible, *(() if other is None else (other,))), by)
     if _EVERY_TIME.search(words) and _AN_APPROVAL.search(words):
         return None, None if step.ours else Source(EVERY_TIME_VALUE, "words", by)
+    if had is not None and number is not None and (given is None or given.value != str(number)):
+        # Nobody is named for it, as in a draft from before or after a fix lowered it.
+        return None, _question((number,), by)
     if had is None:
         if usual is None or step.ours or not all_still_here:
             return None, None
@@ -249,21 +252,40 @@ def _question(offers: Sequence[int], by: UserId | None) -> Source | None:
 
 
 def numbers_read_back(
-    before: WorkflowPlan, plan: WorkflowPlan, sources: Sources, by: UserId | None
+    before: WorkflowPlan,
+    plan: WorkflowPlan,
+    sources: Sources,
+    by: UserId | None,
+    steps: Sequence[Step],
 ) -> dict[str, Source]:
-    """The sources of a plan read back from n8n. A number set, moved or taken away there is the
-    person's own, and one they left as it was keeps who gave it, a guess included."""
-    was = _written(before)
+    """The sources of a plan read back from n8n, whose steps are `steps`. A number set, moved or
+    taken away there is the person's own, and one they left as it was keeps who gave it, a guess
+    included. The usual number has no giver on a step that now guards our own changes."""
+    earlier, now = _written(before), _written(plan)
+    ours = {step.name for step in steps if step.ours}
     kept = _others(sources)
-    for step, number in _written(plan).items():
-        key = number_id(step)
-        if was.get(step) == number:
-            if key in sources:
-                kept[key] = sources[key]
-        elif number != "unreadable":
+    for step, number in now.items():
+        gone = (name for name, had in earlier.items() if name not in now and had == number)
+        was = step if step in earlier else next(gone, None)
+        if was is not None and earlier[was] == number:
+            given = sources.get(number_id(was))
+            if given is not None and not (step in ours and given.how == "default"):
+                kept[number_id(step)] = given
+        elif number != "unreadable" and not (step not in earlier and number is None):
             value = EVERY_TIME_VALUE if number is None else str(number)
-            kept[key] = Source(value, "n8n", by)
+            kept[number_id(step)] = Source(value, "n8n", by)
     return kept
+
+
+def without_usual_numbers(
+    plan: WorkflowPlan, sources: Sources, steps: Sequence[Step]
+) -> WorkflowPlan:
+    """The plan read back, with no number on a step that guards our own changes unless a person
+    gave it one (ADR 0061, section 6)."""
+    for step in steps:
+        if step.ours and number_id(step.name) not in sources:
+            plan = with_number(plan, step.name, EVERY_TIME_VALUE)
+    return plan
 
 
 def _written(plan: WorkflowPlan) -> dict[str, Written]:

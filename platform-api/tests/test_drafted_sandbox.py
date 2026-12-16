@@ -43,8 +43,9 @@ from platform_api.builder.drafted_workflows import (
     DraftedWorkflows,
     only_the_opener,
 )
+from platform_api.builder.team_defaults import TeamDefaults
 from platform_api.builder.workflow_report import HIDDEN
-from platform_api.contracts.drafted_stories import resolve_old_incidents
+from platform_api.contracts.drafted_stories import laid, resolve_old_incidents
 from platform_api.db import Database, utcnow
 from platform_api.orchestration import SandboxRefused, SimulationClient
 from platform_api.orchestration.deploy_approvals import DeployApprovals
@@ -220,6 +221,7 @@ async def lab_of(
         Channels(),
         editors,
         sandbox=sandbox if gateway is None else gateway,
+        defaults=TeamDefaults(db, None, ["MOCK"], TEAM_TIME_ZONE.key),
     )
     approvals.serve(drafted_workflows)
     deploys, _, _ = deploys_for(db, approvals, drafted_workflows, people)
@@ -846,6 +848,25 @@ async def test_a_step_s_number_set_in_n8n_shows_as_chosen_there_never_as_a_guess
             "Alice typed it in n8n",
         )
         assert view["asks_above"] == (number or None)
+
+
+async def test_safety_done_takes_the_usual_number_off_a_step_now_before_our_own_changes(lab: Lab):
+    """ADR 0061, section 6: that step asks on every run unless a person gives it a number."""
+    lab.drafter.answers = [drafted(resolve_old_incidents())]
+    view = await lab.start()
+    assert view["asks_above"] == 20
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    ours = json.loads(json.dumps(laid(release_check())).replace("Ask for a yes", "Ask an Approver"))
+    [step] = [node for node in ours["nodes"] if node["type"] == "CUSTOM.wabAskForYes"]
+    step["parameters"]["askAbove"] = 20
+    held = lab.sandbox.held[workflow_id]
+    held["nodes"], held["connections"] = ours["nodes"], ours["connections"]
+
+    done = await lab.done(view, touch=False)
+
+    assert done["revision"] == view["revision"] + 1
+    assert (done["asks_above"], done["asks_note"]) == (None, None)
+    assert [s for s in done["settings"] if s["kind"] == "ask_above"] == []
 
 
 async def test_done_reads_a_copy_n8ns_editor_saved_with_its_defaults_left_out(lab: Lab):
