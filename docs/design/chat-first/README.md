@@ -937,7 +937,7 @@ New words: "Act as", "Back to me", "Acting as Bob, Approver.", "My notifications
 
 Help and tour in the person menu starts a short tour that a new person does on the real app. It follows the team lead's choice of 25 Oct, the small card and the ring.
 
-- **The card** sits at the bottom right and says one step. It moves to another corner only when it would cover what the step points at.
+- **The card** sits at the bottom right and says one step. It moves to another corner only when it would cover what the step points at or, in the app, Approve and Decline.
 - **The ring** sits on the real button or box. The page is never dimmed, and everything on it still works.
 - **A step ticks off when the person does it.** There is no Next button. Skip this step, Leave the tour and Start again are always there.
 - **On another page,** the ring shows the way first, such as Home in the menu.
