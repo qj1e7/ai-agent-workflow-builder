@@ -44,6 +44,7 @@ interface Given {
   readonly started?: FixView
   readonly approverId?: string | null
   readonly now?: number
+  readonly stopped?: string
 }
 
 function draw(given: Given = {}): string {
@@ -65,6 +66,7 @@ function draw(given: Given = {}): string {
             offer={'offer' in given ? given.offer : CAN}
             approverId={given.approverId ?? null}
             now={given.now ?? BEFORE}
+            stopped={given.stopped ?? STOPPED}
           />
         </MemoryRouter>
       </ApiProvider>
@@ -72,6 +74,7 @@ function draw(given: Given = {}): string {
   )
 }
 
+const STOPPED = "“Keep the number” failed in n8n: 'note' expects a number but we got 'R900099'."
 const CAN = { can: true, why_not: null }
 const OPERATOR = { id: 'alice', display: 'Alice', roles: ['operator', 'admin'], on_list: true }
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
@@ -235,6 +238,34 @@ describe('the hand-back card', () => {
     expect(words).toContain('Round 1: 0 of 3 scenarios passed.')
     expect(words).toContain('Round 2: 0 of 3 scenarios passed, no better than before.')
     expect(words).not.toContain('Nothing was changed.')
+  })
+
+  const unconfirmed = fix({ ended: 'handed_back', why: 'no_cause' })
+
+  it('keeps the message the run stopped with beside a cause that couldn’t be confirmed', () => {
+    const said = `The cause couldn’t be confirmed. The run stopped with this message: ${STOPPED}`
+    expect(text(draw({ fix: unconfirmed, view: view({ state: 'handed_back', why_handed_back: 'The cause couldn’t be confirmed.' }) }))).toContain(said)
+    expect(text(draw({ fix: unconfirmed })), 'before the platform answers about the fix').toContain(said)
+    expect(text(draw({ fix: unconfirmed, stopped: '' })), 'a stop with no words').not.toContain('this message')
+  })
+
+  it('never says n8n reported a missing field, which the platform found', () => {
+    const missing = 'In “Keep the number”, the field “note” is missing from what “Read it” passed on.'
+    const words = text(draw({ fix: unconfirmed, stopped: missing }))
+    expect(words).toContain(`The run stopped with this message: ${missing}`)
+    expect(words).not.toContain('n8n')
+  })
+
+  it('cuts a long text the message quotes', () => {
+    const quoted = `{"id":1,"body":"${'A long note. '.repeat(40)}"}`
+    const words = text(draw({ fix: unconfirmed, stopped: `“Keep the number” failed in n8n: 'note' expects a number but we got '${quoted}'.` }))
+    expect(words).toContain("“Keep the number” failed in n8n: 'note' expects a number but we got")
+    expect(words).toContain('A long note…')
+    expect(words).not.toContain(quoted)
+  })
+
+  it('leaves the message out where the platform says why itself', () => {
+    expect(text(draw({ fix: back, view: view({ state: 'handed_back' }) }))).not.toContain('this message')
   })
 
   it('says what the person can do next, and links the workflow', () => {

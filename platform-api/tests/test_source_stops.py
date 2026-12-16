@@ -20,6 +20,7 @@ from platform_api.monitoring.troubleshooter import (
     what_happened,
 )
 from platform_api.orchestration.n8n_calls import (
+    MESSAGE_LIMIT,
     ExecutionFacts,
     FailedExecution,
     block_failure,
@@ -350,6 +351,19 @@ def test_a_run_that_read_nothing_still_says_so_first():
 def test_any_other_failure_keeps_n8n_s_own_words(message: str):
     said = message or "n8n gave no reason"
     assert stopped(GITHUB, message) == f"“Get releases” failed in n8n: {said}."
+
+
+def test_a_key_n8n_quotes_from_what_the_run_read_is_never_in_the_words():
+    """n8n quotes the value it couldn't use, and the run page, the history and a hand-back show
+    the words to everyone who may open the run."""
+    key = "ghp" + "_" + "Zx9" * 12
+    expects = "'note' expects a number but we got "
+
+    assert stopped(GITHUB, f"{expects}'{key}'") == (
+        f"“Get releases” failed in n8n: {expects}'(hidden, looks like a key)'."
+    )
+    beside_the_limit = stopped(GITHUB, "x" * (MESSAGE_LIMIT - 20) + " " + key)
+    assert "ghp" not in beside_the_limit, "a key cut short is still hidden"
 
 
 def test_our_own_blocks_keep_their_words():

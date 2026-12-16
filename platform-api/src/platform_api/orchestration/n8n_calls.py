@@ -41,7 +41,7 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.block_sources import OURS, source_stop
 from platform_api.orchestration.cards import TOOL_RULES
-from platform_api.orchestration.key_shapes import KEY_SHAPE, shaped_like_a_key
+from platform_api.orchestration.key_shapes import HIDDEN, KEY_SHAPE, shaped_like_a_key
 from platform_api.orchestration.missing_fields import MissingField
 from platform_api.orchestration.repository_pins import RepositoryPins
 from platform_api.orchestration.runs import (
@@ -1705,7 +1705,8 @@ class N8nFailures(Protocol):
 def failure_words(failed: FailedExecution, read_anything: bool) -> str:
     """A source that gave no usable answer is named with the block and the likely cause (ADR
     0056). One of our blocks that stopped on its own error stops in our platform's words, which
-    it shows in n8n (W16c). Any other failure is the block and n8n's own words."""
+    it shows in n8n (W16c). Any other failure is the block and n8n's own words, with anything shaped
+    like a key hidden, since n8n quotes values the run read."""
     stop = source_stop(failed.node, failed.block, failed.message)
     if stop is not None:
         words = stop_words(stop)
@@ -1713,7 +1714,8 @@ def failure_words(failed: FailedExecution, read_anything: bool) -> str:
         words = our_block_words(failed.node, one_line(failed.message, MESSAGE_LIMIT))
     else:
         node = f"“{failed.node}”" if failed.node else "A block"
-        said = one_line(failed.message or "n8n gave no reason", MESSAGE_LIMIT)
+        reported = KEY_SHAPE.sub(HIDDEN, failed.message or "n8n gave no reason")
+        said = one_line(reported, MESSAGE_LIMIT)
         words = f"{node} failed in n8n: {sentence(said)}"
     return words if read_anything else f"{NOTHING_READ_YET} {words}"
 

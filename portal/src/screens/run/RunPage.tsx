@@ -261,7 +261,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
             <StopNext runId={run.run_id} useCaseId={run.use_case_id} failure={failure} {...story.stopped} quiet={fixLeading} safeId={safeId} />
           </div>
         </RunPlaceContext.Provider>
-        <FixSection {...fixAsk} fix={shown.fix} loadedUpTo={loadedUpTo} />
+        <FixSection {...fixAsk} stopped={failure.message} fix={shown.fix} loadedUpTo={loadedUpTo} />
       </TroubleCard>
     </DecisionArea>
   ) : requested ? (
