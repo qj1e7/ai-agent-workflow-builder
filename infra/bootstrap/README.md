@@ -32,21 +32,21 @@ At the end the script prints five values. Put all five on the `azure-dev` GitHub
 
 ## Who can act as the deploy identity
 
-The federated credential trusts any workflow job that names the `azure-dev` environment, whatever branch it runs on. The environment's rules decide which jobs those are. While the repository is private on GitHub Pro, the gate is:
+The federated credential trusts any workflow job that names the `azure-dev` environment, whatever branch it runs on. The environment's rules decide which jobs those are. The gate is:
 
-- Only `main` can deploy, because `azure-dev` only accepts `main`. And `main` only takes pull requests that someone other than the author approved, so only reviewed code can deploy.
+- Only `main` can deploy, because `azure-dev` only accepts `main`. A pull request into `main` needs no second person's approval (PR #44), so CI and the team's own reviews decide what can deploy.
 - A person starts each deploy by hand. Anyone with write access can start one.
-- No second person approves each run. Required reviewers on an environment need a public repository or GitHub Enterprise. Instead, the deploy stops before any apply that would destroy or replace a resource, unless the person who starts it ticks `allow_destroy`.
+- No second person approves each run. The deploy stops before any apply that would destroy or replace a resource, unless the person who starts it ticks `allow_destroy`.
 
 Two things break the gate, so avoid both:
 
 - A missing environment. A workflow that names one that does not exist creates it, with no rules. That is why `azure-dev` must exist before this script runs.
-- Looser rules. Do not add other branches to `azure-dev`, and do not let anyone bypass the protection on `main`.
+- Looser rules. Do not add other branches to `azure-dev`, and do not push to `main` directly. GitHub does not stop such a push today.
 
-If the repository is made public later, add required reviewers and "Prevent self-review" to `azure-dev`.
+The repository is public, so the team lead can also add required reviewers and "Prevent self-review" to `azure-dev`. [The main README](../README.md#the-gate-as-it-is) says what is set today.
 
 ## Why the state needs this care
 
-Terraform state holds every generated secret in plain text: the database passwords, `STEP_KEY`, `AGENT_API_KEY`, `CALLBACK_SIGNING_KEY`, `SETTINGS_ENCRYPTION_KEY`, the n8n encryption key and the Cosmos DB account key, plus the GitHub token when one is set. Anyone who can read the state file can read those secrets. With access keys off, only identities with a blob data role can read it: the deploy identity and the person who ran this script. Do not give anyone else a data role on this storage account.
+Terraform state holds every generated secret in plain text: the database passwords, `STEP_KEY`, `AGENT_API_KEY`, `CALLBACK_SIGNING_KEY`, `SETTINGS_ENCRYPTION_KEY`, the n8n encryption key and the Cosmos DB account key. Anyone who can read the state file can read those secrets. With access keys off, only identities with a blob data role can read it: the deploy identity and the person who ran this script. Do not give anyone else a data role on this storage account.
 
 The script was written without access to Azure and has not been run. If a step fails, the error from `az` names the problem, and you can rerun the script after you fix it.

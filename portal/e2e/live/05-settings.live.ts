@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expectAccessible } from '../support/axe'
@@ -228,6 +229,42 @@ test('an Admin connects the mock model, and only the key’s last two characters
     await shot(page, info, 'p10-05-model')
   } finally {
     if (before.active === null) await api.send('alice', 'DELETE', '/api/v1/settings/model')
+  }
+})
+
+test('an Admin downloads who approved what, the history names them, and nobody else is offered it', async ({ browser }, info) => {
+  const alice = await signedInAs(browser, 'alice')
+  const carol = await signedInAs(browser, 'carol')
+  try {
+    const page = await alice.newPage()
+    await openSettings(page, 'approval')
+    const form = page.getByRole('form', { name: 'Who approved what' })
+    const from = await form.getByLabel('From').inputValue()
+    const to = await form.getByLabel('To').inputValue()
+    const [download] = await Promise.all([page.waitForEvent('download'), form.getByRole('button', { name: 'Download' }).click()])
+
+    const name = `who-approved-what-${from}-to-${to}.csv`
+    expect(download.suggestedFilename()).toBe(name)
+    await expect(form.getByRole('status')).toHaveText(`Downloaded ${name}.`)
+    const lines = (await readFile(await download.path(), 'utf8')).trimEnd().split('\r\n')
+    expect(lines[0]).toContain('What kind,Workflow or setting,Version,Risk level,Asked by')
+    expect(lines.at(-1)).toMatch(/^"End of file\. \d+ rows?, .*Downloaded by Alice \(alice@example\.test\)/)
+    const history = page.getByRole('group').filter({ hasText: 'Downloads of who approved what' })
+    await history.getByText(/^Downloads of who approved what/).click()
+    await expect(history.getByRole('listitem').first()).toContainText('Alice downloaded who approved what, ')
+    await shot(page, info, 'p10-07-who-approved-what')
+
+    await form.getByLabel('From').fill('2099-01-01')
+    await form.getByRole('button', { name: 'Download' }).click()
+    await expect(form.getByRole('status')).toHaveText('Pick a From date that is on or before the To date.')
+
+    const asCarol = await carol.newPage()
+    await openSettings(asCarol, 'approval')
+    await expect(asCarol.getByText('Always ask', { exact: true })).toBeVisible()
+    await expect(asCarol.getByRole('heading', { name: 'Who approved what' })).toHaveCount(0)
+  } finally {
+    await alice.close()
+    await carol.close()
   }
 })
 

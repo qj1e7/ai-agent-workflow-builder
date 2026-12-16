@@ -1966,6 +1966,28 @@ def test_orchestration_migration_0050_keeps_on_and_off_and_a_waiting_request(
             conn.execute("DELETE FROM orchestration.confirmations")
 
 
+def test_safety_a_downgrade_below_orchestration_migration_0053_keeps_who_downloaded(
+    postgres: PostgresUrls,
+):
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute(
+                "INSERT INTO orchestration.settings_changes (changed_at, area, changed_by,"
+                " summary) VALUES (%s, 'downloads', 'alice', 'Alice downloaded it.')",
+                (NOW,),
+            )
+            downgrade("orchestration", postgres.owner, "0052")
+            assert conn.execute(
+                "SELECT area, changed_by FROM orchestration.settings_changes"
+                " WHERE summary = 'Alice downloaded it.'"
+            ).fetchall() == [("approval", "alice")]
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute(
+                "DELETE FROM orchestration.settings_changes WHERE summary = 'Alice downloaded it.'"
+            )
+
+
 def test_builder_migration_0068_gives_a_level_to_what_was_high_and_lets_only_reads_go_unasked(
     postgres: PostgresUrls,
 ):

@@ -1,0 +1,5 @@
+ok    two failed polls, then Succeeded: exit 0
+ok    the execution Failed: exit 1
+ok    five failed polls in a row: exit 1
+ok    failed polls past the deadline: exit 1
+check-run-job.sh: all cases behaved as expected
