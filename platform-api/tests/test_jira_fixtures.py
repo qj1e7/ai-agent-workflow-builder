@@ -4,7 +4,9 @@ The fixtures follow Atlassian's REST reference for Data Center v2 and Cloud v3, 
 values. The practice Jira must answer in the same shape, so the adapter can't tell them apart.
 """
 
+import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -16,6 +18,7 @@ from platform_api.db import Database
 from platform_api.orchestration.jira import (
     PRACTICE_SITE,
     IssueSearch,
+    JiraError,
     JiraFlavor,
     JiraRefused,
     JiraUnavailable,
@@ -24,6 +27,8 @@ from platform_api.orchestration.jira import (
     NewIssue,
 )
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
+from platform_api.orchestration.write_actions import WriteAction, WriteKey, WriteRefused
+from platform_api.shared import ProposalId, RunId
 from tests.practice import BASE, PracticeKit, no_wait
 from tests.support import FIXTURES
 
@@ -410,6 +415,49 @@ async def test_cloud_with_nothing_there_and_no_word_on_the_key_is_no_answer():
     with pytest.raises(JiraUnavailable):
         await jira.get_issue("OPS-9")
     assert await jira.create_metadata("OPS", "Task") == MetaNoAnswer("down", 503)
+
+
+def cloud_refusing_a_create(myself: Callable[[httpx.Request], Awaitable[int]]) -> JiraRestAdapter:
+    """A Cloud that refuses every create over its summary, and answers /myself with this status."""
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/myself"):
+            return httpx.Response(await myself(request))
+        return httpx.Response(400, json=fixture("cloud", "error.400.json"))
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    auth = JiraAuth.basic("bot@example.com", "token-1")
+    return JiraRestAdapter(BASES["cloud"], "cloud", auth, client, sleep=no_wait)
+
+
+@pytest.mark.parametrize("status", [503, 429, None], ids=["down", "busy", "no answer"])
+async def test_a_refused_create_names_its_field_when_nobody_can_say_who_the_key_is(
+    db: Database, status: int | None
+):
+    async def myself(request: httpx.Request) -> int:
+        if status is not None:
+            return status
+        # Half the deadline below, as one call may take half of the connector's real deadline.
+        await asyncio.sleep(0.5)
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    connector = JiraWriteConnector(
+        cloud_refusing_a_create(myself), db, PRACTICE_SITE, deadline=timedelta(seconds=1)
+    )
+    action = WriteAction("jira", "create_ticket", {"project": "OPS"}, {"title": "", "body": ""})
+    with pytest.raises(WriteRefused, match="Field 'summary' is required"):
+        await connector.execute(action, WriteKey(RunId("run_1"), ProposalId("prp_1"), 0))
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_refused_create_with_a_refused_key_is_about_the_key(status: int):
+    async def myself(request: httpx.Request) -> int:
+        return status
+
+    with pytest.raises(JiraError) as refused:
+        await cloud_refusing_a_create(myself).create_issue(NewIssue("OPS", "", ""))
+    assert refused.value.status == status
+    assert "summary" not in str(refused.value)
 
 
 def shape(value: object, prefix: str = "") -> dict[str, str]:
