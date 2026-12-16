@@ -197,23 +197,17 @@ KEY = (("key",),)
             id="an If and a Tell on the way",
         ),
         pytest.param(
-            [EDIT, update(key=THE_STEPS_KEY)],
-            [(ASK, 1, EDIT["name"]), (EDIT["name"], 0, "Update ticket")],
-            KEY,
-            id="Edit Fields on the way, and the id from the step",
-        ),
-        pytest.param(
             [IF, update("Close it"), update("Keep it", "MOCK-1")],
             [(ASK, 1, IF["name"]), (IF["name"], 0, "Close it"), (IF["name"], 1, "Keep it")],
             KEY,
             id="one change by each exit of an If",
         ),
         pytest.param(
-            [IF, EDIT, JOIN, update(key=THE_STEPS_KEY)],
+            [IF, TELL, JOIN, update(key=THE_STEPS_KEY)],
             [
                 (ASK, 1, IF["name"]),
-                (IF["name"], 0, EDIT["name"]),
-                (EDIT["name"], 0, "Join", 0),
+                (IF["name"], 0, TELL["name"]),
+                (TELL["name"], 0, "Join", 0),
                 (IF["name"], 1, "Join", 1),
                 ("Join", 0, "Update ticket"),
             ],
@@ -304,6 +298,35 @@ def test_safety_a_block_that_could_write_to_the_items_before_the_change_asks_eve
     assert isinstance(asks, EveryTime)
     if why is not None:
         assert asks.because == NotCounted(why, MORE)
+
+
+@pytest.mark.parametrize("parameters", [{}, {"include": "all"}, {"mode": "raw"}])
+def test_safety_edit_fields_never_runs_before_a_change_that_reads_its_id_from_the_items(
+    parameters: Mapping[str, Any],
+):
+    """It sets one field after another, so one could hold an object of the item and the next write
+    into it. Which of its settings copy the item first is n8n's to change."""
+    edit = block("Set the fields", BASE + "set", 3.4, **parameters)
+    links = [(ASK, 1, "Set the fields"), ("Set the fields", 0, "Update ticket")]
+    assert when([edit, update(key=THE_STEPS_KEY)], links) == EveryTime(
+        NotCounted("Set the fields", MORE)
+    )
+
+
+def test_edit_fields_before_a_change_with_no_id_from_the_items_still_counts():
+    links = [(ASK, 1, SELECTED["name"]), (SELECTED["name"], 0, "Post in Slack")]
+    assert when([SELECTED, slack()], links) == Above(20, ())
+
+
+@pytest.mark.parametrize("after", [(), (SELECTED,)], ids=["alone", "with Edit Fields after it"])
+def test_safety_a_second_step_beside_the_change_asks_every_time(
+    after: tuple[Mapping[str, Any], ...],
+):
+    """Its exit for nothing to change passes on the very items it got."""
+    again = ours("Ask again", "AskForYes")
+    links = [(ASK, 1, "Update ticket"), (ASK, 1, "Ask again")]
+    links += [("Ask again", 3, block_["name"]) for block_ in after]
+    assert when([update(), again, *after], links) == EveryTime(NotCounted("Ask again", MORE))
 
 
 def test_a_block_beside_a_change_whose_id_is_written_out_has_nothing_to_write_to():

@@ -36,7 +36,6 @@ from platform_api.orchestration.workflow_check import (
     Block,
     Flow,
     after_yes,
-    asks,
     parse,
     starts,
 )
@@ -149,7 +148,8 @@ def _counted(
     if ids:
         for name in _before_a_change(flow, ask, changes):
             block = flow.blocks[name]
-            if ONE_RECORD.passing(block.type, block.version, block.parameters) is None:
+            passes = ONE_RECORD.passing(block.type, block.version, block.parameters)
+            if passes is None or passes.writes:
                 return NotCounted(name, MORE_OR_CHANGED)
     return tuple(ids)
 
@@ -162,7 +162,7 @@ def _before_a_change(flow: Flow, ask: str, changes: frozenset[str]) -> tuple[str
     stack = [edge.target for edge in flow.after(ask) if edge.exit == YES]
     while stack:
         name = stack.pop()
-        if name in reached or name in changes or asks(flow, name):
+        if name in reached or name in changes:
             continue
         reached[name] = None
         stack.extend(edge.target for edge in flow.after(name))

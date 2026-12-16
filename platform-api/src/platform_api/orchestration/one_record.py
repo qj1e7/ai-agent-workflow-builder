@@ -17,10 +17,10 @@ Each entry of `one_record.json` was read in n8n 2.42.6's own code. An operation,
 
 A block that passes items on gives each out at most once, by one exit. `keeps` says that it leaves
 the item as it was, so `$json` after it still reads the step's item. `only` names the value a
-setting must hold, and `unless` one that must be off, since it copies an item. No block here writes
-to the item it gets: n8n hands that same item to the other blocks, and one could still read an id
-from it that our API checked. So Edit Fields passes only where n8n copies the item first, and not
-with `include` set to `selected`.
+setting must hold, and `unless` one that must be off, since it copies an item. `writes` says
+that it could write to the item it gets. n8n hands that same item to other blocks, which could then
+read another id from it than the one our API checked, so such a block never runs before a change
+that reads its id from the items.
 
 Left out on purpose, though they look like one record:
 
@@ -90,6 +90,7 @@ class Change(_Entry):
 
 class Passes(_Entry):
     keeps: bool
+    writes: bool = False
     only: dict[str, str] = Field(default_factory=dict[str, str])
     unless: tuple[str, ...] = ()
 
