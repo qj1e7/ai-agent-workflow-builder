@@ -265,10 +265,6 @@ def outside_ssrf(system_id: str) -> bool:
     return isinstance(form, Form) and isinstance(form.address, Database)
 
 
-NAME_OF_KIND: Final[Mapping[str, str]] = {
-    s.setup.kind: s.name for s in CATALOGUE.values() if isinstance(s.setup, Form)
-}
-
 PLATFORM_SETS: Final[Mapping[str, object]] = {
     "allowUnauthorizedCerts": False,
     "sshTunnel": False,

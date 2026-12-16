@@ -317,9 +317,7 @@ def test_the_release_check_may_tell_slack_with_the_platform_s_key_and_needs_no_y
     assert "Jira" not in note["parameters"]["content"], "it changes nothing in Jira"
     [slack] = [n for n in checked.document["nodes"] if n["name"] == "Tell Slack"]
     assert slack["type"] == "n8n-nodes-base.slack"
-    assert slack["credentials"] == {
-        "slackApi": {"id": "wab-slack-send", "name": KEYS["slack"].name}
-    }
+    assert slack["credentials"] == {"slackApi": {"id": "wab-slack-send", "name": "Slack"}}
     assert "retryOnFail" not in slack, "a retried post would post twice"
     assert (NEWER, 0, "Tell Slack") in edges(checked.document)
     kinds = {node["type"] for node in checked.document["nodes"]}
