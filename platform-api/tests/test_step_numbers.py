@@ -2,12 +2,14 @@
 section 5). A new draft starts at the team's usual number, as a guess, only where code can trust
 the count and the step guards no change of our own blocks."""
 
+import re
 from typing import Any
 
 import pytest
 
 from platform_api.builder.checks_before_deploy import SystemNow
 from platform_api.builder.drafted_settings import Source, Sources
+from platform_api.builder.drafted_workflows import answer_first
 from platform_api.builder.step_numbers import (
     EVERY_TIME_VALUE,
     number_id,
@@ -100,124 +102,154 @@ def test_safety_a_step_guarding_our_own_proposals_never_gets_one():
     assert number_settings(laid(plan), {}) == ()
 
 
-def test_a_number_the_drafter_made_up_is_never_the_person_s():
-    assert started(asks_above(90)) == ([20], GUESS), "90 is the days in the words"
+def test_a_number_the_drafter_made_up_is_never_used():
+    assert started(asks_above(35)) == ([20], GUESS)
+    assert started(asks_above("={{ $json.many }}")) == ([20], GUESS)
 
 
-@pytest.mark.parametrize(
-    "words",
-    [
-        "Close old tickets, and ask an Approver only above 50 records",
-        "Close old tickets. Ask Bob only if there are more than 50 tickets.",
-        "Close old tickets. Ask an Approver if a run has more than 50 tickets.",
-        "Close old tickets, with approval for more than 50 tickets",
-        "Close old tickets. Above 50 records ask an Approver.",
-        "Close channels with more than 90 messages, and ask an Approver only above 50 records",
-        "Ask above 50 instead",
-        "Close old tickets, ask an Approver only over 50",
-        "Close old tickets, and asks an Approver only above 50 records, then tells Slack",
-    ],
-)
-def test_a_number_in_the_person_s_words_is_theirs(words: str):
-    assert started(asks_above(50), words) == ([50], Source("50", "words", CAROL))
+def test_safety_a_plan_code_can_t_read_keeps_no_number_the_drafter_wrote():
+    filled, kept = numbers_at_the_start(asks_above(35), {}, (), None, WORDS, 20, CAROL)
+    assert (number_in(filled), kept) == ([None], {})
 
 
-def test_a_number_in_the_person_s_words_counts_when_the_drafter_missed_it():
-    """The team's 20 would ask less often than the 10 they asked for."""
-    words = "Close old tickets, and ask an Approver only above 10 records"
-    theirs = ([10], Source("10", "words", CAROL))
-    assert started(resolve_old_incidents(), words) == theirs
-    assert started(asks_above(90), words) == theirs
-
-
-NOT_ABOUT_THE_APPROVAL = [
+ABOUT_THE_APPROVAL = {
+    "Ask an Approver only above 50 records": 50,
+    "Close old tickets. Ask Bob if there are more than 50 tickets.": 50,
+    "If there are more than 5 tickets, ask an Approver": 5,
+    "Above 50 records ask an Approver": 50,
+    "Get Bob to sign off above 10 tickets": 10,
+    "Check with Bob above 10 tickets": 10,
+    "Get a yes from Bob for more than 10 tickets": 10,
+    "Don't ask an Approver above 50 records": 50,
+    "Never ask Bob above 50 records": 50,
+    "Stop asking for approval above 50 records": 50,
+    "Always ask an Approver, we often have more than 50 tickets": 50,
+    "Ask an Approver before closing channels with more than 90 messages": 90,
+}
+"""Words that speak of an approval and hold a number. Code can't tell which of them mean it."""
+NO_NUMBER_FOR_IT = (
+    "Drop the limit",
+    "Make it Tuesday",
     "Close channels with more than 90 messages",
-    "Ask an Approver before closing channels with more than 90 messages",
-    "Ask an Approver and close channels with more than 90 messages",
-    "Ask an Approver when there are more than 90 messages in a channel",
-    "Close channels with more than 90 messages, and ask an Approver",
-    "Channels with more than 90 messages need approval",
-    "Ask Jira if there are more than 90 tickets",
-    "Tell the Approvers when there are more than 90 tickets",
-    "Ask an Approver above 90 days",
-    "Ask an Approver above 90% full",
-    "Ask an Approver above 90 or 95 records",
-]
-
-
-@pytest.mark.parametrize("words", NOT_ABOUT_THE_APPROVAL)
-def test_safety_a_number_about_something_else_is_never_the_person_s(words: str):
-    assert started(asks_above(90), words) == ([20], GUESS)
-
-
-@pytest.mark.parametrize("words", NOT_ABOUT_THE_APPROVAL)
-def test_safety_a_number_about_something_else_never_moves_what_the_person_chose(words: str):
-    """The drafter reads the same words, and may write the number or drop the one there."""
-    every = Source(EVERY_TIME_VALUE, "chose", CAROL)
-    ten = Source("10", "typed", CAROL)
-    for drafted_one in (asks_above(90), asks_above(10), resolve_old_incidents()):
-        chose_every = (resolve_old_incidents(), {NUMBER: every})
-        assert started(drafted_one, words, chose_every) == ([None], every)
-        assert started(drafted_one, words, (asks_above(10), {NUMBER: ten})) == ([10], ten)
-
-
-def test_safety_two_numbers_for_the_approval_are_neither_the_person_s():
-    words = "Ask an Approver above 50 records. On Fridays, ask an Approver above 10 records"
-    for written in (10, 50):
-        assert started(asks_above(written), words) == ([20], GUESS)
-    ten = Source("10", "typed", CAROL)
-    assert started(asks_above(50), words, (asks_above(10), {NUMBER: ten})) == ([10], ten)
-    assert started(asks_above(50), "Ask an Approver above 50 records, or above 10 on Fridays") == (
-        [20],
-        GUESS,
-    )
-
-
-def test_a_number_in_the_words_stands_on_a_step_before_our_own_changes_too():
-    """The engine decides whether it counts. The card shows it, so it can be taken away."""
-    plan, words = asks_above(1, release_check()), "asks an Approver only above 1 record"
-    assert started(plan, words) == ([1], Source("1", "words", CAROL))
-    [setting] = number_settings(laid(plan), {})
-    assert (setting.value, setting.mark) == ("1", "filled")
-
-
-@pytest.mark.parametrize(
-    "words",
-    [
-        "Close old tickets, and ask an Approver every time",
-        "Always ask an Approver before closing old tickets",
-        "Close old tickets with approval on each run",
-        "Always get an approval before closing old tickets",
-        "Each time it runs, ask an Approver",
-        "Bob must approve every ticket",
-        "Ask an Approver above 0 records",
-    ],
+    "Every Monday at 9:00, close old tickets and ask an Approver",
+    "At 9 am on 2026-12-16, ask Bob before MOCK-12 closes, as in n8n 2.42",
 )
-def test_words_that_say_every_time_are_never_turned_into_a_number(words: str):
-    every = Source(EVERY_TIME_VALUE, "words", CAROL)
-    assert started(resolve_old_incidents(), words) == ([None], every)
-    before = (asks_above(20), {NUMBER: GUESS})
-    assert started(asks_above(20), words, before) == ([None], every)
+EVERY_TIME_WORDS = (
+    "Close old tickets, and ask an Approver every time",
+    "Always ask an Approver before closing old tickets",
+    "Close old tickets with approval on each run",
+    "Each time it runs, ask an Approver",
+    "Bob must approve every ticket",
+)
+TYPED = Source("10", "typed", CAROL)
+CHOSE_EVERY = Source(EVERY_TIME_VALUE, "chose", CAROL)
+EARLIER: dict[str, tuple[int | None, Source]] = {
+    "every time": (None, CHOSE_EVERY),
+    "typed 10": (10, TYPED),
+    "the usual number": (20, GUESS),
+}
 
 
-def test_safety_every_time_in_the_words_wins_over_any_number_there():
+@pytest.mark.parametrize("words", [*ABOUT_THE_APPROVAL, *NO_NUMBER_FOR_IT, *EVERY_TIME_WORDS])
+@pytest.mark.parametrize("before", [None, *EARLIER])
+@pytest.mark.parametrize("drafter", ["writes it", "drops it", "leaves it"])
+def test_safety_no_number_is_ever_one_nobody_gave(words: str, before: str | None, drafter: str):
+    """A press, typing, n8n's editor and the usual number on a new step put a number on a step.
+    Words and the drafter never do."""
+    had, given = (20, GUESS) if before is None else EARLIER[before]
+    said = [int(number) for number in re.findall(r"\d+", words)] or [35]
+    for written in {"writes it": said, "drops it": [None], "leaves it": [had]}[drafter]:
+        draft = resolve_old_incidents() if written is None else asks_above(written)
+        earlier = resolve_old_incidents() if had is None else asks_above(had)
+        [number], source = started(
+            draft, words, None if before is None else (earlier, {NUMBER: given})
+        )
+        assert number is None or (number, source) == (had, given)
+
+
+def asked_about(
+    plan: WorkflowPlan, words: str, before: tuple[WorkflowPlan, Sources] | None = None
+) -> tuple[int, ...]:
+    """The numbers the card's question offers, or none when it asks nothing."""
+    number, source = started(plan, words, before)
+    if source is None or not source.offers:
+        return ()
+    assert number == [None]
+    return source.offers
+
+
+@pytest.mark.parametrize(("words", "number"), ABOUT_THE_APPROVAL.items())
+def test_a_number_beside_an_approval_is_asked_about(words: str, number: int):
+    assert asked_about(resolve_old_incidents(), words) == (number, 20)
+    typed = (asks_above(10), {NUMBER: TYPED})
+    assert asked_about(asks_above(10), words, typed) == tuple(dict.fromkeys([number, 10]))
+
+
+def test_a_number_the_drafter_read_in_the_words_is_asked_about_first():
+    words = "Let Bob see it first above 30 tickets"
+    assert asked_about(resolve_old_incidents(), words) == ()
+    assert asked_about(asks_above(30), words) == (30, 20)
+    many = "Close 5 of the 90 tickets, and ask an Approver above 30"
+    assert asked_about(asks_above(30), many) == (30, 5, 20)
+    assert asked_about(asks_above(20), "Ask Bob above 20 tickets") == (20,)
+
+
+@pytest.mark.parametrize("words", [WORDS, *NO_NUMBER_FOR_IT])
+def test_words_with_no_number_for_the_approval_raise_no_question(words: str):
+    assert started(resolve_old_incidents(), words) == ([20], GUESS)
+    for number, given in EARLIER.values():
+        plan = asks_above(number) if number else resolve_old_incidents()
+        assert started(plan, words, (plan, {NUMBER: given})) == ([number], given)
+
+
+@pytest.mark.parametrize("words", EVERY_TIME_WORDS)
+def test_words_that_ask_for_an_approval_every_time_are_theirs(words: str):
     every = Source(EVERY_TIME_VALUE, "words", CAROL)
-    ten = {NUMBER: Source("10", "typed", CAROL)}
-    for words in (
-        "Always ask an Approver, we often have more than 50 tickets",
-        "Ask an Approver every time, above 50 records too",
-        "Ask an Approver above 50 records. Ask an Approver every time.",
-    ):
-        assert started(asks_above(50), words) == ([None], every)
-        assert started(asks_above(50), words, (asks_above(10), ten)) == ([None], every)
-        assert started(asks_above(50, release_check()), words) == ([None], None)
+    for plan in (resolve_old_incidents(), asks_above(35)):
+        assert started(plan, words) == ([None], every)
+        assert started(plan, words, (asks_above(10), {NUMBER: TYPED})) == ([None], every)
+    assert started(release_check(), words) == ([None], None)
+
+
+@pytest.mark.parametrize("words", ["Drop the limit", "Make it Tuesday"])
+def test_a_number_the_drafter_took_away_or_changed_is_asked_about(words: str):
+    """It may have understood the words, or only forgotten the number."""
+    for number, given in ((10, TYPED), (20, GUESS)):
+        before = (asks_above(number), {NUMBER: given})
+        for plan in (resolve_old_incidents(), asks_above(35)):
+            assert asked_about(plan, words, before) == (number,)
+
+
+def test_a_question_nobody_answered_stays_through_a_change_in_the_chat():
+    pending = Source(EVERY_TIME_VALUE, "words", CAROL, offers=(50, 20))
+    before = (resolve_old_incidents(), {NUMBER: pending})
+    for plan in (resolve_old_incidents(), asks_above(50)):
+        assert asked_about(plan, "Make it Tuesday", before) == (50, 20)
+
+
+def test_safety_a_step_before_our_own_changes_is_never_offered_the_usual_number():
+    plan, words = release_check(), "Ask an Approver only above 50 records"
+    assert asked_about(plan, words) == asked_about(asks_above(50, plan), words) == (50,)
+    [step] = steps_of(laid(plan))
+    typed = {number_id(step.name): TYPED}
+    ten = asks_above(10, plan)
+    assert started(ten, "Make it Tuesday", (ten, typed)) == ([10], TYPED)
+    assert asked_about(plan, "Make it Tuesday", (ten, typed)) == (10,)
+    usual = (asks_above(20), {NUMBER: GUESS})
+    for redrafted in (plan, asks_above(20, plan)):
+        assert started(redrafted, "Raise a ticket instead", usual) == ([None], None)
+
+
+def test_safety_a_step_that_can_t_be_counted_gives_its_reason_and_asks_nothing():
+    words = "Ask an Approver only above 50 records"
+    for plan in (send_leavers(), asks_above(50, send_leavers())):
+        assert started(plan, words) == ([None], None)
 
 
 def test_a_change_in_the_chat_keeps_the_number_and_who_gave_it():
     typed = Source("50", "typed", CAROL)
     words = "Make it Tuesday"
     assert started(asks_above(50), words, (asks_above(50), {NUMBER: typed})) == ([50], typed)
-    assert started(asks_above(99), words, (asks_above(50), {NUMBER: typed})) == ([50], typed)
     assert started(asks_above(20), words, (asks_above(20), {NUMBER: GUESS})) == ([20], GUESS)
     renamed = renamed_step(asks_above(50))
     assert started(renamed, words, (asks_above(50), {NUMBER: typed})) == ([50], typed)
@@ -232,17 +264,6 @@ def test_safety_a_draft_from_before_never_gets_a_number_from_a_change_in_the_cha
     before = (resolve_old_incidents(), {})
     assert started(resolve_old_incidents(), "Make it Tuesday", before) == ([None], None)
     assert started(asks_above(30), "Make it Tuesday", before) == ([None], None)
-
-
-def test_the_drafter_takes_away_only_a_guess_never_a_number_the_person_chose():
-    typed = Source("50", "typed", CAROL)
-    dropped = resolve_old_incidents()
-    assert started(dropped, "Make it Tuesday", (asks_above(50), {NUMBER: typed})) == ([50], typed)
-    assert started(dropped, "Make it Tuesday", (asks_above(20), {NUMBER: GUESS})) == ([None], None)
-    ours, words = asks_above(5, release_check()), Source("5", "words", CAROL)
-    [step] = steps_of(laid(ours))
-    kept = started(ours, "Make it Tuesday", (ours, {number_id(step.name): words}))
-    assert kept == ([5], words), "nor one before our own changes"
 
 
 def with_a_second_step(plan: WorkflowPlan, name: str) -> WorkflowPlan:
@@ -268,7 +289,7 @@ def each_step(
     plan: WorkflowPlan, words: str, before: tuple[WorkflowPlan, Sources]
 ) -> dict[str, tuple[object, Source | None]]:
     steps = steps_of(laid(plan))
-    assert all(step.takes_a_number for step in steps)
+    assert all(step.uncounted is None and not step.ours for step in steps)
     filled, kept = numbers_at_the_start(plan, before[1], steps, before[0], words, 20, CAROL)
     asks = [b for b in filled.blocks if b.type == TYPE_OF["ask"]]
     return {b.name: (b.parameters.get("askAbove"), kept.get(number_id(b.name))) for b in asks}
@@ -299,8 +320,7 @@ def test_a_really_new_second_step_starts_at_the_usual_number_as_a_guess():
     }
 
 
-def test_a_number_code_can_t_read_stays_as_it_is_and_asks_every_time():
-    assert started(asks_above("={{ $json.many }}")) == (["={{ $json.many }}"], None)
+def test_a_number_code_can_t_read_shows_as_every_time():
     [setting] = number_settings(laid(asks_above("={{ $json.many }}")), {})
     assert (setting.value, setting.source) == (EVERY_TIME_VALUE, None)
 
@@ -350,6 +370,59 @@ async def test_the_card_shows_the_usual_number_as_a_guess_with_its_source(places
     assert setting["choices"] == [{"value": "every_time", "label": "Every time"}]
     assert (setting["typed"], setting["waits"]) == ("Only above", None)
     assert (view["asks_above"], view["asks_note"]) == (20, "At 20 or fewer, nobody is asked.")
+
+
+async def asked_above_50(places_lab: PlacesLab) -> Any:
+    words = f"{WORDS}. Ask an Approver only above 50 records"
+    return await drafted_with(places_lab, asks_above(50), words)
+
+
+async def test_safety_a_number_in_the_words_is_asked_about_before_the_draft_can_go(
+    places_lab: PlacesLab,
+):
+    """WORDS holds 90 days too, and the drafter's 50 comes first."""
+    view = await asked_above_50(places_lab)
+
+    setting = number_of(view)
+    assert (view["question"], view["needed"], setting["question"]) == (
+        NUMBER,
+        1,
+        "When should “Ask an Approver” ask?",
+    )
+    assert (setting["mark"], setting["value"], setting["said"]) == ("needed", None, "Needed")
+    assert setting["choices"] == [
+        {"value": "every_time", "label": "Every time"},
+        {"value": "50", "label": "Only above 50 records"},
+        {"value": "90", "label": "Only above 90 records"},
+        {"value": "20", "label": "Only above 20 records"},
+    ]
+    assert (setting["typed"], setting["number"]) == ("Only above", {"above": None, "start_at": 50})
+    assert (view["asks_above"], view["asks_note"]) == (None, None)
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, answer_first(1))
+    assert view["report"]["needs_an_answer"] == 1
+    refused = await places_lab.lab.deploy(view["drafted_id"], view["revision"])
+    assert (refused.status_code, refused.json()["detail"]) == (409, answer_first(1))
+
+
+@pytest.mark.parametrize(
+    ("choice", "typed", "above", "how"),
+    [
+        ("50", None, 50, "chose"),
+        ("every_time", None, None, "chose"),
+        (None, "7", 7, "typed"),
+    ],
+)
+async def test_an_answer_makes_it_theirs_and_the_draft_can_go(
+    places_lab: PlacesLab, choice: str | None, typed: str | None, above: int | None, how: str
+):
+    view = await asked_above_50(places_lab)
+
+    answered = await places_lab.lab.answer(view, NUMBER, "carol", choice=choice, typed=typed)
+
+    setting = number_of(answered)
+    assert (setting["mark"], setting["how"], setting["number"]["above"]) == ("filled", how, above)
+    assert setting["choices"] == [{"value": "every_time", "label": "Every time"}]
+    assert (answered["asks_above"], answered["needed"], answered["can_deploy"]) == (above, 0, True)
 
 
 async def test_the_operator_picks_every_time_or_another_number(places_lab: PlacesLab):

@@ -98,7 +98,7 @@ ORDER: Final[Mapping[Kind, int]] = {
     "ask_above": 5,
 }
 """What the workflow can't start without first, then where it reads, writes and posts, then the
-keys, then the Approvers. Above how many records a step asks is never needed."""
+keys, then the Approvers, then above how many records a step asks."""
 TYPE_A_TIME: Final = "Type a time"
 TYPE_ONE: Final = "Type one"
 KEYS_LATER: Final = "It needs a write key. Write keys come in a later step."
@@ -137,6 +137,9 @@ class Source:
     by: UserId | None
     name: str | None = None
     """The system's own name for a value a pasted link gave, as a Confluence page's title."""
+    offers: tuple[int, ...] = ()
+    """For a step that asks every time until the person says above how many records: the numbers
+    they may have meant, which its question offers."""
 
 
 type Sources = Mapping[str, Source]
@@ -165,6 +168,8 @@ class SettingNow:
     always_asks: str | None = None
     """For a step's number: why the step asks every time and takes none, as code can't trust a
     count there."""
+    offers: tuple[int, ...] = ()
+    """For a step's number still needed: the numbers its question offers."""
 
 
 @dataclass(frozen=True)
@@ -384,7 +389,8 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
             if setting.always_asks is not None:
                 return Asking("Approval step", words, (), None, setting.always_asks)
             every = Choice(EVERY_TIME_VALUE, EVERY_TIME_SAID)
-            return Asking("Approval step", words, (every,), ONLY_ABOVE, None)
+            offered = (Choice(str(n), ask_above_words(str(n))) for n in setting.offers)
+            return Asking("Approval step", words, (every, *offered), ONLY_ABOVE, None)
 
 
 def _pick(

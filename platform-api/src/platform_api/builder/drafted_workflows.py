@@ -1857,7 +1857,7 @@ class DraftedWorkflows:
         await _insert_revision(
             conn, kept.drafted_id, number, made, laid, self._copies.building, now
         )
-        if not needs_nothing(made.plan, made.sources):
+        if not needs_nothing(made.plan, made.sources, laid.document):
             return NewRevision(number, None)
         return NewRevision(number, await self._simulations.claim(conn, laid.document, now))
 
@@ -2465,7 +2465,7 @@ class DraftedWorkflows:
             grade=laid.grade,
             findings=laid.findings,
             sources=sources,
-            simulations=self._simulations if needs_nothing(plan, sources) else None,
+            simulations=self._simulations if needs_nothing(plan, sources, laid.document) else None,
             sandbox=self._copies.building,
         )
         await self._started(kept.drafted_id, NewRevision(number, claimed))
@@ -2559,10 +2559,8 @@ class DraftedWorkflows:
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
         known = await self._facts.known()
         cards = {c.card_id: c for c in await self._cards.list()}
-        settings = settings_of(plan, sources)
-        # The report says itself when its steps ask, so each step's number is the card's alone.
-        numbers = number_settings(document, sources)
-        givers = [s.source.by for s in (*settings, *numbers) if s.source and s.source.by]
+        settings = (*settings_of(plan, sources), *number_settings(document, sources))
+        givers = [s.source.by for s in settings if s.source and s.source.by]
         names = await self._approvals.names(givers) if givers else {}
         tell = await self._tell.now()
         report = workflow_report(
@@ -2580,7 +2578,7 @@ class DraftedWorkflows:
                 kept_zone=kept_zone,
             ),
         )
-        return report, (*settings, *numbers), names
+        return report, settings, names
 
     async def _facts_for(self) -> DrafterFacts:
         options = await self._options()
@@ -3422,10 +3420,11 @@ async def _finish(
         return await simulations.claim(uow.conn, document, uow.now)
 
 
-def needs_nothing(plan: WorkflowPlan, sources: Sources) -> bool:
+def needs_nothing(plan: WorkflowPlan, sources: Sources, document: Mapping[str, Any]) -> bool:
     """No setting is still needed, by the count the card shows. Only then is it simulated,
     since a blank would fail every case."""
-    needed = sum(s.mark == "needed" for s in settings_of(plan, sources))
+    settings = (*settings_of(plan, sources), *number_settings(document, sources))
+    needed = sum(s.mark == "needed" for s in settings)
     return needed + len(strays(plan)) == 0
 
 
@@ -3628,7 +3627,11 @@ def _writes_elsewhere(setting: SettingNow, facts: DrafterFacts, project: str) ->
 def _sources_of(held: Mapping[str, Any] | None) -> dict[str, Source]:
     return {
         setting_id: Source(
-            str(s["value"]), s["how"], None if s["by"] is None else UserId(s["by"]), s.get("name")
+            str(s["value"]),
+            s["how"],
+            None if s["by"] is None else UserId(s["by"]),
+            s.get("name"),
+            tuple(s.get("offers", ())),
         )
         for setting_id, s in (held or {}).items()
     }
@@ -3655,6 +3658,7 @@ def _sources_json(sources: Sources) -> Jsonb:
         {
             k: {"value": s.value, "how": s.how, "by": s.by}
             | ({} if s.name is None else {"name": s.name})
+            | ({"offers": list(s.offers)} if s.offers else {})
             for k, s in sources.items()
         }
     )

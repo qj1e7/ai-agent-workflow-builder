@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
+from platform_api.builder.ask_words import USUAL_AT_FIRST
 from platform_api.builder.asked_steps import ask_steps
 from platform_api.builder.checks_before_deploy import fix_first
 from platform_api.builder.deploys import TEST_FAILED, AskedWrite, never_live, too_few, write_words
@@ -62,7 +63,13 @@ from platform_api.builder.simulation_views import (
     SimulationView,
     UseCaseSimulationView,
 )
-from platform_api.builder.step_numbers import number_id, number_settings, with_number
+from platform_api.builder.step_numbers import (
+    number_id,
+    number_settings,
+    numbers_at_the_start,
+    steps_of,
+    with_number,
+)
 from platform_api.builder.workflow_report import (
     Drafted,
     Team,
@@ -426,7 +433,11 @@ def _card(
     given = settings_of(plan, sources)
     settings = (*given, *number_settings(document, sources))
     report = workflow_report(
-        Drafted(document, {}, report_settings(given, CAROL, NAMES)),
+        Drafted(
+            document,
+            {},
+            report_settings(settings, CAROL, NAMES),
+        ),
         Team(ERROR_WORKFLOW, ZONE, KNOWN, tell_flow=True),
     )
     when = version_asks_when(document)
@@ -484,19 +495,33 @@ def _asks(plan: WorkflowPlan, source: Source | None, words: str) -> DraftedWorkf
     return _card(plan, laid(plan, sources), sources, answered, words=words)
 
 
+def _asked_about(plan: WorkflowPlan, words: str) -> DraftedWorkflowView:
+    """The draft code makes of a plan whose words may say above how many records to ask: the card
+    asks, and the step asks every time until Carol answers."""
+    steps = steps_of(laid(plan))
+    asked, sources = numbers_at_the_start(plan, {}, steps, None, words, USUAL_AT_FIRST, CAROL)
+    given = {"run_time": Source("monday 09:00", "words", CAROL), **sources}
+    return _card(asked, laid(asked, given), given, False, words=words)
+
+
 def asks_above_fixtures() -> dict[str, WireModel]:
     """A draft's Ask an Approver step, asking above a number or every time (ADR 0070, section 5)."""
     words = "Every Monday at 9:00, resolve the PagerDuty incidents nobody touched for 90 days"
     typed = Source("50", "typed", CAROL)
     every = Source(EVERY_TIME_VALUE, "chose", CAROL)
     leavers = "Every Monday at 9:00, send this week’s leavers to the HR API"
+    asks = f"{words}, and ask an Approver only above 50 records"
     return {
         "builder/drafted.ask-above.json": _asks(
             resolve_old_incidents(20), Source("20", "default", None), words
         ),
+        "builder/drafted.ask-above-question.json": _asked_about(resolve_old_incidents(50), asks),
         "builder/drafted.ask-above-chosen.json": _asks(resolve_old_incidents(50), typed, words),
         "builder/drafted.ask-every-time.json": _asks(resolve_old_incidents(), every, words),
         "builder/drafted.ask-not-counted.json": _asks(send_leavers(), None, leavers),
+        "builder/drafted.answer.offered-number.json": DraftAnswerIn(
+            revision=1, setting=NUMBER, choice="50"
+        ),
         "builder/drafted.answer.number.json": DraftAnswerIn(revision=1, setting=NUMBER, typed="50"),
         "builder/drafted.answer.every-time.json": DraftAnswerIn(
             revision=1, setting=NUMBER, choice=EVERY_TIME_VALUE

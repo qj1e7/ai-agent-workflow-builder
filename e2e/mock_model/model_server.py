@@ -805,7 +805,7 @@ DRAFTED_PLAN: dict[str, Any] = {
 """The one plan the mock drafts: the release check, as a drafter that read the catalogue would."""
 ASKS_ABOVE = re.compile(r"\basks? an Approver only above (\d+) records?\b", re.IGNORECASE)
 """Words only a test writes: the plan's Ask an Approver step gets this number (ADR 0070, section
-5), which nobody can set in the app yet. Each of the words below changes that plan once more."""
+5), and the card asks about it. Each of the words below changes that plan once more."""
 A_SECOND_TICKET = "and a second ticket about its notes"
 SECOND_TICKET = _plan_block(
     "Propose a second ticket",

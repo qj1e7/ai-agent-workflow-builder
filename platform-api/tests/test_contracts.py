@@ -493,9 +493,11 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
         )
     },
     "builder/drafted.answer.link.json": TypeAdapter(DraftAnswerIn),
+    "builder/drafted.answer.offered-number.json": TypeAdapter(DraftAnswerIn),
     "builder/drafted.answer.number.json": TypeAdapter(DraftAnswerIn),
     "builder/drafted.answer.every-time.json": TypeAdapter(DraftAnswerIn),
     "builder/drafted.ask-above.json": TypeAdapter(DraftedWorkflowView),
+    "builder/drafted.ask-above-question.json": TypeAdapter(DraftedWorkflowView),
     "builder/drafted.ask-above-chosen.json": TypeAdapter(DraftedWorkflowView),
     "builder/drafted.ask-every-time.json": TypeAdapter(DraftedWorkflowView),
     "builder/drafted.ask-not-counted.json": TypeAdapter(DraftedWorkflowView),

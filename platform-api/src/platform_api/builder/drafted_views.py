@@ -201,10 +201,12 @@ class StepNumberView(WireModel):
     """Above how many records an Ask an Approver step asks (ADR 0070, section 5). Answer the
     setting with choice every_time, or with typed as the number was typed."""
 
-    above: int | None = Field(description="The number it has. Null while it asks every time.")
+    above: int | None = Field(
+        description="The number it has. Null while it asks every time, or while it is needed."
+    )
     start_at: int = Field(
         description="What the box holds when Only above is picked: the number it has, else the "
-        "team's usual number."
+        "first number its question offers, else the team's usual number."
     )
 
 
@@ -227,7 +229,10 @@ class DraftSettingView(WireModel):
     ] = Field(
         description="ask_above is when an Ask an Approver step asks, every time or only above a "
         "number of records, with the step's name quoted in label. One for each step that could "
-        "use a number, and none for a step that guards our own proposed changes."
+        "use a number. It is needed while a number in the person's words may be the approval's, "
+        "or while the drafter moved the one it had: its choices are then Every time and each "
+        "number that may be meant, and the step asks every time until it is answered. A step "
+        "that guards our own proposed changes has one only while it is needed or has a number."
     )
     key: str = Field(description="The short words before its question, as When or Jira.")
     label: list[Segment]
@@ -830,8 +835,13 @@ def report_settings(
     settings: Sequence[SettingNow], viewer: UserId | None, names: Mapping[UserId, str]
 ) -> tuple[DraftSetting, ...]:
     """Each setting as the workflow report shows it, with where its value came from in words
-    for this viewer."""
-    return tuple(_draft_setting(s, _said(s, viewer, names)) for s in settings)
+    for this viewer. The report says itself when each step asks, so a step's number is here only
+    while it is a question to answer."""
+    return tuple(
+        _draft_setting(s, _said(s, viewer, names))
+        for s in settings
+        if s.kind != "ask_above" or s.mark == "needed"
+    )
 
 
 def setting_views(
@@ -854,9 +864,11 @@ def setting_views(
 
 
 def _number_view(setting: SettingNow, usual: int) -> StepNumberView | None:
-    if setting.kind != "ask_above" or setting.always_asks is not None or setting.value is None:
+    if setting.kind != "ask_above" or setting.always_asks is not None:
         return None
-    above = None if setting.value == EVERY_TIME_VALUE else int(setting.value)
+    if setting.offers:
+        return StepNumberView(above=None, start_at=setting.offers[0])
+    above = None if setting.value in (None, EVERY_TIME_VALUE) else int(setting.value)
     return StepNumberView(above=above, start_at=usual if above is None else above)
 
 
@@ -908,7 +920,7 @@ NEEDED: Final = "Needed"
 
 def _said(setting: SettingNow, viewer: UserId | None, names: Mapping[UserId, str]) -> str:
     """Where a value came from, in words for whoever reads it."""
-    if setting.kind == "ask_above":
+    if setting.kind == "ask_above" and setting.mark != "needed":
         if setting.always_asks is not None:
             return setting.always_asks
         if setting.mark == "guessed":

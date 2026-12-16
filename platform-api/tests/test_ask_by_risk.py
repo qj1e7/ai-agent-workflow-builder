@@ -353,6 +353,8 @@ async def test_safety_approval_off_never_turns_off_an_ask_an_approver_step(
     await turned_off(lab)
     words = WORDS if number is None else f"{WORDS}, and ask an Approver only above {number} records"
     view = await made(lab, numbered(number, release_check()), words=words)
+    if number is not None:
+        view = await lab.answer(view, view["question"], "carol", choice=str(number))
     await press(lab, view)
     await lab.work()
 

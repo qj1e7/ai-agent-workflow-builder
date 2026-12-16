@@ -117,7 +117,8 @@ async def test_the_page_bob_approves_on_reads_the_number_from_the_stored_record(
     """As the deploy record keeps it, since that is what each run reads at the step."""
     connect(lab)
     words = "Raise a ticket for each release, and ask an Approver only above 20 records"
-    view = await made(lab, numbered(20, release_check()), words=words)
+    asked = await made(lab, numbered(20, release_check()), words=words)
+    view = await lab.answer(asked, asked["question"], "carol", choice="20")
     await press(lab, view)
 
     path = f"/api/v1/deploy-approvals/{await approval_of(lab, view)}"

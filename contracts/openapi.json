@@ -6848,7 +6848,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "ask_above is when an Ask an Approver step asks, every time or only above a number of records, with the step's name quoted in label. One for each step that could use a number, and none for a step that guards our own proposed changes.",
+            "description": "ask_above is when an Ask an Approver step asks, every time or only above a number of records, with the step's name quoted in label. One for each step that could use a number. It is needed while a number in the person's words may be the approval's, or while the drafter moved the one it had: its choices are then Every time and each number that may be meant, and the step asks every time until it is answered. A step that guards our own proposed changes has one only while it is needed or has a number.",
             "enum": [
               "run_time",
               "jira_project",
@@ -19365,11 +19365,11 @@
                 "type": "null"
               }
             ],
-            "description": "The number it has. Null while it asks every time.",
+            "description": "The number it has. Null while it asks every time, or while it is needed.",
             "title": "Above"
           },
           "start_at": {
-            "description": "What the box holds when Only above is picked: the number it has, else the team's usual number.",
+            "description": "What the box holds when Only above is picked: the number it has, else the first number its question offers, else the team's usual number.",
             "title": "Start At",
             "type": "integer"
           }
