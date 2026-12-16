@@ -1039,7 +1039,7 @@ async def build(settings: Settings) -> Services:
             n8n_api,
             n8n_keys(settings),
             box,
-            outside=httpx.AsyncClient(
+            outside=OutsideClient(
                 transport=VettedTransport(platform_addresses(settings)),
                 timeout=KEY_TEST_WAITS,
                 follow_redirects=False,
