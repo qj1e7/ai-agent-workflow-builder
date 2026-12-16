@@ -93,12 +93,16 @@ test.describe('Ask above a number', () => {
     await expect(row.getByRole('alert')).toHaveCount(0)
     await expect(card, 'the Approves row says the same number').toContainText(`Then any Approver except you, only above ${RELEASES} records.`)
     await expect(card.getByRole('button', { name: 'Send for approval' })).toBeEnabled()
+    // Under the mouse too: the choice in use once lost its dark background there and kept its light words.
+    await row.getByRole('button', { name: 'Only above', exact: true }).hover()
+    await expectAccessible(carol, path.join(OUT, 'axe'), 'ask-above-chosen')
     await shot(carol, info, 'ask-above-chosen')
 
     const id = await approvedByBob(browser, backend, info, card, RELEASES)
     made.push(id)
     await carol.goto(`/workflows/${id}`)
     await expect(carol.getByRole('main'), 'the step names who can approve, and above how many').toContainText(`above ${RELEASES} records`)
+    await expect(carol.getByRole('main'), 'the page never says it was set up without the number it has').not.toContainText('It was set up without')
     await shot(carol, info, 'ask-above-workflow')
 
     const runId = await backend.checkNow('carol', id)

@@ -74,7 +74,7 @@ function Summary({ useCase, me, now }: { useCase: UseCaseView; me: Me; now: Date
         <StatusPills useCase={useCase} />
       </div>
       <p>{sentenceOf(useCase)}</p>
-      {leftOutWords(useCase.left_out) ? <p className="muted">{leftOutWords(useCase.left_out)}</p> : null}
+      {leftOutWords(useCase) ? <p className="muted">{leftOutWords(useCase)}</p> : null}
       {repositoriesMoved(useCase).map((moved) => (
         <p key={moved} className="muted">
           {moved}

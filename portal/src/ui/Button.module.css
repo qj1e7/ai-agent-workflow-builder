@@ -49,7 +49,8 @@
   color: var(--ink);
 }
 
-.secondary:hover:not([aria-disabled='true']) {
+/* A button that shows it is chosen keeps its own colours under the mouse, or its light words would land on a light hover. */
+.secondary:hover:not([aria-disabled='true'], [aria-pressed='true']) {
   background: var(--mist);
   border-color: var(--muted);
 }
