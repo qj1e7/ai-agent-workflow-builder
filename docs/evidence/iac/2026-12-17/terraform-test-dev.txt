@@ -10,6 +10,15 @@ tests/n8n.tftest.hcl... in progress
   run "n8n_s_editor_stays_internal_while_the_switch_is_off"... pass
   run "n8n_s_editor_opens_to_the_addresses_listed"... pass
   run "agent_runtime_gets_no_github_token"... pass
+
+Warning: Value for undeclared variable
+
+  on tests/n8n.tftest.hcl line 290, in run "agent_runtime_gets_no_github_token":
+ 290:     github_token         = "made-up-github-token"
+
+The module under test does not declare a variable named "github_token", but
+it is declared in run block "agent_runtime_gets_no_github_token".
+
   run "the_optional_keys_reach_their_app_only_when_set"... pass
   run "the_requests_webhook_reaches_platform_api_and_the_nvd_key_reaches_agent_runtime"... pass
 tests/n8n.tftest.hcl... tearing down

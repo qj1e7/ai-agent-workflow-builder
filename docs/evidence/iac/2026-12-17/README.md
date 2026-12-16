@@ -10,7 +10,7 @@
 | `terraform-validate-dev.txt` | "Success! The configuration is valid." |
 | `tofu-validate-dev.txt` | "Success! The configuration is valid." with OpenTofu 1.12.7 |
 | `terraform-variables-dev.txt` | All cases as expected, including the two new variables |
-| `terraform-test-dev.txt` | 12 passed, 0 failed. The three new runs check that agent-runtime gets no `GITHUB_TOKEN`, and that the two optional keys reach only their own app, and only when set |
+| `terraform-test-dev.txt` | 12 passed, 0 failed. The three new runs check that agent-runtime gets no `GITHUB_TOKEN` even when the old `github_token` variable is set, which is why Terraform warns about an undeclared variable, and that the two optional keys reach only their own app, and only when set |
 | `tflint.txt` | No issues, with the `azurerm` ruleset 0.32.0 |
 | `checkov.txt` | Passed 30, failed 0, skipped 32, the same as 16 Dec |
 | `plan-guard.txt`, `n8n-editor-gate.txt`, `n8n-paths-closed.txt`, `run-job.txt`, `langfuse-images.txt` | All cases as expected |

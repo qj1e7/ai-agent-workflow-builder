@@ -280,12 +280,14 @@ run "n8n_s_editor_opens_to_the_addresses_listed" {
   }
 }
 
-# agent-runtime has not read GITHUB_TOKEN since DG13. Even with every GitHub key set, it gets none,
-# and Key Vault holds no `github-token` secret for it.
+# agent-runtime has not read GITHUB_TOKEN since DG13. `github_token` is the variable that used to
+# bring it one. Setting it here is what makes this run fail if the wiring comes back, and Terraform
+# only warns that no such variable is declared.
 run "agent_runtime_gets_no_github_token" {
   command = apply
 
   variables {
+    github_token         = "made-up-github-token"
     n8n_key_github_token = "made-up-n8n-github-token"
   }
 
