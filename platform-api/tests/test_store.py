@@ -1,4 +1,5 @@
 from datetime import timedelta
+from typing import Any
 
 import pytest
 from pydantic import TypeAdapter
@@ -16,12 +17,15 @@ from platform_api.orchestration.approvals import (
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
+    ByApproval,
+    ByDeploy,
     Failed,
     Failure,
     FailureReason,
     Leg,
     Outcome,
     Pending,
+    Proof,
     Proposed,
     Rejected,
     ResumeAct,
@@ -61,16 +65,17 @@ STATES: list[RunState] = [
     AwaitingApproval(RUN, PRP, APR, "LangGraph has a new release: 1.2.16."),
     Proposed(RUN, PRP, EXEC, 1, NOW, "1 new release.", ("FastAPI", "PostgreSQL")),
     AwaitingApproval(RUN, PRP, APR, "1 new release.", ("FastAPI", "PostgreSQL")),
-    Acting(RUN, PRP, APR, 1, EXEC, NOW, ("FastAPI",)),
+    Acting(RUN, PRP, ByApproval(APR), 1, EXEC, NOW, ("FastAPI",)),
     Rejected(RUN, PRP, APR, UserId("bob"), 0, ("FastAPI",)),
     Failed(
         RUN,
         Stage.ACTING,
         Failure(FailureReason.WRITE_FAILED, "slow", True),
-        ResumeAct(PRP, APR, 2, ("FastAPI",)),
+        ResumeAct(PRP, ByApproval(APR), 2, ("FastAPI",)),
     ),
-    Acting(RUN, PRP, APR, 1, None, NOW),
-    Acting(RUN, PRP, APR, 2, EXEC, NOW),
+    Acting(RUN, PRP, ByApproval(APR), 1, None, NOW),
+    Acting(RUN, PRP, ByDeploy(UserId("bob")), 1, None, NOW),
+    Acting(RUN, PRP, ByApproval(APR), 2, EXEC, NOW),
     Succeeded(
         RUN, Outcome.WRITTEN, (WriteDone("jira", "create_ticket", "MOCK-1", (UserId("bob"),)),)
     ),
@@ -78,7 +83,10 @@ STATES: list[RunState] = [
     Rejected(RUN, PRP, APR, UserId("bob"), 0),
     Failed(RUN, Stage.WORKING, Failure(FailureReason.AGENT_ERROR, "down", True), ResumeWork(2)),
     Failed(
-        RUN, Stage.ACTING, Failure(FailureReason.WRITE_FAILED, "slow", True), ResumeAct(PRP, APR, 2)
+        RUN,
+        Stage.ACTING,
+        Failure(FailureReason.WRITE_FAILED, "slow", True),
+        ResumeAct(PRP, ByApproval(APR), 2),
     ),
 ]
 
@@ -102,7 +110,10 @@ def test_a_run_saved_waiting_before_the_summary_was_kept_loads_with_none():
             AwaitingApproval(RUN, PRP, APR, "kept", ("FastAPI",)),
             AwaitingApproval(RUN, PRP, APR, "kept"),
         ),
-        (Acting(RUN, PRP, APR, 1, EXEC, NOW, ("FastAPI",)), Acting(RUN, PRP, APR, 1, EXEC, NOW)),
+        (
+            Acting(RUN, PRP, ByApproval(APR), 1, EXEC, NOW, ("FastAPI",)),
+            Acting(RUN, PRP, ByApproval(APR), 1, EXEC, NOW),
+        ),
         (
             Rejected(RUN, PRP, APR, UserId("bob"), 0, ("FastAPI",)),
             Rejected(RUN, PRP, APR, UserId("bob"), 0),
@@ -125,10 +136,40 @@ def test_a_run_saved_before_unread_software_was_kept_loads_with_none(
 def test_a_failed_write_saved_before_unread_software_was_kept_loads_with_none():
     failure = Failure(FailureReason.WRITE_FAILED, "slow", True)
     name, data = dump_state(
-        Failed(RUN, Stage.ACTING, failure, ResumeAct(PRP, APR, 2, ("FastAPI",)))
+        Failed(RUN, Stage.ACTING, failure, ResumeAct(PRP, ByApproval(APR), 2, ("FastAPI",)))
     )
     del data["resume"]["unread"]
-    assert load_state(name, data) == Failed(RUN, Stage.ACTING, failure, ResumeAct(PRP, APR, 2))
+    assert load_state(name, data) == Failed(
+        RUN, Stage.ACTING, failure, ResumeAct(PRP, ByApproval(APR), 2)
+    )
+
+
+@pytest.mark.parametrize(
+    ("approval_id", "deployed_by", "proof"),
+    [("apr_1", None, ByApproval(APR)), (None, "bob", ByDeploy(UserId("bob")))],
+    ids=["approved", "deployed"],
+)
+def test_a_run_saved_with_its_proof_in_two_fields_loads_with_the_one_it_had(
+    approval_id: str | None, deployed_by: str | None, proof: Proof
+):
+    """A run on its way through a write, or stopped in one, when the platform was updated."""
+    in_two = {"approval_id": approval_id, "deployed_by": deployed_by}
+
+    def as_saved(now: dict[str, Any]) -> dict[str, Any]:
+        return {name: value for name, value in now.items() if name != "proof"} | in_two
+
+    acting = Acting(RUN, PRP, proof, 1, EXEC, NOW)
+    name, data = dump_state(acting)
+    assert load_state(name, as_saved(data)) == acting
+
+    failed = Failed(
+        RUN,
+        Stage.ACTING,
+        Failure(FailureReason.WRITE_FAILED, "slow", True),
+        ResumeAct(PRP, proof, 2),
+    )
+    name, data = dump_state(failed)
+    assert load_state(name, {**data, "resume": as_saved(data["resume"])}) == failed
 
 
 PENDING = Pending(RUN, 1, None, NOW)

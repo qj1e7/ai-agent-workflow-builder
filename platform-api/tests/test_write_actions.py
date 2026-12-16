@@ -14,13 +14,14 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.dispatch import identity_of
 from platform_api.orchestration.jira import PRACTICE_SITE
-from platform_api.orchestration.runs import Acting
+from platform_api.orchestration.runs import Acting, ByApproval, ByDeploy
 from platform_api.orchestration.write_actions import (
     AuthorizedWrite,
     Binding,
     Deny,
     DenyReason,
     DeployedBy,
+    OnRequest,
     OnTheSharedEngine,
     Proposal,
     ProposedIntent,
@@ -96,7 +97,7 @@ def decline(step: int, by: UserId) -> Decision:
     return Decision(APPROVAL, step, by, Verdict.DECLINE, TICKET_DIGEST, NOW)
 
 
-ACTING = Acting(RUN, PROPOSAL, APPROVAL, 1, None, NOW)
+ACTING = Acting(RUN, PROPOSAL, ByApproval(APPROVAL), 1, None, NOW)
 USE_CASE = UseCaseId("uc_1")
 ASKED = DeployedBy(ALICE, unasked=False)
 """A run of a deployed version whose write an Ask an Approver step stands before on every path."""
@@ -309,7 +310,7 @@ def test_bind(intents, expected):
             id="registered connector, unregistered operation",
         ),
         pytest.param(
-            Acting(RUN, ProposalId("prp_other"), APPROVAL, 1, None, NOW),
+            Acting(RUN, ProposalId("prp_other"), ByApproval(APPROVAL), 1, None, NOW),
             proposal(),
             request(),
             (approve(0, BOB),),
@@ -318,7 +319,7 @@ def test_bind(intents, expected):
             id="acting run is for a different proposal",
         ),
         pytest.param(
-            Acting(RUN, PROPOSAL, ApprovalId("apr_other"), 1, None, NOW),
+            Acting(RUN, PROPOSAL, ByApproval(ApprovalId("apr_other")), 1, None, NOW),
             proposal(),
             request(),
             (approve(0, BOB),),
@@ -327,7 +328,7 @@ def test_bind(intents, expected):
             id="acting run is for a different approval",
         ),
         pytest.param(
-            Acting(RunId("run_other"), PROPOSAL, APPROVAL, 1, None, NOW),
+            Acting(RunId("run_other"), PROPOSAL, ByApproval(APPROVAL), 1, None, NOW),
             proposal(),
             request(),
             (approve(0, BOB),),
@@ -392,7 +393,7 @@ def test_bind(intents, expected):
     ],
 )
 def test_check(acting, proposal_, request_, decisions, registry, expected):
-    result = check(acting, THE_RUN, proposal_, request_, decisions, registry, SITES)
+    result = check(acting, THE_RUN, proposal_, OnRequest(request_, decisions), registry, SITES)
     if expected is AuthorizedWrite:
         assert isinstance(result, AuthorizedWrite)
     else:
@@ -404,14 +405,13 @@ def test_authorized_write_carries_the_proposal_and_who_approved():
         ACTING,
         THE_RUN,
         proposal(),
-        request(TWO_STEPS),
-        (approve(0, BOB), approve(1, CAROL)),
+        OnRequest(request(TWO_STEPS), (approve(0, BOB), approve(1, CAROL))),
         REGISTRY,
         SITES,
     )
     assert isinstance(result, AuthorizedWrite)
     assert result.proposal == proposal()
-    assert result.approval_id == APPROVAL
+    assert result.proof == ByApproval(APPROVAL)
     assert result.approvers == (BOB, CAROL)
     assert result.use_case_id == USE_CASE
 
@@ -428,8 +428,7 @@ def approved_with(action: WriteAction, sites: dict[str, Site]) -> AuthorizedWrit
         ACTING,
         THE_RUN,
         proposal((action,), signed),
-        request(digest=signed),
-        (approve(0, BOB, signed),),
+        OnRequest(request(digest=signed), (approve(0, BOB, signed),)),
         REGISTRY,
         sites,
     )
@@ -505,7 +504,7 @@ def approved_at(at: datetime) -> Decision:
 
 def checked(request_: ApprovalRequest, *decisions: Decision, test: bool = False):
     run = WritingRun(USE_CASE, test, ASKED)
-    return check(ACTING, run, proposal(), request_, decisions, REGISTRY, SITES)
+    return check(ACTING, run, proposal(), OnRequest(request_, decisions), REGISTRY, SITES)
 
 
 def test_safety_an_expired_request_never_writes():
@@ -566,13 +565,13 @@ def test_the_ask_leaves_out_a_subject_already_made_or_proposed_twice():
     )
 
 
-DEPLOYED_ACTING = Acting(RUN, PROPOSAL, None, 1, None, NOW, (), ALICE)
+DEPLOYED_ACTING = Acting(RUN, PROPOSAL, ByDeploy(ALICE), 1, None, NOW)
 """Making its proposal with no request, under the deploy Alice made (ADR 0061)."""
 
 
 def under_the_deploy(standing: DeployedBy | OnTheSharedEngine | None, test: bool = False):
     run = WritingRun(USE_CASE, test, standing)
-    return check(DEPLOYED_ACTING, run, proposal(), None, (), REGISTRY, SITES)
+    return check(DEPLOYED_ACTING, run, proposal(), None, REGISTRY, SITES)
 
 
 def test_a_deployed_version_writes_with_no_request_where_its_record_asks_nobody():
@@ -580,14 +579,16 @@ def test_a_deployed_version_writes_with_no_request_where_its_record_asks_nobody(
     deploy, in the name of who deployed it."""
     write = under_the_deploy(DeployedBy(ALICE, unasked=True))
     assert isinstance(write, AuthorizedWrite)
-    assert (write.approval_id, write.approvers, write.deployed_by) == (None, (), ALICE)
+    assert (write.proof, write.approvers, write.deployed_by) == (ByDeploy(ALICE), (), ALICE)
 
 
 def test_safety_a_run_of_a_version_no_record_makes_deployed_never_writes():
     assert under_the_deploy(None) == Deny(DenyReason.NOT_DEPLOYED)
     assert checked(request(), approve(0, BOB)) != Deny(DenyReason.NOT_DEPLOYED)
     run = WritingRun(USE_CASE, False, None)
-    asked = check(ACTING, run, proposal(), request(), (approve(0, BOB),), REGISTRY, SITES)
+    asked = check(
+        ACTING, run, proposal(), OnRequest(request(), (approve(0, BOB),)), REGISTRY, SITES
+    )
     assert asked == Deny(DenyReason.NOT_DEPLOYED), "not even with a yes"
 
 
@@ -600,9 +601,11 @@ def test_safety_an_asked_write_reached_with_no_request_never_writes():
 
 def test_safety_a_write_whose_proposal_has_a_request_needs_it_approved_even_unasked():
     run = WritingRun(USE_CASE, False, DeployedBy(ALICE, unasked=True))
-    declined = check(ACTING, run, proposal(), request(), (decline(0, BOB),), REGISTRY, SITES)
+    declined = check(
+        ACTING, run, proposal(), OnRequest(request(), (decline(0, BOB),)), REGISTRY, SITES
+    )
     assert declined == Deny(DenyReason.NOT_APPROVED)
-    unanswered = check(ACTING, run, proposal(), request(), (), REGISTRY, SITES)
+    unanswered = check(ACTING, run, proposal(), OnRequest(request(), ()), REGISTRY, SITES)
     assert unanswered == Deny(DenyReason.NOT_APPROVED)
 
 
@@ -613,18 +616,14 @@ def test_safety_a_test_run_never_writes_under_a_deploy_either():
 def test_safety_a_write_under_a_deploy_still_lands_only_on_today_s_jira():
     moved = replace(TICKET, target={"project": "MOCK", "site": JIRA_B.identity})
     run = WritingRun(USE_CASE, False, DeployedBy(ALICE, unasked=True))
-    elsewhere = check(DEPLOYED_ACTING, run, proposal((moved,)), None, (), REGISTRY, SITES)
+    elsewhere = check(DEPLOYED_ACTING, run, proposal((moved,)), None, REGISTRY, SITES)
     assert elsewhere == Deny(DenyReason.TARGET_CHANGED)
 
 
 def test_safety_the_request_and_the_deploy_never_both_stand_behind_a_write():
-    with pytest.raises(ValueError):
-        Acting(RUN, PROPOSAL, APPROVAL, 1, None, NOW, (), ALICE)
-    with pytest.raises(ValueError):
-        Acting(RUN, PROPOSAL, None, 1, None, NOW)
     run = WritingRun(USE_CASE, False, DeployedBy(ALICE, unasked=True))
     assert check(
-        DEPLOYED_ACTING, run, proposal(), request(), (approve(0, BOB),), REGISTRY, SITES
+        DEPLOYED_ACTING, run, proposal(), OnRequest(request(), (approve(0, BOB),)), REGISTRY, SITES
     ) == (Deny(DenyReason.RUN_MISMATCH)), (
         "a request that names a run acting under its deploy is another run's"
     )

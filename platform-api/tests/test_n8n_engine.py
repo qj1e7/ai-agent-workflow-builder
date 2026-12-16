@@ -61,6 +61,7 @@ from platform_api.orchestration.n8n_starts import DRAFT_GONE, DRAFT_MOVED, NO_ST
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
+    ByDeploy,
     Failed,
     Failure,
     FailureReason,
@@ -1389,7 +1390,9 @@ async def test_safety_a_test_run_that_can_t_start_again_is_never_n8n_s_retry(e: 
     async with e.h.db.transaction("orchestration") as uow:
         record = await Store().load_run(uow, run_id, lock=True)
         assert record is not None and isinstance(record.state, Failed)
-        acting = replace(record.state, resume=ResumeAct(ProposalId("prop_1"), None, 1))
+        acting = replace(
+            record.state, resume=ResumeAct(ProposalId("prop_1"), ByDeploy(ALICE.user_id), 1)
+        )
         await Store().save_run(uow, record, acting)
 
     assert await e.orchestrator.retry(run_id, ALICE) == NotRetryable(TEST_STARTS_AGAIN)

@@ -1487,12 +1487,11 @@ def rejoin(
             acting = Acting(
                 state.run_id,
                 act.proposal_id,
-                act.approval_id,
+                act.proof,
                 act.attempt,
                 execution,
                 deadline(Acting, now),
                 act.unread,
-                act.deployed_by,
             )
             return Moved(acting, (execution_linked(execution, mode),))
         case Failed(failure=failure):

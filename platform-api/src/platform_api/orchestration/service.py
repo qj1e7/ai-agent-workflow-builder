@@ -133,6 +133,7 @@ from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
     Begin,
+    ByApproval,
     Expired,
     Failed,
     Failure,
@@ -195,6 +196,7 @@ from platform_api.orchestration.write_actions import (
     AuthorizedWrite,
     Deny,
     DenyReason,
+    OnRequest,
     OnTheSharedEngine,
     Proposal,
     ProposedIntent,
@@ -324,12 +326,14 @@ def _links(state: RunState) -> tuple[ProposalId | None, ApprovalId | None]:
             return pid, None
         case (
             AwaitingApproval(proposal_id=pid, approval_id=aid)
-            | Acting(proposal_id=pid, approval_id=aid)
+            | Acting(proposal_id=pid, proof=ByApproval(aid))
             | Rejected(proposal_id=pid, approval_id=aid)
             | Expired(proposal_id=pid, approval_id=aid)
             | Lost(proposal_id=pid, approval_id=aid)
         ):
             return pid, aid
+        case Acting(proposal_id=pid):
+            return pid, None
         case _:
             return None, None
 
@@ -1122,18 +1126,17 @@ class Orchestrator:
             await self._store.record_leg_attempt(uow, run_id, Leg.ACT, acting.attempt, execution)
             record = await self._commit(uow, record, moved)
             proposal = await self._store.load_proposal(uow, acting.proposal_id)
-            assert acting.approval_id is not None, (
+            assert isinstance(acting.proof, ByApproval), (
                 "the shared run workflow writes only with an approval"
             )
-            request = await self._store.load_approval(uow, acting.approval_id)
+            request = await self._store.load_approval(uow, acting.proof.approval_id)
             assert proposal is not None and request is not None
             decisions = await self._store.load_decisions(uow, request.id)
             verdict = check(
                 acting,
                 WritingRun(record.spec.use_case_id, record.spec.stops_at_gate, OnTheSharedEngine()),
                 proposal,
-                request,
-                decisions,
+                OnRequest(request, tuple(decisions)),
                 self._gateway.registry,
                 self._gateway.sites,
             )

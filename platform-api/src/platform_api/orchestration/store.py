@@ -75,7 +75,24 @@ def dump_state(state: RunState) -> tuple[str, dict[str, Any]]:
 
 
 def load_state(name: str, data: dict[str, Any]) -> RunState:
+    match name:
+        case "Acting":
+            data = _one_proof(data)
+        case "Failed":
+            data = {**data, "resume": _one_proof(data["resume"])}
+        case _:
+            pass
     return _state_adapters[name].validate_python(data)
+
+
+def _one_proof(saved: dict[str, Any]) -> dict[str, Any]:
+    """A run saved before it named its one proof kept its request and who deployed its version in
+    two fields, one of them empty."""
+    if saved.get("approval_id") is not None:
+        return {**saved, "proof": {"approval_id": saved["approval_id"]}}
+    if saved.get("deployed_by") is not None:
+        return {**saved, "proof": {"by": saved["deployed_by"], "under": "deploy"}}
+    return saved
 
 
 @dataclass(frozen=True)

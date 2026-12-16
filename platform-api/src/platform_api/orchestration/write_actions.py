@@ -22,8 +22,16 @@ from platform_api.orchestration.approvals import (
     approval_status,
 )
 from platform_api.orchestration.dispatch import Identity
-from platform_api.orchestration.runs import Acting, Failure, FailureReason, WriteDone
-from platform_api.shared import ApprovalId, Digest, ProposalId, RunId, UseCaseId, UserId
+from platform_api.orchestration.runs import (
+    Acting,
+    ByApproval,
+    ByDeploy,
+    Failure,
+    FailureReason,
+    Proof,
+    WriteDone,
+)
+from platform_api.shared import Digest, ProposalId, RunId, UseCaseId, UserId
 
 type Json = str | int | float | bool | None | Mapping[str, Json] | Sequence[Json]
 
@@ -189,14 +197,26 @@ class WritingRun:
     standing: Standing
 
 
+@dataclass(frozen=True)
+class OnRequest:
+    """The run's request and every decision on it, from our own records."""
+
+    request: ApprovalRequest
+    decisions: tuple[Decision, ...]
+
+
+type Evidence = OnRequest | None
+"""What our own records hold behind the proof the run names. None is the deploy alone."""
+
+
 @dataclass(frozen=True, init=False)
 class AuthorizedWrite:
     proposal: Proposal
-    approval_id: ApprovalId | None
+    proof: Proof
     approvers: tuple[UserId, ...]
     use_case_id: UseCaseId
     deployed_by: UserId | None
-    """Who deployed the version, for a write with no request on this run."""
+    """Who deployed the version, for a write no Approver approved on this run."""
 
     def __init__(self) -> None:
         raise TypeError("only check() issues an AuthorizedWrite")
@@ -204,14 +224,14 @@ class AuthorizedWrite:
 
 def _issue(
     proposal: Proposal,
-    approval_id: ApprovalId | None,
+    proof: Proof,
     approvers: tuple[UserId, ...],
     use_case_id: UseCaseId,
     deployed_by: UserId | None,
 ) -> AuthorizedWrite:
     write = object.__new__(AuthorizedWrite)
     object.__setattr__(write, "proposal", proposal)
-    object.__setattr__(write, "approval_id", approval_id)
+    object.__setattr__(write, "proof", proof)
     object.__setattr__(write, "approvers", approvers)
     object.__setattr__(write, "use_case_id", use_case_id)
     object.__setattr__(write, "deployed_by", deployed_by)
@@ -234,12 +254,26 @@ def _expired(
             return False
 
 
+def _of_the_run(acting: Acting, evidence: Evidence) -> bool:
+    """The evidence is for the proof the run names, and is of this run and its proposal."""
+    match acting.proof, evidence:
+        case ByDeploy(), None:
+            return True
+        case ByApproval(approval_id), OnRequest(request):
+            return (
+                request.id == approval_id
+                and request.run_id == acting.run_id
+                and request.proposal_id == acting.proposal_id
+            )
+        case _:
+            return False
+
+
 def check(
     acting: Acting,
     run: WritingRun,
     proposal: Proposal,
-    request: ApprovalRequest | None,
-    decisions: Iterable[Decision],
+    evidence: Evidence,
     registry: Registry,
     sites: Sites,
 ) -> AuthorizedWrite | Deny:
@@ -248,51 +282,40 @@ def check(
     Approver for on every path, needs that request approved for exactly these changes. Any other
     write of a deployed version makes its changes under that deploy. A test run never writes, and
     a change lands only on the Jira its connector writes to now."""
-    same_run = (
-        acting.run_id == proposal.run_id
-        and acting.proposal_id == proposal.id
-        and (
-            acting.approval_id is None
-            if request is None
-            else acting.run_id == request.run_id
-            and acting.proposal_id == request.proposal_id
-            and acting.approval_id == request.id
-        )
-    )
-    if not same_run:
+    if acting.run_id != proposal.run_id or acting.proposal_id != proposal.id:
+        return Deny(DenyReason.RUN_MISMATCH)
+    if not _of_the_run(acting, evidence):
         return Deny(DenyReason.RUN_MISMATCH)
     if run.test:
         return Deny(DenyReason.TEST_RUN)
     if run.standing is None:
         return Deny(DenyReason.NOT_DEPLOYED)
     deployed_by: UserId | None = None
-    approvers: tuple[UserId, ...] = ()
-    if request is None:
-        match run.standing:
-            case DeployedBy(by=by, unasked=True, approvers=of_the_deploy):
-                deployed_by, approvers = by, of_the_deploy
-            case _:
+    match evidence:
+        case None:
+            match run.standing:
+                case DeployedBy(by=deployed_by, unasked=True, approvers=approvers):
+                    pass
+                case _:
+                    return Deny(DenyReason.NOT_APPROVED)
+        case OnRequest(request, decisions):
+            status = approval_status(request, decisions)
+            if isinstance(status, Invalid):
+                return Deny(DenyReason.INVALID_DECISIONS)
+            if _expired(request, decisions, status):
+                return Deny(DenyReason.EXPIRED)
+            if not isinstance(status, Approved):
                 return Deny(DenyReason.NOT_APPROVED)
-    else:
-        decisions = tuple(decisions)
-        status = approval_status(request, decisions)
-        if isinstance(status, Invalid):
-            return Deny(DenyReason.INVALID_DECISIONS)
-        if _expired(request, decisions, status):
-            return Deny(DenyReason.EXPIRED)
-        if not isinstance(status, Approved):
-            return Deny(DenyReason.NOT_APPROVED)
-        if digest(proposal.actions) != request.digest:
-            return Deny(DenyReason.DIGEST_MISMATCH)
-        approvers = status.approvers
+            if digest(proposal.actions) != request.digest:
+                return Deny(DenyReason.DIGEST_MISMATCH)
+            approvers = status.approvers
     for action in proposal.actions:
         if action.operation not in registry.get(action.connector, frozenset()):
             return Deny(DenyReason.UNREGISTERED_ACTION)
         now = sites.get(action.connector)
         if now is None or action.target.get("site") != now.identity:
             return Deny(DenyReason.TARGET_CHANGED)
-    approval_id = None if request is None else request.id
-    return _issue(proposal, approval_id, approvers, run.use_case_id, deployed_by)
+    return _issue(proposal, acting.proof, approvers, run.use_case_id, deployed_by)
 
 
 def one_line(text: str, limit: int) -> str:

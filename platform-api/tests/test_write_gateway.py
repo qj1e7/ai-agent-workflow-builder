@@ -14,7 +14,7 @@ from platform_api.orchestration.approvals import (
     Verdict,
 )
 from platform_api.orchestration.jira import PRACTICE_SITE
-from platform_api.orchestration.runs import Acting, Pending, WriteDone
+from platform_api.orchestration.runs import Acting, ByApproval, Pending, WriteDone
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.write_actions import (
     NOT_TRIED,
@@ -23,6 +23,7 @@ from platform_api.orchestration.write_actions import (
     Made,
     MadeBefore,
     NotMade,
+    OnRequest,
     Proposal,
     WriteAction,
     WriteGateway,
@@ -61,7 +62,7 @@ REQUEST = ApprovalRequest(
     frozenset({ALICE.user_id}),
 )
 APPROVED = (Decision(APR, 0, BOB, Verdict.APPROVE, PROPOSAL.digest, NOW),)
-ACTING = Acting(RUN, PRP, APR, 1, None, NOW)
+ACTING = Acting(RUN, PRP, ByApproval(APR), 1, None, NOW)
 RACE_LIMIT = 20.0
 """Seconds a test of tries running together may take, so a claim that never settles fails in
 seconds instead of hanging CI."""
@@ -94,13 +95,13 @@ THE_RUN = WritingRun(SPEC.use_case_id, test=False, standing=DeployedBy(BOB, unas
 def authorized(
     connector: BlockingConnector | PracticeKit | FlakyConnector, proposal: Proposal = PROPOSAL
 ) -> AuthorizedWrite:
-    acting = Acting(proposal.run_id, proposal.id, APR, 1, None, NOW)
+    acting = Acting(proposal.run_id, proposal.id, ByApproval(APR), 1, None, NOW)
     request = ApprovalRequest(
         APR, proposal.run_id, proposal.id, proposal.digest, REQUEST.policy, REQUEST.parties
     )
     decisions = (Decision(APR, 0, BOB, Verdict.APPROVE, proposal.digest, NOW),)
     registry, sites = registry_of([connector]), sites_of([connector])
-    verdict = check(acting, THE_RUN, proposal, request, decisions, registry, sites)
+    verdict = check(acting, THE_RUN, proposal, OnRequest(request, decisions), registry, sites)
     assert isinstance(verdict, AuthorizedWrite)
     return verdict
 
@@ -215,7 +216,7 @@ async def test_a_write_jira_refuses_fails_for_good_and_one_it_cannot_reach_may_b
     )
     decisions = (Decision(APR, 0, BOB, Verdict.APPROVE, proposal.digest, NOW),)
     registry, sites = registry_of([jira]), sites_of([jira])
-    write = check(ACTING, THE_RUN, proposal, request, decisions, registry, sites)
+    write = check(ACTING, THE_RUN, proposal, OnRequest(request, decisions), registry, sites)
     assert isinstance(write, AuthorizedWrite)
     refused = (await gateway.execute(write)).failure
     assert refused is not None and refused.retryable is False

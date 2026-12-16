@@ -173,6 +173,7 @@ from platform_api.orchestration.repository_pins import not_checked, other_reposi
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
+    ByApproval,
     Expired,
     Failed,
     Failure,
@@ -261,6 +262,7 @@ from platform_api.orchestration.write_actions import (
     Carried,
     Deny,
     DeployedBy,
+    OnRequest,
     Proposal,
     ProposedIntent,
     Sites,
@@ -1975,8 +1977,7 @@ class NodeCalls:
             acting,
             WritingRun(record.spec.use_case_id, test, standing),
             proposal,
-            None if held is None else held.request,
-            () if held is None else held.decisions,
+            None if held is None else OnRequest(held.request, held.decisions),
             gateway.registry,
             gateway.sites,
         )
@@ -2078,9 +2079,9 @@ class NodeCalls:
         match state:
             case (
                 AwaitingApproval(approval_id=approval_id)
-                | Acting(approval_id=approval_id)
+                | Acting(proof=ByApproval(approval_id))
                 | Lost(approval_id=approval_id)
-            ) if approval_id is not None:
+            ):
                 pass
             case _:
                 return None

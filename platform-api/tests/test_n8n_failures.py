@@ -47,6 +47,7 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.orchestration.runs import (
     Acting,
+    ByApproval,
     Failed,
     FailureReason,
     Leg,
@@ -440,7 +441,12 @@ async def acting_with_a_write(r: Reports, in_flight: bool) -> RunState:
     await r.call("101", READ, "Read release")
     [run] = await r.runs()
     acting = Acting(
-        run.run_id, ProposalId("prp_1"), ApprovalId("apr_1"), 1, N8nExecutionId("101"), NOW
+        run.run_id,
+        ProposalId("prp_1"),
+        ByApproval(ApprovalId("apr_1")),
+        1,
+        N8nExecutionId("101"),
+        NOW,
     )
     answer = None if in_flight else json({"made": 1, "of": 2})
     async with r.h.db.transaction("orchestration") as uow:
@@ -593,7 +599,7 @@ async def test_a_failure_of_an_earlier_attempt_never_fails_the_next_one(r: Repor
     next_attempt: RunState = (
         Pending(run.run_id, 2, None, NOW)
         if now == "pending"
-        else Acting(run.run_id, ProposalId("prp_1"), ApprovalId("apr_1"), 1, None, NOW)
+        else Acting(run.run_id, ProposalId("prp_1"), ByApproval(ApprovalId("apr_1")), 1, None, NOW)
     )
     async with r.h.db.transaction("orchestration") as uow:
         await Store().save_run(uow, run, next_attempt)

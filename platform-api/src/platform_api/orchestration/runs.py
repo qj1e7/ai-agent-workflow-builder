@@ -180,6 +180,29 @@ Approver step make their own changes (DG-ASK)."""
 
 
 @dataclass(frozen=True)
+class ByApproval:
+    """An Approver's yes to the run's own request."""
+
+    approval_id: ApprovalId
+    under: Literal["approval"] = "approval"
+
+
+@dataclass(frozen=True)
+class ByDeploy:
+    """The deploy of the version the run is of, for a write its record asks nobody for on some
+    path (ADR 0061)."""
+
+    by: UserId
+    """Who deployed it."""
+    under: Literal["deploy"] = "deploy"
+
+
+type Proof = ByApproval | ByDeploy
+"""What lets a run make its proposal. A run holds one, never two and never none, and the gateway
+checks it against our own records at the write (ADR 0026)."""
+
+
+@dataclass(frozen=True)
 class ResumeWork:
     attempt: int
 
@@ -187,10 +210,9 @@ class ResumeWork:
 @dataclass(frozen=True)
 class ResumeAct:
     proposal_id: ProposalId
-    approval_id: ApprovalId | None
+    proof: Proof
     attempt: int
     unread: tuple[str, ...] = ()
-    deployed_by: UserId | None = None
 
 
 def _resumed(execution: N8nExecutionId, how: str) -> PendingEvent:
@@ -341,16 +363,9 @@ class Failed:
             case ResumeWork(attempt):
                 pending = Pending(self.run_id, attempt, None, deadline(Pending, now))
                 return Moved(pending, _retried(by, Leg.WORK, attempt))
-            case ResumeAct(proposal_id, approval_id, attempt, unread, deployed_by):
+            case ResumeAct(proposal_id, proof, attempt, unread):
                 acting = Acting(
-                    self.run_id,
-                    proposal_id,
-                    approval_id,
-                    attempt,
-                    None,
-                    deadline(Acting, now),
-                    unread,
-                    deployed_by,
+                    self.run_id, proposal_id, proof, attempt, None, deadline(Acting, now), unread
                 )
                 return Moved(acting, _retried(by, Leg.ACT, attempt))
 
@@ -439,7 +454,7 @@ class Lost:
         acting = Acting(
             self.run_id,
             self.proposal_id,
-            self.approval_id,
+            ByApproval(self.approval_id),
             1,
             execution,
             deadline(Acting, now),
@@ -468,22 +483,15 @@ class Rejected:
 
 @dataclass(frozen=True)
 class Acting:
-    """Making the run's proposal: under an Approver's yes to its request, or with no request,
-    under the deploy of the version it runs (ADR 0061), never both."""
+    """Making the run's proposal, under the one proof that lets it."""
 
     run_id: RunId
     proposal_id: ProposalId
-    approval_id: ApprovalId | None
+    proof: Proof
     attempt: int
     claimant: N8nExecutionId | None
     deadline_at: datetime
     unread: tuple[str, ...] = ()
-    deployed_by: UserId | None = None
-    """Who deployed the version, when no request stands behind the proposal."""
-
-    def __post_init__(self) -> None:
-        if (self.approval_id is None) == (self.deployed_by is None):
-            raise ValueError("a run acts under its request’s approval, or its deploy, never both")
 
     def claim(self, execution: N8nExecutionId) -> Acting:
         return replace(self, claimant=execution)
@@ -525,9 +533,7 @@ class Acting:
         )
 
     def fail(self, failure: Failure) -> Moved[Failed]:
-        resume = ResumeAct(
-            self.proposal_id, self.approval_id, self.attempt + 1, self.unread, self.deployed_by
-        )
+        resume = ResumeAct(self.proposal_id, self.proof, self.attempt + 1, self.unread)
         return Moved(
             Failed(self.run_id, Stage.ACTING, failure, resume),
             (run_failed(Stage.ACTING, failure),),
@@ -555,7 +561,7 @@ class AwaitingApproval:
         state = Acting(
             self.run_id,
             self.proposal_id,
-            self.approval_id,
+            ByApproval(self.approval_id),
             1,
             None,
             deadline(Acting, now),
@@ -569,7 +575,7 @@ class AwaitingApproval:
         acting = Acting(
             self.run_id,
             self.proposal_id,
-            self.approval_id,
+            ByApproval(self.approval_id),
             1,
             execution,
             deadline(Acting, now),
@@ -826,12 +832,10 @@ class Working:
         acting = Acting(
             self.run_id,
             proposal[0],
-            None,
+            ByDeploy(deployed_by),
             1,
             self.execution,
             deadline(Acting, now),
-            (),
-            deployed_by,
         )
         said = NO_APPROVAL_ON_THIS_RUN.format(who=deployed_by)
         return Moved(acting, (_workflow_proposed(*proposal, (*left_out, said)),))
