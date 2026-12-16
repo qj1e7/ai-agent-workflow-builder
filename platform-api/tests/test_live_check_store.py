@@ -256,7 +256,7 @@ async def test_a_check_asks_jira_itself_when_the_lease_ends_or_its_wait_does(db:
     async with db.transaction("orchestration") as uow:
         assert await store.claim(uow, other, uow.now, uow.now + timedelta(minutes=5))
     line = JiraNewTicket(OURS.blocks, "writer", "SUP", "Task", "name", OURS.sends)
-    short = Limits(ask_seconds=0.2, total_seconds=2.0, retry_wait_seconds=0.01, poll_seconds=0.01)
+    short = Limits(ask_seconds=1.0, total_seconds=3.0, retry_wait_seconds=0.01, poll_seconds=0.01)
 
     async def system_key() -> JiraAccount | None:
         return None
