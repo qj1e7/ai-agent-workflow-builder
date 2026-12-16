@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Prometheus and Grafana show when a service is down, failing or slow, and Teams is told
+
+**Accepted on 17 Dec 2026, before it is built.** The team lead let this run accept ADRs after an independent review. The review read this one the same day, and its points are in the text.
 
 Nobody is told today when the API, the Portal, agent-runtime or n8n stops. The only alerts watch the Langfuse VM's CPU credits and disk. Application Insights exists on Azure, but no app sends anything to it.
 
@@ -15,6 +17,8 @@ It amends ADR 0004, which names Application Insights. It changes nothing about a
 **n8n's metrics page has no lock.** We started n8n 2.42.6 with `N8N_METRICS=true`. `/metrics` answered without a sign-in, on port 5678, the port its editor uses. With the editor open on Azure (ADR 0034) and no address list, the whole internet could read it. n8n has no setting to move or lock the page (`prometheus.service.js` in the pinned image).
 
 **A block in n8n can reach platform-api's name.** n8n's SSRF protection lets blocks call that one host, on any port (ADR 0059). So a metrics port on platform-api needs a key of its own, or a workflow could read it. ADR 0061 says a block reaches none of our services except the routes our blocks call.
+
+**platform-api answers 502 or 503 when nothing in it is broken.** It does so on purpose in 37 places. In 22, another service is silent or the caller should ask again soon. In 15, a part isn't set up. A request that waits for Jira or an AI model can also take many seconds. If an alert counted these, Jira being down would read as platform-api failing.
 
 **A service that is asleep looks the same as one that is down.** On Azure, agent-runtime and the Portal run no copy while nobody uses them.
 
@@ -39,7 +43,9 @@ It amends ADR 0004, which names Application Insights. It changes nothing about a
 
 ### 2. Each service shows its numbers on port 9464, behind a key
 
-Each of the four answers `GET /metrics` on port 9464, and only with `Authorization: Bearer <key>`. Anything else gets Not Found. The port is open only inside the environment, as n8n's port 5679 is, and is never on a public address. Azure lets several apps share one internal port number ([ingress][aca-ingress]). One key, `WAB_METRICS_KEY`, serves all four. Terraform makes it, Key Vault keeps it, and only Prometheus and the four services read it. A block can't read it from n8n, which already hides its settings from blocks (ADR 0051). With no key set, no service opens the port.
+Each of the four answers `GET /metrics` on port 9464, and only with `Authorization: Bearer <key>`. Anything else gets Not Found. The port is open only inside the environment, as n8n's port 5679 is, and is never on a public address. Azure lets several apps share one internal port number ([ingress][aca-ingress]). With no key set, a service doesn't open the port.
+
+There are two keys. n8n has its own, `WAB_N8N_METRICS_KEY`, because it runs people's blocks. A block can't read it, as n8n already hides its settings from blocks (ADR 0051). If it leaked all the same, it would open n8n's page and no other. platform-api, agent-runtime and the Portal share `WAB_METRICS_KEY`. Terraform makes both, Key Vault keeps them, and only Prometheus and the services that check a key read it.
 
 The service names and the port are the same in Compose and on Azure, so one `prometheus.yml` works in both.
 
@@ -54,14 +60,24 @@ We tried the n8n and Portal changes on 17 Dec 2026. Each page answered on 9464 w
 | Metric | From | Labels |
 |---|---|---|
 | `up` | Prometheus itself | the service |
-| `wab_http_request_duration_seconds`, which also gives the counts of requests and errors | platform-api, agent-runtime, the Portal | method, route, status (`2xx` to `5xx`) |
+| `wab_http_request_duration_seconds`, which also gives the counts of requests and errors | platform-api, agent-runtime, the Portal | method, route, status (`2xx` to `5xx`), cause (`ours` or `outside`) |
 | `wab_runs_last_day` | platform-api, read from PostgreSQL | the run's state |
 | `wab_approval_requests_last_day` and `wab_runs_waiting` | platform-api, read from PostgreSQL | none |
 | `wab_check_ok` | platform-api, its `/healthz/ready` checks and whether PostgreSQL answers | the check's name |
 | `n8n_http_request_duration_seconds` | n8n | method, status code |
 | n8n's and Python's default numbers, such as memory | n8n, platform-api, agent-runtime | fixed by each library |
 
-- **A route is its pattern,** such as `/api/v1/runs/{run_id}`, never the address someone asked for. An address that matches nothing counts as `unmatched`, and an unknown method as `other`. The Portal has three routes: page, asset and api.
+- **A route is its pattern,** such as `/api/v1/runs/{run_id}`, never the address someone asked for. An address that matches nothing counts as `unmatched`, and an unknown method as `other`. The Portal has three routes: page, asset and api. Health checks aren't counted.
+- **The cause says whether an answer shows this service's own health.** One function in each service sets it, from the answer's status and whether the request called another service:
+
+  | Answer | Cause |
+  |---|---|
+  | `500` | `ours`. Our code never picks it, so it means an error nobody handled |
+  | `501` to `504` | `outside`. Our code picks these on purpose |
+  | Any other | `outside` if the request called another service, and `ours` if not |
+
+  Another service is one such as Jira or Entra ID, and also n8n and agent-runtime, which have alerts of their own. PostgreSQL and the activity log are platform-api's own stores, so waiting for them is `ours`. platform-api's HTTP clients share one transport, which notes the call. agent-runtime goes by the status alone, and the Portal marks everything under `/api/` as `outside`, because platform-api counts it.
+- **n8n's numbers have no cause and need none.** They cover its editor and its API, not calls to a workflow's webhook. We tried three things against a system that was silent: a run, a key test and turning on a trigger. None added a `5xx`.
 - **Never a label:** a person, an email, a workflow's name or id, a run's id, an address, or any text a person wrote. n8n's settings that add a workflow's name or id, a path or a webhook stay off. A test reads every label on each page and fails on a name that isn't on the list.
 - **Run numbers come from our own records,** so they match the app. They leave out test runs, by the marks a run already carries. n8n's own count isn't used, because it includes the daily self-test, which fails on purpose.
 - **A stream isn't timed.** The live activity view stays open for minutes, so only its start counts.
@@ -73,20 +89,22 @@ We call these service alerts, so nobody mixes them up with a Tell or a Stop card
 | Alert | Level | Fires when | For |
 |---|---|---|---|
 | **Service down** | Critical | platform-api, agent-runtime, n8n or the Portal doesn't answer | 2 minutes |
-| **Prometheus down** | Critical | Grafana can't read Prometheus | 2 minutes |
-| **Errors** | Warning | Over 10 minutes, more than 5% of a service's requests got a `5xx`, and at least 5 did | 5 minutes |
-| **Slow** | Warning | Over 10 minutes and at least 20 requests, 1 in 20 took longer than 2 seconds on platform-api or 1 second on the Portal. For n8n, its event loop runs more than 1 second late | 5 minutes |
+| **Prometheus down** | Critical | Grafana can't read Prometheus, or its newest sample is more than 2 minutes old | 2 minutes |
+| **Errors** | Warning | Over 10 minutes, more than 5% of a service's requests got a `5xx`, and at least 5 did. Only `ours` counts | 5 minutes |
+| **Slow** | Warning | Over 10 minutes, more than 5% of requests took longer than 2 seconds on platform-api or 1 second on the Portal, and at least 5 did. Only `ours` counts. For n8n, its event loop runs more than 1 second late | 5 minutes |
 | **Platform check failing** | Warning | One of platform-api's own checks fails, such as the daily self-test | 10 minutes |
 
-- **Slow leaves out routes that wait for an AI model,** and agent-runtime, whose time is the AI provider's. Langfuse already marks each slow Planner answer (ADR 0050). In the load test, the slowest measured route took 87 ms for 19 in 20 requests (`docs/evidence/load-test/2026-12-stress/`). So 2 seconds means something is wrong. The apps on Azure have less CPU than that test had, so we look at these limits again after the first week of real numbers.
-- **A stopped run is not one of these.** The Stop card already tells Teams.
-- **All go to one Teams channel,** through a flow of their own, for whoever runs the platform. It is never the approval requests channel. Grafana posts an Adaptive Card 1.4 in the envelope ADR 0036 uses, so the same Workflows template takes it.
+- **Slow leaves out agent-runtime,** whose time is the AI provider's. Langfuse already marks each slow Planner answer (ADR 0050). In the load test, the slowest measured route took 87 ms for 19 in 20 requests (`docs/evidence/load-test/2026-12-stress/`). So 2 seconds means something is wrong. The apps on Azure have less CPU than that test had, so we look at these limits again after the first week of real numbers.
+- **A stopped run or a silent outside system fires nothing here.** The Stop card already tells Teams about the run and names the system. Settings and an Admin's Needs you show which connection fails.
+- **All go to one Teams channel,** through a flow of their own, for whoever runs the platform. It is never the approval requests channel. Grafana posts an Adaptive Card 1.4 in the envelope ADR 0036 uses. Microsoft says a Workflows webhook takes Adaptive Cards ([webhooks][teams-webhook]) and that Teams draws them up to version 1.6 ([cards][teams-cards]). It names no version for the webhook. So step 6 looks at a real post before anyone relies on it.
 - **The flow's address is a deploy setting in Key Vault, not a row on Settings.** Grafana must be able to post when platform-api and its database are down. A Viewer can read Grafana's contact points ([roles][graf-roles]), and Grafana's code doesn't mark a Teams address as secret. So this flow may do nothing but post to this channel.
 - **No email from Grafana.** It needs a mail server, and we have none. Section 6 has the one email.
 - **Keeping it quiet.** Each service gets one post when it starts, one when it is over, and a reminder every 12 hours. Errors and Slow stay quiet while the service behind them is down. Before planned work, a person silences the alerts in Grafana.
 - **The words are plain,** such as "n8n is down. Live workflows don't start until it is back." They hold a service's name and numbers, nothing else.
 
 **What we measured.** With this setup on a laptop, each container held to 0.25 CPU and 512 MB, the post came 3 minutes 9 seconds after we stopped a service. The "back to normal" post came too, but we had just restarted Grafana, so we have no fair time for it. Grafana waits up to 5 minutes between posts about one service. We also froze Prometheus. With one rule for everything, Grafana said all three services were down, which was false. With Prometheus down as its own rule, it sent that one post, 5½ minutes after the freeze. So the other rules keep their last state when Grafana can't read Prometheus.
+
+A Prometheus that has stopped asking is harder to see. We tried that too. It still answered, and it said each service was up for about 5 minutes more. The age of its newest sample gave it away after 2 minutes.
 
 ### 5. Five dashboards, and who may open them
 
@@ -106,7 +124,7 @@ One dashboard for each service shows whether it is up, its requests, errors, tim
 | What breaks | Who notices |
 |---|---|
 | A service | Prometheus, then Grafana posts |
-| Prometheus | Grafana posts Prometheus down |
+| Prometheus, or only its asking | Grafana posts Prometheus down |
 | Grafana, or the whole app | An Azure Monitor alert on the app's replica count sends an email, as the Langfuse VM's alerts do |
 | The Teams flow | Nobody. Grafana shows the failed post on its own page. So sending a test alert is a step each time the environment is brought up |
 
@@ -156,6 +174,7 @@ We keep agent-runtime and the Portal awake because the issue asks that stopping 
 
 **Smaller choices**
 
+- **A list, kept by hand, of the routes that wait for another service.** It would go out of date and nobody would notice. The cause comes from what each request did.
 - **Leave agent-runtime and the Portal asleep.** It saves USD 16 to 55 a month, but stopping either would fire nothing.
 - **Leave n8n's page on the editor's port, behind an address list.** The team chose no list for now (ADR 0034). One changed setting would make the page public again.
 - **An exporter beside the Portal's nginx.** It is one more image, and nginx's free status page has no errors or times.
@@ -166,19 +185,20 @@ We keep agent-runtime and the Portal awake because the issue asks that stopping 
 
 - We look after two more images. Upgrades come through pull requests.
 - Our n8n image changes n8n in a second place, so an n8n upgrade can fail its build until we look.
-- **Not watched:** the Code block's task runner, the sandbox n8n, and Langfuse, which keeps its own alerts. PostgreSQL and Cosmos DB are watched only through platform-api's checks.
-- `AGENTS.md` and ADR 0004 stop naming Application Insights when step 7 lands.
+- **Not watched:** the Code block's task runner, the sandbox n8n, and Langfuse, which keeps its own alerts. PostgreSQL and Cosmos DB are watched only through platform-api's checks. Nothing here sees that the Portal can't reach a platform-api that is up, or that Entra ID is silent.
+- **One wait still counts as `ours` by mistake:** a request that waits for a database row while another one holds it and asks n8n. The floor of 5 slow requests keeps a few of these quiet.
+- `AGENTS.md` stops naming Application Insights when step 7 lands.
 
 ## Build order
 
 Each step is one pull request.
 
-1. **platform-api's page.** Check: it answers only on 9464 with the key, and gives Not Found on ports 8000 and 8001. A run's id never shows, a test run isn't counted, and the page still answers while PostgreSQL is down.
+1. **platform-api's page.** Check: it answers only on 9464 with the key, and gives Not Found on ports 8000 and 8001. A run's id never shows, a test run isn't counted, and the page still answers while PostgreSQL is down. `platform-api/tests/test_metrics_cause.py` holds the cause. A silent Jira and a slow Jira both count as `outside`. An unhandled error and a slow route of our own count as `ours`. It also fails when our code picks a `500`, or builds an HTTP client without the shared transport.
 2. **agent-runtime's page.** This starts the Planner's paid check, about USD 1.79, so it stays one small pull request. Check: the same tests, and the Planner's scores are no lower than on `main`. That check only reports, so a person reads it.
-3. **n8n's and the Portal's pages.** Check: the n8n build fails when the place to change is missing. Neither public port shows a metric.
-4. **Prometheus, Grafana, the dashboards and the alerts, in Compose.** Check: stop each of the four services in turn, and each gets one post within 4 minutes and one when it is back. Freeze Prometheus, and only Prometheus down comes. CI checks the config files, and fails when a dashboard or an alert names a metric that no service shows. One day at 0.25 CPU and 512 MB in total decides the size on Azure.
-5. **Terraform, off by default.** Check: `terraform test` with it off and on. Off changes nothing in the plan. On adds the app, the ports, the key and the email alert.
-6. **Turn it on in Azure.** A person does this, after the team lead's yes to the cost. Check: stop each service, and then `service-health` itself. The posts and the email arrive. A day later the dashboards show that day's traffic and errors. Save the pictures in `docs/evidence/`.
+3. **n8n's and the Portal's pages.** Check: the n8n build fails when the place to change is missing. Neither public port shows a metric. n8n's key doesn't open the other pages. A run that stops on a silent system adds no `5xx` to n8n's numbers, and a `503` the Portal passes on is `outside`.
+4. **Prometheus, Grafana, the dashboards and the alerts, in Compose.** Check: stop each of the four services in turn, and each gets one post within 4 minutes and one when it is back. Freeze Prometheus, then make it stop asking, and each time only Prometheus down comes. Switch the practice Jira off and keep asking it for 15 minutes, and nothing comes. CI checks the config files, and fails when a dashboard or an alert names a metric that no service shows. One day at 0.25 CPU and 512 MB in total decides the size on Azure.
+5. **Terraform, off by default.** Check: `terraform test` with it off and on. Off changes nothing in the plan. On adds the app, the ports, the two keys and the email alert.
+6. **Turn it on in Azure.** A person does this, after the team lead's yes to the cost. Check: stop each service, and then `service-health` itself. The posts and the email arrive, and Teams draws the card in full. A day later the dashboards show that day's traffic and errors. Save the pictures in `docs/evidence/`.
 7. **Delete Application Insights.** It destroys a resource, so a person ticks `allow_destroy`. Check: the plan destroys that one resource and nothing else. This step can go at any time.
 
 [prom-storage]: https://prometheus.io/docs/prometheus/latest/storage/
@@ -188,5 +208,7 @@ Each step is one pull request.
 [graf-image]: https://grafana.com/docs/grafana/latest/setup-grafana/installation/docker/
 [graf-roles]: https://grafana.com/docs/grafana/latest/alerting/set-up/configure-roles/
 [graf-entra]: https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/entraid/
+[teams-webhook]: https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/connectors-using
+[teams-cards]: https://learn.microsoft.com/en-us/microsoftteams/platform/task-modules-and-cards/cards/cards-reference
 [ai-faq]: https://learn.microsoft.com/en-us/azure/azure-monitor/app/application-insights-faq
 [prices]: https://prices.azure.com/api/retail/prices

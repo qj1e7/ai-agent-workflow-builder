@@ -643,5 +643,5 @@ Whether the platform's own services answer, how often they fail and how slow the
 _Avoid_: Monitoring (Run monitoring is the context that shows runs), uptime
 
 **Service alert**:
-A Teams post that says one of the platform's own services is down, failing or slow, or is back to normal. It goes to whoever runs the platform and never names a workflow or a person. A workflow that stops gets a Stop card instead.
+A Teams post that says one of the platform's own services is down, failing or slow, or is back to normal. It goes to whoever runs the platform and never names a workflow or a person. Jira or another outside system that doesn't answer never causes one. A workflow that stops gets a Stop card instead.
 _Avoid_: Notification, incident, alarm
