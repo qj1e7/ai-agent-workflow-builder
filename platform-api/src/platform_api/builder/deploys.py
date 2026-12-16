@@ -2385,6 +2385,7 @@ def _asks_json(asks: Mapping[str, AskStep]) -> object:
 
 
 def _deploy(row: Mapping[str, Any]) -> Deploy:
+    asks = None if row["asks"] is None else _asks_adapter.validate_python(row["asks"])
     described = None
     if row["systems"] is not None and row["writes"] is not None:
         described = Described(
@@ -2400,6 +2401,7 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
                 )
                 for w in row["writes"]
             ),
+            asks or {},
         )
     return Deploy(
         deploy_id=row["deploy_id"],
@@ -2429,7 +2431,7 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
         and row["gave_up_at"] is None,
         carried_path=row["carried_path"],
         carried_from=row["carried_from"],
-        asks=None if row["asks"] is None else _asks_adapter.validate_python(row["asks"]),
+        asks=asks,
         systems_before=None if row["systems_before"] is None else _places(row["systems_before"]),
         press_again=row["press_again"],
         repositories=pins_of(row["repositories"]),

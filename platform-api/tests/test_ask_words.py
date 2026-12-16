@@ -16,7 +16,12 @@ from platform_api.builder.layout import CREATE_TICKET, lay_out
 from platform_api.builder.n8n_draft import approval_steps
 from platform_api.builder.workflow_report import EachRun, block_steps, glance
 from platform_api.orchestration.n8n_calls import EVERY_TIME, Above, AsksWhen, EveryTime, NotCounted
+from tests.test_ask_by_risk import connect, made, press
+from tests.test_drafted_layout import release_check
+from tests.test_drafted_workflows import Lab, lab
+from tests.test_fix_keeps_the_number import numbered
 from tests.test_layout import RELEASE_CHECK
+from tests.test_two_approvers import approval_of
 from tests.test_use_case_plan import asking
 from tests.test_workflow_report import (
     HTTP_REQUEST,
@@ -26,6 +31,8 @@ from tests.test_workflow_report import (
     report_of,
     text,
 )
+
+__all__ = ["lab"]
 
 SMALL = "At 20 or fewer, nobody is asked"
 UNUSED = (
@@ -98,6 +105,24 @@ def test_each_write_says_when_it_waits():
 def test_the_deploy_page_tells_the_approver_that_small_runs_ask_nobody(approvers: int, words: str):
     asks = ask_steps(above(asking(lay_out(RELEASE_CHECK), approvers)))
     assert write_words(AskedWrite(CREATE_TICKET, True, approvers=approvers), asks) == words
+
+
+@pytest.mark.anyio
+async def test_the_page_bob_approves_on_reads_the_number_from_the_stored_record(lab: Lab):
+    """As the deploy record keeps it, since that is what each run reads at the step."""
+    connect(lab)
+    view = await made(lab, numbered(20, release_check()))
+    await press(lab, view)
+
+    path = f"/api/v1/deploy-approvals/{await approval_of(lab, view)}"
+    page = (await lab.call("bob", "GET", path)).json()
+
+    assert [w["words"] for w in page["writes"]] == [
+        f"waits for an Approver above 20 records. {SMALL}"
+    ]
+    assert (page["asks_above"], page["number_unused"], page["approvers"]) == (20, None, 1)
+    short = "".join(segment["text"] for segment in page["report"]["in_short"])
+    assert "each after approval above 20 records, and at 20 or fewer nobody is asked." in short
 
 
 def test_the_setting_and_the_run_line_say_the_number():
