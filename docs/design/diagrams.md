@@ -858,9 +858,8 @@ erDiagram
     step_counts["orchestration.step_counts"] {
         text count_id PK
         text run_id FK, UK
+        text execution_id UK "each try of the run counts again"
         text step UK
-        text items UK "digest of the items the call brought"
-        text execution_id
         integer here "records this call brought"
         integer records "the run's so far"
         integer above "1 to 100, null when it asks every time"

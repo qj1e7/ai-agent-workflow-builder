@@ -20,11 +20,12 @@ from platform_api.orchestration.approvals import (
     why_not,
 )
 from platform_api.orchestration.connections import Connections
-from platform_api.orchestration.n8n_calls import Counted, ShownField, ValueKind
+from platform_api.orchestration.n8n_calls import ShownField, ValueKind
 from platform_api.orchestration.questions import AnswerRefusal, Question, QuestionId
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
+    Counted,
     Expired,
     Failed,
     Lost,
@@ -166,14 +167,29 @@ class ReadItemView(WireModel):
 class StepCountView(WireModel):
     records: int = Field(
         description="How many records the run held at the step, as our API counted them, with "
-        "every such step it reached before."
+        "every such step and try before it. When it's more than the step shows, `tries_before` "
+        "and `steps_before` say where the rest came from."
     )
     above: int = Field(description="The step asks above this many records.")
+    tries_before: int = Field(
+        description="How many of the records the run's tries before this one held. A run tried "
+        "again counts its records again, since a step that makes a record would make it again."
+    )
+    steps_before: int = Field(
+        description="How many of the records this try held at its Ask an Approver steps before "
+        "this one."
+    )
     line: str = Field(description="Why it asked, in plain words.")
 
 
 def step_count_view(counted: Counted) -> StepCountView:
-    return StepCountView(records=counted.records, above=counted.above, line=counted.why)
+    return StepCountView(
+        records=counted.records,
+        above=counted.above,
+        tries_before=counted.tries_before,
+        steps_before=counted.steps_before,
+        line=counted.why,
+    )
 
 
 def read_field_view(field: ShownField) -> ReadFieldView:

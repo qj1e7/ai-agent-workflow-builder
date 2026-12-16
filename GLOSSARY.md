@@ -116,7 +116,7 @@ The team's one setting that decides how Deploy to live waits for a deploy approv
 _Avoid_: Approval switch (its older form, On and Off), approval toggle, bypass
 
 **Ask above**:
-The number of records, from 1 to 100, that an Ask an Approver step may have. A run that holds more waits for an Approver. At or under it nobody is asked, the run goes on as after a yes, and its log says so. A record is a change the run proposed, or an item the step holds when one of n8n's own blocks after it could change something. Our API counts them, never n8n, and adds up every such step in the run. When code can't show that each item changes at most one record, the step asks on every run and each page names the block that is why (ADR 0070).
+The number of records, from 1 to 100, that an Ask an Approver step may have. A run that holds more waits for an Approver. At or under it nobody is asked, the run goes on as after a yes, and its log says so. A record is a change the run proposed, or an item the step holds when one of n8n's own blocks after it could change something. Our API counts them, never n8n, and adds up every such step in the run, and every try of it. When code can't show that each item changes at most one record, the step asks on every run and each page names the block that is why (ADR 0070).
 _Avoid_: Threshold, limit, auto-approve
 
 **Risk level**:

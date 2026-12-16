@@ -341,6 +341,8 @@ def test_a_run_one_above_the_step_s_number_waits_for_an_approver(api: Api, mock_
     assert approval["counted"] == {
         "records": RELEASES,
         "above": RELEASES - 1,
+        "tries_before": 0,
+        "steps_before": 0,
         "line": f"{RELEASES} records. This step asks above {RELEASES - 1}.",
     }
     assert "not_asked" not in {e["kind"] for e in events}

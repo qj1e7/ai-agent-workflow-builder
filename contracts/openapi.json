@@ -19149,14 +19149,26 @@
             "type": "string"
           },
           "records": {
-            "description": "How many records the run held at the step, as our API counted them, with every such step it reached before.",
+            "description": "How many records the run held at the step, as our API counted them, with every such step and try before it. When it's more than the step shows, `tries_before` and `steps_before` say where the rest came from.",
             "title": "Records",
+            "type": "integer"
+          },
+          "steps_before": {
+            "description": "How many of the records this try held at its Ask an Approver steps before this one.",
+            "title": "Steps Before",
+            "type": "integer"
+          },
+          "tries_before": {
+            "description": "How many of the records the run's tries before this one held. A run tried again counts its records again, since a step that makes a record would make it again.",
+            "title": "Tries Before",
             "type": "integer"
           }
         },
         "required": [
           "records",
           "above",
+          "tries_before",
+          "steps_before",
           "line"
         ],
         "title": "StepCountView",

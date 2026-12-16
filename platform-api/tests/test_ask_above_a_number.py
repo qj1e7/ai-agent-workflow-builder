@@ -3,6 +3,7 @@
 number nobody is asked, the run goes on, and the write gateway takes our own count in place of an
 approved request."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any, cast
 
@@ -35,6 +36,7 @@ from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
     ByCount,
+    Counted,
     Failed,
     Outcome,
     Pending,
@@ -42,6 +44,7 @@ from platform_api.orchestration.runs import (
     Succeeded,
     Working,
 )
+from platform_api.orchestration.service import Retried
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.write_actions import DenyReason
 from platform_api.shared import RunId
@@ -174,7 +177,9 @@ async def test_safety_two_steps_in_one_run_add_up(w: Writes):
     assert isinstance(await reach(w, tickets(9), step=SECOND), Waiting)
     detail = await w.orchestrator.get_approval(await w.approval_id(), BOB)
     assert detail is not None and detail.asked.counted is not None
-    assert detail.asked.counted.why == "21 records. This step asks above 20."
+    assert detail.asked.counted.why == (
+        "21 records, counting the Ask an Approver steps before this one. This step asks above 20."
+    )
 
 
 async def test_safety_a_step_that_asked_counts_for_the_next_one_too(w: Writes):
@@ -192,19 +197,89 @@ async def test_the_same_call_again_gets_the_same_answer_and_counts_once(w: Write
     assert [data.records for _, data in await said(w, (await w.run()).run_id)] == [12, 20]
 
 
-async def test_n8n_s_retry_in_a_new_execution_is_the_same_step_call(w: Writes):
-    """A run stopped after the step, as at one of n8n's own blocks, is retried from the step. Its
-    items count once, and the log has one line for the step."""
-    asks_above(w, 20, second=20)
-    assert await reach(w, tickets(12)) == NotAsked()
+async def stops_after_the_step(w: Writes) -> RunId:
+    """A run stopped after the step, as at one of n8n's own blocks that failed."""
+    run_id = (await w.run()).run_id
     await w.tick(DEADLINES[Working])
     await w.tick(DEADLINES[Working])
     assert isinstance((await w.run()).state, Failed)
-    w.retried("102", of="101")
-    assert await reach(w, tickets(12), execution="102") == NotAsked()
-    assert await reach(w, tickets(8), execution="102", step=SECOND) == NotAsked()
-    run = await w.run_of("102")
-    assert [data.records for _, data in await said(w, run.run_id)] == [12, 20]
+    return run_id
+
+
+async def starts_again(w: Writes, execution: str) -> None:
+    """Try again starts the run from its trigger, as a new n8n execution."""
+    run_id = await stops_after_the_step(w)
+    assert await w.orchestrator.retry(run_id, ALICE) == Retried("pending")
+    async with w.h.db.transaction("orchestration") as uow:
+        start = await CallBook().issue_start(uow, run_id, "retry", WORKFLOW)
+    w.started(execution, "webhook", start.nonce)
+
+
+async def retried_by_n8n(w: Writes, execution: str) -> None:
+    await stops_after_the_step(w)
+    w.retried(execution, of="101")
+
+
+AGAIN = [
+    pytest.param(starts_again, id="from its trigger"),
+    pytest.param(retried_by_n8n, id="n8n's retry"),
+]
+
+
+@pytest.mark.parametrize("again", AGAIN)
+async def test_safety_a_run_tried_again_counts_its_records_again(
+    w: Writes, again: Callable[[Writes, str], Awaitable[None]]
+):
+    """A step that makes a record would make it again: with 20 Slack posts after the step, the
+    same 20 items make 40."""
+    asks_above(w, 20)
+    assert await reach(w, tickets(20)) == NotAsked()
+    await again(w, "102")
+    assert isinstance(await reach(w, tickets(20), execution="102"), Waiting)
+    detail = await w.orchestrator.get_approval(await w.approval_id(), BOB)
+    assert detail is not None and detail.asked.counted is not None
+    assert detail.asked.counted.why == (
+        "40 records, counting the tries before this one. This step asks above 20."
+    )
+
+
+@pytest.mark.parametrize("again", AGAIN)
+async def test_the_tries_of_a_run_that_stay_at_its_number_ask_nobody(
+    w: Writes, again: Callable[[Writes, str], Awaitable[None]]
+):
+    asks_above(w, 20)
+    assert await reach(w, tickets(8)) == NotAsked()
+    await again(w, "102")
+    assert [await reach(w, tickets(8), execution="102") for _ in range(2)] == [NotAsked()] * 2
+    assert [words for words, _ in await said(w, (await w.run()).run_id)] == [
+        "Nobody was asked. 8 records, and it asks above 20.",
+        "Nobody was asked. 16 records, counting the tries before this one, and it asks above 20.",
+    ]
+
+
+async def test_safety_the_changes_a_run_proposed_count_again_too(w: Writes):
+    asks_above(w, 20, second=20)
+    assert await reach(w, tickets(8)) == NotAsked()
+    await w.call("101", PROPOSE, "Propose")
+    await starts_again(w, "102")
+    assert await reach(w, tickets(8), execution="102") == NotAsked()
+    [_, (_, data)] = await said(w, (await w.run()).run_id)
+    assert data.records == 8 + (8 + 1)
+
+
+async def test_the_count_says_the_steps_and_the_tries_it_holds(w: Writes):
+    asks_above(w, 20, second=20)
+    assert await reach(w, tickets(6)) == NotAsked()
+    await starts_again(w, "102")
+    assert await reach(w, tickets(6), execution="102") == NotAsked()
+    assert isinstance(await reach(w, tickets(9), execution="102", step=SECOND), Waiting)
+    detail = await w.orchestrator.get_approval(await w.approval_id(), BOB)
+    assert detail is not None and detail.asked.counted is not None
+    assert detail.asked.counted == Counted(21, 20, tries_before=6, steps_before=6)
+    assert detail.asked.counted.why == (
+        "21 records, counting the tries and the Ask an Approver steps before this one. "
+        "This step asks above 20."
+    )
 
 
 async def test_with_a_proposal_the_run_makes_exactly_it_under_the_deploy(w: Writes):

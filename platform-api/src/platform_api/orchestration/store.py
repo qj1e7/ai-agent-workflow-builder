@@ -16,10 +16,11 @@ from platform_api.orchestration.approvals import (
     Verdict,
 )
 from platform_api.orchestration.dispatch import RETRY_POLICY, HeldWait, Identity, MessageRef
-from platform_api.orchestration.n8n_calls import Asked, Counted, GuardedStep
+from platform_api.orchestration.n8n_calls import Asked, GuardedStep
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
+    Counted,
     Expired,
     Failed,
     Leg,

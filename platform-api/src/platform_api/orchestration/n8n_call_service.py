@@ -1867,7 +1867,7 @@ class NodeCalls:
                 uow, record, call, step, asked, len(actions), seen
             )
             if counted is not None and not counted.asks:
-                let_on = NobodyAsked(count_id, call.node_name, counted.records, counted.above)
+                let_on = NobodyAsked(count_id, call.node_name, counted)
                 result = NotAsked()
                 moved = working.go_on_unasked(shown, let_on, uow.now, left_out, unread)
             else:
@@ -1921,14 +1921,12 @@ class NodeCalls:
         seen: Digest,
     ) -> tuple[Counted | None, CountId]:
         """Counts the run's records at the step and keeps the count, whether the step asks or not,
-        since the steps of a run add up. `seen` is the digest of what it asks about or lets go
-        on."""
-        here = records_at(step, changes, len(asked.items))
-        one = StepCall(record.run_id, call.node_name, call.execution_id, asked.digest)
-        records = here + await self._counts.elsewhere(uow, one)
-        counted = counted_at(step, records, asked.items)
-        above, asks = (None, True) if counted is None else (counted.above, counted.asks)
-        return counted, await self._counts.keep(uow, one, here, records, above, asks, seen)
+        since the steps and the tries of a run add up. `seen` is the digest of what it asks about
+        or lets go on."""
+        one = StepCall(record.run_id, call.node_name, call.execution_id)
+        held = await self._counts.before(uow, one, records_at(step, changes, len(asked.items)))
+        counted = counted_at(step, held, asked.items)
+        return counted, await self._counts.keep(uow, one, held, counted, seen)
 
     async def _still_to_make(
         self, uow: UnitOfWork, record: RunRecord

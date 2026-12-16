@@ -46,6 +46,7 @@ from platform_api.orchestration.runs import (
     TEST_PASSED,
     Acting,
     AwaitingApproval,
+    Counted,
     Expired,
     Failed,
     Failure,
@@ -66,7 +67,6 @@ from platform_api.orchestration.runs import (
     execution_linked,
     holder_of,
     may_have_changed,
-    records_words,
     sentence,
     state_name,
     working_on,
@@ -333,34 +333,6 @@ class ShownField:
     label: str
     parts: tuple[tuple[ShownRow, ...], ...] = ()
     as_written: bool = False
-
-
-@dataclass(frozen=True)
-class Counted:
-    """What a run held at a step with a number: its records so far, with every such step it
-    reached before (ADR 0070, section 5)."""
-
-    records: int
-    above: int
-    not_plain: tuple[str, int] | None = None
-    """The first field n8n puts in a web address after the step whose value isn't a plain id, with
-    its item's number. The step asks then, whatever the count."""
-
-    @property
-    def asks(self) -> bool:
-        return self.records > self.above or self.not_plain is not None
-
-    @property
-    def why(self) -> str:
-        """Why the step asked, for the approval page and Teams."""
-        said = f"{records_words(self.records)}. This step asks above {self.above}."
-        if self.records > self.above or self.not_plain is None:
-            return said
-        field, item = self.not_plain
-        return (
-            f"{said} It asked because “{field}” in item {item} isn’t a plain id, so the next "
-            "steps could change something else."
-        )
 
 
 @dataclass(frozen=True)

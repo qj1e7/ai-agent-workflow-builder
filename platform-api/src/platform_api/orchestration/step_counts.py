@@ -1,13 +1,16 @@
 """How many records a run holds at its Ask an Approver steps (ADR 0070, section 5). Our API counts
-them, never n8n, and keeps one count for each step call, whether the step asked or not. The count
-of a step nobody was asked at is what the write gateway takes in place of an approved request."""
+them, never n8n, and keeps one count for each step call, whether the step asked or not. A run
+tried again makes new step calls, so its records count again: a step that makes a record would make
+it again. The count of a step nobody was asked at is what the write gateway takes in place of an
+approved request."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from platform_api.db import UnitOfWork
-from platform_api.orchestration.n8n_calls import Above, AskStep, Counted, EveryTime, IdField
+from platform_api.orchestration.n8n_calls import Above, AskStep, EveryTime, IdField
 from platform_api.orchestration.one_record import plain_id
+from platform_api.orchestration.runs import Counted
 from platform_api.orchestration.write_actions import Json, OnCount
 from platform_api.shared import CountId, Digest, N8nExecutionId, RunId, new_id
 
@@ -20,14 +23,32 @@ def records_at(step: AskStep, changes: int, items: int) -> int:
     return changes + (items if counts_items else 0)
 
 
-def counted_at(step: AskStep, records: int, items: Sequence[Mapping[str, Json]]) -> Counted | None:
+@dataclass(frozen=True)
+class Held:
+    """The records a run holds at a step call: what the call brought, and what the run had counted
+    before it."""
+
+    here: int
+    tries_before: int
+    """Counted in another n8n execution of the run."""
+    steps_before: int
+    """Counted at another step of the same execution."""
+
+    @property
+    def records(self) -> int:
+        return self.here + self.tries_before + self.steps_before
+
+
+def counted_at(step: AskStep, held: Held, items: Sequence[Mapping[str, Json]]) -> Counted | None:
     """The run's records so far against the step's number, or None for a step that asks every
     time."""
     match step.when:
         case EveryTime():
             return None
         case Above(records=above, ids=ids):
-            return Counted(records, above, _not_plain(ids, items))
+            return Counted(
+                held.records, above, _not_plain(ids, items), held.tries_before, held.steps_before
+            )
 
 
 def _not_plain(
@@ -51,62 +72,59 @@ def _value(item: Mapping[str, Json], field: IdField) -> Json:
 
 @dataclass(frozen=True)
 class StepCall:
-    """One call of an Ask an Approver step. A retry brings the same items, in another n8n
-    execution, and is the same call."""
+    """One call of an Ask an Approver step. A step has one call in an n8n execution, which n8n may
+    send again."""
 
     run_id: RunId
     step: str
     execution: N8nExecutionId
-    items: Digest
 
 
 class StepCounts:
     """The counts, one for each step call. Read and kept under the run's row lock, so two steps
     of a run never miss each other's."""
 
-    async def elsewhere(self, uow: UnitOfWork, call: StepCall) -> int:
-        """The records of every other step call the run made."""
+    async def before(self, uow: UnitOfWork, call: StepCall, here: int) -> Held:
+        """What the run holds with the records this call brought."""
         row = await (
             await uow.conn.execute(
-                "SELECT coalesce(sum(here), 0) AS records FROM orchestration.step_counts "
-                "WHERE run_id = %s AND (step, items) <> (%s, %s)",
-                (call.run_id, call.step, call.items),
+                "SELECT coalesce(sum(here) FILTER (WHERE execution_id <> %(execution)s), 0) "
+                "AS tries, coalesce(sum(here) FILTER (WHERE execution_id = %(execution)s "
+                "AND step <> %(step)s), 0) AS steps "
+                "FROM orchestration.step_counts WHERE run_id = %(run_id)s",
+                {"run_id": call.run_id, "step": call.step, "execution": call.execution},
             )
         ).fetchone()
         assert row is not None
-        return int(row["records"])
+        return Held(here, int(row["tries"]), int(row["steps"]))
 
     async def keep(
         self,
         uow: UnitOfWork,
         call: StepCall,
-        here: int,
-        records: int,
-        above: int | None,
-        asked: bool,
+        held: Held,
+        counted: Counted | None,
         digest: Digest,
     ) -> CountId:
-        """`here` is what this call brought, `records` the run's so far with it, and `digest`
-        what the step asked about or let go on."""
+        """`counted` is None for a step that asks every time, and `digest` is of what the step
+        asked about or let go on."""
         row = await (
             await uow.conn.execute(
-                "INSERT INTO orchestration.step_counts (count_id, run_id, step, items, "
-                "execution_id, here, records, above, asked, digest, counted_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
-                "ON CONFLICT (run_id, step, items) DO UPDATE SET "
-                "execution_id = EXCLUDED.execution_id, here = EXCLUDED.here, "
+                "INSERT INTO orchestration.step_counts (count_id, run_id, execution_id, step, "
+                "here, records, above, asked, digest, counted_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (run_id, execution_id, step) DO UPDATE SET here = EXCLUDED.here, "
                 "records = EXCLUDED.records, above = EXCLUDED.above, asked = EXCLUDED.asked, "
                 "digest = EXCLUDED.digest, counted_at = EXCLUDED.counted_at RETURNING count_id",
                 (
                     new_id("cnt"),
                     call.run_id,
-                    call.step,
-                    call.items,
                     call.execution,
-                    here,
-                    records,
-                    above,
-                    asked,
+                    call.step,
+                    held.here,
+                    held.records,
+                    None if counted is None else counted.above,
+                    counted is None or counted.asks,
                     digest,
                     uow.now,
                 ),

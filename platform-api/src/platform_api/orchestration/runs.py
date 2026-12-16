@@ -214,13 +214,59 @@ checks it against our own records at the write (ADR 0026)."""
 
 
 @dataclass(frozen=True)
+class Counted:
+    """What a run held at an Ask an Approver step with a number: the records it brought there, and
+    those it had brought to such a step before (ADR 0070, section 5)."""
+
+    records: int
+    above: int
+    not_plain: tuple[str, int] | None = None
+    """The first field n8n puts in a web address after the step whose value isn't a plain id, with
+    its item's number. The step asks then, whatever the count."""
+    tries_before: int = 0
+    """How many of the records the run's tries before this one brought, each a new n8n execution.
+    A step that makes a record would make it again."""
+    steps_before: int = 0
+    """How many this try brought to its other steps."""
+
+    @property
+    def asks(self) -> bool:
+        return self.records > self.above or self.not_plain is not None
+
+    @property
+    def words(self) -> str:
+        """The count, which says what it holds beside the records the step shows."""
+        before = [
+            what
+            for what, records in (
+                ("the tries", self.tries_before),
+                ("the Ask an Approver steps", self.steps_before),
+            )
+            if records
+        ]
+        counting = f", counting {' and '.join(before)} before this one" if before else ""
+        return records_words(self.records) + counting
+
+    @property
+    def why(self) -> str:
+        """Why the step asked, for the approval page and Teams."""
+        said = f"{self.words}. This step asks above {self.above}."
+        if self.records > self.above or self.not_plain is None:
+            return said
+        field, item = self.not_plain
+        return (
+            f"{said} It asked because “{field}” in item {item} isn’t a plain id, so the next "
+            "steps could change something else."
+        )
+
+
+@dataclass(frozen=True)
 class NobodyAsked:
     """The count that let a run past its Ask an Approver step, as its log says it."""
 
     id: CountId
     step: str
-    records: int
-    above: int
+    counted: Counted
 
 
 @dataclass(frozen=True)
@@ -1144,12 +1190,14 @@ def _approval_requested(
 
 
 def _not_asked(count: NobodyAsked) -> PendingEvent:
-    """One line for each step call: a retry finds the same count, so its line is there already."""
+    """One line for each count: the same call in the same execution finds its line there already,
+    and a new try of the run has a count of its own."""
+    counted = count.counted
     return PendingEvent(
         PLATFORM,
         "not_asked",
-        f"Nobody was asked. {records_words(count.records)}, and it asks above {count.above}.",
-        NotAskedData(step=count.step, records=count.records, number=count.above),
+        f"Nobody was asked. {counted.words}, and it asks above {counted.above}.",
+        NotAskedData(step=count.step, records=counted.records, number=counted.above),
         dedupe_key=f"not_asked:{count.id}",
     )
 
