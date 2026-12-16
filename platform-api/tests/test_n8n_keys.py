@@ -19,7 +19,8 @@ import pytest
 from platform_api.builder import Builder, key_sweep
 from platform_api.builder.key_sweep import OFF_IN_N8N, STILL_ON, TAKEN_OFF, KeySweep
 from platform_api.builder.service import NOT_SHOWN, STOPPED_TEST
-from platform_api.orchestration import KEYS, N8nError, PlatformKeys
+from platform_api.orchestration import KEYS, N8nError, PlatformKeys, attach_keys
+from platform_api.orchestration.n8n import same_as_sent
 from platform_api.orchestration.n8n_credentials import (
     GONE_WITHIN,
     PLANT_FAILED,
@@ -136,7 +137,7 @@ async def test_the_platform_makes_each_key_in_its_own_project_with_its_fixed_id(
             "allowedHttpRequestDomains": "domains",
             "allowedDomains": "slack.com",
         },
-        "Slack, a System key",
+        "Slack",
     )
     assert k.n8n.credentials[JIRA]["data"]["allowedDomains"] == "jira"
     k.n8n.calls.clear()
@@ -368,6 +369,49 @@ async def test_no_test_run_starts_on_a_draft_n8n_would_run_unchecked(k: Keyed):
     assert answer.json()["detail"] == STOPPED_TEST.format(found=words)
     slack_in(k, workflow_id)["credentials"] = {"slackApi": {"id": SLACK, "name": "Slack"}}
     assert (await runs(k, use_case_id)).status_code == 201
+
+
+async def test_n8n_keeps_a_block_with_each_of_the_platform_s_keys_as_it_was_sent(k: Keyed):
+    """16 Dec: no drafted workflow with n8n's own GitHub or Jira block could go live. The block
+    named its key one way and n8n's store another, so n8n wrote its own name over the block's,
+    and Deploy to live said "It changed since Deploy to live was pressed"."""
+    await settled(k)
+    sent: dict[str, Any] = {
+        "name": "Reads with each key",
+        "nodes": [
+            *(
+                {"name": spec.said, "type": spec.node_type, "parameters": {}}
+                for spec in KEYS.values()
+            ),
+            {
+                "name": "Ask Jira",
+                "type": "n8n-nodes-base.httpRequest",
+                "parameters": {},
+                "credentials": {PAT: {"id": JIRA, "name": "Any name"}},
+            },
+        ],
+        "connections": {},
+        "settings": {},
+    }
+    keyed = attach_keys(sent, await k.keys.made())
+    assert all(node.get("credentials") for node in keyed["nodes"])
+    saved = await api_for(k.n8n).create(keyed)
+    held = await api_for(k.n8n).workflow(saved.id)
+    assert held is not None
+    assert same_as_sent(keyed, held.document)
+
+
+async def test_a_key_n8n_holds_under_an_older_name_is_made_again_once(k: Keyed):
+    """An n8n from before the names were one holds "Jira, a System key". The block names it by
+    id, so its workflows keep their key."""
+    await settled(k)
+    k.n8n.credentials[JIRA]["name"] = "Jira, a System key"
+    await k.keys.sweep()
+    assert k.n8n.credentials[JIRA]["name"] == "Jira"
+    assert JIRA in await k.keys.made()
+    k.n8n.calls.clear()
+    assert await k.keys.sweep() == []
+    assert not [c for c in k.n8n.calls if c.startswith("DELETE /api/v1/credentials/")]
 
 
 async def test_one_sweep_at_a_time_so_none_deletes_a_key_another_is_making(

@@ -281,6 +281,7 @@ from platform_api.orchestration.platform_keys import (
     MadeKey,
     attach_keys,
     made_key,
+    name_in_n8n,
 )
 from platform_api.orchestration.repository_pins import (
     GitHubRepositoryIds,
@@ -635,6 +636,7 @@ __all__ = [
     "attach_keys",
     "MadeKey",
     "made_key",
+    "name_in_n8n",
     "PlatformKeys",
     "answered",
     "credentials_named",

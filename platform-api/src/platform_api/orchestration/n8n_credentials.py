@@ -43,7 +43,7 @@ from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
 from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
-from platform_api.orchestration.platform_keys import MadeKey, made_key
+from platform_api.orchestration.platform_keys import MadeKey, made_key, name_in_n8n
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     host_in,
@@ -553,10 +553,10 @@ class PlatformKeys:
         return removed
 
     async def _ensure(self, home: str, listed: Sequence[N8nCredential]) -> None:
-        """Makes each System key n8n does not hold, and makes anew one with new data. A key Key
-        Vault no longer gives through the settings is deleted, with its record."""
+        """Makes each System key n8n does not hold, and makes anew one with new data or another
+        name. A key Key Vault no longer gives through the settings is deleted, with its record."""
         assert self._api is not None
-        held = {c.id for c in listed}
+        held = {c.id: c.name for c in listed}
         async with self._db.connection("orchestration") as conn:
             rows = await (await conn.execute(_ROW + " ORDER BY system")).fetchall()
         for row in rows:
@@ -570,7 +570,8 @@ class PlatformKeys:
                 if data is None:
                     log.warning("the platform can't open %s's key, so it is not made", row["id"])
                     continue
-                present = row["id"] in held and row["n8n_created_at"] is not None
+                named = held.get(row["id"]) == name_in_n8n(row["system"])
+                present = named and row["n8n_created_at"] is not None
                 same = _same(row["kind"], data, row["fingerprint"], self._mark)
                 if same and present:
                     last = row["tested_at"]
@@ -619,13 +620,10 @@ class PlatformKeys:
         good. A key n8n won't take is tried again within the hour. One whose test fails stays,
         and Settings, Systems says it isn't working."""
         assert self._api is not None
-        system = CATALOGUE.get(row["system"])
-        name = row["system"] if system is None else system.name
+        name = name_in_n8n(row["system"])
         print_ = fingerprint(row["kind"], data, secrets.token_hex(8), self._mark)
         try:
-            made = await self._api.create_credential(
-                row["id"], f"{name}, a System key", row["kind"], data, home
-            )
+            made = await self._api.create_credential(row["id"], name, row["kind"], data, home)
         except N8nError as error:
             if error.status != 400:
                 raise
