@@ -101,6 +101,7 @@ ROUTES = {
     ("POST", "/api/v1/runs/{run_id}/retry"),
     ("GET", "/api/v1/runs/{run_id}/events"),
     ("GET", "/api/v1/runs/{run_id}/troubleshoot"),
+    ("GET", "/api/v1/runs/{run_id}/what-changed"),
     ("GET", "/api/v1/approvals/{approval_id}"),
     ("POST", "/api/v1/approvals/{approval_id}/decisions"),
     ("POST", "/api/v1/approvals/{approval_id}/questions"),
