@@ -33,6 +33,7 @@ from platform_api.orchestration.n8n_calls import (
     StillRunning,
     TryLater,
 )
+from platform_api.orchestration.platform_keys import named_as_n8n_holds_them
 from platform_api.orchestration.recorded_samples import RecordedSamples, Sample, record_run
 from platform_api.orchestration.workflow_check import (
     ERROR_WORKFLOW,
@@ -2038,6 +2039,13 @@ async def platform_project(db: Database) -> str | None:
     return None if project is None else str(project)
 
 
+def _to_write(document: Mapping[str, Any]) -> dict[str, Any]:
+    """A version as the platform writes it to its n8n: with the pins a test run needs, and each of
+    its keys under the name n8n holds it by. n8n writes that name over any other, so an older
+    version sent with its old name never came back as it was sent (#560)."""
+    return pin_for_tests(named_as_n8n_holds_them(document))
+
+
 class N8nWorkflows:
     """Where the builder saves the Planner's layouts, as drafts nobody has published, and where
     failure reports and the sweep read n8n's record of failed executions (ENGINE-PLAN 2.8)."""
@@ -2106,7 +2114,8 @@ class N8nWorkflows:
         hears n8n's id as soon as n8n gives it, so a caller can record it before anything else
         can fail. It goes in with the pins a test run needs (`pin_for_tests`), as every version the
         platform writes to its n8n does, since a kept version comes back from n8n with none."""
-        made = await self._api.create(pin_for_tests(document))
+        document = _to_write(document)
+        made = await self._api.create(document)
         try:
             if created is not None:
                 await created(made.id)
@@ -2141,7 +2150,7 @@ class N8nWorkflows:
         self, workflow_id: str, expected_version_id: str, document: Mapping[str, Any], live: bool
     ) -> Written | ChangedInN8n:
         written = await self._api.write(
-            workflow_id, expected_version_id, lambda _: pin_for_tests(document), publish=live
+            workflow_id, expected_version_id, lambda _: _to_write(document), publish=live
         )
         if live and isinstance(written, Written):
             await self._live(workflow_id, written.version_id)

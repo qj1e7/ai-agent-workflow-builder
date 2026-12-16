@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from platform_api.orchestration.key_shapes import HIDDEN
+from platform_api.key_shapes import HIDDEN
 from platform_api.orchestration.mock_setup import (
     BlockMode,
     Copied,

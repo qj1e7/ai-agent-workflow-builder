@@ -1,6 +1,7 @@
 """Every shape of a key or token platform-api knows (ADR 0061, section 5). A value of one of these
 shapes stops a version (the checker's `key_shaped`), is refused in a person's words, an answer and a
-read-back from n8n, and is hidden in a report, since real keys never go into the sandbox."""
+read-back from n8n, and is hidden in a report, since real keys never go into the sandbox. It is
+hidden in a stop's words too, as they are written and as they are read."""
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -58,6 +59,14 @@ so a person may paste one."""
 KEY_SHAPE = re.compile("|".join(KEY_SHAPE_SOURCES))
 """Refused in a person's words, an answer and a read-back from n8n, and hidden in a report."""
 HIDDEN = "(hidden, looks like a key)"
+_JIRA_FIELD = re.compile(r"(?i:key)=customfield_\d+\W*")
+"""Jira's own id of a field, as in "key=customfield_10010 can't be set": what a person needs to
+find the field, and never a key."""
+
+
+def keys_hidden(words: str) -> str:
+    """A stop's words with anything shaped like a key hidden, as n8n quotes values the run read."""
+    return KEY_SHAPE.sub(lambda m: m[0] if _JIRA_FIELD.fullmatch(m[0]) else HIDDEN, words)
 
 
 def all_texts(value: object) -> Iterable[str]:

@@ -128,6 +128,14 @@ class N8n:
     """The n8n version the last bootstrap read."""
     error_workflow: str | None = ERROR_WORKFLOW
     """The error workflow the last bootstrap loaded."""
+    key_names: dict[str, str] = field(default_factory=dict[str, str])
+    """What n8n holds each key under, by id, which it writes over the name a block was sent with
+    (n8n 2.42.6, replaceInvalidCredentials)."""
+
+    def _names_keys(self, workflow: dict[str, Any]) -> None:
+        for node in workflow["nodes"]:
+            for named in (node.get("credentials") or {}).values():
+                named["name"] = self.key_names.get(named["id"], named["name"])
 
     async def error_workflow_id(self) -> str | None:
         return self.error_workflow
@@ -146,6 +154,7 @@ class N8n:
         pins = kept.pop("pinData", None)
         if self.changes_it:
             kept["settings"]["callerPolicy"] = "any"
+        self._names_keys(kept)
         self.sent.append(deepcopy(dict(document)))
         for number, node in enumerate(kept["nodes"]):
             # As real n8n, which keeps the ids the API sends and makes one only when none came.
@@ -180,6 +189,7 @@ class N8n:
             return ChangedInN8n()
         kept = deepcopy(dict(document))
         pins = kept.pop("pinData", None) or held.pins
+        self._names_keys(kept)
         for number, node in enumerate(kept["nodes"]):
             node.setdefault("id", f"n8n-{number}")
         version = f"v{int(held.version_id.removeprefix('v')) + 1}"
