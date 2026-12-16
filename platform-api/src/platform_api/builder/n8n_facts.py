@@ -23,7 +23,7 @@ from platform_api.builder.deploys import (
     tested_by,
 )
 from platform_api.builder.draft_tests import DraftTests
-from platform_api.builder.lifecycle import is_on, lifecycle_of
+from platform_api.builder.lifecycle import Deleted, is_on, is_paused, lifecycle_of
 from platform_api.builder.templates import SOFTWARE_WATCHLIST, TAG_PATTERN
 from platform_api.builder.versions import authors_from
 from platform_api.db import Connection, Database
@@ -344,6 +344,22 @@ class BuilderWorkflowFacts:
                 )
             ).fetchone()
         return row is not None
+
+    async def set_aside(self, use_case_id: UseCaseId) -> bool:
+        """An Operator paused or deleted the workflow, so nobody needs to hear that it stopped."""
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT draft, paused_at, paused_by, deleted_at, deleted_by,"
+                    " changed_outside_at, changed_outside FROM builder.use_cases"
+                    " WHERE use_case_id = %s",
+                    (use_case_id,),
+                )
+            ).fetchone()
+        if row is None:
+            return False
+        state = lifecycle_of(row)
+        return is_paused(state) or isinstance(state, Deleted)
 
     async def in_use(self, n8n_workflow_id: str) -> Mapping[str, Any] | None:
         async with self._db.connection("builder") as conn:

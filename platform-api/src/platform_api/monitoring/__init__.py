@@ -110,11 +110,13 @@ from platform_api.monitoring.troubleshooter import (
     FoundCause,
     NextStep,
     RetryCheck,
+    answers,
     cause_words,
     explain_failure,
     inside_the_workflow,
     next_step,
     stop_kind,
+    waits_first,
     what_happened,
 )
 
@@ -226,5 +228,7 @@ __all__ = [
     "typed_again",
     "user_actor",
     "verify_callback",
+    "answers",
+    "waits_first",
     "what_happened",
 ]

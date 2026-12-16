@@ -62,6 +62,7 @@ from platform_api.orchestration.runs import (
 from platform_api.orchestration.self_test import SelfTests, SelfTestsSeen
 from platform_api.orchestration.service import Retried
 from platform_api.orchestration.spec import N8nTarget
+from platform_api.orchestration.stop_cards import StopCards
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.shared import (
     VERSION_FAILED_CHECK,
@@ -276,7 +277,9 @@ class Reports:
         return run_id
 
 
-def reports_for(h: Harness, sources: FakeSources | None = None) -> Reports:
+def reports_for(
+    h: Harness, sources: FakeSources | None = None, stop_cards: StopCards | None = None
+) -> Reports:
     n8n, workflows, failures = FakeN8n(), FakeWorkflows(), FakeFailures()
     calls = NodeCalls(
         h.db,
@@ -289,6 +292,7 @@ def reports_for(h: Harness, sources: FakeSources | None = None) -> Reports:
         sources or FakeSources(),
         {},
         failures=failures,
+        stop_cards=stop_cards,
     )
     return Reports(h, n8n, workflows, failures, calls)
 

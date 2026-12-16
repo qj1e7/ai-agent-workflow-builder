@@ -171,12 +171,14 @@ from platform_api.orchestration.spec import (
     RunStarted,
     WatchlistTask,
 )
+from platform_api.orchestration.stop_cards import StopCards
 from platform_api.orchestration.store import (
     ANNOUNCE,
     RETRY,
     SHOW_OUTCOME,
     START,
     START_LEG,
+    TELL_STOPPED,
     WAKE,
     DecisionConflict,
     OutboxRow,
@@ -746,6 +748,14 @@ def _decided(request: ApprovalRequest, decision: Decision, by: Actor) -> Pending
     )
 
 
+def _cant_tell_yet(check: RetryCheck | None) -> bool:
+    """n8n hasn't ended the run yet, or can't be read just now, so nobody can say what ran or
+    what helps."""
+    if not isinstance(check, CannotRetry):
+        return False
+    return check.next == "wait" or check.why in (NOT_CHECKED, RETRY_UNREAD)
+
+
 class ActiveModel(Protocol):
     async def access(self, uow: UnitOfWork) -> ModelAccess | None: ...
 
@@ -787,8 +797,10 @@ class Orchestrator:
         wake_policy: WakePolicy = WAKE_POLICY,
         landing: WakeLanding | None = None,
         starts: RunStarts | None = None,
+        stop_cards: StopCards | None = None,
     ) -> None:
         self._db = db
+        self._stop_cards = stop_cards
         self._public_base_url = public_base_url.rstrip("/")
         self._time_zone = time_zone
         self._models = models
@@ -809,8 +821,8 @@ class Orchestrator:
         self._retries: RetryChecks | None = None
         self._live: RunStartChecks | None = None
         self._wake = asyncio.Event()
-        self._starting: set[asyncio.Task[None]] = set()
-        """The starts being sent, each in a task of its own (`_start_aside`)."""
+        self._aside: set[asyncio.Task[None]] = set()
+        """The starts and stop cards being sent, each in a task of its own (`_send_aside`)."""
 
     def serve_retries(self, checks: RetryChecks) -> None:
         """The node calls' side, bound once both are built."""
@@ -1693,8 +1705,8 @@ class Orchestrator:
         self._wake.set()
 
     async def run_forever(self, stop: asyncio.Event) -> None:
-        """A tick never waits for the starts it set going, so a start's live check, which waits
-        on the real systems, never holds the next tick (ADR 0067, section 5)."""
+        """A tick never waits for what it sent aside, so a start's live check, which waits on the
+        real systems, never holds the next tick (ADR 0067, section 5)."""
         while not stop.is_set():
             try:
                 await self._tick()
@@ -1703,12 +1715,12 @@ class Orchestrator:
             self._wake.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), self._retry.tick_interval.total_seconds())
-        await self._starts_sent()
+        await self._aside_sent()
 
     async def tick(self, now: datetime | None = None) -> None:
-        """One tick, which ends once the starts it set going were sent or stopped."""
+        """One tick, which ends once the starts and cards it sent aside are done."""
         await self._tick(now)
-        await self._starts_sent()
+        await self._aside_sent()
 
     async def _tick(self, now: datetime | None = None) -> None:
         now = now or self._db.clock()
@@ -1724,8 +1736,8 @@ class Orchestrator:
             if held is None:
                 log.info("another tick took outbox row %s, so this one leaves it", row.id)
                 continue
-            if held.kind == START:
-                self._start_aside(held, now)
+            if held.kind in (START, TELL_STOPPED):
+                self._send_aside(held, now)
             else:
                 await self._send(held, now)
         async with self._db.transaction("orchestration") as uow:
@@ -1737,17 +1749,18 @@ class Orchestrator:
         for run_id in unanswered:
             await self._expire_request(run_id, now)
 
-    def _start_aside(self, row: OutboxRow, now: datetime) -> None:
+    def _send_aside(self, row: OutboxRow, now: datetime) -> None:
         """A start is checked live before it is posted to n8n, which waits up to 10 seconds on
         the real systems, so it is sent in a task of its own, and the rows behind it, such as a
         wake after an Approver's yes, are not held. Its lease covers it: the check, n8n's read
-        and the post end well inside it, and no other tick takes the row meanwhile."""
+        and the post end well inside it, and no other tick takes the row meanwhile. A stop's card
+        reads n8n and posts to Teams, so it holds nothing up either."""
         task = asyncio.create_task(self._send(row, now))
-        self._starting.add(task)
-        task.add_done_callback(self._starting.discard)
+        self._aside.add(task)
+        task.add_done_callback(self._aside.discard)
 
-    async def _starts_sent(self) -> None:
-        while going := [task for task in self._starting if not task.done()]:
+    async def _aside_sent(self) -> None:
+        while going := [task for task in self._aside if not task.done()]:
             await asyncio.gather(*going, return_exceptions=True)
 
     async def _send(self, row: OutboxRow, now: datetime) -> None:
@@ -1786,6 +1799,8 @@ class Orchestrator:
                 await self._dispatch_start(row)
             elif row.kind == RETRY:
                 await self._dispatch_retry(row)
+            elif row.kind == TELL_STOPPED:
+                await self._dispatch_stopped(row)
             else:
                 raise DispatchFailure(f"unknown outbox kind {row.kind}")
         except DispatchFailure as error:
@@ -2011,6 +2026,24 @@ class Orchestrator:
             uow.now,
         )
 
+    async def _dispatch_stopped(self, row: OutboxRow) -> None:
+        """The stop as it stands now. A run that goes on again has nothing to tell. While n8n
+        can't say what ran, the card waits about two minutes, then says what is known. A stop
+        nobody was told leaves the next one to be told."""
+        detail = await self.get_run(row.run_id)
+        stop = None if detail is None else detail.record.state
+        posted = False
+        if self._stop_cards is not None and detail is not None and isinstance(stop, Failed | Lost):
+            if _cant_tell_yet(detail.retry) and row.attempt < len(self._retry.delays):
+                raise DispatchFailure("n8n can’t say yet what the stopped run ran")
+            posted = await _through_channel(
+                self._stop_cards.post(detail.record, stop, detail.retry)
+            )
+        async with self._db.transaction("orchestration") as uow:
+            await self._store.outbox_sent(uow, row.id)
+            if not posted:
+                await self._store.outbox_free_key(uow, row.id)
+
     async def _dispatch_outcome(self, row: OutboxRow) -> None:
         approval_id = ApprovalId(row.payload["approval_id"])
         async with self._db.transaction("orchestration") as uow:
@@ -2147,6 +2180,21 @@ class Orchestrator:
             why = "n8n could not be reached for a day"
             await self._lose(uow, record, approval_id, row.payload["decision"], why)
 
+    async def _stop_card_failed(self, row: OutboxRow, now: datetime, error: str) -> None:
+        """A stop's card is tried for a day, as a wake is, so a Teams outage never loses it. It
+        never changes the run."""
+        assert row.created_at is not None
+        again_at = self._wake_policy.next_try(row.attempt + 1, row.created_at, now)
+        async with self._db.transaction("orchestration") as uow:
+            if again_at is not None:
+                await self._store.outbox_retry(uow, row.id, again_at, error)
+                return
+            await self._store.outbox_give_up(uow, row.id, error)
+            await self._store.outbox_free_key(uow, row.id)
+        log.warning(
+            "gave up telling Teams that %s stopped: %s", row.run_id, without_addresses(error)
+        )
+
     async def _dispatch_failed(
         self, row: OutboxRow, now: datetime, error: str, retryable: bool = True
     ) -> None:
@@ -2155,6 +2203,9 @@ class Orchestrator:
         log.warning("outbox %s for %s failed on try %d: %s", row.kind, row.run_id, tried, said)
         if row.kind == WAKE:
             await self._wake_failed(row, now, error)
+            return
+        if row.kind == TELL_STOPPED:
+            await self._stop_card_failed(row, now, error)
             return
         failures = row.attempt + 1
         if retryable and failures <= len(self._retry.delays):
@@ -2380,6 +2431,8 @@ class Orchestrator:
         saved = await self._store.save_run(uow, record, moved.state, retried_by=retried_by)
         await self._activity.append(uow, record.run_id, moved.events)
         await self._watch.run_moved(uow, record, moved.state)
+        if self._stop_cards is not None:
+            await self._stop_cards.run_moved(uow, record, moved.state)
         return saved
 
     async def _enqueue_start(

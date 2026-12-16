@@ -591,14 +591,21 @@ def _field_missing(stop: OurBlockStop) -> Advice:
     )
 
 
+CHECK_THE_KEY: Final = re.compile(r"Check \w+’s key on Settings, Systems\.")
+"""What a refusal of the key itself says to do, as `system_github.REFUSED` does."""
+
+
 def _read_refused(stop: OurBlockStop) -> Advice:
     """One of our blocks whose read our platform refused, as when its source refused the query
-    (`block_failure`). A retry asks the same and is refused again, so the read must change."""
+    (`block_failure`). A retry asks the same and is refused again, so the read must change, or
+    the key, when the refusal itself says to check it on Settings."""
     return Advice(
         explanation=stop.headline,
         likely_cause="A retry would be refused the same way.",
         suggested_action="change_it",
-        suggestion="Change the query or setting with Open in n8n.",
+        suggestion=stop.rest
+        if CHECK_THE_KEY.fullmatch(stop.rest)
+        else "Change the query or setting with Open in n8n.",
     )
 
 
@@ -821,6 +828,11 @@ def _wait_first(advice: Advice) -> str:
     if advice.suggested_action == "check_workflow_engine":
         return "Check that the workflow engine is running first. "
     return ""
+
+
+def waits_first(failure: RunFailedData) -> bool:
+    """A retry made at once is likely to stop the same way, so the advice says what to wait for."""
+    return _wait_first(explain_failure(failure)) != ""
 
 
 def _what_affected(failure: RunFailedData, check: RetryCheck) -> str:

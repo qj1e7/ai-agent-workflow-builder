@@ -2,7 +2,7 @@ import hmac
 import logging
 from dataclasses import asdict
 from datetime import datetime
-from typing import Annotated, Any, Literal, Protocol, Self, TypedDict
+from typing import Annotated, Any, Literal, Self, TypedDict
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -58,6 +58,7 @@ from platform_api.orchestration.service import (
     steps_view,
 )
 from platform_api.orchestration.service import RetryLater as RetryLaterError
+from platform_api.orchestration.stop_cards import FixOffers
 from platform_api.orchestration.teams import AdaptiveCard, TeamsStub
 from platform_api.orchestration.write_actions import Proposal
 from platform_api.shared import (
@@ -726,10 +727,6 @@ def _decision_out(decided: Decided) -> DecisionOut:
 @router.get("/api/v1/runs", tags=["orchestration"], responses=SIGNED_IN)
 async def list_runs(principal: CurrentPrincipal, orchestrator: CurrentOrchestrator) -> RunList:
     return RunList(runs=[run_view(d, principal) for d in await orchestrator.list_runs()])
-
-
-class FixOffers(Protocol):
-    async def offer(self, run_id: RunId) -> FixOffer: ...
 
 
 async def with_fix_offer(view: RunView, fixes: FixOffers | None, run_id: RunId) -> RunView:

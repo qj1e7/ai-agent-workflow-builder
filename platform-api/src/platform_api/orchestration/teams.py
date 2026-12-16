@@ -29,6 +29,7 @@ from platform_api.orchestration.dispatch import (
     Identity,
     MessageRef,
     SetUpNotice,
+    StopNotice,
 )
 from platform_api.orchestration.runs import sentence
 from platform_api.orchestration.write_actions import listed, one_line
@@ -40,6 +41,7 @@ CARD_VERSION = "1.4"
 uses nothing newer than 1.2."""
 OPEN_IN = "Open in AI Workflow Builder"
 FALLBACK = "An approval request is waiting in AI Workflow Builder."
+STOP_FALLBACK = "A workflow stopped. Open AI Workflow Builder to see why."
 TEAMS_MESSAGE_LIMIT = 28 * 1024
 """Teams refuses a webhook message over 28 KB."""
 LINES_SHOWN = 10
@@ -405,6 +407,20 @@ def practice_deploy_text(notice: SetUpNotice) -> str:
     )
 
 
+def stop_card(notice: StopNotice) -> AdaptiveCard:
+    """A live workflow stopped. It reports, and its one button opens the run in the app."""
+    lines = (notice.what_happened, notice.what_affected, notice.next_step)
+    said = [run for line in lines if line for run in (_plain(line), TextRun(text=" "))]
+    return AdaptiveCard(
+        fallbackText=STOP_FALLBACK,
+        body=[
+            _runs(_plain(notice.name, weight="bolder"), TextRun(text=" stopped", weight="bolder")),
+            _runs(*said[:-1]),
+        ],
+        actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
+    )
+
+
 def with_outcome(card: AdaptiveCard, outcome: ApprovalOutcome) -> AdaptiveCard:
     """The card as a bot would edit it once the request is decided: the outcome on top, then
     what was asked, with no part that asks for a decision."""
@@ -513,7 +529,7 @@ class TeamsMessage:
     run_id: RunId | None
     """None for a set-up approval, which has no run."""
     approval_id: ApprovalId | None
-    """None for a Tell notice, which asks for nothing."""
+    """None for a Tell notice and a stopped run, which ask for nothing."""
     card: AdaptiveCard | None
     """None only for a message posted before cards (migration 0009)."""
 
@@ -607,6 +623,22 @@ class TeamsStub:
         assert row is not None
         return MessageRef(channel=row["channel"], id=row["id"], identity=self.identity)
 
+    async def post_stop(self, notice: StopNotice) -> None:
+        async with self._db.transaction("orchestration") as uow:
+            await uow.conn.execute(
+                "INSERT INTO orchestration.teams_stub_messages "
+                "(id, ts, channel, text, link, run_id, card) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (
+                    new_id("tm"),
+                    uow.now,
+                    self._channel,
+                    STOP_FALLBACK,
+                    notice.link,
+                    notice.run_id,
+                    json(stop_card(notice).as_json()),
+                ),
+            )
+
     async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
         async with self._db.transaction("orchestration") as uow:
             row = await (
@@ -630,7 +662,7 @@ class TeamsStub:
             )
 
     async def messages(self) -> list[TeamsMessage]:
-        """The approval cards and the Tell notices the practice copy kept, in time order."""
+        """The cards and the Tell notices the practice copy kept, in time order."""
         async with self._db.transaction("orchestration") as uow:
             rows = await (
                 await uow.conn.execute(
@@ -659,7 +691,7 @@ class TeamsStub:
                 text=row["text"],
                 link=row["link"],
                 run_id=None if row["run_id"] is None else RunId(row["run_id"]),
-                approval_id=ApprovalId(row["approval_id"]),
+                approval_id=None if row["approval_id"] is None else ApprovalId(row["approval_id"]),
                 card=None if row["card"] is None else AdaptiveCard.model_validate(row["card"]),
             )
             for row in rows

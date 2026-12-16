@@ -18,6 +18,7 @@ from platform_api.orchestration.dispatch import (
     Identity,
     MessageRef,
     SetUpNotice,
+    StopNotice,
     identity_of,
 )
 from platform_api.orchestration.team_request_card import RequestNotice, TeamsPost, request_card
@@ -27,6 +28,7 @@ from platform_api.orchestration.teams import (
     approval_card,
     deploy_card,
     outcome_card,
+    stop_card,
     webhook_message,
 )
 from platform_api.orchestration.teams_flows import FlowMark, mark_of
@@ -74,9 +76,9 @@ def tell_in_practice(now: TeamsNow) -> bool:
 
 
 class TeamsApprovals:
-    """Approval cards and deploy approval cards: real Teams through the flow Settings names for
-    approval requests, the practice copy while none is, and nowhere while a saved one can't be
-    used."""
+    """Approval cards, deploy approval cards and stopped runs' cards: real Teams through the flow
+    Settings names for approval requests, the practice copy while none is, and nowhere while a
+    saved one can't be used."""
 
     def __init__(self, setup: TeamsSetup, practice: TeamsStub) -> None:
         self._setup = setup
@@ -127,6 +129,15 @@ class TeamsApprovals:
         if not isinstance(posting, Connected) or flow_identity(posting.flow) != ref.identity:
             raise DispatchFailure("the channel that had the request isn’t the one in use")
         await self._post(posting, outcome_card(outcome))
+
+    async def post_stop(self, notice: StopNotice) -> None:
+        posting = await self._now()
+        if isinstance(posting, Connected):
+            await self._post(posting, stop_card(notice))
+        elif in_practice(posting):
+            await self._practice.post_stop(notice)
+        else:
+            raise DispatchFailure(CANT_POST)
 
     async def _post(self, on: Connected, card: AdaptiveCard) -> None:
         try:

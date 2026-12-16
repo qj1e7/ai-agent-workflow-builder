@@ -96,6 +96,15 @@ def test_words_that_name_another_block_are_not_read_as_ours():
     assert what_happened(failure) == "“Another block” failed."
 
 
+def test_a_read_refused_for_its_key_says_to_check_the_key():
+    """#516: it said to change the query in n8n, and the key was what had to change."""
+    said = "GitHub refused the read. Check GitHub’s key on Settings, Systems."
+    failure = run_failed(stopped(said)).model_copy(update={"retryable": False})
+    assert answers(failure).safe_to_retry == (
+        "No. This kind of stop can’t be retried. Check GitHub’s key on Settings, Systems."
+    )
+
+
 def test_a_read_our_platform_refused_says_a_retry_won_t_help_and_to_change_it():
     """W16d item 7: the source refused the read itself, so the run can't be retried. Safe to
     retry says so in two short sentences, and the next step is Change it, never Retry."""
