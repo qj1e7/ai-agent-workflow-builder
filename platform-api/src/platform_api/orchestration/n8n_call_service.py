@@ -574,7 +574,8 @@ class NodeCalls:
             assert record is not None
             read = await self._book.results_in_run(uow, run_id)
             refused = await self._book.refused_read(uow, execution, failed.node)
-            failure = block_failure(failed, read_anything=bool(read), refused_read=refused)
+            read_anything = bool(read) or failed.may_have_read
+            failure = block_failure(failed, read_anything=read_anything, refused_read=refused)
             writing = await self._book.writing(uow, execution)
             moved = fail_by_report(record.state, execution, failure, writing)
             if moved is None and writing and isinstance(record.state, Acting):

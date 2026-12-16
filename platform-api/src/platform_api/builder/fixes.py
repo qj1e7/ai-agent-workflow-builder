@@ -48,12 +48,14 @@ from platform_api.builder.checks_before_deploy import ASK_NOW, Check, checks_wai
 from platform_api.builder.deploys import AFTER_THE_MOVE, NEXT, Deploy, Deploys, Pressing, Stop
 from platform_api.builder.drafted_settings import (
     PLACEHOLDER,
+    Asking,
     SettingNow,
     Source,
     Sources,
     Unread,
     asking,
     counted,
+    place_at,
     read_answer,
     settings_of,
     with_answer,
@@ -131,13 +133,16 @@ from platform_api.orchestration import (
     Declined,
     DeployApprovals,
     DeployAsk,
+    DrafterFacts,
     ExplainReworded,
     FixAccepted,
     FixAsked,
     FixStartRequest,
     ModelAccess,
     N8nError,
+    PlanSetting,
     RunInN8n,
+    SettingPlace,
     SetUpFinished,
     SetUpState,
     StoppedRun,
@@ -619,6 +624,34 @@ def fix_state(row: FixRow, now: datetime) -> FixState:
     if row.handed_back_at is not None or now >= row.ends_by:
         return "handed_back"
     return "drafting"
+
+
+def _tried_to_move(setting: PlanSetting, stopped: WorkflowPlan, refused: WorkflowPlan) -> bool:
+    """Whether the refused draft names another place than the stopped version, where the setting
+    stands."""
+    for fill in setting.fills:
+        there = _stands_at(refused, fill)
+        if there is not None and there != _stands_at(stopped, fill):
+            return True
+    return False
+
+
+def _stands_at(plan: WorkflowPlan, fill: SettingPlace) -> object:
+    """The value at the place, the setting's own when its placeholder stands there."""
+    block = next((b for b in plan.blocks if b.name == fill.block), None)
+    value = None if block is None else place_at(block.parameters, fill.parameter)
+    held = PLACEHOLDER.fullmatch(value) if isinstance(value, str) else None
+    if held is None:
+        return value
+    return next((s.value for s in plan.settings if s.id == held.group(1)), None)
+
+
+def _offers_only_its_own(shown: Asking, value: str | None) -> bool:
+    return (
+        bool(shown.choices)
+        and shown.typed is None
+        and all(choice.value == value for choice in shown.choices)
+    )
 
 
 def said(row: FixRow, state: FixState) -> str:
@@ -1633,13 +1666,13 @@ class Fixes:
         if (answer.choice is None) == (answer.typed is None):
             return Refused(NO_QUESTION)
         ran = await self._ran(row)
-        asked = None if ran is None else await self._question(row, ran)
+        facts = await self._drafted.drafter_facts()
+        asked = None if ran is None else await self._question(row, ran, facts)
         if ran is None or asked is None or asked.id != answer.setting:
             return Refused(NO_QUESTION)
         if await self._stale(row):
             await self._drop(fix_id, "stale")
             return Refused(STALE)
-        facts = await self._drafted.drafter_facts()
         read = read_answer(asked, facts, choice=answer.choice, typed=answer.typed)
         if isinstance(read, Unread):
             return Refused(read.words)
@@ -2219,17 +2252,39 @@ class Fixes:
         answer = await self._wordings.reword(asked)
         return answer.text if isinstance(answer, ExplainReworded) else None
 
-    async def _question(self, row: FixRow, ran: VersionPlan) -> SettingNow | None:
-        """The one place a handed-back fix asks for: one only a person fills, in the blocks the
-        cause named, else where the run stopped."""
+    async def _question(
+        self, row: FixRow, ran: VersionPlan, facts: DrafterFacts
+    ) -> SettingNow | None:
+        """The one place a handed-back fix asks for: one only a person may change, which the
+        refused draft tried to change, in the blocks the cause named, else where the run stopped.
+        None when there is none, or its only choice is the place it already names (#554)."""
         if fix_state(row, self._db.clock()) != "handed_back" or row.stored_at is not None:
             return None
+        refused = await self._refused_draft(row.fix_id)
+        if refused is None:
+            return None
         part = await self._failed_part(row)
-        settings = settings_of(ran.plan, ran.sources)
+        settings = {s.id: s for s in settings_of(ran.plan, ran.sources)}
         for planned in ran.plan.settings:
-            if planned.kind in ASKED_KINDS and any(p.block in part for p in planned.fills):
-                return next(s for s in settings if s.id == planned.id)
+            if (
+                planned.kind in ASKED_KINDS
+                and any(p.block in part for p in planned.fills)
+                and _tried_to_move(planned, ran.plan, refused)
+                and not _offers_only_its_own(asking(settings[planned.id], facts), planned.value)
+            ):
+                return settings[planned.id]
         return None
+
+    async def _refused_draft(self, fix_id: str) -> WorkflowPlan | None:
+        """The draft the runtime's scope check refused, when the fix kept one."""
+        async with self._db.connection("builder") as conn:
+            kept = await (
+                await conn.execute(
+                    "SELECT refused_plan FROM builder.fixes WHERE fix_id = %s", (fix_id,)
+                )
+            ).fetchone()
+        plan = None if kept is None else kept["refused_plan"]
+        return None if plan is None else WorkflowPlan.model_validate(plan)
 
     async def _failed_part(self, row: FixRow) -> set[str]:
         confirmed = [
@@ -2262,9 +2317,10 @@ class Fixes:
         question = None
         if state == "handed_back":
             ran = await self._ran(row)
-            asked = None if ran is None else await self._question(row, ran)
+            facts = await self._drafted.drafter_facts()
+            asked = None if ran is None else await self._question(row, ran, facts)
             if asked is not None:
-                shown = asking(asked, await self._drafted.drafter_facts())
+                shown = asking(asked, facts)
                 question = FixQuestionView(
                     setting=asked.id,
                     key=shown.key,

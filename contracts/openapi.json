@@ -37819,6 +37819,16 @@
             },
             "description": "The block names something our platform does not allow"
           },
+          "424": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The source didn't answer, as when GitHub is down. Try the call again"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -37928,6 +37938,16 @@
               }
             },
             "description": "The block names something our platform does not allow"
+          },
+          "424": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The source didn't answer, as when GitHub is down. Try the call again"
           },
           "503": {
             "content": {
@@ -38039,6 +38059,16 @@
             },
             "description": "The block names something our platform does not allow"
           },
+          "424": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The source didn't answer, as when GitHub is down. Try the call again"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -38148,6 +38178,16 @@
               }
             },
             "description": "The block names something our platform does not allow"
+          },
+          "424": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The source didn't answer, as when GitHub is down. Try the call again"
           },
           "503": {
             "content": {
@@ -38259,6 +38299,16 @@
             },
             "description": "The block names something our platform does not allow"
           },
+          "424": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The source didn't answer, as when GitHub is down. Try the call again"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -38369,6 +38419,16 @@
             },
             "description": "The block names something our platform does not allow"
           },
+          "424": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The source didn't answer, as when GitHub is down. Try the call again"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -38478,6 +38538,16 @@
               }
             },
             "description": "The block names something our platform does not allow"
+          },
+          "424": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The source didn't answer, as when GitHub is down. Try the call again"
           },
           "503": {
             "content": {

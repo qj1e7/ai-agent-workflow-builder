@@ -11,7 +11,13 @@ import re
 from collections.abc import Mapping
 from typing import Any, Final, cast
 
-from platform_api.monitoring import REQUEST_LIMIT_SECONDS, SourceStop, delay_in, not_found_in
+from platform_api.monitoring import (
+    REQUEST_LIMIT_SECONDS,
+    SourceStop,
+    delay_in,
+    no_answer_in,
+    not_found_in,
+)
 from platform_api.orchestration.node_classes import NODE_CLASSES, NodeClasses, OnType
 from platform_api.wire import OwnError
 
@@ -195,12 +201,15 @@ def source_stop(
     node: str | None, block: Mapping[str, Any] | None, message: str | None
 ) -> SourceStop | None:
     """The facts of a stop at one of n8n's own blocks whose source gave no usable answer, or at
-    one of ours whose source has no such place, in our platform's words for it. None for any
-    other failure."""
+    one of ours whose source has no such place or didn't answer, in our platform's words for it.
+    None for any other failure."""
     named = node or (None if block is None else block.get("name"))
     if not isinstance(named, str):
         return None
     if block is not None and str(block.get("type")).startswith(OURS):
+        silent = no_answer_in(message)
+        if silent is not None:
+            return SourceStop(silent, "outage", None, named, tries_of(block))
         found = not_found_in(message)
         if found is None:
             return None

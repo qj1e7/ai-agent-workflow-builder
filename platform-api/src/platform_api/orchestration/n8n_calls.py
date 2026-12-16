@@ -25,7 +25,9 @@ from typing import Any, Final, Literal, Protocol
 from platform_api.monitoring import (
     NOTHING_READ_YET,
     CannotRetry,
+    limited_words,
     missing_field_words,
+    no_answer_words,
     not_found_words,
     our_block_words,
     stop_words,
@@ -835,7 +837,8 @@ class WorkflowFacts(Protocol):
 
 @dataclass(frozen=True)
 class ReadFailed:
-    """A read with no usable answer this time, as from a source that is down. n8n tries again."""
+    """A read with no usable answer this time, as from a source that is down. n8n tries again,
+    and the block shows these words, so they are plain ones."""
 
     detail: str
 
@@ -862,6 +865,20 @@ def refuses(status: int | None) -> bool:
     long) and 429 (asked too often), so every try is refused the same way. Each reader makes its
     read a ReadRefused by this one rule, and anything else a ReadFailed."""
     return status is not None and 400 <= status < 500 and status not in (408, 429)
+
+
+def not_read(source: str, status: int | None, said: str | None = None) -> ReadFailed:
+    """Why a read its source didn't refuse gave nothing, in the words the block shows. A source
+    that is down, slow or out of reach didn't answer. `said` is the reader's own plain words when
+    the cause was something else, such as a key the platform can't use, and is never the source's.
+    Any other status is an answer the reader couldn't use, such as a sign-in page elsewhere."""
+    if status == 429:
+        return ReadFailed(limited_words(source))
+    if status is None:
+        return ReadFailed(said or no_answer_words(source))
+    if status == 408 or status >= 500:
+        return ReadFailed(no_answer_words(source))
+    return ReadFailed(f"{source} sent an answer that could not be read.")
 
 
 type ReadItems = Sequence[Mapping[str, Json]]
@@ -1100,6 +1117,13 @@ class Refused:
 @dataclass(frozen=True)
 class TryLater:
     detail: str
+    shown: bool = False
+    """Whether the block shows the detail. It shows only a 4xx answer's words, so a source that
+    didn't answer says so there (424), and no outage reads as our platform's fault (#554)."""
+
+    @property
+    def status(self) -> int:
+        return 424 if self.shown else 503
 
 
 type CallResult = (
@@ -1113,7 +1137,7 @@ def read_answer(read: SourceRead) -> Answer | Refused | TryLater:
     that its stop names the source and the place with (`block_sources.source_stop`)."""
     match read:
         case ReadFailed(detail):
-            return TryLater(detail)
+            return TryLater(detail, shown=True)
         case ReadRefused(detail):
             return Refused(422, detail)
         case NotFoundAtSource(source, place):
@@ -1579,6 +1603,9 @@ class FailedExecution:
     own_error: OwnError | None = None
     """Where n8n says `block` stopped on its own error, in its code or in one of its settings,
     when it did (`own_error`)."""
+    may_have_read: bool = False
+    """Whether one of n8n's own blocks may have read something before the stop. Our own blocks'
+    reads are in the platform's record of their calls."""
 
 
 @dataclass(frozen=True)

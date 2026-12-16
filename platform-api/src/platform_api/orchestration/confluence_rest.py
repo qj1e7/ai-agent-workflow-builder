@@ -18,6 +18,7 @@ of Confluence's words.
 import asyncio
 import base64
 import html
+import logging
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -34,9 +35,12 @@ from platform_api.orchestration.n8n_calls import (
     ReadFailed,
     ReadItems,
     ReadRefused,
+    not_read,
     refuses,
 )
 from platform_api.settings import ConfluencePage, ConfluenceSettings
+
+log = logging.getLogger(__name__)
 
 type Sleep = Callable[[float], Awaitable[None]]
 type ConfluenceReach = Literal["working", "token_refused", "not_answering"]
@@ -137,6 +141,10 @@ class ConfluenceRefused(ConfluenceError):
 
 class ConfluenceUnavailable(ConfluenceError):
     """Confluence could not be reached, or was busy or down. Asking again later may work."""
+
+
+class ConfluenceUnreached(ConfluenceUnavailable):
+    """No answer came from Confluence at all."""
 
 
 @dataclass(frozen=True)
@@ -360,7 +368,7 @@ class ConfluenceRest:
                 )
             except httpx.HTTPError as error:
                 if attempt == ATTEMPTS:
-                    raise ConfluenceUnavailable(
+                    raise ConfluenceUnreached(
                         f"Confluence could not be reached: {type(error).__name__}."
                     ) from error
             else:
@@ -446,7 +454,11 @@ class ConfluencePages:
         try:
             read = await self.read_page(page_id)
         except ConfluenceError as error:
-            return ReadRefused(str(error)) if refuses(error.status) else ReadFailed(str(error))
+            if refuses(error.status):
+                return ReadRefused(str(error))
+            log.warning("Confluence did not answer a Read block for page %s: %s", page_id, error)
+            said = None if isinstance(error, ConfluenceUnreached) else str(error)
+            return not_read("Confluence", error.status, said)
         if read is None:
             return ReadRefused(f"Confluence has no page {page_id} now.")
         return [

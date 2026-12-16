@@ -36,6 +36,7 @@ from platform_api.orchestration.n8n_calls import (
 from platform_api.orchestration.recorded_samples import RecordedSamples, Sample, record_run
 from platform_api.orchestration.workflow_check import (
     ERROR_WORKFLOW,
+    may_have_read,
     pin_for_tests,
     skipped_in_tests,
 )
@@ -692,6 +693,8 @@ class NodeRun:
     """Every error its tries hold: their own, and each one an item it passed on carries, as a
     block with continueOnFail or onError passes its error on. An item's error came with no
     answer the record keeps."""
+    worked: bool = False
+    """Whether any of its tries ended well, as a block in a loop may before its last one fails."""
 
 
 def _http_status(code: object) -> str | None:
@@ -724,7 +727,8 @@ def node_runs(run_data: object) -> dict[str, NodeRun]:
                     if isinstance(said, str) and said.strip():
                         errors.append(NodeError(said))
         kept = tuple(dict.fromkeys(errors))
-        runs[name] = NodeRun(status if isinstance(status, str) else None, kept)
+        worked = any(given.get("executionStatus") == "success" for given in listed)
+        runs[name] = NodeRun(status if isinstance(status, str) else None, kept, worked)
     return runs
 
 
@@ -1871,7 +1875,20 @@ def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExec
         waited,
         end,
         own,
+        _may_have_read(record, end == "error"),
     )
+
+
+def _may_have_read(record: ExecutionRecord, in_error: bool) -> bool:
+    """Whether one of n8n's own blocks may have read something. A cancelled or crashed execution
+    may have lost what it ran, and the block it was running may have read, so only a record that
+    shows every block it ran can say that none did."""
+    if record.workflow is None or not (in_error or record.nodes):
+        return True
+    worked = {name for name, run in record.nodes.items() if run.worked}
+    if not in_error and record.running is not None:
+        worked.add(record.running)
+    return may_have_read(record.workflow, worked)
 
 
 class N8nExecutions:

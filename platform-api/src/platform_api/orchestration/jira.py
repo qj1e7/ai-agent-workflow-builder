@@ -204,6 +204,10 @@ class JiraUnavailable(JiraError):
     retryable = True
 
 
+class JiraUnreached(JiraUnavailable):
+    """No answer came from Jira at all."""
+
+
 class JiraPort(Protocol):
     async def create_issue(self, issue: NewIssue) -> str: ...
 

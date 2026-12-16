@@ -721,8 +721,8 @@ def _shown(answer: CallResult) -> tuple[Outcome, int, str | None, int | None]:
             return "would_have_sent", 200, line, None
         case Refused(status, detail):
             return "refused", status, detail, None
-        case TryLater(detail):
-            return "try_again", 503, detail, None
+        case TryLater(detail) as later:
+            return "try_again", later.status, detail, None
         case WriteAnswer() | WouldMake():
             raise AssertionError("a simulation never writes")
         case NotAsked():

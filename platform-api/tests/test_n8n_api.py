@@ -496,10 +496,16 @@ async def test_the_sweep_reads_how_each_execution_ended_from_n8n_s_own_record() 
     failures = failures_for(n8n)
     ended = {e: await failures.ended(N8nExecutionId(e)) for e in ("45", "46", "running")}
     assert ended == {
+        # The fake's record holds no workflow, so nobody can tell what either one ran or read.
         "45": FailedExecution(
-            N8nExecutionId("45"), RAN, "Read release", "GitHub had a problem.", READ_BLOCK, None
+            N8nExecutionId("45"),
+            RAN,
+            "Read release",
+            "GitHub had a problem.",
+            READ_BLOCK,
+            None,
+            may_have_read=True,
         ),
-        # The fake's record holds no workflow, so nobody can tell what either one ran.
         "46": Finished(N8nExecutionId("46"), None),
         "running": None,
     }
@@ -587,11 +593,17 @@ async def test_a_failure_is_the_block_and_the_words_from_n8n_s_own_record() -> N
     n8n.execution("46", "error", last_node="Compare", nonce="start_1", retry_of="44")
     failures = failures_for(n8n)
     assert await failures.failure(N8nExecutionId("45")) == FailedExecution(
-        N8nExecutionId("45"), RAN, "Read release", "GitHub had a problem.", READ_BLOCK, None
+        N8nExecutionId("45"),
+        RAN,
+        "Read release",
+        "GitHub had a problem.",
+        READ_BLOCK,
+        None,
+        may_have_read=True,
     )
     retried = ExecutionFacts("wf1", "webhook", N8nExecutionId("44"), "start_1", "v1", changed=None)
     assert await failures.failure(N8nExecutionId("46")) == FailedExecution(
-        N8nExecutionId("46"), retried, "Compare", None, None, None
+        N8nExecutionId("46"), retried, "Compare", None, None, None, may_have_read=True
     )
 
 
@@ -1047,7 +1059,13 @@ async def test_the_sweep_reads_an_execution_s_data_only_once_it_ended() -> None:
     assert n8n.data_reads == []
     assert await failures.ended(N8nExecutionId("46")) == Finished(N8nExecutionId("46"), None)
     assert await failures.ended(N8nExecutionId("47")) == FailedExecution(
-        N8nExecutionId("47"), RAN, "Read release", "GitHub had a problem.", READ_BLOCK, None
+        N8nExecutionId("47"),
+        RAN,
+        "Read release",
+        "GitHub had a problem.",
+        READ_BLOCK,
+        None,
+        may_have_read=True,
     )
     assert n8n.data_reads == ["46", "47"]
 

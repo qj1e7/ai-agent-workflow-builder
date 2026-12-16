@@ -231,6 +231,7 @@ class Reports:
         message: str = "The agent is down",
         workflow: str = WORKFLOW,
         block: dict[str, Any] | None = None,
+        may_have_read: bool = False,
     ) -> None:
         """n8n's record: the execution ended in an error at this block, with these words. As in
         n8n, an execution that failed no longer reads as running, so only this record of its
@@ -238,7 +239,7 @@ class Reports:
         ran = self.n8n.executions.pop(execution, None)
         facts = ran or ExecutionFacts(workflow, "trigger", None, None, "v1")
         self.failures.failed[execution] = FailedExecution(
-            N8nExecutionId(execution), facts, node, message, block
+            N8nExecutionId(execution), facts, node, message, block, may_have_read=may_have_read
         )
 
     async def report(self, execution: str = "101", **said: Any) -> FailureResult:
@@ -386,6 +387,34 @@ async def test_a_stop_at_another_block_after_a_refused_read_can_still_be_retried
         failure = (await r.runs())[0].state
         assert isinstance(failure, Failed)
         assert failure.failure.retryable
+
+
+async def test_a_read_whose_source_is_down_names_it_and_can_be_retried(postgres: PostgresUrls):
+    """#554: the run page blamed our platform for a GitHub outage."""
+    async with open_harness(postgres) as h:
+        r = reports_for(h, FakeSources(down=True))
+        r.started("101")
+        answer = await r.call("101", READ, "Read release")
+        assert isinstance(answer, TryLater)
+        block = {"name": "Read release", "type": "CUSTOM.wabRead", "parameters": {}}
+        reported = await r.report(node="Read release", message=answer.detail, block=block)
+        assert isinstance(reported, FailedRun)
+        failure = (await r.runs())[0].state
+        assert isinstance(failure, Failed)
+        assert failure.failure.message == (
+            "Stopped before it read anything. GitHub didn’t answer, so “Read release” stopped. "
+            "It may be down or busy, so a retry may work."
+        )
+        assert failure.failure.retryable
+
+
+async def test_a_run_n8n_s_own_block_read_for_is_never_said_to_have_read_nothing(r: Reports):
+    """#554: n8n's own GitHub block had read the releases, and a later step stopped."""
+    r.started("101")
+    await r.report(node="Is it full?", message="Wrong type.", may_have_read=True)
+    state = (await r.runs())[0].state
+    assert isinstance(state, Failed)
+    assert state.failure.message == "“Is it full?” failed in n8n: Wrong type."
 
 
 async def test_a_report_without_a_link_shows_the_run_that_stopped_before_reading(r: Reports):

@@ -34,6 +34,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
+from platform_api.monitoring import limited_words
 from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, KeyUnusable
 from platform_api.settings import GITHUB_API
 from platform_api.wire import REPO_PATTERN, WireModel
@@ -50,7 +51,7 @@ NOTES_LENGTH: Final = 400
 RETRY_STATUSES: Final = frozenset({408, 429})
 REDIRECTS: Final = frozenset({301, 302, 303, 307, 308})
 NO_KEY: Final = "GitHub has a key on Settings, Systems that the platform can’t use now."
-LIMITED: Final = "GitHub is limiting how often we can ask it. Try again later."
+LIMITED: Final = limited_words("GitHub")
 EXPIRY_HEADER: Final = "github-authentication-token-expiration"
 EXPIRY_FORMATS: Final = ("%Y-%m-%d %H:%M:%S %Z", "%Y-%m-%d %H:%M:%S %z")
 HEADERS: Final = {

@@ -62,7 +62,9 @@ from platform_api.orchestration import (
     WriteEntry,
     card_bindings,
     counted,
+    github_answered,
     known_options,
+    not_read,
     not_read_words,
     other_repository,
     release_of,
@@ -439,6 +441,8 @@ def _release_items(answer: GitHubReleases | GitHubNotRead, place: str) -> Source
             return NotFoundAtSource("GitHub", place)
         case GitHubNotRead(failure="refused") as failed:
             return ReadRefused(not_read_words(failed))
+        case GitHubNotRead(failure="unavailable") as failed if not github_answered(failed):
+            return not_read("GitHub", failed.code)
         case GitHubNotRead() as failed:
             return ReadFailed(not_read_words(failed))
         case GitHubReleases(releases=found):

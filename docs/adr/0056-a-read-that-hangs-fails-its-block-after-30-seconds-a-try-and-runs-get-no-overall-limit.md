@@ -72,7 +72,7 @@ Words to confirm (needs OK), each one sentence:
 - A Jira search, a notice and an HTTP Request that is not a read still wait 300 s a try, about 15 minutes with 3 tries.
 - A run whose source hangs is still held for each try and its waits. A run whose block loops for a long time on its own work has no limit.
 - The change reaches Azure only with the next deploy, which the team lead approves.
-- Naming the source for our own Read block, whose read the platform does, needs the platform to keep its own words for the failed read. n8n's record of that block holds only "Our platform could not do this step (HTTP 503)". That is a follow-up.
+- Naming the source for our own Read block, whose read the platform does, needs the platform to keep its own words for the failed read. n8n's record of that block holds only "Our platform could not do this step (HTTP 503)". That was a follow-up, done on 16 Dec 2026 (see the last note).
 
 ## Note, 25 Nov 2026: redirects after a write
 
@@ -90,3 +90,11 @@ A walk-through on 25 Nov read a repository GitHub doesn't have (`zzfake-owner/no
 - **The stop is a source stop.** `block_sources.source_stop` reads those words back from n8n's record of our block, and the stop says `GitHub can't find zzfake-owner/no-such-repo-xyz, so "Read release" stopped.` with its likely cause. The troubleshooter explains it from the same facts.
 - **The simulation plays the same answer.** Our API and the simulation gateway both answer a Read through `n8n_calls.read_answer`, so "Source not found" at a GitHub read gets the refusal a real run gets, and its grade uses the real stop's words.
 - A Confluence page that is gone is still answered as a try again. It is a follow-up.
+
+## Note, 16 Dec 2026: a source that didn't answer our Read block
+
+When GitHub was down, our Read block's stop said "our platform could not do this step (HTTP 503)" and never named GitHub (#554). Our API knew the cause, but a block shows only a 4xx answer's words.
+
+- **Our API answers 424 with the words.** A source that is down or out of reach answers the block "GitHub didn't answer.", and one that limits us says so. GitHub, Jira and Confluence all do. n8n tries again after any error, so its tries don't change. A key the platform can't use, or an answer it can't read, says that instead. Our API's own trouble is still a 503.
+- **The stop is a source stop.** It says `GitHub didn't answer, so "Read new releases" stopped after 3 tries.` and that a retry may work. The platform keeps no new data, since the words are read back from n8n's record, as for a place the source doesn't have.
+- **"Stopped before it read anything" shows only when that is certain.** It is left out when one of n8n's own blocks that may read ran before the stop, or when n8n's record can't show what ran.

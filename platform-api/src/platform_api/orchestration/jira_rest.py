@@ -26,6 +26,7 @@ from platform_api.orchestration.jira import (
     JiraProject,
     JiraRefused,
     JiraUnavailable,
+    JiraUnreached,
     MetaField,
     MetaForbidden,
     MetaGone,
@@ -268,7 +269,7 @@ class JiraRestAdapter:
                 )
             except httpx.HTTPError as error:
                 if not repeatable or attempt == ATTEMPTS:
-                    raise JiraUnavailable(
+                    raise JiraUnreached(
                         f"Jira could not be reached: {type(error).__name__}."
                     ) from error
                 response = None

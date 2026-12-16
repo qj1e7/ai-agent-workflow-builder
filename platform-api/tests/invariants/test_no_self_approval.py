@@ -54,7 +54,7 @@ from tests.test_change_refinements import Lab as RefineLab
 from tests.test_change_refinements import fixed_change, made_on
 from tests.test_drafted_workflows import WORDS, Lab, lab
 from tests.test_fix_approval import READ as FIX_READ
-from tests.test_fix_approval import FixLab, fix_lab
+from tests.test_fix_approval import FixLab, elsewhere, fix_lab
 from tests.test_fix_of_a_change import CHANGE, CHANGE_DRAFT, change_failed_its_test_run
 from tests.test_n8n_calls import SAFE_BY_ALICE
 from tests.test_n8n_wait import ERIN, resume_url
@@ -325,8 +325,8 @@ async def test_a_party_to_a_fix_of_a_change_never_approves_it(
         assert stored.status_code == 200, stored.text
         assert (await fix_lab.propose(**stored.json())).json() == {"refused": None}
     else:
-        back = {"kind": "fix_handed_back", "data": {"fix_id": fix_id, "why": "widened"}}
-        assert (await fix_lab.internal("/events", back)).json() == {"refused": None}
+        moved = elsewhere(fix_lab.stopped(), repository="langchain-ai/other")
+        await fix_lab.refused(fix_id, moved)
         typed = "langchain-ai/langgraph-py"
         fix_lab.places.places[("repository", typed)] = Named(typed, typed)
         path = f"/api/v1/fixes/{fix_id}/answers"

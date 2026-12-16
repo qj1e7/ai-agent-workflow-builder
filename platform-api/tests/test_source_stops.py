@@ -13,7 +13,12 @@ from platform_api.monitoring.source_stops import (
     read_stop,
     stop_words,
 )
-from platform_api.monitoring.troubleshooter import answers, explain_failure, what_happened
+from platform_api.monitoring.troubleshooter import (
+    answers,
+    explain_failure,
+    source_advice,
+    what_happened,
+)
 from platform_api.orchestration.n8n_calls import (
     ExecutionFacts,
     FailedExecution,
@@ -374,6 +379,26 @@ def test_a_place_our_read_s_source_does_not_have_is_named_with_the_source_and_th
     assert stopped(retried, said, read_anything=False) == (
         f"Stopped before it read anything. GitHub can’t find {GONE}, so “Read release” "
         f"stopped after 3 tries. {NOT_FOUND_CAUSE}"
+    )
+
+
+@pytest.mark.parametrize("source", ["GitHub", "Jira", "Confluence"])
+def test_a_source_that_did_not_answer_our_platform_is_named(source: str):
+    """#554: a GitHub outage read "our platform could not do this step (HTTP 503)", so it read as
+    our fault."""
+    said = stopped({**OUR_READ, **RETRIED}, f"{source} didn’t answer.", read_anything=False)
+    assert said == (
+        f"Stopped before it read anything. {source} didn’t answer, so “Read release” stopped "
+        "after 3 tries. It may be down or busy, so a retry may work."
+    )
+    stop = read_stop(said)
+    assert stop is not None
+    assert stop == SourceStop(source, "outage", None, "Read release", 3)
+    advice = source_advice(stop)
+    assert advice.suggested_action == "retry"
+    assert advice.suggestion == (
+        "Retry the run in a few minutes. If it stops here again, check that "
+        f"{source} is up and that the platform can reach it."
     )
 
 

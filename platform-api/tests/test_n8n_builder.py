@@ -657,7 +657,7 @@ async def test_a_read_block_gets_the_counted_releases_newest_first_or_github_s_t
         {"kind": "release", "id": "v1.2.14", "name": None, "published_at": None},
     ]
     down = await n8n_lab.facts(github_answering(503, {})).read("github_releases", REPO, None)
-    assert down == ReadFailed("GitHub had a problem.")
+    assert down == ReadFailed("GitHub didn’t answer."), "the Read block shows these words (#554)"
     limited = github_answering(403, {"message": "API rate limit exceeded for 203.0.113.7."})
     told = await n8n_lab.facts(limited).read("github_releases", REPO, None)
     assert told == ReadFailed("GitHub is limiting how often we can ask it. Try again later.")

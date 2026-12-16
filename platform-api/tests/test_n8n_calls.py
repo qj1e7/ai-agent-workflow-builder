@@ -68,6 +68,7 @@ from platform_api.orchestration.n8n_calls import (
     WorkflowFacts,
     WriteEntry,
     check_start,
+    not_read,
     run_stopped,
     start_signature,
 )
@@ -214,7 +215,7 @@ class FakeSources:
             return NotFoundAtSource("GitHub", place)
         if self.refusing is not None:
             return ReadRefused(self.refusing)
-        return ReadFailed("GitHub did not answer") if self.down else self.items
+        return not_read("GitHub", 503) if self.down else self.items
 
 
 @dataclass
@@ -717,7 +718,7 @@ async def test_each_call_moves_the_working_deadline_on(t: Calls):
 async def test_a_read_that_fails_is_tried_again_and_reads_once_it_answers(t: Calls):
     t.started("101")
     t.sources.down = True
-    assert await t.call("101") == TryLater("GitHub did not answer")
+    assert await t.call("101") == TryLater("GitHub didn’t answer.", shown=True)
     t.sources.down = False
     assert await t.call("101") == Answer((RELEASE,))
 
@@ -989,7 +990,7 @@ async def test_when_our_api_cannot_read_the_release_the_agent_does_not_run(t: Ca
     t.sources.down = True
     t.started("101")
     answer = await t.call("101", AgentCall(CARD.id, {"Project": "MOCK"}), node="Compare")
-    assert answer == TryLater("GitHub did not answer")
+    assert answer == TryLater("GitHub didn’t answer.", shown=True)
     assert t.h.agent.requests == []
 
 
