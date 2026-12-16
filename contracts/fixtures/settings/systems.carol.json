@@ -28,7 +28,7 @@
       "account": null,
       "from_settings": true,
       "state": "working",
-      "state_words": null,
+      "state_words": "Slack knows this token. What it may do, such as post in a channel, wasn\u2019t checked.",
       "tested_at": "2026-12-03T02:07:00Z",
       "added_by": null,
       "added_by_name": null,
@@ -67,9 +67,9 @@
       "address": "https://api.pagerduty.com",
       "account": null,
       "from_settings": false,
-      "state": "not_tested",
-      "state_words": null,
-      "tested_at": null,
+      "state": "working",
+      "state_words": "The check only reads, so it can\u2019t say if this key may also make changes.",
+      "tested_at": "2026-12-03T02:07:00Z",
       "added_by": "alice",
       "added_by_name": "Alice",
       "added_at": "2026-12-03T02:02:00Z",
@@ -86,148 +86,127 @@
       "system": "jira",
       "name": "Jira",
       "added": true,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "gitlab",
       "name": "GitLab",
       "added": false,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "teams",
       "name": "Microsoft Teams",
       "added": false,
-      "needs_setup": "Signing in to Microsoft needs an app the platform doesn\u2019t have yet.",
-      "tested": false
+      "needs_setup": "Signing in to Microsoft needs an app the platform doesn\u2019t have yet."
     },
     {
       "system": "slack",
       "name": "Slack",
       "added": true,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "servicenow",
       "name": "ServiceNow",
       "added": false,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "zendesk",
       "name": "Zendesk",
       "added": true,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "confluence",
       "name": "Confluence",
       "added": false,
-      "needs_setup": "Signing in to Atlassian needs an app the platform doesn\u2019t have yet.",
-      "tested": false
+      "needs_setup": "Signing in to Atlassian needs an app the platform doesn\u2019t have yet."
     },
     {
       "system": "sheets",
       "name": "Google Sheets",
       "added": false,
-      "needs_setup": "Signing in to Google needs an app the platform doesn\u2019t have yet.",
-      "tested": false
+      "needs_setup": "Signing in to Google needs an app the platform doesn\u2019t have yet."
     },
     {
       "system": "notion",
       "name": "Notion",
       "added": false,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "airtable",
       "name": "Airtable",
       "added": false,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "pagerduty",
       "name": "PagerDuty",
       "added": true,
-      "needs_setup": null,
-      "tested": false
+      "needs_setup": null
     },
     {
       "system": "hubspot",
       "name": "HubSpot",
       "added": false,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "outlook",
       "name": "Outlook",
       "added": false,
-      "needs_setup": "Signing in to Microsoft needs an app the platform doesn\u2019t have yet.",
-      "tested": false
+      "needs_setup": "Signing in to Microsoft needs an app the platform doesn\u2019t have yet."
     },
     {
       "system": "linear",
       "name": "Linear",
       "added": false,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "asana",
       "name": "Asana",
       "added": false,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "trello",
       "name": "Trello",
       "added": false,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "salesforce",
       "name": "Salesforce",
       "added": false,
-      "needs_setup": "Signing in to Salesforce needs an app the platform doesn\u2019t have yet.",
-      "tested": false
+      "needs_setup": "Signing in to Salesforce needs an app the platform doesn\u2019t have yet."
     },
     {
       "system": "datadog",
       "name": "Datadog",
       "added": false,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "sentry",
       "name": "Sentry",
       "added": false,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "postgres",
       "name": "Postgres",
       "added": false,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     },
     {
       "system": "github",
       "name": "GitHub",
       "added": false,
-      "needs_setup": null,
-      "tested": true
+      "needs_setup": null
     }
   ],
   "you_can_change": false,

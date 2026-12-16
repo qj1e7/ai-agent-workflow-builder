@@ -95,8 +95,6 @@ class Form:
     optional: frozenset[str] = frozenset()
     """Fields n8n shows with no default that only its triggers use, such as Slack's signature
     secret, so a key works without them."""
-    tested: bool = True
-    """n8n has a connection test for the type."""
 
 
 @dataclass(frozen=True)
@@ -196,7 +194,7 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
             "pagerduty",
             "PagerDuty",
             ["pagerDuty"],
-            Form("pagerDutyApi", Fixed("https://api.pagerduty.com"), None, tested=False),
+            Form("pagerDutyApi", Fixed("https://api.pagerduty.com"), None),
         ),
         _system(
             "hubspot",

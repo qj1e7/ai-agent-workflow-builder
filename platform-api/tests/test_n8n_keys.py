@@ -37,6 +37,7 @@ from tests.test_n8n_access import PLATFORM_PROJECT, InN8n, in_the_platforms_proj
 from tests.test_n8n_api import api_for
 from tests.test_n8n_builder import WRITES
 from tests.test_n8n_lifecycle import Workflows, made
+from tests.test_system_keys import Outside
 
 PAT = "jiraSoftwareServerPatApi"
 """The credential type of a Data Center personal access token."""
@@ -98,7 +99,7 @@ async def member(k: Keyed, email: str = "carol@example.test") -> str:
 
 @pytest.fixture
 async def k(s: InN8n) -> AsyncIterator[Keyed]:
-    keys = PlatformKeys(s.lab.h.db, api_for(s.n8n), GIVEN)
+    keys = PlatformKeys(s.lab.h.db, api_for(s.n8n), GIVEN, outside=Outside().client())
     await keys.adopt()
     workflows = Workflows(s.n8n, s.lab.h.db)
     sweep = KeySweep(s.lab.h.db, keys, workflows, NO_ADDRESSES)
@@ -151,19 +152,19 @@ async def test_the_platform_makes_each_key_in_its_own_project_with_its_fixed_id(
 async def test_a_key_whose_test_fails_stays_and_says_why(k: Keyed):
     """A key may do whatever its account may since ADR 0061, so a failed test says it isn't
     working on Settings, Systems, and the key stays for when the system answers again."""
-    k.n8n.credential_tests[SLACK] = ("Error", "invalid_auth")
+    k.n8n.credential_tests[GITHUB] = ("Error", "Bad credentials")
     await k.sweep.sweep()
-    assert SLACK in k.n8n.credentials
+    assert GITHUB in k.n8n.credentials
     async with k.s.lab.h.db.connection("orchestration") as conn:
         row = await (
             await conn.execute(
-                "SELECT state, state_words FROM orchestration.system_keys WHERE id = %s", (SLACK,)
+                "SELECT state, state_words FROM orchestration.system_keys WHERE id = %s", (GITHUB,)
             )
         ).fetchone()
     assert row is not None
     assert (row["state"], row["state_words"]) == (
         "not_working",
-        "Slack didn’t accept it. n8n said: invalid_auth",
+        "GitHub didn’t accept it. n8n said: Bad credentials",
     )
 
 

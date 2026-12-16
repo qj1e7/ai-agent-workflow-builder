@@ -46,6 +46,7 @@ from tests.support import ALICE
 from tests.test_model_settings import BOB, NCS, save, settings_for, waiting
 from tests.test_n8n_access import PLATFORM_PROJECT
 from tests.test_n8n_api import api_for
+from tests.test_system_keys import Outside
 from tests.test_teams_setup import B, C, Lab, flow, ts
 
 pytestmark = pytest.mark.anyio
@@ -91,7 +92,6 @@ def key(address: str, account: str | None, by: str, real: str | None = None) -> 
         data,
         address,
         account,
-        True,
         by,
         None if real is None else UserId(real),
     )
@@ -102,7 +102,14 @@ async def home() -> str:
 
 
 async def test_each_saved_key_says_what_changed_and_who(ts: Lab):
-    keys = PlatformKeys(ts.db, api_for(FakeN8n()), {}, KeyBox("a-test-sealing-secret"), home)
+    keys = PlatformKeys(
+        ts.db,
+        api_for(FakeN8n()),
+        {},
+        KeyBox("a-test-sealing-secret"),
+        home,
+        outside=Outside().client(),
+    )
     old, new = "https://old.example.test", "https://new.example.test"
     await keys.put(key(old, "bot@example.test", "alice"))
     await keys.put(key(old, "bot@example.test", "carol", real="alice"))
@@ -121,7 +128,14 @@ async def test_each_saved_key_says_what_changed_and_who(ts: Lab):
 
 async def test_a_save_says_where_the_system_pointed_before_and_after(ts: Lab):
     """A place nobody's save led to was moved by the platform's settings."""
-    keys = PlatformKeys(ts.db, api_for(FakeN8n()), {}, KeyBox("a-test-sealing-secret"), home)
+    keys = PlatformKeys(
+        ts.db,
+        api_for(FakeN8n()),
+        {},
+        KeyBox("a-test-sealing-secret"),
+        home,
+        outside=Outside().client(),
+    )
     await keys.put(key("https://old.example.test", "bot@example.test", "alice"))
     await keys.put(key("https://new.example.test", None, "alice"))
     renewed, _ = await SinceItWorked(ts.db, None).saves(EVER)
@@ -151,7 +165,7 @@ async def starts(
     ts: Lab, n8n: FakeN8n, given: Mapping[KeySystem, N8nKey], box: KeyBox | None = SEALED
 ) -> PlatformKeys:
     """platform-api starts with these keys in its settings, and its sweep goes round twice."""
-    keys = PlatformKeys(ts.db, api_for(n8n), given, box, home)
+    keys = PlatformKeys(ts.db, api_for(n8n), given, box, home, outside=Outside().client())
     await keys.adopt()
     for _ in range(2):
         await keys.sweep()
@@ -164,7 +178,7 @@ ADDED = ("Slack", (), None)
 async def test_a_key_the_platform_s_settings_stop_giving_is_in_the_history_before_a_sweep(ts: Lab):
     n8n = FakeN8n()
     await starts(ts, n8n, {"slack": SLACK_GIVEN})
-    after = PlatformKeys(ts.db, api_for(n8n), {}, SEALED, home)
+    after = PlatformKeys(ts.db, api_for(n8n), {}, SEALED, home, outside=Outside().client())
     await after.adopt()
     noted = [("Slack", ("removed",), None), ADDED]
     assert await said(ts.db) == noted, "with nobody to name"
@@ -186,7 +200,7 @@ async def test_a_key_taken_away_then_given_back_before_a_sweep_is_said_once_each
         (True, [ADDED, gone, ADDED]),
     ):
         given: dict[KeySystem, N8nKey] = {"slack": SLACK_GIVEN} if gives else {}
-        keys = PlatformKeys(ts.db, api_for(n8n), given, SEALED, home)
+        keys = PlatformKeys(ts.db, api_for(n8n), given, SEALED, home, outside=Outside().client())
         await keys.adopt()
         assert await said(ts.db) == noted
         assert await keys.made() == {}
@@ -312,7 +326,14 @@ async def test_a_fingerprint_from_before_secrets_were_told_apart_is_brought_up_t
 
 
 async def test_only_saves_after_the_run_that_worked_count(ts: Lab):
-    keys = PlatformKeys(ts.db, api_for(FakeN8n()), {}, KeyBox("a-test-sealing-secret"), home)
+    keys = PlatformKeys(
+        ts.db,
+        api_for(FakeN8n()),
+        {},
+        KeyBox("a-test-sealing-secret"),
+        home,
+        outside=Outside().client(),
+    )
     await keys.put(key("https://old.example.test", None, "alice"))
     runs = SinceItWorked(ts.db, None)
     [saved] = await runs.saves(EVER)

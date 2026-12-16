@@ -43,6 +43,7 @@ from tests.test_n8n_keys import NO_ADDRESSES
 from tests.test_n8n_lifecycle import made, version_row
 from tests.test_n8n_versions import Versions, lab, v
 from tests.test_since_it_worked import Executions
+from tests.test_system_keys import Outside
 
 pytestmark = pytest.mark.anyio
 
@@ -89,7 +90,9 @@ class Story:
         """platform-api starts with these keys and places in its settings."""
         h, app = self.v.own.lab.h, self.v.own.lab.app
         box = KeyBox("a-test-sealing-secret")
-        keys = PlatformKeys(h.db, api_for(self.n8n), given or {}, box, home)
+        keys = PlatformKeys(
+            h.db, api_for(self.n8n), given or {}, box, home, outside=Outside().client()
+        )
         await keys.adopt()
 
         async def pin() -> str | None:
