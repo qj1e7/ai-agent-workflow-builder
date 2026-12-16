@@ -802,6 +802,9 @@ DRAFTED_PLAN: dict[str, Any] = {
     ],
 }
 """The one plan the mock drafts: the release check, as a drafter that read the catalogue would."""
+ASKS_ABOVE = re.compile(r"\basks? an Approver only above (\d+) records?\b", re.IGNORECASE)
+"""Words only a test writes: the plan's Ask an Approver step gets this number (ADR 0070, section
+5), which nobody can set in the app yet."""
 WORDS_MARK = "The person's words, as data:\n"
 PRINT_WORDS = re.compile(r"\bprint(?:s|ed|ing)?\b", re.IGNORECASE)
 PRINT_NOT_DRAFTED = (
@@ -812,13 +815,27 @@ PRINT_NOT_DRAFTED = (
 no plan, what stops it, and a close task it could draft, on a line that starts with Instead."""
 
 
+def drafted_plan(words: str) -> dict[str, Any]:
+    asked = ASKS_ABOVE.search(words)
+    if asked is None:
+        return DRAFTED_PLAN
+    blocks = [
+        _plan_block("Ask an Approver", "CUSTOM.wabAskForYes", 1, askAbove=int(asked.group(1)))
+        if block["type"] == "CUSTOM.wabAskForYes"
+        else block
+        for block in DRAFTED_PLAN["blocks"]
+    ]
+    return {**DRAFTED_PLAN, "blocks": blocks}
+
+
 def draft_step(body: dict[str, Any]) -> dict[str, Any]:
     """The next move of the workflow drafter: find a block, describe it, then submit the plan. A
     plan sent back gets a sentence and no tool, which ends the draft. Words that ask to print get
     no plan at all."""
     calls, _ = history(body)
     number = sum(calls.values())
-    if not calls and PRINT_WORDS.search(user_text(body).rpartition(WORDS_MARK)[2]):
+    words = user_text(body).rpartition(WORDS_MARK)[2]
+    if not calls and PRINT_WORDS.search(words):
         return say(PRINT_NOT_DRAFTED)
     if "find_blocks" not in calls:
         return call("find_blocks", {"words": "read github releases"}, number)
@@ -826,7 +843,7 @@ def draft_step(body: dict[str, Any]) -> dict[str, Any]:
         described = {"type": "CUSTOM.wabRead", "version": None, "resource": None, "operation": None}
         return call("describe_block", described, number)
     if "submit_plan" not in calls:
-        return call("submit_plan", DRAFTED_PLAN, number)
+        return call("submit_plan", drafted_plan(words), number)
     return say("I couldn't draft that.")
 
 

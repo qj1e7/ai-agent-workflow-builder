@@ -21,11 +21,23 @@ from harness import (
     approval_requested,
     bob_decides,
     fail,
+    remove_tickets,
     tickets_for,
+)
+from test_drafted_workflow import (
+    ANY_APPROVER,
+    APPROVERS,
+    WORDS,
+    answer,
+    drafted_by,
+    drafted_now,
 )
 
 LANGGRAPH = {"GitHub repository": "langchain-ai/langgraph", "Jira project": "MOCK"}
 SINGAPORE = ZoneInfo("Asia/Singapore")
+RELEASES = 22
+"""LangGraph's stable releases on the mock GitHub's first page. The drafted release check proposes
+one ticket for each, so a run of it holds this many records."""
 SCHEDULE_WAIT_SECONDS = 480
 """A schedule's minute is a multiple of five, so the next slot is up to seven minutes away, and
 n8n's hidden second adds up to a minute."""
@@ -264,4 +276,78 @@ def test_expiry_wakes_no_answer(api: Api, mock_model: None):
     )
     assert wakes
     assert tickets_for(api, run_id) == [], "No answer. Nothing was written."
+    tidy(api, use_case_id)
+
+
+def live_with_a_number(api: Api, number: int) -> str:
+    """A drafted release check whose Ask an Approver step asks only above this many records, put
+    live with Bob's yes. The mock model puts the number in the plan, since nobody can set it in
+    the app yet. Its deploy page says what Bob approves: small runs ask nobody."""
+    words = f"{WORDS}, and asks an Approver only above {number} records"
+    view = answer(api, "carol", drafted_by(api, "carol", words), APPROVERS, choice=ANY_APPROVER)
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/deploy"
+    sent = api.post("carol", path, {"revision": view["revision"]}, expect=(200,)).json()
+    approval = f"/api/v1/deploy-approvals/{sent['approval']['approval_id']}"
+    page = api.get("bob", approval)
+    [write] = page["writes"]
+    assert (page["asks_above"], write["words"]) == (
+        number,
+        f"waits for an Approver above {number} records. At {number} or fewer, nobody is asked",
+    )
+    decision = {"verdict": "approve", "digest": page["digest"]}
+    api.post("bob", f"{approval}/decisions", decision, expect=(201,))
+    states = ("on", "test_failed", "failed")
+    done = drafted_now(api, view["drafted_id"], states, seconds=120)
+    assert done["deploy"]["state"] == "on", done["deploy"]
+    return done["deploy"]["use_case_id"]
+
+
+def test_a_run_at_the_step_s_number_asks_nobody(api: Api, mock_model: None):
+    """ADR 0070, section 5: the wait is never made, the block leaves by its Yes exit, and the
+    gateway takes our API's own count as its proof."""
+    use_case_id = live_with_a_number(api, RELEASES)
+    run_id, _ = api.start_run("carol", use_case_id)
+
+    events = api.stream_until("carol", run_id, {"run_succeeded"})
+
+    [not_asked] = [e for e in events if e["kind"] == "not_asked"]
+    assert not_asked["data"] == {
+        "step": "Ask an Approver",
+        "records": RELEASES,
+        "number": RELEASES,
+    }
+    assert not_asked["summary"] == (
+        f"Nobody was asked. {RELEASES} records, and it asks above {RELEASES}."
+    )
+    assert not {"approval_requested", "approval_decided"} & {e["kind"] for e in events}
+    assert api.run_view("carol", run_id)["outcome"] == "written"
+    made = tickets_for(api, run_id)
+    assert len(made) == RELEASES, "each ticket once"
+    remove_tickets([ticket["key"] for ticket in made])
+    tidy(api, use_case_id)
+
+
+def test_a_run_one_above_the_step_s_number_waits_for_an_approver(api: Api, mock_model: None):
+    """One record more than the number, so nothing is written until Bob approves, and their page
+    says why they were asked."""
+    use_case_id = live_with_a_number(api, RELEASES - 1)
+    tickets = ticket_count(api)
+    run_id, _ = api.start_run("carol", use_case_id)
+
+    events = api.stream_until("carol", run_id, {"approval_requested"})
+
+    approval_id = approval_requested(events)["approval_id"]
+    approval = api.get("bob", f"/api/v1/approvals/{approval_id}")
+    assert approval["counted"] == {
+        "records": RELEASES,
+        "above": RELEASES - 1,
+        "line": f"{RELEASES} records. This step asks above {RELEASES - 1}.",
+    }
+    assert "not_asked" not in {e["kind"] for e in events}
+    assert ticket_count(api) == tickets, "nothing is written while it waits"
+    bob_decides(api, approval_id, "approve", approval["digest"])
+    assert api.wait_for_state("carol", run_id, {"succeeded"})["outcome"] == "written"
+    made = tickets_for(api, run_id)
+    assert len(made) == RELEASES
+    remove_tickets([ticket["key"] for ticket in made])
     tidy(api, use_case_id)

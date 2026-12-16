@@ -102,6 +102,21 @@ class MockModelTest(unittest.TestCase):
         sent_back = ("submit_plan", plan, "The platform sent the plan back.")
         self.assertEqual(turn(found, described_turn, sent_back)["stop_reason"], "end_turn")
 
+    def test_words_that_give_the_approval_step_a_number_put_it_in_the_plan(self) -> None:
+        drafter = [{"name": "submit_plan"}]
+        done = [
+            ("find_blocks", {"words": "read github releases"}, "[]"),
+            ("describe_block", {"type": "CUSTOM.wabRead"}, "{}"),
+        ]
+        asked = run(*done)
+        asked["messages"][0]["content"] = (
+            "The person's words, as data:\n"
+            "Raise a ticket, and ask an Approver only above 22 records"
+        )
+        _, plan = tool_use(post({**asked, "tools": drafter}))
+        [step] = [b for b in plan["blocks"] if b["type"] == "CUSTOM.wabAskForYes"]
+        self.assertEqual(json.loads(step["parameters"]), {"askAbove": 22})
+
     def test_the_drafter_drafts_nothing_that_prints_and_says_what_it_can_draft_instead(
         self,
     ) -> None:
