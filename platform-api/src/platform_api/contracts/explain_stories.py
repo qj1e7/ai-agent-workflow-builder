@@ -5,7 +5,7 @@ from typing import Any, cast
 from platform_api.builder.cards import VERSION_CHECKER, VERSION_CHECKER_ID
 from platform_api.builder.explain import to_smooth
 from platform_api.builder.workflow_report import SetUp, Team, workflow_report
-from platform_api.orchestration import CodeWording, KnownOptions, made_key
+from platform_api.orchestration import TYPE_OF, CodeWording, KnownOptions, made_key
 from platform_api.shared import TEAM_TIME_ZONE
 from platform_api.wire import WireModel
 
@@ -26,15 +26,25 @@ TODAY = Team(ERROR_WORKFLOW, ZONE, KNOWN, tell_flow=True)
 
 
 def explain_fixtures() -> dict[str, WireModel]:
-    """What code asks the AI model to smooth for each golden n8n workflow, which the runtime's
-    smoothing is tested against. The set-up approval smooths a report the same way."""
+    """What code asks the AI model to smooth for each golden n8n workflow, and for one whose Ask
+    an Approver step has a number of records, which the runtime's smoothing is tested against. The
+    set-up approval smooths a report the same way."""
     asked: dict[str, WireModel] = {}
     for path in sorted(GOLDEN.glob("*.json")):
         document: object = json.loads(path.read_text())
         if not isinstance(document, dict):
             continue
-        laid = SetUp("planner", cast(dict[str, Any], document), CARDS)
-        smoothing = to_smooth(workflow_report(laid, TODAY))
-        assert isinstance(smoothing, CodeWording), path
-        asked[f"builder/explain-wording.{path.stem}.json"] = smoothing
+        golden = cast(dict[str, Any], document)
+        asked[f"builder/explain-wording.{path.stem}.json"] = _smoothing(golden)
+        steps = [n for n in golden["nodes"] if n["type"] == TYPE_OF["ask"]]
+        if steps:
+            for step in steps:
+                step["parameters"]["askAbove"] = 20
+            asked[f"builder/explain-wording.{path.stem}-above-20.json"] = _smoothing(golden)
     return asked
+
+
+def _smoothing(document: dict[str, Any]) -> CodeWording:
+    smoothing = to_smooth(workflow_report(SetUp("planner", document, CARDS), TODAY))
+    assert isinstance(smoothing, CodeWording)
+    return smoothing

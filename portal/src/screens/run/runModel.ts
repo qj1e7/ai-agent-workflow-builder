@@ -151,6 +151,8 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
   | { readonly kind: 'read'; readonly line: string; readonly block: string; readonly found: number; readonly items: readonly ReadItem[] }
   /** A key the version uses was renewed after it was deployed, in the platform's own words. A renewal pauses nothing, so this only says it. */
   | { readonly kind: 'renewed'; readonly line: string }
+  /** An Ask an Approver step that asked nobody, as the run held no more records than its number, in the platform's own words (ADR 0070). Never an approval. */
+  | { readonly kind: 'notAsked'; readonly line: string }
   /** The live check at the run's start asked a system whether the writes still fit, or stopped the run, in the platform's own words (ADR 0067). */
   | { readonly kind: 'liveCheck'; readonly line: string; readonly bad: boolean }
   /** A step of a fix, in the sentence the platform wrote from its fields. The speaker is the agent, or nobody for who asked. */
@@ -579,6 +581,8 @@ function apply(model: RunModel, event: RunEvent): RunModel {
       return reported(model, event)
     case 'key_renewed':
       return say(model, { kind: 'renewed', seq: event.seq, at: event.at, line: event.summary })
+    case 'not_asked':
+      return say(model, { kind: 'notAsked', seq: event.seq, at: event.at, line: event.summary })
     case 'told':
       return say(model, { kind: 'told', seq: event.seq, at: event.at, line: event.data.line, bad: event.data.status === 'not_confirmed', block: event.data.block, status: event.data.status })
     case 'read':

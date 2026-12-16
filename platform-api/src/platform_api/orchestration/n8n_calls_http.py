@@ -28,6 +28,7 @@ from platform_api.orchestration.n8n_calls import (
     AskCall,
     CallResult,
     NodeCall,
+    NotAsked,
     NothingToChange,
     OptionKind,
     ProposeCall,
@@ -199,7 +200,10 @@ class FailureOut(WireModel):
 
 
 class AskOut(WireModel):
-    status: Literal["waiting", "nothing_to_change"]
+    status: Literal["waiting", "nothing_to_change", "not_asked"] = Field(
+        description="not_asked: the run holds no more records than the step's number, so the "
+        "block leaves by Yes with the items it has and nobody is asked."
+    )
     request_id: str | None = Field(
         default=None, description="Our request the execution waits for. Only while waiting."
     )
@@ -282,6 +286,8 @@ def _answered(
             return AskOut(status="waiting", request_id=request_id)
         case NothingToChange():
             return AskOut(status="nothing_to_change")
+        case NotAsked():
+            return AskOut(status="not_asked")
         case Told(status, line):
             return TellOut(status=status, line=line)
         case Refused(status, detail):
@@ -360,8 +366,8 @@ async def agent(body: AgentIn, calls: CurrentNodeCalls) -> AnswerOut | JSONRespo
     response_model=AnswerOut,
     description="Adds one change at an allowed place to the run's proposal. Nothing is written "
     "here: Make the approved changes makes it, once an Approver approves it where an Ask an "
-    "Approver step stands before it, and with no approval on each run where the deploy record "
-    "asks for none.",
+    "Approver step stands before it, and with no approval at or under the step's number of "
+    "records, or where the deploy record asks for none.",
     responses=REFUSALS,
 )
 async def propose(body: ProposeIn, calls: CurrentNodeCalls) -> AnswerOut | JSONResponse:
@@ -373,7 +379,8 @@ async def propose(body: ProposeIn, calls: CurrentNodeCalls) -> AnswerOut | JSONR
     "/calls/ask",
     response_model=AskOut,
     description="Asks the workflow's Approvers for approval of the run's proposal. n8n holds the "
-    "wait, and our API wakes the execution with the decision. A check stops here.",
+    "wait, and our API wakes the execution with the decision. A step with a number in the deploy "
+    "record asks only when our API counts more records than that in the run. A check stops here.",
     responses=REFUSALS,
 )
 async def ask(body: AskIn, calls: CurrentNodeCalls) -> AskOut | JSONResponse:
@@ -387,9 +394,10 @@ async def ask(body: AskIn, calls: CurrentNodeCalls) -> AskOut | JSONResponse:
 @router.post(
     "/calls/write",
     response_model=WriteOut,
-    description="Makes the run's own approved changes. The write gateway checks the approval in "
-    "our records as it writes each one, and makes each subject once across runs. A retry makes "
-    "only the changes still to make.",
+    description="Makes the run's own changes: the ones an Approver approved, the ones our API "
+    "counted at or under the step's number of records, or the ones the deploy record asks nobody "
+    "for. The write gateway checks which in our records as it writes each one, and makes each "
+    "subject once across runs. A retry makes only the changes still to make.",
     responses=REFUSALS,
 )
 async def write(body: WriteIn, calls: CurrentNodeCalls) -> WriteOut | JSONResponse:

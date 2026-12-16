@@ -45,6 +45,7 @@ from platform_api.builder.planner_deploys import PlannerDeployView
 from platform_api.builder.redeploys import DeployAgainView
 from platform_api.builder.simulation_views import UseCaseSimulationView
 from platform_api.builder.team_defaults_http import TeamDefaultIn, TeamDefaultsOut
+from platform_api.contracts.explain_stories import explain_fixtures
 from platform_api.monitoring.agent_events import AgentEventPost
 from platform_api.monitoring.events import (
     DeniedReason,
@@ -115,6 +116,7 @@ from platform_api.orchestration.people_http import (
     SettingsHistoryOut,
 )
 from platform_api.orchestration.runs import FailureReason, Leg, Outcome, Stage, StepName
+from platform_api.orchestration.service import DENIED_ON_THE_WIRE
 from platform_api.orchestration.settings_http import (
     ApprovalChoiceIn,
     ApprovalControlView,
@@ -138,7 +140,6 @@ from platform_api.wire import FailureStage, RunOutcome
 from platform_api.wire import Leg as WireLeg
 from platform_api.wire import StepName as WireStepName
 from tests.support import FIXTURES
-from tests.test_workflow_report import GOLDEN
 
 pytestmark = pytest.mark.skipif(
     not FIXTURES.exists(), reason="contracts/ is not in the test image. CI runs this on the host."
@@ -523,11 +524,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/deploy-approval.second-of-two.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.you-were-first.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.withdrawn.json": TypeAdapter(DeployApprovalView),
-    **{
-        f"builder/explain-wording.{path.stem}.json": TypeAdapter(CodeWording)
-        for path in GOLDEN.glob("*.json")
-        if isinstance(json.loads(path.read_text()), dict)
-    },
+    **{path: TypeAdapter(CodeWording) for path in explain_fixtures()},
 }
 
 
@@ -736,7 +733,8 @@ def _literal_values(alias: TypeAliasType) -> set[str]:
 
 
 def test_wire_sets_cover_the_domain_enums():
-    assert {r.value for r in DenyReason} <= _literal_values(DeniedReason)
+    assert set(DENIED_ON_THE_WIRE) == set(DenyReason)
+    assert set(DENIED_ON_THE_WIRE.values()) <= _literal_values(DeniedReason)
     assert {v.value for v in Verdict} == _literal_values(WireVerdict)
     assert {r.value for r in FailureReason} == _literal_values(WireFailureReason)
     assert {s.value for s in Stage} == _literal_values(FailureStage)

@@ -1495,6 +1495,7 @@ LEFT_OUT_AT: dict[str, dict[str, Any]] = {
     "CUSTOM.wabRead": {"source": "github_releases", "place": "", "query": ""},
     "CUSTOM.wabTell": {"where": "channel", "what": "result"},
     "CUSTOM.wabAgent": {"agent": "", "inputs": {}},
+    "CUSTOM.wabAskForYes": {"askAbove": 0},
     "CUSTOM.wabProposeChange": {"action": "", "place": "", "title": "", "body": "", "subject": ""},
 }
 """Each parameter of our blocks that n8n's editor leaves out at this value as it saves, as n8n's

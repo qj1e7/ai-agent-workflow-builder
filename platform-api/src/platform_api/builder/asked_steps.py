@@ -1,7 +1,7 @@
 """Each Ask an Approver step of a version as its deploy record keeps it (DG-ASK): its Approver
-count, and the steps after its Yes exit, each by name and in code's plain words with its system,
-as the run's approval page and the Teams card show them. And for each write, the fewest
-Approvers any step that guards it asks.
+count, when it asks, and the steps after its Yes exit, each by name and in code's plain words with
+its system, as the run's approval page and the Teams card show them. And for each write, the
+fewest Approvers any step that guards it asks.
 
 Pure."""
 
@@ -47,6 +47,7 @@ def ask_steps(document: Mapping[str, Any]) -> dict[str, AskStep]:
                 or face_kind(flow.blocks[name]) not in ONLY_SHAPES
             ),
             g.after_a_proposal,
+            g.when,
         )
         for g in guarded_by_asks(document)
     }

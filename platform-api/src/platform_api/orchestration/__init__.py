@@ -123,6 +123,7 @@ from platform_api.orchestration.approvals import (
     Refusal,
     Verdict,
 )
+from platform_api.orchestration.ask_number import number_of
 from platform_api.orchestration.ask_steps import APPROVERS as STEP_APPROVERS
 from platform_api.orchestration.ask_steps import approvers_of, fewest_approvers, guarded_by_asks
 from platform_api.orchestration.block_sources import CODE, HTTP_REQUEST, written_host
@@ -205,16 +206,20 @@ from platform_api.orchestration.n8n import (
 from platform_api.orchestration.n8n_blocks import starts_runs
 from platform_api.orchestration.n8n_calls import (
     CONFLUENCE_PAGE,
+    EVERY_TIME,
     GITHUB_RELEASES,
     JIRA_TICKETS,
     REPO_INPUT,
     VERSION_CHECKER_ID,
     WATCHLIST_CHECKER,
     WATCHLIST_PLACE,
+    Above,
     AgentToRun,
     AskStep,
+    AsksWhen,
     CannotRun,
     Deployed,
+    EveryTime,
     Grade,
     GuardedStep,
     Linked,
@@ -296,7 +301,7 @@ from platform_api.orchestration.risk_level import (
     risk_of,
 )
 from platform_api.orchestration.run_gist import RunGist
-from platform_api.orchestration.runs import state_name
+from platform_api.orchestration.runs import records_words, state_name
 from platform_api.orchestration.sandbox import (
     CopyOwner,
     copy_owner,
@@ -481,7 +486,13 @@ __all__ = [
     "moved",
     "pins_json",
     "pins_of",
+    "EVERY_TIME",
+    "Above",
     "AskStep",
+    "AsksWhen",
+    "EveryTime",
+    "number_of",
+    "records_words",
     "GuardedStep",
     "approvers_of",
     "fewest_approvers",

@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from platform_api.builder.checks_before_deploy import fix_first
-from platform_api.builder.deploys import ASKED_WORDS, TEST_FAILED, never_live, too_few
+from platform_api.builder.deploys import TEST_FAILED, AskedWrite, never_live, too_few, write_words
 from platform_api.builder.drafted_sandbox import sent_back_words
 from platform_api.builder.drafted_settings import (
     ANY_APPROVER,
@@ -459,7 +459,13 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 system="Jira", address="https://jira.example.test", account="bot@example.test"
             ),
         ],
-        writes=[DeployWriteView(block="Make the ticket", asked=True, words=ASKED_WORDS)],
+        writes=[
+            DeployWriteView(
+                block="Make the ticket",
+                asked=True,
+                words=write_words(AskedWrite("Make the ticket", True), {}),
+            )
+        ],
         after_yes=None,
     )
     return {

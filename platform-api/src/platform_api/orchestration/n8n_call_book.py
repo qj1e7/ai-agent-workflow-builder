@@ -17,6 +17,7 @@ from platform_api.orchestration.n8n_calls import (
     IssuedStart,
     Linked,
     NodeCall,
+    NotAsked,
     NothingToChange,
     Recorded,
     Refused,
@@ -118,14 +119,15 @@ def replays(kind: str, stored: Mapping[str, Any]) -> bool:
     """Whether a block's first answer in the run is given again to another execution of the run,
     as to a retry. An ask that waited is not: its request wakes only the execution that asked, so
     a new execution asks again, with a request of its own (the Fable review of DG-ASK, minor
-    1)."""
-    return not (kind == "ask" and stored.get("status") == "waiting")
+    1). Neither is one nobody was asked at: a new execution counts its records again, on top of
+    the tries before it (`step_counts`)."""
+    return not (kind == "ask" and stored.get("status") in ("waiting", "not_asked"))
 
 
 def _ask_answer(stored: Mapping[str, Any]) -> AskAnswer:
     if stored["status"] == "waiting":
         return Waiting(stored["request_id"])
-    return NothingToChange()
+    return NotAsked() if stored["status"] == "not_asked" else NothingToChange()
 
 
 def _stored(
@@ -144,6 +146,8 @@ def _stored(
             return {"status": "waiting", "request_id": request_id}
         case NothingToChange():
             return {"status": "nothing_to_change"}
+        case NotAsked():
+            return {"status": "not_asked"}
         case Told(status, line):
             return {"status": status, "line": line}
 
@@ -229,6 +233,7 @@ class CallBook:
                 | Answer()
                 | Waiting()
                 | NothingToChange()
+                | NotAsked()
                 | WriteAnswer()
                 | WouldMake()
                 | Told()

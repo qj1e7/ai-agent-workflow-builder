@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 RunId = NewType("RunId", str)
 ApprovalId = NewType("ApprovalId", str)
 ProposalId = NewType("ProposalId", str)
+CountId = NewType("CountId", str)
 UseCaseId = NewType("UseCaseId", str)
 UserId = NewType("UserId", str)
 Digest = NewType("Digest", str)

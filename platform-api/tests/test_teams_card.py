@@ -337,6 +337,14 @@ def test_a_decided_card_says_what_was_decided_and_drops_the_asking_lines():
     )
 
 
+def test_the_card_says_why_a_step_with_a_number_asked():
+    """ADR 0070, section 5. The field's name in it is the maker's words, so it holds no link."""
+    why = "37 records. This step asks above 20."
+    assert why in said(approval_card(replace(NOTICE, counted=why)))
+    link = "12 records. It asked because “www.evil.example” in item 1 isn’t a plain id."
+    assert "www[.]evil[.]example" in said(approval_card(replace(NOTICE, counted=link)))
+
+
 def test_a_decided_fix_or_change_card_drops_its_asking_sentence_too():
     """Walk 12, minor 2: the 8:00 fix card read "Approved by Bob", then "A fix for a run that
     stopped. Nothing changes until an Approver approves it." In short is shown whether or not
@@ -410,6 +418,7 @@ def test_no_field_of_the_notice_can_carry_a_secret_into_a_card():
         "guards",
         "read",
         "read_count",
+        "counted",
     }
     text = json.dumps([wire(card) for card in every_card().values()]).lower()
     assert not any(word in text for word in ("token", "secret", "sig=", "password", "key="))

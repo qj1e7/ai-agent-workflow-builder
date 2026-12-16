@@ -360,6 +360,7 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "agent_message": ByThePlatform(AGENT),
     "write_action_proposed": ByThePlatform("the Planner's or the workflow's proposal"),
     "approval_requested": ByThePlatform(PLATFORM),
+    "not_asked": ByThePlatform("our API's count, at or under the Ask an Approver step's number"),
     "approval_announced": ByThePlatform(PLATFORM),
     "approval_announce_failed": ByThePlatform(PLATFORM),
     "approval_outcome_not_posted": ByThePlatform(PLATFORM),

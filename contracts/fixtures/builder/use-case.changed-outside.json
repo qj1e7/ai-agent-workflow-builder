@@ -27,7 +27,9 @@
       "description": "The Version checker reads the newest release of each watched software.",
       "kind": "agent",
       "approvers": null,
-      "only_when_proposed": null
+      "only_when_proposed": null,
+      "asks_above": null,
+      "number_unused": null
     },
     {
       "key": "approval_gate",
@@ -35,7 +37,9 @@
       "description": "An Approver reviews all of the check\u2019s tickets in the Portal with one decision.",
       "kind": "approval",
       "approvers": 1,
-      "only_when_proposed": null
+      "only_when_proposed": null,
+      "asks_above": null,
+      "number_unused": null
     },
     {
       "key": "create_tickets",
@@ -43,7 +47,9 @@
       "description": "One upgrade ticket for each software that is behind.",
       "kind": "write_action",
       "approvers": null,
-      "only_when_proposed": null
+      "only_when_proposed": null,
+      "asks_above": null,
+      "number_unused": null
     }
   ],
   "agents": [],

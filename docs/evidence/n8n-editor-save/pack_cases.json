@@ -30,6 +30,8 @@
   {"type": "CUSTOM.wabRecordTheRun", "version": 1, "parameters": {}},
   {"type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {}},
   {"type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {"approvers": 2}},
+  {"type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {"askAbove": 20}},
+  {"type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {"approvers": 2, "askAbove": 0}},
   {"type": "CUSTOM.wabMakeApprovedChanges", "version": 1, "parameters": {}},
   {"type": "CUSTOM.wabReportFailure", "version": 1, "parameters": {}}
 ]

@@ -47,6 +47,7 @@ from platform_api.orchestration.runs import (
     NO_ANSWER,
     Acting,
     AwaitingApproval,
+    ByApproval,
     Expired,
     Failed,
     FailureReason,
@@ -372,8 +373,8 @@ async def test_a_yes_wakes_n8n_and_the_run_acts_only_once_n8n_takes_it(w: Wait):
     run = await w.run()
     assert isinstance(run.state, Acting)
     deadline = w.h.clock["now"] + DEADLINES[Acting]
-    assert (run.state.approval_id, run.state.claimant, run.state.deadline_at) == (
-        approval_id,
+    assert (run.state.proof, run.state.claimant, run.state.deadline_at) == (
+        ByApproval(approval_id),
         N8nExecutionId("101"),
         deadline,
     )

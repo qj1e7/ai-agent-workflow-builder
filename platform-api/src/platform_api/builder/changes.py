@@ -84,7 +84,12 @@ from platform_api.builder.drafted_workflows import (
     nothing_kept,
 )
 from platform_api.builder.explain import view_of, wording_of
-from platform_api.builder.layout import NoteLine, record_runs, with_note_line
+from platform_api.builder.layout import (
+    NoteLine,
+    record_runs,
+    with_approval_line,
+    with_note_line,
+)
 from platform_api.builder.lifecycle import (
     ChangedOutside,
     Deleted,
@@ -540,10 +545,11 @@ def candidate_of(
 ) -> dict[str, Any]:
     """The copy as the platform would run it: the copy's name, blocks, links and the settings a
     sandbox copy keeps, with the live version's other settings and the pinned output of each
-    block it still has, Record the run after each trigger, the note's line saying who made it and
-    who changed it, and what the sandbox form took out and the platform's keys put back (ADR 0058,
-    point 2). Each block a test run would run for real is pinned before an approval binds the
-    candidate's digest, so the deploy's test run writes the pins with it (DG-PIN)."""
+    block it still has, Record the run after each trigger, the note's lines saying who made it,
+    who changed it and when its steps ask an Approver, and what the sandbox form took out and the
+    platform's keys put back (ADR 0058, point 2). Each block a test run would run for real is
+    pinned before an approval binds the candidate's digest, so the deploy's test run writes the
+    pins with it (DG-PIN)."""
     kept = hidden_back(copy, live)
     nodes = [
         {key: value for key, value in node.items() if key != "credentials"}
@@ -562,7 +568,8 @@ def candidate_of(
         document["pinData"] = kept_pins
     if note is not None:
         document = with_note_line(document, note)
-    return pin_for_tests(attach_keys(record_runs(document, use_case_id), keys))
+    recorded = with_approval_line(record_runs(document, use_case_id))
+    return pin_for_tests(attach_keys(recorded, keys))
 
 
 # The copy in the sandbox n8n

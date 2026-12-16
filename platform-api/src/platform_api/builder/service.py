@@ -8,10 +8,12 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from platform_api.builder.ask_words import ON_EACH_RUN
 from platform_api.builder.beside_deploys import Trying, WentLive
 from platform_api.builder.card_store import CardLibrary, NoSuchCard, PinnedAgent, StarterCard
 from platform_api.builder.cards import (
     LIBRARY_LIMIT,
+    approval_block,
     card_spec,
     check_card,
     check_values,
@@ -194,6 +196,7 @@ from platform_api.builder.workflow_report import (
     block_steps,
     each_run_approvers,
     workflow_report,
+    writes_asked_when,
 )
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
@@ -420,10 +423,11 @@ def use_case_plan(
         if document is None
         else each_run_approvers(document)
     )
+    when = ON_EACH_RUN if document is None else writes_asked_when(document)
     if template.key == AGENT_CARDS.key:
-        return plan_for_cards(cards, approvers) or block_steps(document)
+        return plan_for_cards(cards, approvers, when) or block_steps(document)
     return [
-        block.model_copy(update={"approvers": approvers}) if block.kind == "approval" else block
+        approval_block(block, approvers, when) if block.kind == "approval" else block
         for block in template_view(template).blocks
         if block.kind != "approval" or approvers is not None
     ]

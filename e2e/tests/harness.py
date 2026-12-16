@@ -16,6 +16,7 @@ PLATFORM_API_URL = os.environ.get("PLATFORM_API_URL", "http://platform-api:8000"
 MOCK_GITHUB_URL = os.environ.get("MOCK_GITHUB_URL", "http://mock-github:8200")
 MOCK_MODEL_URL = os.environ.get("MOCK_MODEL_URL", "http://mock-model:8300")
 MOCK_CONFLUENCE_URL = os.environ.get("MOCK_CONFLUENCE_URL", "http://mock-confluence:8400")
+MOCK_SLACK_URL = os.environ.get("MOCK_SLACK_URL", "http://mock-slack:8500")
 N8N_URL = os.environ.get("N8N_BASE_URL", "http://n8n:5678")
 DATABASE_URL = os.environ.get("E2E_DATABASE_URL", "")
 WAIT_SECONDS = float(os.environ.get("E2E_WAIT_SECONDS", "90"))
@@ -384,6 +385,13 @@ def assert_gapless(events: list[Json], run_id: str, start: int = 1) -> None:
     seqs = [event["seq"] for event in events]
     assert seqs == list(range(start, start + len(events))), f"seq not gapless from {start}: {seqs}"
     assert {event["run_id"] for event in events} == {run_id}
+
+
+def sent_to_slack() -> list[Json]:
+    """Every message n8n's own Slack block sent, oldest first, as mock Slack got it."""
+    answer = httpx.get(f"{MOCK_SLACK_URL}/_sent", timeout=10)
+    answer.raise_for_status()
+    return list(answer.json()["sent"])
 
 
 def approval_requested(events: list[Json]) -> Json:

@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from psycopg.types.json import Jsonb
 
+from platform_api.builder.ask_words import ON_EACH_RUN
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import library_card
 from platform_api.builder.checks_before_deploy import (
@@ -168,6 +169,7 @@ from platform_api.builder.workflow_report import (
     WorkflowReport,
     asked_approvers,
     asks_on_each_run,
+    version_asks_when,
     workflow_report,
 )
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
@@ -1918,6 +1920,7 @@ class DraftedWorkflows:
         )
         described = None if deploy is None else deploy.described
         renewals: Mapping[str, Renewal] = {} if deploys is None else await deploys.renewals()
+        when = version_asks_when(revision.document)
         return DeployApprovalView(
             approval_id=state.request.id,
             drafted_id=kept.drafted_id,
@@ -1940,6 +1943,8 @@ class DraftedWorkflows:
             else await self._simulations.view(revision.digest, False),
             approvers=asked_approvers(revision.document),
             asks_on_each_run=asks_on_each_run(revision.document),
+            asks_above=when.above,
+            asks_note=when.note,
         )
 
     async def _side_approval(
@@ -1965,6 +1970,7 @@ class DraftedWorkflows:
         )
         described = None if deploy is None else deploy.described
         renewals: Mapping[str, Renewal] = {} if deploys is None else await deploys.renewals()
+        when = ON_EACH_RUN if shown.document is None else version_asks_when(shown.document)
         return DeployApprovalView(
             approval_id=state.request.id,
             drafted_id=state.request.drafted_id,
@@ -1988,6 +1994,8 @@ class DraftedWorkflows:
             simulation=shown.simulation,
             approvers=None if shown.document is None else asked_approvers(shown.document),
             asks_on_each_run=shown.document is None or asks_on_each_run(shown.document),
+            asks_above=when.above,
+            asks_note=when.note,
         )
 
     async def makers(self, subject_ids: Sequence[str]) -> dict[str, UserId]:

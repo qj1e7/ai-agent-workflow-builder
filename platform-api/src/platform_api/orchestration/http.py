@@ -25,6 +25,7 @@ from platform_api.orchestration.questions import AnswerRefusal, Question, Questi
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
+    Counted,
     Expired,
     Failed,
     Lost,
@@ -163,6 +164,34 @@ class ReadItemView(WireModel):
     fields: list[ReadFieldView]
 
 
+class StepCountView(WireModel):
+    records: int = Field(
+        description="How many records the run held at the step, as our API counted them, with "
+        "every such step and try before it. When it's more than the step shows, `tries_before` "
+        "and `steps_before` say where the rest came from."
+    )
+    above: int = Field(description="The step asks above this many records.")
+    tries_before: int = Field(
+        description="How many of the records the run's tries before this one held. A run tried "
+        "again counts its records again, since a step that makes a record would make it again."
+    )
+    steps_before: int = Field(
+        description="How many of the records this try held at its Ask an Approver steps before "
+        "this one."
+    )
+    line: str = Field(description="Why it asked, in plain words.")
+
+
+def step_count_view(counted: Counted) -> StepCountView:
+    return StepCountView(
+        records=counted.records,
+        above=counted.above,
+        tries_before=counted.tries_before,
+        steps_before=counted.steps_before,
+        line=counted.why,
+    )
+
+
 def read_field_view(field: ShownField) -> ReadFieldView:
     return ReadFieldView(
         name=field.name,
@@ -240,7 +269,8 @@ class ActingView(_RunBase):
     proposal: ProposalView
     approval: ApprovalRef | None = Field(
         description="The request whose yes it makes its changes under. None when it makes them "
-        "with no request on this run, under its version's deploy (ADR 0061)."
+        "with no request on this run: under its version's deploy (ADR 0061), or as the run held no "
+        "more records than its step's number (ADR 0070)."
     )
 
 
@@ -394,6 +424,12 @@ class ApprovalView(WireModel):
         description="What the run brought to the step, every field of every item in full. "
         "Approving passes exactly these items to the blocks right after the step, so the page "
         "shows them all before the Approver decides. Empty when it brought none."
+    )
+
+    counted: StepCountView | None = Field(
+        default=None,
+        description="Why the step asked, when it asks only above a number of records (ADR 0070, "
+        "section 5). Null for a step that asks every time.",
     )
 
 
@@ -789,6 +825,7 @@ async def get_approval(
         read=[
             ReadItemView(fields=[read_field_view(f) for f in item]) for item in detail.asked.shown
         ],
+        counted=None if (counted := detail.asked.counted) is None else step_count_view(counted),
     )
 
 

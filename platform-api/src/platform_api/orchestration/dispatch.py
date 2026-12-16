@@ -205,6 +205,8 @@ class ApprovalNotice:
     """The first few items the run brought to the step, one line each, as data."""
     read_count: int = 0
     """How many items it brought."""
+    counted: str = ""
+    """Why a step with a number asked, such as how many records the run holds (ADR 0070)."""
 
 
 @dataclass(frozen=True)

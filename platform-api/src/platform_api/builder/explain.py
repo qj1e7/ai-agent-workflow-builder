@@ -96,14 +96,14 @@ class ExplainCleared(WireModel):
 class ExplainWrite(WireModel):
     block: str
     decides: Literal["each_run", "unasked", "cant_run"] = Field(
-        description="each_run: Approvers approve it on each run. unasked: it runs once deployed, "
+        description="each_run: Approvers approve it on each run, or only above its "
+        "step's number of records, as the words say. unasked: it runs once deployed, "
         "with no approval on each run, as some path to it skips the Ask an Approver step or it "
         "is one of n8n's own blocks. cant_run: the workflow has a stop on it, so it can't run on "
         "this platform."
     )
     approvers: int | None = Field(
-        description="How many Approvers approve on each run, one after the other. Null unless "
-        "each_run."
+        description="How many Approvers approve it, one after the other. Null unless each_run."
     )
     words: str
 
@@ -276,7 +276,12 @@ START_WORDS: Mapping[str, str] = {
 NEGATIONS = frozenset({"not", "no", "never", "nothing", "none", "nor", "cannot", "without"})
 MODALS = frozenset({"can", "could", "would"})
 BASE: Mapping[str, str] = {"posts": "post", "tells": "tell"}
-AFTER_APPROVAL = "after approval"
+_APPROVED = re.compile(r"(?<=after )approval(?: above \d+ records?)?")
+"""A write's approval, with the step's number of records where it has one, so no rewording says
+approval without it."""
+_NUMBER = re.compile(r"Approvers? (?:only )?(above \d+ records?)")
+_SMALL_RUNS = re.compile(r"\b[Aa]t (\d+ or fewer),? .*?(nobody)")
+"""When the version's step asks, where it has a number, and what small runs do."""
 
 
 def explain_facts(report: WorkflowReport) -> list[ExplainFact]:
@@ -304,6 +309,13 @@ def explain_facts(report: WorkflowReport) -> list[ExplainFact]:
         if touch.action != "reads":
             phrases.setdefault(touch.phrase, touch)
     facts += [_phrase_fact(touch) for touch in phrases.values()]
+    facts += [
+        ExplainFact(kind="writes", together=list(said.groups()), negated=False)
+        for words in in_short[-1:]
+        if isinstance(words, str)
+        for said in (_NUMBER.search(words), _SMALL_RUNS.search(words))
+        if said is not None
+    ]
     match in_short[-1:]:
         case (str(closing),) if closing in (CHANGES_NOTHING_ELSE, CHANGES_NOTHING):
             facts.append(_fact("changes", _WORD.findall(closing)[1:], closing))
@@ -322,7 +334,9 @@ def _phrase_fact(touch: Touch) -> ExplainFact:
     words = set(_WORD.findall(code))
     system = [w for w in _WORD.findall(touch.system or "") if w in words and w != "and"]
     quoted = dict.fromkeys(w.text for w in phrase if isinstance(w, Quoted))
-    approved = ["approval"] if AFTER_APPROVAL in code else []
+    approved = _APPROVED.findall(code)
+    if (small := _SMALL_RUNS.search(code)) is not None:
+        approved += small.groups()
     together = [*_verbs(phrase), *system, *quoted, *approved]
     action: Literal["writes", "posts"] = "posts" if touch.action == "posts" else "writes"
     return ExplainFact(kind=action, together=together, negated=_negated(code))

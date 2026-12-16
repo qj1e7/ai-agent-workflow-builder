@@ -1,5 +1,6 @@
 import json
 import unittest
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +102,49 @@ class MockModelTest(unittest.TestCase):
         self.assertEqual((name, plan), ("submit_plan", server.DRAFTED_PLAN))
         sent_back = ("submit_plan", plan, "The platform sent the plan back.")
         self.assertEqual(turn(found, described_turn, sent_back)["stop_reason"], "end_turn")
+
+    def test_words_that_give_the_approval_step_a_number_put_it_in_the_plan(self) -> None:
+        read = ["Every Monday", "Read new releases"]
+        only_above = "and asks an Approver only above 22 records"
+        for words, blocks in (
+            ("Raises a ticket", [*read, "Propose a ticket", "Ask an Approver", "Make the ticket"]),
+            (
+                "Raises a ticket and a second ticket about its notes",
+                [
+                    *read,
+                    "Propose a ticket",
+                    "Propose a second ticket",
+                    "Ask an Approver",
+                    "Make the ticket",
+                ],
+            ),
+            (
+                "It posts each release in #support in Slack",
+                [*read, "Ask an Approver", "Post in Slack"],
+            ),
+            (
+                "It posts each release in #support in Slack, then stops with an error",
+                [*read, "Ask an Approver", "Post in Slack", "Stop with an error"],
+            ),
+        ):
+            with self.subTest(words):
+                plan = self.drafted(f"{words}, {only_above}")
+                self.assertEqual([b["name"] for b in plan["blocks"]], blocks)
+                [step] = [b for b in plan["blocks"] if b["type"] == "CUSTOM.wabAskForYes"]
+                self.assertEqual(json.loads(step["parameters"]), {"askAbove": 22})
+                wires = [(w["from_block"], w["to_block"]) for w in plan["wires"]]
+                self.assertEqual(wires, list(pairwise(blocks)))
+                [after_yes] = [w for w in plan["wires"] if w["exit"] == "Yes"]
+                self.assertEqual(after_yes["from_block"], "Ask an Approver")
+
+    def drafted(self, words: str) -> dict[str, Any]:
+        asked = run(
+            ("find_blocks", {"words": "read github releases"}, "[]"),
+            ("describe_block", {"type": "CUSTOM.wabRead"}, "{}"),
+        )
+        asked["messages"][0]["content"] = f"The person's words, as data:\n{words}"
+        _, plan = tool_use(post({**asked, "tools": [{"name": "submit_plan"}]}))
+        return plan
 
     def test_the_drafter_drafts_nothing_that_prints_and_says_what_it_can_draft_instead(
         self,

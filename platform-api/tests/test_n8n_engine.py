@@ -31,6 +31,7 @@ from platform_api.orchestration.n8n_calls import (
     RETRY_NOTHING_TO_CARRY_ON,
     RETRY_PAST_A_WAIT,
     RETRY_STILL_RUNNING,
+    RETRY_UNCOUNTED,
     RETRY_UNKNOWN_PUBLISHER,
     RETRY_UNREAD,
     RETRY_VERSION_FAILED,
@@ -61,6 +62,8 @@ from platform_api.orchestration.n8n_starts import DRAFT_GONE, DRAFT_MOVED, NO_ST
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
+    ByCount,
+    ByDeploy,
     Failed,
     Failure,
     FailureReason,
@@ -93,6 +96,7 @@ from platform_api.shared import (
     TEAM_TIME_ZONE,
     VERSION_NOT_DEPLOYED,
     WRITE_STOP_ADVICE,
+    CountId,
     N8nExecutionId,
     Principal,
     ProposalId,
@@ -1304,6 +1308,74 @@ async def test_a_retry_at_the_write_that_runs_n8n_s_own_post_again_makes_no_keye
     assert e.records.retries == [execution], "n8n's own retry, from the post"
 
 
+async def let_on_by_its_count(e: Engine, run_id: RunId) -> None:
+    """The run stands as one its count let go on with the changes it proposed, so nobody was
+    asked (ADR 0070, section 5)."""
+    async with e.h.db.transaction("orchestration") as uow:
+        record = await Store().load_run(uow, run_id, lock=True)
+        assert record is not None and isinstance(record.state, Failed)
+        assert isinstance(record.state.resume, ResumeAct)
+        resume = replace(record.state.resume, proof=ByCount(CountId("cnt_1")))
+        await Store().save_run(uow, record, replace(record.state, resume=resume))
+
+
+@pytest.mark.parametrize("ran", [("Slack post",), None], ids=["it-ran", "nobody-can-tell"])
+async def test_safety_n8n_s_retry_never_makes_uncounted_changes_nobody_was_asked_about(
+    e: Engine, postgres: PostgresUrls, ran: tuple[str, ...] | None
+):
+    """ADR 0070, section 5: a run tried again counts its records again. n8n's retry picks up at
+    the post, after the step, so no step would count what the post makes again."""
+    run_id, execution = await stopped_at_the_write_kept_retryable(e)
+    await let_on_by_its_count(e, run_id)
+    e.stopped_at(execution, {"name": "Slack post", "type": RUN_FOR_REAL["Slack post"][0]})
+    e.failures.failed[execution] = replace(e.failures.failed[execution], changed=ran)
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert said["retry"]["possible"] is False
+    assert said["safe_to_retry"] == f"No. {RETRY_UNCOUNTED}"
+    assert await e.orchestrator.retry(run_id, ALICE) == NotRetryable(RETRY_UNCOUNTED)
+    await e.tick(timedelta(seconds=3))
+    assert e.records.retries == [] and await e.outbox(RETRY) == []
+
+
+async def test_safety_a_retry_pressed_before_n8n_s_record_changed_is_checked_again(e: Engine):
+    run_id, execution = await stopped_at_the_write_kept_retryable(e)
+    await let_on_by_its_count(e, run_id)
+    e.stopped_at(execution, {"name": "Make the changes", "type": TYPE_OF["write"]})
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("acting")
+    e.stopped_at(execution, {"name": "Slack post", "type": RUN_FOR_REAL["Slack post"][0]})
+    e.failures.failed[execution] = replace(e.failures.failed[execution], changed=("Slack post",))
+
+    await e.tick(timedelta(seconds=3))
+
+    [row] = await e.outbox(RETRY)
+    assert (row["status"], row["last_error"]) == ("given_up", RETRY_UNCOUNTED)
+    assert e.records.retries == []
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"name": "Make the changes", "type": TYPE_OF["write"]},
+        {"name": "Check", "type": "n8n-nodes-base.if"},
+    ],
+    ids=["our-write", "changes-nothing"],
+)
+async def test_a_run_its_count_let_go_on_is_retried_where_no_change_is_made_again(
+    e: Engine, block: dict[str, Any]
+):
+    """Our write finds what an earlier try made, and n8n keeps the post as it ran."""
+    run_id, execution = await stopped_at_the_write_kept_retryable(e)
+    await let_on_by_its_count(e, run_id)
+    e.stopped_at(execution, block)
+    e.failures.failed[execution] = replace(e.failures.failed[execution], changed=("Slack post",))
+
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("acting")
+    await e.tick(timedelta(seconds=3))
+    assert e.records.retries == [execution]
+
+
 async def test_a_retry_at_the_write_that_carries_on_at_our_write_keeps_the_keyed_claim(
     e: Engine, postgres: PostgresUrls
 ):
@@ -1389,7 +1461,9 @@ async def test_safety_a_test_run_that_can_t_start_again_is_never_n8n_s_retry(e: 
     async with e.h.db.transaction("orchestration") as uow:
         record = await Store().load_run(uow, run_id, lock=True)
         assert record is not None and isinstance(record.state, Failed)
-        acting = replace(record.state, resume=ResumeAct(ProposalId("prop_1"), None, 1))
+        acting = replace(
+            record.state, resume=ResumeAct(ProposalId("prop_1"), ByDeploy(ALICE.user_id), 1)
+        )
         await Store().save_run(uow, record, acting)
 
     assert await e.orchestrator.retry(run_id, ALICE) == NotRetryable(TEST_STARTS_AGAIN)

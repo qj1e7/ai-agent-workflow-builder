@@ -12,9 +12,9 @@ import pytest
 
 from platform_api.builder.asked_steps import ask_steps, write_approvers
 from platform_api.builder.cards import VERSION_CHECKER, VERSION_CHECKER_ID
-from platform_api.builder.deploys import TWO_ASKED_WORDS, AskedWrite, described_writes, write_words
+from platform_api.builder.deploys import AskedWrite, described_writes, write_words
 from platform_api.builder.models import CardApprovalView, CardView
-from platform_api.builder.workflow_report import WAITS, EachRun, SetUp, workflow_report
+from platform_api.builder.workflow_report import EachRun, SetUp, workflow_report
 from platform_api.orchestration import AskStep, GuardedStep, asked_before_writes
 from tests.test_workflow_report import TEAM, fastapi
 
@@ -61,7 +61,7 @@ def test_the_deploy_record_says_the_removal_waits_for_two_approvers():
         AskedWrite(REMOVE, True, (), False, approvers=write_approvers(document)[REMOVE]),
         ask_steps(document),
     )
-    assert words == TWO_ASKED_WORDS == "waits for 2 Approvers on each run, one after the other"
+    assert words == "waits for 2 Approvers on each run, one after the other"
 
 
 def test_the_deploy_record_says_two_approvers_when_a_card_s_tool_needs_two_and_the_step_one():
@@ -79,7 +79,9 @@ def test_the_deploy_record_says_two_approvers_when_a_card_s_tool_needs_two_and_t
     [write] = described_writes(document, report)
 
     assert (write.block, write.approvers) == ("Create ticket", 2)
-    assert write_words(write, ask_steps(document)) == TWO_ASKED_WORDS
+    assert write_words(write, ask_steps(document)) == (
+        "waits for 2 Approvers on each run, one after the other"
+    )
     plain = workflow_report(SetUp("planner", document, {VERSION_CHECKER_ID: VERSION_CHECKER}), TEAM)
     assert [w.approvers for w in described_writes(document, plain)] == [1]
 
@@ -87,7 +89,11 @@ def test_the_deploy_record_says_two_approvers_when_a_card_s_tool_needs_two_and_t
 def test_the_draft_card_says_the_same_as_the_deploy_record():
     report = workflow_report(SetUp("n8n", access_review(), {}), TEAM)
     [removal] = [a for a in report.approves if a.block.text == REMOVE]
-    assert (removal.decides, removal.words) == (EachRun(2), WAITS[2])
+    assert removal.decides == EachRun(2)
+    assert removal.words == (
+        "Waits for two Approvers on each run, one after the other, who decide in the Portal. "
+        "Nobody who started the run or made the workflow can approve it."
+    )
 
 
 def test_safety_a_removal_some_path_reaches_without_the_step_is_not_asked():

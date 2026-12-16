@@ -882,7 +882,9 @@ async def test_a_fix_that_asks_more_approvers_shows_the_count_on_its_own_row(fix
     assert pressed.status_code == 202, pressed.text
     page = await fix_lab.page(pressed.json()["approval_id"])
     evidence = page["fix"]
-    assert evidence["approvers"] == [{"step": ASK, "before": 1, "after": 2}]
+    assert evidence["approvers"] == [
+        {"step": ASK, "before": 1, "after": 2, "above_before": None, "above_after": None}
+    ]
     assert page["approvers"] == 2, "who approves each run, as the fixed version asks"
     assert evidence["changes"] == []
     assert {c["check"]: c["passed"] for c in evidence["checks"]}["approvers_kept"] is True
