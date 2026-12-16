@@ -31,6 +31,7 @@ import { RunStage } from './RunStage'
 import { RunBody } from './RunBody'
 import { stoppedAt } from './stage'
 import { TroubleCard } from './TroubleCard'
+import { WhatChanged } from './WhatChanged'
 import { RunPill } from './RunPill'
 import { RunPlaceContext, type RunPlace } from './place'
 import { isFinished } from './runModel'
@@ -246,10 +247,14 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const at = stoppedAt(stations)
   const stoppedBelow = failure !== null && at !== null
   const checked = failure?.reason === 'LiveCheck' ? shown.liveCheck : null
+  /** A test run compares with nothing: only live runs say whether the workflow works. */
+  const sinceItWorked = run.test ? null : <WhatChanged runId={run.run_id} attempt={shown.chat.filter((item) => item.kind === 'retried').length} />
   const main = failure && checked ? (
     <DecisionArea label="Why it stopped">
       <RunPlaceContext.Provider value={place}>
-        <LiveCheckStop runId={run.run_id} useCaseId={run.use_case_id} stop={checked} check={useCase?.live_check ?? null} mayOpenN8n={mayOpenN8n} retryable={failure.retryable} operator={story.stopped.me?.operator === true} />
+        <LiveCheckStop runId={run.run_id} useCaseId={run.use_case_id} stop={checked} check={useCase?.live_check ?? null} mayOpenN8n={mayOpenN8n} retryable={failure.retryable} operator={story.stopped.me?.operator === true}>
+          {sinceItWorked}
+        </LiveCheckStop>
       </RunPlaceContext.Provider>
     </DecisionArea>
   ) : failure ? (
@@ -262,6 +267,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
           </div>
         </RunPlaceContext.Provider>
         <FixSection {...fixAsk} fix={shown.fix} loadedUpTo={loadedUpTo} />
+        {sinceItWorked}
       </TroubleCard>
     </DecisionArea>
   ) : requested ? (
