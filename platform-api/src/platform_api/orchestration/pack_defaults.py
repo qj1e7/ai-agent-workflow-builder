@@ -53,7 +53,7 @@ PACK: Mapping[str, tuple[Declared, ...]] = {
         Declared("body", ""),
         Declared("subject", ""),
     ),
-    "CUSTOM.wabAskForYes": (Declared("approvers", 1),),
+    "CUSTOM.wabAskForYes": (Declared("approvers", 1), Declared("askAbove", 0)),
     "CUSTOM.wabMakeApprovedChanges": (),
     "CUSTOM.wabTell": (Declared("where", "channel"), Declared("what", "result")),
     "CUSTOM.wabReportFailure": (),

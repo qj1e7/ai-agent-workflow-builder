@@ -64,6 +64,17 @@ export class AskForYes implements INodeType {
           { name: 'Two Approvers, One After the Other', value: 2 },
         ],
       },
+      {
+        // Only the deploy record's copy counts. Our API reads the number there, never from this block's call.
+        displayName: 'Ask Only Above',
+        name: 'askAbove',
+        type: 'number',
+        noDataExpression: true,
+        typeOptions: { minValue: 0, maxValue: 100, numberPrecision: 0 },
+        default: 0,
+        description:
+          'The number of records, from 1 to 100, a run can change with nobody asked. 0 asks on every run. A step our platform cannot count for asks on every run too.',
+      },
     ],
   };
 
@@ -77,6 +88,8 @@ export class AskForYes implements INodeType {
     const items = this.getInputData().map((item) => item.json);
     const answer = await callApi(this, 'calls/ask', { resume_url: resumeUrl, items });
     if (answer.status === 'nothing_to_change') return leaveBy('nothing_to_change', this.getInputData());
+    // The run holds no more records than the step's number, so nobody is asked and nothing waits.
+    if (answer.status === 'not_asked') return leaveBy('yes', this.getInputData());
     if (answer.status !== 'waiting' || !isToken(answer.request_id)) {
       throw new NodeOperationError(this.getNode(), 'Our platform gave an answer to the ask that this block does not know.');
     }
