@@ -450,12 +450,14 @@ test('the check can fail: a seeded overflow, a clipped label, an overlap, two un
 })
 
 const LONG_CROSS = 'Colour them by team and order them by how long each one has waited, oldest first, with the name of whoever reported it beside each one'
+/** The line over a drafted card once it is ready. The crosses and Ask the team show only while it is drafted, so nothing waits for them. */
+const WHAT_TO_CHECK = 'The Planner wasn’t sure about'
 const CARD_SHOTS: ReadonlySet<number> = new Set([1920, 1280, 900, 390])
 
 /**
- * Each state of the Planner's parts list, long crosses included, and the Left out line on a workflow's page (spec 6.5 and 7). Since
- * ADR 0057 a clause the rules can't read sends the task to the drafter, so the long cross and the part it can't do stand above a
- * drafted card, which asks its own questions.
+ * Each state of the Planner's answer, a long request included, and the Left out line on a workflow's page (spec 6.5 and 7). Since
+ * ADR 0057 a clause the rules can't read sends the task to the drafter, so the line that says what to check stands above a drafted
+ * card, which asks its own questions.
  */
 for (const width of WIDTHS) {
   test(`the parts list fits with ticks, a long cross, a question, a clash and the part I can do, and so does Left out, as an Operator at ${String(width)} px`, async ({ browser, backend }) => {
@@ -485,8 +487,8 @@ for (const width of WIDTHS) {
     }
     // Each state is ready once all its words show: a drafted card once it asks its first question.
     const states = [
-      ['a drafted card with ticks and a question, under long crosses', 'card', `Find bug tickets in MOCK with no update for 10 days and create one ticket that lists them. ${LONG_CROSS}.`, ['I can’t tell a ticket’s reporter yet.', 'How often should it run?']],
-      ['a drafted card under the part it can’t do, with Ask the team', 'part', 'Every Friday at 5pm, find tickets in MOCK with no update for 10 days that mention VPN and create one ticket that lists them', ['Ask the team', 'Who approves “Make the ticket” on each run?']],
+      ['a drafted card with a question, under a long line on what to check', 'card', `Find bug tickets in MOCK with no update for 10 days and create one ticket that lists them. ${LONG_CROSS}.`, [WHAT_TO_CHECK, 'How often should it run?']],
+      ['a drafted card under the part to check', 'part', 'Every Friday at 5pm, find tickets in MOCK with no update for 10 days that mention VPN and create one ticket that lists them', [WHAT_TO_CHECK, 'Who approves “Make the ticket” on each run?']],
       ['a watched software’s own time, its own release check', 'own-time', 'Watch LangGraph releases on the watchlist every Thursday at 7am', ['Thursday at 7:00']],
       ['a clash between two days', 'clash', 'Every Monday and Friday at 9am, find bug tickets in MOCK with no update for 10 days and create one ticket that lists them', ['Monday or Friday?']],
     ] as const

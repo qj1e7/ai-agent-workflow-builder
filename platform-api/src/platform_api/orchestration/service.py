@@ -2035,7 +2035,7 @@ class Orchestrator:
         posted = False
         if self._stop_cards is not None and detail is not None and isinstance(stop, Failed | Lost):
             if _cant_tell_yet(detail.retry) and row.attempt < len(self._retry.delays):
-                raise DispatchFailure("n8n can't say yet what the stopped run ran")
+                raise DispatchFailure("n8n can’t say yet what the stopped run ran")
             posted = await _through_channel(
                 self._stop_cards.post(detail.record, stop, detail.retry)
             )
