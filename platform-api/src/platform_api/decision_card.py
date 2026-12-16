@@ -4,6 +4,7 @@ The builder fills a deploy's rows and the orchestration context fills a run's. T
 order of the rows and every sentence the two share are here, so no place that draws a card writes
 a sentence of its own. Pure: it asks no model and reads no clock."""
 
+import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -12,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import Field, model_validator
 
-from platform_api.shared import listed, sentence
+from platform_api.shared import sentence
 from platform_api.wire import WireModel
 
 
@@ -41,12 +42,14 @@ type RowAbout = Literal[
 """What a row is about, in the order every card says them (ADR 0075, section 1)."""
 ROW_ORDER: Final[tuple[RowAbout, ...]] = get_args(RowAbout.__value__)
 
-type CardState = Literal["waiting", "approved", "declined", "ended"]
+type CardState = Literal["waiting", "approved", "declined", "ended", "invalid"]
+"""`invalid` is a request whose recorded answers can't count, so nobody can approve it."""
 TAGS: Final[dict[CardState, str]] = {
     "waiting": "Waiting for approval",
     "approved": "Approved",
     "declined": "Declined",
     "ended": "Ended",
+    "invalid": "Can’t be approved",
 }
 AI_SUMMARY: Final = "AI summary, to help you read"
 
@@ -82,8 +85,8 @@ class DecisionCard(WireModel):
         "it waits for its first answer, when the tag says it."
     )
     late_press: DecisionLine | None = Field(
-        description="What to say to someone who answers from a page left open after it was "
-        "decided or ended. Null while it waits."
+        description="What to say to someone who answers from a page left open after it stopped "
+        "waiting. Null while it waits."
     )
 
     @model_validator(mode="after")
@@ -94,9 +97,47 @@ class DecisionCard(WireModel):
         return self
 
 
+THEIRS_LIMIT: Final = 300
+"""The most characters of one piece we didn't write, as on today's Teams cards."""
+UNSEEN: Final = "\ufffd"
+"""Stands where characters a reader can't see were taken out."""
+_DRAWN_AS_NOTHING: Final = frozenset(
+    "\u034f\u115f\u1160\u17b4\u17b5\u180b\u180c\u180d\u180f\u2800\u3164\uffa0"
+)
+
+
 def theirs(text: str) -> DecisionPiece:
-    """Text code didn't write, or a sentence that holds some."""
-    return DecisionPiece(text=text, ours=False)
+    """Text code didn't write, or a sentence that holds some, as one short line. White space is
+    one space, as a screen draws it. Characters that draw as nothing or turn the line around show
+    as `UNSEEN`, and a long text ends in an ellipsis, so neither reads as another name. The
+    approval page must keep the whole text below the card.
+
+    Markdown stays as it was typed, because a card gives it no meaning. So the app must draw a
+    piece as a text node, never as HTML or markdown. Teams reads basic markdown in its text
+    fields, so there a piece that isn't ours may go only in a `TextRun`, with its links broken by
+    `inert` (ADR 0036)."""
+    said: list[str] = []
+    for c in " ".join(text.split()):
+        if not _unseen(c):
+            said.append(c)
+        elif c == "\ufe0f" and said and unicodedata.category(said[-1]) == "So":
+            continue  # It only asks for the colour drawing of the same symbol.
+        elif said[-1:] != [UNSEEN]:
+            said.append(UNSEEN)
+    shown = "".join(said) or (UNSEEN if text else "")
+    if len(shown) > THEIRS_LIMIT:
+        shown = shown[: THEIRS_LIMIT - 1].rstrip() + "…"
+    return DecisionPiece(text=shown, ours=False)
+
+
+def _unseen(c: str) -> bool:
+    """A control, a direction mark, a zero-width character, or another that draws as nothing."""
+    return (
+        unicodedata.category(c).startswith("C")
+        or c in _DRAWN_AS_NOTHING
+        or "\ufe00" <= c <= "\ufe0f"
+        or "\U000e0100" <= c <= "\U000e01ef"
+    )
 
 
 def opening(name: str) -> DecisionPiece:
@@ -117,6 +158,17 @@ def line(*parts: str | DecisionPiece) -> DecisionLine:
         else:
             said.append(piece)
     return said
+
+
+def each(names: Sequence[str], last: Literal["and", "or"] = "and") -> DecisionLine:
+    """Names as English lists them, each a piece of its own, so a long one is cut alone and never
+    hides the next."""
+    said: list[str | DecisionPiece] = []
+    for at, name in enumerate(names):
+        if at:
+            said.append(f" {last} " if at == len(names) - 1 else ", ")
+        said.append(theirs(name))
+    return line(*said)
 
 
 def row(about: RowAbout, label: str, lines: Iterable[DecisionLine]) -> list[DecisionRow]:
@@ -167,7 +219,13 @@ class EndedUnanswered:
     """How it ended, then that nothing happened."""
 
 
-type Standing = Waiting | SaidYes | SaidNo | EndedUnanswered
+@dataclass(frozen=True)
+class CantCount:
+    why: str
+    """Why its recorded answers can't count."""
+
+
+type Standing = Waiting | SaidYes | SaidNo | EndedUnanswered | CantCount
 """How the gate's rules read the request, never worked out again here."""
 
 type Asks = Literal["deploy", "run"]
@@ -207,12 +265,16 @@ def own_work(names: Sequence[str]) -> DecisionLine:
     """Who can't decide it. `names` are the request's parties, each once."""
     if not names:
         return []
-    return line(opening(listed(names)), " can’t decide, because it is their own work.")
+    others = each(names)[1:]
+    return line(opening(names[0]), *others, " can’t decide, because it is their own work.")
 
 
 def approved_first(request: Request) -> DecisionLine:
-    """Who approved a request that needs two, and when. Empty before the first yes."""
+    """Who approved a request that needs two, and when. Empty before the first yes, and for a
+    request whose answers can't count."""
     if request.needs < 2 or not request.answers or not request.answers[0].approves:
+        return []
+    if isinstance(request.standing, CantCount):
         return []
     first = request.answers[0]
     return line(opening(first.by), f" approved it first, {request.when(first.at)}.")
@@ -222,17 +284,16 @@ def decision_card(
     title: DecisionLine, rows: Iterable[DecisionRow], request: Request, found: str = ""
 ) -> DecisionCard:
     """The card, with what every request says alike: until when, and where it stands."""
-    until = (
-        []
-        if request.expires_at is None
-        else [line(f"{moment(request.expires_at, request.zone)}. {UNANSWERED[request.asks]}")]
-    )
     state = _state(request.standing)
+    until: DecisionLine = []
+    if request.expires_at is not None:
+        then = f" {UNANSWERED[request.asks]}" if state == "waiting" else ""
+        until = line(f"{moment(request.expires_at, request.zone)}.{then}")
     return DecisionCard(
         title=title,
         state=state,
         tag=TAGS[state],
-        rows=[*rows, *row("until", "Until", until)],
+        rows=[*rows, *row("until", "Until", [until])],
         ai_summary=AiSummary(text=found) if found.strip() else None,
         stands=_stands(request),
         late_press=_late_press(request),
@@ -249,6 +310,8 @@ def _state(standing: Standing) -> CardState:
             return "declined"
         case EndedUnanswered():
             return "ended"
+        case CantCount():
+            return "invalid"
 
 
 def _by(request: Request, answer: GateAnswer, before: str) -> DecisionLine:
@@ -274,6 +337,12 @@ def _stands(request: Request) -> DecisionLine:
         case EndedUnanswered(how):
             first = approved_first(request)
             return line(*first, " " if first else "", *how)
+        case CantCount(why):
+            return _cant_be_approved(why)
+
+
+def _cant_be_approved(why: str) -> DecisionLine:
+    return line(f"It can’t be approved. {why} Ask a maintainer.")
 
 
 def _late_press(request: Request) -> DecisionLine | None:
@@ -287,3 +356,5 @@ def _late_press(request: Request) -> DecisionLine | None:
             return line(opening(last.by), f" {did} this {when}. {PRESS_CHANGED_NOTHING}")
         case EndedUnanswered(how):
             return line(*how, f" {PRESS_CHANGED_NOTHING}")
+        case CantCount(why):
+            return line(*_cant_be_approved(why), f" {PRESS_CHANGED_NOTHING}")

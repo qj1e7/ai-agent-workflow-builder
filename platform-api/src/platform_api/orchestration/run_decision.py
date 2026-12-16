@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from platform_api.decision_card import (
     NOBODY_ANSWERED,
     NOTHING_HAPPENED,
+    CantCount,
     DecisionCard,
     DecisionLine,
     EndedUnanswered,
@@ -23,6 +24,7 @@ from platform_api.decision_card import (
     approved_first,
     counted,
     decision_card,
+    each,
     line,
     moment,
     opening,
@@ -34,6 +36,7 @@ from platform_api.orchestration.approvals import (
     ApprovalStatus,
     Approved,
     Closed,
+    DecisionFault,
     Declined,
     Ended,
     Invalid,
@@ -59,7 +62,6 @@ from platform_api.orchestration.runs import (
     records_words,
 )
 from platform_api.orchestration.step_counts import records_held
-from platform_api.shared import either, listed
 
 READ_SHOWN: Final = 3
 """The items a card shows of what the run read. The approval page shows them all."""
@@ -76,6 +78,12 @@ ENDED: Final[dict[Ended, str]] = {
     Ended.CLOSED: "Closed by an update before an answer.",
     Ended.WITHDRAWN: "Withdrawn before an answer.",
     Ended.DEPLOY_ENDED: "Cancelled before an answer.",
+}
+CANT_COUNT: Final[dict[DecisionFault, str]] = {
+    DecisionFault.CONFLICTING_DECISIONS: "Two different answers are recorded for one step.",
+    DecisionFault.STALE_DIGEST: "An answer on record is for a different version of the request.",
+    DecisionFault.OWN_WORK: "Someone answered it who can’t decide, because it is their own work.",
+    DecisionFault.SAME_PERSON_TWICE: "The same person answered twice.",
 }
 
 
@@ -135,8 +143,10 @@ def run_card(run: RunAsked) -> DecisionCard:
 
 def _standing(run: RunAsked) -> Standing:
     match run.status:
-        case Open() | Invalid():
+        case Open():
             return Waiting()
+        case Invalid(fault):
+            return CantCount(CANT_COUNT[fault])
         case Approved():
             return SaidYes(_since(run.run))
         case Declined():
@@ -170,7 +180,7 @@ def _written(written: tuple[WriteDone, ...]) -> DecisionLine:
     if not written:
         return line("Changed nothing.")
     did = "created" if all(w.operation == "create_ticket" for w in written) else "written"
-    return line(theirs(listed([w.external_reference for w in written])), f" {did}.")
+    return line(*each([w.external_reference for w in written]), f" {did}.")
 
 
 def _asked_by(run: RunAsked) -> Iterable[DecisionLine]:
@@ -203,17 +213,17 @@ def _records(run: RunAsked) -> DecisionLine:
 def _not_checked(run: RunAsked) -> DecisionLine:
     if not run.not_checked:
         return []
-    return line("The run couldn’t check ", theirs(listed(run.not_checked)), ".")
+    return line("The run couldn’t check ", *each(run.not_checked), ".")
 
 
 def _who_decides(run: RunAsked, request: Request) -> Iterable[DecisionLine]:
     if len(run.steps) > 1:
         yield line(TWO_APPROVE)
         for number, step in enumerate(run.steps, 1):
-            who = theirs(either(step.who)) if step.who else "any Approver"
-            yield line(f"{number}. ", theirs(step.label), ": ", who, ".")
+            who = each(step.who, "or") if step.who else line("any Approver")
+            yield line(f"{number}. ", theirs(step.label), ": ", *who, ".")
     else:
         yield line(NOTHING_WRITTEN_UNTIL if run.changes else WAITS_FOR_ONE)
         for step in run.steps:
-            yield line(theirs(either(step.who)), ".") if step.who else line(ANY_APPROVER)
+            yield line(*each(step.who, "or"), ".") if step.who else line(ANY_APPROVER)
     yield approved_first(request)

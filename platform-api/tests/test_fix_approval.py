@@ -1658,9 +1658,11 @@ async def test_an_answered_hand_back_shows_the_platform_s_own_cause_not_the_refu
     fix_lab.places.places[("repository", REPO)] = Named(REPO, REPO)
     pressed = await fix_lab.deploy(fix_id)
     assert pressed.status_code == 202, pressed.text
-    evidence = (await fix_lab.page(pressed.json()["approval_id"]))["fix"]
-    assert evidence["cause"] == explain_failure(stopped).likely_cause
-    assert evidence["failed_part"] == [READ]
+    page = await fix_lab.page(pressed.json()["approval_id"])
+    assert page["fix"]["cause"] == explain_failure(stopped).likely_cause
+    assert page["fix"]["failed_part"] == [READ]
+    answer = "Carol answered the question, and the platform made the change from the answer."
+    assert answer in card_lines(page, "asked_by")
 
 
 async def test_a_draft_is_kept_as_refused_only_while_nothing_was_stored(fix_lab: FixLab):

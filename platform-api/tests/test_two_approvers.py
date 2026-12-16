@@ -142,8 +142,28 @@ async def test_the_card_says_where_a_request_for_two_stands_and_keeps_its_lines(
         "Approved by Bob then, then by Alice then."
         " Deployed to live. The check passed, so it’s live."
     )
-    kept = [row for row in done["card"]["rows"] if row["about"] != "who_decides"]
-    assert kept == [row for row in asked["card"]["rows"] if row["about"] != "who_decides"]
+    moves_on = ("who_decides", "until")
+    kept = [row for row in done["card"]["rows"] if row["about"] not in moves_on]
+    assert kept == [row for row in asked["card"]["rows"] if row["about"] not in moves_on]
+
+
+async def test_the_card_of_a_request_whose_yes_cant_count_never_says_it_waits(
+    lab: Lab, postgres: PostgresUrls
+):
+    view = await sent(lab, deletes())
+    approval = await approval_of(lab, view)
+    assert (await lab.approve(approval, "bob")).status_code == 201
+    with psycopg.connect(postgres.owner) as conn:
+        conn.execute('UPDATE orchestration.setup_requests SET parties = \'["bob", "carol"]\'')
+
+    shown = await lab.call("alice", "GET", f"/api/v1/deploy-approvals/{approval}")
+
+    card = shown.json()["card"]
+    assert (card["state"], card["tag"]) == ("invalid", "Can’t be approved")
+    assert line_text(card["stands"]) == (
+        "It can’t be approved. Someone answered it who can’t decide, because it is their own"
+        " work. Ask a maintainer."
+    )
 
 
 async def test_any_other_version_still_needs_one(lab: Lab):

@@ -122,7 +122,7 @@
             "ours": false
           },
           {
-            "text": ".",
+            "text": ", account not recorded.",
             "ours": true
           }
         ],
@@ -187,12 +187,6 @@
           },
           {
             "text": "\u201d changes something.",
-            "ours": true
-          }
-        ],
-        [
-          {
-            "text": "Nothing looks risky.",
             "ours": true
           }
         ]

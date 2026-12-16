@@ -633,7 +633,7 @@
               "ours": false
             },
             {
-              "text": ".",
+              "text": ", account not recorded.",
               "ours": true
             }
           ],
@@ -683,7 +683,7 @@
         "lines": [
           [
             {
-              "text": "Nothing looks risky.",
+              "text": "Its risk level isn\u2019t recorded.",
               "ours": true
             }
           ]
@@ -713,7 +713,7 @@
         "lines": [
           [
             {
-              "text": "Thursday 19 Nov at 09:03. If nobody answers by then, nothing goes live.",
+              "text": "Thursday 19 Nov at 09:03.",
               "ours": true
             }
           ]

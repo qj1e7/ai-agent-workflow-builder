@@ -657,6 +657,32 @@
         ]
       },
       {
+        "about": "happens",
+        "label": "Systems",
+        "lines": [
+          [
+            {
+              "text": "GitHub",
+              "ours": false
+            },
+            {
+              "text": ": address and account not recorded.",
+              "ours": true
+            }
+          ],
+          [
+            {
+              "text": "Jira",
+              "ours": false
+            },
+            {
+              "text": ": address and account not recorded.",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
         "about": "changed",
         "label": "What changed",
         "lines": [
@@ -674,7 +700,7 @@
         "lines": [
           [
             {
-              "text": "Nothing looks risky.",
+              "text": "Its risk level isn\u2019t recorded.",
               "ours": true
             }
           ]

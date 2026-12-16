@@ -187,6 +187,7 @@ from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, jso
 from platform_api.decision_card import GateAnswer
 from platform_api.legacy_words import BUILT_IN_N8N_BEFORE
 from platform_api.orchestration import (
+    CANT_COUNT,
     CONFLUENCE_PAGE,
     DECLINE_REASONS,
     GITHUB_RELEASES,
@@ -206,6 +207,7 @@ from platform_api.orchestration import (
     DrafterFacts,
     Ended,
     HeldCopyOut,
+    Invalid,
     KeyPasted,
     KnownOptions,
     ListedWorkflow,
@@ -2050,6 +2052,9 @@ class DraftedWorkflows:
                     for d in state.decisions
                 ),
                 zone=ZoneInfo(self._zone),
+                cant_count=CANT_COUNT[state.status.fault]
+                if isinstance(state.status, Invalid)
+                else None,
             ),
         )
 

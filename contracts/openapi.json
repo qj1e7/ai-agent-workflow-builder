@@ -3673,7 +3673,8 @@
           "waiting",
           "approved",
           "declined",
-          "ended"
+          "ended",
+          "invalid"
         ],
         "type": "string"
       },
@@ -5496,7 +5497,7 @@
                 "type": "null"
               }
             ],
-            "description": "What to say to someone who answers from a page left open after it was decided or ended. Null while it waits."
+            "description": "What to say to someone who answers from a page left open after it stopped waiting. Null while it waits."
           },
           "rows": {
             "description": "Always in this order. A row with nothing to say is left out.",

@@ -21,6 +21,7 @@ from platform_api.builder.fixes import FIX_NAME, IN_SHORT, OF_A_CHANGE
 from platform_api.builder.redeploys import SAME_VERSION
 from platform_api.builder.sweep import what_moved
 from platform_api.contracts.decision_card_stories import DEPLOYS, RUNS, STATES, cards
+from platform_api.contracts.drafted_stories import READS_ONLY
 from platform_api.decision_card import (
     ROW_ORDER,
     DecisionCard,
@@ -28,8 +29,9 @@ from platform_api.decision_card import (
     DecisionRow,
     RowAbout,
     line,
+    theirs,
 )
-from platform_api.orchestration.approvals import Closed, Ended
+from platform_api.orchestration.approvals import Closed, DecisionFault, Ended, Invalid
 from platform_api.orchestration.dispatch import ApprovalNotice, SetUpNotice
 from platform_api.orchestration.run_decision import RunAsked, run_card
 from platform_api.orchestration.runs import Counted
@@ -197,6 +199,36 @@ def test_a_deploy_that_ended_first_says_why_and_never_that_it_went_live():
     )
 
 
+@pytest.mark.parametrize("story", sorted(cards()))
+def test_only_a_card_that_waits_says_what_happens_if_nobody_answers(story: str):
+    card = cards()[story]
+    [until] = lines(card, "until")
+    assert until.startswith("Wednesday 16 Dec at 10:00.")
+    assert ("If nobody answers by then" in until) == (card.state == "waiting")
+
+
+CANT_COUNT = {
+    DecisionFault.CONFLICTING_DECISIONS: "Two different answers are recorded for one step.",
+    DecisionFault.STALE_DIGEST: "An answer on record is for a different version of the request.",
+    DecisionFault.OWN_WORK: "Someone answered it who can’t decide, because it is their own work.",
+    DecisionFault.SAME_PERSON_TWICE: "The same person answered twice.",
+}
+
+
+@pytest.mark.parametrize("fault", DecisionFault)
+def test_a_request_whose_answers_cant_count_never_reads_as_waiting(fault: DecisionFault):
+    facts, asked = DEPLOYS["draft.one-of-two"]
+    run = replace(RUNS["run.one-of-two"], status=Invalid(fault))
+    deploy = replace(asked, cant_count=CANT_COUNT[fault])
+    for card in (run_card(run), deploy_card(facts, deploy)):
+        assert (card.state, card.tag) == ("invalid", "Can’t be approved")
+        said = f"It can’t be approved. {CANT_COUNT[fault]} Ask a maintainer."
+        assert text(card.stands) == said
+        assert card.late_press is not None
+        assert text(card.late_press) == f"{said} Your press changed nothing."
+        assert "approved it first" not in in_code(card)
+
+
 # What a deploy's card says
 
 
@@ -241,10 +273,64 @@ def test_a_practice_copy_and_a_teams_flow_are_said_in_words_with_no_address():
     said = lines(deploy_card(facts.model_copy(update={"systems": systems}), asked), "happens")
     assert said[-3:] == [
         "Jira: a practice copy, not your real Jira.",
-        "Slack: not connected yet.",
+        "Slack: address and account not recorded.",
         flow,
     ]
     assert not any("http" in words for words in said)
+
+
+def test_an_address_or_an_account_the_record_lacks_is_said():
+    facts, asked = DEPLOYS["draft.waiting"]
+    systems = [
+        DeploySystemView(system="GitHub", address="https://api.github.com", account=None),
+        DeploySystemView(system="Slack", address=None, account=None),
+        DeploySystemView(system="Jira", address=None, account="ops@acme.test"),
+    ]
+    said = lines(deploy_card(facts.model_copy(update={"systems": systems}), asked), "happens")
+    assert said[-3:] == [
+        "GitHub: https://api.github.com, account not recorded.",
+        "Slack: address and account not recorded.",
+        "Jira: address not recorded, account ops@acme.test.",
+    ]
+
+
+def test_a_record_with_no_systems_says_they_are_not_recorded():
+    facts, asked = DEPLOYS["draft.waiting"]
+    bare = facts.model_copy(update={"systems": []})
+    [systems] = [r for r in deploy_card(bare, asked).rows if r.label == "Systems"]
+    assert [text(said) for said in systems.lines] == [
+        "GitHub: address and account not recorded.",
+        "Jira: address and account not recorded.",
+    ]
+    report = facts.report.model_copy(update={"touches": []})
+    none = deploy_card(bare.model_copy(update={"report": report}), asked)
+    assert "No system is recorded for it." in lines(none, "happens")
+
+
+def test_a_moved_system_says_when_its_account_is_not_known():
+    facts, asked = DEPLOYS["again.waiting"]
+    assert facts.again is not None
+    [moved] = facts.again.moved
+    unknown = moved.model_copy(update={"was_address": None, "was_account": None, "account": None})
+    again = facts.again.model_copy(update={"moved": [unknown]})
+    said = lines(deploy_card(facts.model_copy(update={"again": again}), asked), "changed")
+    assert said[0] == (
+        "Jira: was address and account not recorded, now https://acme-new.atlassian.net,"
+        " account not known."
+    )
+
+
+@pytest.mark.parametrize("who", ["Dan", None])
+def test_a_fix_made_from_a_persons_answer_says_who_answered(who: str | None):
+    facts, asked = DEPLOYS["fix.waiting"]
+    assert facts.fix is not None
+    fix = facts.fix.model_copy(update={"made_by": "person", "answered_by": who})
+    said = lines(deploy_card(facts.model_copy(update={"fix": fix}), asked), "asked_by")
+    assert (
+        f"{who or 'A person'} answered the question, and the platform made the change from the"
+        " answer."
+    ) in said
+    assert not any("answered the question" in s for s in lines(cards()["fix.waiting"], "asked_by"))
 
 
 def test_what_changed_is_each_difference_the_fix_or_the_system_that_moved():
@@ -287,6 +373,30 @@ def test_high_risk_names_each_reason_then_each_note():
     assert "Nothing looks risky." not in said
     notes = [flag for flag in facts.report.flags if flag.clears == "note"]
     assert all(any(note.why in words for words in said) for note in notes)
+
+
+def test_nothing_looks_risky_is_said_only_of_a_version_that_only_reads_and_reports():
+    facts, asked = DEPLOYS["draft.waiting"]
+    assert facts.report.risky == 0 and facts.needs is not None and facts.needs.level == "normal"
+    assert lines(cards()["draft.waiting"], "risk") == [
+        "Normal risk.",
+        "“Create ticket” changes something.",
+    ]
+    reads = facts.model_copy(update={"needs": READS_ONLY})
+    assert lines(deploy_card(reads, asked), "risk") == [
+        "It only reads and reports.",
+        "Nothing looks risky.",
+    ]
+    two = facts.approval.model_copy(update={"approvers": 2})
+    assert "Nothing looks risky." not in lines(
+        deploy_card(reads.model_copy(update={"approval": two}), asked), "risk"
+    )
+
+
+def test_a_request_with_no_risk_level_on_record_says_so():
+    facts, asked = DEPLOYS["draft.one-of-two"]
+    unknown = facts.model_copy(update={"needs": None})
+    assert lines(deploy_card(unknown, asked), "risk") == ["Its risk level isn’t recorded."]
 
 
 def test_a_version_that_asks_every_time_says_so_whatever_the_number():
@@ -421,6 +531,43 @@ def test_a_name_and_a_ticket_from_outside_are_never_our_words():
         assert sum(HOSTILE in piece for piece in outside(card)) >= times
         said = [card.title, *(one for row in card.rows for one in row.lines), card.stands]
         assert not [p.text for one in said for p in one if p.ours and "evil" in p.text]
+
+
+@pytest.mark.parametrize(
+    ("raw", "shown"),
+    [
+        ("Release\r\n  check\u2028", "Release check"),
+        ("Bob\u202e\u2066 eciv", "Bob\ufffd eciv"),
+        ("Bob\u200b", "Bob\ufffd"),
+        ("Bob\x00\x1b", "Bob\ufffd"),
+        ("Bob\u3164", "Bob\ufffd"),
+        ("Bob\ufe0f", "Bob\ufffd"),
+        ("\u2699\ufe0f Release check", "\u2699 Release check"),
+        ("Zoë 陈 (ops) **x**", "Zoë 陈 (ops) **x**"),
+        ("Bob\u180b", "Bob\ufffd"),
+        ("  \n ", "\ufffd"),
+        ("a" * 300, "a" * 300),
+        ("a" * 301, "a" * 299 + "…"),
+    ],
+)
+def test_text_from_outside_is_one_short_line_with_a_sign_where_it_was_cleaned(raw: str, shown: str):
+    assert theirs(raw).text == shown
+
+
+def test_a_long_hostile_name_stays_one_short_line_in_every_place():
+    name = f"Bob\n\u202e\u200b**Approved**{'x' * 3000}"
+    facts, asked = DEPLOYS["draft.declined"]
+    card = deploy_card(
+        facts, replace(asked, name=name, whose=name, parties=(name, "Carol"), answers=asked.answers)
+    )
+    said = outside(card)
+    assert all(len(piece) <= 300 for piece in said)
+    assert not any(c in in_code(card) for c in "\r\u202e\u200b")
+    assert sum(piece.startswith("Bob \ufffd**Approved**x") for piece in said) == 3
+    assert text(card.title).endswith("…")
+    assert lines(card, "asked_by")[-1].endswith(
+        "… and Carol can’t decide, because it is their own work."
+    )
 
 
 # The card has each line today's two Teams cards have

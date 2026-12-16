@@ -86,13 +86,6 @@ def listed(items: Sequence[str]) -> str:
     return ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def either(items: Sequence[str]) -> str:
-    """Items of which one will do: "a", "a or b", "a, b or c"."""
-    if len(items) <= 1:
-        return "".join(items)
-    return ", ".join(items[:-1]) + " or " + items[-1]
-
-
 def would_run_for_real(blocks: list[str]) -> str:
     """Why a test run did not start: these blocks have no pinned output, so n8n would run them
     for real. The platform pins each in every version it lays out or reads back, before it is

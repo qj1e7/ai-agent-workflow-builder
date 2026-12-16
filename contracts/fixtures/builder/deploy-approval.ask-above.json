@@ -600,7 +600,7 @@
               "ours": false
             },
             {
-              "text": ".",
+              "text": ", account not recorded.",
               "ours": true
             }
           ]
@@ -622,6 +622,12 @@
         "about": "risk",
         "label": "Risk",
         "lines": [
+          [
+            {
+              "text": "Its risk level isn\u2019t recorded.",
+              "ours": true
+            }
+          ],
           [
             {
               "text": "Does something the checker can\u2019t describe, in \u201c",

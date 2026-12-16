@@ -16,12 +16,13 @@ from platform_api.builder.drafted_views import (
     FixApproversView,
     FixEvidenceView,
 )
-from platform_api.builder.explain import ExplainFlag, ExplainTouch, Segment, WorkflowExplained
-from platform_api.builder.models import DeployNeedsView, RiskReasonView
+from platform_api.builder.explain import ExplainFlag, ExplainTouch, Segment
+from platform_api.builder.models import RiskReasonView
 from platform_api.builder.workflow_report import NAMES_ITS_BLOCKS
 from platform_api.decision_card import (
     NOBODY_ANSWERED,
     NOTHING_HAPPENED,
+    CantCount,
     DecisionCard,
     DecisionLine,
     DecisionRow,
@@ -35,6 +36,7 @@ from platform_api.decision_card import (
     approved_first,
     counted,
     decision_card,
+    each,
     line,
     moment,
     opening,
@@ -49,13 +51,14 @@ from platform_api.orchestration import (
     RiskLevel,
     ended_words,
 )
-from platform_api.shared import listed, sentence
+from platform_api.shared import sentence
 
 FOR_A_STOPPED_RUN: Final = "A fix for a run that stopped."
 SAME_VERSION: Final = "The workflow itself didn’t change."
 NEW_WORKFLOW: Final = "New workflow."
 NO_VALUE_CHANGED: Final = "No value changed."
-NOT_CONNECTED: Final = "not connected yet"
+NO_SYSTEM: Final = "No system is recorded for it."
+NO_RISK_LEVEL: Final = "Its risk level isn’t recorded."
 NOTHING_RISKY: Final = "Nothing looks risky."
 BEING_DEPLOYED: Final = "It’s being deployed to live now."
 DEPLOYED: Final = "Deployed to live. The check passed, so it’s live."
@@ -80,6 +83,8 @@ class DeployAsked:
     """Everyone whose own work it is, so who can't decide it."""
     answers: tuple[GateAnswer, ...]
     zone: ZoneInfo
+    cant_count: str | None = None
+    """Why its recorded answers can't count. None for a request the gate can read."""
 
 
 def with_card(facts: DeployApprovalFacts, asked: DeployAsked) -> DeployApprovalView:
@@ -93,7 +98,7 @@ def deploy_card(facts: DeployApprovalFacts, asked: DeployAsked) -> DecisionCard:
         expires_at=facts.approval.expires_at,
         needs=facts.approval.approvers,
         answers=asked.answers,
-        standing=_standing(facts),
+        standing=_standing(facts) if asked.cant_count is None else CantCount(asked.cant_count),
         zone=asked.zone,
     )
     return decision_card(
@@ -105,7 +110,7 @@ def deploy_card(facts: DeployApprovalFacts, asked: DeployAsked) -> DecisionCard:
             *row("asked_by", "Asked by", _asked_by(facts, asked)),
             *_happens(facts),
             *row("changed", "What changed", _changed(facts)),
-            *row("risk", "Risk", _risk(facts.needs, facts.report)),
+            *row("risk", "Risk", _risk(facts)),
             *row("records", "Records", [_records(facts)]),
             *row("who_decides", "Who decides", _who_decides(request)),
         ],
@@ -158,6 +163,11 @@ def _asked_by(facts: DeployApprovalFacts, asked: DeployAsked) -> Iterable[Decisi
         yield line(opening(facts.change.made_by), " made the change in n8n.")
     if facts.fix is not None:
         yield line(opening(facts.fix.asked_by), " asked for the fix.")
+        if facts.fix.made_by == "person":
+            yield line(
+                opening(facts.fix.answered_by or "a person"),
+                " answered the question, and the platform made the change from the answer.",
+            )
     if asked.whose is not None:
         yield line("It is ", theirs(asked.whose), "’s workflow.")
     yield own_work(asked.parties)
@@ -169,12 +179,12 @@ def _happens(facts: DeployApprovalFacts) -> list[DecisionRow]:
     report = facts.report
     glance = [(r.label, r.said) for r in report.glance] or [("Does", report.summary)]
     systems: list[DecisionLine] = []
-    for said in map(_system, facts.systems):
+    for said in map(_system, facts.systems or _unrecorded(report.touches)):
         if said not in systems:
             systems.append(said)
     return [
         *(r for label, said in glance for r in row("happens", label, [_words(said)])),
-        *row("happens", "Systems", systems),
+        *row("happens", "Systems", systems or [line(NO_SYSTEM)]),
     ]
 
 
@@ -182,21 +192,36 @@ def _words(said: Iterable[Segment]) -> DecisionLine:
     return line(*(theirs(s.text) if s.quoted else s.text for s in said))
 
 
+def _unrecorded(touches: Iterable[ExplainTouch]) -> list[DeploySystemView]:
+    """The systems the version uses, for a deploy record that describes none."""
+    return [
+        DeploySystemView(system=t.system, address=None, account=None)
+        for t in touches
+        if t.system is not None
+    ]
+
+
 def _system(system: DeploySystemView) -> DecisionLine:
     if system.said is not None:
         return line(theirs(system.said))
     if system.practice:
-        where = line("a practice copy, not your real ", theirs(system.system), ".")
-    elif system.address is None:
-        where = line(f"{NOT_CONNECTED}.")
+        where = line("a practice copy, not your real ", theirs(system.system))
     else:
-        where = line(*_place(system.address, system.account), ".")
-    return line(theirs(system.system), ": ", *where)
+        where = _place(system.address, system.account, "not recorded")
+    return line(theirs(system.system), ": ", *where, ".")
 
 
-def _place(address: str | None, account: str | None) -> DecisionLine:
-    where = theirs(address) if address is not None else "no address"
-    return line(where, *(() if account is None else (" as ", theirs(account))))
+def _place(address: str | None, account: str | None, missing: str) -> DecisionLine:
+    """Where a system is and who the platform signs in as, with what is missing said."""
+    match address, account:
+        case None, None:
+            return line(f"address and account {missing}")
+        case None, str(who):
+            return line(f"address {missing}, account ", theirs(who))
+        case str(where), None:
+            return line(theirs(where), f", account {missing}")
+        case str(where), str(who):
+            return line(theirs(where), " as ", theirs(who))
 
 
 def _changed(facts: DeployApprovalFacts) -> Iterable[DecisionLine]:
@@ -214,9 +239,9 @@ def _moved(again: AgainEvidenceView) -> Iterable[DecisionLine]:
         yield line(
             theirs(moved.system),
             ": was ",
-            *_place(moved.was_address, moved.was_account),
+            *_place(moved.was_address, moved.was_account, "not recorded"),
             ", now ",
-            *_place(moved.address, moved.account),
+            *_place(moved.address, moved.account, "not known"),
             ".",
         )
     yield line(SAME_VERSION)
@@ -253,14 +278,17 @@ def _approvers(step: FixApproversView) -> DecisionLine:
     return line("“", theirs(step.step), f"” asked {before}, and now asks {after}.")
 
 
-def _risk(needs: DeployNeedsView | None, report: WorkflowExplained) -> Iterable[DecisionLine]:
+def _risk(facts: DeployApprovalFacts) -> Iterable[DecisionLine]:
+    needs, report = facts.needs, facts.report
     level = None if needs is None else needs.level
-    if needs is not None and level is not None:
+    if needs is None or level is None:
+        yield line(NO_RISK_LEVEL)
+    else:
         yield line(RISK[level])
         yield from map(_reason, needs.reasons)
     yield _not_connected(report.touches)
     yield from (_note(flag) for flag in report.flags if flag.clears == "note")
-    if report.risky == 0 and level != "high":
+    if level == "reads_and_reports" and report.risky == 0 and facts.approval.approvers < 2:
         yield line(NOTHING_RISKY)
 
 
@@ -280,7 +308,7 @@ def _not_connected(touches: Iterable[ExplainTouch]) -> DecisionLine:
     systems = list(dict.fromkeys(str(t.system) for t in gone))
     verb = "post" if all(t.action == "posts" for t in gone) else "change"
     return line(
-        theirs(listed(systems)),
+        *each(systems),
         f" {'isn’t' if len(systems) == 1 else 'aren’t'} connected, so it won’t {verb} anything"
         " there yet.",
     )
