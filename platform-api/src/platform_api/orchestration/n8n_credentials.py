@@ -76,7 +76,7 @@ MAKE_AGAIN = timedelta(hours=1)
 TEST_DAILY = timedelta(days=1)
 """How often the sweep tests each key again, so Settings, Systems says whether it still works."""
 TEST_AGAIN = timedelta(hours=1)
-"""How soon the sweep tests a key again when its daily test found nothing out, so a system that
+"""How soon the sweep tests a key again when its last test found nothing out, so a system that
 goes on giving an answer the platform can't read isn't asked every minute."""
 TRYING = "wab-t-"
 """The id a key under test starts with, for the moment it exists. The sweep never runs then."""
@@ -578,9 +578,8 @@ class PlatformKeys:
                 same = _same(row["kind"], data, row["fingerprint"], self._mark)
                 if same and present:
                     now, last = self._db.clock(), row["tested_at"]
-                    if last is None or (
-                        now - last >= TEST_DAILY and now - row["checked_at"] >= TEST_AGAIN
-                    ):
+                    due = last is None or now - last >= TEST_DAILY
+                    if due and now - row["checked_at"] >= TEST_AGAIN:
                         await self._test_again(row)
                     continue
                 if (
@@ -648,7 +647,8 @@ class PlatformKeys:
                     print_,
                     made.created_at,
                     made.updated_at,
-                    uow.now,
+                    # Due now, so the next sweep tests the key if the test below is cut off.
+                    uow.now - TEST_AGAIN,
                     self._bound(name, data),
                     row["id"],
                 ),

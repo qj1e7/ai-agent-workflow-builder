@@ -84,6 +84,10 @@ LINEAR_REFUSED: Final = (
     "Linear didn’t accept this key. Workflows need a personal API key, which a person makes under "
     "Security & access in Linear’s settings."
 )
+LINEAR_FORBIDDEN: Final = (
+    "Linear didn’t let this key read whose it is, so this test can’t say if the key works, and "
+    "nothing was changed. If the key’s permissions are limited in Linear, add a key that has Read."
+)
 
 
 def _linear_error(**extensions: object) -> dict[str, Any]:
@@ -210,15 +214,6 @@ DOCUMENTED: Final[Mapping[SystemId, Documented]] = {
             Answer(1, 401, _linear_error(type="authentication error"), LINEAR_REFUSED),
             Answer(1, 400, _linear_error(code="AUTHENTICATION_ERROR"), LINEAR_REFUSED),
             Answer(1, 200, _linear_error(code="AUTHENTICATION_ERROR"), LINEAR_REFUSED),
-        ),
-        narrower=(
-            Answer(
-                1,
-                403,
-                _linear_error(type="forbidden"),
-                "Linear knows this key but didn’t let it read whose it is. What else it can do "
-                "wasn’t checked.",
-            ),
         ),
     ),
 }
@@ -513,6 +508,31 @@ async def test_a_linear_error_that_is_not_about_the_key_never_counts_as_connecte
         await nothing_found_out(own, own.didnt_say)
 
 
+@pytest.mark.parametrize("own", ["linear"], indirect=True)
+async def test_a_key_linear_forbids_to_read_whose_it_is_says_so_and_changes_nothing(own: Own):
+    for status in (200, 400, 403):
+        own.answers(status, json={**_linear_error(type="forbidden"), "data": None})
+        await nothing_found_out(own, LINEAR_FORBIDDEN)
+
+
+@pytest.mark.parametrize("own", ["linear"], indirect=True)
+async def test_no_answer_but_a_read_viewer_id_shows_linear_working(own: Own):
+    """Linear's docs describe no other answer to a key that works."""
+    kinds = ("forbidden", "authentication error", "feature not accessible", "ratelimited", "other")
+    viewers = (None, {}, {"id": None}, {"id": 7}, {"name": "A person"})
+    for status in (200, 400, 401, 403, 500):
+        for said in (
+            *({**_linear_error(type=kind), "data": None} for kind in kinds),
+            *({"data": {"viewer": viewer}} for viewer in viewers),
+        ):
+            own.answers(status, json=said)
+            assert (await own.save()).status_code in (422, 503), (status, said)
+            assert await own.row() is None
+
+    own.answers(200, json={"data": {"viewer": {"id": "made-up-id"}}})
+    assert (await own.saved())["system"]["state"] == "working"
+
+
 async def test_only_the_start_of_a_long_answer_is_read(own: Own):
     sent = 0
 
@@ -647,3 +667,60 @@ async def test_the_slack_key_from_the_settings_is_tested_where_they_say_slack_is
     row = await sk.row("slack")
     assert row is not None and row["state"] == "working"
     assert [str(r.url) for r in sk.outside.seen] == ["http://slack/api/auth.test"]
+
+
+async def time_passes(sk: Lab, by: timedelta) -> None:
+    async with sk.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.system_keys SET tested_at = tested_at - %s,"
+            " checked_at = checked_at - %s",
+            (by, by),
+        )
+
+
+async def test_a_key_never_tested_is_tried_each_hour_while_the_answer_is_unclear(sk: Lab):
+    """Slack's key from Key Vault has no result yet, as nobody saved it here."""
+
+    async def unclear(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(404)
+
+    async def after(minutes: int) -> tuple[int, str, str | None]:
+        """How often Slack was asked in all, and what its card says."""
+        await time_passes(sk, timedelta(minutes=minutes))
+        await sk.keys.sweep()
+        row = await sk.row("slack")
+        assert row is not None
+        return len(sk.outside.seen), row["state"], row["state_words"]
+
+    sk.outside.answer = unclear
+    await sk.keys.adopt()
+    assert await after(0) == (1, "not_tested", None)
+    assert await after(1) == (1, "not_tested", None)
+    assert await after(58) == (1, "not_tested", None)
+    assert await after(1) == (2, "not_tested", None)
+
+    sk.outside.answer = None
+    assert await after(59) == (2, "not_tested", None)
+    assert await after(1) == (3, "working", DOCUMENTED["slack"].worked)
+    assert await after(60) == (3, "working", DOCUMENTED["slack"].worked)
+
+
+async def test_a_new_key_whose_first_test_never_ended_is_tried_at_the_next_sweep(sk: Lab):
+    """The platform stopped after it made the key and before Slack answered."""
+
+    async def stopped(_: httpx.Request) -> httpx.Response:
+        raise asyncio.CancelledError
+
+    sk.outside.answer = stopped
+    await sk.keys.adopt()
+    with pytest.raises(asyncio.CancelledError):
+        await sk.keys.sweep()
+    made = sk.creates()
+
+    sk.outside.answer = None
+    await sk.keys.sweep()
+
+    row = await sk.row("slack")
+    assert row is not None and row["state"] == "working"
+    assert len(sk.outside.seen) == 2
+    assert sk.creates() == made, "the key was tried, not made again"

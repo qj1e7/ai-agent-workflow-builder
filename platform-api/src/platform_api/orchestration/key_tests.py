@@ -93,7 +93,7 @@ class FixedPost(Enum):
 class Says:
     """One answer the system's docs describe, and what it says of the key."""
 
-    means: Passed | NotPassed
+    means: Passed | NotPassed | TryLater
     status: tuple[int, ...] = ()
     """The statuses it comes with. None named means any."""
     at: tuple[str | int, ...] = ()
@@ -249,9 +249,10 @@ OWN_TESTS: Final[Mapping[SystemId, OwnTest]] = {
                     ),
                     Says(_WORKS, (200,), ("data", "viewer", "id"), str),
                     Says(
-                        Passed(
-                            "Linear knows this key but didn’t let it read whose it is. What else "
-                            "it can do wasn’t checked."
+                        TryLater(
+                            "Linear didn’t let this key read whose it is, so this test can’t say "
+                            "if the key works, and nothing was changed. If the key’s permissions "
+                            "are limited in Linear, add a key that has Read."
                         ),
                         at=("errors", 0, "extensions", "type"),
                         holds=("forbidden",),
