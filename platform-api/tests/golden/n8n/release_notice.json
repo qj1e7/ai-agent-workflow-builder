@@ -149,7 +149,7 @@
       "credentials": {
         "slackApi": {
           "id": "wab-slack-send",
-          "name": "The platform's Slack key, posts only"
+          "name": "Slack"
         }
       }
     },

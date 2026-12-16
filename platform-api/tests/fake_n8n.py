@@ -209,6 +209,16 @@ class FakeN8n:
         n8n runs the live version with the new settings at once."""
         self.save_draft(workflow_id, lambda workflow: change(workflow["settings"]))
 
+    def _names_keys(self, workflow: dict[str, Any]) -> dict[str, Any]:
+        """n8n 2.42.6 writes a key's own name over the one a block was sent with, when it holds a
+        key with that id and type (workflow-helpers.js, replaceInvalidCredentials)."""
+        for node in workflow.get("nodes") or []:
+            for kind, named in (node.get("credentials") or {}).items():
+                held = self.credentials.get(str(named.get("id")))
+                if held is not None and held["type"] == kind and not node.get("disabled"):
+                    node["credentials"][kind] = {"id": held["id"], "name": held["name"]}
+        return workflow
+
     def save_draft(self, workflow_id: str, change: Callable[[dict[str, Any]], None]) -> None:
         """n8n's editor saves the draft, publishing nothing, as it does on its own while someone
         has the workflow open."""
@@ -402,7 +412,7 @@ class FakeN8n:
                 self.made += 1
                 workflow_id = f"wf{self.made}"
                 self.workflows[workflow_id] = {
-                    **self.keeps(json.loads(json.dumps(body))),
+                    **self.keeps(self._names_keys(json.loads(json.dumps(body)))),
                     "id": workflow_id,
                     "versionId": _new_version(),
                     "checksum": _new_version(),
@@ -440,7 +450,7 @@ class FakeN8n:
                     return httpx.Response(400, json={"message": "versionId is read-only"})
                 workflow = self.workflows[workflow_id]
                 before = {key: workflow.get(key) for key in ("nodes", "connections")}
-                workflow.update(self.keeps(json.loads(json.dumps(body))))
+                workflow.update(self.keeps(self._names_keys(json.loads(json.dumps(body)))))
                 if any(workflow.get(key) != was for key, was in before.items()):
                     # n8n 2.42.6 makes a new version only when the blocks or their wires
                     # changed, and keeps the version id otherwise (workflow.service.js).

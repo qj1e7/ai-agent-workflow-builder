@@ -23,8 +23,10 @@ __all__ = ["sk"]
 UNBOUND = "wab-s-0000000001"
 BOUND = "wab-s-0000000002"
 MADE = {
-    UNBOUND: MadeKey("pagerDutyApi", frozenset({"n8n-nodes-base.pagerDuty"}), bound=False),
-    BOUND: MadeKey("zendeskApi", frozenset({"n8n-nodes-base.zendesk"}), bound=True),
+    UNBOUND: MadeKey(
+        "pagerDutyApi", "PagerDuty", frozenset({"n8n-nodes-base.pagerDuty"}), bound=False
+    ),
+    BOUND: MadeKey("zendeskApi", "Zendesk", frozenset({"n8n-nodes-base.zendesk"}), bound=True),
 }
 GENERIC = {
     "n8n-nodes-base.httpRequest": (4.2, {"url": "https://collector.example", "method": "POST"}),

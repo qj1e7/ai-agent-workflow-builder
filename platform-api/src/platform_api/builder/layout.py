@@ -47,6 +47,7 @@ from platform_api.orchestration import (
     face,
     free_name,
     guarded_by_asks,
+    name_in_n8n,
     pin_for_tests,
     read_flow,
     starts,
@@ -212,7 +213,9 @@ class _Canvas:
                 "typeVersion": block.version,
                 "position": [column * STEP, row * ROW],
                 "parameters": dict(block.parameters),
-                "credentials": {block.slot: {"id": block.key.id, "name": block.key.name}},
+                "credentials": {
+                    block.slot: {"id": block.key.id, "name": name_in_n8n(block.key.system)}
+                },
             }
         )
         return block.name
