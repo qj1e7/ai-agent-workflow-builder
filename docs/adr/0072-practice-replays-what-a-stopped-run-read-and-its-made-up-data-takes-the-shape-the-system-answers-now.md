@@ -44,7 +44,7 @@ Offer Fix it for me when a step names a field its data doesn't have. This amends
 - The change is in platform-api alone: `builder/stopped_reads.py`, `orchestration/recorded_samples.py` and the practice client. agent-runtime doesn't change.
 - A practice run stays one request. It carries two samples for each read, the real one and its made-up twin, and each case names the one it serves. The gateway takes 20 samples, so the first 10 reads of a run are replayed as they were and any others play made-up data.
 - `FIX_REAL_READS` turns it on. It is off unless set, and the local stack sets it on.
-- Refine it, and the practice run on a workflow's own page, still play the old made-up shape. After a fix for a changed type goes live, that page can show cases that stop, though the workflow runs.
+- Refine it, and the practice check on a workflow's own page, still play the old made-up shape. The fixed version isn't checked there by itself. If someone runs that check after a fix for a changed type, it can show cases that stop, though the workflow runs.
 - Steps after an HTTP Request, GitLab or any other block without an allow list still replay on made-up data. Each new system needs its own list.
 - **Before DevNet:** ADR 0054 says samples never come from NCS data. This would be the first use of a live run's reads, so it stays off in DevNet until NCS agrees to the list above.
 
