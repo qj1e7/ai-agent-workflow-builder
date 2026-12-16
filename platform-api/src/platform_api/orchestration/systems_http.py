@@ -10,8 +10,9 @@ from pydantic import Field
 
 from platform_api.auth import SETTINGS_EDITORS_ONLY, SIGNED_IN, CurrentPrincipal, SettingsEditor
 from platform_api.orchestration.connections import CONNECTION_IDS, Connections
+from platform_api.orchestration.key_tests import NotPassed, TryLater
 from platform_api.orchestration.n8n_calls import NODE_WRITES
-from platform_api.orchestration.n8n_credentials import KeyState, NotPassed, TryLater
+from platform_api.orchestration.n8n_credentials import KeyState
 from platform_api.orchestration.system_catalogue import FieldKind, Refused, SystemForm, SystemId
 from platform_api.orchestration.system_keys import (
     ApprovedChanges,
@@ -42,7 +43,10 @@ class SystemOut(WireModel):
         description="Key Vault gives it through the platform's settings, so no person added it."
     )
     state: KeyState
-    state_words: str | None = Field(description="Why it isn't working, in n8n's words.")
+    state_words: str | None = Field(
+        description="What its last test said, in plain words: why it isn't working, or, for one "
+        "that works, what the test did and didn't check. Null when there is nothing to add."
+    )
     tested_at: datetime | None
     added_by: UserId | None
     added_by_name: str | None
@@ -69,7 +73,6 @@ class OfferedOut(WireModel):
     needs_setup: str | None = Field(
         description="Why it can't be added yet, in one plain sentence. It has no form then."
     )
-    tested: bool = Field(description="n8n has a connection test for it.")
 
 
 class ApprovedChangesOut(WireModel):
@@ -123,7 +126,6 @@ class FieldOut(WireModel):
 class SystemFormOut(WireModel):
     system: SystemId
     name: str
-    tested: bool = Field(description="n8n has a connection test for it.")
     note: str | None = Field(description="The same as the system's card says, shown first.")
     fields: list[FieldOut] = Field(description="What n8n says the system needs, in n8n's order.")
 
@@ -137,7 +139,8 @@ class SystemIn(WireIn):
 class SavedOut(WireModel):
     system: SystemOut
     test: Literal["passed", "not_available"] = Field(
-        description="n8n's connection test passed, or n8n has none for this system."
+        description="The connection test passed, or nothing could test it, as when an upgrade of "
+        "n8n drops its test for the system."
     )
 
 
@@ -177,7 +180,6 @@ def form_out(drawn: SystemForm) -> SystemFormOut:
     return SystemFormOut(
         system=drawn.system.id,
         name=drawn.system.name,
-        tested=drawn.form.tested,
         note=drawn.system.note,
         fields=[
             FieldOut(
@@ -211,7 +213,6 @@ async def get_systems(principal: CurrentPrincipal, keys: CurrentSystemKeys) -> S
                 name=o.system.name,
                 added=o.added,
                 needs_setup=o.needs_setup,
-                tested=o.tested,
             )
             for o in now.offered
         ],
@@ -261,15 +262,19 @@ async def get_system_form(
     "/api/v1/settings/systems/{system}",
     tags=["settings"],
     description=(
-        "Adds or renews a system's key. n8n tests it first under a key of its own, and nothing "
-        "changes unless the test passes, or n8n has no test for the system. An address of the "
-        "platform's own is refused before n8n is asked. Any Operator may, with no approval."
+        "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for "
+        "a system n8n can't test well enough, by the platform with calls that only read. Nothing "
+        "changes unless the test passes, or nothing can test it. An address of the platform's own "
+        "is refused before anything is asked. Any Operator may, with no approval."
     ),
     responses={
         **SETTINGS_EDITORS_ONLY,
         404: error_response(NO_SUCH_SYSTEM),
-        422: error_response("What was filled in, or n8n's test, says the key won't work"),
-        503: error_response("n8n couldn't test it now, or the key can't be kept"),
+        422: error_response("What was filled in, or the test, says the key won't work"),
+        503: error_response(
+            "It couldn't be tested now, the answer didn't say if the key works, or the key can't "
+            "be kept"
+        ),
     },
 )
 async def put_system(
@@ -291,14 +296,17 @@ async def put_system(
 @router.post(
     "/api/v1/settings/systems/{system}/check",
     tags=["settings"],
-    description="Has n8n test the key an added system has now, and keeps what it says. It makes "
+    description="Tests the key an added system has now, and keeps what it finds. It makes "
     "the platform call out to the system, so only an Operator may, as for adding it. A system "
     "the platform also checks as a connection, such as Jira, is checked there too once its key "
     "was found, so Home's Needs you says the same.",
     responses={
         **SETTINGS_EDITORS_ONLY,
         404: error_response(NOT_ADDED),
-        503: error_response("n8n couldn't test it now"),
+        503: error_response(
+            "It couldn't be tested now, or the answer didn't say if the key works. The last "
+            "result stays"
+        ),
     },
 )
 async def check_system(

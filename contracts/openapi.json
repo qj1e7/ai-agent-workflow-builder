@@ -13639,19 +13639,13 @@
           },
           "system": {
             "$ref": "#/components/schemas/SystemId"
-          },
-          "tested": {
-            "description": "n8n has a connection test for it.",
-            "title": "Tested",
-            "type": "boolean"
           }
         },
         "required": [
           "system",
           "name",
           "added",
-          "needs_setup",
-          "tested"
+          "needs_setup"
         ],
         "title": "OfferedOut",
         "type": "object"
@@ -19909,17 +19903,11 @@
           },
           "system": {
             "$ref": "#/components/schemas/SystemId"
-          },
-          "tested": {
-            "description": "n8n has a connection test for it.",
-            "title": "Tested",
-            "type": "boolean"
           }
         },
         "required": [
           "system",
           "name",
-          "tested",
           "note",
           "fields"
         ],
@@ -20086,7 +20074,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why it isn't working, in n8n's words.",
+            "description": "What its last test said, in plain words: why it isn't working, or, for one that works, what the test did and didn't check. Null when there is nothing to add.",
             "title": "State Words"
           },
           "system": {
@@ -23884,7 +23872,7 @@
             "$ref": "#/components/schemas/SystemOut"
           },
           "test": {
-            "description": "n8n's connection test passed, or n8n has none for this system.",
+            "description": "The connection test passed, or nothing could test it, as when an upgrade of n8n drops its test for the system.",
             "enum": [
               "passed",
               "not_available"
@@ -31923,7 +31911,7 @@
     },
     "/api/v1/settings/systems/{system}": {
       "put": {
-        "description": "Adds or renews a system's key. n8n tests it first under a key of its own, and nothing changes unless the test passes, or n8n has no test for the system. An address of the platform's own is refused before n8n is asked. Any Operator may, with no approval.",
+        "description": "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for a system n8n can't test well enough, by the platform with calls that only read. Nothing changes unless the test passes, or nothing can test it. An address of the platform's own is refused before anything is asked. Any Operator may, with no approval.",
         "operationId": "put_system_api_v1_settings_systems__system__put",
         "parameters": [
           {
@@ -31995,7 +31983,7 @@
                 }
               }
             },
-            "description": "What was filled in, or n8n's test, says the key won't work"
+            "description": "What was filled in, or the test, says the key won't work"
           },
           "503": {
             "content": {
@@ -32005,7 +31993,7 @@
                 }
               }
             },
-            "description": "n8n couldn't test it now, or the key can't be kept"
+            "description": "It couldn't be tested now, the answer didn't say if the key works, or the key can't be kept"
           }
         },
         "security": [
@@ -32027,7 +32015,7 @@
     },
     "/api/v1/settings/systems/{system}/check": {
       "post": {
-        "description": "Has n8n test the key an added system has now, and keeps what it says. It makes the platform call out to the system, so only an Operator may, as for adding it. A system the platform also checks as a connection, such as Jira, is checked there too once its key was found, so Home's Needs you says the same.",
+        "description": "Tests the key an added system has now, and keeps what it finds. It makes the platform call out to the system, so only an Operator may, as for adding it. A system the platform also checks as a connection, such as Jira, is checked there too once its key was found, so Home's Needs you says the same.",
         "operationId": "check_system_api_v1_settings_systems__system__check_post",
         "parameters": [
           {
@@ -32099,7 +32087,7 @@
                 }
               }
             },
-            "description": "n8n couldn't test it now"
+            "description": "It couldn't be tested now, or the answer didn't say if the key works. The last result stays"
           }
         },
         "security": [
