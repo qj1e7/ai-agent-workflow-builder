@@ -63,7 +63,7 @@ from platform_api.orchestration.n8n import N8nApi, N8nWorkflows
 from platform_api.orchestration.n8n_calls import WATCHLIST_CHECKER, SourceReads
 from platform_api.orchestration.system_github import SystemGitHub
 from platform_api.settings import N8nOwner
-from platform_api.shared import TEAM_TIME_ZONE, Principal, RunId, UserId
+from platform_api.shared import TEAM_TIME_ZONE, Principal, RunId, UseCaseId, UserId
 from platform_api.wiring import BuilderTrials, BuilderTurnsOnAgain
 from tests import test_builder_lifecycle
 from tests.fake_n8n import OWNER_EMAIL, OWNER_PASSWORD, FakeN8n
@@ -578,6 +578,17 @@ async def test_a_deleted_use_case_s_workflow_is_no_longer_ours(n8n_lab: N8nLab):
     await n8n_lab.lab.move("alice", "delete", use_case_id)
     assert await n8n_lab.facts().workflow("wf1") is None
     assert await n8n_lab.facts().in_use("wf1") is None
+
+
+@pytest.mark.parametrize(("pressed", "aside"), [(None, False), ("pause", True), ("delete", True)])
+async def test_nobody_hears_that_a_paused_or_deleted_workflow_stopped(
+    n8n_lab: N8nLab, pressed: str | None, aside: bool
+):
+    use_case_id = await n8n_lab.deployed()
+    if pressed is not None:
+        await n8n_lab.lab.move("alice", pressed, use_case_id)
+    assert await n8n_lab.facts().set_aside(UseCaseId(use_case_id)) is aside
+    assert await n8n_lab.facts().set_aside(UseCaseId("uc_nobody")) is False
 
 
 async def test_a_start_again_runs_the_workflow_of_the_version_in_use(n8n_lab: N8nLab):

@@ -792,6 +792,12 @@ class Store:
         rows = await (await uow.conn.execute(OLD_ENGINE_RUNS)).fetchall()
         return [RunId(row["run_id"]) for row in rows]
 
+    async def outbox_free_key(self, uow: UnitOfWork, row_id: int) -> None:
+        """What the row was to say went nowhere, so the next row under its key is made."""
+        await uow.conn.execute(
+            "UPDATE orchestration.outbox SET idempotency_key = NULL WHERE id = %s", (row_id,)
+        )
+
     async def cancel_outbox(self, uow: UnitOfWork, run_id: RunId) -> None:
         await uow.conn.execute(
             "UPDATE orchestration.outbox SET status = 'cancelled' "

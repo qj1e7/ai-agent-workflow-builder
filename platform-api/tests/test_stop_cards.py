@@ -9,20 +9,23 @@ from typing import Any, Literal
 import pytest
 
 from platform_api.db import Database
-from platform_api.monitoring import CannotRetry
+from platform_api.monitoring import CannotRetry, CanRetry
 from platform_api.orchestration.dispatch import RETRY_POLICY, DispatchFailure, StopNotice
-from platform_api.orchestration.runs import Failed, Failure, FailureReason
+from platform_api.orchestration.n8n_calls import RETRY_UNREAD
+from platform_api.orchestration.runs import Failed, Failure, FailureReason, Lost
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.spec import RunSpec
 from platform_api.orchestration.stop_cards import (
     CAN_ASK_FOR_A_FIX,
     CAN_CHANGE,
     CAN_RETRY,
+    CHECK_FIRST,
+    SEE_THE_APP,
     StopCards,
 )
 from platform_api.orchestration.teams import OPEN_IN, stop_card
 from platform_api.orchestration.write_actions import WriteGateway
-from platform_api.shared import N8nExecutionId, RunId
+from platform_api.shared import ApprovalId, N8nExecutionId, ProposalId, RunId, UseCaseId
 from platform_api.wire import FixOffer, LiveCheckStop
 from tests.conftest import PostgresUrls
 from tests.support import ALICE, SPEC
@@ -68,6 +71,14 @@ class Offers:
             raise RuntimeError("no database")
         why_not = None if self.can else "It can’t."
         return FixOffer(can=self.can, why_not=why_not, instead=self.instead)
+
+
+@dataclass
+class Workflows:
+    aside: bool = False
+
+    async def set_aside(self, use_case_id: UseCaseId) -> bool:
+        return self.aside
 
 
 @dataclass
@@ -192,7 +203,7 @@ async def test_a_workflow_that_worked_again_and_stopped_the_same_way_posts_again
 )
 async def test_the_next_step_is_one_the_app_offers(lab: Lab, offers: Offers | None, says: str):
     if offers is not None:
-        lab.stop_cards.serve_fixes(offers)
+        lab.stop_cards.serve(offers, Workflows())
     [notice] = await lab.stopped()
     assert notice.next_step == says
 
@@ -224,29 +235,142 @@ async def test_a_card_teams_didnt_take_is_tried_again(lab: Lab):
 
 
 async def test_a_teams_that_stays_down_is_given_up_and_the_run_stays_as_it_stopped(lab: Lab):
-    lab.channel.down_for = RETRY_POLICY.tries
+    lab.channel.down_for = 1000
     run_id = await lab.stop()
     stopped = await lab.h.kinds(run_id)
-    for delay in (timedelta(0), *RETRY_POLICY.delays, timedelta(hours=1)):
+    for delay in (timedelta(0), *RETRY_POLICY.delays, timedelta(hours=25), timedelta(hours=1)):
         lab.h.advance(delay)
         await lab.tick()
-    assert (lab.channel.posted, lab.channel.down_for) == ([], 0)
+    assert lab.channel.down_for == 1000 - len(RETRY_POLICY.delays) - 2, "then nobody tries again"
     assert await lab.h.kinds(run_id) == stopped
+
+
+async def test_a_card_goes_out_once_teams_is_back_after_hours(lab: Lab):
+    lab.channel.down_for = len(RETRY_POLICY.delays) + 1
+    await lab.stop()
+    for delay in (timedelta(0), *RETRY_POLICY.delays, timedelta(hours=3)):
+        lab.h.advance(delay)
+        await lab.tick()
+    assert len(lab.channel.posted) == 1
+
+
+async def test_a_stop_nobody_was_told_leaves_the_same_stop_to_be_told(lab: Lab):
+    """Someone retried before the card went out, and the next run stops the same way."""
+    run_id = await lab.stop()
+    await lab.h.orchestrator.retry(run_id, ALICE)
+    await lab.tick()
+    assert lab.channel.posted == []
+    again = await lab.stop()
+    await lab.tick()
+    assert [notice.run_id for notice in lab.channel.posted] == [again]
+
+
+async def test_a_workflow_someone_paused_or_deleted_tells_nobody(lab: Lab):
+    workflows = Workflows(aside=True)
+    lab.stop_cards.serve(Offers(can=False), workflows)
+    assert await lab.stopped() == []
+    workflows.aside = False
+    assert len(await lab.stopped()) == 1, "once it is on again, its next stop is told"
+
+
+async def stopped_by(lab: Lab, failure: Failure, check: CanRetry | None = None) -> StopNotice:
+    """The card of a run that stopped with this failure."""
+    detail = await lab.h.orchestrator.get_run(await lab.stop())
+    assert detail is not None and isinstance(detail.record.state, Failed)
+    await lab.stop_cards.post(detail.record, replace(detail.record.state, failure=failure), check)
+    return lab.channel.posted[-1]
+
+
+@pytest.mark.parametrize(
+    ("reason", "message", "retryable", "check", "says"),
+    [
+        (
+            FailureReason.AGENT_ERROR,
+            "ModelRefused: The provider refused the call.",
+            True,
+            None,
+            "Ask an Admin to check Settings, AI model.",
+        ),
+        (
+            FailureReason.WORKFLOW_NODE_ERROR,
+            "boom",
+            True,
+            CanRetry(starts_again=False, ran=("Send email",), runs_again=("Send email",)),
+            CHECK_FIRST,
+        ),
+        (FailureReason.WRITE_FAILED, "Jira answered 400", False, None, SEE_THE_APP),
+    ],
+    ids=["the AI model refused", "a retry may send it twice", "a list of checks"],
+)
+async def test_the_card_never_says_to_retry_where_the_run_page_says_to_wait_or_check(
+    lab: Lab,
+    reason: FailureReason,
+    message: str,
+    retryable: bool,
+    check: CanRetry | None,
+    says: str,
+):
+    notice = await stopped_by(lab, Failure(reason, message, retryable), check)
+    assert notice.next_step == says
+
+
+async def test_two_findings_of_the_live_check_in_a_day_are_two_cards(lab: Lab):
+    """An hour's outage in the morning never hides the key refused that afternoon."""
+    detail = await lab.h.orchestrator.get_run(await lab.stop())
+    assert detail is not None and isinstance(detail.record.state, Failed)
+    stop = detail.record.state
+    found: list[tuple[LiveCheckStop, str]] = [
+        ("no_answer", "Jira didn’t answer, so nothing ran."),
+        ("key_refused", "Jira refused the key. An Admin checks it on Settings, Systems."),
+        ("no_answer", "Jira didn’t answer, so nothing ran."),
+    ]
+    async with lab.h.db.transaction("orchestration") as uow:
+        for result, words in found:
+            failure = Failure(FailureReason.LIVE_CHECK, words, True, live_check=result)
+            await lab.stop_cards.run_moved(uow, detail.record, replace(stop, failure=failure))
+    async with lab.h.db.transaction("orchestration") as uow:
+        row = await (
+            await uow.conn.execute(
+                "SELECT count(*) AS n FROM orchestration.outbox WHERE kind = 'tell_stopped'"
+            )
+        ).fetchone()
+    assert row is not None and row["n"] == 1 + 2, "the stop itself, then one for each finding"
+
+
+async def test_an_approved_run_n8n_couldnt_carry_on_tells_the_team(lab: Lab):
+    detail = await lab.h.orchestrator.get_run(await lab.stop())
+    assert detail is not None
+    lost = Lost(detail.record.run_id, ProposalId("prp_1"), ApprovalId("apr_1"))
+    await lab.stop_cards.post(detail.record, lost, None)
+    [notice] = lab.channel.posted
+    said = stop_card(notice).as_json()["body"][1]
+    assert "".join(run["text"] for run in said["inlines"]) == (
+        "It was approved, but the run stopped before it could make the change. "
+        "Nothing was written. An Operator can run it again."
+    )
 
 
 IN_N8N = {"workflow_id": "wf_1", "webhook_id": None}
 """The run's own n8n workflow, as its record keeps it."""
 
 
-class StillRunning:
-    """n8n hasn't ended the run, so the retry check can't say what ran."""
+@dataclass
+class Checks:
+    says: CannotRetry
 
     async def retry_from(self, *_: object, **__: object) -> CannotRetry:
-        return CannotRetry("n8n is still running this run.", "wait")
+        return self.says
 
 
-async def test_a_card_waits_until_n8n_ended_the_run_and_its_last_try_goes_out_anyway(lab: Lab):
-    lab.h.orchestrator.serve_retries(StillRunning())
+@pytest.mark.parametrize(
+    "says",
+    [CannotRetry("n8n is still running this run.", "wait"), CannotRetry(RETRY_UNREAD)],
+    ids=["n8n still runs it", "n8n can't be read"],
+)
+async def test_a_card_waits_until_n8n_says_what_ran_then_says_what_is_known(
+    lab: Lab, says: CannotRetry
+):
+    lab.h.orchestrator.serve_retries(Checks(says))
     run_id = await lab.stop()
     async with lab.h.db.transaction("orchestration") as uow:
         await uow.conn.execute(
@@ -260,7 +384,7 @@ async def test_a_card_waits_until_n8n_ended_the_run_and_its_last_try_goes_out_an
     lab.h.advance(RETRY_POLICY.delays[-1])
     await lab.tick()
     [notice] = lab.channel.posted
-    assert notice.next_step == "n8n is still running this run."
+    assert notice.next_step == says.why
 
 
 @pytest.mark.parametrize(
@@ -287,13 +411,7 @@ async def test_a_card_waits_until_n8n_ended_the_run_and_its_last_try_goes_out_an
 async def test_a_stop_by_the_live_check_says_what_the_check_found(
     lab: Lab, found: LiveCheckStop, words: str, says: str
 ):
-    run_id = await lab.stop()
-    detail = await lab.h.orchestrator.get_run(run_id)
-    assert detail is not None
-    failure = Failure(FailureReason.LIVE_CHECK, words, True, live_check=found)
-    assert isinstance(detail.record.state, Failed)
-    await lab.stop_cards.post(detail.record, replace(detail.record.state, failure=failure), None)
-    [notice] = lab.channel.posted
+    notice = await stopped_by(lab, Failure(FailureReason.LIVE_CHECK, words, True, live_check=found))
     said = stop_card(notice).as_json()["body"][1]
     assert "".join(run["text"] for run in said["inlines"]) == says
 

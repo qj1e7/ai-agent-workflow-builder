@@ -830,6 +830,11 @@ def _wait_first(advice: Advice) -> str:
     return ""
 
 
+def waits_first(failure: RunFailedData) -> bool:
+    """A retry made at once is likely to stop the same way, so the advice says what to wait for."""
+    return _wait_first(explain_failure(failure)) != ""
+
+
 def _what_affected(failure: RunFailedData, check: RetryCheck) -> str:
     if _advice_for_the_stop(failure) is ENDED_WITHOUT_THE_CHANGE:
         return CHANGE_NOT_MADE_UNASKED if failure.nobody_asked else CHANGE_NOT_MADE

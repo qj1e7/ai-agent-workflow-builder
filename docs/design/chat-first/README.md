@@ -26,11 +26,11 @@ When a run stops, Teams gets a card in plain words with one button, so an Operat
 How the built card works:
 
 - **It goes to the approval requests channel,** or to the practice copy when none is connected. Settings, Teams posts says so.
-- **It says the next step** the app offers for that run: "An Operator can ask for a fix." only where Fix it for me could start, then "An Operator can change it in the app.", "An Operator can retry it.", or the run page's own advice, such as "Check GitHub’s key on Settings, Systems."
-- **The same stop posts once a day** until the workflow works again or a new version goes live. A workflow that runs every 5 minutes would fill the channel otherwise.
-- **A test run posts nothing.** The person who started it is watching.
-- **A run that goes on again before the card is posted** posts nothing.
-- **A run a live check stopped** (ADR 0067) posts the same card, with its own words.
+- **It says the next step** the app offers for that run: "An Operator can ask for a fix." only where Fix it for me could start, then "An Operator can change it in the app.", "An Operator can retry it.", or the run page's own advice, such as "Check GitHub’s key on Settings, Systems." Where the run page says to wait or check first, the card never says to retry. One thing only the page knows, because it reads it as it opens: with no AI model connected, it holds Retry back.
+- **The same stop posts once a day** until the workflow works again or a new version goes live. A broken workflow that runs every 5 minutes would fill the channel otherwise. A different stop that day posts its own card.
+- **These post nothing:** a test run, whose starter is watching, a workflow someone paused or deleted, and a run that goes on again before its card is posted.
+- **When Teams is down,** the card is tried for a day.
+- **A run a live check stopped** (ADR 0067) posts the same card, with the check's own words. So does an approved run that n8n couldn't carry on.
 
 The rest of this section describes the whole sketch, the unbuilt chat card included.
 

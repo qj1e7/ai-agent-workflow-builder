@@ -470,7 +470,7 @@ _Avoid_: Rejected (in the app), cancelled
 The short card the platform posts in Teams once an approval request is decided, saying who approved or declined. A Workflows webhook cannot edit the approval card, so it posts this second card instead. It goes only to the channel that had the approval card. If the channel set up now does not match it, nothing is posted, and the run's activity says so.
 
 **Stop card**:
-The card the platform posts in the approval requests channel when a live workflow's run stops. It says what happened, what was written and what an Operator can do next, in the run page's words, and its one button opens that run in the app. It only reports, so it needs no approval (the Tell rule, ADR 0026). The same stop posts once a day until the workflow works again, and a test run posts none.
+The card the platform posts in the approval requests channel when a live workflow's run stops. It says what happened, what was written and what an Operator can do next, in the run page's words, and its one button opens that run in the app. It only reports, so it needs no approval (the Tell rule, ADR 0026). The same stop posts once a day until the workflow works again. A test run, or a workflow someone paused or deleted, posts none.
 _Avoid_: Alert, failure notification
 
 **Named Approvers**:
