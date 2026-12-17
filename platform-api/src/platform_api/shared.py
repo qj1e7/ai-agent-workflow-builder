@@ -79,12 +79,16 @@ def sentence(text: str) -> str:
     return text if text.endswith((".", "!", "?", "…")) else f"{text}."
 
 
+_SCHEME = r"[a-z][a-z0-9+.-]{0,20}(?::|\[:\])//"
+_MARK = r"""[,;()<>"'“”‘’]"""
 _ADDRESS = re.compile(
-    r"(?P<scheme>[a-z][a-z0-9+.-]{0,20}(?::|\[:\])//)(?P<user>[^\s/\\?#]*@)?(?P<host>[^\s/\\?#@]*)",
+    rf"(?P<scheme>{_SCHEME})(?P<user>[^\s/\\?#]*@)?"
+    rf"(?P<host>(?:(?!{_MARK})[^\s/\\?#@]|{_MARK}+(?!{_MARK}|{_SCHEME}|[\s/\\?#@]|$))*)",
     re.IGNORECASE,
 )
 """An address up to the end of its host, also as a Teams card breaks it (`teams.inert`). What comes
-before the last @ is a user, never the host."""
+before the last @ is a user, never the host. A mark such as a comma ends the host, unless more of a
+host follows it: n8n would call api.github.com;attacker.example as one host."""
 
 
 def shortened(text: str, limit: int) -> str:
@@ -108,9 +112,11 @@ def shortened(text: str, limit: int) -> str:
     stem = text[:kept].rstrip()
     if stem.endswith("…"):
         return stem
-    # A space keeps a whole host from reading as one that was cut.
-    whole_host = any(address.end() == len(stem) for address in _ADDRESS.finditer(stem))
-    return f"{stem}{' ' if whole_host else ''}…"
+    # A space keeps a whole host from reading as one that was cut. The mark after it makes room.
+    said = re.sub(rf"{_MARK}+$", "", stem)
+    if any(address.end() == len(said) for address in _ADDRESS.finditer(stem)):
+        return f"{said} …"
+    return f"{stem}…"
 
 
 def shortened_apart(text: str, each: int, room: int | None = None) -> str:

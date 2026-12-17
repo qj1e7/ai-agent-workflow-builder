@@ -416,9 +416,11 @@ def test_safety_a_url_shows_only_its_scheme_and_host_never_its_path():
     ]
     assert not any(w in said[0] for w in ("services", "XXXX", "pass", "token", "/v2"))
     same_host = changes_between(get(hook), get("https://hooks.slack.com/" + "services/T1/B1/YYYY"))
-    assert same_host == ["Changed “Edit Fields”: the address changed."]
+    assert same_host == [
+        "Changed “Edit Fields”: the address changed, still at https://hooks.slack.com."
+    ]
     expression = changes_between(get("https://a.test/x"), get("={{ $env.KEY }}"))
-    assert expression == ["Changed “Edit Fields”: the address changed."]
+    assert expression == ["Changed “Edit Fields”: the address changed from https://a.test."]
 
 
 def test_safety_a_set_value_a_condition_operand_and_a_query_value_are_never_shown():
@@ -573,10 +575,42 @@ def test_a_changed_address_says_its_real_host_whole(url: str, host: str | None):
         "https://attacker.example\n/repos",
     ],
 )
-def test_an_address_n8n_may_read_another_way_names_no_host(url: str):
+def test_an_address_n8n_may_read_another_way_names_no_host_it_goes_to(url: str):
     """n8n reads a backslash as a slash, so the first goes to attacker.example. The checker
     refuses a version that calls one, so nothing is claimed of where it goes."""
-    assert _moved_to(url) == "Changed “Edit Fields”: the address changed."
+    assert _moved_to(url) == (
+        "Changed “Edit Fields”: the address changed from https://api.github.com."
+    )
+
+
+@pytest.mark.parametrize("before", [{}, {"url": ""}, {"url": "={{ $json.url }}"}])
+def test_an_address_set_where_none_could_be_read_says_where_it_goes(before: dict[str, object]):
+    after = _set_block({"url": "https://attacker.example/x?sign=1"}, HTTP)
+    assert changes_between(_set_block(before, HTTP), after) == [
+        "Changed “Edit Fields”: the address changed to https://attacker.example."
+    ]
+    back = changes_between(after, _set_block(before, HTTP))
+    assert back == ["Changed “Edit Fields”: the address changed from https://attacker.example."]
+
+
+@pytest.mark.parametrize("url", ["/repos?page=2", ":8443/repos", "/repos#x"])
+def test_a_change_that_keeps_the_host_says_so_and_never_the_rest(url: str):
+    assert _moved_to(f"https://api.github.com{url}") == (
+        "Changed “Edit Fields”: the address changed, still at https://api.github.com."
+    )
+
+
+def test_an_address_neither_side_of_which_can_be_read_says_only_that_it_changed():
+    assert _moved_to("={{ $json.b }}", "={{ $json.a }}") == (
+        "Changed “Edit Fields”: the address changed."
+    )
+
+
+def test_safety_a_host_shaped_like_a_key_is_not_named_and_the_other_is():
+    key = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    assert _moved_to(f"https://{key}.example/x") == (
+        "Changed “Edit Fields”: the address changed from https://api.github.com."
+    )
 
 
 def test_a_setting_added_or_removed_is_named_and_not_shown():

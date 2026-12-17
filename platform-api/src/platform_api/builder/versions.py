@@ -776,11 +776,17 @@ def host_of(value: object) -> str | None:
 
 
 def _address_words(old: object, new: object) -> str:
-    """What changed in an address: the hosts when they differ, else only that it changed."""
-    before, after = host_of(old), host_of(new)
-    if before and after and before != after and not shaped_like_a_key([before, after]):
-        return f"the address changed from {before} to {after}"
-    return "the address changed"
+    """What changed in an address: each host that can be read, or the one host both have. Never a
+    host shaped like a key."""
+    before, after = (
+        None if host is None or shaped_like_a_key(host) else host
+        for host in (host_of(old), host_of(new))
+    )
+    if before and before == after:
+        return f"the address changed, still at {after}"
+    from_ = f" from {before}" if before else ""
+    to = f" to {after}" if after else ""
+    return f"the address changed{from_}{to}"
 
 
 def shown_value(path: str, value: object) -> str | None:

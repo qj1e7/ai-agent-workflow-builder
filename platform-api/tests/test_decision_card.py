@@ -2,6 +2,7 @@
 one state, built by the code that fills a real one."""
 
 import re
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 
@@ -41,7 +42,7 @@ from platform_api.orchestration.approvals import (
 from platform_api.orchestration.run_decision import run_card
 from platform_api.orchestration.runs import Counted
 from platform_api.orchestration.teams import inert
-from platform_api.shared import UserId, shortened_apart
+from platform_api.shared import UserId, shortened, shortened_apart
 
 KINDS = ("draft", "change", "fix", "again", "run")
 BOB, DAN = UserId("bob"), UserId("dan")
@@ -677,14 +678,38 @@ def test_a_line_cut_to_any_room_shows_each_host_whole_or_not_at_all():
     moved = "from https://a.example to https://a.example.attacker.example"
     raw = f"Changed “Read”: the address changed {moved}, x."
     for text, hosts in (
-        (raw, {"a.example", "a.example.attacker.example,"}),
-        (inert(raw), {"a[.]example", "a[.]example[.]attacker[.]example,"}),
+        (raw, {"a.example", "a.example.attacker.example"}),
+        (inert(raw), {"a[.]example", "a[.]example[.]attacker[.]example"}),
     ):
         for room in range(1, len(text) + 1):
             said = shortened_apart(text, 300, room)
             assert len(said) <= room and (said == text or said.endswith("…"))
-            assert set(re.findall(r"//([^\s…]*)", said)) <= hosts, said
+            assert set(re.findall(r"//([^\s…,]*)", said)) <= hosts, said
             assert not re.search(r"example,?…", said), "a whole host never reads as cut"
+
+
+@pytest.mark.parametrize("joined", [",", ";", "”", ")", "”,“", ", "])
+@pytest.mark.parametrize("drawn", [str, inert], ids=["card", "Teams"])
+def test_an_address_joined_to_another_keeps_both_hosts_whole(
+    joined: str, drawn: Callable[[str], str]
+):
+    first, second = "https://a.example", "https://api.github.com.attacker.example"
+    text = drawn(f"{first}{joined}{second}/x {'n' * 40}")
+    address = r"http\S*?//[^\s/…,;”“)]*"
+    whole = {*re.findall(address, text)}
+    assert len(whole) == 2
+    for room in range(1, len(text)):
+        said = shortened(text, room)
+        hosts = re.findall(address, said)
+        assert len(said) <= room and {*hosts} <= whole, said
+
+
+def test_a_host_goes_on_past_a_mark_that_more_of_it_follows():
+    """A browser and n8n take ; and , as part of a host, and 。 as its dot."""
+    for mark in (";", ",", ")", "。"):
+        host = f"api.github.com{mark}attacker.example"
+        text = f"https://{host}/{'p' * 40}"
+        assert {shortened(text, room).split("/…")[0] for room in range(1, len(host) + 8)} == {"…"}
 
 
 def test_a_host_in_look_alike_letters_shows_as_typed_and_one_with_unseen_marks_shows_them():
