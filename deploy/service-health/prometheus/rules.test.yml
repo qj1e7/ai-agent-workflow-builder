@@ -1,0 +1,113 @@
+# promtool tries these cases on rules.yml. scripts/service_health.py runs them.
+rule_files: [/etc/prometheus/rules.yml]
+evaluation_interval: 30s
+
+tests:
+  - name: A silent Jira and a part nobody connected are no errors
+    interval: 30s
+    input_series:
+      - {series: 'up{service="platform-api"}', values: 1x60}
+      - {series: 'wab_http_request_duration_seconds_count{service="platform-api",status="5xx",cause="outside"}', values: 0+10x60}
+      - {series: 'wab_http_request_duration_seconds_count{service="platform-api",status="5xx",cause="not_set_up"}', values: 0+10x60}
+    promql_expr_test:
+      - expr: service:errors:last_10m
+        eval_time: 25m
+        exp_samples: [{labels: 'service:errors:last_10m{service="platform-api"}', value: 0}]
+      - expr: service_alert:errors
+        eval_time: 25m
+        exp_samples: [{labels: 'service_alert:errors{service="platform-api"}', value: 0}]
+
+  - name: A route that never failed before fails 6 times at once
+    interval: 30s
+    input_series:
+      - {series: 'up{service="platform-api"}', values: 1x60}
+      - {series: 'wab_http_request_duration_seconds_count{service="platform-api",status="2xx",cause="ours"}', values: 100x60}
+      - {series: 'wab_http_request_duration_seconds_count{service="platform-api",status="5xx",cause="ours"}', values: _x40 6x20}
+    promql_expr_test:
+      - expr: service_alert:errors
+        eval_time: 25m
+        exp_samples: [{labels: 'service_alert:errors{service="platform-api"}', value: 6}]
+
+  - name: 4 errors are too few
+    interval: 30s
+    input_series:
+      - {series: 'up{service="portal"}', values: 1x60}
+      - {series: 'wab_http_request_duration_seconds_count{service="portal",status="5xx",cause="ours"}', values: _x40 4x20}
+    promql_expr_test:
+      - expr: service:errors:last_10m
+        eval_time: 25m
+        exp_samples: [{labels: 'service:errors:last_10m{service="portal"}', value: 4}]
+      - expr: service_alert:errors
+        eval_time: 25m
+        exp_samples: [{labels: 'service_alert:errors{service="portal"}', value: 0}]
+
+  - name: 20 errors in 1,000 requests are under 5%
+    interval: 30s
+    input_series:
+      - {series: 'up{service="agent-runtime"}', values: 1x60}
+      - {series: 'wab_http_request_duration_seconds_count{service="agent-runtime",status="2xx",cause="ours"}', values: 0+49x60}
+      - {series: 'wab_http_request_duration_seconds_count{service="agent-runtime",status="5xx",cause="ours"}', values: 0+1x60}
+    promql_expr_test:
+      - expr: service:errors:last_10m
+        eval_time: 25m
+        exp_samples: [{labels: 'service:errors:last_10m{service="agent-runtime"}', value: 20}]
+      - expr: service_alert:errors
+        eval_time: 25m
+        exp_samples: [{labels: 'service_alert:errors{service="agent-runtime"}', value: 0}]
+
+  - name: n8n's own errors count, and stay quiet while n8n is down
+    interval: 30s
+    input_series:
+      - {series: 'up{service="n8n"}', values: 1x50 0x10}
+      - {series: 'n8n_http_request_duration_seconds_count{service="n8n",status_code="500"}', values: 0+1x60}
+    promql_expr_test:
+      - expr: service_alert:errors
+        eval_time: 24m
+        exp_samples: [{labels: 'service_alert:errors{service="n8n"}', value: 20}]
+      - expr: service_alert:errors
+        eval_time: 28m
+        exp_samples: [{labels: 'service_alert:errors{service="n8n"}', value: 0}]
+
+  - name: A new Prometheus doesn't count errors from before it started
+    interval: 30s
+    input_series:
+      - {series: 'up{service="platform-api"}', values: 1x60}
+      - {series: 'wab_http_request_duration_seconds_count{service="platform-api",status="5xx",cause="ours"}', values: 500x60}
+    promql_expr_test:
+      - expr: service_alert:errors
+        eval_time: 5m
+        exp_samples: [{labels: 'service_alert:errors{service="platform-api"}', value: 0}]
+
+  - name: Slow on our own time fires, and on another service's time doesn't
+    interval: 30s
+    input_series:
+      - {series: 'up{service="platform-api"}', values: 1x60}
+      - {series: 'up{service="portal"}', values: 1x60}
+      - {series: 'up{service="agent-runtime"}', values: 1x60}
+      - {series: 'wab_http_request_duration_seconds_count{service="platform-api",status="2xx",cause="ours"}', values: 0+2x60}
+      - {series: 'wab_http_request_duration_seconds_bucket{service="platform-api",status="2xx",cause="ours",le="2.0"}', values: 0+1x60}
+      - {series: 'wab_http_request_duration_seconds_count{service="portal",status="2xx",cause="outside"}', values: 0+2x60}
+      - {series: 'wab_http_request_duration_seconds_bucket{service="portal",status="2xx",cause="outside",le="1.0"}', values: 0x60}
+      - {series: 'wab_http_request_duration_seconds_count{service="portal",status="2xx",cause="ours"}', values: 0+2x60}
+      - {series: 'wab_http_request_duration_seconds_bucket{service="portal",status="2xx",cause="ours",le="1.0"}', values: 0+2x60}
+      - {series: 'wab_http_request_duration_seconds_count{service="agent-runtime",status="2xx",cause="ours"}', values: 0+2x60}
+      - {series: 'wab_http_request_duration_seconds_bucket{service="agent-runtime",status="2xx",cause="ours",le="2.0"}', values: 0x60}
+    promql_expr_test:
+      - expr: service_alert:slow
+        eval_time: 25m
+        exp_samples:
+          - {labels: 'service_alert:slow{service="platform-api"}', value: 20}
+          - {labels: 'service_alert:slow{service="portal"}', value: 0}
+
+  - name: n8n is slow when its event loop runs more than 1 second late
+    interval: 30s
+    input_series:
+      - {series: 'up{service="n8n"}', values: 1x10}
+      - {series: 'n8n_nodejs_eventloop_lag_p99_seconds{service="n8n"}', values: 0.2 3x9}
+    promql_expr_test:
+      - expr: service_alert:slow
+        eval_time: 0
+        exp_samples: [{labels: 'service_alert:slow{service="n8n"}', value: 0}]
+      - expr: service_alert:slow
+        eval_time: 3m
+        exp_samples: [{labels: 'service_alert:slow{service="n8n"}', value: 3}]

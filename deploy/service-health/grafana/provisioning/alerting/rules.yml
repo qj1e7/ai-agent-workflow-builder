@@ -1,0 +1,137 @@
+# The five service alerts (ADR 0073, section 4). `todo` is what the reader does next. An alert names a
+# service, a check or a number, and never a workflow, a person or an address.
+#
+# Each rule asks Prometheus for a number for each service, and any number but 0 fires. When Grafana
+# can't read Prometheus, only "Prometheus down" fires. The others keep the state they had.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: service-alerts
+    folder: Service health
+    interval: 30s
+    rules:
+      - uid: service-down
+        title: Service down
+        condition: firing
+        for: 2m
+        noDataState: KeepLast
+        execErrState: KeepLast
+        labels: {level: critical}
+        annotations:
+          summary: >-
+            {{ if eq .Labels.service "n8n" }}n8n is down. Live workflows don't start until it is back.
+            {{- else if eq .Labels.service "platform-api" }}platform-api is down. The app shows nothing new, and no run can write until it is back.
+            {{- else if eq .Labels.service "agent-runtime" }}agent-runtime is down. The Planner doesn't answer until it is back.
+            {{- else }}The Portal is down. Nobody can open the app until it is back. Live workflows keep running.{{ end }}
+          todo: >-
+            Open this service's log and read its last lines. Start the service again. If it stops again,
+            go back to the version before.
+        data:
+          - refId: firing
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 60, to: 0}
+            model:
+              refId: firing
+              instant: true
+              expr: sum by (service) (up == bool 0)
+
+      - uid: prometheus-down
+        title: Prometheus down
+        condition: firing
+        for: 2m
+        # No data is also how a Prometheus that has stopped asking looks, after 5 minutes.
+        noDataState: Alerting
+        execErrState: Alerting
+        labels: {level: critical, service: Prometheus}
+        annotations:
+          summary: Prometheus is down, or has stopped asking the services. No other service alert can fire until it is back.
+          todo: >-
+            Start Prometheus again. Then open the dashboards in Grafana and check that the graphs move.
+        data:
+          - refId: firing
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 60, to: 0}
+            model:
+              refId: firing
+              instant: true
+              expr: count(up) < bool 1
+
+      - uid: service-errors
+        title: Errors
+        condition: firing
+        for: 5m
+        noDataState: KeepLast
+        execErrState: KeepLast
+        labels: {level: warning}
+        annotations:
+          summary: >-
+            {{ .Labels.service }} failed {{ printf "%.0f" .Values.firing.Value }} requests in 10 minutes, by its own fault.
+            That is more than 5 in 100.
+          todo: >-
+            Open this service's dashboard in Grafana and see which requests fail. Then read the errors in
+            its log. If they began with a new version, go back to the version before.
+        data:
+          - refId: firing
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 60, to: 0}
+            model:
+              refId: firing
+              instant: true
+              expr: service_alert:errors
+
+      - uid: service-slow
+        title: Slow
+        condition: firing
+        for: 5m
+        noDataState: KeepLast
+        execErrState: KeepLast
+        labels: {level: warning}
+        annotations:
+          summary: >-
+            {{ if eq .Labels.service "n8n" }}n8n is slow. It starts each piece of work {{ printf "%.1f" .Values.firing.Value }} seconds late.
+            {{- else }}{{ .Labels.service }} was slow for {{ printf "%.0f" .Values.firing.Value }} requests in 10 minutes. That is more than 5 in 100.{{ end }}
+          todo: >-
+            Open this service's dashboard in Grafana and look at its memory and its times. If many people
+            or workflows are busy, wait for them to finish. If it stays slow, start the service again.
+        data:
+          - refId: firing
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 60, to: 0}
+            model:
+              refId: firing
+              instant: true
+              expr: service_alert:slow
+
+      - uid: platform-check-failing
+        title: Platform check failing
+        condition: firing
+        for: 10m
+        noDataState: KeepLast
+        execErrState: KeepLast
+        labels: {level: warning, service: platform-api}
+        annotations:
+          summary: >-
+            {{ if eq .Labels.check "postgresql" }}platform-api can't read its database, PostgreSQL.
+            {{- else if eq .Labels.check "self_test" }}The daily self-test failed or didn't run.
+            {{- else if eq .Labels.check "sealing_key" }}The key that locks saved keys is missing, so no system can be added or used.
+            {{- else if eq .Labels.check "write_gateway" }}The write gateway is missing, so no run can write.
+            {{- else if eq .Labels.check "start" }}platform-api hasn't finished starting.
+            {{- else if eq .Labels.check "workflows" }}The platform's own workflows aren't all loaded in n8n.
+            {{- else if eq .Labels.check "key_sweep" }}The test that old keys leave n8n failed or didn't run.
+            {{- else if eq .Labels.check "activity_log" }}platform-api no longer hears what runs do, so the live activity view stands still.
+            {{- else if eq .Labels.check "activity_copy" }}New activity isn't copied to the activity log.
+            {{- else }}The check {{ .Labels.check }} fails.{{ end }}
+          todo: >-
+            {{ if eq .Labels.check "postgresql" }}Check that PostgreSQL runs and has free disk. Start it again if it doesn't.
+            {{- else if eq .Labels.check "sealing_key" }}Put SETTINGS_ENCRYPTION_KEY back in platform-api's settings, with the same value as before, and start it again.
+            {{- else if eq .Labels.check "workflows" }}Run the bootstrap job again and read its log.
+            {{- else if eq .Labels.check "activity_copy" }}Check that the activity log's database, Cosmos DB, answers. Then start platform-api again.
+            {{- else }}Read the errors in platform-api's log. Then start platform-api again.{{ end }}
+        data:
+          - refId: firing
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 60, to: 0}
+            model:
+              refId: firing
+              instant: true
+              expr: sum by (check) (wab_check_ok == bool 0)

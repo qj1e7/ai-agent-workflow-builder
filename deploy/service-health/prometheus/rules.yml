@@ -1,0 +1,66 @@
+# The sums behind the Errors and Slow alerts (ADR 0073, section 4). rules.test.yml tries each case.
+#
+# increase() misses the first value of a new series, and a route's first 5xx makes a new one. So a
+# series that began in the last 10 minutes also counts its first value, as `first="yes"`. It doesn't
+# when Prometheus itself is that new, or every old error would count again.
+groups:
+  - name: service-health
+    rules:
+      - record: requests:grown_10m
+        expr: |
+          increase(wab_http_request_duration_seconds_count[10m])
+          or increase(n8n_http_request_duration_seconds_count[10m])
+          or label_replace(
+            (min_over_time(wab_http_request_duration_seconds_count[10m])
+              unless wab_http_request_duration_seconds_count offset 10m)
+            and on (service) up offset 10m, "first", "yes", "", "")
+          or label_replace(
+            (min_over_time(n8n_http_request_duration_seconds_count[10m])
+              unless n8n_http_request_duration_seconds_count offset 10m)
+            and on (service) up offset 10m, "first", "yes", "", "")
+
+      # The requests that were quick enough: 2 seconds on platform-api, 1 on the Portal.
+      - record: requests_in_time:grown_10m
+        expr: |
+          increase(wab_http_request_duration_seconds_bucket{service="platform-api",le="2.0"}[10m])
+          or increase(wab_http_request_duration_seconds_bucket{service="portal",le="1.0"}[10m])
+          or label_replace(
+            (min_over_time(wab_http_request_duration_seconds_bucket{service="platform-api",le="2.0"}[10m])
+              unless wab_http_request_duration_seconds_bucket offset 10m)
+            and on (service) up offset 10m, "first", "yes", "", "")
+          or label_replace(
+            (min_over_time(wab_http_request_duration_seconds_bucket{service="portal",le="1.0"}[10m])
+              unless wab_http_request_duration_seconds_bucket offset 10m)
+            and on (service) up offset 10m, "first", "yes", "", "")
+
+      - record: service:requests:last_10m
+        expr: sum by (service) (requests:grown_10m)
+
+      - record: service:errors:last_10m
+        expr: |
+          sum by (service) (
+            requests:grown_10m{status="5xx",cause="ours"} or requests:grown_10m{status_code=~"5.."})
+          or 0 * service:requests:last_10m
+
+      - record: service:slow:last_10m
+        expr: |
+          sum by (service) (requests:grown_10m{service=~"platform-api|portal",cause="ours"})
+          - sum by (service) (requests_in_time:grown_10m{cause="ours"})
+
+      # Each alert is 0, or the number its post says. It is 0 while the service is down, as Service
+      # down already says so.
+      - record: service_alert:errors
+        expr: |
+          service:errors:last_10m
+          * (service:errors:last_10m >= bool 5)
+          * (service:errors:last_10m > bool 0.05 * service:requests:last_10m)
+          * on (service) up
+
+      - record: service_alert:slow
+        expr: |
+          service:slow:last_10m
+          * (service:slow:last_10m >= bool 5)
+          * (service:slow:last_10m > bool 0.05 * service:requests:last_10m)
+          * on (service) up
+          or sum by (service) (
+            n8n_nodejs_eventloop_lag_p99_seconds * (n8n_nodejs_eventloop_lag_p99_seconds > bool 1))

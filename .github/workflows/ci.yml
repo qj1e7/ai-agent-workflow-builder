@@ -369,6 +369,25 @@ jobs:
           path: e2e/out/
           if-no-files-found: ignore
 
+  # ADR 0073, step 4: Prometheus and Grafana beside the whole stack, on keys made up at the start. Each
+  # number a dashboard or an alert asks for must be one a real service shows.
+  service-health:
+    concurrency:
+      group: ci-service-health-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      # A pull request stops at the checks. A full run also stops each service and times the posts.
+      - name: Prometheus reads every service, and the dashboards and alerts ask only for numbers that exist
+        env:
+          DRILL: ${{ github.event_name != 'pull_request' && '--drill services' || '' }}
+        run: python3 -I -B scripts/service_health.py $DRILL
+
   scans:
     runs-on: ubuntu-latest
     timeout-minutes: 10
