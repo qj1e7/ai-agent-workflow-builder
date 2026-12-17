@@ -31,6 +31,7 @@ from platform_api.builder.checks_before_deploy import (
 )
 from platform_api.builder.drafted_workflows import DraftedWorkflows, stop_words
 from platform_api.builder.place_links import Found, LinkKind, Named, NotAdded, PlaceKind, Unreached
+from platform_api.builder.redeploys import as_it_is
 from platform_api.builder.team_defaults import TeamDefaults
 from platform_api.builder.workflow_report import Flag, Quoted, Touch
 from platform_api.db import Database
@@ -53,7 +54,7 @@ from tests.test_drafted_workflows import (
     Sandbox,
     deploys_for,
 )
-from tests.test_workflow_report import fastapi, report_of
+from tests.test_workflow_report import fastapi, react, report_of
 
 pytestmark = pytest.mark.anyio
 
@@ -625,3 +626,63 @@ async def test_a_version_with_no_write_asks_nothing():
 
     assert [c.words for c in checks] == READS
     assert writes.asked == []
+
+
+def test_n8n_s_own_block_for_a_system_n8n_gets_no_key_for_is_told_so_and_which_block_reads_it():
+    """ADR 0078: with Confluence added, "added and working" was true of our Read block alone."""
+    cant = "n8n’s Confluence block can’t reach this server. Use our Read block."
+    added = system_check("Confluence", SystemNow("working", "confluence", cant))
+    assert (added.passed, added.words, added.system_id) == (False, cant, None)
+    assert as_it_is([added]), "only a change to the workflow clears it"
+
+    none = system_check("Confluence", SystemNow("not_added", "confluence", cant))
+    assert (none.passed, none.words, none.system_id) == (
+        False,
+        "n8n has no Confluence key here. Our Read block reads Confluence.",
+        None,
+    ), "adding one wouldn't help the block"
+    assert as_it_is([none])
+
+
+async def test_a_page_our_read_block_finds_hides_no_line_about_n8n_s_own_block():
+    places = FakePlaces()
+    cant = "n8n’s Confluence block can’t reach this server. Use our Read block."
+    places.systems["Confluence"] = SystemNow("working", "confluence", cant)
+    places.places[("confluence_page", "4821")] = Named("4821", "Release notes")
+    page = PlaceToCheck("page_1", "confluence_page", "4821")
+
+    ours = await checks_for(places, places, [page], [])
+    both = await checks_for(places, places, [page], [], ["Confluence"])
+
+    assert [c.passed for c in ours] == [True]
+    assert [(c.passed, c.words) for c in both] == [
+        (True, "Confluence page Release notes found"),
+        (False, cant),
+    ]
+
+    places.systems["Confluence"] = SystemNow("working", None)
+    by_settings = await checks_for(places, places, [], [], ["Confluence"])
+    assert by_settings == (), "the settings' own Confluence says what it did before ADR 0078"
+
+
+@pytest.mark.parametrize("kind", ["confluence", "confluenceTool"])
+async def test_a_version_with_n8n_s_confluence_block_waits_and_names_the_block_that_reads_it(
+    kind: str,
+):
+    """Through version_checks, as Deploy to live asks: the report names no system for the block."""
+    document = react()
+    document["nodes"].append(
+        {
+            "name": "Their read",
+            "type": f"n8n-nodes-base.{kind}",
+            "typeVersion": 1,
+            "parameters": {"resource": "page", "operation": "get"},
+        }
+    )
+    places = FakePlaces()
+    cant = "n8n’s Confluence block can’t reach this server. Use our Read block."
+    places.systems["Confluence"] = SystemNow("working", "confluence", cant)
+
+    checks = await version_checks(places, document, report_of(document), writes=ASK_NOW)
+
+    assert cant in (refusal(checks) or "")

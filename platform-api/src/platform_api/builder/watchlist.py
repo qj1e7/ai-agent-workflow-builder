@@ -89,6 +89,7 @@ from platform_api.orchestration import (
     Written,
     next_run,
 )
+from platform_api.request_cause import not_set_up
 from platform_api.shared import (
     TEAM_TIME_ZONE,
     Principal,
@@ -836,7 +837,7 @@ class Watchlist:
         schedule: Schedule | None,
     ) -> ScheduleRefused | None:
         if self._n8n is None:
-            return N8nNotReady("This platform is not connected to n8n.")
+            return N8nNotReady(not_set_up("This platform is not connected to n8n."))
         if (held := await held_before(uow.conn, record.use_case_id)) is not None:
             return held
         laid = await self._laid_out(self._n8n, record.use_case_id, schedule)
@@ -890,7 +891,7 @@ class Watchlist:
         The records name the new workflow before it can run, so a move cut off at any point leaves
         nothing in n8n that the next move does not find and remove."""
         if self._n8n is None:
-            return N8nNotReady("This platform is not connected to n8n.")
+            return N8nNotReady(not_set_up("This platform is not connected to n8n."))
         on = self._n8n
         async with self._db.transaction("builder") as uow:
             record = await self._hold(uow)

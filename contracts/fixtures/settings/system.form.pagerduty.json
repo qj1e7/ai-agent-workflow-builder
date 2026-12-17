@@ -1,7 +1,8 @@
 {
   "system": "pagerduty",
   "name": "PagerDuty",
-  "note": null,
+  "notes": [],
+  "ours_only": false,
   "fields": [
     {
       "name": "apiToken",

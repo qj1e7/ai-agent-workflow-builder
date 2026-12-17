@@ -18,6 +18,7 @@ import {
   iconOf,
   nothingCalled,
   NOTHING_YET,
+  ONLY_READS_WORDS,
   OPERATORS_WORDS,
   PICK_WORDS,
   pickerRows,
@@ -31,7 +32,7 @@ import {
   whereLine,
   type Health,
 } from './systems'
-import { type SavedSystem, SystemForm } from './SystemForm'
+import { Notes, type SavedSystem, SystemForm } from './SystemForm'
 import { TeamsPosts } from './TeamsPosts'
 import styles from './Settings.module.css'
 import own from './SystemForm.module.css'
@@ -147,10 +148,10 @@ export function SystemCard({ system, approved = null, canChange, now, open, onOp
       {system.state === 'working' && system.state_words ? <p className={styles['small']}>{system.state_words}</p> : null}
       <dl className={styles['facts']} aria-label={`What workflows can do with ${system.name}`}>
         <Can title="Reads" items={system.reads} name={system.name} />
-        <Can title="Changes" items={system.changes} name={system.name} none={approved ? changesElsewhereWords(approved.name) : NOTHING_YET} />
+        <Can title="Changes" items={system.changes} name={system.name} none={approved ? changesElsewhereWords(approved.name) : system.ours_only ? ONLY_READS_WORDS : NOTHING_YET} />
       </dl>
-      {system.note ? <p className={styles['small']}>{system.note}</p> : null}
-      {open ? <SystemForm system={system.system} onDone={onDone} onCancel={onClose} withNote={false} /> : null}
+      <Notes lines={system.notes} />
+      {open ? <SystemForm system={system.system} onDone={onDone} onCancel={onClose} withNotes={false} /> : null}
       <div className={styles['buttons']}>
         {canChange ? <CheckNow system={system} /> : null}
         {canChange && !open ? (

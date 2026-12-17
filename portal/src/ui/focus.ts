@@ -1,5 +1,27 @@
 import { useCallback, useEffect, useRef } from 'react'
 
+/** True when nothing holds focus, as when the focused control left the page. */
+function focusFell(): boolean {
+  const active = document.activeElement
+  return active === null || active === document.body
+}
+
+/** What opens over or beside the page. The rail, with its person menu and the Teams drawer, is outside `main` already. */
+const BESIDE_THE_PAGE = '#side-panel, dialog, [role="dialog"], [role="alertdialog"], [role="menu"]'
+
+/**
+ * Asked before something that arrives late takes focus. `from` is the element that held focus when the wait began: anyone still
+ * there, or nowhere, hasn't moved on. It is read at the press, since Safari focuses the card around a pressed button, not the button.
+ * `page` is for an answer, which may take focus from anywhere on the page itself, but never from the rail, a menu, a dialog or the
+ * side panel.
+ */
+export function hasMovedOn(from: Element | 'page' | null): boolean {
+  if (focusFell()) return false
+  const active = document.activeElement
+  if (from !== 'page') return active !== from
+  return active?.closest('main') == null || active.closest(BESIDE_THE_PAGE) !== null
+}
+
 /**
  * Moves focus once to an element that replaces the control a person just used, such as what a decision turned into.
  * Call the returned arm() when the action succeeds; focus moves on the first render where `ready` holds.
@@ -36,7 +58,7 @@ export function useFocusAfterReread<T extends string>(order: readonly T[], shown
     const press = armed.current
     if (!press || press.answeredAt === answeredAt) return
     armed.current = null
-    if (document.activeElement && document.activeElement !== document.body) return
+    if (!focusFell()) return
     const place = placeAfterRedraw(order, press.pressed, shown)
     document.querySelector<HTMLElement>(place === null ? 'main h1' : `main [data-place="${place}"]`)?.focus()
   })
@@ -50,7 +72,6 @@ export function useFocusAfterReread<T extends string>(order: readonly T[], shown
  * the page with its row. Focus on any other control stays where it is, and the page does not scroll.
  */
 export function focusIfFocusFell(id: string): void {
-  const active = document.activeElement
-  if (active && active !== document.body) return
+  if (!focusFell()) return
   document.getElementById(id)?.focus({ preventScroll: true })
 }

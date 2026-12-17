@@ -360,6 +360,10 @@ def test_the_yes_words_are_the_adr_s():
         NO_ANSWER
     )
     assert words.yes_not_taken("key_refused", "", "Jira") == KEY_REFUSED
+    assert words.yes_not_taken("key_refused", words.address_refused("Jira"), "Jira") == (
+        "The platform can’t use Jira’s address, so your yes wasn’t taken. An Admin presses Check "
+        "now on Settings, Systems to see how to fix it."
+    )
     assert words.yes_not_taken("key_refused", "", "Confluence") == (
         "Confluence refused the key, so your yes wasn’t taken. Ask whoever set up the platform "
         "to check it."

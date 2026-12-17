@@ -54,7 +54,8 @@ class Unreached:
 
     words: str
     answered: bool = False
-    """The system did answer, and `words` say what, so it is never said not to have."""
+    """The system did answer, or was never asked, and `words` say which, so it is never said not
+    to have answered."""
 
 
 @dataclass(frozen=True)

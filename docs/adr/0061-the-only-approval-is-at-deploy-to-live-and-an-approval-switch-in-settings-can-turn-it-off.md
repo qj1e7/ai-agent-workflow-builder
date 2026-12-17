@@ -218,7 +218,7 @@ The checker reads a version and says three things: what it reads, what it change
   - The seven blocks n8n never loads, which reach n8n's own secrets, disk or host (ADR 0051, amended 17 Nov 2026).
   - The held blocks, until a version's digest covers the workflows it calls, and the n8n block.
   - One of our steps set to go on past a failure, such as Continue On Fail on Record the run or on Ask an Approver. n8n would then run the blocks after it even when the platform says stop, for a paused workflow, another version or a test run.
-  - An address of one of the platform's own services, or a cloud metadata address, in a block or on Settings, Systems. Any other address works, a private one on DevNet included.
+  - An address of one of the platform's own services, or a cloud metadata address, in a block or on Settings, Systems. Any other address works in a block, a private one on DevNet included. On Settings, Systems a private one works once PRIVATE_SYSTEM_HOSTS names its host, and a key goes over https, or plain http to a service of a test stack’s own (amended 17 Dec 2026, stricter than before).
   - A setting still needed, since a placeholder can't run.
   - Anything shaped like a key in a block, since real keys never go into the sandbox.
   - What our blocks or n8n can't run as written: a version the checker can't read, one nothing starts, a schedule with no time, a block for a system nobody added, a Tell to a place other than the fixed ones, an agent card nobody saved, and a Jira project the team doesn't allow for our writes.

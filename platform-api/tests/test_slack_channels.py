@@ -172,7 +172,9 @@ async def test_a_key_added_or_changed_on_settings_lists_at_once():
 def operators(host: str, kind: str = "slackApi") -> KeyInUse:
     """A Slack key an Operator added on Settings, Systems, whose address isn't the platform's
     choice."""
-    return KeyInUse("slack", kind, {"accessToken": "xoxb-carol"}, f"http://{host}/api", None, False)
+    return KeyInUse(
+        "slack", kind, {"accessToken": "xoxb-carol"}, f"https://{host}/api", None, False
+    )
 
 
 async def test_an_operator_s_slack_that_resolves_to_a_platform_address_is_never_called():
@@ -190,7 +192,7 @@ async def test_an_operator_s_slack_is_never_followed_through_a_redirect():
     channels = SlackChannels(Keys(operators("ghe-b.example.test")), Slack().client(), vetted)
 
     assert await channels.visible() == []
-    assert network.connected == [("203.0.113.20", 80)], "n8n was never connected to"
+    assert network.connected == [("93.184.216.20", 443)], "n8n was never connected to"
 
 
 @pytest.mark.parametrize(

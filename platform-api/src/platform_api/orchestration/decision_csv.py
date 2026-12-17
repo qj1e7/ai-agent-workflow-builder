@@ -37,15 +37,26 @@ EMPTY_MEANS: Final = (
     f"An empty cell means the column doesn’t apply. “{NOT_RECORDED.value}” means the platform "
     "didn’t keep it."
 )
-FORMULA_STARTS: Final = tuple("=+-@\t\r＝＋－＠")
+FORMULA_SIGNS: Final = frozenset("=+-@＝＋－＠")
 """What makes a spreadsheet read a cell as a formula, full-width signs included."""
+SEPARATORS: Final = frozenset(";,|；，｜\t\r\n\v\f\x85\u2028\u2029")
+"""Where a spreadsheet may start a new cell or row. Many European settings split a CSV file at
+semicolons, and a quoted cell can still be split."""
 
 
 def safe(text: str) -> str:
-    """The text as a cell that no spreadsheet runs: an apostrophe first makes it plain text. A
-    space before the sign doesn't stop every spreadsheet, so it isn't trusted to."""
-    risky = text.startswith(FORMULA_STARTS) or text.lstrip().startswith(FORMULA_STARTS)
-    return f"'{text}" if risky else text
+    """The text with an apostrophe right before each sign that could start a formula, at its start
+    or after a separator. A spreadsheet may drop spaces, quotes and characters nobody sees before
+    the sign, so they don't count as text."""
+    shown: list[str] = []
+    starts = True
+    for char in text:
+        if starts and char in FORMULA_SIGNS:
+            shown.append("'")
+        shown.append(char)
+        unseen = char in ' "' or not char.isprintable()
+        starts = char in SEPARATORS or (starts and unseen)
+    return "".join(shown)
 
 
 def file_name(found: DecisionList) -> str:
@@ -55,13 +66,13 @@ def file_name(found: DecisionList) -> str:
 def csv_of(found: DecisionList) -> bytes:
     words = _Words(found)
     columns = words.columns
-    text = io.StringIO(newline="")
-    writer = csv.writer(text)
-    writer.writerow(columns)
-    writer.writerows(
-        [safe(_cell(column(record))) for column in columns.values()] for record in found.records
+    rows = (
+        list(columns),
+        *([_cell(column(record)) for column in columns.values()] for record in found.records),
+        [words.last_line],
     )
-    writer.writerow([words.last_line])
+    text = io.StringIO(newline="")
+    csv.writer(text, quoting=csv.QUOTE_ALL).writerows([safe(cell) for cell in row] for row in rows)
     return text.getvalue().encode("utf-8-sig")
 
 

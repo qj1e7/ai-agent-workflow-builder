@@ -13,6 +13,7 @@ import { scheduleShort } from '../run/words'
 import { OperatorsNote } from '../../shell/OperatorsNote'
 import { PageHead, PageNote } from '../../shell/PageHead'
 import { Button, ButtonLink } from '../../ui/Button'
+import { tourMark } from '../../tour/mark'
 import { useFocusWhenReady } from '../../ui/focus'
 import { FROM_LIST } from '../../ui/fromList'
 import { IconPlus, IconSearch, IconX } from '../../ui/icons'
@@ -111,6 +112,7 @@ export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
       className={[styles['row'], arrive ? styles['arrive'] : ''].filter(Boolean).join(' ')}
       style={{ '--i': index } as CSSProperties}
       data-workflow-id={useCase.use_case_id}
+      {...tourMark('workflow-row')}
       data-paused={isOff(useCase.state) || undefined}
     >
       <OpenLink item={item} id={rowLinkId(useCase.use_case_id)} to={path} state={FROM_LIST} className={`${styles['rowLink']} ${styles['tableLink']}`} {...link}>
@@ -304,7 +306,7 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
           {problem}
         </p>
       ) : null}
-      <section className={styles['block']} aria-label="All workflows">
+      <section className={styles['block']} aria-label="All workflows" {...tourMark('workflows')}>
         {searchable ? <FindBar query={query} filter={filter} onQuery={setQuery} onFilter={setFilter} /> : null}
         {listed === 0 ? <Empty operator={viewer.operator} /> : null}
         {listed > 0 && shown === 0 && searching ? (

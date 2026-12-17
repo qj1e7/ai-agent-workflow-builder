@@ -6,6 +6,7 @@ for what reads and n8n's blocks reach and APPROVED_JIRA for where approved chang
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from ipaddress import ip_address
 
 import httpx
 import pytest
@@ -13,12 +14,21 @@ from fastapi import FastAPI
 
 from platform_api.builder.deploys import APPROVED_JIRA
 from platform_api.db import Database
-from platform_api.orchestration.jira import JiraRefused, JiraUnavailable, NewIssue
+from platform_api.orchestration.jira import (
+    JiraRefused,
+    JiraUnavailable,
+    MetaAddressRefused,
+    NewIssue,
+)
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable, SettingsKeys
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n_credentials import PlatformKeys
-from platform_api.orchestration.platform_addresses import VettedTransport
+from platform_api.orchestration.platform_addresses import (
+    IpAddress,
+    PlatformAddresses,
+    VettedTransport,
+)
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.practice_jira import (
     PRACTICE_EMAIL,
@@ -33,6 +43,7 @@ from tests.fake_n8n import FakeN8n
 from tests.support import LOCAL_ENV
 from tests.test_n8n_access import PLATFORM_PROJECT
 from tests.test_n8n_api import api_for
+from tests.test_platform_addresses import Network
 from tests.test_system_keys import ADDRESSES, Lab, Outside, sk, wired
 
 __all__ = ["sk"]
@@ -101,7 +112,13 @@ def platform_keys(db: Database, n8n: FakeN8n, env: Mapping[str, str]) -> Platfor
 
     keys = n8n_keys(settings_from_env({**LOCAL_ENV, **env}))
     return PlatformKeys(
-        db, api_for(n8n), keys, KeyBox("a-test-sealing-secret"), home, outside=Outside().client()
+        db,
+        api_for(n8n),
+        keys,
+        KeyBox("a-test-sealing-secret"),
+        home,
+        outside=Outside().client(),
+        addresses=ADDRESSES,
     )
 
 
@@ -298,6 +315,25 @@ async def test_an_operator_s_jira_that_resolves_to_the_platform_s_own_address_is
     with pytest.raises(JiraUnavailable):
         await reads.whoami()
     assert settings.seen == writer.seen == []
+
+
+async def test_an_operator_s_jira_that_went_private_says_what_to_do_and_is_never_called():
+    """A run stops with these words, and the live check and Home say the key needs an Admin."""
+
+    async def inside(_: str) -> frozenset[IpAddress]:
+        return frozenset({ip_address("10.20.0.7")})
+
+    network = Network()
+    addresses = PlatformAddresses(frozenset(), resolve=inside)
+    vetted = httpx.AsyncClient(transport=VettedTransport(addresses, network))
+    reads = reads_of(Rows(OPERATOR_KEY), Called(), vetted, Called())
+
+    with pytest.raises(JiraUnavailable, match="Systems can’t be used.*PRIVATE_SYSTEM_HOSTS"):
+        await reads.whoami()
+    assert await reads.check() == "address_refused"
+    jira = await reads.now()
+    assert await jira.create_metadata("MOCK", "Task") == MetaAddressRefused()
+    assert network.connected == []
 
 
 async def test_an_operator_s_key_at_the_jira_the_settings_name_is_read_as_the_settings_one_is():

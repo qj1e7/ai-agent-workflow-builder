@@ -35,6 +35,7 @@ from platform_api.orchestration.confluence_rest import (
     ConfluenceGone,
     ConfluenceKeyRefused,
     ConfluenceNoAnswer,
+    ConfluenceNotAsked,
     PageAccess,
     PageFound,
     SpaceAccess,
@@ -45,6 +46,7 @@ from platform_api.orchestration.dispatch import Identity
 from platform_api.orchestration.jira import (
     CreateMeta,
     CreateMetaResult,
+    MetaAddressRefused,
     MetaForbidden,
     MetaGone,
     MetaNoAnswer,
@@ -389,6 +391,8 @@ class LiveChecks:
                 return Fits()
             case PageFound() | ConfluenceForbidden():
                 return DoesntFit(words.MAY_NOT_UPDATE.format(page=page_id))
+            case ConfluenceNotAsked(why):
+                return NotChecked(words.CONFLUENCE_NOT_ASKED[why])
             case ConfluenceGone():
                 return DoesntFit(words.PAGE_GONE.format(page=page_id))
             case _:
@@ -405,6 +409,8 @@ class LiveChecks:
         match answer:
             case SpaceFound():
                 return Fits((words.ADDING_PAGES,))
+            case ConfluenceNotAsked(why):
+                return NotChecked(words.CONFLUENCE_NOT_ASKED[why])
             case SpaceNotAsked():
                 return NotChecked(words.SPACE_BY_NUMBER.format(space=space))
             case ConfluenceGone() | ConfluenceForbidden():
@@ -469,6 +475,8 @@ def _reading(line: JiraNewTicket, meta: CreateMetaResult) -> Reading:
             return screen_of(meta)
         case MetaRefused():
             return Kept("key_refused", words.KEY_REFUSED.format(system="Jira"))
+        case MetaAddressRefused():
+            return Kept("key_refused", words.address_refused("Jira"))
         case MetaForbidden():
             return Kept("doesnt_fit", words.MAY_NOT_CREATE.format(project=project))
         case MetaGone():

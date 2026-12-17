@@ -106,9 +106,9 @@ THEN_DEPLOY: Final = "Then deploy the change to live."
 
 
 def as_it_is(checks: Sequence[Check]) -> bool:
-    """A check refuses the version as it is: a place it names isn't found, or it calls a practice
-    address. Only a change through a sandbox copy clears that."""
-    return any(c.state == "not_found" for c in checks)
+    """A check refuses the version as it is: a place it names isn't found, or its words say what to
+    change in it. Only a change through a sandbox copy clears that."""
+    return any(c.state == "not_found" or c.says_the_change for c in checks)
 
 
 def refused_again(checks: Sequence[Check]) -> str | None:
@@ -593,12 +593,16 @@ def _moved(was: SystemPlace, now: SystemPlace) -> MovedSystemView:
             address=tell_words(now),
             account=None,
         )
+    was_account, account = was.account_said, now.account_said
+    if was_account == account and was.account != now.account:
+        # Two accounts with one name, which only their ids tell apart.
+        was_account, account = was.account, now.account
     return MovedSystemView(
         system=was.system,
         was_address=was.address,
-        was_account=was.account,
+        was_account=was_account,
         address=now.address,
-        account=now.account,
+        account=account,
     )
 
 

@@ -46,10 +46,12 @@ TYPED = "typed-by-hand-" + secrets.token_hex(8)
 
 MAKES_A_CREDENTIAL = {
     "orchestration/mock_setup.py:MockSetups.copy": "a mock key, in the sandbox n8n",
+    "orchestration/n8n_credentials.py:_Held.create_credential": "what its callers below ask for, "
+    "under the key lock",
     "orchestration/n8n_credentials.py:PlatformKeys._make": "a real key, in the platform's n8n",
     "orchestration/n8n_credentials.py:PlatformKeys._try": "an Operator's key under test, in the "
     "platform's n8n",
-    "orchestration/n8n_credentials.py:PlatformKeys.put": "an Operator's System key, in the "
+    "orchestration/n8n_credentials.py:PlatformKeys._put": "an Operator's System key, in the "
     "platform's n8n",
     "orchestration/n8n_credentials.py:PlatformKeys.plant": "the self-test's key, in the "
     "platform's n8n",

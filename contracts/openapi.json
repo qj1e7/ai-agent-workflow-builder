@@ -20205,7 +20205,7 @@
         "additionalProperties": false,
         "properties": {
           "fields": {
-            "description": "What n8n says the system needs, in n8n's order.",
+            "description": "What the system needs, in n8n's order.",
             "items": {
               "$ref": "#/components/schemas/FieldOut"
             },
@@ -20216,17 +20216,18 @@
             "title": "Name",
             "type": "string"
           },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The same as the system's card says, shown first.",
-            "title": "Note"
+          "notes": {
+            "description": "The same as the system's card says, shown first. What adding it pauses, if anything, comes before them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "ours_only": {
+            "description": "The platform asks for these fields itself, not n8n, which never gets the key.",
+            "title": "Ours Only",
+            "type": "boolean"
           },
           "system": {
             "$ref": "#/components/schemas/SystemId"
@@ -20235,7 +20236,8 @@
         "required": [
           "system",
           "name",
-          "note",
+          "notes",
+          "ours_only",
           "fields"
         ],
         "title": "SystemFormOut",
@@ -20310,7 +20312,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who its key signs in as, when the key names one.",
+            "description": "Who its key signs in as, when the key names one, by the name people know.",
             "title": "Account"
           },
           "added_at": {
@@ -20369,17 +20371,18 @@
             "title": "Name",
             "type": "string"
           },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What to know before giving its key, in plain sentences, as that workflows read whatever Jira's or GitHub's key can read. Null when there is nothing to know.",
-            "title": "Note"
+          "notes": {
+            "description": "What to know before giving its key, one plain line each, as that workflows read whatever Jira's or GitHub's key can read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "ours_only": {
+            "description": "Its key stays in the platform and never goes into n8n, so only our own blocks use it, and they only read (ADR 0078).",
+            "title": "Ours Only",
+            "type": "boolean"
           },
           "reads": {
             "description": "What workflows can read with it, in the class file's words.",
@@ -20471,7 +20474,8 @@
           "updated_at",
           "reads",
           "changes",
-          "note"
+          "notes",
+          "ours_only"
         ],
         "title": "SystemOut",
         "type": "object"
@@ -32724,7 +32728,7 @@
     },
     "/api/v1/settings/systems/{system}/form": {
       "get": {
-        "description": "What n8n says the system's key needs, drawn from n8n's own description.",
+        "description": "What the system's key needs, drawn from n8n's own description, or ours for a key n8n never gets.",
         "operationId": "get_system_form_api_v1_settings_systems__system__form_get",
         "parameters": [
           {

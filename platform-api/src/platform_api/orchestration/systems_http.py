@@ -13,7 +13,14 @@ from platform_api.orchestration.connections import CONNECTION_IDS, Connections
 from platform_api.orchestration.key_tests import NotPassed, TryLater
 from platform_api.orchestration.n8n_calls import NODE_WRITES
 from platform_api.orchestration.n8n_credentials import KeyState
-from platform_api.orchestration.system_catalogue import FieldKind, Refused, SystemForm, SystemId
+from platform_api.orchestration.system_catalogue import (
+    FieldKind,
+    OurForm,
+    Refused,
+    SystemForm,
+    SystemId,
+    stays_here,
+)
 from platform_api.orchestration.system_keys import (
     ApprovedChanges,
     CantKeep,
@@ -23,6 +30,7 @@ from platform_api.orchestration.system_keys import (
     SystemKeys,
     SystemRow,
 )
+from platform_api.request_cause import not_set_up
 from platform_api.shared import UserId, may_change_settings
 from platform_api.wire import WireIn, WireModel, error_response
 
@@ -37,7 +45,9 @@ class SystemOut(WireModel):
     system: SystemId
     name: str
     address: str | None = Field(description="Where its key points, as the deploy record keeps it.")
-    account: str | None = Field(description="Who its key signs in as, when the key names one.")
+    account: str | None = Field(
+        description="Who its key signs in as, when the key names one, by the name people know."
+    )
     from_settings: bool = Field(
         description="Key Vault gives it through the platform's settings, so no person added it."
     )
@@ -59,9 +69,13 @@ class SystemOut(WireModel):
     changes: list[str] = Field(
         description="What workflows can change or post with it, in the class file's words."
     )
-    note: str | None = Field(
-        description="What to know before giving its key, in plain sentences, as that workflows "
-        "read whatever Jira's or GitHub's key can read. Null when there is nothing to know."
+    notes: list[str] = Field(
+        description="What to know before giving its key, one plain line each, as that workflows "
+        "read whatever Jira's or GitHub's key can read."
+    )
+    ours_only: bool = Field(
+        description="Its key stays in the platform and never goes into n8n, so only our own "
+        "blocks use it, and they only read (ADR 0078)."
     )
 
 
@@ -125,8 +139,14 @@ class FieldOut(WireModel):
 class SystemFormOut(WireModel):
     system: SystemId
     name: str
-    note: str | None = Field(description="The same as the system's card says, shown first.")
-    fields: list[FieldOut] = Field(description="What n8n says the system needs, in n8n's order.")
+    notes: list[str] = Field(
+        description="The same as the system's card says, shown first. What adding it pauses, if "
+        "anything, comes before them."
+    )
+    ours_only: bool = Field(
+        description="The platform asks for these fields itself, not n8n, which never gets the key."
+    )
+    fields: list[FieldOut] = Field(description="What the system needs, in n8n's order.")
 
 
 class SystemIn(WireIn):
@@ -146,7 +166,7 @@ class SavedOut(WireModel):
 def current_system_keys(request: Request) -> SystemKeys:
     keys: SystemKeys | None = getattr(request.app.state, "system_keys", None)
     if keys is None:
-        raise HTTPException(status_code=503, detail=NOT_CONNECTED)
+        raise HTTPException(status_code=503, detail=not_set_up(NOT_CONNECTED))
     return keys
 
 
@@ -158,7 +178,7 @@ def system_out(row: SystemRow) -> SystemOut:
         system=row.system.id,
         name=row.system.name,
         address=row.address,
-        account=row.account,
+        account=row.account_name or row.account,
         from_settings=row.from_settings,
         state=row.state,
         state_words=row.state_words,
@@ -171,7 +191,8 @@ def system_out(row: SystemRow) -> SystemOut:
         updated_at=row.updated_at,
         reads=list(row.uses.reads),
         changes=list(row.uses.changes),
-        note=row.system.note,
+        notes=list(row.system.notes),
+        ours_only=stays_here(row.system.id),
     )
 
 
@@ -179,7 +200,8 @@ def form_out(drawn: SystemForm) -> SystemFormOut:
     return SystemFormOut(
         system=drawn.system.id,
         name=drawn.system.name,
-        note=drawn.system.note,
+        notes=list(drawn.system.notes),
+        ours_only=isinstance(drawn.form, OurForm),
         fields=[
             FieldOut(
                 name=f.name,
@@ -235,7 +257,8 @@ def approved_changes_out(found: ApprovedChanges | None) -> ApprovedChangesOut | 
 @router.get(
     "/api/v1/settings/systems/{system}/form",
     tags=["settings"],
-    description="What n8n says the system's key needs, drawn from n8n's own description.",
+    description="What the system's key needs, drawn from n8n's own description, or ours for a key "
+    "n8n never gets.",
     responses={
         **SIGNED_IN,
         404: error_response(NO_SUCH_SYSTEM),

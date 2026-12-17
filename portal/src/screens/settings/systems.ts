@@ -171,11 +171,15 @@ export function firstMissing(fields: readonly FieldOut[], values: FieldValues): 
   return shownFields(fields, values).find((field) => field.required && isEmpty(field, values))
 }
 
+/** Why a system that only our Read block calls has nothing under Changes (ADR 0078). */
+export const ONLY_READS_WORDS = 'None. Our Read block only reads.'
+
 export const fillInWords = (field: FieldOut): string => `Fill in ${field.label} first`
 
-export function needsWords(name: string, count: number): string {
+/** A form of our own is the platform's word, never n8n's (ADR 0078). */
+export function needsWords(name: string, count: number, oursOnly: boolean): string {
   if (count === 0) return `${name} needs nothing filled in.`
-  return `n8n says ${name} needs ${count === 1 ? 'one thing' : `${String(count)} things`}.`
+  return `${oursOnly ? '' : 'n8n says '}${name} needs ${count === 1 ? 'one thing' : `${String(count)} things`}.`
 }
 
 /** What is sent: the fields shown, a number as a number, a switch as a yes or no, and an empty optional field left out. */
