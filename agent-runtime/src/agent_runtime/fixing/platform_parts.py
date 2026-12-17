@@ -35,6 +35,7 @@ from agent_runtime.fixing.events import (
 )
 from agent_runtime.fixing.ports import Scenario, ScenarioResult, Simulated, StoredRevision
 from agent_runtime.model_cost import dollars_for, packaged_prices
+from agent_runtime.request_cause import OutsideClient
 from agent_runtime.scenario_explaining import EXPLAIN_MOST_PROMPT_CHARS, EXPLAIN_MOST_TOKENS
 from agent_runtime.scenario_writing import WRITE_MOST_PROMPT_CHARS, WRITE_MOST_TOKENS
 
@@ -102,7 +103,7 @@ class PlatformParts:
         where = path or f"runs/{run_id}/fixes/{fix_id}"
         self._base = f"{base_url.rstrip('/')}/internal/v1/{where}"
         self._token = token
-        self._client = client or httpx.Client(follow_redirects=False)
+        self._client = client or OutsideClient(follow_redirects=False)
         self._sleep = sleep
 
     @classmethod
