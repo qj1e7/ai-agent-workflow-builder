@@ -133,8 +133,8 @@ AGENTS_STOPPED = Advice(
     explanation="The agents couldn’t finish this step.",
     likely_cause="The run’s activity shows the error they stopped with.",
     suggested_action="ask_maintainer",
-    suggestion="Ask an Admin to look at the error in the run’s activity and fix what it "
-    "names, then start a new run.",
+    suggestion="Ask an Admin to look at the error in the run’s activity. If nothing in Settings "
+    "fixes it, they can contact whoever runs the platform. Then start a new run.",
 )
 
 

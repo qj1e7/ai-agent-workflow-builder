@@ -384,6 +384,7 @@ def test_an_agent_stop_with_no_known_reason_gets_one_advice_naming_no_cause():
     assert len(others) == 4 and all(advice == first for advice in others)
     assert first.suggested_action == "ask_maintainer"
     assert "new run" in first.suggestion
+    assert "whoever runs the platform" in first.suggestion, "an Admin can't fix each of them"
 
 
 def test_no_model_connected_is_told_to_connect_one():
