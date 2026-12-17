@@ -107,6 +107,10 @@ _Avoid_: Put back (which writes the same record back), Resume
 A version of a workflow that went live through Deploy to live, or that one of the platform's own paths, such as Save schedule, made from such a version. Only a deployed version runs in the platform's n8n, and it stops counting once a system it uses changes its address or account (ADR 0061).
 _Avoid_: Approved version (approval may be off), live version, stored version
 
+**Last approved version**:
+The newest version of a workflow that went live on a deploy an Approver approved. A request to deploy the workflow again is read against it. A version that went live while approval was off, or with nobody needed, is never it (ADR 0074, proposed, not built yet).
+_Avoid_: Version in use (it may never have had an Approver), live version, last draft
+
 **Deploy approval**:
 An Approver's approval of one Deploy to live, bound to that exact version. An Approver who is not a party decides it, and a high-risk version needs two different ones, one after the other (ADR 0070). Each decides on its approval page, after reading what the workflow reads, what it changes and its risk notes (ADR 0061). Approve and deploy on a Teams card isn't built (ADR 0077, proposed).
 _Avoid_: Set-up approval, one-time check, sign-off

@@ -1009,3 +1009,15 @@ Both get the key form the other systems have, on Settings, Connections and in th
 Where to click: Settings, Connections, then "Fix Confluence", or "Add a system" and Google Sheets. Set "Test connection" to Fails to see a refused key.
 
 New words: "Access token", "Service account email", "Private key", "None. Our Read block only reads." and the lines about each key.
+
+## A change is read against the last approved version, 17 Dec 2026 (ADR 0074, proposed)
+
+Not built. The decision card's What changed row starts from the last version an Approver approved, and not from the version in use. Its first line says which version that is, who approved it and when. Then come each system that moved, each edit, what can't be shown, and the versions that went live without an Approver since.
+
+- **Risk keeps every line.** New ones come first. An older one says it was there before, and whether a step before it changed.
+- **The approval covers the whole version,** and a version that deletes or changes access still needs two Approvers.
+- **On the page, one press away:** the whole version, what differs from the version in use, and the earlier approval.
+
+Where to click: under "One decision card", set Asks about to A change or Never approved before.
+
+New words: "Since version 4, approved by Bob and Dan on 3 Nov:", "The new value isn’t shown, because it may hold a secret.", "Versions 5 and 6 went live without an Approver.", "It was in version 4 too.", "It was in version 4 too, and a step before it changed.", "No version of this workflow was approved before, so read all of it.", "The same as version 4, which Bob approved on 3 Nov.", "The risk rules changed since version 4 was approved. It counts as high risk now." and "We can’t compare this with version 4, so read all of it."
