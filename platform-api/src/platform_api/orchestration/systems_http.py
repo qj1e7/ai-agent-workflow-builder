@@ -215,7 +215,7 @@ class SystemIn(WireIn):
     yes: str | None = Field(
         default=None,
         max_length=100,
-        description="The Admin's yes to the question the last save asked, as that answer gave it. "
+        description="What the last save gave back with its question, sent when the Admin agrees. "
         "It answers no other question.",
     )
 
@@ -231,7 +231,7 @@ class MoveOut(WireModel):
         description="What the new sign-in can do, when the one in use can do more."
     )
     pauses: list[str] = Field(
-        description="The live workflows a yes pauses until each is deployed again."
+        description="The live workflows that pause until deployed again, if the Admin agrees."
     )
 
 
