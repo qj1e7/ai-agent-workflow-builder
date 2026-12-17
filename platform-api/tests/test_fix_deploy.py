@@ -38,6 +38,7 @@ from platform_api.orchestration.runs import Failed, Working
 from platform_api.shared import Digest, N8nExecutionId, RunId, UserId
 from tests import support
 from tests.conftest import PostgresUrls
+from tests.support import line_text
 from tests.test_fix_approval import TRIED_DRAFT, FixLab, approved, fix_lab
 from tests.test_n8n_builder import WRITES, as_linked
 from tests.test_n8n_calls import FakeN8n as Executions
@@ -343,7 +344,8 @@ async def test_with_approval_off_one_press_takes_the_fix_live_in_the_presser_s_n
     assert (await fix_lab.view(ready["fix_id"]))["state"] == "on"
     assert await fix_lab.lab.approvals.latest(ready["fix_id"]) is None, "no Approver was asked"
     fix_card = FIX_NAME.format(name="Release check")
-    assert [n for n in fix_lab.lab.channel.posted if n.name == fix_card] == [], "no card"
+    asked = [line_text(n.card.model_dump()["title"]) for n in fix_lab.lab.channel.posted]
+    assert not any(fix_card in title for title in asked), "no card"
     [(by, authors)] = fix_lab.tries.put_by
     assert by == "carol" and {"alice", "carol"} <= authors
     deploy = await fix_lab.deploys.of_subject(ready["fix_id"])

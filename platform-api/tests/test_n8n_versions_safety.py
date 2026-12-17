@@ -93,7 +93,7 @@ async def test_safety_an_open_request_survives_a_deleted_workflow_as_cancelled(w
     outcomes = await w.rows(
         "SELECT payload FROM orchestration.outbox WHERE kind = %s", SHOW_OUTCOME
     )
-    assert [o["payload"]["verdict"] for o in outcomes] == ["cancelled"]
+    assert [o["payload"] for o in outcomes] == [{"approval_id": request.id}]
     assert await w.wake_rows() == [], "an archived workflow's execution is never woken"
     refused = await w.decide(BOB)
     assert await w.wake_rows() == [], f"a late yes wakes nothing: {refused}"

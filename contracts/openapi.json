@@ -3563,6 +3563,7 @@
       "CardElement": {
         "discriminator": {
           "mapping": {
+            "Container": "#/components/schemas/Container",
             "RichTextBlock": "#/components/schemas/RichTextBlock",
             "TextBlock": "#/components/schemas/TextBlock"
           },
@@ -3574,6 +3575,9 @@
           },
           {
             "$ref": "#/components/schemas/TextBlock"
+          },
+          {
+            "$ref": "#/components/schemas/Container"
           }
         ]
       },
@@ -5233,6 +5237,50 @@
           "tell"
         ],
         "title": "ConnectionsView",
+        "type": "object"
+      },
+      "Container": {
+        "additionalProperties": false,
+        "description": "A box of its own, for the AI summary.",
+        "properties": {
+          "items": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "RichTextBlock": "#/components/schemas/RichTextBlock",
+                  "TextBlock": "#/components/schemas/TextBlock"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/RichTextBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TextBlock"
+                }
+              ]
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "style": {
+            "const": "emphasis",
+            "default": "emphasis",
+            "title": "Style",
+            "type": "string"
+          },
+          "type": {
+            "const": "Container",
+            "default": "Container",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Container",
         "type": "object"
       },
       "CreateAgentUseCase": {
@@ -17487,6 +17535,16 @@
             "title": "Inlines",
             "type": "array"
           },
+          "spacing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Spacing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "type": {
             "const": "RichTextBlock",
             "default": "RichTextBlock",
@@ -19437,6 +19495,10 @@
         ],
         "title": "SourceView",
         "type": "object"
+      },
+      "Spacing": {
+        "const": "none",
+        "type": "string"
       },
       "StartRunIn": {
         "additionalProperties": false,

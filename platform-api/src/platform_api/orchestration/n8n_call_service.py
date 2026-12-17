@@ -1902,16 +1902,7 @@ class NodeCalls:
             await self._watch.record_review(uow, record, Reviewed((), tickets), proposal)
         record = await self._commit(uow, record, moved)
         if isinstance(moved.state, AwaitingApproval) and request is not None:
-            await enqueue_announcement(
-                uow,
-                self._store,
-                record,
-                request,
-                proposal,
-                moved.state.summary,
-                self._sites,
-                asked,
-            )
+            await enqueue_announcement(uow, self._store, record.run_id, request.id)
         return result
 
     async def _count(

@@ -1347,9 +1347,7 @@ class Changes:
     def owns(self, drafted_id: str) -> bool:
         return drafted_id.startswith(CHANGE_PREFIX)
 
-    async def approval(
-        self, state: SetUpState, viewer: Principal, reworded: bool
-    ) -> SideApproval | None:
+    async def approval(self, state: SetUpState, reworded: bool) -> SideApproval | None:
         row = await self._settled(state.request.drafted_id)
         if row is None or row.document is None:
             return None

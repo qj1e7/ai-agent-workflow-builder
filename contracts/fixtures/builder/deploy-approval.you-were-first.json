@@ -732,16 +732,6 @@
               "text": "Any Approver who is not part of this workflow.",
               "ours": true
             }
-          ],
-          [
-            {
-              "text": "Bob",
-              "ours": false
-            },
-            {
-              "text": " approved it first, at 09:15.",
-              "ours": true
-            }
           ]
         ]
       },
