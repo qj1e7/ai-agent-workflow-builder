@@ -535,6 +535,14 @@
     }
   },
   "again": null,
+  "compared": {
+    "in_use": 1,
+    "changes": [
+      "Now runs every Monday at 17:00."
+    ],
+    "last_approved": "No version of this workflow was approved before, so read all of it.",
+    "last_approval_id": null
+  },
   "simulation": null,
   "approvers": null,
   "asks_on_each_run": true,

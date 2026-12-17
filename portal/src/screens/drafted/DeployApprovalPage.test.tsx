@@ -346,3 +346,24 @@ describe('a version not yet tried on practice copies', () => {
     expect(html).toContain('openCircle')
   })
 })
+
+describe('what differs from the version in use (ADR 0074, build step 2)', () => {
+  const CHANGE = bobChange as DeployApprovalView
+  const AGAIN = bobAgain as DeployApprovalView
+  const part = (view: DeployApprovalView): string => /<div class="[^"]*" data-compared[^>]*>.*?<\/details>/.exec(draw(view, null))?.[0] ?? ''
+
+  it('lists each difference in a fold of its own, and says when no version was approved before', () => {
+    expect(text(part(CHANGE))).toBe(`What differs from version 1 Version 1 was in use when this was sent. ${CHANGE.compared!.changes.join(' ')} No version of this workflow was approved before, so read all of it.`)
+    expect(part(CHANGE)).not.toContain('<a ')
+  })
+
+  it('links to the last approved version’s own approval page', () => {
+    expect(text(part(AGAIN))).toContain('The last version an Approver approved is version 1. Bob approved it on 12 Oct 2026. Open that approval')
+    expect(part(AGAIN)).toContain('href="/deploy-approvals/apr_01JFIRSTYES"')
+  })
+
+  it('draws a request from before the platform kept it, and a new workflow, without the part', () => {
+    expect(part({ ...CHANGE, compared: null })).toBe('')
+    expect(part(bobSetUp as DeployApprovalView)).toBe('')
+  })
+})

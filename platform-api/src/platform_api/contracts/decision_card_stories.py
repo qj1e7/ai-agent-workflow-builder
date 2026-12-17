@@ -60,6 +60,7 @@ def fix_page() -> DeployApprovalFacts:
         update={
             "drafted_id": "fix_01JFIXRELEASE",
             "change": None,
+            "compared": None,
             "fix": FixEvidenceView(
                 fix_id="fix_01JFIXRELEASE",
                 run_id=SUCCESS.run_id,

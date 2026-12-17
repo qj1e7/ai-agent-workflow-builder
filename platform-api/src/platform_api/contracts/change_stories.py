@@ -30,12 +30,14 @@ from platform_api.builder.changes import (
     flagged,
 )
 from platform_api.builder.checks_before_deploy import fix_first
+from platform_api.builder.deploy_compared import NEVER_APPROVED, SAME_VERSION
 from platform_api.builder.deploys import again_of
 from platform_api.builder.drafted_views import (
     AgainEvidenceView,
     ChangeCheckView,
     ChangeEvidenceView,
     CheckView,
+    ComparedView,
     DeployApprovalFacts,
     DeploySystemView,
     DraftedApprovalView,
@@ -180,6 +182,12 @@ def change_page() -> DeployApprovalFacts:
             ],
             simulation=SIMULATED,
         ),
+        compared=ComparedView(
+            in_use=1,
+            changes=changes_between(live, changed),
+            last_approved=NEVER_APPROVED,
+            last_approval_id=None,
+        ),
     )
 
 
@@ -201,6 +209,13 @@ def again_page() -> DeployApprovalFacts:
             "change": None,
             "systems": [DeploySystemView(system="Jira", address=JIRA_NOW, account=JIRA_ACCOUNT)],
             "again": AgainEvidenceView(use_case_id=USE_CASE_ID, version=1, moved=[JIRA_MOVED]),
+            "compared": ComparedView(
+                in_use=1,
+                changes=[SAME_VERSION],
+                last_approved="The last version an Approver approved is version 1. Bob approved it "
+                "on 12 Oct 2026.",
+                last_approval_id="apr_01JFIRSTYES",
+            ),
         }
     )
 

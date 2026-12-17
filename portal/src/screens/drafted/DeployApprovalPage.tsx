@@ -23,6 +23,7 @@ import { NotFoundPage } from '../../shell/NotFoundPage'
 import { StatusPills } from '../workflows/Status'
 import { approveWords, askWho, proposalRule, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, whoApprovesAbove } from './drafted'
 import { ChangeChecks, FIX_IT_SET, keepsRunning } from './ChangeEvidence'
+import { Compared } from './Compared'
 import { FixEvidence } from './FixEvidence'
 import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
 import styles from './Drafted.module.css'
@@ -216,8 +217,8 @@ function Back() {
 
 /**
  * A deploy's approval page (ADR 0075). It leads with the decision card, whose words are platform-api's, and the practice result, so a
- * failed case is read before the buttons. Then what the card doesn't hold: a change's or a fix's evidence beside it, and the settings,
- * the steps and the platform's checks folded in Details. The buttons show only to someone who may decide. Everyone else reads why not.
+ * failed case is read before the buttons. Then what the card doesn't hold: a change's or a fix's evidence beside it, what differs from
+ * the version in use (ADR 0074), and the settings, the steps and the platform's checks folded in Details. The buttons show only to someone who may decide. Everyone else reads why not.
  */
 export function DeployApproval({ view }: { view: DeployApprovalView }) {
   const { card, report } = view
@@ -251,6 +252,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
           {evidence ? <div className={cx(styles['box'], styles['evidence'])}>{evidence}</div> : null}
           <div className={styles['rest']}>
             <MoreAboutIt view={view} now={now} />
+            {view.compared ? <Compared compared={view.compared} /> : null}
             <div className={styles['box']} data-details>
               <CardFold summary="Details">
                 <WhoApproves view={view} />

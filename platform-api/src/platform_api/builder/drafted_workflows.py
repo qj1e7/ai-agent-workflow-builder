@@ -45,6 +45,12 @@ from platform_api.builder.checks_before_deploy import (
     refusal,
     version_checks,
 )
+from platform_api.builder.deploy_compared import (
+    SAME_VERSION,
+    compared_view,
+    differs,
+    version_document,
+)
 from platform_api.builder.deploy_decision import DeployAsked, with_card
 from platform_api.builder.deploys import (
     AGAIN,
@@ -58,6 +64,7 @@ from platform_api.builder.deploys import (
     Pressing,
     Renewal,
     Stop,
+    last_yes_at,
     never_live,
     tell_said,
     write_words,
@@ -104,6 +111,7 @@ from platform_api.builder.drafted_views import (
     AfterYesView,
     AgainEvidenceView,
     ChangeEvidenceView,
+    ComparedView,
     DeployApprovalFacts,
     DeployApprovalView,
     DeployDecisionIn,
@@ -192,6 +200,7 @@ from platform_api.orchestration import (
     DECLINE_REASONS,
     GITHUB_RELEASES,
     KEY_SHAPE,
+    NOT_RECORDED,
     SANDBOX_NOT_MADE,
     TYPE_OF,
     Approved,
@@ -745,6 +754,9 @@ class SideApproval:
     simulation: SimulationView | None = None
     """A Planner layout's try on practice systems, by the version's digest, as a drafted
     workflow's page shows its own (I2). None for a side with its own evidence."""
+    in_use: int | None = None
+    """The version in use it goes live in place of, or again as. None for a draft, which has
+    none."""
     owner: UserId | None = None
     """Whose draft it is, for the line its card says to a person who can't decide it: a Planner
     layout's owner. None for a side that isn't a draft, whose page keeps the gate's words."""
@@ -2017,6 +2029,7 @@ class DraftedWorkflows:
             fix=shown.fix,
             change=shown.change,
             again=shown.again,
+            compared=None if deploy is None else await self._compared(deploy, shown),
             simulation=shown.simulation,
             approvers=None if shown.document is None else asked_approvers(shown.document),
             asks_on_each_run=shown.document is None or asks_on_each_run(shown.document),
@@ -2025,6 +2038,32 @@ class DraftedWorkflows:
         )
         owners = await self.makers([shown.use_case_id])
         return await self._with_card(facts, state, owners.get(shown.use_case_id), viewer)
+
+    async def _compared(self, deploy: Deploy, shown: SideApproval) -> ComparedView | None:
+        """None for a request from before the platform kept the last approved version, which
+        draws as it did."""
+        assert self._deploys is not None
+        kept = deploy.last_approved
+        if kept is NOT_RECORDED or shown.in_use is None or shown.document is None:
+            return None
+        before = None if kept is None else await self._deploys.get(kept)
+        async with self._db.connection("builder") as conn:
+            at = None if before is None else await last_yes_at(conn, before.deploy_id)
+            if shown.again is not None:
+                changes = [SAME_VERSION]
+            else:
+                held = await version_document(conn, shown.use_case_id, shown.in_use)
+                changes = differs(shown.in_use, held, shown.document)
+        approvers = () if before is None else before.approvers
+        names = await self._approvals.names(approvers)
+        return compared_view(
+            shown.in_use,
+            changes,
+            before,
+            [names[a] for a in approvers],
+            at,
+            ZoneInfo(self._zone),
+        )
 
     async def _why_not(
         self,

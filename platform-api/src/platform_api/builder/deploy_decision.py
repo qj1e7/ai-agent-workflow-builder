@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Final
 from zoneinfo import ZoneInfo
 
+from platform_api.builder.deploy_compared import SAME_VERSION
 from platform_api.builder.drafted_views import (
     AgainEvidenceView,
     ChangeEvidenceView,
@@ -51,7 +52,6 @@ from platform_api.orchestration import (
 from platform_api.shared import sentence
 
 FOR_A_STOPPED_RUN: Final = "A fix for a run that stopped."
-SAME_VERSION: Final = "The workflow itself didn’t change."
 NEW_WORKFLOW: Final = "New workflow."
 NO_VALUE_CHANGED: Final = "No value changed."
 NO_SYSTEM: Final = "No system is recorded for it."

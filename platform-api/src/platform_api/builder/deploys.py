@@ -1595,6 +1595,19 @@ async def last_approved(conn: Connection, use_case_id: str) -> Deploy | None:
     return next((d for d in map(_deploy, rows) if approved_and_live(d)), None)
 
 
+async def last_yes_at(conn: Connection, deploy_id: str) -> datetime | None:
+    """When the last Approver said yes to the deploy. None when only a migration wrote the step,
+    with a time that isn't the yes's."""
+    row = await (
+        await conn.execute(
+            "SELECT max(at) AS at FROM builder.deploy_steps"
+            " WHERE deploy_id = %s AND state = 'approved' AND migration IS NULL",
+            (deploy_id,),
+        )
+    ).fetchone()
+    return None if row is None else row["at"]
+
+
 _LIVE: Final = """
     SELECT DISTINCT ON (use_case_id) * FROM builder.deploys
     WHERE use_case_id = ANY(%s) AND state IN ('on', 'carried')

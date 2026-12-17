@@ -111,6 +111,8 @@ Issue #515 asks for a fast path for small edits. Two exist. Save schedule needs 
 
 ## Build order
 
+Steps 1 and 2 are built.
+
 Each step is one pull request. The order keeps every line an Approver can read today: the page gets the list against the version in use before the card stops leading with it.
 
 1. **Find and keep the last approved version.** One function over the deploy records, and a field on the deploy record set at the press. Nothing on screen changes. *Check:* a test for each row of the table in section 1, for a roll back, for a version approved twice and for a restore. A request from before the field draws as it does today.

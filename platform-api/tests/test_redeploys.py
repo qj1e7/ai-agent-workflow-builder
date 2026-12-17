@@ -165,6 +165,12 @@ async def test_with_approval_on_an_author_of_the_version_never_approves_it(
     moved_to, same = card_lines(page.json(), "changed")
     assert moved_to.endswith(f", now {ELSEWHERE} as {held['Jira'].account}.")
     assert same == "The workflow itself didn’t change."
+    assert page.json()["compared"] == {
+        "in_use": 1,
+        "changes": [same],
+        "last_approved": "No version of this workflow was approved before, so read all of it.",
+        "last_approval_id": None,
+    }
     alice = await v.own.planner.approve(approval_id, user="alice")
     assert alice.status_code == 403, alice.text
     assert (await v.view(use_case_id))["state"] == "changed_outside"

@@ -3,15 +3,17 @@ section 1): the version with the latest yes, of those an Approver approved and t
 request keeps the one its press found."""
 
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
 from psycopg import sql
 
+from platform_api.builder.deploy_compared import NEVER_APPROVED, compared_view, differs
 from platform_api.builder.deploys import Deploy, Passed, last_approved
 from platform_api.orchestration import NOT_RECORDED
 from tests.conftest import PostgresUrls
-from tests.support import BOB, approval_off
+from tests.support import BOB, TEAM_ZONE, approval_off
 from tests.test_changes import ChangeLab, c, lab, live_through, renamed_read, v
 from tests.test_n8n_lifecycle import MONDAY_NINE
 from tests.test_n8n_versions import at_seven_thirty
@@ -194,3 +196,77 @@ async def test_a_request_from_before_it_was_kept_says_so(c: ChangeLab, postgres:
     with psycopg.connect(postgres.owner) as conn:
         conn.execute("UPDATE builder.deploys SET last_approved_kept = false")
     assert (await c.deploy_of(sent["change_id"])).last_approved is NOT_RECORDED
+
+
+async def test_the_page_lists_what_differs_from_the_version_in_use_and_the_earlier_approval(
+    c: ChangeLab,
+):
+    use_case_id, _, first = await live_through(c, renamed_read)
+    alone = (await c.page(first["approval_id"], "bob"))["compared"]
+    assert (alone["in_use"], alone["last_approved"], alone["last_approval_id"]) == (
+        1,
+        NEVER_APPROVED,
+        None,
+    )
+    await approval_off(c.control)
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    await c.done(change)
+    await c.deploy(change)
+    await c.work()
+    await c.control.always_ask(BOB)
+
+    sent = await send(c, use_case_id, at_eight)
+    page = await c.page(sent["approval_id"], "bob")
+    assert page["compared"] == {
+        "in_use": 3,
+        "changes": ["Now runs every day at 8:00."],
+        "last_approved": "The last version an Approver approved is version 2. Bob approved it on "
+        "3 Nov 2026.",
+        "last_approval_id": first["approval_id"],
+    }
+    assert (await c.page(first["approval_id"], "bob"))["approval"]["status"] == "approved"
+
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+    await c.work()
+    assert (await c.deploy_of(sent["change_id"])).state == "on"
+    assert (await c.page(sent["approval_id"], "bob"))["compared"] == page["compared"], (
+        "once it is live the page still compares it with the version it replaced"
+    )
+
+
+async def test_a_request_from_before_it_was_kept_draws_as_it_did(
+    c: ChangeLab, postgres: PostgresUrls
+):
+    _, _, sent = await c.sent()
+    page = await c.page(sent["approval_id"], "bob")
+    with psycopg.connect(postgres.owner) as conn:
+        conn.execute("UPDATE builder.deploys SET last_approved_kept = false")
+    assert (await c.page(sent["approval_id"], "bob")) == {**page, "compared": None}
+
+
+def test_a_record_that_is_missing_is_said_and_never_read_as_unchanged():
+    assert differs(3, None, {"nodes": []}) == [
+        "We can’t compare this with version 3, so read all of it."
+    ]
+    assert compared_view(3, [], None, [], None, ZoneInfo(TEAM_ZONE)).last_approved == NEVER_APPROVED
+
+
+async def test_a_yes_whose_day_and_page_were_not_kept_says_what_is_known(
+    c: ChangeLab, postgres: PostgresUrls
+):
+    """As builder 0037 filled in a version from before Deploy to live."""
+    use_case_id, _ = await c.live()
+    with psycopg.connect(postgres.owner) as conn:
+        conn.execute(
+            "UPDATE builder.deploys SET approval = 'asked', approved_by = 'bob', needs = NULL,"
+            " approval_off_by = NULL, approval_off_at = NULL WHERE use_case_id = %s",
+            (use_case_id,),
+        )
+    sent = await send(c, use_case_id, at_seven_thirty)
+    compared = (await c.page(sent["approval_id"], "bob"))["compared"]
+    assert (compared["last_approved"], compared["last_approval_id"]) == (
+        "The last version an Approver approved is version 1. Bob approved it. Its approval page "
+        "wasn’t kept.",
+        None,
+    )

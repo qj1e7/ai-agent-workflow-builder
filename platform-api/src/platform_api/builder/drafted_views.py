@@ -690,6 +690,24 @@ class AgainEvidenceView(WireModel):
     moved: list[MovedSystemView]
 
 
+class ComparedView(WireModel):
+    """What the version is compared with, in a part of its own on the approval page (ADR 0074).
+    All of it is code's, from the stored versions and the deploy records."""
+
+    in_use: int = Field(description="The version in use when somebody pressed Deploy to live.")
+    changes: list[str] = Field(
+        description="What differs from it, in plain words. One line says so when nothing does, or "
+        "when the two can't be compared."
+    )
+    last_approved: str = Field(
+        description="Which version an Approver approved last, who did and when, as the request "
+        "kept it, or that none was approved before."
+    )
+    last_approval_id: str | None = Field(
+        description="That version's own approval, whose page it links to. Null when there is none."
+    )
+
+
 class DeployApprovalFacts(WireModel):
     """A deploy approval as its page shows it: code's report of the exact version the digest
     binds, what the deploy record says it reaches and whether each write waits for an Approver, and
@@ -745,6 +763,12 @@ class DeployApprovalFacts(WireModel):
         default=None,
         description="For Deploy to live again, after a system's address or account changed: "
         "the version in use and each system that moved. Null otherwise.",
+    )
+    compared: ComparedView | None = Field(
+        default=None,
+        description="For a workflow with a version in use: what differs from it, and the last "
+        "approved version. Null for a new workflow, and for a request from before the platform "
+        "kept the last approved version.",
     )
     simulation: SimulationView | None = Field(
         default=None,

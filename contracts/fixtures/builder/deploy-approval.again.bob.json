@@ -482,6 +482,14 @@
       }
     ]
   },
+  "compared": {
+    "in_use": 1,
+    "changes": [
+      "The workflow itself didn\u2019t change."
+    ],
+    "last_approved": "The last version an Approver approved is version 1. Bob approved it on 12 Oct 2026.",
+    "last_approval_id": "apr_01JFIRSTYES"
+  },
   "simulation": null,
   "approvers": null,
   "asks_on_each_run": true,
