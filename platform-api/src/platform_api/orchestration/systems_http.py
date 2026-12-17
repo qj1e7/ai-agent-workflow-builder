@@ -34,9 +34,11 @@ from platform_api.orchestration.system_catalogue import (
 )
 from platform_api.orchestration.system_keys import (
     ApprovedChanges,
+    AsksAboutRemoving,
     CantKeep,
     CantRead,
     NotAnAdmin,
+    Removed,
     Saved,
     SystemKeys,
     SystemRow,
@@ -243,6 +245,34 @@ class SavedOut(WireModel):
         description="Asked first, with nothing saved: live workflows would pause."
     )
     yes: str | None = Field(description="What to send with the same fields to say yes to that.")
+
+
+class RemoveIn(WireIn):
+    yes: str | None = Field(
+        default=None,
+        max_length=100,
+        description="The Admin's yes to the question the last press asked, as that answer gave it. "
+        "It answers no other question.",
+    )
+
+
+class RemoveAsksOut(WireModel):
+    """Asked first, with nothing removed yet."""
+
+    pauses: list[str] = Field(
+        description="The live workflows a yes pauses until each is deployed again: every one that "
+        "uses the system."
+    )
+    notes: list[str] = Field(
+        description="What to know before saying yes, one plain line each, such as where to end the "
+        "key at the system itself."
+    )
+    yes: str = Field(description="What to send to say yes to this.")
+
+
+class RemovedOut(WireModel):
+    removed: bool = Field(description="Neither the platform nor n8n holds the key any more.")
+    asks: RemoveAsksOut | None = Field(description="Null once the key is removed.")
 
 
 def move_out(asks: AsksFirst) -> MoveOut:
@@ -474,6 +504,41 @@ async def put_system(
             return SavedOut(system=system_out(row), test=tested, moves=None, yes=None)
         case AsksFirst() as asks:
             return SavedOut(system=None, test=None, moves=move_out(asks), yes=asks.yes)
+
+
+@router.post(
+    "/api/v1/settings/systems/{system}/remove",
+    tags=["settings"],
+    description=(
+        "Removes a system's key, with everything a sign-in holds: from n8n first, then from the "
+        "platform. It always asks first, naming the live workflows that use the system, and "
+        "removes nothing until the same call comes with that yes. Those workflows pause until each "
+        "is deployed again. Any Admin may, with no approval."
+    ),
+    responses={
+        **SETTINGS_EDITORS_ONLY,
+        404: error_response(NOT_ADDED),
+        409: error_response("Its key is set in the platform's settings"),
+        503: error_response("It couldn't be removed now, so nothing changed"),
+    },
+)
+async def remove_system(
+    system: str, body: RemoveIn, principal: SettingsEditor, keys: CurrentSystemKeys
+) -> RemovedOut:
+    match await keys.remove(system, principal, body.yes):
+        case None:
+            raise HTTPException(status_code=404, detail=NOT_ADDED)
+        case NotAnAdmin(words):
+            raise HTTPException(status_code=403, detail=words)
+        case Refused(words):
+            raise HTTPException(status_code=409, detail=words)
+        case TryLater(words):
+            raise HTTPException(status_code=503, detail=words)
+        case Removed():
+            return RemovedOut(removed=True, asks=None)
+        case AsksAboutRemoving(asks, notes):
+            out = RemoveAsksOut(pauses=list(asks.pauses), notes=list(notes), yes=asks.yes)
+            return RemovedOut(removed=False, asks=out)
 
 
 @router.post(

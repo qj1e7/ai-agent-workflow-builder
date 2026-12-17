@@ -221,7 +221,7 @@ test('an Operator who is not an Admin sees every tab read-only', async ({ browse
   const page = await carol.newPage()
   for (const tab of ['systems', 'model', 'people'] as const) {
     await openSettings(page, tab)
-    await expect(page.getByRole('main')).toContainText(tab === 'systems' ? 'Everyone can see if a system works. Admins add, update and fix them.' : ONLY_ADMINS)
+    await expect(page.getByRole('main')).toContainText(tab === 'systems' ? 'Everyone can see if a system works. Admins add, update, fix and remove them.' : ONLY_ADMINS)
     await expect(page.getByRole('main').locator('form')).toHaveCount(0)
     const editable = await page.getByRole('main').locator('input:not([disabled]), select:not([disabled]), textarea:not([disabled])').count()
     expect(editable, `${tab}: fields carol could change`).toBe(0)

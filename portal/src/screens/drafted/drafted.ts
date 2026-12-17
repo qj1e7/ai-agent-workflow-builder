@@ -463,9 +463,11 @@ const placeWords = (address: string | null, account: string | null): string => `
 
 /** One system that moved, as the sketch draws it: where it was, and where the platform holds it now. */
 export const movedLine = (moved: Moved): string =>
-  moved.less_access
-    ? `${moved.system}: its sign-in can do less now than this workflow needs`
-    : `${moved.system}: ${placeWords(moved.was_address, moved.was_account)}, now ${placeWords(moved.address, moved.account)}`
+  moved.key_removed
+    ? `${moved.system}: its key was removed${moved.address === null ? '' : `. It is ${placeWords(moved.address, moved.account)} now`}`
+    : moved.less_access
+      ? `${moved.system}: its sign-in can do less now than this workflow needs`
+      : `${moved.system}: ${placeWords(moved.was_address, moved.was_account)}, now ${placeWords(moved.address, moved.account)}`
 
 /**
  * Where Deploy to live again stands, in the card's own words: the stage's line, and for an Operator the platform's reason it can't be

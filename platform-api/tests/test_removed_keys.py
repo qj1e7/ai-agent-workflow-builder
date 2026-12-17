@@ -1,0 +1,233 @@
+"""An Admin removes a system's key (ADR 0080): what is asked, what goes, and what each failure
+leaves behind."""
+
+from dataclasses import replace
+from typing import Any
+
+import httpx
+import pytest
+
+from platform_api.builder.deploys import SystemPlace
+from platform_api.orchestration import n8n_credentials
+from platform_api.orchestration.n8n import N8nError
+from platform_api.orchestration.system_catalogue import SystemId
+from platform_api.wiring import SystemsHeld
+from tests.fake_atlassian import FakeAtlassian
+from tests.test_confluence_cloud import atlassian, saved
+from tests.test_drafted_workflows import HELD
+from tests.test_signing_in import Signing, si
+from tests.test_system_keys import ZENDESK, Lab, LiveUse, sk
+
+__all__ = ["atlassian", "si", "sk"]
+
+pytestmark = pytest.mark.anyio
+
+
+async def press(
+    sk: Lab, system: SystemId, yes: str | None = None, user: str = "alice"
+) -> httpx.Response:
+    return await sk.call(user, "POST", f"/api/v1/settings/systems/{system}/remove", {"yes": yes})
+
+
+async def asked(sk: Lab, system: SystemId, yes: str | None = None) -> dict[str, Any]:
+    answer = await press(sk, system, yes)
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["removed"] is False
+    return answer.json()["asks"]
+
+
+async def removed(sk: Lab, system: SystemId) -> None:
+    answer = await press(sk, system, (await asked(sk, system))["yes"])
+    assert answer.json() == {"removed": True, "asks": None}, answer.text
+
+
+async def rows(sk: Lab, table: str) -> list[dict[str, Any]]:
+    async with sk.db.connection("orchestration") as conn:
+        return await (await conn.execute(f"SELECT * FROM orchestration.{table}")).fetchall()  # pyright: ignore
+
+
+def held_by(sk: Lab) -> SystemsHeld:
+    return SystemsHeld(sk.systems, HELD)
+
+
+async def test_an_admin_removes_a_key_after_a_yes_that_names_each_live_workflow(sk: Lab):
+    sk.systems._uses = LiveUse("https://acme.zendesk.com", "ops@example.test")  # pyright: ignore[reportPrivateUsage]
+    assert (await sk.put("zendesk", ZENDESK)).status_code == 200
+    was, held, history = await sk.row("zendesk"), dict(sk.n8n.credentials), await sk.history()
+
+    asks = await asked(sk, "zendesk")
+    assert asks["pauses"] == ["Ticket summary"]
+    assert asks["notes"] == ["The key still works at Zendesk until someone revokes it there."]
+    assert (await sk.row("zendesk"), sk.n8n.credentials) == (was, held)
+    assert await sk.history() == history
+
+    assert (await press(sk, "zendesk", asks["yes"])).json()["removed"] is True
+    assert await sk.row("zendesk") is None and sk.n8n.credentials == {}
+    assert await rows(sk, "system_keys") == []
+    await sk.keys.sweep()
+    assert sk.n8n.credentials == {}
+    assert (await sk.history())[-1] == (
+        "alice",
+        "Zendesk’s key was removed. It was at https://acme.zendesk.com, as ops@example.test.",
+    )
+    assert ZENDESK["apiToken"] not in str(await rows(sk, "settings_changes"))
+
+
+async def test_it_asks_also_when_no_live_workflow_uses_the_system(sk: Lab):
+    assert (await sk.put("zendesk", ZENDESK)).status_code == 200
+    assert (await asked(sk, "zendesk"))["pauses"] == []
+    assert await sk.row("zendesk") is not None
+
+
+async def test_a_yes_answers_only_the_question_it_was_given_to(sk: Lab):
+    uses = LiveUse("https://acme.zendesk.com", "ops@example.test")
+    sk.systems._uses = uses  # pyright: ignore[reportPrivateUsage]
+    assert (await sk.put("zendesk", ZENDESK)).status_code == 200
+    first = await asked(sk, "zendesk")
+    assert (await asked(sk, "zendesk", "a-made-up-yes"))["yes"] == first["yes"]
+
+    uses.names = ["Ticket summary", "Went live meanwhile"]
+    longer = await asked(sk, "zendesk", first["yes"])
+    assert longer["pauses"] == uses.names
+
+    assert (await sk.put("zendesk", ZENDESK)).status_code == 200
+    renewed = await asked(sk, "zendesk", longer["yes"])
+    assert renewed["yes"] != longer["yes"], "another Admin's new key is not the one agreed to"
+    assert await sk.row("zendesk") is not None
+    assert (await press(sk, "zendesk", renewed["yes"])).json()["removed"] is True
+
+
+async def test_only_an_admin_removes_a_key(sk: Lab):
+    assert (await sk.put("zendesk", ZENDESK)).status_code == 200
+    yes = (await asked(sk, "zendesk"))["yes"]
+    assert (await press(sk, "zendesk", yes, "carol")).status_code == 403
+    assert await sk.row("zendesk") is not None
+
+
+async def test_a_system_with_no_key_has_none_to_remove(sk: Lab):
+    assert (await press(sk, "zendesk")).status_code == 404
+    assert (
+        await sk.call("alice", "POST", "/api/v1/settings/systems/nope/remove", {})
+    ).status_code == 404
+
+
+async def test_nothing_is_removed_when_n8n_doesn_t_answer(sk: Lab, monkeypatch: pytest.MonkeyPatch):
+    assert (await sk.put("zendesk", ZENDESK)).status_code == 200
+    yes = (await asked(sk, "zendesk"))["yes"]
+    was, history = await sk.row("zendesk"), await sk.history()
+
+    async def down(*_: object) -> None:
+        raise N8nError("down")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(sk.keys._api, "delete_credential", down)  # pyright: ignore[reportPrivateUsage]
+        answer = await press(sk, "zendesk", yes)
+    assert answer.status_code == 503 and "nothing changed" in answer.json()["detail"]
+    assert await sk.row("zendesk") == was and await sk.history() == history
+    assert (await press(sk, "zendesk", yes)).json()["removed"] is True
+
+
+async def test_a_key_our_database_kept_goes_back_into_n8n(sk: Lab, monkeypatch: pytest.MonkeyPatch):
+    assert (await sk.put("zendesk", ZENDESK)).status_code == 200
+    yes, [was] = (await asked(sk, "zendesk"))["yes"], list(sk.n8n.credentials)
+
+    async def lost(*_: object, **__: object) -> None:
+        raise n8n_credentials.LockLost
+
+    with monkeypatch.context() as broken:
+        broken.setattr(n8n_credentials._history, "record_systems_change", lost)  # pyright: ignore[reportPrivateUsage]
+        assert (await press(sk, "zendesk", yes)).status_code == 503
+    assert await sk.row("zendesk") is not None and sk.n8n.credentials == {}
+    await sk.keys.sweep()
+    assert list(sk.n8n.credentials) == [was]
+
+
+async def test_a_key_added_again_keeps_the_id_its_workflows_name(sk: Lab):
+    assert (await sk.put("zendesk", ZENDESK)).status_code == 200
+    was = list(sk.n8n.credentials)
+    await removed(sk, "zendesk")
+    assert (await sk.put("zendesk", ZENDESK, "alice")).status_code == 200
+    assert list(sk.n8n.credentials) == was
+    row = await sk.row("zendesk")
+    assert row is not None and row["updated_by"] is None, "it is added, not renewed"
+
+
+async def test_a_key_from_the_platform_s_settings_is_not_removed_here(sk: Lab):
+    await sk.keys.adopt()
+    await sk.keys.sweep()
+    held = dict(sk.n8n.credentials)
+    answer = await press(sk, "slack")
+    assert answer.status_code == 409
+    assert answer.json()["detail"] == (
+        "Slack’s key is set in the platform’s settings, so it can’t be removed here."
+    )
+    assert sk.n8n.credentials == held
+
+
+async def test_the_settings_key_is_used_again_at_once_when_an_admin_s_is_removed(sk: Lab):
+    await sk.keys.adopt()
+    await sk.keys.sweep()
+    assert (await sk.put("slack", {"accessToken": "xoxb-new-1234"})).status_code == 200
+    asks = await asked(sk, "slack")
+    assert asks["notes"][-1] == (
+        "The platform’s settings give Slack a key too. It is used again once this one is removed."
+    )
+    assert (await press(sk, "slack", asks["yes"])).json()["removed"] is True
+
+    row = await sk.row("slack")
+    assert row is not None and row["from_settings"] is True
+    await sk.keys.sweep()
+    data = sk.n8n.credentials["wab-slack-send"]["data"]
+    assert data["accessToken"] == "slack-token-for-tests"
+    assert (await sk.history())[-1][1].endswith("The platform’s settings’ key is used again.")
+    assert (await held_by(sk).held())["Slack"].removals == 1
+
+
+async def test_a_sign_in_goes_with_what_it_holds_and_says_where_to_end_it(si: Signing):
+    await si.connected()
+    [note] = (await asked(si.sk, "confluence"))["notes"]
+    assert note == (
+        "Atlassian still lists our app. The person who signed in as Workflow builder removes it "
+        "under Connected apps in their Atlassian account."
+    )
+    await removed(si.sk, "confluence")
+    assert await si.rows("system_sign_ins") == [] and await si.rows("system_keys") == []
+    assert si.sk.n8n.credentials == {}
+    await si.sk.keys.sweep()
+    assert si.sk.n8n.credentials == {}
+
+
+async def test_a_service_account_s_note_names_an_atlassian_admin(sk: Lab, atlassian: FakeAtlassian):
+    await saved(sk, atlassian.fields)
+    [note] = (await asked(sk, "confluence"))["notes"]
+    assert note == (
+        "The service account’s credential still works at Atlassian. An Atlassian admin revokes it "
+        "under Service accounts."
+    )
+
+
+async def test_the_history_names_who_was_really_acting(sk: Lab):
+    sk.app.state.settings = replace(sk.app.state.settings, act_as=True)
+    assert (await sk.put("zendesk", ZENDESK)).status_code == 200
+    yes = (await asked(sk, "zendesk"))["yes"]
+    answer = await sk.client.post(
+        "/api/v1/settings/systems/zendesk/remove",
+        headers={"X-Dev-User": "bob", "X-Act-As": "alice"},
+        json={"yes": yes},
+    )
+    assert answer.status_code == 200, answer.text
+    line = (await rows(sk, "settings_changes"))[-1]
+    assert (line["changed_by"], line["changed_by_real"]) == ("alice", "bob")
+
+
+async def test_a_key_at_the_place_with_no_key_still_takes_its_workflows_out_of_place(sk: Lab):
+    """GitHub is read with no key at the same address, and as no account either."""
+    sk.keys._keys.pop("github")  # pyright: ignore[reportPrivateUsage]
+    fields = {"server": "https://api.github.com", "accessToken": "gh-" + "token-1234"}
+    assert (await sk.put("github", fields)).status_code == 200
+    at = SystemPlace("GitHub", "https://api.github.com", None)
+    held = SystemsHeld(sk.systems, {"GitHub": at})
+    assert (await held.held())["GitHub"] == at
+    await removed(sk, "github")
+    now = (await held.held())["GitHub"]
+    assert now == at and now.removals == 1

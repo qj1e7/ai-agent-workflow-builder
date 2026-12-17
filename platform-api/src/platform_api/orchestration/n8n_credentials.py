@@ -103,6 +103,7 @@ from platform_api.orchestration.system_catalogue import (
     stays_here,
 )
 from platform_api.orchestration.systems_history import (
+    SETTINGS_KEY_AGAIN,
     LineKind,
     PointsTo,
     signed_in_to,
@@ -330,6 +331,18 @@ class Put:
     """It passed, and nothing was saved, as nobody has said yes to this move."""
 
 
+@dataclass(frozen=True)
+class Removing:
+    """A key about to be removed (ADR 0080). Nothing goes until someone says yes to it."""
+
+    was: WasUsed
+    way: Way | None
+    """How its sign-in connects. None for a key."""
+    saved_at: datetime
+    """When the key in use was saved, so a yes never removes another one."""
+
+
+type MayRemove = Callable[[Removing], Awaitable[bool]]
 type MayMove = Callable[[Moves], Awaitable[bool]]
 """Whether the save may go on: the Admin said yes to this very move, or it pauses nothing."""
 type UseUp = Callable[[UnitOfWork], Awaitable[bool]]
@@ -583,6 +596,7 @@ class PlatformKeys:
             row = await (
                 await conn.execute(_ROW + " WHERE system = %s", (putting.system,))
             ).fetchone()
+            key = row["id"] if row is not None else await _id_before(conn, putting.system)
         points = PointsTo(putting.address, putting.account, putting.account_name)
         was = None if row is None else WasUsed(_points_to(row))
         if may_move is not None and (was is None or was.points != points):
@@ -590,7 +604,6 @@ class PlatformKeys:
             if not await may_move(moves):
                 return Put(tried, moves)
             await held.still()
-        key = key_id() if row is None else row["id"]
         stays = stays_here(putting.system, putting.kind)
         state, words = state_of(tried) or ("not_tested", None)
         print_ = fingerprint(putting.kind, putting.data, secrets.token_hex(8), self._mark)
@@ -724,6 +737,70 @@ class PlatformKeys:
         log.info("an Admin connected %s %s", signing.name, way_of(signed.who).said)
         return Passed(signed.found.words, signed.found.account)
 
+    async def remove(
+        self,
+        system: str,
+        name: str,
+        by: UserId,
+        by_real: UserId | None,
+        may_remove: MayRemove,
+        *,
+        settings_too: bool,
+    ) -> Literal["removed", "asked", "from_settings"] | TryLater | None:
+        """Takes a system's key out of n8n, then out of our database, with all a sign-in holds
+        (ADR 0080). When either one fails the platform still holds it, and the next sweep puts it
+        back in n8n. With `settings_too`, the platform's settings connect the system as well, and
+        that connection is used again at once. None for a system with no key."""
+        if self._api is None:
+            return TryLater(NOTHING_CHANGED)
+        try:
+            async with self._holding() as held:
+                async with self._db.connection("orchestration") as conn:
+                    row = await (
+                        await conn.execute(
+                            "SELECT k.id, k.source, k.address, k.account, k.account_name,"
+                            " coalesce(k.updated_at, k.added_at) AS saved_at, s.scopes,"
+                            " s.sealed AS signs_in_with FROM orchestration.system_keys k"
+                            " LEFT JOIN orchestration.system_sign_ins s ON s.key_id = k.id"
+                            " WHERE k.system = %s",
+                            (system,),
+                        )
+                    ).fetchone()
+                if row is None:
+                    return None
+                if row["source"] == "settings":
+                    return "from_settings"
+                sealed = row["signs_in_with"]
+                was = WasUsed(_points_to(row), changes_in(row["scopes"] or ()))
+                way = None if sealed is None else self._sign_ins.way_kept(sealed)
+                if not await may_remove(Removing(was, way, row["saved_at"])):
+                    return "asked"
+                await self._take_out(held, system)
+                async with held.transaction() as uow:
+                    await uow.conn.execute(
+                        "DELETE FROM orchestration.system_keys WHERE id = %s", (row["id"],)
+                    )
+                    await uow.conn.execute(
+                        "INSERT INTO orchestration.system_keys_removed AS r"
+                        " (system, key_id, removals) VALUES (%s, %s, 1) ON CONFLICT (system)"
+                        " DO UPDATE SET key_id = EXCLUDED.key_id, removals = r.removals + 1",
+                        (system, row["id"]),
+                    )
+                    if system in self._keys:
+                        await self._seed(uow, system)
+                    line = systems_line(
+                        LineKind.KEY_REMOVED_BY_ADMIN,
+                        system=name,
+                        was=was.points.words,
+                        then=SETTINGS_KEY_AGAIN if settings_too else "",
+                    )
+                    await _history.record_systems_change(uow, by, line, changed_by_real=by_real)
+        except (LockLost, N8nError, httpx.HTTPError, psycopg.Error) as error:
+            log.warning("%s's key was not removed: %s", system, type(error).__name__)
+            return TryLater(NOTHING_CHANGED)
+        log.info("an Admin removed %s's key", system)
+        return "removed"
+
     async def _take_out(self, held: _Held, system: str) -> str | None:
         """Takes a key out of n8n before another place, account or less access is saved, so no save
         says it is done while n8n can still use the old one. The next lend or sweep puts back what
@@ -770,7 +847,7 @@ class PlatformKeys:
                     (signing.system,),
                 )
             ).fetchone()
-            key = key_id() if row is None else row["id"]
+            key = row["id"] if row is not None else await _id_before(uow.conn, signing.system)
             client = signed.who.client_id if isinstance(signed.who, ServiceAccount) else None
             told = signed.found.account
             # A person's sign-in is never kept without its account (`SignIns.swap`).
@@ -1197,7 +1274,7 @@ class PlatformKeys:
             " refused = nullif(system_keys.refused, %s)"
             " WHERE system_keys.source = 'settings'",
             (
-                SETTINGS_IDS[system],
+                await _id_before(uow.conn, system, SETTINGS_IDS[system]),
                 system,
                 self._keys[system].kind,
                 uow.now,
@@ -1589,6 +1666,17 @@ async def _keep(uow: UnitOfWork, key: str, system: str, keeping: _Keeping) -> No
             None if keeping.ends is None else keeping.ends.on,
         ),
     )
+
+
+async def _id_before(conn: Connection, system: str, otherwise: str | None = None) -> str:
+    """The id a removed key had in n8n, so the versions that name it work once they are deployed
+    again (ADR 0080), or a new one."""
+    row = await (
+        await conn.execute(
+            "SELECT key_id FROM orchestration.system_keys_removed WHERE system = %s", (system,)
+        )
+    ).fetchone()
+    return otherwise or key_id() if row is None else row["key_id"]
 
 
 def _points_to(row: Mapping[str, Any]) -> PointsTo:

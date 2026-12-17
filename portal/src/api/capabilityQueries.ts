@@ -72,6 +72,19 @@ export function useSaveSystem(system: SystemId) {
   })
 }
 
+/** Removes the system's key (ADR 0080). It asks first: nothing is removed until it is called again with the yes of that answer. */
+export function useRemoveSystem(system: SystemId) {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (yes: string | null) => unwrap(await client.POST('/api/v1/settings/systems/{system}/remove', { params: { path: { system } }, body: { yes } })),
+    // Not waited for, so the card that asked says it is removed before the new list takes the card away.
+    onSuccess: ({ removed }) => {
+      if (removed) void settle(queryClient)()
+    },
+  })
+}
+
 /** The calls of one sign-in (ADR 0071). Each answer may have changed the system, so the lists are read again. */
 export function useSignInCalls(provider: string): SignInCalls {
   const client = useApiClient()

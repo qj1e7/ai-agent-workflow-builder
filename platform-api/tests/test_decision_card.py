@@ -347,6 +347,20 @@ def test_a_record_with_no_systems_says_they_are_not_recorded():
     assert "No system is recorded for it." in lines(none, "happens")
 
 
+def test_a_system_whose_key_was_removed_says_so_and_where_it_is_now():
+    facts, asked = DEPLOYS["again.waiting"]
+    assert facts.again is not None
+    [moved] = facts.again.moved
+    gone = moved.model_copy(update={"key_removed": True, "address": None, "account": None})
+    back = moved.model_copy(update={"key_removed": True, "address": "https://a.test"})
+    again = facts.again.model_copy(update={"moved": [gone, back]})
+    card = deploy_card(facts.model_copy(update={"again": again}), asked)
+    assert lines(card, "changed")[:2] == [
+        "Jira: its key was removed.",
+        f"Jira: its key was removed. It is https://a.test as {back.account} now.",
+    ]
+
+
 def test_a_moved_system_says_when_its_account_is_not_known():
     facts, asked = DEPLOYS["again.waiting"]
     assert facts.again is not None

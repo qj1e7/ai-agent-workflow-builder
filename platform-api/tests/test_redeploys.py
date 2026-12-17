@@ -2,6 +2,7 @@
 it uses has another address or account goes live again as the same version, recorded with the
 places held today, with an Approver's yes while the switch is on."""
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -83,6 +84,26 @@ async def test_it_goes_live_again_as_the_same_version_with_todays_places(
     assert (view["state"], view["changed_outside"]) == ("on", [])
     assert await sweep_of(v.builder.sweep).sweep() == []
     assert v.n8n.workflows[workflow_id]["activeVersionId"] == live_before
+
+
+async def test_a_removed_key_pauses_at_the_same_place_and_it_goes_live_again(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """ADR 0080: the key was added again at the same address and account before the sweep looked."""
+    v, held = moving
+    use_case_id, workflow_id = await made(v.own, on=True)
+    held["Jira"] = replace(held["Jira"], removals=1)
+    gone = "Jira’s key was removed."
+    assert await sweep_of(v.builder.sweep).sweep() == [Drifted(use_case_id, (gone,))]
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
+
+    [moved] = (await again(v, use_case_id)).json()["moved"]
+    assert (moved["key_removed"], moved["less_access"]) == (True, False)
+    await v.own.planner.approval_off()
+    assert (await again(v, use_case_id, method="POST")).status_code == 200
+    await v.own.planner.work()
+    assert (await v.view(use_case_id))["state"] == "on"
+    assert await sweep_of(v.builder.sweep).sweep() == []
 
 
 async def test_after_a_put_back_it_goes_live_again_and_never_reads_as_changed_in_n8n(

@@ -50,6 +50,7 @@ from tests.test_live_check_daily import Asked
 from tests.test_live_checks import checks
 from tests.test_n8n_calls import Calls, t
 from tests.test_own_confluence import USER, WIKI, a_token, add
+from tests.test_removed_keys import held_by, removed
 from tests.test_system_keys import Lab, Outside, system_keys_lab
 
 __all__ = ["atlassian", "lab", "t"]
@@ -367,3 +368,49 @@ def test_a_block_goes_to_its_system_by_its_key_or_by_what_it_is(kind: str):
     by_key = {"type": "n8n-nodes-base.httpRequest", "credentials": {KIND: {"id": "wab-s-1"}}}
     assert systems_keyed({"nodes": [by_key]}) == ["Confluence"]
     assert systems_keyed({"nodes": [{"type": "n8n-nodes-base.set"}]}) == []
+
+
+@pytest.mark.parametrize("again", [False, True])
+async def test_a_removed_key_pauses_its_workflows_also_once_the_same_key_is_back(
+    sk: Lab, atlassian: FakeAtlassian, lab: DraftLab, again: bool
+):
+    await saved(sk, atlassian.fields)
+    record = await deployed(lab, sk)
+    assert record.described is not None
+    assert still_in_place(record.described, await held_by(sk).held())
+    assert await runs(lab, sk, record)
+
+    await removed(sk, "confluence")
+    if again:
+        await saved(sk, atlassian.fields)
+        assert moved_words(record.described, await held_by(sk).held()) is not None
+        lab.deploys._systems = held_by(sk)  # pyright: ignore
+        since = await lab.deploys._describe(lab.n8n.saved[0])  # pyright: ignore
+        assert still_in_place(since, await held_by(sk).held()), "deployed again, it is in place"
+    held = await held_by(sk).held()
+    assert not still_in_place(record.described, held) and not await runs(lab, sk, record)
+    assert moved_words(record.described, held) == "Confluence’s key was removed."
+
+
+async def test_a_deploy_that_waits_ends_after_a_yes_when_its_key_was_removed(
+    sk: Lab, atlassian: FakeAtlassian, lab: DraftLab
+):
+    await saved(sk, atlassian.fields)
+    assert lab.deploys is not None
+    lab.deploys._systems = held_by(sk)  # pyright: ignore[reportPrivateUsage]
+    lab.facts.keys = dict(await sk.keys.made())
+    lab.drafter.answers = [drafted(reads_confluence())]
+    view = await lab.start()
+    pressed = (await lab.deploy(view["drafted_id"], view["revision"])).json()
+
+    await removed(sk, "confluence")
+    await saved(sk, atlassian.fields)
+    assert (await lab.approve(pressed["approval"]["approval_id"])).status_code == 201
+    await lab.work()
+
+    deploy = (await lab.read(view["drafted_id"]))["deploy"]
+    assert (deploy["state"], deploy["words"]) == (
+        "failed",
+        "Confluence’s key was removed after this was pressed. Press Deploy to live again.",
+    )
+    assert lab.n8n.saved == [], "nothing moved to n8n"

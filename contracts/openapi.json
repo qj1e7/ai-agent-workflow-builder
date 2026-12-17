@@ -13902,6 +13902,11 @@
             "description": "Where the platform holds it now.",
             "title": "Address"
           },
+          "key_removed": {
+            "description": "An Admin removed its key since. With an address, the system is connected again, or is read with no key.",
+            "title": "Key Removed",
+            "type": "boolean"
+          },
           "less_access": {
             "description": "It is where it was, and its sign-in can do less now than the version needs.",
             "title": "Less Access",
@@ -13941,7 +13946,8 @@
           "was_account",
           "address",
           "account",
-          "less_access"
+          "less_access",
+          "key_removed"
         ],
         "title": "MovedSystemView",
         "type": "object"
@@ -17781,6 +17787,60 @@
         "title": "RemovalMatch",
         "type": "object"
       },
+      "RemoveAsksOut": {
+        "additionalProperties": false,
+        "description": "Asked first, with nothing removed yet.",
+        "properties": {
+          "notes": {
+            "description": "What to know before saying yes, one plain line each, such as where to end the key at the system itself.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "pauses": {
+            "description": "The live workflows a yes pauses until each is deployed again: every one that uses the system.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pauses",
+            "type": "array"
+          },
+          "yes": {
+            "description": "What to send to say yes to this.",
+            "title": "Yes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pauses",
+          "notes",
+          "yes"
+        ],
+        "title": "RemoveAsksOut",
+        "type": "object"
+      },
+      "RemoveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "yes": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Admin's yes to the question the last press asked, as that answer gave it. It answers no other question.",
+            "title": "Yes"
+          }
+        },
+        "title": "RemoveIn",
+        "type": "object"
+      },
       "RemoveSoftwareReply": {
         "additionalProperties": false,
         "description": "Software to take off the Software watchlist, matched by name. An Operator removes each match\nwith DELETE /api/v1/watchlist/software/{software_id} and undoes it with POST\n/api/v1/watchlist/software/{software_id}/restore, as the Software page does. It is a setting\nof the platform: nothing outside it is written, so no Approver is asked. Someone who isn't an\nOperator gets operators instead.",
@@ -17842,6 +17902,33 @@
           "watched"
         ],
         "title": "RemoveSoftwareReply",
+        "type": "object"
+      },
+      "RemovedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "asks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemoveAsksOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null once the key is removed."
+          },
+          "removed": {
+            "description": "Neither the platform nor n8n holds the key any more.",
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed",
+          "asks"
+        ],
+        "title": "RemovedOut",
         "type": "object"
       },
       "Reply": {
@@ -34711,6 +34798,120 @@
           }
         ],
         "summary": "Get System Form",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/systems/{system}/remove": {
+      "post": {
+        "description": "Removes a system's key, with everything a sign-in holds: from n8n first, then from the platform. It always asks first, naming the live workflows that use the system, and removes nothing until the same call comes with that yes. Those workflows pause until each is deployed again. Any Admin may, with no approval.",
+        "operationId": "remove_system_api_v1_settings_systems__system__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "system",
+            "required": true,
+            "schema": {
+              "title": "System",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "That system isn\u2019t added yet."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Its key is set in the platform's settings"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It couldn't be removed now, so nothing changed"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Remove System",
         "tags": [
           "settings"
         ]

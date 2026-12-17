@@ -689,6 +689,8 @@ class SystemsHeld:
             held[said] = SystemPlace(
                 said, address, account, account_name=names.get(said), gives=access.get(said)
             )
+        for said, removals in (await self.keys.removals()).items():
+            held[said] = replace(held.get(said, SystemPlace(said, None, None)), removals=removals)
         return held
 
     async def renewals(self) -> Mapping[str, Renewal]:

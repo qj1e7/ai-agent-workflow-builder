@@ -97,6 +97,8 @@ class Way:
     access_missing: str
     not_let_in: str
     no_space: str
+    ends_there: str
+    """Where a person ends it at the provider, since nothing here can (ADR 0080)."""
 
 
 BY_SERVICE_ACCOUNT: Final = Way(
@@ -109,6 +111,8 @@ BY_SERVICE_ACCOUNT: Final = Way(
     "Confluence there, then test again.",
     "The service account sees no space at {host}. Give it the spaces workflows need, then test "
     "again.",
+    "The service account’s credential still works at Atlassian. An Atlassian admin revokes it "
+    "under Service accounts.",
 )
 BY_PERSON: Final = Way(
     "with a person’s sign-in",
@@ -117,6 +121,8 @@ BY_PERSON: Final = Way(
     "The sign-in lacks {missing}. Add that access to the app at Atlassian, then sign in again.",
     "Confluence at {host} doesn’t let this account in. Sign in with an account that can use it.",
     "This account sees no space at {host}. Give it the spaces workflows need, then sign in again.",
+    "Atlassian still lists our app. The person who signed in as {account} removes it under "
+    "Connected apps in their Atlassian account.",
 )
 _REFUSALS: Final[Mapping[str, str]] = {
     "invalid_client": PAIR_REFUSED,
