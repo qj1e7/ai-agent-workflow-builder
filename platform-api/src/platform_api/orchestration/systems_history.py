@@ -9,7 +9,7 @@ from enum import Enum
 from string import Formatter
 from typing import Final, Literal, Self
 
-from platform_api.orchestration.system_catalogue import CATALOGUE
+from platform_api.orchestration.system_catalogue import CATALOGUE, CONFLUENCE_CLOUD
 
 type PostsKind = Literal["approvals", "tell", "requests"]
 LABELS: Final[Mapping[PostsKind, str]] = {
@@ -22,6 +22,12 @@ LABELS: Final[Mapping[PostsKind, str]] = {
 class LineKind(Enum):
     KEY_ADDED = "{system} was added at {now}."
     KEY_RENEWED = "{system}’s key was renewed. Before: {was}. Now: {now}."
+    SIGN_IN_ADDED = "{system} was connected at {now}{access}."
+    SIGN_IN_RENEWED = "{system}’s sign-in was renewed. Before: {was}{had}. Now: {now}{access}."
+    SIGN_IN_REFUSED = (
+        "{system}’s sign-in at {now}, with a service account, wasn’t accepted. Nothing changed."
+    )
+    SIGN_IN_ENDED = "{system} no longer accepts the sign-in at {now}, with a service account."
     KEY_GIVEN = "{system}’s key was added in the platform’s settings."
     KEY_RENEWED_IN_SETTINGS = "{system}’s key was renewed in the platform’s settings."
     KEY_REMOVED = "{system}’s key was removed from the platform’s settings."
@@ -51,6 +57,11 @@ def systems_line(kind: LineKind, **said: str) -> SystemsLine:
     return SystemsLine(kind, said)
 
 
+def signed_in_to(can: str) -> str:
+    """The way a sign-in connects and what it may do, for the `had` and `access` of its lines."""
+    return f", with a service account that can {can}"
+
+
 def read_systems_line(words: str) -> SystemsLine | None:
     """None for words no kind of line has now."""
     for kind, pattern in _PATTERNS.items():
@@ -68,6 +79,8 @@ _FIELDS: Final[Mapping[str, str]] = {
     "posts": _one_of(LABELS.values()),
     "where": "(?:, in .+)?",
     "effect": "(?: .+)?",
+    "access": ", with a service account that can .+",
+    "had": "(?:, with a service account that can .+?)?",
 }
 
 
@@ -83,7 +96,7 @@ _PATTERNS: Final = {kind: _pattern(kind) for kind in LineKind}
 
 _NO_ADDRESS: Final = "no address set"
 _AS: Final = ", as "
-_NAMED: Final = re.compile(r"(?P<name>.+) \(user key (?P<id>[^()]+)\)", re.DOTALL)
+_NAMED: Final = re.compile(r"(?P<name>.+) \((?:user key|account ID) (?P<id>[^()]+)\)", re.DOTALL)
 """An account the system names by an id, with the name people know it by."""
 
 
@@ -104,7 +117,8 @@ class PointsTo:
             return where
         if self.account_name is None:
             return f"{where}{_AS}{self.account}"
-        return f"{where}{_AS}{self.account_name} (user key {self.account})"
+        id_is = "account ID" if where.endswith(f".{CONFLUENCE_CLOUD.at}") else "user key"
+        return f"{where}{_AS}{self.account_name} ({id_is} {self.account})"
 
     @classmethod
     def read(cls, words: str) -> Self:

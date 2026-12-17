@@ -411,6 +411,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/system.in.json": TypeAdapter(SystemIn),
     "settings/system.saved.json": TypeAdapter(SystemSavedOut),
     "settings/system.saved.confluence.json": TypeAdapter(SystemSavedOut),
+    "settings/system.saved.confluence-cloud.json": TypeAdapter(SystemSavedOut),
     "settings/system.saved.sheets.json": TypeAdapter(SystemSavedOut),
     "settings/system.saved.not_available.json": TypeAdapter(SystemSavedOut),
     "settings/system.not_working.json": TypeAdapter(SystemOut),

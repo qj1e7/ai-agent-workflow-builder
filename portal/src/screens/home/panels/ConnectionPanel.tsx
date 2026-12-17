@@ -1,7 +1,7 @@
 import { useHome } from '../../../api/homeQueries'
 import { ButtonLink } from '../../../ui/Button'
 import { connectionWords } from '../../settings/systems'
-import { connectionPath, onDay } from '../home'
+import { connectionPath, keyEndWords } from '../home'
 import styles from './Lists.module.css'
 import { Pill } from '../../../ui/Pill'
 
@@ -26,7 +26,7 @@ export function ConnectionPanel({ id, now }: { id: string; now: Date }) {
   const connection = home.data.connections.find((item) => item.id === id)
   if (!connection) return <p className={styles['calm']}>That connection doesn’t need anything from you now.</p>
   const words = connectionWords(connection, now)
-  const pill = connection.state === 'working' && connection.expires_at ? `Expires ${onDay(connection.expires_at, now)}` : words.label
+  const pill = connection.state === 'working' && connection.expires_at ? keyEndWords(connection.expires_at, now).replace(/^e/, 'E') : words.label
   return (
     <div className={styles['connStack']}>
       <div className={styles['connHead']}>

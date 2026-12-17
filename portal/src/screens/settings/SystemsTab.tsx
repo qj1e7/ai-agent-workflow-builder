@@ -29,6 +29,7 @@ import {
   STATE_WORD,
   standingOf,
   STOP_ANYTIME_WORDS,
+  tokenEndWords,
   whereLine,
   type Health,
 } from './systems'
@@ -124,6 +125,7 @@ interface CardProps {
 export function SystemCard({ system, approved = null, canChange, now, open, onOpen, onClose, onDone, primaryFix = true }: CardProps) {
   const where = whereLine(system)
   const broken = system.state === 'not_working'
+  const end = tokenEndWords(system, now)
   return (
     <article className={styles['connection']} data-system={system.system} data-state={system.state} aria-label={system.name}>
       <div className={styles['connectionTop']}>
@@ -146,6 +148,14 @@ export function SystemCard({ system, approved = null, canChange, now, open, onOp
         </p>
       ) : null}
       {system.state === 'working' && system.state_words ? <p className={styles['small']}>{system.state_words}</p> : null}
+      {end && system.state === 'working' && system.key_ends_soon ? (
+        <p className={styles['callout']}>
+          <AlertMark />
+          <span>{end}</span>
+        </p>
+      ) : end ? (
+        <p className={styles['small']}>{end}</p>
+      ) : null}
       <dl className={styles['facts']} aria-label={`What workflows can do with ${system.name}`}>
         <Can title="Reads" items={system.reads} name={system.name} />
         <Can title="Changes" items={system.changes} name={system.name} none={approved ? changesElsewhereWords(approved.name) : system.ours_only ? ONLY_READS_WORDS : NOTHING_YET} />

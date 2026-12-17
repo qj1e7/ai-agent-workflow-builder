@@ -155,6 +155,7 @@ async def test_the_platform_s_key_has_only_the_scopes_it_uses_and_runs_out_in_da
         "credential:delete",
         "credential:list",
         "credential:read",
+        "credential:update",
         "execution:delete",
         "execution:list",
         "execution:read",

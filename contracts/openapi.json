@@ -9772,7 +9772,8 @@
           "secret",
           "number",
           "switch",
-          "choice"
+          "choice",
+          "date"
         ],
         "type": "string"
       },
@@ -20856,6 +20857,14 @@
           },
           "system": {
             "$ref": "#/components/schemas/SystemId"
+          },
+          "ways": {
+            "description": "The ways to connect it, for a system whose address decides what its form asks next. The fields above are then only the address. Empty for any other system.",
+            "items": {
+              "$ref": "#/components/schemas/WayOut"
+            },
+            "title": "Ways",
+            "type": "array"
           }
         },
         "required": [
@@ -20863,7 +20872,8 @@
           "name",
           "notes",
           "ours_only",
-          "fields"
+          "fields",
+          "ways"
         ],
         "title": "SystemFormOut",
         "type": "object"
@@ -20992,6 +21002,41 @@
             "title": "From Settings",
             "type": "boolean"
           },
+          "key_ends": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "never",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an Admin said about the day its key ends. Null where the form doesn't ask, or for a key saved before it did.",
+            "title": "Key Ends"
+          },
+          "key_ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That day, when they gave one.",
+            "title": "Key Ends On"
+          },
+          "key_ends_soon": {
+            "description": "That day is 14 days away or less, as Home says it, or has passed.",
+            "title": "Key Ends Soon",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -21090,6 +21135,9 @@
           "from_settings",
           "state",
           "state_words",
+          "key_ends",
+          "key_ends_on",
+          "key_ends_soon",
           "tested_at",
           "added_by",
           "added_by_name",
@@ -23972,6 +24020,72 @@
           "schedule"
         ],
         "title": "WatchlistView",
+        "type": "object"
+      },
+      "WayOut": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is, in a line, when it has a name.",
+            "title": "About"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The domain whose addresses connect this way, or null for any other address.",
+            "title": "At"
+          },
+          "fields": {
+            "description": "What this way asks besides the address.",
+            "items": {
+              "$ref": "#/components/schemas/FieldOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What this way is called, when it has a name.",
+            "title": "Label"
+          },
+          "notes": {
+            "description": "What to know before connecting this way.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "at",
+          "label",
+          "about",
+          "notes",
+          "fields"
+        ],
+        "title": "WayOut",
         "type": "object"
       },
       "Weight": {

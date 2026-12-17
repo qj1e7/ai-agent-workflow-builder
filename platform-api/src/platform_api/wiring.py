@@ -657,6 +657,7 @@ async def system_keys_of(
         named_in_settings=frozenset[SystemId](
             () if settings.confluence.base_url is None else ("confluence",)
         ),
+        time_zone=settings.team_time_zone,
     )
 
 
@@ -947,7 +948,9 @@ def confluence_entry(settings: Settings, confluence: ConfluenceChecker | None) -
         "confluence",
         "Confluence",
         system_identity("confluence", confluence, without_key, None),
-        Checked(confluence_probe(confluence, key_hint(given.token), key_hint)),
+        Checked(
+            confluence_probe(confluence, key_hint(given.token), key_hint, settings.team_time_zone)
+        ),
         known_as={NO_CONFLUENCE: unset},
     )
 
@@ -1286,6 +1289,7 @@ async def build(settings: Settings) -> Services:
         nudge=orchestrator.nudge,
         pinned=facts,
         stop_cards=stop_cards,
+        refusals=keys,
     )
     orchestrator.serve_retries(node_calls)
     sandbox_lists = sandbox_lists_for(catalog, simulation_client, editing)
@@ -1361,7 +1365,7 @@ async def build(settings: Settings) -> Services:
     live_check_daily = DailyLiveChecks(live_checks, live_check_rows, db.clock)
     # ADR 0067, sections 5 and 6: a run's first call, Run now before its start goes, and an
     # Approver's yes on a waiting run ask the live check of the record the run runs under.
-    run_start_checks = RunStartChecks(live_checks, live_check_rows, db.clock)
+    run_start_checks = RunStartChecks(live_checks, live_check_rows, db.clock, sign_ins=keys)
     node_calls.check_writes_with(run_start_checks)
     if starts is not None:
         starts.check_writes_with(run_start_checks)

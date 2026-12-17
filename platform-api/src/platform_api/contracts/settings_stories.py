@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime
 
 from platform_api.auth import ApprovalChange, Me, RealPerson
 from platform_api.builder.drafted_settings import ANY_APPROVER, TWO_APPROVERS
@@ -34,6 +35,7 @@ from platform_api.orchestration.confirmations import (
     digest_of,
 )
 from platform_api.orchestration.key_tests import OWN_TESTS
+from platform_api.orchestration.keys_in_use import TokenEnd
 from platform_api.orchestration.model_settings import (
     ModelChange,
     SettingsState,
@@ -56,9 +58,13 @@ from platform_api.orchestration.settings_http import (
 )
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
+    CONFLUENCE_CLOUD,
     NeedsSetup,
+    OurForm,
+    SignInForm,
     SystemForm,
     SystemId,
+    Uses,
     form_of,
     uses_of,
 )
@@ -264,7 +270,7 @@ def connections_view() -> ConnectionsView:
                 problem="Confluence is not connected.",
                 key_ends_in=None,
                 expires_at=None,
-                fix="An Admin can add one your company hosts under Settings, Systems.",
+                fix="An Admin can add it under Settings, Systems.",
             ),
             ConnectionOut(
                 id="model",
@@ -376,6 +382,7 @@ def system_row(
     state_words: str | None = None,
     updated: Principal | None = None,
     account_name: str | None = None,
+    signs_in: SignInForm | None = None,
 ) -> SystemRow:
     return SystemRow(
         CATALOGUE[system],
@@ -392,7 +399,9 @@ def system_row(
         updated_by=None if updated is None else updated.user_id,
         updated_by_name=None if updated is None else updated.display,
         updated_at=None if updated is None else SYSTEM_UPDATED,
-        uses=uses_of(CATALOGUE[system]),
+        uses=uses_of(CATALOGUE[system]) if signs_in is None else Uses(signs_in.reads, ()),
+        notes=CATALOGUE[system].notes if signs_in is None else signs_in.notes,
+        ours_only=signs_in is None and isinstance(CATALOGUE[system].setup, OurForm),
     )
 
 
@@ -407,12 +416,23 @@ ZENDESK_ROW = system_row("zendesk", "https://codesparks.zendesk.com", "ops@codes
 PAGERDUTY_ROW = system_row(
     "pagerduty", "https://api.pagerduty.com", state_words=OWN_TESTS["pagerduty"].worked
 )
-CONFLUENCE_ROW = system_row(
+CONFLUENCE_ROW = replace(
+    system_row(
+        "confluence",
+        "https://wiki.codesparks.example",
+        "8a7f808a5c1d2e3f015c1d2e4a5b0001",
+        account_name="Workflow reader",
+        state_words=OWN_TESTS["confluence"].worked,
+    ),
+    ends=TokenEnd("day", date(2027, 6, 30)),
+)
+CONFLUENCE_CLOUD_ROW = system_row(
     "confluence",
-    "https://wiki.codesparks.example",
-    "8a7f808a5c1d2e3f015c1d2e4a5b0001",
-    account_name="Workflow reader",
-    state_words=OWN_TESTS["confluence"].worked,
+    "https://codesparks.atlassian.net",
+    "712020:5c1d2e4a5b00",
+    account_name="Workflow builder",
+    state_words="Can read pages and spaces. Can’t change anything.",
+    signs_in=CONFLUENCE_CLOUD,
 )
 SHEETS_ROW = system_row(
     "sheets",
@@ -560,6 +580,9 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/system.saved.json": SystemSavedOut(system=system_out(ZENDESK_ROW), test="passed"),
         "settings/system.saved.confluence.json": SystemSavedOut(
             system=system_out(CONFLUENCE_ROW), test="passed"
+        ),
+        "settings/system.saved.confluence-cloud.json": SystemSavedOut(
+            system=system_out(CONFLUENCE_CLOUD_ROW), test="passed"
         ),
         "settings/system.saved.sheets.json": SystemSavedOut(
             system=system_out(SHEETS_ROW), test="passed"

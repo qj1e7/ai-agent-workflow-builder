@@ -627,6 +627,7 @@ describe('each row of Needs you in a few words', () => {
     expect(lineOf(need({ connections: [jira] }), NOW)).toEqual({ tone: 'err', subject: 'Jira', rest: 'isn’t answering', short: 'isn’t answering' })
     expect(lineOf(need({ connections: [github] }), NOW)).toEqual({ tone: 'wait', subject: 'GitHub key', rest: 'expires Wed 18 Nov', short: 'expires Wed 18 Nov' })
     expect(lineOf(need({ connections: [{ ...github, expires_at: '2026-11-03T12:00:00Z' }] }), NOW).rest).toBe('expires today')
+    expect(lineOf(need({ connections: [{ ...github, expires_at: '2026-11-01T04:00:00Z' }] }), NOW).rest).toBe('end date was Sun 1 Nov')
     const model = { id: 'model', name: 'AI model', state: 'not_set_up', problem: null, fix: null, checked_at: null, last_ok_at: null, expires_at: null } as const
     expect(lineOf(need({ connections: [model] }), NOW)).toMatchObject({ tone: 'err', subject: 'AI model', rest: 'isn’t set up' })
   })

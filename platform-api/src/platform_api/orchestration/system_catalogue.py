@@ -18,7 +18,9 @@ Pure."""
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date
 from typing import Any, Final, Literal, cast
+from urllib.parse import urlsplit
 
 from platform_api.orchestration.google_key import NotThis, account_email, private_key
 from platform_api.orchestration.node_classes import NODE_CLASSES, OnType, Operations, Resources
@@ -85,7 +87,7 @@ class Database:
 
 type Address = UrlField | Subdomain | Fixed | Database
 
-type FieldKind = Literal["text", "secret", "number", "switch", "choice"]
+type FieldKind = Literal["text", "secret", "number", "switch", "choice", "date"]
 type Value = str | float | bool
 
 
@@ -157,6 +159,31 @@ class Form:
 
 
 @dataclass(frozen=True)
+class SignInForm:
+    """A service account platform-api signs in with, at addresses under `at` (ADR 0071). Its
+    secret stays in platform-api, and its form is ours."""
+
+    kind: str
+    """The n8n credential type of the key that holds the lent token."""
+    api: str
+    """The one host a lent token may be sent to."""
+    at: str
+    """The domain whose sites sign in this way."""
+    label: str
+    about: str
+    address: UrlField
+    fields: tuple[FormField, ...]
+    """What it asks besides the address."""
+    reads: tuple[str, ...]
+    """What workflows read with it."""
+    changes: tuple[str, ...]
+    """What they change with it, where its access lets them."""
+    notes: tuple[str, ...]
+    account: None = None
+    """No field names the account. The sign-in's own test does (sign_ins)."""
+
+
+@dataclass(frozen=True)
 class OurForm:
     """A key that stays in platform-api (ADR 0078): only our own blocks use it, and it never goes
     into an n8n. Its form is ours, since n8n has no key type for it."""
@@ -169,6 +196,8 @@ class OurForm:
     """What our blocks read with it. They change nothing with it."""
     n8n_cant: str
     """What a workflow with one of n8n's own blocks for the system is told."""
+    signs_in: SignInForm | None = None
+    """How the same system signs in at its provider's own addresses."""
     account: None = None
     """No field names the account. The key's own test does (key_tests)."""
 
@@ -200,6 +229,48 @@ READS_FOR_ANYONE: Final = (
 Operator who builds a workflow, even a place they can't see themselves (the lead's security
 review of DG13)."""
 
+
+TOKEN_ENDS: Final = "tokenEnds"
+TOKEN_ENDS_ON: Final = "tokenEndsOn"
+TOKEN_END: Final = (
+    FormField(
+        TOKEN_ENDS,
+        "Token end date",
+        "choice",
+        True,
+        None,
+        None,
+        (
+            Choice("day", "Pick a day"),
+            Choice("never", "It has none"),
+            Choice("unknown", "I don’t know"),
+        ),
+    ),
+    FormField(
+        TOKEN_ENDS_ON, "Day it ends", "date", True, None, None, shown_when={TOKEN_ENDS: ("day",)}
+    ),
+)
+"""Asked of a token nobody can ask for its end (ADR 0071, build step 6). Nothing is picked for the
+person, and neither answer is part of the key."""
+
+CONFLUENCE_CLOUD: Final = SignInForm(
+    "confluenceCloudOAuth2Api",
+    api="api.atlassian.com",
+    at="atlassian.net",
+    label="With a service account",
+    about="An Atlassian admin makes one for the platform. It keeps working when a person leaves.",
+    address=UrlField("address"),
+    fields=(
+        FormField("clientId", "Client ID", "text", True, None, "Paste it here"),
+        FormField("clientSecret", "Client secret", "secret", True, None, None),
+    ),
+    reads=("Read Confluence pages",),
+    changes=("Add or edit Confluence pages",),
+    notes=(
+        READS_FOR_ANYONE,
+        "Tested against a stand-in, not yet a real Atlassian site.",
+    ),
+)
 
 N8N_CANT_REACH_CONFLUENCE: Final = (
     "n8n’s Confluence block can’t reach this server. Use our Read block."
@@ -272,9 +343,11 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
                         "address", "Web address", "text", True, None, "wiki.codesparks.example"
                     ),
                     FormField("accessToken", "Access token", "secret", True, None, None),
+                    *TOKEN_END,
                 ),
                 reads=("Read Confluence pages",),
                 n8n_cant=N8N_CANT_REACH_CONFLUENCE,
+                signs_in=CONFLUENCE_CLOUD,
             ),
             notes=(
                 "Only our own Read block reads it. n8n’s Confluence block can’t reach this server.",
@@ -396,10 +469,15 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
 SYSTEM_IDS: Final = tuple(CATALOGUE)
 
 
-def stays_here(system_id: str) -> bool:
-    """The system's key stays in platform-api, and no n8n ever gets it (ADR 0078)."""
+def stays_here(system_id: str, kind: str) -> bool:
+    """The system's key stays in platform-api, and no n8n ever gets it (ADR 0078). A sign-in is
+    no such key: n8n is lent its token (ADR 0071)."""
     system = CATALOGUE.get(cast(SystemId, system_id))
-    return system is not None and isinstance(system.setup, OurForm)
+    return (
+        system is not None
+        and isinstance(system.setup, OurForm)
+        and signs_in_with(system, kind) is None
+    )
 
 
 def kept_from(block_type: str) -> str | None:
@@ -407,7 +485,8 @@ def kept_from(block_type: str) -> str | None:
     workflow report gives it, or None. The block's tool form calls the same system."""
     plain = block_type.removesuffix("Tool")
     return next(
-        (s.said for s in CATALOGUE.values() if plain in s.blocks and stays_here(s.id)), None
+        (s.said for s in CATALOGUE.values() if plain in s.blocks and isinstance(s.setup, OurForm)),
+        None,
     )
 
 
@@ -441,8 +520,65 @@ DRAWN: Final = frozenset({"string", "number", "boolean", "options"})
 @dataclass(frozen=True)
 class SystemForm:
     system: System
-    form: Form | OurForm
+    form: Form | OurForm | SignInForm
     fields: tuple[FormField, ...]
+    first: tuple[str, ...] = ()
+    """What a person should know before the system's own notes."""
+
+
+@dataclass(frozen=True)
+class Way:
+    """One way to connect a system whose address decides what its form asks."""
+
+    at: str | None
+    """The domain whose addresses connect this way, or None for any other address."""
+    label: str | None
+    about: str | None
+    fields: tuple[FormField, ...]
+    notes: tuple[str, ...]
+
+
+def sign_in_of(system: System) -> SignInForm | None:
+    """How the system signs in at its provider's addresses."""
+    return system.setup.signs_in if isinstance(system.setup, OurForm) else None
+
+
+def signs_in_with(system: System, kind: str) -> SignInForm | None:
+    """The sign-in a key of this kind is, or None for a key that is no sign-in."""
+    signs_in = sign_in_of(system)
+    return signs_in if signs_in is not None and signs_in.kind == kind else None
+
+
+def ways_of(drawn: SystemForm) -> tuple[Way, ...]:
+    """The ways the form's address picks from, or none for a form that always asks the same."""
+    signs_in = sign_in_of(drawn.system)
+    if signs_in is None:
+        return ()
+    others = tuple(f for f in drawn.fields if f.name != signs_in.address.name)
+    return (
+        Way(signs_in.at, signs_in.label, signs_in.about, signs_in.fields, signs_in.notes),
+        Way(None, None, None, others, drawn.system.notes),
+    )
+
+
+def at_its_address(drawn: SystemForm, given: Mapping[str, object]) -> SystemForm:
+    """The form for the address a person typed: the sign-in's own at its provider's addresses."""
+    signs_in = sign_in_of(drawn.system)
+    if signs_in is None:
+        return drawn
+    host = host_of(_with_scheme(str(given.get(signs_in.address.name) or "").strip()))
+    if host is None or not _under(host, signs_in.at):
+        return drawn
+    address = tuple(f for f in drawn.fields if f.name == signs_in.address.name)
+    return SystemForm(drawn.system, signs_in, (*address, *signs_in.fields))
+
+
+def _with_scheme(raw: str) -> str:
+    return raw if "://" in raw else f"https://{raw}"
+
+
+def _under(host: str, domain: str) -> bool:
+    return host == domain or host.endswith(f".{domain}")
 
 
 def merged_properties(kind: str, types: Mapping[str, Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -596,12 +732,28 @@ def _parsed(f: FormField, raw: object) -> Value | None:
             return raw if isinstance(raw, bool) else None
         case "choice":
             return raw if isinstance(raw, str) and raw in {c.value for c in f.choices} else None
+        case "date":
+            return raw.strip() if isinstance(raw, str) and day_of(raw.strip()) else None
+
+
+def day_of(text: str) -> date | None:
+    """A day written as 2027-01-31, and nothing else Python reads as one."""
+    try:
+        return date.fromisoformat(text) if _DAY.fullmatch(text) else None
+    except ValueError:
+        return None
+
+
+_DAY: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def _kind_words(f: FormField) -> str:
-    return {"number": "number", "switch": "yes or no", "choice": "choice n8n offers"}.get(
-        f.kind, "text"
-    )
+    return {
+        "number": "number",
+        "switch": "yes or no",
+        "choice": "choice n8n offers",
+        "date": "day",
+    }.get(f.kind, "text")
 
 
 def _is_shown(f: FormField, values: Mapping[str, Value], by_name: Mapping[str, FormField]) -> bool:
@@ -637,10 +789,10 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
             raw = str(values.get(name) or defaults.get(name) or "").strip()
             if not raw:
                 return Refused(f"Fill in {_label(drawn, name)} first.")
-            address = (raw if "://" in raw else f"https://{raw}").rstrip("/")
+            address = _with_scheme(raw).rstrip("/")
             host = host_of(address)
             if host is None or not address.lower().startswith(("https://", "http://")):
-                can_use = "" if isinstance(form, OurForm) else " n8n can use"
+                can_use = " n8n can use" if isinstance(form, Form) else ""
                 return Refused(f"{_label(drawn, name)} isn’t a web address{can_use}.")
             if "?" in address or "#" in address:
                 # A path added after either one would be read as part of it.
@@ -679,16 +831,21 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
             return Place(f"postgres://{host}:{port}/{database}", host, who)
 
 
-NOT_AT_ATLASSIAN: Final = (
-    "Confluence at atlassian.net can’t be connected here yet. This form takes one your company "
-    "hosts."
+NOT_ONE_SITE: Final = (
+    "{label} isn’t one Atlassian site. Use your site’s own address, such as "
+    "codesparks.atlassian.net."
 )
 
 
-def ours_refused(place: Place) -> Refused | None:
-    """Why this address can't be a Confluence the company hosts (ADR 0078, section 1)."""
-    cloud = place.host == "atlassian.net" or place.host.endswith(".atlassian.net")
-    return Refused(NOT_AT_ATLASSIAN) if cloud else None
+def site_of(drawn: SystemForm, place: Place) -> Place | Refused:
+    """The one site a sign-in is for, as one address however it was typed, since deploy records
+    compare it. Nothing is ever sent to it (sign_ins)."""
+    assert isinstance(drawn.form, SignInForm)
+    name, _, rest = place.host.partition(".")
+    port = urlsplit(place.address).port
+    if rest != drawn.form.at or not _LABEL.fullmatch(name) or port not in (None, 443):
+        return Refused(NOT_ONE_SITE.format(label=_label(drawn, drawn.form.address.name)))
+    return replace(place, address=f"https://{place.host}")
 
 
 def _label(drawn: SystemForm, name: str) -> str:

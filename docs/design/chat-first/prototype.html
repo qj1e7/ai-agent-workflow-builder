@@ -1110,7 +1110,8 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .cf-copy input { flex: 1 1 240px; width: auto; min-width: 0; }
 .cf-found { flex: 1 1 100%; margin: 0; padding: 0; list-style: none; color: var(--text-2); overflow-wrap: anywhere; }
 .cs-f { display: grid; gap: 4px; width: 100%; max-width: 440px; font-weight: 600; }
-.cs-f input { font-weight: 400; }
+.cs-f input, .cs-f select { font-weight: 400; }
+.cs-f select { min-height: 40px; width: 100%; padding: 0 12px; border: 1px solid var(--line-strong, currentColor); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-weight: 400; }
 /* Teams posts (ADR 0063): one card, three rows, each with its own form under it. */
 .tp { margin-top: 16px; }
 .tp .rows li { grid-template-columns: minmax(0, 1fr) auto; }
@@ -1415,7 +1416,7 @@ label.ap-opt { cursor: pointer; }
   <section class="read" aria-labelledby="h-keys">
     <h2 id="h-keys">Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078)</h2>
     <ul>
-      <li>In Settings, Connections, press “Fix Confluence” and type wiki.codesparks.example as the address. The form asks for an access token. Type an address that starts with http://, and it asks for https. Until ADR 0071 is built, the form also refuses an address at atlassian.net.</li>
+      <li>In Settings, Connections, press “Fix Confluence” and type wiki.codesparks.example as the address. The form asks for an access token and the day the token ends. Pick a day in the next two weeks, and the card warns. Type an address that starts with http://, and it asks for https.</li>
       <li>Press “Add a system” and pick Google Sheets. It asks for a service account’s email and its private key, with no sign-in window.</li>
       <li>Each card says what a person should know before giving the key, and that we tested it against a stand-in.</li>
     </ul>
@@ -5318,6 +5319,9 @@ let PRESSER = 'op';
 const ME = 'Alice';
 const TX = (l, p) => [l, 'text', p];
 const KEY = (l) => [l, 'secret', 'Paste it here'];
+const ONE = (l, opts) => [l, 'choice', '', opts];
+/* Asked only while another field holds this answer. */
+const ON_DAY = (l, when, is) => [l, 'date', '', null, (v) => v[when] === is];
 /* What n8n says each system needs (fields, or a sign-in) and what workflows can do with it. r: reads. p, c and n: what it changes, shown together as Changes (posts, changes to data, and what else n8n offers). */
 const CAT = {
   jira: { name: 'Jira', ic: 'write', practice: true, fields: [TX('Address', 'codesparks.atlassian.net'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read Jira tickets', 'Read Jira projects'], p: [], c: ['Create a Jira ticket', 'Change a ticket’s status'], n: ['Delete a project'] },
@@ -5407,8 +5411,8 @@ function cfKind(c) {
 const cfSigns = (c) => cfKind(c) === 'cloud' && c.way === 'me';
 const cfHost = (c) => (c.vals['Web address'] || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 function cfFields(c) {
-  const more = { cloud: c.way === 'me' ? [] : [TX('Client ID', 'Paste it here'), KEY('Client secret')], self: [KEY('Access token')] };
-  return [...CAT[c.id].fields, ...(more[cfKind(c)] || [])];
+  const more = { cloud: c.way === 'me' ? [] : [TX('Client ID', 'Paste it here'), KEY('Client secret')], self: [KEY('Access token'), ONE('Token end date', ['Pick a day', 'It has none', 'I don’t know']), ON_DAY('Day it ends', 'Token end date', 'Pick a day')] };
+  return [...CAT[c.id].fields, ...(more[cfKind(c)] || [])].filter((f) => !f[4] || f[4](c.vals));
 }
 const CF_APP = ['App client ID', 'App secret'];
 const csFirstMissing = (c) => csFields(c).find((f) => !(c.vals[f[0]] || '').trim());
@@ -5433,7 +5437,8 @@ function csFind(c) {
   const hit = SYS_ORDER.filter((id) => CAT[id].name.toLowerCase().includes(q)).sort((x, y) => !!CONN[x] - !!CONN[y]);
   return `<ul class="cs-list" aria-label="Systems n8n can connect to">${hit.map((id) => CONN[id] ? `<li><button class="cs-opt" type="button" disabled><span class="sys" aria-hidden="true">${ICON[CAT[id].ic]}</span><span>${CAT[id].name}</span><span class="s">${nw('Added')}</span></button></li>` : `<li><button class="cs-opt" type="button" data-cspick="${id}"><span class="sys" aria-hidden="true">${ICON[CAT[id].ic]}</span><span>${CAT[id].name}</span></button></li>`).join('')}</ul>${hit.length ? '' : `<p class="small muted" role="status">${nw(`Nothing called “${esc(c.q.trim())}” in n8n’s list.`)}</p>`}`;
 }
-const csField = (c, f, i) => `<label class="cs-f" for="csf${i}">${nw(f[0])}<input id="csf${i}" data-csf="${esc(f[0])}" type="${f[1] === 'secret' ? 'password' : 'text'}" autocomplete="${f[1] === 'secret' ? 'new-password' : 'off'}" spellcheck="false" placeholder="${esc(f[2])}" value="${c.phase === 'pass' && f[1] === 'secret' ? '' : esc(c.vals[f[0]] || '')}"></label>${f[1] === 'secret' ? `<span class="s">${nw('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}</span>` : ''}`;
+const csPick = (c, f, i) => `<select id="csf${i}" data-csf="${esc(f[0])}">${['', ...f[3]].map((o) => `<option value="${esc(o)}"${(c.vals[f[0]] || '') === o ? ' selected' : ''}>${o || 'Pick one'}</option>`).join('')}</select>`;
+const csField = (c, f, i) => `<label class="cs-f" for="csf${i}">${nw(f[0])}${f[1] === 'choice' ? csPick(c, f, i) : `<input id="csf${i}" data-csf="${esc(f[0])}" type="${f[1] === 'secret' ? 'password' : f[1] === 'date' ? 'date' : 'text'}" autocomplete="${f[1] === 'secret' ? 'new-password' : 'off'}" spellcheck="false" placeholder="${esc(f[2])}" value="${c.phase === 'pass' && f[1] === 'secret' ? '' : esc(c.vals[f[0]] || '')}">`}</label>${f[1] === 'secret' ? `<span class="s">${nw('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}</span>` : ''}`;
 /* What the test found, in the provider's own answers: the site, the account, and what it may do. */
 function cfFound(c) {
   const acct = cfSigns(c) ? c.acct : cfKind(c) === 'self' ? 'svc-workflows' : 'Workflow builder, a service account';
@@ -5511,7 +5516,7 @@ function csHTML(c) {
     <li class="cs-step"${done ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
   </ol></div>`;
 }
-const csSig = (c) => (c ? [c.id, c.where, c.fix, c.signed, c.phase, c.q === undefined ? '' : 'q', ...(c.id && CAT[c.id].ways ? [cfKind(c), c.way, c.access, c.sign, c.app, ATAPP] : [])].join('|') : '');
+const csSig = (c) => (c ? [c.id, c.where, c.fix, c.signed, c.phase, c.q === undefined ? '' : 'q', ...(c.id && CAT[c.id].ways ? [cfKind(c), c.way, c.access, c.sign, c.app, ATAPP, c.vals['Token end date'] || ''] : [])].join('|') : '');
 function patchCset(el) {
   const here = el.dataset.where === 'chat' ? CSET && CSET.where === 'chat' && CSET.id === el.dataset.id : CSET && CSET.where === 'settings' && (CSET.fix ? CSET.id === el.dataset.id : !el.dataset.id);
   const sig = `${here ? csSig(CSET) : 'none'}|${el.dataset.where === 'chat' && !here ? (CONN[el.dataset.id] ? CONN[el.dataset.id].st : 'x') : ''}`;
@@ -5568,7 +5573,7 @@ function csDone() {
   if (!c || c.phase !== 'pass') return;
   const old = CONN[c.id];
   const moved = !!old && !!old.acct && !!c.acct && old.acct !== c.acct;
-  const at = CAT[c.id].ways ? { place: cfHost(c), acct: cfSigns(c) ? c.acct : cfKind(c) === 'self' ? 'svc-workflows' : 'Workflow builder, a service account', way: c.way, access: cfSigns(c) ? c.access : 'read' } : {};
+  const at = CAT[c.id].ways ? { place: cfHost(c), acct: cfSigns(c) ? c.acct : cfKind(c) === 'self' ? 'svc-workflows' : 'Workflow builder, a service account', way: c.way, access: cfSigns(c) ? c.access : 'read', end: cfKind(c) === 'self' ? c.vals['Day it ends'] || c.vals['Token end date'] : '' } : {};
   CONN[c.id] = old ? { ...old, ...at, st: 'ok', fixed: `${ME}, today 10:07` } : { ...at, st: 'ok', by: ME, when: 'today 10:07' };
   if (c.id === 'jira') W.key = false;
   CSET = null;
@@ -5751,6 +5756,16 @@ function tpSave(form, sure = false) {
   refresh();
   vis(`[data-tpsopen="${k}"]`)?.focus();
 }
+/* When a token nobody can ask ends (ADR 0071, build step 6). 14 days before, the card and Needs you warn, until a new token is saved. The sketch's day is 3 Dec 2026. */
+function endLine(c) {
+  if (!c.end) return '';
+  if (c.end === 'It has none') return `<p class="small muted">${nw('The token has no end date.')}</p>`;
+  if (c.end === 'I don’t know') return `<p class="small muted">${nw('Nobody said when the token ends, so no warning comes first.')}</p>`;
+  const at = new Date(`${c.end}T12:00:00Z`);
+  const day = at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(at.getUTCFullYear() === 2026 ? {} : { year: 'numeric' }), timeZone: 'UTC' }).replace(',', '');
+  const soon = at - new Date('2026-12-03T00:00:00Z') < 15 * 864e5;
+  return soon ? `<p class="callout">${ICON.alert}<span>${nw(`The token ends on ${day}. Add a new one before then.`)}</span></p>` : `<p class="small muted">${nw(`The token ends on ${day}.`)}</p>`;
+}
 function connCard(id) {
   const c = CONN[id];
   const hosted = cfHosted(id, c);
@@ -5768,7 +5783,7 @@ function connCard(id) {
   const fixBtn = can && !open ? `<button class="btn${urgent ? '' : ' ghost'} sm" type="button" data-csopen="${id}|settings">${nw(urgent ? `${verb(id)} ${n}` : `Update ${n}`)}</button>` : '';
   const foot = `${c.st === 'ok' ? check : ''}${fixBtn}`;
   return `<article class="conn${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4>${c.place ? `<p class="conn-when">${nw(`${esc(c.place)} · ${c.acct}`)}</p>` : ''}<p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
-    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S, jira ? 'None with this key. See Jira, for approved changes.' : c.access === 'read' && !hosted ? 'None. This sign-in only reads.' : '')}${jira ? `<p class="small muted">${nw(JIRA_READS)}</p>` : ''}${note}
+    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S, jira ? 'None with this key. See Jira, for approved changes.' : c.access === 'read' && !hosted ? 'None. This sign-in only reads.' : '')}${jira ? `<p class="small muted">${nw(JIRA_READS)}</p>` : ''}${note}${c.st === 'ok' ? endLine(c) : ''}
     ${open ? `<div data-live="cset" data-id="${id}" data-where="settings"></div>` : ''}
     ${foot ? `<div class="conn-foot">${foot}</div>` : ''}</article>`;
 }
@@ -6619,6 +6634,7 @@ app.addEventListener('input', (e) => {
     const was = CAT[CSET.id].ways && cfKind(CSET);
     CSET.vals[e.target.dataset.csf] = e.target.value;
     if (CSET.phase === 'fail') CSET.phase = 'edit';
+    if (e.target.matches('select')) { const at = e.target.id; refresh(); vis(`#${at}`)?.focus(); return; }
     patchCsTest();
     if (CAT[CSET.id].ways && cfKind(CSET) !== was) { const at = e.target.selectionStart; CSET.sign = ''; refresh(); const a = vis('#csf0'); a.focus(); a.setSelectionRange(at, at); }
   }

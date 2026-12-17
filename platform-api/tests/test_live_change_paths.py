@@ -14,7 +14,7 @@ Turn off stay instant (decision 5). The client itself, and the modules that reac
 sandbox n8n through the simulation gateway, are left out too."""
 
 import ast
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal
@@ -45,6 +45,7 @@ WRITES: Final = frozenset(
         "retry",
         "run_by_hand",
         "create_credential",
+        "replace_lent_token",
     }
 )
 NOT_N8N: Final[dict[str, str]] = {
@@ -187,6 +188,19 @@ PATHS: Final[dict[tuple[str, str, str], Entry]] = {
         "self._api.create_credential",
     ): (entry("exempt", "none")),
     ("orchestration/n8n_credentials.py", "PlatformKeys._make", "held.create_credential"): (
+        entry("exempt", "none")
+    ),
+    # The one change of a key in place, of a key that holds only a lent token (ADR 0071). It moves
+    # no version, address or account.
+    (
+        "orchestration/n8n_credentials.py",
+        "_Held.replace_lent_token",
+        "self._api.replace_lent_token",
+    ): (entry("exempt", "none")),
+    ("orchestration/n8n_credentials.py", "PlatformKeys._lend", "held.replace_lent_token"): (
+        entry("exempt", "none")
+    ),
+    ("orchestration/n8n_credentials.py", "PlatformKeys._lend", "held.create_credential"): (
         entry("exempt", "none")
     ),
     # A System key, and no version (DG9). An Operator's key is tried under an id of its own, then
@@ -447,6 +461,77 @@ def test_the_drift_check_never_keeps_a_change_made_in_n8n_as_a_version():
         "self._n8n.platform_project",
         "self._n8n.workflows_in",
     }, "the sweep only reads n8n and turns workflows off"
+
+
+def test_one_method_of_the_n8n_client_changes_a_key_in_place():
+    """The scan above finds a write by its method's name and reads past the client, so a second way
+    to change a key in place would pass it. Only a key that holds a lent token may have one (ADR
+    0071), so the client has the one method, whatever another is called."""
+    source = (ROOT / "orchestration/n8n.py").read_text()
+    assert _in_place(source) == {"N8nApi.replace_lent_token"}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'await self._public("PATCH", f"/credentials/{key}", body)',
+        'await self._http.patch(f"/api/v1/credentials/{key}", json=body)',
+        'await self._rest("patch", path, body)',
+        'await self._public("PUT", f"/credentials/{key}", body)',
+        'await self._public(method, f"/credentials/{key}", body)',
+        'await self._public(json=body, path=f"/credentials/{key}", method="PUT")',
+        'm = "PATCH"; await self._public(m, path, body)',
+        'await self._send(self._http, "PATCH", path, body)',
+        'await self._send(self._http, m, f"/credentials/{key}", body)',
+        'path = f"/credentials/{key}"; await self._public("PUT", path, body)',
+        "await self._public(HTTPMethod.PATCH, path, body)",
+        "send = self._http.patch; await send(path, json=body)",
+    ],
+)
+def test_another_way_to_change_a_key_in_place_is_found_under_any_name(line: str):
+    source = f"class N8nApi:\n    async def tidy(self, key, body):\n        {line}\n"
+    assert _in_place(source) == {"N8nApi.tidy"}
+
+
+def _in_place(source: str) -> set[str]:
+    """Each function that names PATCH at all, or names a credential's address and either PUT or a
+    method that isn't written out. A variable for the method or the address hides neither."""
+    found: set[str] = set()
+
+    def look(node: ast.AST, within: tuple[str, ...]) -> None:
+        if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            within = (*within, node.name)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _changes_a_key(node):
+            found.add(".".join(within))
+        if "patch" in _methods_named([node]):
+            found.add(".".join(within))
+        for child in ast.iter_child_nodes(node):
+            look(child, within)
+
+    look(ast.parse(source), ())
+    return found
+
+
+def _changes_a_key(function: ast.AST) -> bool:
+    nodes = list(ast.walk(function))
+    texts = [n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+    if not any("/credentials" in text for text in texts):
+        return False
+    sent = [n for n in nodes if isinstance(n, ast.Call) and _called_name(n) in SENDERS]
+    return "put" in _methods_named(nodes) or any(not _methods_named(ast.walk(n)) for n in sent)
+
+
+SENDERS: Final = frozenset({"_public", "_rest", "_send", "request"})
+
+
+def _methods_named(nodes: Iterable[ast.AST]) -> set[str]:
+    """The HTTP methods written there, as text ("PATCH") or as a name (`http.patch`)."""
+    words = {
+        str(node.value if isinstance(node, ast.Constant) else node.attr).lower()
+        for node in nodes
+        if isinstance(node, ast.Constant | ast.Attribute)
+    }
+    return words & {"get", "post", "delete", "put", "patch"}
 
 
 def _nodes[T: ast.AST](kind: type[T]) -> list[tuple[str, T]]:

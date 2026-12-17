@@ -108,6 +108,9 @@ class Records:
     async def lines(self, record: str) -> Sequence[Mapping[str, Any]] | None:
         return self.kept.get(record)
 
+    async def systems(self, record: str) -> tuple[str, ...]:
+        return ("Jira", "Confluence")
+
     async def found(self, record: str, found: LiveCheckFound, now: datetime) -> None:
         self.cleared.append((record, found))
 
@@ -126,7 +129,7 @@ class Live:
 def live_check(db: Any, kit: PracticeKit, lines: Sequence[WriteLine] = (OURS,)) -> Live:
     records = Records({"dep_v1": lines_json(lines)})
     asked = Asked(checks(db, kit))
-    return Live(kit, records, asked, RunStartChecks(asked, records, db.clock))
+    return Live(kit, records, asked, RunStartChecks(asked, records, db.clock, sign_ins=None))
 
 
 @pytest.fixture
@@ -382,7 +385,9 @@ class Hangs:
 @pytest.mark.parametrize("checks_with", [Broken(), Hangs()], ids=["broke", "out_of_time"])
 async def test_a_check_that_doesn_t_finish_stops_the_run(t: Calls, checks_with: Any):
     records = Records({"dep_v1": [line_json(OURS)]})
-    t.calls.check_writes_with(RunStartChecks(checks_with, records, t.h.db.clock, limit_seconds=0.2))
+    t.calls.check_writes_with(
+        RunStartChecks(checks_with, records, t.h.db.clock, sign_ins=None, limit_seconds=0.2)
+    )
     t.started("101")
 
     assert await t.call("101", RECORD, "Record the run") == Refused(
@@ -397,7 +402,9 @@ async def test_a_check_that_doesn_t_finish_stops_the_run(t: Calls, checks_with: 
 async def test_lines_that_can_t_be_read_stop_the_run(t: Calls):
     records = Records({"dep_v1": [{"kind": "from_a_later_release"}]})
     kit = PracticeKit(t.h.db)
-    t.calls.check_writes_with(RunStartChecks(Asked(checks(t.h.db, kit)), records, t.h.db.clock))
+    t.calls.check_writes_with(
+        RunStartChecks(Asked(checks(t.h.db, kit)), records, t.h.db.clock, sign_ins=None)
+    )
     t.started("101")
 
     assert isinstance(await t.call("101", RECORD, "Record the run"), Refused)
@@ -580,7 +587,7 @@ async def test_a_slow_jira_on_run_now_never_holds_a_wake_after_an_approver_s_yes
     n8n is asked to run it, and stops when Jira is down."""
     live = live_check(e.h.db, e.h.jira)
     slow = JiraSlow(live.asked)
-    e.starts.check_writes_with(RunStartChecks(slow, live.records, e.h.db.clock))
+    e.starts.check_writes_with(RunStartChecks(slow, live.records, e.h.db.clock, sign_ins=None))
     live.kit.store.fail_next(503, times=2)
     run_now = await e.start()
     stop = asyncio.Event()
@@ -710,7 +717,9 @@ async def test_a_record_gone_between_its_two_reads_stops_the_run(lab: Lab):
     assert await rows.lines(record) is None, "never an empty list, which passes"
 
     kit = PracticeKit(lab.h.db)
-    checked = await RunStartChecks(Asked(checks(lab.h.db, kit)), rows, lab.h.db.clock).check(record)
+    checked = await RunStartChecks(
+        Asked(checks(lab.h.db, kit)), rows, lab.h.db.clock, sign_ins=None
+    ).check(record)
     assert checked.stop == Stopping("no_answer", "The live check couldn’t finish, so nothing ran.")
     assert list(kit.store.calls) == [], "nothing was asked"
 
@@ -744,7 +753,7 @@ async def test_a_held_record_row_never_stalls_the_start_or_changes_its_result(
 ):
     record = await live_record(lab, await workflow(lab))
     rows = LiveCheckRows(lab.h.db, row_wait=timedelta(milliseconds=200))
-    start = RunStartChecks(Read(read), rows, lab.h.db.clock)
+    start = RunStartChecks(Read(read), rows, lab.h.db.clock, sign_ins=None)
     held, release = asyncio.Event(), asyncio.Event()
 
     async def deploy_holds_the_row() -> None:
@@ -819,7 +828,7 @@ async def test_many_first_calls_at_once_all_finish_without_running_out_of_connec
         db, cast(Any, None), None, (), systems=WithTell(HeldNow({}), setup)
     )
     rows = LiveCheckRows(db)
-    t.calls.check_writes_with(RunStartChecks(Asked(checks(db, kit)), rows, db.clock))
+    t.calls.check_writes_with(RunStartChecks(Asked(checks(db, kit)), rows, db.clock, sign_ins=None))
     executions = [str(500 + n) for n in range(BURST)]
     for execution in executions:
         t.started(execution)

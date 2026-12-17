@@ -349,6 +349,34 @@ class Api:
         fail(f"timed out after {WAIT_SECONDS:.0f}s waiting for {what}")
 
 
+def live_though_nobody_deployed_it(
+    api: Api,
+    name: str,
+    set_up: Callable[[str], Json],
+    publish: Callable[[str], None],
+    tidy: Callable[[Api, str], None],
+) -> Json:
+    """A workflow whose version in n8n nobody deployed, seen live. The drift check looks every 60
+    seconds and may turn it off before this sees it live, and n8n never publishes it then. So the
+    next try starts over with a fresh workflow, right after that look."""
+    for attempt in range(1, 4):
+        created = set_up(f"{name} {attempt}")
+        use_case_id, workflow_id = created["use_case_id"], created["n8n_workflow_id"]
+        publish(workflow_id)
+
+        def settled(workflow_id: str = workflow_id, use_case_id: str = use_case_id) -> str | None:
+            status = N8N_OWNER.call("GET", f"/workflows/{workflow_id}/publication-status")
+            if status["status"] == "published":
+                return "live"
+            view = api.get("alice", f"/api/v1/use-cases/{use_case_id}")
+            return "turned off" if view["state"] == "changed_outside" else None
+
+        if api.poll("n8n to publish the version nobody deployed", settled) == "live":
+            return created
+        tidy(api, use_case_id)
+    fail("the drift check turned off the version nobody deployed first, three times in a row")
+
+
 class MockGithub:
     def set_mode(self, mode: str) -> None:
         try:

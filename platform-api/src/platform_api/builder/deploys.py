@@ -1295,8 +1295,8 @@ class Deploys:
             APPROVED_JIRA if t.action == "writes" and t.block.text in ours else t.system
             for t in report.touches
         )
-        # A block the class file doesn't know, such as one that adds rows to a sheet, reads as no
-        # system in the report. Its key still says where it goes (ADR 0061, section 4).
+        # A block the class file doesn't know reads as no system in the report, such as n8n's own
+        # Confluence block. Its key or the block still says where it goes (ADR 0061, section 4).
         systems = dict.fromkeys(
             [*(name for name in named if name is not None), *systems_keyed(document)]
         )

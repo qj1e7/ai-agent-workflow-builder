@@ -18,6 +18,7 @@ import pytest
 
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.platform_keys import MadeKey, attach_keys, made_key
+from platform_api.orchestration.system_catalogue import CONFLUENCE_CLOUD
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.orchestration.workflow_check import platform_stops
 from platform_api.wiring import SystemsHeld
@@ -142,6 +143,24 @@ def test_of_every_block_that_can_name_google_s_key_only_google_sheets_gets_it(no
     [block] = attach_keys({"nodes": [naming_google_s_key(node_type)]}, GOOGLE_S_KEY)["nodes"]
 
     assert ("credentials" in block) == (node_type == SHEETS)
+
+
+def test_google_s_key_and_the_lent_confluence_token_each_reach_only_their_own_blocks():
+    """ADR 0071 and ADR 0078, section 2, with both keys in n8n at once."""
+    lent = "wab-s-0000000004"
+    made = {**GOOGLE_S_KEY, lent: made_key("confluence", CONFLUENCE_CLOUD.kind, bound=True)}
+    confluence = "n8n-nodes-base.confluence"
+    types = [*CAN_NAME_GOOGLE_S_KEY, confluence]
+    both = {"googleApi": {"id": GOOGLE}, "slackApi": {"id": "wab-slack-send"}}
+    nodes = [{"name": kind, "type": kind, "credentials": both} for kind in types]
+
+    attached = attach_keys({"nodes": nodes}, made)["nodes"]
+
+    got = {n["type"]: n["credentials"] for n in attached if "credentials" in n}
+    assert got == {
+        SHEETS: {"googleApi": {"id": GOOGLE, "name": "Google Sheets"}},
+        confluence: {CONFLUENCE_CLOUD.kind: {"id": lent, "name": "Confluence"}},
+    }
 
 
 @pytest.mark.parametrize("node_type", CAN_NAME_GOOGLE_S_KEY)

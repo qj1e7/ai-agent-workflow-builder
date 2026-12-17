@@ -84,6 +84,17 @@ class LiveCheckRows:
             return None  # Gone between the two reads, or its lines can't be made here.
         return await self._lines_of(deploy)
 
+    async def systems(self, record: str) -> tuple[str, ...]:
+        """The names of the systems a record says its version uses. None for a record from before
+        records named them."""
+        async with self._db.transaction("builder") as uow:
+            row = await (
+                await uow.conn.execute(
+                    "SELECT systems FROM builder.deploys WHERE deploy_id = %s", (record,)
+                )
+            ).fetchone()
+        return () if row is None else tuple(s["system"] for s in row["systems"] or ())
+
     async def _lines_of(self, deploy: Deploy) -> tuple[LiveLine, ...]:
         if deploy.live_lines is not None:
             return deploy.live_lines

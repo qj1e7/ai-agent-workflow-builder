@@ -105,7 +105,7 @@ DOCUMENTED: Final[Mapping[SystemId, Documented]] = {
             "https://confluence.atlassian.com/enterprise/using-personal-access-tokens-1026032365.html",
         ),
         fields=("accessToken",),
-        typed={"address": "https://wiki.codesparks.example"},
+        typed={"address": "https://wiki.codesparks.example", "tokenEnds": "never"},
         calls=(
             Call(
                 "GET",

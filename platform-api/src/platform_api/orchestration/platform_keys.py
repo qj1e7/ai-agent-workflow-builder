@@ -17,7 +17,13 @@ from dataclasses import dataclass
 from typing import Any, Final, cast
 
 from platform_api.orchestration.node_classes import On
-from platform_api.orchestration.system_catalogue import CATALOGUE, Form
+from platform_api.orchestration.system_catalogue import (
+    CATALOGUE,
+    CONFLUENCE_CLOUD,
+    Form,
+    kept_from,
+    sign_in_of,
+)
 from platform_api.settings import KeySystem
 
 
@@ -136,11 +142,18 @@ _BY_FORM: Final[Mapping[str, Picks]] = {
 }
 
 
+_BY_SIGN_IN: Final[Mapping[str, Picks]] = dict.fromkeys(
+    ("n8n-nodes-base.confluence", "n8n-nodes-base.confluenceTool"),
+    Picks("authentication", None, {CONFLUENCE_CLOUD.kind: "cloudOAuth2"}),
+)
+"""n8n's own blocks that use the key a sign-in lends their system (ADR 0071)."""
+
+
 def picks_of(node_type: str) -> Picks | None:
     spec = KEY_FOR_TYPE.get(node_type)
     if spec is not None:
         return Picks(spec.picks, spec.picked, spec.by_kind)
-    return _BY_FORM.get(node_type)
+    return _BY_FORM.get(node_type) or _BY_SIGN_IN.get(node_type)
 
 
 def signs_in_another_way(node: Mapping[str, Any]) -> str | None:
@@ -158,21 +171,26 @@ def signs_in_another_way(node: Mapping[str, Any]) -> str | None:
     return None
 
 
-def systems_keyed(document: Mapping[str, Any]) -> list[str]:
-    """Each system whose key one of the document's blocks names, by the name the workflow report
-    gives it, whatever the report can say of what the block does."""
-    nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
-    kinds = {k for node in nodes for k in cast(Mapping[str, Any], node.get("credentials") or {})}
-    said = {
-        **{kind: spec.said for spec in KEYS.values() for kind in spec.by_kind},
-        **{s.setup.kind: s.said for s in CATALOGUE.values() if isinstance(s.setup, Form)},
-    }
-    return sorted({said[kind] for kind in kinds if kind in said})
-
-
 NO_KEY: frozenset[str] = frozenset({"n8n-nodes-base.hackerNews", "n8n-nodes-base.rssFeedRead"})
 """n8n's own blocks for a system that reach it with no key at all, as a public API or feed takes
 none. The platform makes none for them, and they name none (ADR 0059)."""
+
+
+def systems_keyed(document: Mapping[str, Any]) -> list[str]:
+    """Each system one of the document's blocks goes to with the platform's key, by the name the
+    workflow report gives it, whatever the report can say of what the block does. The key a block
+    names says which, and so does the block itself for a system whose key n8n may never get."""
+    nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    kinds = {k for node in nodes for k in cast(Mapping[str, Any], node.get("credentials") or {})}
+    said = {kind: spec.said for spec in KEYS.values() for kind in spec.by_kind}
+    for system in CATALOGUE.values():
+        if isinstance(system.setup, Form):
+            said[system.setup.kind] = system.said
+        if (signs_in := sign_in_of(system)) is not None:
+            said[signs_in.kind] = system.said
+    by_key = {said[kind] for kind in kinds if kind in said}
+    by_block = {kept_from(str(n.get("type", ""))) for n in nodes if not n.get("disabled")}
+    return sorted(by_key | {name for name in by_block if name is not None})
 
 
 def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dict[str, Any]:
@@ -198,10 +216,10 @@ def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dic
         node["credentials"] = {kind: {"id": key_id, "name": key.name}}
         if picks is None:
             continue
-        parameters = node.setdefault("parameters", {})
         # Safe to change without a finding: it picks only which credential type the block asks
         # for, such as Jira Cloud or Data Center, or a Google service account. What the block
         # does, its resource and operation, stays as it is.
+        parameters = node.setdefault("parameters", {})
         if parameters.get(picks.parameter, picks.default) != picks.by_kind[kind]:
             parameters[picks.parameter] = picks.by_kind[kind]
     return attached

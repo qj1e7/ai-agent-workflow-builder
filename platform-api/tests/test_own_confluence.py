@@ -71,14 +71,16 @@ ONLY_HTTPS = (
 HAS_A_QUERY = (
     "Web address has a ? or a # in it. Put only the address there, without them and what follows."
 )
-NOT_ATLASSIAN = (
-    "Confluence at atlassian.net can’t be connected here yet. This form takes one your company "
-    "hosts."
-)
+NOT_ATLASSIAN = "The form for Confluence doesn’t ask for a field you sent."
+"""The form asks a site at atlassian.net for a service account instead (ADR 0071)."""
 
 
 def a_token() -> str:
     return f"made-up-{secrets.token_hex(12)}"
+
+
+def filled(token: str, address: str = WIKI) -> dict[str, str]:
+    return {"address": address, "accessToken": token, "tokenEnds": "never"}
 
 
 async def add(
@@ -88,7 +90,7 @@ async def add(
         return httpx.Response(200, json={**USER, **changed})
 
     sk.outside.answer = answer
-    return await sk.put("confluence", {"address": address, "accessToken": token}, user=user)
+    return await sk.put("confluence", filled(token, address), user=user)
 
 
 def pages_of(
@@ -164,12 +166,15 @@ async def test_a_key_kept_here_under_its_id_in_n8n_is_deleted_there(sk: Lab):
     assert sk.n8n.credentials == {}
 
 
-async def test_the_form_asks_for_an_address_and_a_token_and_needs_no_n8n(sk: Lab):
+async def test_the_form_asks_for_an_address_a_token_and_its_end_and_needs_no_n8n(sk: Lab):
     form = (await sk.call("bob", "GET", "/api/v1/settings/systems/confluence/form")).json()
 
-    assert [(f["label"], f["kind"], f["required"]) for f in form["fields"]] == [
+    fields = [*form["fields"], *form["ways"][1]["fields"]]
+    assert [(f["label"], f["kind"], f["required"]) for f in fields] == [
         ("Web address", "text", True),
         ("Access token", "secret", True),
+        ("Token end date", "choice", True),
+        ("Day it ends", "date", True),
     ]
     assert form["ours_only"] is True
     assert sk.n8n.calls == []
@@ -577,7 +582,7 @@ async def test_a_certificate_the_platform_doesn_t_trust_is_said_as_such(sk: Lab)
         raise refused from ssl.SSLCertVerificationError("self-signed certificate")
 
     sk.outside.answer = untrusted
-    tried = await sk.put("confluence", {"address": WIKI, "accessToken": a_token()})
+    tried = await sk.put("confluence", filled(a_token()))
 
     assert (tried.status_code, tried.json()["detail"]) == (
         503,
@@ -594,7 +599,7 @@ async def test_home_says_confluence_is_not_set_up_until_an_admin_adds_one(sk: La
     [before] = await connections.view()
     assert (before.state, before.fix) == (
         "not_set_up",
-        "An Admin can add one your company hosts under Settings, Systems.",
+        "An Admin can add it under Settings, Systems.",
     )
     await add(sk, a_token())
     [after] = await connections.view()

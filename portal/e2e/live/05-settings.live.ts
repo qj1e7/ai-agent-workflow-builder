@@ -8,6 +8,9 @@ import { OUT, shot } from './support/ui'
 
 const ONLY_ADMINS = 'Only Admins change settings.'
 
+/** A day this many days from now, as a date box takes it. Far enough that Home warns of nothing. */
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
+
 let api: SettingsApi
 
 test.beforeAll(async () => {
@@ -139,17 +142,21 @@ test('an Admin connects a Confluence the company hosts: a refused token saves no
     await page.getByRole('button', { name: 'Add a system' }).click()
     await page.getByRole('searchbox', { name: 'Find a system' }).fill('conf')
     await page.getByRole('button', { name: 'Confluence' }).click()
-    await expect(page.getByText('Use a shared account with read access only.')).toBeVisible()
   }
-  await expect(page.getByText('Confluence needs 2 things.')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Where is your Confluence?' })).toBeVisible()
   const address = page.getByLabel(/^Web address/)
   const token = page.getByLabel(/^Access token/)
 
-  await address.fill('https://codesparks.atlassian.net/wiki')
-  await token.fill('not-a-real-token')
-  await page.getByRole('button', { name: 'Test connection' }).click()
-  await expect(page.getByRole('alert')).toContainText('Confluence at atlassian.net can’t be connected here yet.')
+  // A site at atlassian.net signs in with a service account, and never asks for an access token (ADR 0071).
+  await address.fill('https://codesparks.atlassian.net')
+  await expect(page.getByLabel(/^Client secret/)).toBeVisible()
+  await expect(token).toHaveCount(0)
   await address.fill('http://mock-confluence:8400/wiki')
+  await token.fill('not-a-real-token')
+  // Nobody guesses when the token ends (ADR 0071, build step 6).
+  await expect(page.getByText('Fill in Token end date first')).toBeVisible()
+  await page.getByLabel(/^Token end date/).selectOption('Pick a day')
+  await page.getByLabel(/^Day it ends/).fill(inDays(40))
   await page.getByRole('button', { name: 'Test connection' }).click()
   await expect(page.getByRole('alert')).toContainText('Confluence didn’t accept this token.')
   await shot(page, info, 'k3-01-refused-token')
@@ -161,6 +168,7 @@ test('an Admin connects a Confluence the company hosts: a refused token saves no
   await expect(card).toContainText('http://mock-confluence:8400/wiki')
   await expect(card).toContainText('Workflow reader')
   await expect(card).toContainText('None. Our Read block only reads.')
+  await expect(card).toContainText('The token ends on')
   await shot(page, info, 'k3-02-card')
   expect(await everythingOnThePage(page)).not.toContain('mock-confluence-access-token')
 })

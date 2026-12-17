@@ -635,14 +635,6 @@ def test_n8n_s_own_block_for_a_system_n8n_gets_no_key_for_is_told_so_and_which_b
     assert (added.passed, added.words, added.system_id) == (False, cant, None)
     assert as_it_is([added]), "only a change to the workflow clears it"
 
-    none = system_check("Confluence", SystemNow("not_added", "confluence", cant))
-    assert (none.passed, none.words, none.system_id) == (
-        False,
-        "n8n has no Confluence key here. Our Read block reads Confluence.",
-        None,
-    ), "adding one wouldn't help the block"
-    assert as_it_is([none])
-
 
 async def test_a_page_our_read_block_finds_hides_no_line_about_n8n_s_own_block():
     places = FakePlaces()
@@ -659,6 +651,16 @@ async def test_a_page_our_read_block_finds_hides_no_line_about_n8n_s_own_block()
         (True, "Confluence page Release notes found"),
         (False, cant),
     ]
+
+    places.systems["Confluence"] = SystemNow("working", "confluence")
+    signed_in = await checks_for(places, places, [], [], ["Confluence"])
+    assert [(c.passed, c.words) for c in signed_in] == [(True, "Confluence is added and working")]
+    placed = await checks_for(places, places, [page], [], ["Confluence"])
+    assert [c.words for c in placed] == ["Confluence page Release notes found"]
+
+    places.systems["Confluence"] = SystemNow("not_added", "confluence")
+    [none] = await checks_for(places, places, [], [], ["Confluence"])
+    assert (none.passed, none.system_id) == (False, "confluence"), "adding the Cloud one helps"
 
     places.systems["Confluence"] = SystemNow("working", None)
     by_settings = await checks_for(places, places, [], [], ["Confluence"])

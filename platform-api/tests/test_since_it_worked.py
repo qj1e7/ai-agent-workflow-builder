@@ -64,6 +64,8 @@ FILLED = {
     "effect": " 2 workflows paused.",
     "channel": "Ops. The new one",
     "emails": "Added: ana@example.test.",
+    "access": ", with a service account that can read pages and spaces",
+    "had": ", with a service account that can read pages and spaces",
 }
 
 
@@ -412,11 +414,14 @@ async def test_every_kind_of_line_a_save_can_write_is_read_back(ts: Lab, kind: L
         await ConfirmationStore().record_systems_change(
             uow, UserId("carol"), line, changed_by_real=None
         )
+    if kind is LineKind.SIGN_IN_REFUSED:
+        assert await said(ts.db) == [], "it changed nothing"
+        return
     [(connection, parts, by)] = await said(ts.db)
     assert by == "Carol"
     if kind is LineKind.FLOW_RENEWED:
         assert (connection, parts) == (TELL_POSTS, None)
-    elif kind is LineKind.KEY_UNSURE:
+    elif kind in (LineKind.KEY_UNSURE, LineKind.SIGN_IN_ENDED):
         assert (connection, parts) == ("Jira", None)
     else:
         assert connection in (TELL_POSTS, "Jira") and parts is not None
