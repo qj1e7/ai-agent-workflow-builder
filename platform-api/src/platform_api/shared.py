@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from datetime import time as clock_time
 from enum import Enum
-from typing import Literal, NewType
+from typing import Final, Literal, NewType
 from zoneinfo import ZoneInfo
 
 RunId = NewType("RunId", str)
@@ -43,6 +43,9 @@ def day_start(day: date, zone: ZoneInfo) -> datetime:
     """The first moment of a plain day in a zone. A day ends where the next day starts."""
     return datetime.combine(day, clock_time(), zone)
 
+
+ASK_WHO_RUNS_IT: Final = "Ask an Admin to contact whoever runs the platform."
+"""For a fault no Admin can fix in the app: a template in git, a record, a deployment setting."""
 
 WRITE_STOP_ADVICE = (
     "Check whether the approved change was made, for example a Jira ticket with this run’s "

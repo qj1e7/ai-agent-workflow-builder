@@ -14,6 +14,7 @@ from platform_api.monitoring.our_block_stops import (
 )
 from platform_api.monitoring.source_stops import CAUSES, Delay, SourceStop, headline, read_stop
 from platform_api.shared import (
+    ASK_WHO_RUNS_IT,
     CANNOT_SEAL,
     DELETED_BEFORE_WORDS,
     DRAFT_CHANGED,
@@ -65,8 +66,8 @@ ADVICE: Mapping[FailureReason, Advice] = {
         likely_cause="A workflow node could not reach the platform, or the workflow was "
         "changed in a way that breaks it.",
         suggested_action="retry",
-        suggestion="Retry the run. If it fails on the same step, ask a maintainer to "
-        "look at the workflow engine’s execution log.",
+        suggestion="Retry the run. If it fails on the same step, ask an Admin to contact "
+        "whoever runs the platform.",
     ),
     "TimedOut": Advice(
         explanation="The run waited too long for the workflow engine and gave up.",
@@ -93,21 +94,21 @@ ADVICE: Mapping[FailureReason, Advice] = {
         likely_cause="The approval no longer matches the proposal, or the action is not "
         "a registered connector operation.",
         suggested_action="ask_maintainer",
-        suggestion=f"{WRITE_STOP_ADVICE} If this happens again, ask a maintainer to check "
-        "the approval records.",
+        suggestion=f"{WRITE_STOP_ADVICE} If this happens again, ask an Admin to contact "
+        "whoever runs the platform.",
     ),
     "UnboundIntent": Advice(
         explanation="The agents proposed an action this workflow cannot carry out.",
         likely_cause="The template has no connector binding for that kind of action.",
         suggested_action="ask_maintainer",
-        suggestion="Ask a maintainer to add the binding to the template, then start a new run.",
+        suggestion=f"{ASK_WHO_RUNS_IT} Once they fix the template, start a new run.",
     ),
     "OutOfOrderStep": Advice(
         explanation="The workflow called a step out of order, so the run stopped.",
         likely_cause="The workflow was edited in the workflow engine’s editor.",
         suggested_action="reload_workflow",
-        suggestion="Ask a maintainer to reload the workflow from git, then start a new "
-        "run. Retrying would run the same edited workflow.",
+        suggestion=f"{ASK_WHO_RUNS_IT} Once they put the workflow right, start a new run. "
+        "Retrying would run the same edited workflow.",
     ),
     "LiveCheck": Advice(
         explanation="The live check stopped this try before any step ran, so it read and "
@@ -132,13 +133,13 @@ AGENTS_STOPPED = Advice(
     explanation="The agents couldn’t finish this step.",
     likely_cause="The run’s activity shows the error they stopped with.",
     suggested_action="ask_maintainer",
-    suggestion="Ask a maintainer to look at the error in the run’s activity and fix what it "
+    suggestion="Ask an Admin to look at the error in the run’s activity and fix what it "
     "names, then start a new run.",
 )
 
 
 LOOK_AT_THE_AGENT = (
-    "Ask a maintainer to look at what the agent did in the run’s activity, then start a new run."
+    "Ask an Admin to look at what the agent did in the run’s activity, then start a new run."
 )
 
 
@@ -206,8 +207,8 @@ WRITE_REFUSED = Advice(
     likely_cause="Either Jira refused the write and made nothing, or the platform found a "
     "ticket it can’t prove it made. The failure text says which one happened.",
     suggested_action="ask_maintainer",
-    suggestion=f"Read the failure text. {WRITE_STOP_ADVICE} If Jira refused the write, ask a "
-    "maintainer to fix the Jira settings or the project.",
+    suggestion=f"Read the failure text. {WRITE_STOP_ADVICE} If Jira refused the write, ask an "
+    "Admin to check the Jira connection in Settings, or the project in Jira.",
 )
 
 
@@ -216,7 +217,8 @@ SITE_CHANGED = Advice(
     likely_cause="The platform now uses another Jira than the one the Approvers approved, so "
     "the safety checker stopped the write.",
     suggested_action="ask_maintainer",
-    suggestion=f"{WRITE_STOP_ADVICE} Ask a maintainer to check Jira’s settings, so a new run "
+    suggestion=f"{WRITE_STOP_ADVICE} Ask an Admin to check the Jira connection in Settings, so a "
+    "new run "
     "proposes the ticket for the Jira the team means to use.",
 )
 
@@ -235,8 +237,8 @@ NOBODY_ASKED: Final[Sequence[tuple[Advice, Mapping[str, str]]]] = (
         {
             "likely_cause": "The changes are no longer the ones the platform counted, or the "
             "action is not a registered connector operation.",
-            "suggestion": f"{WRITE_STOP_ADVICE_UNASKED} If this happens again, ask a maintainer "
-            "to check the run’s records.",
+            "suggestion": f"{WRITE_STOP_ADVICE_UNASKED} If this happens again, ask an Admin "
+            "to contact whoever runs the platform.",
         },
     ),
     (WRITE_REFUSED, {"explanation": "The write was refused."}),
@@ -297,10 +299,9 @@ SAFETY_STOPS: Mapping[str, Advice] = {
     CANNOT_SEAL: Advice(
         explanation="The run stopped before it asked for approval, because the platform can’t "
         "keep n8n’s resume address safe.",
-        likely_cause="SETTINGS_ENCRYPTION_KEY is not set on the platform.",
+        likely_cause="The platform has no settings key.",
         suggested_action="ask_maintainer",
-        suggestion=f"{NOTHING_WRITTEN} Ask a maintainer to set SETTINGS_ENCRYPTION_KEY, then "
-        "start a new run.",
+        suggestion=f"{NOTHING_WRITTEN} {ASK_WHO_RUNS_IT} Then start a new run.",
     ),
 }
 """The safety checker's stops before any write, by the words the run stopped with. Each says
