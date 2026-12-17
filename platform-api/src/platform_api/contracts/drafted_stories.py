@@ -13,6 +13,7 @@ from typing import cast
 from platform_api.builder.ask_words import USUAL_AT_FIRST
 from platform_api.builder.asked_steps import ask_steps
 from platform_api.builder.checks_before_deploy import fix_first
+from platform_api.builder.deploy_decision import DeployAsked, with_card
 from platform_api.builder.deploys import (
     NOBODY_ELSE,
     TEST_FAILED,
@@ -35,6 +36,7 @@ from platform_api.builder.drafted_settings import (
 )
 from platform_api.builder.drafted_views import (
     CheckView,
+    DeployApprovalFacts,
     DeployNeedsView,
     DeploySystemView,
     DeployView,
@@ -83,6 +85,7 @@ from platform_api.builder.workflow_report import (
     version_asks_when,
     workflow_report,
 )
+from platform_api.decision_card import GateAnswer
 from platform_api.orchestration import (
     DECLINE_REASONS,
     DrafterFacts,
@@ -538,7 +541,7 @@ def asks_above_fixtures() -> dict[str, WireModel]:
     }
 
 
-def _asks_above_page(page: DeployApprovalView) -> DeployApprovalView:
+def _asks_above_page(page: DeployApprovalFacts) -> DeployApprovalFacts:
     """Bob's page for a version whose step asks above 20 records, as the sketch's "Bob approves
     above a number" draws it."""
     plan = resolve_old_incidents(20)
@@ -590,7 +593,7 @@ def _approval(
     )
 
 
-def _deploy(state: str, approval: str = "asked", words: str | None = None) -> DeployView:
+def deploy_in(state: str, approval: str = "asked", words: str | None = None) -> DeployView:
     approved = state in ("approved", "moved", "tested", "on") and approval == "asked"
     return DeployView.model_validate(
         {
@@ -627,33 +630,12 @@ NORMAL_OFF = DeployNeedsView(approvers=0, choice="off", level="normal", reasons=
 TWO_TOO_FEW = NEEDS_TWO.model_copy(update={"too_few": True})
 
 
-def drafted_fixtures() -> dict[str, WireModel]:
+def draft_page() -> DeployApprovalFacts:
+    """Bob's page for Carol's draft, while it waits."""
     ready = _view("monday 09:00")
     _, document = drafted_release_check("monday 09:00")
     assert ready.report is not None
-    waiting = ready.model_copy(
-        update={
-            "state": "waiting",
-            "can_deploy": False,
-            "can_edit_in_n8n": False,
-            "why_not_deploy": "Waiting for an Approver. You can’t approve your own draft.",
-            "approval": _approval("waiting"),
-            "deploy": _deploy("waiting"),
-        }
-    )
-    deployed = ready.model_copy(
-        update={
-            "state": "deployed",
-            "can_deploy": False,
-            "can_discard": False,
-            "can_edit_in_n8n": False,
-            "why_not_deploy": "It’s on Workflows now. Change it from there.",
-            "approval": _approval("approved"),
-            "deploy": _deploy("on"),
-            "sandbox": _sandbox(state="removed"),
-        }
-    )
-    page = DeployApprovalView(
+    return DeployApprovalFacts(
         approval_id=APPROVAL_ID,
         drafted_id=DRAFTED_ID,
         revision=2,
@@ -665,7 +647,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
         you_can_decide=True,
         why_not=None,
         decline_reasons=list(DECLINE_REASONS),
-        deploy=_deploy("waiting"),
+        deploy=deploy_in("waiting"),
         systems=[
             DeploySystemView(system="GitHub", address="https://api.github.com", account=None),
             DeploySystemView(
@@ -681,6 +663,60 @@ def drafted_fixtures() -> dict[str, WireModel]:
         ],
         after_yes=None,
     )
+
+
+def gate_answers(approval: DraftedApprovalView) -> tuple[GateAnswer, ...]:
+    """What the gate recorded for a request a story shows: each yes in order, then the decline."""
+    at = approval.decided_at or approval.sent_at + timedelta(minutes=12)
+    yes = tuple(GateAnswer(by, True, at) for by in approval.approved_by)
+    if approval.status != "declined" or approval.decided_by is None:
+        return yes
+    return (*yes, GateAnswer(approval.decided_by, False, at, approval.reason))
+
+
+def asked_by_carol(facts: DeployApprovalFacts, name: str | None = None) -> DeployAsked:
+    """What the request keeps beside the page's facts. Carol made every story's version and sent
+    it."""
+    return DeployAsked(
+        name=name or facts.name,
+        whose="Carol",
+        parties=("Carol",),
+        answers=gate_answers(facts.approval),
+        zone=TEAM_TIME_ZONE,
+    )
+
+
+def carded(facts: DeployApprovalFacts, name: str | None = None) -> DeployApprovalView:
+    """The page with its decision card, filled as the route fills it."""
+    return with_card(facts, asked_by_carol(facts, name))
+
+
+def drafted_fixtures() -> dict[str, WireModel]:
+    ready = _view("monday 09:00")
+    assert ready.report is not None
+    waiting = ready.model_copy(
+        update={
+            "state": "waiting",
+            "can_deploy": False,
+            "can_edit_in_n8n": False,
+            "why_not_deploy": "Waiting for an Approver. You can’t approve your own draft.",
+            "approval": _approval("waiting"),
+            "deploy": deploy_in("waiting"),
+        }
+    )
+    deployed = ready.model_copy(
+        update={
+            "state": "deployed",
+            "can_deploy": False,
+            "can_discard": False,
+            "can_edit_in_n8n": False,
+            "why_not_deploy": "It’s on Workflows now. Change it from there.",
+            "approval": _approval("approved"),
+            "deploy": deploy_in("on"),
+            "sandbox": _sandbox(state="removed"),
+        }
+    )
+    page = draft_page()
     return asks_above_fixtures() | {
         "builder/drafted.drafting.json": ready.model_copy(
             update={
@@ -910,7 +946,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
         "builder/drafted.deployed-off.json": deployed.model_copy(
             update={
                 "approval": None,
-                "deploy": _deploy("on", "off"),
+                "deploy": deploy_in("on", "off"),
                 "approval_off": True,
                 "needs": NORMAL_OFF,
             }
@@ -918,7 +954,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
         "builder/drafted.deployed-reads.json": deployed.model_copy(
             update={
                 "approval": None,
-                "deploy": _deploy("on", "not_needed"),
+                "deploy": deploy_in("on", "not_needed"),
                 "needs": READS_ONLY,
                 "approval_steps": [],
             }
@@ -927,7 +963,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             update={
                 "state": "deploying",
                 "why_not_deploy": "It’s being deployed to live now.",
-                "deploy": _deploy("moved"),
+                "deploy": deploy_in("moved"),
             }
         ),
         "builder/drafted.approval-off.json": ready.model_copy(
@@ -950,7 +986,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "can_edit_in_n8n": False,
                 "can_discard": False,
                 "approval": _approval("approved"),
-                "deploy": _deploy("test_failed", words=never_live(TEST_FAILED)),
+                "deploy": deploy_in("test_failed", words=never_live(TEST_FAILED)),
                 "moved_revision": ready.revision,
             }
         ),
@@ -958,7 +994,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
         "builder/drafted.declined.json": ready.model_copy(
             update={
                 "approval": _approval("declined"),
-                "deploy": _deploy("declined", words="Not needed"),
+                "deploy": deploy_in("declined", words="Not needed"),
             }
         ),
         # ADR 0070: before the press, with too few people who could approve it, and with approval
@@ -982,40 +1018,50 @@ def drafted_fixtures() -> dict[str, WireModel]:
         "builder/drafted.two-approvers-off.json": ready.model_copy(
             update={"needs": NEEDS_NONE, "approval_off": True}
         ),
-        "builder/deploy-approval.first-of-two.json": page.model_copy(
-            update={"needs": NEEDS_TWO, "approval": _approval("waiting", approvers=2)}
+        "builder/deploy-approval.first-of-two.json": carded(
+            page.model_copy(
+                update={"needs": NEEDS_TWO, "approval": _approval("waiting", approvers=2)}
+            )
         ),
-        "builder/deploy-approval.second-of-two.json": page.model_copy(
-            update={
-                "needs": NEEDS_TWO,
-                "approval": _approval("waiting", approvers=2, approved_by=["Dan"]),
-            }
+        "builder/deploy-approval.second-of-two.json": carded(
+            page.model_copy(
+                update={
+                    "needs": NEEDS_TWO,
+                    "approval": _approval("waiting", approvers=2, approved_by=["Dan"]),
+                }
+            )
         ),
-        "builder/deploy-approval.you-were-first.json": page.model_copy(
-            update={
-                "needs": NEEDS_TWO,
-                "approval": _approval("waiting", approvers=2, approved_by=["Bob"]),
-                "you_can_decide": False,
-                "why_not": WHY_NOT[Refusal.DECIDED_EARLIER_STEP],
-            }
+        "builder/deploy-approval.you-were-first.json": carded(
+            page.model_copy(
+                update={
+                    "needs": NEEDS_TWO,
+                    "approval": _approval("waiting", approvers=2, approved_by=["Bob"]),
+                    "you_can_decide": False,
+                    "why_not": WHY_NOT[Refusal.DECIDED_EARLIER_STEP],
+                }
+            )
         ),
-        "builder/deploy-approval.bob.json": page,
-        "builder/deploy-approval.ask-above.json": _asks_above_page(page),
-        "builder/deploy-approval.carol.json": page.model_copy(
-            update={
-                "you_can_decide": False,
-                "why_not": (
-                    "You can’t approve it. You asked for it, changed it, answered its questions "
-                    "or sent it."
-                ),
-            }
+        "builder/deploy-approval.bob.json": carded(page),
+        "builder/deploy-approval.ask-above.json": carded(_asks_above_page(page)),
+        "builder/deploy-approval.carol.json": carded(
+            page.model_copy(
+                update={
+                    "you_can_decide": False,
+                    "why_not": (
+                        "You can’t approve it. You asked for it, changed it, answered its "
+                        "questions or sent it."
+                    ),
+                }
+            )
         ),
-        "builder/deploy-approval.withdrawn.json": page.model_copy(
-            update={
-                "approval": _approval("withdrawn"),
-                "deploy": _deploy("withdrawn"),
-                "you_can_decide": False,
-                "why_not": "It’s not waiting for approval any more.",
-            }
+        "builder/deploy-approval.withdrawn.json": carded(
+            page.model_copy(
+                update={
+                    "approval": _approval("withdrawn"),
+                    "deploy": deploy_in("withdrawn"),
+                    "you_can_decide": False,
+                    "why_not": "It’s not waiting for approval any more.",
+                }
+            )
         ),
     }

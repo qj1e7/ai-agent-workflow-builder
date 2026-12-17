@@ -3,12 +3,13 @@ import contextlib
 import logging
 import traceback
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork
+from platform_api.decision_card import DecisionCard, GateAnswer
 from platform_api.monitoring import (
     PLATFORM,
     SAFETY_CHECKER,
@@ -127,6 +128,7 @@ from platform_api.orchestration.questions import (
     requester_of,
     save_answer,
 )
+from platform_api.orchestration.run_decision import READ_SHOWN, RunAsked, run_card
 from platform_api.orchestration.run_gist import RunGist, gist_of
 from platform_api.orchestration.runs import (
     PLANNER,
@@ -355,10 +357,11 @@ class ApprovalDetail:
     """Where each action writes, as people read it, in the order of the proposal's actions."""
     questions: tuple[Question, ...]
     requester: UserId
-    post: Post | None = None
-    asked: Asked = Asked()
+    post: Post | None
+    asked: Asked
     """What an Ask an Approver step showed beside the proposal: the steps it guards, and what
     the run brought to it (DG-ASK)."""
+    card: DecisionCard
 
 
 @dataclass(frozen=True)
@@ -513,16 +516,16 @@ async def _through_channel[T](call: Awaitable[T]) -> T:
         raise DispatchFailure(f"the Teams adapter failed ({type(error).__name__})") from None
 
 
-def _asked_steps(request: ApprovalRequest, names: Mapping[UserId, str]) -> list[dict[str, Any]]:
-    steps: list[dict[str, Any]] = []
+def _asked_steps(request: ApprovalRequest, names: Mapping[UserId, str]) -> tuple[AskedStep, ...]:
+    steps: list[AskedStep] = []
     for step in request.policy.steps:
         match step.eligible:
             case approvals.AnyApprover():
                 who: list[str] = []
             case approvals.OneOf(users):
                 who = sorted({names[u] for u in users})
-        steps.append({"label": step.label, "who": who})
-    return steps
+        steps.append(AskedStep(step.label, tuple(who)))
+    return tuple(steps)
 
 
 def _notice_people(request: ApprovalRequest) -> set[UserId]:
@@ -572,8 +575,6 @@ def request_for(
 
 
 NOTHING_ASKED = Asked()
-READ_SHOWN = 3
-"""The items a Teams card shows of what the run read. The approval page shows them all."""
 
 
 def guard_line(step: GuardedStep) -> str:
@@ -608,7 +609,7 @@ async def enqueue_announcement(
             "summary": summary,
             "lines": [describe_at(a, sites).line for a in proposal.actions],
             "digest": request.digest,
-            "steps": _asked_steps(request, names),
+            "steps": [asdict(step) for step in _asked_steps(request, names)],
             "not_deciding": sorted({names[p] for p in request.parties}),
             "owner_name": names[record.spec.owner],
             "guards": [guard_line(g) for g in asked.guards],
@@ -1209,11 +1210,41 @@ class Orchestrator:
             asked = await load_questions_for(uow, [approval_id])
             post = await self._posts(uow, [approval_id])
             step = await self._store.load_asked(uow, approval_id)
+            people = {
+                *_notice_people(request),
+                record.started_by,
+                record.spec.owner,
+                *(d.by for d in decisions),
+            }
+            names = await self._store.names(uow, people)
         match record.state:
             case AwaitingApproval(approval_id=waiting, summary=summary) if waiting == approval_id:
                 found = summary
             case _:
                 found = ""
+        sites = self._gateway.sites
+        card = run_card(
+            RunAsked(
+                name=record.spec.use_case_name,
+                whose=names[record.spec.owner],
+                started_by=None if record.spec.trigger == "schedule" else names[record.started_by],
+                started_at=record.started_at,
+                parties=tuple(sorted({names[p] for p in request.parties})),
+                changes=tuple(describe_at(a, sites).line for a in proposal.actions),
+                asked=step,
+                not_checked=unread_in(record.state),
+                found=found,
+                steps=_asked_steps(request, names),
+                answers=tuple(
+                    GateAnswer(names[d.by], d.verdict is Verdict.APPROVE, d.at, d.reason)
+                    for d in decisions
+                ),
+                expires_at=request.expires_at,
+                status=approval_status(request, decisions),
+                run=record.state,
+                zone=self._time_zone,
+            )
+        )
         return ApprovalDetail(
             request,
             proposal,
@@ -1222,11 +1253,12 @@ class Orchestrator:
             record,
             found,
             unread_in(record.state),
-            tuple(site_name(action, self._gateway.sites) for action in proposal.actions),
+            tuple(site_name(action, sites) for action in proposal.actions),
             asked.get(approval_id, ()),
             requester_of(record.spec, record.started_by),
             post.get(approval_id),
             step,
+            card,
         )
 
     async def decide(

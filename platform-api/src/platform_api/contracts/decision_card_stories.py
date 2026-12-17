@@ -1,0 +1,185 @@
+"""The decision card of each kind of request in each state (ADR 0075): a first version, a change,
+a fix, Deploy to live again and a run. Every story is asked on Monday 14 Dec at 10:00 and, when
+Bob answers it, answered at 10:12. Built by the code that fills a real request's card."""
+
+from collections.abc import Mapping
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Final, Literal, get_args
+
+from platform_api.builder.changes import CHANGE_NAME
+from platform_api.builder.deploy_decision import DeployAsked, deploy_card
+from platform_api.builder.deploys import NOT_AS_PRESSED
+from platform_api.builder.drafted_views import (
+    AfterYesView,
+    DeployApprovalFacts,
+    DeploySystemView,
+    FixEvidenceView,
+)
+from platform_api.builder.fixes import FIX_NAME
+from platform_api.contracts.change_stories import again_page, change_page
+from platform_api.contracts.drafted_stories import (
+    NEEDS_ONE,
+    NEEDS_TWO,
+    USE_CASE_ID,
+    asked_by_carol,
+    deploy_in,
+    draft_page,
+)
+from platform_api.contracts.stories import (
+    SUCCESS,
+    TICKET_KEY,
+    access_review_asked,
+    watchlist_asked,
+)
+from platform_api.decision_card import DecisionCard, GateAnswer
+from platform_api.orchestration.approvals import Approved, Closed, Declined, Ended
+from platform_api.orchestration.run_decision import RunAsked, run_card
+from platform_api.orchestration.runs import Outcome, Succeeded, WriteDone
+from platform_api.shared import UserId
+from platform_api.wire import WireModel
+
+type CardStory = Literal["waiting", "one-of-two", "approved", "declined", "expired", "ended"]
+STATES: Final[tuple[CardStory, ...]] = get_args(CardStory.__value__)
+
+ASKED = datetime(2026, 12, 14, 2, 0, tzinfo=UTC)
+ANSWERED = ASKED + timedelta(minutes=12)
+ENDS = ASKED + timedelta(days=2)
+BOB = UserId("bob")
+
+JIRA = DeploySystemView(
+    system="Jira", address="https://acme.atlassian.net", account="ops@acme.test"
+)
+GITHUB = DeploySystemView(system="GitHub", address="https://api.github.com", account=None)
+
+
+def fix_page() -> DeployApprovalFacts:
+    """Bob's page for a fix of Carol's workflow, whose ticket project was gone."""
+    page = change_page()
+    return page.model_copy(
+        update={
+            "drafted_id": "fix_01JFIXRELEASE",
+            "change": None,
+            "fix": FixEvidenceView(
+                fix_id="fix_01JFIXRELEASE",
+                run_id=SUCCESS.run_id,
+                use_case_id=USE_CASE_ID,
+                asked_by="Carol",
+                made_by="fix_drafter",
+                answered_by=None,
+                cause="Jira has no project OLD.",
+                failure_text="The project OLD doesn’t exist",
+                failed_part=["Make the ticket"],
+                changes=["“Make the ticket”: the project is MOCK, not OLD."],
+                approvers=[],
+                read_list=None,
+                scenarios=[],
+                checks=[],
+            ),
+        }
+    )
+
+
+def _standing(facts: DeployApprovalFacts, state: CardStory) -> DeployApprovalFacts:
+    """The page once its request is in this state."""
+    two = state == "one-of-two"
+    draft = not (facts.change or facts.fix or facts.again)
+    ended: Mapping[bool, str] = {True: "replaced", False: "withdrawn"}
+    status = {
+        "one-of-two": "waiting",
+        "ended": "ended" if facts.again else ended[draft],
+    }.get(state, state)
+    decided = state in ("approved", "declined")
+    approval = facts.approval.model_copy(
+        update={
+            "status": status,
+            "sent_at": ASKED,
+            "expires_at": ENDS,
+            "approvers": 2 if two else 1,
+            "approved_by": ["Bob"] if state in ("one-of-two", "approved") else [],
+            "decided_by": "Bob" if decided else None,
+            "decided_at": ANSWERED if decided else None,
+            "reason": "Wrong project or channel" if state == "declined" else None,
+        }
+    )
+    deploy = {
+        "approved": deploy_in("on"),
+        "ended": deploy_in("failed", words=NOT_AS_PRESSED) if facts.again else None,
+    }.get(state, deploy_in("waiting"))
+    live = AfterYesView(state="live", words="It’s live.")
+    return facts.model_copy(
+        update={
+            "approval": approval,
+            "needs": NEEDS_TWO if two else NEEDS_ONE,
+            "deploy": deploy,
+            "after_yes": live if state == "approved" and (facts.change or facts.fix) else None,
+            "systems": facts.systems or [GITHUB, JIRA],
+            "approvers": 1,
+        }
+    )
+
+
+def _deploys() -> dict[str, tuple[DeployApprovalFacts, DeployAsked]]:
+    draft, change, fix, again = draft_page(), change_page(), fix_page(), again_page()
+    pages = {
+        "draft": (draft, draft.name),
+        "change": (change, CHANGE_NAME.format(name=change.name)),
+        "fix": (fix, FIX_NAME.format(name=fix.name)),
+        "again": (again, again.name),
+    }
+    return {
+        f"{kind}.{state}": (facts, asked_by_carol(facts, name))
+        for kind, (page, name) in pages.items()
+        for state in STATES
+        for facts in [_standing(page, state)]
+    }
+
+
+def _runs() -> dict[str, RunAsked]:
+    waiting = replace(
+        watchlist_asked(SUCCESS),
+        started_at=ASKED,
+        expires_at=ENDS,
+        not_checked=("FastAPI",),
+    )
+    yes = GateAnswer("Bob", True, ANSWERED)
+    quiet = replace(waiting, found="")
+    written = WriteDone("jira", "create_ticket", TICKET_KEY, (BOB,))
+    return {
+        "run.waiting": waiting,
+        "run.one-of-two": replace(
+            access_review_asked(SUCCESS),
+            started_at=ASKED,
+            expires_at=ENDS,
+            found="2 accounts have not signed in for 112 days: Ann Lee and Ben Ko.",
+            answers=(yes,),
+        ),
+        "run.approved": replace(
+            quiet,
+            answers=(yes,),
+            status=Approved((BOB,)),
+            run=Succeeded(SUCCESS.run_id, Outcome.WRITTEN, (written,)),
+        ),
+        "run.declined": replace(
+            quiet,
+            answers=(GateAnswer("Bob", False, ANSWERED, "Wrong version"),),
+            status=Declined(BOB, 0),
+        ),
+        "run.expired": replace(quiet, status=Closed(Ended.EXPIRED)),
+        "run.ended": replace(quiet, status=Closed(Ended.CANCELLED)),
+    }
+
+
+DEPLOYS: Final = _deploys()
+RUNS: Final = _runs()
+
+
+def cards() -> dict[str, DecisionCard]:
+    return {
+        **{story: deploy_card(facts, asked) for story, (facts, asked) in DEPLOYS.items()},
+        **{story: run_card(run) for story, run in RUNS.items()},
+    }
+
+
+def decision_card_fixtures() -> dict[str, WireModel]:
+    return {f"decision-cards/{story}.json": card for story, card in cards().items()}
