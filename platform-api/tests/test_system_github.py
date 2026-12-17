@@ -3,7 +3,7 @@ call, at the address its row names, or GitHub's public API with no key when ther
 
 import asyncio
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from ipaddress import ip_address
 
@@ -165,7 +165,7 @@ async def test_an_operator_s_key_is_read_from_the_next_call_on_through_the_vette
 
 
 async def resolve(host: str) -> frozenset[IpAddress]:
-    names = {"ghe-b.example.test": "203.0.113.20", "sneaky.example.test": "172.18.0.2"}
+    names = {"ghe-b.example.test": "93.184.216.20", "sneaky.example.test": "172.18.0.2"}
     return frozenset({ip_address(names[host])}) if host in names else await answer(host)
 
 
@@ -179,8 +179,8 @@ async def test_an_operator_s_github_that_resolves_to_a_platform_address_is_never
     sneaky = KeyInUse(
         "github",
         "githubApi",
-        {"server": "http://sneaky.example.test", "user": "c", "accessToken": "t"},
-        "http://sneaky.example.test",
+        {"server": "https://sneaky.example.test", "user": "c", "accessToken": "t"},
+        "https://sneaky.example.test",
         "c",
         from_settings=False,
     )
@@ -190,6 +190,17 @@ async def test_an_operator_s_github_that_resolves_to_a_platform_address_is_never
 
     assert read == GitHubNotRead(failure="unavailable", code=None)
     assert network.connected == [] and settings.seen == []
+
+
+async def test_a_github_saved_before_at_an_address_now_refused_says_its_key_can_t_be_used():
+    network = Network()
+    vetted = httpx.AsyncClient(transport=VettedTransport(ADDRESSES, network))
+    plain = replace(OPERATOR_KEY, address="http://ghe-b.example.test/api/v3")
+
+    read = await reader(Row(plain), GitHub(), vetted).releases(REPO)
+
+    assert read == GitHubNotRead(failure="no_key", code=None)
+    assert network.connected == []
 
 
 class Redirecting(Answer):
@@ -224,8 +235,8 @@ async def test_each_hop_of_a_redirect_is_vetted_so_github_can_t_send_the_read_to
     operator = KeyInUse(
         "github",
         "githubApi",
-        {"server": "http://ghe-b.example.test", "user": "c", "accessToken": "t"},
-        "http://ghe-b.example.test",
+        {"server": "https://ghe-b.example.test", "user": "c", "accessToken": "t"},
+        "https://ghe-b.example.test",
         "c",
         from_settings=False,
     )
@@ -233,7 +244,7 @@ async def test_each_hop_of_a_redirect_is_vetted_so_github_can_t_send_the_read_to
     read = await reader(Row(operator), GitHub(), vetted).releases(REPO)
 
     assert read == GitHubNotRead(failure="unavailable", code=301)
-    assert network.connected == [("203.0.113.20", 80)], "n8n was never connected to"
+    assert network.connected == [("93.184.216.20", 443)], "n8n was never connected to"
 
 
 def renamed(to: str) -> Handler:
@@ -358,8 +369,8 @@ async def test_a_move_the_platform_can_t_read_is_never_github_not_answering():
 async def test_a_same_host_redirect_still_goes_through_the_vetted_transport():
     """The Fable review of DG13, minor 4: GitHub's own host, resolving to a platform address, is
     never connected to on the second hop."""
-    key = KeyInUse("github", "githubApi", {}, "http://sneaky.example.test", "c", True)
-    settings = GitHub(renamed("http://sneaky.example.test/repositories/42"))
+    key = KeyInUse("github", "githubApi", {}, "https://sneaky.example.test", "c", True)
+    settings = GitHub(renamed("https://sneaky.example.test/repositories/42"))
     network = Network()
     vetted = httpx.AsyncClient(transport=VettedTransport(ADDRESSES, network))
 
@@ -554,8 +565,8 @@ async def test_an_operator_s_github_at_a_platform_address_is_never_asked_for_its
     sneaky = KeyInUse(
         "github",
         "githubApi",
-        {"server": "http://sneaky.example.test", "user": "c", "accessToken": "t"},
-        "http://sneaky.example.test",
+        {"server": "https://sneaky.example.test", "user": "c", "accessToken": "t"},
+        "https://sneaky.example.test",
         "c",
         from_settings=False,
     )

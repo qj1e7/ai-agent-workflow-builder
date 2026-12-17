@@ -4,7 +4,7 @@ line with new words can't pass unread. A line never holds a key or a flow's addr
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from string import Formatter
 from typing import Final, Literal, Self
@@ -83,6 +83,8 @@ _PATTERNS: Final = {kind: _pattern(kind) for kind in LineKind}
 
 _NO_ADDRESS: Final = "no address set"
 _AS: Final = ", as "
+_NAMED: Final = re.compile(r"(?P<name>.+) \(user key (?P<id>[^()]+)\)", re.DOTALL)
+"""An account the system names by an id, with the name people know it by."""
 
 
 @dataclass(frozen=True)
@@ -92,13 +94,22 @@ class PointsTo:
 
     address: str | None
     account: str | None = None
+    account_name: str | None = field(default=None, compare=False)
+    """What people call the account, where `account` is only its id. A new name moves nothing."""
 
     @property
     def words(self) -> str:
         where = self.address or _NO_ADDRESS
-        return where if self.account is None else f"{where}{_AS}{self.account}"
+        if self.account is None:
+            return where
+        if self.account_name is None:
+            return f"{where}{_AS}{self.account}"
+        return f"{where}{_AS}{self.account_name} (user key {self.account})"
 
     @classmethod
     def read(cls, words: str) -> Self:
         where, as_, account = words.partition(_AS)
-        return cls(None if where == _NO_ADDRESS else where, account if as_ else None)
+        address = None if where == _NO_ADDRESS else where
+        if (named := _NAMED.fullmatch(account)) is not None:
+            return cls(address, named["id"], named["name"])
+        return cls(address, account if as_ else None)

@@ -6,6 +6,7 @@ the flow in use at the upgrade. That pauses nothing. The save asks first how man
 workflows a different flow would pause, by the same rule the sweep pauses them with."""
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, Final
 
@@ -58,7 +59,7 @@ def _first_for(
 
 def _with_first(place: SystemPlace, flow: TellFlowConnected) -> SystemPlace:
     first = FirstFlow(flow.flow.mark, flow.flow.end, flow.by, flow.by_name, flow.at)
-    return SystemPlace(place.system, place.address, place.account, place.end, first)
+    return replace(place, first=first)
 
 
 class DeployTellRecords:

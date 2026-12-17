@@ -4,10 +4,13 @@ with no approval.
 The form is n8n's own description of the system's credential type, cached for the n8n version the
 last bootstrap read. What a person fills in is held to it, and the address it names must be no
 address of the platform's own, read as written and as it resolves now, before n8n is asked to
-test anything (DG-NET). n8n then tries the key under an id of its own, and only a key that passes,
-or one nothing can test, becomes the system's key (`PlatformKeys.put`). For a system n8n has no
-test for, or too loose a one, our API tests it instead (orchestration/key_tests.py). The key is
-never shown back.
+test anything (DG-NET). Our own calls must be ready to reach it too, so it goes over https and is
+on no private network PRIVATE_SYSTEM_HOSTS doesn't name (`PlatformAddresses.refusal`).
+
+n8n then tries the key under an id of its own, and only a key that passes, or one nothing can test,
+becomes the system's key (`PlatformKeys.put`). For a system n8n has no test for, or too loose a
+one, our API tests it instead (orchestration/key_tests.py). The key is never shown back. A
+Confluence the company hosts has a form of our own, and its token never goes into n8n (ADR 0078).
 
 `places` is each system's address and account as its key holds them, which deploy records keep.
 A change to either pauses the live workflows that use the system (builder/sweep.py), and their
@@ -33,6 +36,7 @@ from platform_api.orchestration.service import RolesNow
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     NeedsSetup,
+    OurForm,
     Place,
     Refused,
     System,
@@ -42,6 +46,7 @@ from platform_api.orchestration.system_catalogue import (
     Uses,
     form_of,
     host_in,
+    ours_refused,
     place_of,
     platform_fields,
     uses_of,
@@ -62,9 +67,9 @@ NOT_FOUND: Final = (
     "The platform can’t find {host}, or it leads to one of the platform’s own addresses. Check "
     "the address."
 )
-PRIVATE_ADDRESS: Final = (
-    "{host} is on a private network, which n8n reaches for a database only once the team names "
-    "the host in the platform’s settings, PRIVATE_SYSTEM_HOSTS."
+PAUSES_WHAT_READS_IT: Final = (
+    "The platform’s settings name a {name} already. Adding one here pauses the live workflows "
+    "that read it, until they are deployed again."
 )
 ONLY_ADMINS: Final = "Only an Admin can change Settings."
 NOT_DESCRIBED: Final = "n8n doesn’t describe {name}, so it can’t be added here."
@@ -87,6 +92,8 @@ class SystemRow:
     system: System
     address: str | None
     account: str | None
+    account_name: str | None
+    """What people call the account, where `account` is only its id."""
     from_settings: bool
     """Key Vault gives it through the platform's settings, so no person added it."""
     state: KeyState
@@ -151,8 +158,8 @@ type Saving = Saved | Refused | NotPassed | TryLater | NotAnAdmin | CantRead | C
 
 
 _ROWS = """
-    SELECT k.system, k.address, k.account, k.source, k.state, k.state_words, k.tested_at,
-        k.added_by, a.display AS added_by_name, k.added_at, k.updated_by,
+    SELECT k.system, k.address, k.account, k.account_name, k.source, k.state, k.state_words,
+        k.tested_at, k.added_by, a.display AS added_by_name, k.added_at, k.updated_by,
         u.display AS updated_by_name, k.updated_at
     FROM orchestration.system_keys k
     LEFT JOIN orchestration.people a ON a.id = k.added_by
@@ -171,6 +178,8 @@ class SystemKeys:
         pin: Callable[[], Awaitable[str | None]],
         approved_changes: ApprovedChanges | None = None,
         jira_writer_token: str | None = None,
+        *,
+        named_in_settings: frozenset[SystemId] = frozenset(),
     ) -> None:
         self._db = db
         self._approved_changes = approved_changes
@@ -178,6 +187,9 @@ class SystemKeys:
         """The token the write connector signs in to Jira with, which no Jira key in n8n may hold,
         as the settings refuse it for N8N_KEY_JIRA_TOKEN (the Fable review of walk 4's fixes,
         minor 2)."""
+        self._named_in_settings = named_in_settings
+        """The systems of our own form (`OurForm`) that the platform's settings connect. A key
+        added here is another account's, so it pauses the live workflows that read there."""
         self._keys = keys
         self._n8n = n8n
         self._addresses = addresses
@@ -205,6 +217,15 @@ class SystemKeys:
             CATALOGUE[row["system"]].said: (row["address"], row["account"])
             for row in rows
             if row["system"] in CATALOGUE
+        }
+
+    async def account_names(self) -> dict[str, str]:
+        """What people call the account of each system that names it by an id, by the name the
+        workflow report gives the system."""
+        return {
+            row.system.said: row.account_name
+            for row in await self._rows()
+            if row.account_name is not None
         }
 
     async def savers(self) -> dict[str, UserId]:
@@ -255,6 +276,8 @@ class SystemKeys:
             return None
         if (why := self._needs_setup(system)) is not None:
             return Refused(why)
+        if isinstance(system.setup, OurForm):
+            return form_of(system, {})
         types = await self._described()
         if types is None:
             return CantRead()
@@ -266,8 +289,13 @@ class SystemKeys:
         update keeps them unless the person changes them. A secret is never filled in."""
         drawn = await self.form(system_id)
         row = await self._row(system_id) if isinstance(drawn, SystemForm) else None
-        if not isinstance(drawn, SystemForm) or row is None:
+        if not isinstance(drawn, SystemForm):
             return drawn
+        if row is None:
+            if drawn.system.id not in self._named_in_settings:
+                return drawn
+            first = PAUSES_WHAT_READS_IT.format(name=drawn.system.name)
+            return replace(drawn, system=replace(drawn.system, notes=(first, *drawn.system.notes)))
         now: dict[str, str] = {}
         if isinstance(drawn.form.address, UrlField) and row.address:
             now[drawn.form.address.name] = row.address
@@ -318,6 +346,9 @@ class SystemKeys:
         place = place_of(drawn, values)
         if isinstance(place, Refused):
             return place
+        ours = isinstance(drawn.form, OurForm)
+        if ours and (refused := ours_refused(place)):
+            return refused
         data: dict[str, Any] = dict(values)
         reached_at = place.host
         field = drawn.form.address
@@ -330,21 +361,21 @@ class SystemKeys:
             found = await self._addresses.vetted(place.host)
             if not found:
                 return Refused(NOT_FOUND.format(host=place.host))
-            outside_ssrf = isinstance(field, DatabaseAddress)
-            if outside_ssrf and self._addresses.private_unnamed(place.host, found):
-                return Refused(PRIVATE_ADDRESS.format(host=place.host))
+            if why := self._addresses.refusal(place.address, place.host, found):
+                return Refused(why)
             if isinstance(field, UrlField):
                 data[field.name] = place.address
             if isinstance(field, DatabaseAddress):
                 # n8n looks a database host up again as it connects, outside its SSRF protection,
                 # so the key holds the address checked here (DG-NET).
                 data[field.host] = str(min(found, key=lambda ip: (ip.version, int(ip))))
-        assert self._n8n is not None
-        try:
-            sendable = await self._n8n.credential_fields(drawn.form.kind)
-        except N8nError, httpx.HTTPError:
-            return CantRead()
-        data |= platform_fields(reached_at, sendable)
+        if not ours:
+            assert self._n8n is not None
+            try:
+                sendable = await self._n8n.credential_fields(drawn.form.kind)
+            except N8nError, httpx.HTTPError:
+                return CantRead()
+            data |= platform_fields(reached_at, sendable)
         put = await self._keys.put(
             Putting(
                 system_id,
@@ -439,6 +470,7 @@ def _row(row: Mapping[str, Any]) -> SystemRow:
         system,
         row["address"],
         row["account"],
+        row["account_name"],
         row["source"] == "settings",
         row["state"],
         row["state_words"],

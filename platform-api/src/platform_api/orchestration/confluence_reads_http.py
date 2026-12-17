@@ -17,7 +17,6 @@ from platform_api.db import Database
 from platform_api.monitoring import verify_callback
 from platform_api.orchestration.cards import read_pages
 from platform_api.orchestration.confluence_rest import (
-    NOT_CONNECTED,
     ConfluencePages,
     ConfluenceRefused,
     ConfluenceUnavailable,
@@ -95,8 +94,6 @@ async def read_page(
     cards = await _admit(request, run_id, task, token)
     if page not in read_pages(cards, card):
         raise HTTPException(status_code=403, detail=ONLY_ITS_PAGES)
-    if not pages.connected:
-        raise HTTPException(status_code=REFUSED_STATUS, detail=NOT_CONNECTED)
     try:
         read = await pages.read_page(page)
     except ConfluenceRefused as refused:

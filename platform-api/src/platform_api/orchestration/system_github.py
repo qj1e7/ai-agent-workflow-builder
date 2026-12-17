@@ -36,6 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from platform_api.monitoring import limited_words
 from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, KeyUnusable
+from platform_api.orchestration.platform_addresses import AddressRefused
 from platform_api.settings import GITHUB_API
 from platform_api.wire import REPO_PATTERN, WireModel
 
@@ -302,6 +303,8 @@ class SystemGitHub:
                 first = await client.get(
                     f"{address.rstrip('/')}{path}", params=dict(params), headers=headers
                 )
+        except AddressRefused:
+            return GitHubNotRead(failure="no_key", code=None)
         except httpx.HTTPError, TimeoutError:
             return GitHubNotRead(failure="unavailable", code=None)
         response = await self._followed(first, None if waits is None else waits * FOLLOWS_FOR)
@@ -404,8 +407,9 @@ MOVED_UNREAD: Final = "GitHub says that repository moved, but its new address co
 
 def answered(failed: GitHubNotRead) -> bool:
     """Whether GitHub gave an answer, so nobody is told it didn't: it refused, limited how often it
-    is asked, or said the repository moved. An outage is GitHub not answering, whatever its code."""
-    return failed.failure in ("refused", "rate_limited") or failed.code in REDIRECTS
+    is asked, or said the repository moved. A key the platform can't use counts too, as GitHub was
+    never asked. An outage is GitHub not answering, whatever its code."""
+    return failed.failure in ("refused", "rate_limited", "no_key") or failed.code in REDIRECTS
 
 
 def not_read_words(failed: GitHubNotRead) -> str:

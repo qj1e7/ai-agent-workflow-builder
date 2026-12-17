@@ -46,7 +46,7 @@
       "problem": "Confluence is not connected.",
       "key_ends_in": null,
       "expires_at": null,
-      "fix": "Ask whoever set up the platform to connect Confluence."
+      "fix": "An Admin can add one your company hosts under Settings, Systems."
     },
     {
       "id": "model",

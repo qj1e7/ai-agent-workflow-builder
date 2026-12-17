@@ -1,0 +1,30 @@
+{
+  "system": {
+    "system": "confluence",
+    "name": "Confluence",
+    "address": "https://wiki.codesparks.example",
+    "account": "Workflow reader",
+    "from_settings": false,
+    "state": "working",
+    "state_words": "Confluence knows this token. Which pages it can read wasn\u2019t checked.",
+    "tested_at": "2026-12-03T02:07:00Z",
+    "added_by": "alice",
+    "added_by_name": "Alice",
+    "added_at": "2026-12-03T02:02:00Z",
+    "updated_by": null,
+    "updated_by_name": null,
+    "updated_at": null,
+    "reads": [
+      "Read Confluence pages"
+    ],
+    "changes": [],
+    "notes": [
+      "Only our own Read block reads it. n8n\u2019s Confluence block can\u2019t reach this server.",
+      "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.",
+      "The token can do all its owner can. Use a shared account with read access only.",
+      "Tested against a stand-in, not yet a real Confluence server."
+    ],
+    "ours_only": true
+  },
+  "test": "passed"
+}

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import systemsAlice from '../../../../contracts/fixtures/settings/systems.alice.json'
 import systemsCarol from '../../../../contracts/fixtures/settings/systems.carol.json'
+import confluenceSaved from '../../../../contracts/fixtures/settings/system.saved.confluence.json'
 import zendeskForm from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
@@ -59,6 +60,15 @@ function renderOpenCard(system: SystemOut, form: SystemFormOut): string {
 
 const cardOf = (html: string, id: string) => new RegExp(`<article[^>]*data-system="${id}"[\\s\\S]*?</article>`).exec(html)?.[0] ?? ''
 describe('the Systems tab', () => {
+  it('says on Confluence’s card what only our Read block can do with it, and each line to know about its token', () => {
+    const wiki = confluenceSaved.system as SystemOut
+    const card = text(cardOf(render({ systems: { ...ALICE_SYSTEMS, added: [wiki] } }), 'confluence'))
+    expect(card).toContain('Read Confluence pages')
+    expect(card).toContain('None. Our Read block only reads.')
+    expect(wiki.notes).toHaveLength(4)
+    for (const note of wiki.notes) expect(card).toContain(note)
+  })
+
   const html = render({ systems: ALICE_SYSTEMS })
   const UNTESTED = render({ systems: withSystem('pagerduty', { state: 'not_tested', state_words: null, tested_at: null }) })
 
@@ -121,7 +131,7 @@ describe('the Systems tab', () => {
 
   it('says on Jira’s card that workflows read whatever its key can read, and still offers Update', () => {
     const note = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.'
-    const card = cardOf(render({ systems: withSystem('jira', { note }) }), 'jira')
+    const card = cardOf(render({ systems: withSystem('jira', { notes: [note] }) }), 'jira')
     expect(text(card)).toContain(note)
     expect(buttonsIn(card)).toEqual(['Check now for Jira', 'Update Jira'])
     expect(text(cardOf(html, 'zendesk'))).not.toContain('Workflows read whatever')
@@ -129,8 +139,8 @@ describe('the Systems tab', () => {
 
   it('says what to know about Jira’s key once while its Update form is open', () => {
     const note = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.'
-    const jira = { ...(ALICE_SYSTEMS.added.find((s) => s.system === 'jira') as SystemOut), note }
-    const html = renderOpenCard(jira, { ...(zendeskForm as SystemFormOut), system: 'jira', name: 'Jira', note })
+    const jira = { ...(ALICE_SYSTEMS.added.find((s) => s.system === 'jira') as SystemOut), notes: [note] }
+    const html = renderOpenCard(jira, { ...(zendeskForm as SystemFormOut), system: 'jira', name: 'Jira', notes: [note] })
     expect(text(html)).toContain('Fill in what Jira needs')
     expect(text(html).split(note)).toHaveLength(2)
   })

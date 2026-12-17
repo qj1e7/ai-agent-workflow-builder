@@ -16,8 +16,9 @@ an error, so none can hold the key."""
 import asyncio
 import json
 import logging
+import ssl
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Final, cast
 
@@ -31,10 +32,16 @@ WAITS_SECONDS: Final = 10.0
 """The longest one of our own tests takes, from looking the host up to the last byte."""
 LONGEST_ANSWER: Final = 64 * 1024
 """The most of an answer that is read, in bytes. Each answer a row names is far shorter."""
+LONGEST_NAME: Final = 100
+"""The most of an account's name that is kept, in characters."""
 NO_ANSWER: Final = "{name} didn’t answer just now. Try again in a minute."
 UNCLEAR: Final = (
     "The answer from {address} didn’t say if the key works, so nothing was changed. Try again in a "
     "few minutes. If it happens again, check that {name} is up and that the address is right."
+)
+CERTIFICATE: Final = (
+    "{name} answered with a certificate the platform doesn’t trust, so the key wasn’t sent. A "
+    "certificate your company made itself can’t be used yet."
 )
 PART_MISSING: Final = "The key kept for {name} lacks a part, so it can’t be tested. Add it again."
 ODD_CHARACTER: Final = (
@@ -43,9 +50,21 @@ ODD_CHARACTER: Final = (
 
 
 @dataclass(frozen=True)
+class Account:
+    """Who a key belongs to, as the system said when the key was tested."""
+
+    id: str
+    """The system's own id for the account. A name can change or pass to someone else, and an id
+    can't, so only the id says whether a key is still the same account's."""
+    name: str | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
 class Passed:
     words: str | None = None
     """What the test did and didn't check, when the platform can say."""
+    account: Account | None = None
+    """Whose key it is, for a system whose form names no account and whose test does."""
 
 
 @dataclass(frozen=True)
@@ -100,6 +119,9 @@ class Says:
     """Where in the answer's JSON the deciding value sits."""
     holds: tuple[str | int | bool, ...] | type[list[Any]] | type[str] | None = None
     """The values it may have there, or the kind it must be."""
+    whose: tuple[str, str] | None = None
+    """For a key that works, the fields of the answer's JSON that hold its account's id and its
+    name."""
 
 
 @dataclass(frozen=True)
@@ -128,6 +150,10 @@ _PAGERDUTY_ACCESS_DENIED: Final = 2010
 _SLACK_REFUSED: Final = NotPassed(
     "Slack didn’t accept this token. It is wrong, has expired or was turned off. Copy a new one "
     "from your app’s settings in Slack."
+)
+_CONFLUENCE_REFUSED: Final = NotPassed(
+    "Confluence didn’t accept this token. It is wrong, has expired or was turned off. Make a new "
+    "one in Confluence, in the account’s profile."
 )
 _LINEAR_REFUSED: Final = NotPassed(
     "Linear didn’t accept this key. Workflows need a personal API key, which a person makes under "
@@ -230,6 +256,39 @@ OWN_TESTS: Final[Mapping[SystemId, OwnTest]] = {
         ),
         worked="Datadog accepted both keys. What the APP Key may read wasn’t checked.",
     ),
+    "confluence": OwnTest(
+        reads=(
+            Read(
+                Get("/rest/api/user/current"),
+                {"Authorization": "Bearer {accessToken}", "Accept": "application/json"},
+                (
+                    # Confluence answers a token it doesn't take as the anonymous user.
+                    Says(_CONFLUENCE_REFUSED, (200,), ("type",), ("anonymous",)),
+                    Says(_WORKS, (200,), ("userKey",), str, whose=("userKey", "displayName")),
+                    Says(
+                        NotPassed(
+                            "Confluence took the token but didn’t give its user’s id, so it can’t "
+                            "be connected here."
+                        ),
+                        (200,),
+                        ("type",),
+                        ("known",),
+                    ),
+                    Says(_CONFLUENCE_REFUSED, (401,)),
+                    Says(
+                        NotPassed(
+                            "Confluence doesn’t let this token’s user in. Give the account access "
+                            "to Confluence, then test again."
+                        ),
+                        (403,),
+                        ("statusCode",),
+                        (403,),
+                    ),
+                ),
+            ),
+        ),
+        worked="Confluence knows this token. Which pages it can read wasn’t checked.",
+    ),
     "linear": OwnTest(
         reads=(
             Read(
@@ -268,15 +327,27 @@ OWN_TESTS: Final[Mapping[SystemId, OwnTest]] = {
 async def run_own_test(
     client: httpx.AsyncClient, test: OwnTest, name: str, address: str, key: Mapping[str, Any]
 ) -> Tested:
+    account: Account | None = None
     try:
         async with asyncio.timeout(WAITS_SECONDS):
             for read in test.reads:
                 said = await _asked(client, read, name, address, key)
-                if said != _WORKS:
+                if not isinstance(said, Passed) or said.words is not None:
                     return said
-    except TimeoutError, httpx.HTTPError, httpx.InvalidURL:
-        return TryLater(NO_ANSWER.format(name=name))
-    return Passed(test.worked)
+                account = said.account or account
+    except (TimeoutError, httpx.HTTPError, httpx.InvalidURL) as error:
+        words = CERTIFICATE if _untrusted(error) else NO_ANSWER
+        return TryLater(words.format(name=name))
+    return Passed(test.worked, account)
+
+
+def _untrusted(error: BaseException | None) -> bool:
+    """The server's certificate is why nothing answered."""
+    while error is not None:
+        if isinstance(error, ssl.SSLCertVerificationError):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
 
 
 async def _asked(
@@ -304,7 +375,11 @@ async def _asked(
         await answer.aclose()
     for documented in read.answers:
         if _fits(documented, answer.status_code, said):
-            return documented.means
+            if documented.whose is None:
+                return documented.means
+            id_, shown = (_at(said, (at,)) for at in documented.whose)
+            named = " ".join(shown.split())[:LONGEST_NAME] if isinstance(shown, str) else ""
+            return Passed(account=Account(str(id_), named or None))
     if answer.status_code in (408, 429) or answer.status_code >= 500:
         return TryLater(NO_ANSWER.format(name=name))
     log.warning(
@@ -341,7 +416,7 @@ def _fits(documented: Says, status: int, said: object) -> bool:
         case tuple() as values:
             return found in values
         case kind:
-            return isinstance(found, kind)
+            return isinstance(found, kind) and found != ""
 
 
 def _at(said: object, path: tuple[str | int, ...]) -> object:
