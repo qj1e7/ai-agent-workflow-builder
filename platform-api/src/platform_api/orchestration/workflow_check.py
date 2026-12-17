@@ -53,7 +53,7 @@ from platform_api.orchestration.node_classes import (
 )
 from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.platform_keys import NO_KEY, MadeKey, picks_of
-from platform_api.orchestration.system_catalogue import CATALOGUE, Form
+from platform_api.orchestration.system_catalogue import CATALOGUE, Form, sign_in_of, system_called
 from platform_api.orchestration.version_digest import STICKY_NOTE
 from platform_api.shared import named as quoted_names
 
@@ -1293,15 +1293,13 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
     run with it, and in the platform's own n8n project n8n lets a workflow use every key there
     is, a member's too. A block for a system names the platform's key for it, or it cannot run:
     Teams, Outlook, Gmail and Google Drive have none. A block that reaches its system with no key
-    at all, such as Hacker News, names none. One n8n starts on another way to sign in, as Google
-    Sheets, is asked for its key whatever it does, since a person can set it to sign in as
-    themselves, which the platform can't run (ADR 0078, section 2, point 4)."""
+    at all, such as Hacker News, names none. One for a system on Settings, Systems is asked for
+    its key whatever it does, since n8n fails at it without one, also where the class file can't
+    say what it does, as Zendesk's (ADR 0061, section 5)."""
     for block in flow.blocks.values():
         picks = picks_of(block.type)
-        runs = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
-        system = block.spec is not None and block.spec.kind == "system"
         then = None if picks is None else picks.then
-        if system and block.type not in NO_KEY and (isinstance(runs, Runs) or then is not None):
+        if _asked_for_its_key(block):
             takes = () if picks is None else tuple(picks.by_kind)
             ours = {key for key, made in keys.items() if made.kind in takes}
             if not ours:
@@ -1348,6 +1346,26 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
                     f"“{block.name}” uses a platform key made for another block.",
                     runs_anyway=True,
                 )
+
+
+def _asked_for_its_key(block: Block) -> bool:
+    if picks_of(block.type) is not None or system_called(block.type) is not None:
+        return True
+    runs = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
+    system = block.spec is not None and block.spec.kind == "system"
+    return system and block.type not in NO_KEY and isinstance(runs, Runs)
+
+
+def keys_not_checked(flow: Flow) -> list[str]:
+    """Each block that can't run without a key, names none, and is for a system the platform
+    makes no key for, so no rule speaks of it. It says what the platform can't check, and stops
+    nothing."""
+    return [
+        block.name
+        for block in flow.blocks.values()
+        if block.type in n8n_blocks.NEEDS_KEY
+        and not (block.disabled or block.credentials or _asked_for_its_key(block))
+    ]
 
 
 def _off_words(block: Block, off: Off) -> str:
@@ -2086,8 +2104,12 @@ def added_on_settings(block_type: str) -> str | None:
     page gives it, or None when nobody can there, as for a system that signs in through an app
     the platform doesn't have yet (walk 4, minor 8)."""
     for system in CATALOGUE.values():
-        if block_type in system.blocks and isinstance(system.setup, Form):
+        if block_type.removesuffix("Tool") not in system.blocks:
+            continue
+        if isinstance(system.setup, Form):
             return system.name
+        if sign_in_of(system) is not None:
+            return f"{system.name} with a service account"
     return None
 
 

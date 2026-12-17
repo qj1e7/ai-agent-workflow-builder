@@ -460,7 +460,7 @@ test('@lane8 the Teams link opens a run at the decision, and a yes there shows o
     expect(panelLink.focused).toBe('decision')
     expect(inTeams, 'no Approve or Decline on the Teams card').toEqual({ approve: 0, decline: 0 })
     expect(posts.map((post) => post.url), 'the approval page posted to the second run’s approval only').toEqual([`/api/v1/approvals/${second.approvalId}/decisions`])
-    expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({ step: 0, verdict: 'approve', digest: forBob.digest })
+    expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({ step: 0, verdict: 'approve', digest: forBob.digest, answered_in: 'app' })
     expect(kept, 'the card’s link and the yes worked without a reload').toBe(true)
     expect((await backend.run(first.runId)).state, 'opening the link decides nothing').toBe('awaiting_approval')
     assertClean(watch)

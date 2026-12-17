@@ -282,7 +282,7 @@ export function SystemsTab({ now }: { now: Date }) {
       </section>
     )
   }
-  const { added, offered, you_can_change: canChange, approved_changes: approved } = systems.data
+  const { added, offered, you_can_change: canChange, approved_changes: approved, certificate_warnings: ending } = systems.data
   const besideAdded = approved !== null && added.some((system) => system.system === approved.system)
   const showAdd = canChange && (adding ?? params.get('add') === '1')
   const firstBroken = added.find((system) => system.state === 'not_working')?.system
@@ -312,6 +312,12 @@ export function SystemsTab({ now }: { now: Date }) {
         ) : null}
       </div>
       <p className={styles['small']}>{canChange ? OPERATORS_WORDS : READ_ONLY_WORDS}</p>
+      {ending.map((warning) => (
+        <p key={warning} className={styles['callout']}>
+          <AlertMark />
+          <span>{warning}</span>
+        </p>
+      ))}
       {notice ? (
         <p className={styles['found']} role="status" ref={said} tabIndex={-1}>
           {notice}

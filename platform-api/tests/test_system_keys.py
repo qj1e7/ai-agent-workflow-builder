@@ -8,7 +8,7 @@ import hashlib
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from ipaddress import ip_address
 from typing import Any
 from urllib.parse import quote
@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder.deploys import APPROVED_JIRA, Renewal, SystemPlace
+from platform_api.company_certificates import CompanyCertificate
 from platform_api.db import Database
 from platform_api.orchestration import n8n_credentials
 from platform_api.orchestration.model_settings import KeyBox
@@ -474,6 +475,28 @@ async def test_n8n_s_own_trouble_is_try_again_and_saves_nothing(
     assert await sk.row("zendesk") is None and sk.n8n.credentials == {}
 
 
+@pytest.mark.parametrize(
+    ("code", "words"),
+    [
+        ("UNABLE_TO_VERIFY_LEAF_SIGNATURE", "a certificate the platform doesn’t trust"),
+        ("ERR_TLS_CERT_ALTNAME_INVALID", "a certificate the platform doesn’t trust"),
+        ("CERT_HAS_EXPIRED", "has ended"),
+    ],
+)
+async def test_a_certificate_n8n_refuses_says_nothing_of_the_key(sk: Lab, code: str, words: str):
+    """A certificate that runs out must not turn a key that works into one that is Not working."""
+    await sk.put("zendesk", ZENDESK)
+    sk.n8n.test_answer = lambda _: ("Error", code)
+
+    tried = await sk.put("zendesk", {**ZENDESK, "apiToken": "another-token"})
+    await sk.call("alice", "POST", "/api/v1/settings/systems/zendesk/check")
+
+    assert tried.status_code == 503
+    assert words in tried.json()["detail"]
+    row = await sk.row("zendesk")
+    assert row is not None and row["state"] == "working"
+
+
 async def test_an_operator_who_is_no_admin_only_reads(sk: Lab):
     refused = await sk.put("zendesk", ZENDESK, user="carol")
     listed = await sk.call("carol", "GET", "/api/v1/settings/systems")
@@ -919,6 +942,7 @@ def wired(
     addresses: PlatformAddresses = ADDRESSES,
     approved_changes: ApprovedChanges | None = None,
     jira_writer_token: str | None = None,
+    company_certificates: tuple[CompanyCertificate, ...] = (),
 ) -> SystemKeys:
     """Settings, Systems as wiring builds it, over these keys."""
 
@@ -934,6 +958,7 @@ def wired(
         pin,
         approved_changes=approved_changes,
         jira_writer_token=jira_writer_token,
+        company_certificates=company_certificates,
     )
     sk.app.state.system_keys = systems
     return systems
@@ -1171,6 +1196,18 @@ async def test_a_browser_only_host_that_resolves_to_nothing_stops_only_an_addres
         NOT_FOUND.format(host="sneaky.example.test"),
     )
     assert len(sk.creates()) == tried, "n8n was never asked to test either"
+
+
+async def test_an_admin_alone_is_warned_of_a_company_certificate_that_ends(sk: Lab):
+    ended = CompanyCertificate("CN=NCS Root", datetime(2026, 1, 5, tzinfo=UTC))
+    wired(sk, sk.keys, company_certificates=(ended,))
+
+    admin = (await sk.call("alice", "GET", "/api/v1/settings/systems")).json()
+    other = (await sk.call("carol", "GET", "/api/v1/settings/systems")).json()
+
+    [warning] = admin["certificate_warnings"]
+    assert "CN=NCS Root ended on 5 Jan 2026" in warning
+    assert other["certificate_warnings"] == []
 
 
 async def test_everyone_sees_where_approved_changes_go_and_nobody_changes_it_here(sk: Lab):

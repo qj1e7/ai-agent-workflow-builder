@@ -18,6 +18,7 @@ from psycopg.rows import DictRow
 
 from platform_api.db import Database, UnitOfWork
 from platform_api.monitoring import ActivityLog
+from platform_api.orchestration.approvals import AnsweredIn
 from platform_api.orchestration.confirmations import (
     APPROVAL_LASTS,
     ConfirmationKind,
@@ -81,6 +82,7 @@ class Answered:
     by: UserId
     real: Kept[UserId]
     """The person really signed in: `by` themselves, unless someone acted as them (ADR 0069)."""
+    answered_in: AnsweredIn = "app"
 
 
 @dataclass(frozen=True)
@@ -300,11 +302,11 @@ _DEPLOY_REQUESTS: LiteralString = f"""
         FROM orchestration.setup_decisions GROUP BY approval_id
     ), lines AS (
         SELECT approval_id AS request_id, step_index AS place, by, verdict, reason, at,
-            NULL AS ended
+            answered_in, NULL AS ended
         FROM orchestration.setup_decisions
         UNION ALL
         SELECT q.approval_id, coalesce(a.given, 0), NULL, NULL, NULL,
-            coalesce(q.ended_at, q.created_at), coalesce(q.ended, 'waiting')
+            coalesce(q.ended_at, q.created_at), NULL, coalesce(q.ended, 'waiting')
         FROM orchestration.setup_requests q LEFT JOIN answered a USING (approval_id)
         WHERE a.declined IS NOT TRUE AND coalesce(a.given, 0) < jsonb_array_length(q.policy)
     ), picked AS (SELECT * FROM lines {_IN_SPAN})
@@ -331,7 +333,9 @@ def _asked(
     if row["verdict"] is None:
         outcome, reason = ENDS[row["ended"]]
     else:
-        outcome = Answered(VERDICTS[row["verdict"]], UserId(row["by"]), NOT_RECORDED)
+        outcome = Answered(
+            VERDICTS[row["verdict"]], UserId(row["by"]), NOT_RECORDED, row["answered_in"]
+        )
         reason = REASONS_NOW.get(row["reason"], row["reason"])
     return DecisionRecord(
         at=row["at"],
@@ -366,11 +370,11 @@ _RUN_STEPS: LiteralString = f"""
         FROM orchestration.approval_decisions GROUP BY approval_id
     ), lines AS (
         SELECT approval_id AS request_id, step_index AS place, decided_by AS by, verdict, reason,
-            decided_at AS at, NULL AS ended
+            decided_at AS at, answered_in, NULL AS ended
         FROM orchestration.approval_decisions
         UNION ALL
         SELECT q.approval_id, coalesce(a.given, 0), NULL, NULL, NULL,
-            coalesce(q.ended_at, q.created_at),
+            coalesce(q.ended_at, q.created_at), NULL,
             coalesce(q.ended, CASE r.state WHEN 'AwaitingApproval' THEN 'waiting' ELSE 'ended' END)
         FROM orchestration.approval_requests q
         JOIN orchestration.runs r USING (run_id)
@@ -378,7 +382,7 @@ _RUN_STEPS: LiteralString = f"""
         WHERE a.declined IS NOT TRUE
             AND coalesce(a.given, 0) < jsonb_array_length(q.policy -> 'steps')
         UNION ALL
-        SELECT count_id, 0, NULL, NULL, NULL, counted_at, NULL
+        SELECT count_id, 0, NULL, NULL, NULL, counted_at, NULL, NULL
         FROM orchestration.step_counts WHERE NOT asked
     ), picked AS (SELECT * FROM lines {_IN_SPAN})
     SELECT p.*, r.run_id, r.started_by, r.spec ->> 'use_case_name' AS name,

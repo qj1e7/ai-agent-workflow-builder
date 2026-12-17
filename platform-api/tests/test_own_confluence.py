@@ -588,7 +588,8 @@ async def test_a_certificate_the_platform_doesn_t_trust_is_said_as_such(sk: Lab)
     assert (tried.status_code, tried.json()["detail"]) == (
         503,
         "Confluence answered with a certificate the platform doesn’t trust, so the key wasn’t "
-        "sent. A certificate your company made itself can’t be used yet.",
+        "sent. If your company makes its own certificates, ask the team that runs the platform to "
+        "add them to COMPANY_CERTIFICATES in the platform’s settings.",
     )
 
 

@@ -239,6 +239,38 @@ variable "teams_flow_hosts" {
   }
 }
 
+variable "private_system_hosts" {
+  description = "The whole host names of systems on a private network, such as DevNet, that workflows may reach, separated by commas (PRIVATE_SYSTEM_HOSTS). platform-api and n8n get the same list. Empty means no private address is reached. A one-word name is refused, because inside the Container Apps environment it names one of our own apps."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = alltrue([
+      for host in split(",", var.private_system_hosts) :
+      can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", lower(trimspace(host)))) &&
+      !can(regex("^[0-9.]+$", trimspace(host))) &&
+      !endswith(lower(trimspace(host)), ".azurecontainerapps.io")
+      if trimspace(host) != ""
+    ])
+    error_message = "Each name in private_system_hosts must be one whole host name with a dot, never an address, a range, a wildcard or one of the platform's own apps."
+  }
+}
+
+variable "company_certificates" {
+  description = "The text of the PEM file with the certificates of the company's own authority (COMPANY_CERTIFICATES, ADR 0071, section 9). platform-api and n8n trust them on top of the public ones, and don't start when the text can't be read. Certificates only, never a key. Empty means the public ones alone."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = trimspace(var.company_certificates) == "" || (
+      strcontains(var.company_certificates, "-----BEGIN CERTIFICATE-----") &&
+      strcontains(var.company_certificates, "-----END CERTIFICATE-----") &&
+      !strcontains(var.company_certificates, "PRIVATE KEY-----")
+    )
+    error_message = "company_certificates must be the text of a PEM file that holds certificates and no private key."
+  }
+}
+
 variable "tell_email_domains" {
   description = "The domains the Tell list on Settings, Teams posts may hold, separated by commas (TELL_EMAIL_DOMAINS, ADR 0063). Empty means the domains of people who signed in through the organisation's sign-in."
   type        = string

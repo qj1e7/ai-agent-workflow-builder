@@ -97,6 +97,14 @@ locals {
   # the Tell list may hold. Plain settings, not secrets.
   teams_flow_hosts   = trimspace(var.teams_flow_hosts)
   tell_email_domains = trimspace(var.tell_email_domains)
+  # Systems inside the company's network: their names, which platform-api and n8n both get, and the
+  # certificates of the company's own authority, which both trust (ADR 0071, section 9).
+  private_system_hosts = [
+    for host in split(",", var.private_system_hosts) : lower(trimspace(host)) if trimspace(host) != ""
+  ]
+  company_certificates = trimspace(var.company_certificates) == "" ? {} : {
+    COMPANY_CERTIFICATES = trimspace(var.company_certificates)
+  }
 
   # The first people's addresses are not secret, and the app table's for_each needs plain values.
   first_people = merge(
@@ -499,6 +507,8 @@ locals {
         local.tell_email_to == "" ? {} : { TELL_EMAIL_TO = local.tell_email_to },
         local.teams_flow_hosts == "" ? {} : { TEAMS_FLOW_HOSTS = local.teams_flow_hosts },
         local.tell_email_domains == "" ? {} : { TELL_EMAIL_DOMAINS = local.tell_email_domains },
+        length(local.private_system_hosts) == 0 ? {} : { PRIVATE_SYSTEM_HOSTS = join(",", local.private_system_hosts) },
+        local.company_certificates,
         local.first_people,
         local.jira_settings,
         local.confluence_settings,
@@ -619,8 +629,9 @@ locals {
           WAB_API_URL                     = local.blocks_api_url
           # SSRF protection lets every name past it that this list names, whatever it resolves to.
           # Our blocks call our API's door, so its host is the one entry.
-          N8N_SSRF_ALLOWED_HOSTNAMES = split(":", trimprefix(local.blocks_api_url, "http://"))[0]
+          N8N_SSRF_ALLOWED_HOSTNAMES = join(",", concat([split(":", trimprefix(local.blocks_api_url, "http://"))[0]], local.private_system_hosts))
         },
+        local.company_certificates,
         var.n8n_editor_external ? {
           N8N_PROTOCOL                      = "https"
           N8N_HOST                          = trimprefix(local.url["n8n"], "https://")

@@ -271,7 +271,7 @@ async def test_a_change_after_the_first_yes_ends_the_request_and_its_yes(lab: La
 
 
 async def test_the_first_yes_stops_counting_once_its_approver_connects_the_tell_flow(
-    lab: Lab, postgres: PostgresUrls
+    lab: Lab, postgres: PostgresUrls, caplog: pytest.LogCaptureFixture
 ):
     view = await sent(lab, deletes())
     approval = await approval_of(lab, view)
@@ -292,6 +292,8 @@ async def test_the_first_yes_stops_counting_once_its_approver_connects_the_tell_
 
     stopped = await record(lab, view["drafted_id"])
     assert (stopped.state, stopped.words) == ("failed", CONNECTED_IT_SINCE.format(who="Bob"))
+    assert CONNECTED_IT_SINCE.format(who="An Approver") in caplog.text
+    assert "Bob" not in caplog.text
     assert lab.n8n.saved == []
 
 

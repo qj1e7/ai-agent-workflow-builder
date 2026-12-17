@@ -98,6 +98,18 @@ describe('the drafted workflow card', () => {
     expect(card(base)).not.toContain('data-set-for-you')
   })
 
+  it('names a step whose key the platform cannot check, and says nothing for a workflow with none', () => {
+    const base = ready as DraftedWorkflowView
+    const line = [
+      { text: 'Find the charge', quoted: true },
+      { text: ' needs a key the platform can’t check.', quoted: false },
+    ]
+    const told = { ...base, report: base.report && { ...base.report, keys_not_checked: line } }
+    expect(text(card(told))).toContain('“Find the charge” needs a key the platform can’t check.')
+    expect(buttons(card(told))).toEqual(buttons(card(base)))
+    expect(card(base)).not.toContain('data-keys-not-checked')
+  })
+
   it('wraps its step line onto more rows in a narrow card, so nothing scrolls sideways (team lead, 11 Dec 2026)', () => {
     expect(card(ready as DraftedWorkflowView)).toMatch(/class="[^"]*_wraps_[^"]*"/)
   })

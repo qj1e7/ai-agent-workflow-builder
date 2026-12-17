@@ -96,6 +96,12 @@ describe('the Systems tab', () => {
     expect(card.includes('callout')).toBe(key_ends_soon)
   })
 
+  it('warns of each company certificate that ends, and shows nothing while none does', () => {
+    const warning = 'The company certificate CN=NCS Root ends on 1 Jan 2027.'
+    expect(text(render({ systems: { ...ALICE_SYSTEMS, certificate_warnings: [warning] } }))).toContain(warning)
+    expect(text(render({ systems: ALICE_SYSTEMS }))).not.toContain('company certificate')
+  })
+
   it('says on Google Sheets’ card which account it signs in as, and each line to know about its key', () => {
     const sheets = sheetsSaved.system as SystemOut
     const card = text(cardOf(render({ systems: { ...ALICE_SYSTEMS, added: [sheets] } }), 'sheets'))

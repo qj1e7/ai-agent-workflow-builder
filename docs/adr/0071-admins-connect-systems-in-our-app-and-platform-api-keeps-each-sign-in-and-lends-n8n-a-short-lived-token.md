@@ -271,7 +271,7 @@ Each step is one pull request with its own tests, small enough for a person to r
 12. **Moved to ADR 0078.** Google Sheets by service account needs none of the steps here.
 13. **Microsoft, in two pull requests.** Teams by signing in, then Outlook by Entra app. Such an app has no mailbox of its own, so the block must name one.
 14. **Salesforce** by signed key. n8n's block also reads the company's Salesforce address from the key, so the platform puts it there.
-15. **DevNet.** The certificate setting, then the proxy once NCS answers.
+15. **DevNet.** The certificate setting, `COMPANY_CERTIFICATES`, is built. A file that can't be used stops platform-api and n8n from starting. An expired certificate doesn't: the log names it, and Settings, Systems warns an Admin from 14 days before it ends. The proxy waits for NCS.
 
 Each provider's step first repeats the "ran" rows above for its own n8n block, because we ran them for Confluence only.
 

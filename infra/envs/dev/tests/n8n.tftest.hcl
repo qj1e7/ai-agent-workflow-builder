@@ -342,3 +342,46 @@ run "the_requests_webhook_reaches_platform_api_and_the_nvd_key_reaches_agent_run
     error_message = "Both keys are kept in Key Vault."
   }
 }
+
+run "nothing_is_set_for_a_company_network_by_default" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for app in values(local.apps) :
+      !contains(keys(app.env), "PRIVATE_SYSTEM_HOSTS") && !contains(keys(app.env), "COMPANY_CERTIFICATES")
+    ])
+    error_message = "With nothing set, no app may reach a private address or trust more than the public certificates."
+  }
+}
+
+run "systems_inside_a_company_network_reach_platform_api_and_n8n_alone" {
+  command = apply
+
+  variables {
+    private_system_hosts = " GitLab.ncs.example ,jira.ncs.example"
+    company_certificates = "-----BEGIN CERTIFICATE-----\nbWFkZS11cA==\n-----END CERTIFICATE-----\n"
+  }
+
+  assert {
+    condition = (
+      local.apps["platform-api"].env.PRIVATE_SYSTEM_HOSTS == "gitlab.ncs.example,jira.ncs.example" &&
+      local.apps.n8n.env.N8N_SSRF_ALLOWED_HOSTNAMES == "platform-api,gitlab.ncs.example,jira.ncs.example" &&
+      startswith(local.apps.n8n.env.N8N_SSRF_BLOCKED_IP_RANGES, "default,")
+    )
+    error_message = "platform-api and n8n must get the same names, and n8n's own blocked ranges stay."
+  }
+
+  assert {
+    condition = alltrue([
+      for name, app in local.apps :
+      contains(keys(app.env), "COMPANY_CERTIFICATES") == contains(["platform-api", "n8n"], name)
+    ])
+    error_message = "platform-api and n8n alone trust the company's certificates."
+  }
+
+  assert {
+    condition     = alltrue([for app in values(local.apps) : !contains(keys(app.env), "NODE_TLS_REJECT_UNAUTHORIZED")])
+    error_message = "No app may stop checking certificates."
+  }
+}

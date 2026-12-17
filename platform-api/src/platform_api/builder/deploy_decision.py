@@ -223,6 +223,8 @@ def _happens(facts: DeployApprovalFacts) -> list[DecisionRow]:
         if said not in systems:
             systems.append(said)
     systems += map(_words, report.set_for_you)
+    if report.keys_not_checked:
+        systems.append(_words(report.keys_not_checked))
     return [
         *(r for label, said in glance for r in row("happens", label, [_words(said)])),
         *row("happens", "Systems", systems or [line(NO_SYSTEM)]),

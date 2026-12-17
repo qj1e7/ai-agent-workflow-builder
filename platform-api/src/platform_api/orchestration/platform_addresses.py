@@ -143,7 +143,7 @@ class PlatformAddresses:
     resolve: Resolve = resolve
     private_hosts: frozenset[str] = frozenset()
     """PRIVATE_SYSTEM_HOSTS: the hosts of systems on a private network, such as DevNet, that the
-    team named. The DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
+    team named. n8n gets the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
     settings_hosts: frozenset[str] = frozenset()
     """The hosts of the system keys and Teams flows the platform's settings give, each as
     host:port. The platform team chose them, so our own calls reach one on a private network, at
@@ -348,7 +348,7 @@ def platform_addresses(settings: Settings) -> PlatformAddresses:
     ]
     called = frozenset(host for url in urls for host in _setting_hosts(url))
     browser_only = frozenset(host for url in browsers for host in _setting_hosts(url)) - called
-    return PlatformAddresses(
+    addresses = PlatformAddresses(
         called | browser_only,
         frozenset(settings.platform_services),
         private_hosts=frozenset(settings.private_system_hosts),
@@ -357,6 +357,13 @@ def platform_addresses(settings: Settings) -> PlatformAddresses:
         test_environment=is_test_environment(settings.public_base_url),
         browser_only_hosts=browser_only,
     )
+    if ours := sorted(host for host in addresses.private_hosts if addresses.own_host(host)):
+        # n8n reads the same list, and would let a block reach the service by that name.
+        raise ConfigError(
+            f"PRIVATE_SYSTEM_HOSTS names {ours[0]}, one of the platform’s own services. "
+            "Take it out."
+        )
+    return addresses
 
 
 def _setting_hosts(url: str) -> list[str]:

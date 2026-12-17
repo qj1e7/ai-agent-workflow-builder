@@ -128,7 +128,7 @@ describe('the API client', () => {
       unwrap(
         await client.POST('/api/v1/approvals/{approval_id}/decisions', {
           params: { path: { approval_id: 'apr_01JB8' } },
-          body: { step: 0, verdict: 'approve', digest: 'sha256:0be2129632d1283e015efcae22757aa3e182793e0153503bdd30dc0327a42576' },
+          body: { step: 0, verdict: 'approve', digest: 'sha256:0be2129632d1283e015efcae22757aa3e182793e0153503bdd30dc0327a42576', answered_in: 'app' },
         }),
       )
     const error = await attempt().catch((caught: unknown) => caught)

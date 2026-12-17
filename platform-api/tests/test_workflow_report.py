@@ -1028,6 +1028,66 @@ def test_a_system_an_admin_can_add_says_so_and_one_nobody_can_says_that() -> Non
     assert flag.takes == "Nobody can clear it in the app. The platform itself would have to change."
 
 
+def with_steps(*steps: tuple[str, str, dict[str, Any]]) -> dict[str, Any]:
+    """React's workflow with more blocks after its post, each a name, a type and what else it
+    has."""
+    document = react()
+    before = "Tell #releases"
+    for name, kind, more in steps:
+        step = {"name": name, "type": kind, "typeVersion": 1, "parameters": {}, **more}
+        document["nodes"].append(step)
+        document["connections"].setdefault(before, {"main": [[]]})["main"][0].append(
+            {"node": name, "type": "main", "index": 0}
+        )
+        before = name
+    return document
+
+
+STRIPE = "n8n-nodes-base.stripe"
+
+
+def test_a_step_whose_key_the_platform_can_t_check_is_named_and_nothing_else_moves() -> None:
+    """Stripe isn't on Settings, Systems, so no key rule speaks of it, and n8n fails at it without
+    a key."""
+    one = report_of(with_steps(("Find the charge", STRIPE, {})), "n8n")
+    assert text(one.keys_not_checked) == ("“Find the charge” needs a key the platform can’t check.")
+    assert one.grade == "can_run"
+    assert not [f for f in one.flags if "key" in f.rule]
+    assert one.risky == len(one.notes)
+    mailer = ("Mail it", "n8n-nodes-base.mailchimp", {})
+    two = report_of(with_steps(("Find the charge", STRIPE, {}), mailer), "n8n")
+    assert text(two.keys_not_checked) == (
+        "“Find the charge” and “Mail it” need a key the platform can’t check."
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "more"),
+    [
+        (STRIPE, {"disabled": True}),
+        (STRIPE, {"credentials": {"stripeApi": {"id": "theirs", "name": "Stripe"}}}),
+        ("n8n-nodes-base.pagerDuty", {}),
+        ("n8n-nodes-base.microsoftTeams", {"parameters": {"resource": "channelMessage"}}),
+        ("n8n-nodes-base.hackerNews", {}),
+        ("n8n-nodes-base.httpRequest", {}),
+        ("n8n-nodes-base.set", {}),
+    ],
+)
+def test_a_step_with_nothing_to_say_of_its_key_is_not_named(
+    kind: str, more: dict[str, Any]
+) -> None:
+    """Turned off, a key another rule already speaks of, or no key needed."""
+    document = with_steps(("The step", kind, {"typeVersion": 2, **more}))
+    assert report_of(document, "n8n").keys_not_checked == ()
+    assert report_of(react()).keys_not_checked == ()
+
+
+def test_the_tool_n8n_makes_of_a_block_is_named_the_same() -> None:
+    document = with_steps(("Find the charge", STRIPE, {}))
+    node(document, "Find the charge")["type"] = f"{STRIPE}Tool"
+    assert "Find the charge" in text(report_of(document, "n8n").keys_not_checked)
+
+
 def test_a_post_to_a_place_still_asked_never_shows_its_placeholder() -> None:
     """Walk 4, minor 8: the card said it would post in Slack “<<channel_1>>”."""
     document = made_in_n8n()

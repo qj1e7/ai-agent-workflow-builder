@@ -69,6 +69,9 @@ export function foundOf(fromActivity: string, fromApproval: string | undefined):
   return fromActivity !== '' ? fromActivity : (fromApproval ?? '')
 }
 
+/** Where the person answers, kept with the decision for the record (ADR 0075, section 5). */
+type AnsweredIn = DecisionIn['answered_in']
+
 /** What the person decides. Only a decline takes a reason, and it is optional (spec 10.4). */
 export type Choice = { readonly verdict: 'approve' } | { readonly verdict: 'decline'; readonly reason: string | null }
 
@@ -80,11 +83,11 @@ export function declineReasons(template: string | undefined): readonly string[] 
 }
 
 /** What to post, or null when the platform said this person may not decide or nothing is open. Never from the stream. */
-export function decisionFor(approval: ApprovalView | undefined, choice: Choice): DecisionIn | null {
+export function decisionFor(approval: ApprovalView | undefined, choice: Choice, answeredIn: AnsweredIn = 'app'): DecisionIn | null {
   if (!approval?.you_can_decide) return null
   const step = openStep(approval)
   if (!step) return null
-  const body = { step: step.index, verdict: choice.verdict, digest: approval.digest }
+  const body = { step: step.index, verdict: choice.verdict, digest: approval.digest, answered_in: answeredIn }
   return choice.verdict === 'decline' && choice.reason ? { ...body, reason: choice.reason } : body
 }
 
@@ -109,7 +112,7 @@ export interface Decision {
  * It posts only when the platform said this person may decide. A second press before the first answer is dropped.
  * A dev user switch starts clean, because it remembers who sent it.
  */
-export function useDecision(approval: ApprovalView | undefined, party: Party | null, onRecorded?: (decision: DecisionView) => void): Decision {
+export function useDecision(approval: ApprovalView | undefined, party: Party | null, onRecorded?: (decision: DecisionView) => void, answeredIn?: AnsweredIn): Decision {
   const mutation = useDecide(approval?.approval_id ?? '')
   const latch = useLatch()
   const user = useCacheScope()
@@ -118,7 +121,7 @@ export function useDecision(approval: ApprovalView | undefined, party: Party | n
   const mine = sent !== null && sent.by === user
 
   function decide(choice: Choice): void {
-    const body = decisionFor(approval, choice)
+    const body = decisionFor(approval, choice, answeredIn)
     if (!body || !approval) return
     latch.run((settled) => {
       setSent({ by: user, verdict: choice.verdict })

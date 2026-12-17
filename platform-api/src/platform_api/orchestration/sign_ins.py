@@ -29,7 +29,6 @@ import httpx
 from platform_api.db import Database, UnitOfWork
 from platform_api.jira_format import json_list, json_object
 from platform_api.orchestration.key_tests import (
-    CERTIFICATE,
     LONGEST_NAME,
     WAITS_SECONDS,
     Account,
@@ -686,7 +685,7 @@ def _account(said: object) -> Account | None:
 
 
 def _no_answer(error: Exception) -> TryLater:
-    return TryLater(CERTIFICATE.format(name="Atlassian") if untrusted(error) else NO_ANSWER)
+    return TryLater((untrusted(error) or NO_ANSWER).format(name="Atlassian"))
 
 
 def _untold(status: int, what: str) -> TryLater:

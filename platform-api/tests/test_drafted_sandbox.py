@@ -45,7 +45,7 @@ from platform_api.builder.drafted_workflows import (
 )
 from platform_api.builder.team_defaults import TeamDefaults
 from platform_api.builder.workflow_report import HIDDEN
-from platform_api.contracts.drafted_stories import laid, resolve_old_incidents
+from platform_api.contracts.drafted_stories import PAGERDUTY_KEY, laid, resolve_old_incidents
 from platform_api.db import Database, utcnow
 from platform_api.orchestration import SandboxRefused, SimulationClient, made_key
 from platform_api.orchestration.deploy_approvals import DeployApprovals
@@ -706,6 +706,22 @@ async def test_done_with_nothing_changed_keeps_no_revision(lab: Lab):
     after = await lab.read(view["drafted_id"])
     assert (after["revision"], after["in_n8n"]["revision"]) == (view["revision"], view["revision"])
     assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}, "hers to change"
+
+
+async def test_done_with_nothing_changed_puts_on_a_key_added_since_the_draft(lab: Lab):
+    """K19: the card says to do this, so it must be all it takes."""
+    lab.drafter.answers = [drafted(resolve_old_incidents())]
+    view = await lab.start()
+    added = "An Admin adds PagerDuty on Settings, Systems."
+    assert view["why_not_deploy"] == (
+        f"“Find old incidents” and “Resolve incidents” have no key yet. {added}"
+    )
+    lab.facts.keys.update(PAGERDUTY_KEY)
+    await lab.open(view)
+
+    after = await lab.done(view, touch=False)
+
+    assert (after["revision"], after["why_not_deploy"]) == (view["revision"] + 1, None)
 
 
 def wrote_on_the_sticky_note(document: dict[str, Any]) -> None:
