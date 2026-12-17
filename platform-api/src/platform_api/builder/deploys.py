@@ -487,6 +487,11 @@ class Systems(Protocol):
         since its address or account last changed (ADR 0070, section 2)."""
         ...
 
+    async def settings_only(self) -> frozenset[str]:
+        """Each system whose key, or Teams flow, only the platform's settings give, by the same
+        name. Nothing notes a new one, so a stopped run's page can't tell if it was renewed."""
+        ...
+
 
 @dataclass(frozen=True)
 class HeldNow:
@@ -507,6 +512,9 @@ class HeldNow:
 
     async def connectors(self) -> Mapping[str, frozenset[UserId]]:
         return {system: frozenset({by}) for system, by in self.savers.items()}
+
+    async def settings_only(self) -> frozenset[str]:
+        return frozenset(self.places) - self.savers.keys()
 
 
 class RepositoryIds(Protocol):
@@ -1478,6 +1486,18 @@ async def counted(conn: Connection, use_case_id: str, run_digest: str) -> Deploy
         )
     ).fetchone()
     return None if row is None else _deploy(row)
+
+
+async def all_counted(conn: Connection, use_case_id: str) -> list[Deploy]:
+    """Every record that counts of a workflow, oldest first."""
+    rows = await (
+        await conn.execute(
+            "SELECT * FROM builder.deploys WHERE use_case_id = %s AND state IN ('on', 'carried')"
+            " ORDER BY pressed_at, deploy_id",
+            (use_case_id,),
+        )
+    ).fetchall()
+    return [_deploy(row) for row in rows]
 
 
 async def never_deployed(conn: Connection, use_case_ids: Sequence[str]) -> set[str]:

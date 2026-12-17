@@ -1937,6 +1937,11 @@ class N8nExecutions:
         run_data = _fields(_at(held.get("data"), "resultData", "runData"))
         return record_run(RecordedSamples(), _fields(held.get("workflowData")), run_data)
 
+    async def as_held(self, execution_id: N8nExecutionId) -> Mapping[str, Any] | None:
+        """n8n's whole record of the execution, private details and all, so what reads it keeps
+        none of it. None when n8n no longer holds it. Raises when n8n didn't answer."""
+        return await self._api.execution_as_held(execution_id)
+
 
 @dataclass(frozen=True)
 class SavedDraft:
