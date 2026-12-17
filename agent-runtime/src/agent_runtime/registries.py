@@ -24,6 +24,7 @@ from agent_runtime.release_source import (
     SourceUnavailable,
     SourceUnreadable,
 )
+from agent_runtime.request_cause import OutsideClient
 
 DEFAULT_MAVEN_BASE = "https://repo1.maven.org/maven2"
 DEFAULT_NPM_BASE = "https://registry.npmjs.org"
@@ -38,7 +39,7 @@ NPM_ABBREVIATED = "application/vnd.npm.install-v1+json"
 
 
 def _client(client: httpx.Client | None) -> httpx.Client:
-    return client or httpx.Client(timeout=TIMEOUT_SECONDS)
+    return client or OutsideClient(timeout=TIMEOUT_SECONDS)
 
 
 def _get(client: httpx.Client, url: str, headers: Mapping[str, str]) -> bytes:

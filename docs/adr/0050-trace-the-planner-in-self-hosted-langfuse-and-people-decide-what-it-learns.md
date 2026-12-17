@@ -177,6 +177,28 @@ PR B's setup script creates the score configs, the evaluators and their rules, t
   3. The thumbs are designed in the chat-first prototype (`docs/design/chat-first/prototype.html`). Then PR C builds them.
   4. An `infra` pull request brings the VM to Azure after PR A. It is applied only once the team lead approves the monthly cost.
 
+## Amended, 17 Dec 2026: every model call is traced, and only two kinds with words
+
+Only Planner turns and agent runs had a trace, so nobody could see what the other model calls cost (#520). Now every model call the agent runtime makes is traced.
+
+- **A watchlist run is an agent run too.** Its one model call, the summary, is traced as `agent-run`, with the run's id as the session. A run that writes its summary without a model has no trace.
+- **Every other job has a trace of its own,** named after the job:
+
+  | Trace name | What the model was asked for | Session |
+  |---|---|---|
+  | `workflow-draft` | Draft or change a workflow | None |
+  | `workflow-explain` | Explain a workflow in plain words, and check that wording | None |
+  | `agent-draft`, `agent-choice` | Draft an agent card, and choose saved agents for a task | None |
+  | `practice-cases`, `practice-explain` | Write practice cases, and explain the ones that failed | None |
+  | `stop-cause` | Find why a run stopped | None |
+  | `fix` | Fix it for me on a stopped run | The run's id |
+  | `refinement` | Mend a draft or a change whose practice cases failed | The draft's or the change's id |
+  | `model-test` | Test the model in Settings | None |
+
+- **These traces carry no words.** They hold each call's model, its tokens, its times, whether it failed and the type of the error. The prompt, the answer and the error's words never leave the runtime. Nobody reviews these jobs in Langfuse, so it doesn't need them. `KEPT_WITHOUT_WORDS` in `langfuse_tracing.py` lists what may leave, so a field a later Langfuse adds stays inside until someone adds it there. Tracing words for one of these jobs needs a change to this ADR.
+- **The rest is as before.** Secrets are masked in the same two places. Spans are sent in the background, so no job waits for Langfuse, and a job goes on untraced when a trace can't start.
+- **One gap.** A fix that runs out of time can leave a model call still running. When that call ends after its trace was sent, it is dropped, so Langfuse misses its cost.
+
 [overview]: https://langfuse.com/self-hosting
 [pricing]: https://langfuse.com/pricing-self-host
 [license]: https://langfuse.com/self-hosting/license-key

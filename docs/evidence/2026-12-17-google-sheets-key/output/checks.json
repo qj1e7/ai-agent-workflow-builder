@@ -1,0 +1,928 @@
+[
+  {
+    "check": "n8n has no way out to the internet",
+    "holds": true,
+    "seen": ""
+  },
+  {
+    "check": "n8n takes allowed domains for this kind of key, so our code calls it bound to its host",
+    "holds": true,
+    "seen": [
+      "allowedDomains",
+      "allowedHttpRequestDomains",
+      "delegatedEmail",
+      "email",
+      "httpNode",
+      "httpWarning",
+      "inpersonate",
+      "privateKey",
+      "region",
+      "scopes"
+    ]
+  },
+  {
+    "check": "with the two switches kept off, the form asks for the account's email and key alone",
+    "holds": true,
+    "seen": [
+      {
+        "field": "email",
+        "label": "Service Account Email",
+        "kind": "text"
+      },
+      {
+        "field": "privateKey",
+        "label": "Private Key",
+        "kind": "secret"
+      }
+    ]
+  },
+  {
+    "check": "a request that names a field the form doesn't draw is refused",
+    "holds": true,
+    "seen": {
+      "inpersonate": "n8n names no field inpersonate for Google Sheets.",
+      "delegatedEmail": "n8n names no field delegatedEmail for Google Sheets.",
+      "httpNode": "n8n names no field httpNode for Google Sheets.",
+      "scopes": "n8n names no field scopes for Google Sheets."
+    }
+  },
+  {
+    "check": "a key Google doesn't take is not saved",
+    "holds": true,
+    "seen": "Google Sheets didn\u2019t accept it. n8n said: Private key validation failed: 400 - {\"error\":\"invalid_grant\"}"
+  },
+  {
+    "check": "the key saves and passes n8n's test, pasted one line, as a password box pastes it",
+    "holds": true,
+    "seen": {
+      "test": "passed",
+      "asked": [
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 1",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "check": "the key saves and passes n8n's test, pasted with \\n, as Google's file writes it",
+    "holds": true,
+    "seen": {
+      "test": "passed",
+      "asked": [
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 2",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "check": "the key saves and passes n8n's test, pasted as the file's lines",
+    "holds": true,
+    "seen": {
+      "test": "passed",
+      "asked": [
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 3",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "check": "the deploy record's place for it names the service account",
+    "holds": true,
+    "seen": {
+      "Google Sheets": [
+        "https://sheets.googleapis.com",
+        "workflows@made-up-project.iam.gserviceaccount.com"
+      ]
+    }
+  },
+  {
+    "check": "three live runs read a sheet with the key, each call with a new token",
+    "holds": true,
+    "seen": {
+      "runs": [
+        {
+          "Start": "worked",
+          "Read the sheet": "worked"
+        },
+        {
+          "Start": "worked",
+          "Read the sheet": "worked"
+        },
+        {
+          "Start": "worked",
+          "Read the sheet": "worked"
+        }
+      ],
+      "asked": [
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 4",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id",
+          "carried": "token 4"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 5",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id/values/'Accounts'",
+          "carried": "token 5"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 6",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id",
+          "carried": "token 6"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 7",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id/values/'Accounts'",
+          "carried": "token 7"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 8",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id",
+          "carried": "token 8"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 9",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id/values/'Accounts'",
+          "carried": "token 9"
+        }
+      ]
+    }
+  },
+  {
+    "check": "the key's changed time did not move after the read, so the sweep's rule keeps it",
+    "holds": true,
+    "seen": {
+      "made": "2026-12-16 18:51:54.164000+00:00",
+      "changed": "2026-12-16 18:51:54.162000+00:00",
+      "ours": "2026-12-16 18:51:54.162000+00:00"
+    }
+  },
+  {
+    "check": "three live runs write a sheet with the key, each call with a new token",
+    "holds": true,
+    "seen": {
+      "runs": [
+        {
+          "Start": "worked",
+          "Add a row": "worked"
+        },
+        {
+          "Start": "worked",
+          "Add a row": "worked"
+        },
+        {
+          "Start": "worked",
+          "Add a row": "worked"
+        }
+      ],
+      "asked": [
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 10",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id",
+          "carried": "token 10"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 11",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id/values/'Accounts'",
+          "carried": "token 11"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 12",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "POST",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id:batchUpdate",
+          "carried": "token 12"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 13",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "PUT",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id/values/Accounts!3:3",
+          "carried": "token 13"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 14",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id",
+          "carried": "token 14"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 15",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id/values/'Accounts'",
+          "carried": "token 15"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 16",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "POST",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id:batchUpdate",
+          "carried": "token 16"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 17",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "PUT",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id/values/Accounts!3:3",
+          "carried": "token 17"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 18",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id",
+          "carried": "token 18"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 19",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id/values/'Accounts'",
+          "carried": "token 19"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 20",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "POST",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id:batchUpdate",
+          "carried": "token 20"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 21",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "PUT",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id/values/Accounts!3:3",
+          "carried": "token 21"
+        }
+      ]
+    }
+  },
+  {
+    "check": "the key's changed time did not move after the write, so the sweep's rule keeps it",
+    "holds": true,
+    "seen": {
+      "made": "2026-12-16 18:51:54.164000+00:00",
+      "changed": "2026-12-16 18:51:54.162000+00:00",
+      "ours": "2026-12-16 18:51:54.162000+00:00"
+    }
+  },
+  {
+    "check": "two sweeps and one more test leave the key as it was made",
+    "holds": true,
+    "seen": {
+      "removed": 0,
+      "made": "2026-12-16 18:51:54.164000+00:00",
+      "changed": "2026-12-16 18:51:54.162000+00:00"
+    }
+  },
+  {
+    "check": "an HTTP Request step that names the platform's key in n8n sends no sign-in anywhere",
+    "holds": true,
+    "seen": {
+      "steps": {
+        "Start from the Portal": "worked",
+        "Ask Sheets": "failed: Authorization failed - please check your credentials",
+        "Ask elsewhere": "failed: Domain not allowed: This credential is restricted from accessing elsewhere.example.com. Only the following domains are allowed: sheets.googleapis.com"
+      },
+      "asked": [
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id",
+          "carried": "no sign-in"
+        }
+      ]
+    }
+  },
+  {
+    "check": "with that switch on and no allowed domains, the token goes to any host",
+    "holds": true,
+    "seen": {
+      "steps": {
+        "Start from the Portal": "worked",
+        "Ask Sheets": "worked",
+        "Ask elsewhere": "worked"
+      },
+      "asked": [
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 23",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id",
+          "carried": "token 23"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 24",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive"
+          ]
+        },
+        {
+          "host": "elsewhere.example.com",
+          "method": "GET",
+          "path": "/take",
+          "carried": "token 24"
+        }
+      ]
+    }
+  },
+  {
+    "check": "n8n itself lets its Drive and BigQuery blocks use the key, so only our code keeps it off",
+    "holds": true,
+    "seen": {
+      "steps": {
+        "Start from the Portal": "worked",
+        "Read the sheet": "worked",
+        "Search Drive": "worked",
+        "Ask BigQuery": "failed: No job ID returned, item 0",
+        "Ask elsewhere": "failed: Domain not allowed: This credential is restricted from accessing elsewhere.example.com. Only the following domains are allowed: sheets.googleapis.com"
+      },
+      "asked": [
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 25",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id",
+          "carried": "token 25"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 26",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id/values/'Accounts'",
+          "carried": "token 26"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 27",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive",
+            "https://www.googleapis.com/auth/drive.appdata",
+            "https://www.googleapis.com/auth/drive.photos.readonly"
+          ]
+        },
+        {
+          "host": "www.googleapis.com",
+          "method": "GET",
+          "path": "/drive/v3/files",
+          "carried": "token 27"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 28",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/bigquery"
+          ]
+        },
+        {
+          "host": "bigquery.googleapis.com",
+          "method": "POST",
+          "path": "/bigquery/v2/projects/made-up-project/jobs",
+          "carried": "token 28"
+        }
+      ]
+    }
+  },
+  {
+    "check": "today's rule gives a key bound to its host to every block, n8n's other Google ones too",
+    "holds": true,
+    "seen": {
+      "bound": true,
+      "holds the key": {
+        "Read the sheet": true,
+        "Search Drive": true,
+        "Ask BigQuery": true,
+        "Ask elsewhere": true,
+        "A sheet tool": true
+      }
+    }
+  },
+  {
+    "check": "the ADR's rule puts the key on the Google Sheets block alone",
+    "holds": true,
+    "seen": {
+      "holds the key": {
+        "Read the sheet": true,
+        "Search Drive": false,
+        "Ask BigQuery": false,
+        "Ask elsewhere": false,
+        "A sheet tool": false
+      }
+    }
+  },
+  {
+    "check": "of every block type in n8n's own list that can name the key, the ADR's rule gives it to the Google Sheets block alone",
+    "holds": true,
+    "seen": {
+      "types": 36,
+      "today": [
+        "@n8n/n8n-nodes-langchain.embeddingsGoogleVertex",
+        "@n8n/n8n-nodes-langchain.lmChatGoogleVertex",
+        "@n8n/n8n-nodes-langchain.toolHttpRequest",
+        "n8n-nodes-base.evaluation",
+        "n8n-nodes-base.evaluationTrigger",
+        "n8n-nodes-base.gmail",
+        "n8n-nodes-base.gmailHitlTool",
+        "n8n-nodes-base.gmailTool",
+        "n8n-nodes-base.gmailTrigger",
+        "n8n-nodes-base.googleBigQuery",
+        "n8n-nodes-base.googleBigQueryTool",
+        "n8n-nodes-base.googleBooks",
+        "n8n-nodes-base.googleBooksTool",
+        "n8n-nodes-base.googleChat",
+        "n8n-nodes-base.googleChatHitlTool",
+        "n8n-nodes-base.googleChatTool",
+        "n8n-nodes-base.googleCloudStorage",
+        "n8n-nodes-base.googleCloudStorageTool",
+        "n8n-nodes-base.googleDocs",
+        "n8n-nodes-base.googleDocsTool",
+        "n8n-nodes-base.googleDrive",
+        "n8n-nodes-base.googleDriveTool",
+        "n8n-nodes-base.googleDriveTrigger",
+        "n8n-nodes-base.googleFirebaseCloudFirestore",
+        "n8n-nodes-base.googleFirebaseCloudFirestoreTool",
+        "n8n-nodes-base.googleSheets",
+        "n8n-nodes-base.googleSheetsTool",
+        "n8n-nodes-base.googleSheetsTrigger",
+        "n8n-nodes-base.googleSlides",
+        "n8n-nodes-base.googleSlidesTool",
+        "n8n-nodes-base.googleTranslate",
+        "n8n-nodes-base.googleTranslateTool",
+        "n8n-nodes-base.graphql",
+        "n8n-nodes-base.graphqlTool",
+        "n8n-nodes-base.httpRequest",
+        "n8n-nodes-base.httpRequestTool"
+      ],
+      "with the ADR's rule": [
+        "n8n-nodes-base.googleSheets"
+      ]
+    }
+  },
+  {
+    "check": "run as the ADR's rule attaches it, the key reaches the sheet and nothing else",
+    "holds": true,
+    "seen": {
+      "steps": {
+        "Start from the Portal": "worked",
+        "Read the sheet": "worked",
+        "Search Drive": "failed: Node does not have any credentials set",
+        "Ask BigQuery": "failed: Node does not have any credentials set",
+        "Ask elsewhere": "failed: Credentials not found"
+      },
+      "asked": [
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 29",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id",
+          "carried": "token 29"
+        },
+        {
+          "host": "oauth2.googleapis.com",
+          "method": "POST",
+          "path": "/token",
+          "carried": "no sign-in",
+          "gave": "token 30",
+          "signs in as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "acts as": "workflows@made-up-project.iam.gserviceaccount.com",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive.metadata"
+          ]
+        },
+        {
+          "host": "sheets.googleapis.com",
+          "method": "GET",
+          "path": "/v4/spreadsheets/a-made-up-sheet-id/values/'Accounts'",
+          "carried": "token 30"
+        }
+      ]
+    }
+  },
+  {
+    "check": "today's rule leaves a Sheets block drafted with a Google sign-in without a key",
+    "holds": true,
+    "seen": {
+      "credentials": null,
+      "asks for": "serviceAccount"
+    }
+  },
+  {
+    "check": "acting as somebody, the switch on: the block acts as director@example.test",
+    "holds": true,
+    "seen": {
+      "steps": {
+        "Start from the Portal": "worked",
+        "Read the sheet": "worked"
+      },
+      "acts as": [
+        "director@example.test",
+        "director@example.test"
+      ]
+    }
+  },
+  {
+    "check": "acting as somebody, the switch off, a name still given: the block acts as workflows@made-up-project.iam.gserviceaccount.com",
+    "holds": true,
+    "seen": {
+      "steps": {
+        "Start from the Portal": "worked",
+        "Read the sheet": "worked"
+      },
+      "acts as": [
+        "workflows@made-up-project.iam.gserviceaccount.com",
+        "workflows@made-up-project.iam.gserviceaccount.com"
+      ]
+    }
+  },
+  {
+    "check": "acting as somebody, as the platform makes it: the block acts as workflows@made-up-project.iam.gserviceaccount.com",
+    "holds": true,
+    "seen": {
+      "steps": {
+        "Start from the Portal": "worked",
+        "Read the sheet": "worked"
+      },
+      "acts as": [
+        "workflows@made-up-project.iam.gserviceaccount.com",
+        "workflows@made-up-project.iam.gserviceaccount.com"
+      ]
+    }
+  },
+  {
+    "check": "a key changed in n8n to act as somebody is deleted at the next sweep and made anew",
+    "holds": true,
+    "seen": {
+      "n8n answered": 200,
+      "changed before": "2026-12-16 18:51:54.162000+00:00",
+      "changed after": "2026-12-16 18:52:01.949000+00:00",
+      "made anew": "2026-12-16 18:52:02.004000+00:00"
+    }
+  },
+  {
+    "check": "the key made anew acts as the account again",
+    "holds": true,
+    "seen": [
+      {
+        "Start from the Portal": "worked",
+        "Read the sheet": "worked"
+      },
+      [
+        "workflows@made-up-project.iam.gserviceaccount.com"
+      ]
+    ]
+  }
+]

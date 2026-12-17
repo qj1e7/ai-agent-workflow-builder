@@ -42,6 +42,7 @@ from agent_runtime.planner import FixedPlanner
 from agent_runtime.summary import (
     ModelFactory,
     ModelSummarizer,
+    Recorder,
     Summarizer,
     TemplateSummarizer,
     model_factory,
@@ -281,12 +282,7 @@ def test_the_runtime_reads_github_with_no_token_of_its_own(monkeypatch: pytest.M
         sent.append((request.url.path, request.headers.get("authorization")))
         return httpx.Response(200, json={"items": [], "total_count": 0})
 
-    client = httpx.Client
-    monkeypatch.setattr(
-        httpx,
-        "Client",
-        lambda **options: client(**{"transport": httpx.MockTransport(answer), **options}),
-    )
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _, request: answer(request))
     runtime = build_runtime(Settings.from_env({**BASE_ENV, "GITHUB_TOKEN": "ghp_example"}))
 
     assert runtime.github.check() == GitHubWorking(using_token=False)
@@ -653,7 +649,7 @@ class FakeModels:
             models=[FoundModel(id="gpt-5-mini", display="gpt-5-mini", suggested=True)],
         )
 
-    def test(self, access: ModelAccess) -> ModelTestResult:
+    def test(self, access: ModelAccess, record: Recorder) -> ModelTestResult:
         self.tested.append(access)
         return ModelTestPassed(seconds=1.2, text="Two new releases came out.")
 

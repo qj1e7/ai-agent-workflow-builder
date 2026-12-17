@@ -329,7 +329,7 @@ describe('runFeed', () => {
       api.streams[0]?.push(raw(failure, 14))
       api.streams[0]?.close()
       expect(seqs(await next(feed))).toEqual([14])
-      expect(await next(feed)).toEqual(connection({ is: 'reconnecting', attempt: 0, inMs: 30_000 }))
+      expect(await next(feed)).toEqual(connection({ is: 'idle', inMs: 30_000 }))
       const woke = pull(feed)
       await vi.advanceTimersByTimeAsync(29_999)
       expect(woke.settled).toBe(false)
