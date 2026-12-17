@@ -180,6 +180,8 @@ OUTSIDE_THE_CLIENT = {
     "request_cause.py module": "OutsideClient itself",
     "orchestration/n8n.py __init__": "N8nClient, which only bootstrap uses. It answers nobody",
     "orchestration/platform_addresses.py module": "VettedTransport, which OutsideClient is given",
+    "orchestration/platform_addresses.py handle_async_request": "VettedTransport's own sending, "
+    "after its address check",
     "orchestration/teams_setup.py post": "records its own call, as it goes by the address it read",
 }
 
