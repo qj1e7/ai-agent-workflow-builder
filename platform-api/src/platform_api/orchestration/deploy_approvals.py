@@ -628,8 +628,8 @@ class DeployApprovals:
     async def _remind(self, due: Due, tried: int, now: datetime) -> None:
         """Posts a reminder that still holds. Its request is read again once the card is ready,
         and no lock is held while Teams answers, so an answer never waits for it. One Teams
-        doesn't take is tried until the next is due or the request ends, and changes nothing
-        about the request."""
+        doesn't take is tried until an hour before the next, or until the request ends, and
+        changes nothing about the request."""
         now = max(now, self._db.clock())
         try:
             notice = await self._card(due.approval_id)

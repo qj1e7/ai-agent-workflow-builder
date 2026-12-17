@@ -2073,8 +2073,8 @@ class Orchestrator:
             )
 
     async def _reminder_failed(self, row: OutboxRow, now: datetime, error: str) -> None:
-        """A reminder is tried until the next one is due or the request ends. It never changes
-        the request."""
+        """A reminder is tried until an hour before the next one, or until the request ends. It
+        never changes the request."""
         due = _reminder_in(row)
         channel = await self._channel.name_now()
         async with self._db.transaction("orchestration") as uow:

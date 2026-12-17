@@ -38,6 +38,8 @@ REMIND_AFTER: Final = timedelta(hours=4)
 """Working hours with no answer before the first reminder. An Admin will set it (ADR 0076)."""
 BEFORE_THE_END: Final = timedelta(hours=4)
 """Working hours left when the last reminder goes."""
+APART: Final = timedelta(hours=1)
+"""The first reminder doesn't go when the last one is due within this."""
 THEN_EVERY: Final = timedelta(minutes=5)
 """How often a reminder Teams didn't take is tried, after the first quick tries."""
 A_TRY_TAKES: Final = timedelta(minutes=1)
@@ -121,7 +123,7 @@ def _day_and_time(at: datetime, now: datetime, zone: ZoneInfo) -> str:
 
 def next_try(failures: int, now: datetime, until: datetime, zone: ZoneInfo) -> datetime | None:
     """When to try again after this many failed tries, in working hours, or None to give up, as
-    the next reminder or the end comes first."""
+    the hour before the next reminder or the end comes first."""
     quick = RETRY_POLICY.delays
     delay = quick[failures - 1] if failures <= len(quick) else THEN_EVERY
     again = next_working_moment(now + delay, zone)
@@ -139,7 +141,8 @@ class Due:
 
 @dataclass(frozen=True)
 class Go:
-    """It still holds, and may be posted until `until`, when the next reminder or the end comes."""
+    """It still holds, and may be posted until `until`: an hour before the next reminder, or the
+    end."""
 
     lines: tuple[DecisionLine, ...]
     people: tuple[ApproverRef, ...]
@@ -161,7 +164,7 @@ class Reminders:
 
     async def due(self, uow: UnitOfWork, waits: Collection[Wait], now: datetime) -> list[Due]:
         """The reminders to queue now, at most one for a wait: a late check drops an earlier one
-        that a later one has overtaken. The caller queues them in this transaction. Nothing is
+        when a later one is due too, or soon. The caller queues them in this transaction. Nothing is
         due outside working hours."""
         await self._keep_times(uow, waits)
         if not waits or not in_working_hours(now, self._zone):
@@ -170,24 +173,25 @@ class Reminders:
         # could let each of the two send one reminder of the same wait.
         rows = await (
             await uow.conn.execute(
-                "SELECT approval_id, step_index, ends_at, moment FROM orchestration.reminders"
+                "SELECT approval_id, step_index, ends_at, moment, due_at"
+                " FROM orchestration.reminders"
                 " WHERE approval_id = ANY(%s) AND due_at <= %s AND queued_at IS NULL"
                 " AND came_of IS NULL"
                 " ORDER BY approval_id, step_index, ends_at, due_at FOR UPDATE",
-                ([wait.approval_id for wait in waits], now),
+                ([wait.approval_id for wait in waits], now + APART),
             )
         ).fetchall()
         held = {(wait.approval_id, wait.step, wait.ends) for wait in waits}
-        newest: dict[tuple[str, int, datetime], Moment] = {}
+        newest: dict[tuple[str, int, datetime], tuple[Moment, bool]] = {}
         for row in rows:
             wait = (row["approval_id"], int(row["step_index"]), row["ends_at"])
             if wait not in held:
                 continue
-            newest[wait] = row["moment"]
-        for (approval_id, step, ends), moment in newest.items():
+            newest[wait] = (row["moment"], row["due_at"] <= now)
+        for (approval_id, step, ends), (moment, goes) in newest.items():
             await uow.conn.execute(
                 "UPDATE orchestration.reminders SET"
-                " queued_at = CASE WHEN moment = %(moment)s THEN %(now)s END,"
+                " queued_at = CASE WHEN moment = %(moment)s AND %(goes)s THEN %(now)s END,"
                 " came_of = CASE WHEN moment <> %(moment)s THEN 'dropped' END,"
                 " came_of_at = CASE WHEN moment <> %(moment)s THEN %(now)s END"
                 " WHERE approval_id = %(approval_id)s AND step_index = %(step)s"
@@ -195,14 +199,19 @@ class Reminders:
                 " AND queued_at IS NULL AND came_of IS NULL",
                 {
                     "moment": moment,
+                    "goes": goes,
                     "now": uow.now,
                     "approval_id": approval_id,
                     "step": step,
                     "ends": ends,
-                    "due_by": now,
+                    "due_by": now + APART,
                 },
             )
-        return [Due(ApprovalId(a), step, moment) for (a, step, _), moment in newest.items()]
+        return [
+            Due(ApprovalId(approval_id), step, moment)
+            for (approval_id, step, _), (moment, goes) in newest.items()
+            if goes
+        ]
 
     async def _keep_times(self, uow: UnitOfWork, waits: Collection[Wait]) -> None:
         """Keeps the times of each wait not seen before. They never move after that. In one order,
@@ -234,7 +243,7 @@ class Reminders:
         """Whether a queued reminder still holds, read just before it goes. `wait` is what its
         request waits for now. One that holds no more is dropped here, for good: its request was
         answered, ended, went on to another step or was given more time, the next reminder is
-        due, or nobody may decide it."""
+        due or soon will be, or nobody may decide it."""
         stands = None if wait is None or wait.step != due.step else await self._of(uow, due, wait)
         if wait is not None and stands is not None and now < stands:
             if not in_working_hours(now, self._zone):
@@ -262,7 +271,8 @@ class Reminders:
         this = next((row for row in rows if row["moment"] == due.moment), None)
         if this is None or this["queued_at"] is None or this["came_of"] is not None:
             return None
-        return min([wait.ends, *(r["due_at"] for r in rows if r["due_at"] > this["due_at"])])
+        later = (r["due_at"] - APART for r in rows if r["due_at"] > this["due_at"])
+        return min([wait.ends, *later])
 
     async def came_of(
         self,

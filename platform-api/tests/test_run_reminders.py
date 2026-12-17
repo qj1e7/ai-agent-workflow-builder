@@ -15,6 +15,7 @@ from platform_api.monitoring.events import ApprovalReminded, ApprovalReminderFai
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.dispatch import CardNotice, DispatchFailure, MessageRef
 from platform_api.orchestration.people_store import People
+from platform_api.orchestration.reminders import Due, Reminders, Wait
 from platform_api.orchestration.runs import AwaitingApproval, Expired, Rejected
 from platform_api.orchestration.teams import OPEN_IN
 from platform_api.shared import (
@@ -27,6 +28,7 @@ from platform_api.shared import (
     SeedPerson,
     UserId,
 )
+from platform_api.wire import ApproverRef
 from tests.conftest import PostgresUrls
 from tests.support import ALICE, BOB, SPEC
 from tests.test_home import TWO_STEPS
@@ -251,6 +253,42 @@ async def test_a_platform_back_after_both_were_due_sends_only_the_last(h: Harnes
     ]
 
 
+@pytest.mark.parametrize(("before", "sent"), [(2, 1), (59, 1), (61, 2)])
+async def test_a_first_one_that_would_go_within_an_hour_of_the_last_is_skipped(
+    h: Harness, teams: Teams, before: int, sent: int
+):
+    """The platform comes back this many minutes before the last one is due."""
+    await asked(h)
+
+    await go_to(h, LAST - timedelta(minutes=before))
+    assert len(teams.reminders) == sent - 1
+    await run_until(h, at(4, 18))
+
+    assert len(teams.reminders) == sent
+    assert teams.reminders[-1][0] == "Still waiting for an Approver. This ends tomorrow at 10:14."
+
+
+async def test_two_copies_that_check_at_the_same_moment_queue_it_once(h: Harness):
+    """The second copy waits for the first one's check, then finds the reminder taken."""
+    bob = ApproverRef(id=BOB.user_id, display=BOB.display)
+    wait = Wait(ApprovalId("apr_1"), 0, at(3, 10, 14), ENDS, (bob,))
+    reminders = Reminders(TEAM_TIME_ZONE)
+    async with h.db.transaction("orchestration") as uow:
+        assert await reminders.due(uow, [wait], at(3, 11)) == []
+
+    async def other_copy() -> list[Due]:
+        async with h.db.transaction("orchestration") as uow:
+            return await reminders.due(uow, [wait], FIRST)
+
+    async with h.db.transaction("orchestration") as uow:
+        assert await reminders.due(uow, [wait], FIRST) == [Due(wait.approval_id, 0, "first")]
+        other = asyncio.create_task(other_copy())
+        await asyncio.wait([other], timeout=0.3)
+        assert not other.done()
+
+    assert await asyncio.wait_for(other, 10) == []
+
+
 async def test_one_that_is_late_waits_for_working_hours(h: Harness, teams: Teams):
     await asked(h)
 
@@ -315,6 +353,30 @@ async def test_an_answer_never_waits_while_teams_is_slow(h: Harness, teams: Team
     assert isinstance(await h.state(run_id), Rejected)
     teams.held.set()
     await sending
+
+
+async def test_the_other_messages_never_wait_while_teams_is_slow(h: Harness, teams: Teams):
+    """The outcome card goes while the reminder still waits for Teams."""
+    _, approval_id = await asked(h)
+    h.clock["now"] = FIRST
+    await h.orchestrator.tick()
+    teams.held, teams.posting = asyncio.Event(), asyncio.Event()
+    h.advance(TICK)
+    stop = asyncio.Event()
+    working = asyncio.create_task(h.orchestrator.run_forever(stop))
+    await asyncio.wait_for(teams.posting.wait(), 10)
+
+    await answer(h, approval_id, BOB, Verdict.DECLINE)
+    h.orchestrator.nudge()
+    try:
+        async with asyncio.timeout(5):
+            while not teams.updated:
+                await asyncio.sleep(0.01)
+    finally:
+        teams.held.set()
+        stop.set()
+        h.orchestrator.nudge()
+        await asyncio.wait_for(working, 10)
 
 
 async def test_it_names_whoever_is_an_approver_as_it_goes(h: Harness, teams: Teams):
