@@ -1010,7 +1010,7 @@ Where to click: Settings, Connections, then "Fix Confluence", or "Add a system" 
 
 New words: "Access token", "Service account email", "Private key", "None. Our Read block only reads." and the lines about each key.
 
-## A change is read against the last approved version, 17 Dec 2026 (ADR 0074, proposed)
+## A change is read against the last approved version, 17 Dec 2026 (ADR 0074)
 
 Not built. The decision card's What changed row starts from the last version an Approver approved, and not from the version in use. Its first line says which version that is, who approved it and when. Then come each system that moved, each edit, what can't be shown, and the versions that went live without an Approver since.
 

@@ -1,10 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # A redeploy is read against the last version an Approver approved, and the yes still covers the whole version
 
-**Proposed on 17 Dec 2026.** Nothing here is built yet. No approval rule gets weaker.
+**Accepted on 17 Dec 2026, before it is built.** The team lead let the AI agents that finish the lanes accept an ADR after an independent review, when no rule gets weaker. No approval rule gets weaker.
 
 An Approver who is asked again about a workflow should read what changed since it was last approved, and not the whole workflow from the top. The app does most of this today. This ADR closes what is left. It is the third later step of the approval lane (#515), which ADR 0070 left for its own decision because the risk level covers the whole version.
 
@@ -115,6 +115,6 @@ Each step is one pull request. The order keeps every line an Approver can read t
 
 1. **Find and keep the last approved version.** One function over the deploy records, and a field on the deploy record set at the press. Nothing on screen changes. *Check:* a test for each row of the table in section 1, for a roll back, for a version approved twice and for a restore. A request from before the field draws as it does today.
 2. **The page lists what differs from the version in use,** in a part of its own, with the link to the earlier approval. The card stays as it is. *Needs step 1.* *Check:* browser tests at a narrow and a wide window, by keyboard, and as an Approver.
-3. **The card's edits start from the last approved version,** for a change, a fix and a roll back. It says what it is compared with, what isn't shown and which versions had no Approver, and it points to step 2's list. The short words sent to Teams say the same. *Needs step 2.* *Check:* a story where version 5 added a delete while approval was off and the request for version 6 lists it, and one where version 6 takes that delete out and the card still points to the difference.
+3. **The card's edits start from the last approved version,** for a change, a fix, a roll back and Deploy to live again. It says what it is compared with, what isn't shown and which versions had no Approver, and it points to step 2's list. The short words sent to Teams say the same. *Needs step 2.* *Check:* a story where version 5 added a delete while approval was off and the request for version 6 lists it, one where version 6 takes that delete out and the card still points to the difference, and one where version 5 is deployed to live again and the card lists its edits since version 4, not "same version".
 4. **The card lists moved and new systems** on every kind of request, Deploy to live again included. *Needs step 1.* *Check:* a change after GitLab's address moved names the old and the new one. An old record with no place says "not recorded".
 5. **Risk says what is new.** *Needs steps 1 and 4.* *Check:* an old delete says what moved when its address, its account or its key did, and that a step before it changed when a filter did. Missing records never read as unchanged. The level and the number of Approvers are the same as before for every story.

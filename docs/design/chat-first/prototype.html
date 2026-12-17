@@ -1349,7 +1349,7 @@ label.ap-opt { cursor: pointer; }
       <li>When a run brings items to read, the drawer has no Approve or Decline. It sends the Approver to the page, where each item shows in full.</li>
       <li>“Already answered” is what a page or a drawer left open says when someone presses it late. Nothing changes.</li>
       <li>The AI summary has its own box under the lines that code writes. It is help, never the check.</li>
-      <li>“A change” and “Never approved before” are proposed in ADR 0074 and not built. The list starts from the last version an Approver approved, and not from the version in use. The risk and the approval still cover the whole version.</li>
+      <li>“A change” and “Never approved before” are decided in ADR 0074 and not built yet. The list starts from the last version an Approver approved, and not from the version in use. The risk and the approval still cover the whole version.</li>
     </ul>
   </section>
 
@@ -6520,7 +6520,7 @@ const DC_FACTS = {
     ai: 'Kubernetes 1.35.0 is out, and the team runs 1.34.2.',
   },
 };
-/* ADR 0074, proposed: a change is read against the last version an Approver approved. Every risk stays, and says whether it is new. */
+/* ADR 0074: a change is read against the last version an Approver approved. Every risk stays, and says whether it is new. */
 const DC_ACCESS = '“Remove from GitLab” changes who has access';
 DC_FACTS.change = {
   ...DC_FACTS.deploy, title: 'Deploy to live: a change to Access review',
