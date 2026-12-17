@@ -13,8 +13,10 @@ from platform_api.builder.deploy_compared import (
     Since,
     differs,
     edits_between,
+    systems_since,
 )
 from platform_api.builder.deploy_decision import deploy_card
+from platform_api.builder.deploys import TELL_NONE, Described, SystemPlace
 from platform_api.contracts.decision_card_stories import DEPLOYS
 from tests.test_decision_card import lines
 
@@ -256,3 +258,93 @@ def test_the_page_lists_as_many_differences_as_the_card_counts(
     assert (None if edits is None else len(edits)) == count
     listed = differs(6, edits)
     assert len(listed) == page if isinstance(page, int) else listed == page
+
+
+GITLAB = "https://gitlab.codesparks.example"
+OLD_GITLAB = "https://git.old.example"
+
+
+def record(*places: SystemPlace) -> Described:
+    return Described(tuple(places), ())
+
+
+def gitlab(address: str | None = GITLAB, account: str | None = "gitlab-admin") -> SystemPlace:
+    return SystemPlace("GitLab", address, account)
+
+
+def listed(before: Described | None, now: Described, story: str = "change.waiting") -> list[str]:
+    systems = systems_since(before, now, "http://platform-api/practice")
+    return changed(replace(EDITED, systems=systems), story)
+
+
+@pytest.mark.parametrize("story", ["change.waiting", "fix.waiting", "again.waiting"])
+def test_a_moved_system_leads_the_edits_with_its_old_and_its_new_place(story: str):
+    said = listed(record(gitlab(OLD_GITLAB)), record(gitlab()), story)
+    at = said.index("Since version 4, approved by Bob and Dan on 3 Nov:")
+    assert said[at + 1 : at + 3] == [
+        f"GitLab: was {OLD_GITLAB} as gitlab-admin, now {GITLAB} as gitlab-admin.",
+        "Added “Post in Slack”.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("before", "now", "said"),
+    [
+        (record(), gitlab(), f"GitLab is new: {GITLAB} as gitlab-admin."),
+        (
+            None,
+            gitlab(),
+            f"GitLab: was address and account not recorded, now {GITLAB} as gitlab-admin.",
+        ),
+        (
+            record(gitlab(None, None)),
+            gitlab(None, None),
+            "GitLab: was address and account not recorded, now address and account not known.",
+        ),
+        (
+            record(gitlab(account="old-admin")),
+            gitlab(),
+            f"GitLab: was {GITLAB} as old-admin, now {GITLAB} as gitlab-admin.",
+        ),
+        (
+            record(gitlab()),
+            gitlab("http://platform-api/practice"),
+            f"GitLab: was {GITLAB} as gitlab-admin, now a practice copy, not your real GitLab.",
+        ),
+        (
+            record(SystemPlace("Teams", "flow:one", None, "a1b2")),
+            SystemPlace("Teams", "flow:two", None, "c3d4"),
+            "Teams: was flow …a1b2, now flow …c3d4.",
+        ),
+        (
+            record(SystemPlace("Teams", "flow:one", None, "a1b2")),
+            SystemPlace("Teams", TELL_NONE, None),
+            "Teams: was flow …a1b2, now not connected.",
+        ),
+    ],
+)
+def test_a_system_that_moved_is_new_or_was_not_recorded_is_said(
+    before: Described | None, now: SystemPlace, said: str
+):
+    assert listed(before, record(now))[1] == said
+
+
+def test_a_system_in_its_old_place_adds_no_line():
+    tell = SystemPlace("Teams", "flow:one", None, "a1b2")
+    assert listed(record(gitlab(), tell), record(gitlab(), tell)) == changed(EDITED)
+
+
+def test_the_same_workflow_in_the_same_places_says_so_in_one_line():
+    same = replace(EDITED, edits=(), in_use=4, no_approver=(), same_places=True)
+    assert changed(same) == ["The same as version 4, which Bob and Dan approved on 3 Nov."]
+    assert changed(replace(same, same_places=False)) == [
+        "Since version 4, approved by Bob and Dan on 3 Nov:",
+        "The workflow itself didn’t change.",
+    ]
+
+
+def test_an_address_that_moved_back_says_what_version_in_use_had():
+    """Jira moved, went live again with approval off, and moved back to where Bob approved it."""
+    said = changed(EDITED, "again.waiting")
+    assert said[0].startswith("Jira: was https://acme.atlassian.net")
+    assert said[1].startswith("Since version 4")

@@ -9,8 +9,16 @@ from datetime import datetime
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
-from platform_api.builder.deploys import Deploy
+from platform_api.builder.deploys import (
+    TELL_SYSTEMS,
+    Deploy,
+    Described,
+    SystemPlace,
+    tell_mark,
+    tell_words,
+)
 from platform_api.builder.drafted_views import ComparedView
+from platform_api.builder.risk_since import RiskSince, place_of
 from platform_api.builder.versions import NO_CHANGE, as_n8n_runs, changes_between
 from platform_api.db import Connection
 from platform_api.decision_card import each
@@ -30,6 +38,27 @@ class ApprovedVersion:
     """Who approved it, by name, in order."""
     at: datetime | None
     """When the last of them did. None when the platform didn't keep it."""
+
+
+@dataclass(frozen=True)
+class Where:
+    """A system's place as a deploy record names it."""
+
+    address: str | None = None
+    account: str | None = None
+    said: str | None = None
+    """For a Tell, its flow in words, which stand for the address (ADR 0063)."""
+    practice: bool = False
+
+
+@dataclass(frozen=True)
+class SystemSince:
+    """A system that moved since the last approved version, or that it didn't use."""
+
+    system: str
+    was: Where | None
+    """None for a system that version didn't use."""
+    now: Where
 
 
 @dataclass(frozen=True)
@@ -57,6 +86,38 @@ class Since:
     no_approver: tuple[int, ...]
     """The versions since, up to the one in use, that went live without an Approver."""
     back_to: BackTo | None = None
+    systems: tuple[SystemSince, ...] = ()
+    same_places: bool = False
+    """The records show every system at the same address, with the same account and key."""
+    risk: RiskSince | None = None
+    """None when there is no version to compare with, or code can't compare them."""
+
+
+def systems_since(
+    before: Described | None, now: Described | None, practice_address: str | None
+) -> tuple[SystemSince, ...]:
+    """Each system of the request that the last approved version had elsewhere, had at no place its
+    record names, or didn't use."""
+
+    def where(place: SystemPlace) -> Where:
+        if place.system in TELL_SYSTEMS:
+            return Where(said=tell_words(place))
+        practice = practice_address is not None and place.address == practice_address
+        return Where(place.address, place.account, practice=practice)
+
+    def stayed(was: SystemPlace, place: SystemPlace) -> bool:
+        if place.system in TELL_SYSTEMS:
+            return tell_mark(was) is not None and tell_mark(was) == tell_mark(place)
+        return was.address is not None and was == place
+
+    found: list[SystemSince] = []
+    for place in () if now is None else now.systems:
+        was = place_of(before, place.system)
+        if was is not None and stayed(was, place):
+            continue
+        then = None if was is None else where(was)
+        found.append(SystemSince(place.system, Where() if before is None else then, where(place)))
+    return tuple(found)
 
 
 def readable(document: Mapping[str, Any]) -> bool:

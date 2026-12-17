@@ -35,6 +35,8 @@ from platform_api.builder.deploy_compared import (
     SAME_VERSION,
     ApprovedVersion,
     Since,
+    SystemSince,
+    Where,
 )
 from platform_api.builder.deploys import again_of
 from platform_api.builder.drafted_views import (
@@ -52,6 +54,7 @@ from platform_api.builder.drafted_views import (
 )
 from platform_api.builder.explain import view_of
 from platform_api.builder.lifecycle import On
+from platform_api.builder.risk_since import RiskSince, Was
 from platform_api.builder.simulations import SIMULATING
 from platform_api.builder.versions import changes_between
 from platform_api.builder.workflow_report import SetUp, Team, workflow_report
@@ -231,8 +234,26 @@ def change_since() -> Since:
     return Since(None, None, 1, len(changes_between(live, changed)), (1,))
 
 
-def again_since() -> Since:
-    return Since(ApprovedVersion(1, ("Bob",), datetime(2026, 10, 12, 2, tzinfo=UTC)), (), 1, 0, ())
+def again_since(facts: DeployApprovalFacts) -> Since:
+    """Bob approved the version in use while its Jira was at the old address."""
+    moved = Was(moved=(("Jira", "address"),))
+    reasons = () if facts.needs is None else facts.needs.reasons
+    notes = [flag for flag in facts.report.flags if flag.clears == "note"]
+    return Since(
+        ApprovedVersion(1, ("Bob",), datetime(2026, 10, 12, 2, tzinfo=UTC)),
+        (),
+        1,
+        0,
+        (),
+        systems=(
+            SystemSince(
+                "Jira",
+                Where(JIRA_MOVED.was_address, JIRA_MOVED.was_account),
+                Where(JIRA_MOVED.address, JIRA_MOVED.account),
+            ),
+        ),
+        risk=RiskSince("normal", "normal", (moved,) * len(reasons), (moved,) * len(notes)),
+    )
 
 
 def change_fixtures() -> dict[str, WireModel]:
@@ -427,7 +448,9 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/deploy-approval.change.bob.json": carded(
             change_page(), CHANGE_NAME.format(name=NAME), change_since()
         ),
-        "builder/deploy-approval.again.bob.json": carded(again_page(), since=again_since()),
+        "builder/deploy-approval.again.bob.json": carded(
+            again_page(), since=again_since(again_page())
+        ),
         "builder/change.live.json": waiting.model_copy(
             update={**over, "state": "live", "said": LIVE.format(live=2), "live_version": 2}
         ),

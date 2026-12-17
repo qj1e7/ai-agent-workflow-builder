@@ -162,12 +162,10 @@ async def test_with_approval_on_an_author_of_the_version_never_approves_it(
     moved = page.json()["again"]["moved"]
     assert [(m["system"], m["address"]) for m in moved] == [("Jira", ELSEWHERE)]
     assert page.json()["approvers"] == 1, "W12a: who approves each run shows on this page too"
-    moved_to, *rest = card_lines(page.json(), "changed")
+    never, moved_to, *rest = card_lines(page.json(), "changed")
+    assert never == "No version of this workflow was approved before, so read all of it."
     assert moved_to.endswith(f", now {ELSEWHERE} as {held['Jira'].account}.")
-    assert rest == [
-        "No version of this workflow was approved before, so read all of it.",
-        "Version 1 went live without an Approver.",
-    ]
+    assert rest == ["Version 1 went live without an Approver."]
     assert page.json()["compared"] == {
         "in_use": 1,
         "changes": ["The workflow itself didn’t change."],

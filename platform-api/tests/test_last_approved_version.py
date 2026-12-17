@@ -2,6 +2,7 @@
 section 1): the version with the latest yes, of those an Approver approved and that went live. Each
 request keeps the one its press found."""
 
+from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -16,10 +17,11 @@ from platform_api.builder.deploy_compared import (
     edits_between,
 )
 from platform_api.builder.deploys import Deploy, Passed, SystemPlace, last_approved
-from platform_api.orchestration import NOT_RECORDED
+from platform_api.orchestration import NOT_RECORDED, ConnectionSaved, Save
 from tests.conftest import PostgresUrls
 from tests.support import BOB, TEAM_ZONE, approval_off, card_lines
 from tests.test_changes import ChangeLab, c, lab, live_through, renamed_read, v
+from tests.test_drafted_workflows import HELD
 from tests.test_n8n_lifecycle import MONDAY_NINE, made
 from tests.test_n8n_versions import Versions, at_seven_thirty
 from tests.test_redeploys import ELSEWHERE, again
@@ -372,10 +374,78 @@ async def test_deploy_to_live_again_lists_what_nobody_approved(
     approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
     page = await v.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")
     said = card_lines(page.json(), "changed")
-    assert said[0].startswith("Jira: was ")
-    assert said[1:] == [
-        "Since version 1, approved by Bob:",
+    assert said[0] == "Since version 1, approved by Bob:"
+    assert said[1].startswith("Jira: was ")
+    assert said[2:] == [
         "Now runs every Monday at 9:00.",
         "Renamed “Daily 8:00” to “Mon 9:00”.",
         "Version 2 went live without an Approver.",
     ]
+
+
+def its_record(postgres: PostgresUrls, approval_id: str, systems: str) -> None:
+    """Rewrites each system the approved deploy's record names."""
+    with psycopg.connect(postgres.owner) as conn:
+        conn.execute(
+            sql.SQL("UPDATE builder.deploys SET systems = {} WHERE approval_id = %s").format(
+                sql.SQL(systems)  # pyright: ignore[reportArgumentType]
+            ),
+            (approval_id,),
+        )
+
+
+ELSEWHERE_THEN = (
+    "(SELECT jsonb_agg(CASE WHEN s->>'system' = 'Jira' THEN s || "
+    '\'{"address": "https://old.example"}\' ELSE s END) FROM jsonb_array_elements(systems) s)'
+)
+NO_PLACE_THEN = (
+    '(SELECT jsonb_agg(s || \'{"address": null, "account": null}\')'
+    " FROM jsonb_array_elements(systems) s)"
+)
+
+
+async def test_a_change_after_a_system_moved_names_the_old_and_the_new_place(
+    c: ChangeLab, postgres: PostgresUrls
+):
+    use_case_id, _, first = await live_through(c, renamed_read)
+    its_record(postgres, first["approval_id"], ELSEWHERE_THEN)
+    before = await c.deploy_of(first["change_id"])
+
+    sent = await send(c, use_case_id, at_seven_thirty)
+    page = await c.page(sent["approval_id"], "bob")
+    header, jira, edit = card_lines(page, "changed")
+    assert header == "Since version 2, approved by Bob on 3 Nov:"
+    assert jira.startswith("Jira: was https://old.example as ")
+    assert f", now {HELD['Jira'].address} as " in jira
+    assert edit == "Now runs every day at 7:30."
+    risks = card_lines(page, "risk")
+    assert any("It was in version 2 too, but Jira’s address" in said for said in risks), risks
+
+    asked = await c.deploy_of(sent["change_id"])
+    assert (asked.risk, asked.needs) == (before.risk, before.needs), "the level is as it was"
+
+
+async def test_an_old_record_with_no_place_says_not_recorded(c: ChangeLab, postgres: PostgresUrls):
+    use_case_id, _, first = await live_through(c, renamed_read)
+    its_record(postgres, first["approval_id"], NO_PLACE_THEN)
+
+    sent = await send(c, use_case_id, at_seven_thirty)
+    page = await c.page(sent["approval_id"], "bob")
+    assert any(
+        said.startswith("Jira: was address and account not recorded, now ")
+        for said in card_lines(page, "changed")
+    )
+    for said in card_lines(page, "risk"):
+        assert "too." not in said or "We can’t tell if " in said
+
+
+async def test_a_key_renewed_since_the_last_yes_is_named(c: ChangeLab):
+    class History:
+        async def saves(self, since: datetime) -> list[Save]:
+            return [ConnectionSaved("Jira", ("key",), "Alice", since + timedelta(minutes=1))]
+
+    use_case_id, _, _ = await live_through(c, renamed_read)
+    c.v.own.lab.app.state.drafted.serve_key_history(History())
+    sent = await send(c, use_case_id, at_seven_thirty)
+    page = await c.page(sent["approval_id"], "bob")
+    assert any("but Jira’s key" in said for said in card_lines(page, "risk"))

@@ -674,7 +674,7 @@ def changes_between(
             else f"Now runs {schedule_words(*when_after)}."
         )
     schedule_said = when_before != when_after and when_after is not None
-    paired = _paired(old, new)
+    paired = paired_blocks(old, new)
     kept = set(paired.values())
     lines.extend(f"Deleted “{name}”." for name in old.blocks if name not in kept)
     for name, block in new.blocks.items():
@@ -686,7 +686,7 @@ def changes_between(
             lines.append(f"Renamed “{was.name}” to “{name}”.")
         if was.disabled != block.disabled:
             lines.append(f"Turned {'off' if block.disabled else 'on'} “{name}”.")
-        changed = (was.type, _written(was)) != (block.type, _written(block))
+        changed = (was.type, written(was)) != (block.type, written(block))
         said = schedule_said and block.type == SCHEDULE_TYPE == was.type
         if changed and not said:
             held_back = not_shown(was, block) if say_hidden else ""
@@ -695,7 +695,7 @@ def changes_between(
             continue
         if was.version != block.version:
             lines.append(f"Changed “{name}” to another version of its block.")
-        if _key_ids(was) != _key_ids(block):
+        if key_ids(was) != key_ids(block):
             lines.append(f"Changed the key on “{name}”.")
         if (options := _options_changed(was, block)) is not None:
             lines.append(f"Changed {options} on “{name}”.")
@@ -854,7 +854,7 @@ def _field_words(was: Mapping[str, object], now: Mapping[str, object]) -> list[s
     return parts
 
 
-def _written(block: Block) -> dict[str, Any]:
+def written(block: Block) -> dict[str, Any]:
     """A block's parameters as a person wrote them: a note without the line the platform puts
     under its heading, which says who made the workflow and who changed it."""
     if block.type == NOTE_TYPE:
@@ -888,7 +888,7 @@ def changed_words(name: str, was: Block, now: Block) -> str:
         return f"Changed “{name}”."
     if now.type == NOTE_TYPE:
         return "Changed the note."
-    old, new = leaves(_written(was)), leaves(_written(now))
+    old, new = leaves(written(was)), leaves(written(now))
     named = [
         path
         for path in [*old, *(p for p in new if p not in old)]
@@ -934,7 +934,7 @@ def not_shown(was: Block, now: Block) -> str:
     (ADR 0074, section 3). Empty when every new value shows, and for a setting only taken away."""
     if was.type != now.type or now.type == NOTE_TYPE:
         return ""
-    old, new = leaves(_written(was)), leaves(_written(now))
+    old, new = leaves(written(was)), leaves(written(now))
     rest = False
     for path, value in new.items():
         if old.get(path, _GONE) == value:
@@ -953,7 +953,7 @@ def not_shown(was: Block, now: Block) -> str:
     return f" {NOT_ALL_SHOWN}" if rest else ""
 
 
-def _paired(old: Flow, new: Flow) -> dict[str, str]:
+def paired_blocks(old: Flow, new: Flow) -> dict[str, str]:
     """Each block of `new` that `old` has, with its name in `old`. A block is found by the id
     n8n keeps as its editor renames it, then by its name, which it keeps when a move between
     n8ns gives it another id."""
@@ -969,12 +969,12 @@ def _paired(old: Flow, new: Flow) -> dict[str, str]:
     return paired
 
 
-type _Link = tuple[str, str, int, str, str, int]
+type Link = tuple[str, str, int, str, str, int]
 """From a block's exit to another's input: the block, the kind of link, the exit, then the block it
 leads to, the kind of input and which one."""
 
 
-def _links(document: Mapping[str, Any]) -> list[_Link]:
+def links_of(document: Mapping[str, Any]) -> list[Link]:
     """Every link n8n holds between two blocks, the ai_ links of an agent's tools, model and memory
     included."""
     return [
@@ -1001,12 +1001,12 @@ def _rewired(
 
 def _links_between(
     document: Mapping[str, Any], names: Mapping[str, str]
-) -> tuple[set[_Link], set[_Link]]:
+) -> tuple[set[Link], set[Link]]:
     """The links straight from one block in `names` to another, and those with the ones that go
     there through any other blocks, under the names in `names`."""
-    links = _links(document)
-    direct: set[_Link] = set()
-    through: set[_Link] = set()
+    links = links_of(document)
+    direct: set[Link] = set()
+    through: set[Link] = set()
     for link in links:
         source, kind, at = link[:3]
         if source not in names:
@@ -1039,7 +1039,7 @@ def _options_changed(was: Block, block: Block) -> str | None:
     return ", ".join([*named, *(f"“{key}”" for key in others)])
 
 
-def _key_ids(block: Block) -> dict[str, object]:
+def key_ids(block: Block) -> dict[str, object]:
     """The keys a block names, by credential type, each by its id. n8n keeps a key's name beside
     it, which can change while the key stays the same."""
     return {

@@ -352,7 +352,10 @@ def test_a_moved_system_says_when_its_account_is_not_known():
     [moved] = facts.again.moved
     unknown = moved.model_copy(update={"was_address": None, "was_account": None, "account": None})
     again = facts.again.model_copy(update={"moved": [unknown]})
-    said = lines(deploy_card(facts.model_copy(update={"again": again}), asked), "changed")
+    said = lines(
+        deploy_card(facts.model_copy(update={"again": again}), replace(asked, since=None)),
+        "changed",
+    )
     assert said[0] == (
         "Jira: was address and account not recorded, now https://acme-new.atlassian.net,"
         " account not known."
@@ -387,9 +390,9 @@ def test_what_changed_is_each_difference_the_fix_or_the_system_that_moved():
     ]
 
     assert lines(cards()["again.waiting"], "changed") == [
+        "Since version 1, approved by Bob on 12 Oct:",
         "Jira: was https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net"
         " as ops@acme.test.",
-        "Since version 1, approved by Bob on 12 Oct:",
         "The workflow itself didn’t change.",
     ]
 

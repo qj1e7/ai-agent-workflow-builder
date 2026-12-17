@@ -1298,6 +1298,8 @@ async def build(settings: Settings) -> Services:
         writes=places,
     )
     drafted.serve_deploys(deploys)
+    since_it_worked = SinceItWorked(db, n8n.landing)
+    drafted.serve_key_history(since_it_worked)
     home.reads_deploys(deploys.unanswered)
     live_check_rows = LiveCheckRows(db, deploys)
     live_check_daily = DailyLiveChecks(live_checks, live_check_rows, db.clock)
@@ -1486,9 +1488,7 @@ async def build(settings: Settings) -> Services:
         redeploys=redeploys,
         live_checks=live_checks,
         live_check_daily=live_check_daily,
-        what_changed=WhatChangedSince(
-            db, SinceItWorked(db, n8n.landing), deploy_approvals, systems
-        ),
+        what_changed=WhatChangedSince(db, since_it_worked, deploy_approvals, systems),
         copier=copier,
         cosmos=cosmos,
         waker=waker,

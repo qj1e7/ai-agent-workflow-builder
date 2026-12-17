@@ -111,7 +111,7 @@ Issue #515 asks for a fast path for small edits. Two exist. Save schedule needs 
 
 ## Build order
 
-Steps 1 to 3 are built.
+Steps 1 to 5 are built.
 
 Each step is one pull request. The order keeps every line an Approver can read today: the page gets the list against the version in use before the card stops leading with it.
 

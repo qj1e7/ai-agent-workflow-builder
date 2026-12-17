@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expectAccessible } from '../support/axe'
 import { expect, test } from '../support/test'
-import { cardOf, KINDS, mockPlatform, pathOf, said, STATES, type Card, type Kind, type State } from './support/decisionCards'
+import { cardOf, KINDS, mockPlatform, pathOf, said, sinceApproved, STATES, type Card, type Kind, type State } from './support/decisionCards'
 import { OUT } from './support/ui'
 
 /**
@@ -156,6 +156,23 @@ test('DECISION-CARD: a change the card cut says so above the buttons, and its li
     await expect(page.locator('[data-in-full] dd')).toBeInViewport()
   }
   await expectAccessible(page, path.join(OUT, 'axe'), 'decision-card-change-cut')
+})
+
+test('DECISION-CARD: a change after an approval names what moved since, and says which risks are new', async ({ page }) => {
+  const card = sinceApproved()
+  await mockPlatform(page, 'change', { card, state: 'one-of-two' })
+  for (const width of [700, ...WIDTHS]) {
+    await page.setViewportSize({ width, height: 900 })
+    await opened(page, 'change')
+    await expectWholeCard(page, card)
+    await expect(theCard(page)).toContainText('GitLab: was https://git.old.example as gitlab-admin')
+    await expect(theCard(page)).toContainText('It was in version 4 too, but GitLab’s address and a step before it changed.')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `nothing scrolls sideways at ${width}`).toBe(0)
+    await shot(page, `change.since-approved.${width}`)
+  }
+  await approveButton(page).focus()
+  await expect(approveButton(page)).toBeFocused()
+  await expectAccessible(page, path.join(OUT, 'axe'), 'decision-card-since-approved')
 })
 
 test('DECISION-CARD: a run that read more than its card lists says so above the buttons, and one that shows it all says nothing', async ({ page }) => {

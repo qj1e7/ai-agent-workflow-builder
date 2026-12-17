@@ -6526,7 +6526,7 @@ DC_FACTS.change = {
   ...DC_FACTS.deploy, title: 'Deploy to live: a change to Access review',
   lines: DC_FACTS.deploy.lines.map(([k, v]) => [k, {
     'What changed': ['Since version 4, approved by Bob and Dan on 3 Nov:', 'GitLab: was git.old.example as gitlab-admin, now gitlab.codesparks.example as gitlab-admin.', 'Changed “Only leavers”: conditions changed. The new value isn’t shown, because it may hold a secret.', 'Added “Post in Slack”.', 'Versions 5 and 6 went live without an Approver. 2 differences from version 6 are on the page.'].join('<br>'),
-    Risk: ['New: “Post in Slack” posts names from what the run read.', `<span class="hi">High risk: ${DC_ACCESS}.</span> It was in version 4 too, but GitLab’s address and a step before it changed.`].join('<br>'),
+    Risk: ['<span class="hi">High risk.</span>', 'New: “Post in Slack” posts names from what the run read.', `${DC_ACCESS}. It was in version 4 too, but GitLab’s address and a step before it changed.`].join('<br>'),
   }[k] || v]),
 };
 /* ADR 0074, build step 2: under the app's card, one press away. */

@@ -2,7 +2,7 @@
 lines. Each system's address and account come from the deploy record alone, and the changes, the
 risk and the steps from code's reading of the version its digest binds. Pure."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
@@ -15,7 +15,10 @@ from platform_api.builder.deploy_compared import (
     SAME_VERSION,
     ApprovedVersion,
     Since,
+    SystemSince,
+    Where,
 )
+from platform_api.builder.deploys import APPROVED_JIRA
 from platform_api.builder.drafted_views import (
     AgainEvidenceView,
     ChangeEvidenceView,
@@ -28,6 +31,15 @@ from platform_api.builder.drafted_views import (
 )
 from platform_api.builder.explain import ExplainFlag, ExplainTouch, Segment
 from platform_api.builder.models import RiskReasonView
+from platform_api.builder.risk_since import (
+    NO_NAME,
+    Change,
+    New,
+    NotKnown,
+    RiskSince,
+    Then,
+    Was,
+)
 from platform_api.builder.workflow_report import NAMES_ITS_BLOCKS
 from platform_api.decision_card import (
     NOBODY_ANSWERED,
@@ -35,6 +47,7 @@ from platform_api.decision_card import (
     CantCount,
     DecisionCard,
     DecisionLine,
+    DecisionPiece,
     DecisionRow,
     EndedUnanswered,
     GateAnswer,
@@ -79,6 +92,12 @@ RISK: Final[Mapping[RiskLevel, str]] = {
     "high": "High risk.",
     "normal": "Normal risk.",
     "reads_and_reports": "It only reads and reports.",
+}
+
+LEVEL_WORDS: Final[Mapping[RiskLevel, str]] = {
+    "high": "is high risk",
+    "normal": "is normal risk",
+    "reads_and_reports": "only reads and reports",
 }
 
 
@@ -129,7 +148,7 @@ def deploy_card(facts: DeployApprovalFacts, asked: DeployAsked) -> DecisionCard:
             *row("asked_by", "Asked by", _asked_by(facts, asked)),
             *_happens(facts),
             *row("changed", "What changed", _changed(facts, asked)),
-            *row("risk", "Risk", _risk(facts)),
+            *row("risk", "Risk", _risk(facts, asked.since)),
             *row("records", "Records", [_records(facts)]),
             *row("who_decides", "Who decides", _who_decides(request)),
         ],
@@ -226,7 +245,7 @@ def _system(system: DeploySystemView) -> DecisionLine:
     if system.said is not None:
         return line(theirs(system.said))
     if system.practice:
-        where = line("a practice copy, not your real ", theirs(system.system))
+        where = _practice_copy(system.system)
     else:
         where = _place(system.address, system.account, "not recorded")
     return line(theirs(system.system), ": ", *where, ".")
@@ -264,8 +283,11 @@ def _since_approved(
     request is for leads, such as a fix's cause. The page lists what differs from the version in
     use."""
     sent_at = facts.approval.sent_at
-    if facts.again is not None:
-        yield from map(_was_and_now, facts.again.moved)
+    listed = {system.system for system in since.systems}
+    again = () if facts.again is None else facts.again.moved
+    moved = [_was_and_now(m) for m in again if m.system not in listed]
+    if since.approved is not None:
+        yield from moved
     if facts.fix is not None:
         yield from _the_fix(facts.fix)
     if since.back_to is not None:
@@ -273,11 +295,17 @@ def _since_approved(
         then = since.back_to.approved
         yield line(goes_back, *_who_approved(then, sent_at, zone))
     approved = since.approved
+    day = "" if approved is None else _on_day(approved.at, sent_at, zone)
     if approved is None:
         yield line(NEVER_APPROVED)
+        yield from moved
+    elif since.edits == () and since.same_places and not moved:
+        which = line(f"The same as version {approved.version}, which ", *each(approved.by))
+        yield line(*which, f" approved{day}.")
     else:
         by = line(f"Since version {approved.version}, approved by ", *each(approved.by))
-        yield line(*by, f"{_on_day(approved.at, sent_at, zone)}:")
+        yield line(*by, f"{day}:")
+        yield from map(_system_since, since.systems)
         if since.edits is None:
             yield line(CANT_COMPARE.format(version=approved.version))
         else:
@@ -318,6 +346,26 @@ def _no_approver(since: Since) -> Iterable[str]:
         are = "is" if since.in_use_edits == 1 else "are"
         differences = counted(since.in_use_edits, "difference")
         yield f"{differences} from version {since.in_use} {are} on the page."
+
+
+def _system_since(since: SystemSince) -> DecisionLine:
+    now = _where(since.system, since.now, "not known")
+    if since.was is None:
+        return line(theirs(since.system), " is new: ", *now, ".")
+    was = _where(since.system, since.was, "not recorded")
+    return line(theirs(since.system), ": was ", *was, ", now ", *now, ".")
+
+
+def _where(system: str, where: Where, missing: str) -> DecisionLine:
+    if where.said is not None:
+        return line(theirs(where.said))
+    if where.practice:
+        return _practice_copy(system)
+    return _place(where.address, where.account, missing)
+
+
+def _practice_copy(system: str) -> DecisionLine:
+    return line("a practice copy, not your real ", theirs(system))
 
 
 def _was_and_now(moved: MovedSystemView) -> DecisionLine:
@@ -379,18 +427,94 @@ def _approvers(step: FixApproversView) -> DecisionLine:
     return line("“", theirs(step.step), f"” asked {before}, and now asks {after}.")
 
 
-def _risk(facts: DeployApprovalFacts) -> Iterable[DecisionLine]:
+def _risk(facts: DeployApprovalFacts, since: Since | None) -> Iterable[DecisionLine]:
+    """Every reason and every note, the new ones first. Each of the others says it was in the
+    last approved version too, and what changed around it (ADR 0074, section 2)."""
     needs, report = facts.needs, facts.report
     level = None if needs is None else needs.level
-    if needs is None or level is None:
-        yield line(NO_RISK_LEVEL)
+    reasons = [] if needs is None or level is None else [_reason(r) for r in needs.reasons]
+    notes = [_note(flag) for flag in report.flags if flag.clears == "note"]
+    yield line(NO_RISK_LEVEL if level is None else RISK[level])
+    then = None if since is None else since.risk
+    if since is None or since.approved is None or then is None:
+        yield from reasons
+        yield _not_connected(report.touches)
+        yield from notes
     else:
-        yield line(RISK[level])
-        yield from map(_reason, needs.reasons)
-    yield _not_connected(report.touches)
-    yield from (_note(flag) for flag in report.flags if flag.clears == "note")
+        version = since.approved.version
+        yield _rules_changed(then, version)
+        kept = then.reasons if reasons else ()
+        told = [*zip(reasons, kept, strict=True), *zip(notes, then.notes, strict=True)]
+        yield from (_then(said, was, version) for said, was in told if not isinstance(was, Was))
+        yield _not_connected(report.touches)
+        yield from (_then(said, was, version) for said, was in told if isinstance(was, Was))
     if level == "reads_and_reports" and report.risky == 0 and facts.approval.approvers < 2:
         yield line(NOTHING_RISKY)
+
+
+def _rules_changed(risk: RiskSince, version: int) -> DecisionLine:
+    level = LEVEL_WORDS[risk.today]
+    if risk.kept is None:
+        return line(f"Version {version}’s risk level wasn’t recorded. By today’s rules it {level}.")
+    if not risk.counts_higher:
+        return []
+    counts = level.removeprefix("is ")
+    return line(
+        f"The risk rules changed since version {version} was approved. It counts as {counts} now."
+    )
+
+
+def _then(said: DecisionLine, then: Then, version: int) -> DecisionLine:
+    match then:
+        case New():
+            return line("New: ", *said)
+        case NotKnown():
+            return said
+        case Was():
+            return line(*said, " ", *_was_there(then, version))
+
+
+def _was_there(was: Was, version: int) -> DecisionLine:
+    """Whether a risk was in the last approved version the same way. What moved and what the
+    records miss are each named, so neither reads as unchanged."""
+    moved = list(dict.fromkeys(map(_as_named, was.moved)))
+    missing = [c for c in dict.fromkeys(map(_as_named, was.unsure)) if c not in moved]
+    changed = [_part(change) for change in moved]
+    around = (
+        (was.itself, "the step itself"),
+        (was.step_before, "a step before it"),
+        (was.workflow, "the workflow"),
+    )
+    changed += [line(words) for so, words in around if so]
+    there = f"It was in version {version} too"
+    said = line(there, ", but ", *_and(changed), " changed.") if changed else line(f"{there}.")
+    if not missing:
+        return said
+    are = "is" if len(missing) == 1 else "are"
+    unsure = _and([_part(change) for change in missing])
+    return line(*said, " We can’t tell if ", *unsure, f" {are} the same.")
+
+
+def _as_named(change: Change) -> Change:
+    """Jira is one system to a reader, whichever of its two accounts a step uses."""
+    system, part = change
+    return ("Jira" if system == APPROVED_JIRA else system), part
+
+
+def _part(change: Change) -> DecisionLine:
+    system, part = change
+    if system == NO_NAME:
+        return line(f"its {part}")
+    return line(theirs(f"{system}{'’' if system.endswith('s') else '’s'}"), f" {part}")
+
+
+def _and(parts: Sequence[DecisionLine]) -> DecisionLine:
+    said: list[str | DecisionPiece] = []
+    for at, part in enumerate(parts):
+        if at:
+            said.append(" and " if at == len(parts) - 1 else ", ")
+        said.extend(part)
+    return line(*said)
 
 
 def _reason(reason: RiskReasonView) -> DecisionLine:

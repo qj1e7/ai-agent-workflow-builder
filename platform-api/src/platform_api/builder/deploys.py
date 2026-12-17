@@ -1256,9 +1256,17 @@ class Deploys:
             row = await (await conn.execute(query, (deploy.use_case_id, value))).fetchone()
         return None if row is None else row["document"]
 
-    async def _describe(self, document: Mapping[str, Any]) -> Described:
+    async def report_of(self, document: Mapping[str, Any]) -> WorkflowReport:
+        """A version's report by today's rules."""
         cards = {c.card_id: c for c in await self._cards.list()}
-        report = workflow_report(SetUp("n8n", document, cards), await self._rules.todays_rules())
+        return workflow_report(SetUp("n8n", document, cards), await self._rules.todays_rules())
+
+    async def settings_only(self) -> frozenset[str]:
+        """Each system whose new key nothing notes (`Systems.settings_only`)."""
+        return await self._systems.settings_only()
+
+    async def _describe(self, document: Mapping[str, Any]) -> Described:
+        report = await self.report_of(document)
         writes = described_writes(document, report)
         ours = {w.block for w in writes if w.ours}
         named = (
@@ -2077,6 +2085,16 @@ def tell_connectors(described: Described | None, savers: Mapping[str, UserId]) -
     nones = [p for p in described.systems if p.system in TELL_SYSTEMS and p.address == TELL_NONE]
     found = {p.first.by for p in nones if p.first is not None and p.first.by is not None}
     return frozenset(found | {savers[p.system] for p in nones if p.system in savers})
+
+
+def tell_mark(place: SystemPlace) -> str | None:
+    """The flow a Tell's place goes by, or TELL_NONE when it goes by none. None when the record
+    names a place that is no flow, as one from before ADR 0063 may."""
+    if (named := flow_of(place)) is not None:
+        return named
+    if place.first is not None:
+        return place.first.mark
+    return TELL_NONE if place.address == TELL_NONE else None
 
 
 def tell_words(place: SystemPlace) -> str:

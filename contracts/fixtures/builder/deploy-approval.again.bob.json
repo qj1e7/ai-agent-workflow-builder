@@ -639,6 +639,20 @@
         "lines": [
           [
             {
+              "text": "Since version 1, approved by ",
+              "ours": true
+            },
+            {
+              "text": "Bob",
+              "ours": false
+            },
+            {
+              "text": " on 12 Oct:",
+              "ours": true
+            }
+          ],
+          [
+            {
               "text": "Jira",
               "ours": false
             },
@@ -676,20 +690,6 @@
             },
             {
               "text": ".",
-              "ours": true
-            }
-          ],
-          [
-            {
-              "text": "Since version 1, approved by ",
-              "ours": true
-            },
-            {
-              "text": "Bob",
-              "ours": false
-            },
-            {
-              "text": " on 12 Oct:",
               "ours": true
             }
           ],

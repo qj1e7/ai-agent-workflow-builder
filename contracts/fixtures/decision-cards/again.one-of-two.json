@@ -142,6 +142,20 @@
       "lines": [
         [
           {
+            "text": "Since version 1, approved by ",
+            "ours": true
+          },
+          {
+            "text": "Bob",
+            "ours": false
+          },
+          {
+            "text": " on 12 Oct:",
+            "ours": true
+          }
+        ],
+        [
+          {
             "text": "Jira",
             "ours": false
           },
@@ -184,20 +198,6 @@
         ],
         [
           {
-            "text": "Since version 1, approved by ",
-            "ours": true
-          },
-          {
-            "text": "Bob",
-            "ours": false
-          },
-          {
-            "text": " on 12 Oct:",
-            "ours": true
-          }
-        ],
-        [
-          {
             "text": "The workflow itself didn\u2019t change.",
             "ours": false
           }
@@ -224,7 +224,15 @@
             "ours": false
           },
           {
-            "text": "\u201d deletes something.",
+            "text": "\u201d deletes something. It was in version 1 too, but ",
+            "ours": true
+          },
+          {
+            "text": "Jira\u2019s",
+            "ours": false
+          },
+          {
+            "text": " address changed.",
             "ours": true
           }
         ]
