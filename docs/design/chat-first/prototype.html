@@ -1129,6 +1129,14 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .dchips button { background: var(--sunk); border-color: transparent; }
 .dchips button[aria-expanded="true"] { border-color: var(--ink); }
 .dchips .dk { color: var(--text-2); font-weight: 400; margin-inline-end: 4px; }
+.use { display: grid; gap: 12px; }
+.use-bar { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 8px 24px; }
+.use-bar p { flex: 1 1 360px; max-width: 64ch; }
+.use-bar select { font: inherit; font-weight: 600; padding: 6px 8px; border: 1.5px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); min-height: 36px; }
+.use .wtbl th.num, .use .wtbl td.num { text-align: end; font-variant-numeric: tabular-nums; }
+.use .wtbl td.num .s { display: block; font-size: var(--fs-small); color: var(--text-2); }
+.use .wtbl tfoot td, .use .wtbl tfoot th { padding: 14px 16px; font-size: var(--fs-body); font-weight: 700; color: var(--ink); background: var(--subtle); border-top: 1px solid var(--line); border-bottom: 0; }
+.use .wtbl tfoot .s { font-weight: 400; }
 .rows.defs li { grid-template-columns: minmax(0, 1fr) auto auto; }
 .rows.defs .pick { grid-column: 1 / -1; padding-bottom: 4px; }
 .rows.defs .askf { grid-column: 1 / -1; padding-bottom: 4px; }
@@ -1262,6 +1270,7 @@ label.ap-opt { cursor: pointer; }
     <div class="ctl"><span class="lbl" id="prac-l">Practice copies</span><div class="seg" id="pracSeg" role="group" aria-labelledby="prac-l"><button type="button" data-prac="answer">Answer</button><button type="button" data-prac="silent">No answer</button><button type="button" data-prac="untried">A step not run</button></div></div>
     <div class="ctl"><span class="lbl" id="drift-l">Changed outside</span><div class="seg" id="driftSeg" role="group" aria-labelledby="drift-l"><button type="button" data-drift="off">No</button><button type="button" data-drift="on">Yes</button></div></div>
     <div class="ctl"><span class="lbl" id="env-l">Environment</span><div class="seg" id="envSeg" role="group" aria-labelledby="env-l"><button type="button" data-env="test">Test, Act as on</button><button type="button" data-env="prod">Production</button></div></div>
+    <div class="ctl"><span class="lbl" id="use-l">AI calls</span><div class="seg" id="useSeg" role="group" aria-labelledby="use-l"><button type="button" data-use="on">Counted</button><button type="button" data-use="quiet">No answer</button><button type="button" data-use="off">Not counted here</button></div></div>
     <div class="ctl"><span class="lbl" id="apv-l">Approval</span><div class="seg" id="apvSeg" role="group" aria-labelledby="apv-l"><button type="button" data-apv="always">Always ask</button><button type="button" data-apv="risk">Ask by risk</button><button type="button" data-apv="off">Off</button></div><button class="btn ghost sm" id="erinOk" type="button" disabled>Erin confirms</button></div>
     <div class="ctl"><span class="lbl" id="two-l">Two Approvers</span><div class="seg" id="twoSeg" role="group" aria-labelledby="two-l"><button type="button" data-two="bob">Bob first</button><button type="button" data-two="dan">Dan first</button><button type="button" data-two="few">Only Bob can</button></div><button class="btn ghost sm" id="danOk" type="button" disabled>Dan approves</button></div>
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
@@ -1357,6 +1366,16 @@ label.ap-opt { cursor: pointer; }
     </ul>
   </section>
 
+  <section class="read" aria-labelledby="h-use">
+    <h2 id="h-use">AI usage, 17 Dec 2026 (#520)</h2>
+    <ul>
+      <li>As Alice, an Admin, open Settings, Advanced. AI usage sits between the AI model and Team defaults: one table with a month picker. Bob doesn’t see it.</li>
+      <li>Pick November 2026. One model has no price, so its calls read “Cost not known for 12 calls”, never US$0.00. The lines under the table say why, and which day the numbers start.</li>
+      <li>The Planner’s chat has its own line, since most chats happen before a workflow exists. So have the calls that check the Planner’s answers.</li>
+      <li>Set “AI calls” to No answer or Not counted here to see the other two states. With no answer, the month picker stays, so another month can be picked.</li>
+    </ul>
+  </section>
+
   <section class="read" aria-labelledby="h-tour">
     <h2 id="h-tour">Help and tour, 17 Dec 2026 (issue #519)</h2>
     <ul>
@@ -1384,7 +1403,7 @@ label.ap-opt { cursor: pointer; }
     <p class="muted small">The same lines in the app, in the app’s practice Teams drawer and in the Teams channel. Press a button on a card, or pick a state. The drawer in the window above draws its cards the same way.</p>
     <div class="demo">
       <div class="ctl"><span class="lbl" id="dck-l">Asks about</span><div class="seg" id="dcKind" role="group" aria-labelledby="dck-l"><button type="button" data-dck="deploy">A deploy to live</button><button type="button" data-dck="run">A run’s approval step</button></div></div>
-      <div class="ctl"><span class="lbl" id="dcs-l">State</span><div class="seg" id="dcState" role="group" aria-labelledby="dcs-l"><button type="button" data-dcs="waiting">Waiting</button><button type="button" data-dcs="reminder">Reminder</button><button type="button" data-dcs="first">One of two approved</button><button type="button" data-dcs="approved">Approved</button><button type="button" data-dcs="refused">Refused</button><button type="button" data-dcs="expired">Expired</button><button type="button" data-dcs="old">Already answered</button></div></div>
+      <div class="ctl"><span class="lbl" id="dcs-l">State</span><div class="seg" id="dcState" role="group" aria-labelledby="dcs-l"><button type="button" data-dcs="waiting">Waiting</button><button type="button" data-dcs="reminder">Reminder</button><button type="button" data-dcs="last">Last reminder</button><button type="button" data-dcs="first">One of two approved</button><button type="button" data-dcs="approved">Approved</button><button type="button" data-dcs="refused">Refused</button><button type="button" data-dcs="expired">Expired</button><button type="button" data-dcs="old">Already answered</button></div></div>
     </div>
     <div class="cols" id="dcCols"></div>
     <ul>
@@ -1412,11 +1431,11 @@ label.ap-opt { cursor: pointer; }
   </section>
 
   <section class="read" aria-labelledby="h-nb">
-    <h2 id="h-nb">When nobody answers, 17 Dec 2026 (ADR 0076, not built yet)</h2>
+    <h2 id="h-nb">When nobody answers, 17 Dec 2026 (ADR 0076, the reminders built, the settings not yet)</h2>
     <ul>
       <li>Open Settings, People as Alice. “When nobody answers” sits under the approval choices. Pick when the first reminder goes, and tick who is a backup Approver.</li>
       <li>As Bob, who isn’t an Admin, it only says what is set.</li>
-      <li>With “State” above on “Reminder”, the same card comes again with one line more. “Expired” is what it says when time runs out: nothing went live.</li>
+      <li>With “State” above on “Reminder” or “Last reminder”, the same card comes again as a new message. Its first lines say it still waits and who can decide it. A reminder only opens the request. The card that asked keeps its buttons. “Expired” is what it says when time runs out: nothing went live.</li>
     </ul>
   </section>
 
@@ -3342,6 +3361,7 @@ function refresh() {
   set('n-watch', String(softIds().length));
   set('n-needs', needs().length ? String(needs().length) : '');
   patchHtml('conns', connHTML());
+  patchHtml('usage', usageHTML());
   patchHtml('defs', defsHTML());
   patchHtml('apprset', apprSetHTML());
   patchHtml('nobody', nobodyHTML());
@@ -4130,8 +4150,8 @@ function turnOn(c) {
 const andList = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || 'nothing');
 /* A deploy card in Teams. The Approver's own chat has Approve and deploy, which isn't built and waits for the team lead (ADR 0077, proposed). The channel has Open in AI Workflow Builder only, so nobody decides in front of the team (ADR 0061). */
 /* One decision card (ADR 0075). Every place draws these lines in this order, and none writes a sentence of its own. `acts` are the buttons this person has in this place. */
-function dcHTML({ title, pill, by, lines, ai, now, ok, meta }, acts = '', attrs = '') {
-  return `<article class="dc" aria-label="${esc(title)}" ${attrs}>${meta ? `<p class="meta"><b>AI Workflow Builder</b> · ${meta}</p>` : ''}<div class="dc-h"><b>${title}</b><span class="pill" data-s="${pill[1]}">${pill[0]}</span></div><p class="small muted dc-by">${by}</p>
+function dcHTML({ title, pill, by, lines, ai, now, ok, meta, again }, acts = '', attrs = '') {
+  return `<article class="dc" aria-label="${esc(title)}" ${attrs}>${meta ? `<p class="meta"><b>AI Workflow Builder</b> · ${meta}</p>` : ''}${again ? `<p class="dc-now" tabindex="-1">${again[0]}</p><p class="small dc-by">${again[1]}</p>` : ''}<div class="dc-h"><b>${title}</b><span class="pill" data-s="${pill[1]}">${pill[0]}</span></div><p class="small muted dc-by">${by}</p>
   <dl class="dc-l">${lines.filter(([, v]) => v).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${ai ? `<div class="dc-ai"><b>AI summary, to help you read</b>${ai}</div>` : ''}${now ? `<p class="dc-now" tabindex="-1"${ok ? ' data-s="ok"' : ''}>${now}</p>` : ''}${acts ? `<div class="c-act">${acts}</div>` : ''}</article>`;
 }
 const DC_PILL = { wait: ['Waiting for approval', 'wait'], ok: ['Approved', 'ok'], no: ['Declined', 'err'], off: ['Ended', 'idle'] };
@@ -5689,6 +5709,45 @@ function defsHTML() {
   <ul class="rows defs">${rows}</ul>
   ${DEFLOG.length ? `<section class="pv-sec" style="margin-top: 24px"><h4>${nw('Changes')}</h4><ul class="rows">${[...DEFLOG].reverse().map((x) => `<li><span><b>${nw('Records before an Approver is asked')}</b><span class="s">${nw(`Moved to ${x.to} records. By ${x.by}, ${x.at}.`)}</span></span><span></span><span></span></li>`).join('')}<li><span><b>${nw('Records before an Approver is asked')}</b><span class="s">${nw('20 records, since the platform was set up.')}</span></span><span></span><span></span></li></ul></section>` : ''}`;
 }
+/* ----- AI usage (#520, 17 Dec 2026): counts and sums from Langfuse, one table a month, for an Admin ----- */
+let USE = 'on';
+let USEM = '2026-12';
+const USE_MONTHS = { '2026-12': 'December 2026, so far', '2026-11': 'November 2026' };
+const USE_ROWS = {
+  '2026-12': [
+    { n: 'FastAPI release check', wf: 'fastapi', calls: 34, tin: '212K', tout: '18K', cost: '0.60' },
+    { n: 'React release check', wf: 'react', calls: 17, tin: '96K', tout: '8.1K', cost: '0.27' },
+    { n: 'Planner chat', calls: 128, tin: '1.1M', tout: '61K', cost: '2.81' },
+    { n: 'Checking the Planner’s answers', calls: 74, tin: '81K', tout: '22K', cost: '0.77' },
+    { n: 'All AI calls counted', total: true, calls: 253, tin: '1.5M', tout: '109K', cost: '4.45' },
+  ],
+  '2026-11': [
+    { n: 'FastAPI release check', wf: 'fastapi', calls: 21, tin: '131K', tout: '11K', cost: '0.37' },
+    { n: 'React release check', wf: 'react', calls: 12, tin: '67K', tout: '5.7K', miss: 12 },
+    { n: 'Planner chat', calls: 64, tin: '540K', tout: '30K', cost: '1.38' },
+    { n: 'Checking the Planner’s answers', calls: 31, tin: '34K', tout: '9.3K', cost: '0.32' },
+    { n: 'Not tied to a workflow', calls: 2, tin: '9.4K', tout: '800', cost: '0.03' },
+    { n: 'All AI calls counted', total: true, calls: 130, tin: '781K', tout: '57K', cost: '2.10', miss: 12 },
+  ],
+};
+const USE_NOT = ['AI blocks n8n runs itself', 'Prompt experiments the team runs inside Langfuse', 'Drafting, explaining, practising or fixing a workflow, the Software watchlist’s summaries, and model tests, from before this page was added'];
+function usageHTML() {
+  if (!canEdit()) return '';
+  const head = `<h4 class="sec-title">${nw('AI usage')}</h4>`;
+  if (USE === 'off') return `<section class="use">${head}<p>${nw('AI calls aren’t counted on this platform. The team that runs the platform can turn this on.')}</p></section>`;
+  const bar = `<div class="use-bar"><p class="muted">${nw('What AI calls cost each month, in US dollars. Costs are estimates from list prices, not the bill.')}</p><label class="field">Month<select data-usemonth>${Object.entries(USE_MONTHS).map(([k, v]) => `<option value="${k}"${k === USEM ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>`;
+  if (USE === 'quiet') return `<section class="use">${head}${bar}<p class="s bad" role="alert">${nw('The platform couldn’t read the AI calls just now, because Langfuse, which records them, didn’t answer.')}</p><p><button class="btn sm" type="button" data-useagain>Try again</button></p></section>`;
+  const cost = (r) => `${r.cost ? `US$${r.cost}` : ''}${r.miss ? `<span class="s">${nw(`Cost not known for ${r.miss} calls`)}</span>` : ''}`;
+  const cells = (r) => `<td class="num">${r.calls}</td><td class="num">${r.tin}</td><td class="num">${r.tout}</td><td class="num">${cost(r)}</td>`;
+  const rows = USE_ROWS[USEM];
+  return `<section class="use">${head}
+  ${bar}
+  <table class="wtbl"><caption class="vh">AI usage, ${USE_MONTHS[USEM]}</caption><thead><tr><th scope="col">Workflow</th><th scope="col" class="num">${nw('AI calls')}</th><th scope="col" class="num">${nw('Tokens in')}</th><th scope="col" class="num">${nw('Tokens out')}</th><th scope="col" class="num">${nw('Estimated cost')}</th></tr></thead>
+  <tbody>${rows.filter((r) => !r.total).map((r) => `<tr><td>${r.wf ? `<button class="wr-name" type="button" data-open="wf:${r.wf}">${r.n}</button>` : nw(r.n)}</td>${cells(r)}</tr>`).join('')}</tbody>
+  <tfoot>${rows.filter((r) => r.total).map((r) => `<tr><th scope="row">${nw(r.n)}</th>${cells(r)}</tr>`).join('')}</tfoot></table>
+  ${USEM === '2026-11' ? `<p class="small">${nw('Langfuse had no price for azure_ai/claude-haiku-5-5 when these calls were made. Once the team that runs the platform adds one, new calls show a cost.')}</p><p class="small">${nw('Langfuse has no calls from before 14 November 2026.')}</p>` : ''}
+  <details class="d-fold"><summary>${nw('Some AI calls aren’t counted yet')}</summary><ul>${USE_NOT.map((x) => `<li>${nw(x)}</li>`).join('')}</ul></details></section>`;
+}
 /* When nobody answers (ADR 0076): when the first reminder goes, and which Approvers are asked only then. An Admin changes both. */
 const NB_AFTER = ['2 working hours', '4 working hours', '1 working day'];
 let NB = { after: NB_AFTER[1], backups: ['Dan'], said: '' };
@@ -5708,7 +5767,7 @@ function settingsView() {
   const t = STABS()[tab];
   const body = t === 'Connections' ? '<div data-live="conns"></div>'
     : t === 'People' ? `<p class="muted">${nw('In the app, people and roles stay as they are today.')}</p><div data-live="apprset"></div><div data-live="nobody"></div>`
-      : `<p class="muted">${nw('In the app, the AI model stays as it is today.')}</p><div data-live="defs"></div>`;
+      : `<p class="muted">${nw('In the app, the AI model stays as it is today.')}</p><div data-live="usage"></div><div data-live="defs"></div>`;
   return `<div class="pv"><div class="pg-head"><h3 class="page-title">Settings</h3></div>
   <div class="tabs" role="tablist" aria-label="Settings">${STABS().map((x, i) => `<button type="button" role="tab" id="stab${i}" aria-selected="${tab === i}" aria-controls="stabp" tabindex="${tab === i ? 0 : -1}" data-stab="${i}">${nw(x)}</button>`).join('')}</div>
   <div role="tabpanel" id="stabp" aria-labelledby="stab${tab}" class="pv">${body}</div></div>`;
@@ -6483,6 +6542,7 @@ app.addEventListener('click', (e) => {
   if (pick('[data-apget]')) { apGet(); vis('[data-apget]')?.focus(); return; }
   if (pick('[data-apkeep]')) { APPR.pick = null; refresh(); vis(`[data-appick="${APPR.choice}"]`)?.focus(); return; }
   if (pick('[data-apgo]')) { W.stab = STABS().indexOf('People'); quiet(railGo('settings')); return; }
+  if (pick('[data-useagain]')) { setUse('on'); return; }
   if (pick('[data-defchg]')) { const id = pick('[data-defchg]').dataset.defchg; DEFED = DEFED === id ? null : id; refresh(); vis(`[data-defchg="${id}"]`)?.focus(); return; }
   if (pick('[data-defset]')) { const [id, v] = pick('[data-defset]').dataset.defset.split('|'); DEF[id] = v; DEFED = null; refresh(); vis(`[data-defchg="${id}"]`)?.focus(); return; }
   if (pick('[data-dtype]')) { const d = W.dw[pick('[data-dtype]').dataset.dtype]; d.typing = true; refresh(); vis(`[data-dtf="${d.key}"] input`)?.focus(); return; }
@@ -6596,6 +6656,7 @@ app.addEventListener('change', (e) => {
   if (t.id === 'nxDay') setDay(t.value);
   if (t.id === 'sdDay') W.sd.day = t.value || null;
   if (t.id === 'sdTime') W.sd.time = t.value;
+  if (t.dataset.usemonth !== undefined) { USEM = t.value; refresh(); vis('[data-usemonth]')?.focus(); }
   if (t.dataset.then) { W.drafts[t.dataset.then].then = t.value; patchParts(t.closest('[data-parts]')); $(`[data-then="${t.dataset.then}"]`)?.focus(); }
 });
 app.addEventListener('keydown', (e) => {
@@ -6633,6 +6694,9 @@ $('#sbxSeg').addEventListener('click', (e) => { const b = e.target.closest('butt
 $('#pracSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; PRAC = b.dataset.prac; press($('#pracSeg'), 'data-prac', PRAC); });
 press($('#pracSeg'), 'data-prac', PRAC);
 $('#driftSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDrift(b.dataset.drift === 'on'); });
+function setUse(v) { USE = v; press($('#useSeg'), 'data-use', v); refresh(); }
+$('#useSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setUse(b.dataset.use); });
+press($('#useSeg'), 'data-use', 'on');
 $('#apvSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.apv !== APPR.choice) setAppr(b.dataset.apv); });
 $('#erinOk').addEventListener('click', () => { if (APPR.wait) { const to = APPR.wait; setAppr(to); toast(to === 'off' ? 'Erin confirmed it. Approval is off.' : 'Erin confirmed it. Ask by risk is in use.'); } });
 app.addEventListener('change', (e) => {
@@ -6659,7 +6723,8 @@ const DC_FACTS = {
 };
 const DC_NOW = {
   waiting: () => ['wait', ''],
-  reminder: () => ['wait', 'Still waiting for an Approver'],
+  reminder: () => ['wait', ''],
+  last: () => ['wait', ''],
   first: () => ['wait', 'Dan approved it first, at 11:05. It needs a second Approver.'],
   mine: () => ['wait', 'Bob approved it first, at 11:20. It needs a second Approver.'],
   approved: (f) => ['ok', `Approved by Dan at 11:05 and Bob at 11:20. ${f.then}`],
@@ -6667,10 +6732,12 @@ const DC_NOW = {
   expired: (f) => ['off', `Nobody answered in time. ${f.none}`],
   old: () => ['ok', 'Dan approved this at 11:05, and Erin at 11:12. Your press changed nothing.'],
 };
+/* A reminder is a message of its own above the same card: why it comes again, and who may decide (ADR 0076). The app's page doesn't change. */
+const DC_AGAIN = { reminder: 'Still waiting for an Approver.', last: 'Still waiting for an Approver. This ends tomorrow at 10:00.' };
 function dcBoard() {
   const f = DC_FACTS[DCS.kind];
   const [tone, now] = DC_NOW[DCS.state](f);
-  const open = ['waiting', 'reminder', 'first'].includes(DCS.state);
+  const open = ['waiting', 'reminder', 'last', 'first'].includes(DCS.state);
   const run = DCS.kind === 'run';
   const ended = !open && DCS.state !== 'mine';
   const card = { ...f, pill: DC_PILL[tone], ok: tone === 'ok', now, lines: [...f.lines, ['Approvers', `${DC_TWO} ${dcCant('Alice')}`], ['Ends', ended ? '' : `Wednesday at 10:00. If nobody answers, ${f.ends}`]] };
@@ -6678,12 +6745,13 @@ function dcBoard() {
   const link = (ghost) => dcBtn('data-dcopen', DC_OPEN, ghost);
   const yes = open ? dcBtn('data-dcyes', word) : '';
   const no = open ? dcBtn('data-dcno', 'Decline', true) : '';
-  const meta = { reminder: 'Monday 14:00' }[DCS.state] || 'Monday 10:00';
+  const meta = { reminder: 'Monday 14:00', last: 'Tuesday 15:00' }[DCS.state] || 'Monday 10:00';
+  const again = DC_AGAIN[DCS.state] && [DC_AGAIN[DCS.state], 'Bob or Dan can decide it.'];
   const cols = (l) => l.map(([h, c]) => `<div class="col"><h3>${h}</h3>${c}</div>`).join('');
   $('#dcCols').innerHTML = cols([
     ['In the app', dcHTML(card, `${yes}${no}`)],
-    ['The app’s practice Teams drawer', dcHTML({ ...card, meta }, run ? `${yes}${no}${link(open)}` : link(false))],
-    ['The channel in Teams', dcHTML({ ...card, meta }, link(false))],
+    ['The app’s practice Teams drawer', dcHTML({ ...card, meta, again }, run && !again ? `${yes}${no}${link(open)}` : link(false))],
+    ['The channel in Teams', dcHTML({ ...card, meta, again }, link(false))],
   ]);
   $('#ocCols').innerHTML = cols([['Bob’s own chat in Teams', dcHTML({ ...card, meta }, run ? link(false) : `${yes}${link(open)}`)]]);
   press($('#dcKind'), 'data-dck', DCS.kind);

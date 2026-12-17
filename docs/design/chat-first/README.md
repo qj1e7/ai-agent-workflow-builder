@@ -87,7 +87,7 @@ An approval request says the same lines in the same order in the app, in the app
 | State | What the card says | Buttons |
 |---|---|---|
 | Waiting | "Waiting for approval", as its tag | As the list below says |
-| Reminder | "Still waiting for an Approver" | The same |
+| Reminder | Above the title: "Still waiting for an Approver." and "Bob or Dan can decide it." The last one adds "This ends tomorrow at 10:00." | Only "Open in AI Workflow Builder". The message that asked keeps its own |
 | One of two approved | "Dan approved it first, at 11:05. It needs a second Approver." | The same, for the second Approver |
 | Approved | Who approved, when, and what became of it | None |
 | Refused | Who declined, when, why, and that nothing went live | None |
@@ -101,7 +101,12 @@ Where to click: the first board under the app window. Press a button on one card
 
 ## When nobody answers, 17 Dec 2026 (ADR 0076)
 
-Status: **accepted, not built yet.** Settings, People has "Remind after" and "Backup Approvers". An Admin changes them, and everyone else reads one sentence that says what is set. When one Admin marks a backup, the other Admins are told.
+Status: **accepted. The two reminders are built. The settings and the backup aren't yet.**
+
+- **A reminder is a new message,** in the Teams channel and in the practice drawer. It is the request's own card with two lines above the title, because Teams folds a long card: why it comes again, and who may decide.
+- **The run's log** says "Reminded Bob and Dan that the approval request still waits."
+
+Settings, People has "Remind after" and "Backup Approvers". An Admin changes them, and everyone else reads one sentence that says what is set. When one Admin marks a backup, the other Admins are told.
 
 Where to click: open Settings, People as Alice and then as Bob.
 
@@ -981,6 +986,19 @@ The round initial at the foot of the rail opens a menu: your name and roles, the
 Act as and the Admin role wait for ADR 0069 to be accepted. Until then this is only a sketch.
 
 New words: "Act as", "Back to me", "Acting as Bob, Approver.", "My notifications", "Help and tour", "Operator and Admin".
+
+## AI usage in Settings, 17 Dec 2026 (#520)
+
+An Admin reads how many AI calls each workflow made in a month, and about what they cost. It is a section on Settings, Advanced, between AI model and Team defaults. Operators and Approvers don't see it. `docs/design/ai-usage-page.md` says where the numbers come from and why the section sits there.
+
+- **One table, one month picker.** Workflows come first, the dearest on top. Then the Planner's chat, the calls that check the Planner's answers, and any calls not tied to a workflow, such as drafting one, each on a line of its own, and the total.
+- **A cost is an estimate.** It is in US dollars, from list prices, and the line above the table says so. A call with no cost reads "Cost not known for 12 calls", never US$0.00. The line under the table names the model with no price.
+- **What isn't counted.** "Some AI calls aren't counted yet" opens a short list: AI blocks n8n runs itself, prompt experiments the team runs inside Langfuse, and the calls that left no record before this page was added.
+- **No numbers.** When Langfuse doesn't answer, the section says so with Try again. The month picker stays, so another month can be picked. When the platform doesn't count AI calls, it says that, with no table and no zero.
+
+Where to click: as Alice, Settings, Advanced. Pick November 2026 for the call with no price and the day the numbers start. Set "AI calls" to No answer or Not counted here for the other two states.
+
+New words: "AI usage", "What AI calls cost each month, in US dollars. Costs are estimates from list prices, not the bill.", "Month", "December 2026, so far", "AI calls", "Tokens in", "Tokens out", "Estimated cost", "Planner chat", "Checking the Planner's answers", "Not tied to a workflow", "All AI calls counted", "Cost not known for 12 calls", "Langfuse had no price for azure_ai/claude-haiku-5-5 when these calls were made. Once the team that runs the platform adds one, new calls show a cost.", "3 calls failed, and Langfuse gives a failed call no cost.", "Under US$0.01", "Deleted" beside a deleted workflow, "No AI calls counted in December 2026 yet.", "Langfuse has no calls from before 14 November 2026.", "Some AI calls aren't counted yet" and its list, "The platform couldn't read the AI calls just now, because Langfuse, which records them, didn't answer." and "AI calls aren't counted on this platform. The team that runs the platform can turn this on."
 
 ## Help and tour, 17 Dec 2026 (issue #519)
 

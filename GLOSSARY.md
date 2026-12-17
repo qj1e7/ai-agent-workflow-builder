@@ -490,7 +490,7 @@ An Approver whom an Admin marks to be asked only when nobody else has answered. 
 _Avoid_: Deputy, delegate, stand-in
 
 **Reminder**:
-A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076, not built yet).
+A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076). At most two for each step: one after 4 working hours, and one when 4 working hours are left.
 _Avoid_: Nudge, chaser, escalation
 
 **Expired request**:
@@ -588,6 +588,10 @@ _Avoid_: Pod, node
 **Trace**:
 The record of one Planner turn, one agent run or one other job a model did, such as drafting a workflow, kept 60 days in Langfuse, which we host ourselves (ADR 0050). It names the person only by a pseudonymous id. Only a turn's and a run's trace holds words.
 _Avoid_: Log (the activity log is a different record), transcript
+
+**AI usage**:
+The AI calls each workflow made in a month, with their tokens and estimated cost, on Settings, Advanced, for an Admin. The Planner's chat and the judge's calls have lines of their own. Langfuse counts them from the traces, and the platform only reads the numbers. A cost is an estimate in US dollars from list prices, and a call with no known cost is counted as such, never as 0.
+_Avoid_: AI bill, AI spend (some AI calls have no trace, so it is never all of them)
 
 **Rating**:
 The thumbs up or down a person gives a Planner answer on Home. It is stored on the answer's trace and nowhere else.

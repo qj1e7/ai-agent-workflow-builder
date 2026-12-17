@@ -3,6 +3,7 @@ import shutil
 from pathlib import Path
 
 from platform_api.app import create_app
+from platform_api.contracts.ai_usage_stories import ai_usage_fixtures
 from platform_api.contracts.cards_stories import card_fixtures
 from platform_api.contracts.change_stories import change_fixtures
 from platform_api.contracts.decision_card_stories import decision_card_fixtures
@@ -81,6 +82,7 @@ def write_all(root: Path) -> list[Path]:
         **n8n_wait_fixtures(),
         **live_check_fixtures(),
         **settings_fixtures(),
+        **ai_usage_fixtures(),
         **watchlist_fixtures(),
         **watchlist_run_fixtures(),
         **card_fixtures(),

@@ -229,6 +229,8 @@
             "approval_announced": "#/components/schemas/ApprovalAnnounced",
             "approval_decided": "#/components/schemas/ApprovalDecided",
             "approval_outcome_not_posted": "#/components/schemas/ApprovalOutcomeNotPosted",
+            "approval_reminded": "#/components/schemas/ApprovalReminded",
+            "approval_reminder_failed": "#/components/schemas/ApprovalReminderFailed",
             "approval_requested": "#/components/schemas/ApprovalRequested",
             "execution_linked": "#/components/schemas/ExecutionLinked",
             "execution_resumed": "#/components/schemas/ExecutionResumed",
@@ -309,6 +311,12 @@
           },
           {
             "$ref": "#/components/schemas/ApprovalDecided"
+          },
+          {
+            "$ref": "#/components/schemas/ApprovalReminded"
+          },
+          {
+            "$ref": "#/components/schemas/ApprovalReminderFailed"
           },
           {
             "$ref": "#/components/schemas/ApprovalOutcomeNotPosted"
@@ -1531,6 +1539,168 @@
         "title": "AiSummary",
         "type": "object"
       },
+      "AiUsageCounted": {
+        "additionalProperties": false,
+        "properties": {
+          "failed_without_cost": {
+            "description": "Failed calls, which Langfuse gives no cost.",
+            "title": "Failed Without Cost",
+            "type": "integer"
+          },
+          "judge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The calls of the judge, the model that scores the Planner's answers."
+          },
+          "models_without_price": {
+            "description": "Models Langfuse had no price for when this month's calls were made.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Models Without Price",
+            "type": "array"
+          },
+          "month": {
+            "description": "YYYY-MM, in the team's time zone.",
+            "title": "Month",
+            "type": "string"
+          },
+          "months": {
+            "description": "The months that may be picked, newest first, so the first is this month.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "no_calls_before": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day Langfuse's calls start, when the month began before it.",
+            "title": "No Calls Before"
+          },
+          "planner_chat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "so_far": {
+            "description": "The month is still going.",
+            "title": "So Far",
+            "type": "boolean"
+          },
+          "state": {
+            "const": "counted",
+            "default": "counted",
+            "title": "State",
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/UsageOut"
+          },
+          "untied": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Calls that are neither the Planner's chat nor of a workflow the platform knows."
+          },
+          "workflows": {
+            "description": "The dearest first.",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowUsageOut"
+            },
+            "title": "Workflows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "so_far",
+          "months",
+          "workflows",
+          "planner_chat",
+          "judge",
+          "untied",
+          "total",
+          "models_without_price",
+          "failed_without_cost",
+          "no_calls_before"
+        ],
+        "title": "AiUsageCounted",
+        "type": "object"
+      },
+      "AiUsageNotCounted": {
+        "additionalProperties": false,
+        "description": "Langfuse isn't set up here, so nothing records the platform's AI calls.",
+        "properties": {
+          "state": {
+            "const": "not_counted",
+            "default": "not_counted",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "title": "AiUsageNotCounted",
+        "type": "object"
+      },
+      "AiUsageNotRead": {
+        "additionalProperties": false,
+        "description": "Langfuse didn't answer.",
+        "properties": {
+          "state": {
+            "const": "not_read",
+            "default": "not_read",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "title": "AiUsageNotRead",
+        "type": "object"
+      },
+      "AiUsageOut": {
+        "discriminator": {
+          "mapping": {
+            "counted": "#/components/schemas/AiUsageCounted",
+            "not_counted": "#/components/schemas/AiUsageNotCounted",
+            "not_read": "#/components/schemas/AiUsageNotRead"
+          },
+          "propertyName": "state"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AiUsageCounted"
+          },
+          {
+            "$ref": "#/components/schemas/AiUsageNotCounted"
+          },
+          {
+            "$ref": "#/components/schemas/AiUsageNotRead"
+          }
+        ]
+      },
       "AnswerIn": {
         "additionalProperties": false,
         "properties": {
@@ -2358,6 +2528,163 @@
           "steps"
         ],
         "title": "ApprovalRef",
+        "type": "object"
+      },
+      "ApprovalReminded": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ApprovalRemindedData"
+          },
+          "kind": {
+            "const": "approval_reminded",
+            "default": "approval_reminded",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "ApprovalReminded",
+        "type": "object"
+      },
+      "ApprovalRemindedData": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "sent_to": {
+            "description": "Who it named: everyone who could decide the step as it went.",
+            "items": {
+              "$ref": "#/components/schemas/ApproverRef"
+            },
+            "title": "Sent To",
+            "type": "array"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_id",
+          "step",
+          "channel",
+          "link",
+          "sent_to"
+        ],
+        "title": "ApprovalRemindedData",
+        "type": "object"
+      },
+      "ApprovalReminderFailed": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ApprovalReminderFailedData"
+          },
+          "kind": {
+            "const": "approval_reminder_failed",
+            "default": "approval_reminder_failed",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "ApprovalReminderFailed",
+        "type": "object"
+      },
+      "ApprovalReminderFailedData": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_id",
+          "step",
+          "channel",
+          "message"
+        ],
+        "title": "ApprovalReminderFailedData",
         "type": "object"
       },
       "ApprovalRequested": {
@@ -21714,6 +22041,49 @@
         "title": "UndoIn",
         "type": "object"
       },
+      "UsageOut": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "calls_without_cost": {
+            "description": "How many of the calls have no known cost.",
+            "title": "Calls Without Cost",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An estimate in US dollars, from the list prices Langfuse holds. Null when Langfuse worked out no cost for any of the calls, which is never a cost of 0.",
+            "title": "Cost Usd"
+          },
+          "tokens_in": {
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "title": "Tokens Out",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "tokens_in",
+          "tokens_out",
+          "cost_usd",
+          "calls_without_cost"
+        ],
+        "title": "UsageOut",
+        "type": "object"
+      },
       "UseCaseAgentView": {
         "additionalProperties": false,
         "properties": {
@@ -23738,6 +24108,34 @@
           "settings"
         ],
         "title": "WorkflowPlan",
+        "type": "object"
+      },
+      "WorkflowUsageOut": {
+        "additionalProperties": false,
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/UsageOut"
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "use_case_id",
+          "name",
+          "deleted",
+          "usage"
+        ],
+        "title": "WorkflowUsageOut",
         "type": "object"
       },
       "WorkingView": {
@@ -31557,6 +31955,99 @@
         "summary": "Read What Changed",
         "tags": [
           "builder"
+        ]
+      }
+    },
+    "/api/v1/settings/ai-usage": {
+      "get": {
+        "operationId": "read_ai_usage_api_v1_settings_ai_usage_get",
+        "parameters": [
+          {
+            "description": "YYYY-MM, this month or one of the 12 before it. This month when left out.",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^20\\d\\d-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM, this month or one of the 12 before it. This month when left out.",
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUsageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "AI calls, tokens and estimated cost in a month, for each workflow",
+        "tags": [
+          "settings"
         ]
       }
     },

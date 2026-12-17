@@ -245,6 +245,9 @@ export type CheckView = Schemas['CheckView']
 export type TeamDefaultOut = Schemas['TeamDefaultOut']
 export type TeamDefaultsOut = Schemas['TeamDefaultsOut']
 export type TeamDefaultKey = TeamDefaultOut['key']
+export type AiUsageOut = Schemas['AiUsageOut']
+export type AiUsageCounted = Schemas['AiUsageCounted']
+export type UsageOut = Schemas['UsageOut']
 /** The defaults the platform lets an Operator change. */
 export type ChangeableDefault = 'jira_project' | 'approvers' | 'ask_above'
 export const isChangeableDefault = (key: TeamDefaultKey): key is ChangeableDefault => key === 'jira_project' || key === 'approvers' || key === 'ask_above'
