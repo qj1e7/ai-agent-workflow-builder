@@ -77,6 +77,7 @@ from platform_api.orchestration import (
     press_of,
     request_of,
     risk_of,
+    systems_keyed,
     workflow_digest,
 )
 from platform_api.shared import ApprovalId, Principal, Role, UserId, new_id
@@ -1265,7 +1266,11 @@ class Deploys:
             APPROVED_JIRA if t.action == "writes" and t.block.text in ours else t.system
             for t in report.touches
         )
-        systems = dict.fromkeys(name for name in named if name is not None)
+        # A block the class file doesn't know reads as no system in the report, such as n8n's own
+        # Confluence block. Its key or the block still says where it goes (ADR 0061, section 4).
+        systems = dict.fromkeys(
+            [*(name for name in named if name is not None), *systems_keyed(document)]
+        )
         repositories = dict.fromkeys(
             p.value.casefold() for p in places_named(report.touches) if p.kind == "repository"
         )

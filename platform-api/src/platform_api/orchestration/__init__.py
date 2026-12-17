@@ -310,6 +310,7 @@ from platform_api.orchestration.platform_keys import (
     made_key,
     name_in_n8n,
     named_as_n8n_holds_them,
+    systems_keyed,
 )
 from platform_api.orchestration.recorded_samples import Sample, made_up_like
 from platform_api.orchestration.repository_pins import (
@@ -697,6 +698,7 @@ __all__ = [
     "KeyRemoved",
     "KeySpec",
     "attach_keys",
+    "systems_keyed",
     "MadeKey",
     "made_key",
     "name_in_n8n",

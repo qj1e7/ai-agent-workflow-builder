@@ -17,7 +17,13 @@ from dataclasses import dataclass
 from typing import Any, Final, cast
 
 from platform_api.orchestration.node_classes import On
-from platform_api.orchestration.system_catalogue import CATALOGUE, CONFLUENCE_CLOUD
+from platform_api.orchestration.system_catalogue import (
+    CATALOGUE,
+    CONFLUENCE_CLOUD,
+    Form,
+    kept_from,
+    sign_in_of,
+)
 from platform_api.settings import KeySystem
 
 
@@ -127,6 +133,23 @@ SIGN_IN_FOR_TYPE: Mapping[str, SignInPick] = dict.fromkeys(
     ("n8n-nodes-base.confluence", "n8n-nodes-base.confluenceTool"),
     SignInPick(CONFLUENCE_CLOUD.kind, "authentication", "cloudOAuth2"),
 )
+
+
+def systems_keyed(document: Mapping[str, Any]) -> list[str]:
+    """Each system one of the document's blocks goes to with the platform's key, by the name the
+    workflow report gives it, whatever the report can say of what the block does. The key a block
+    names says which, and so does the block itself for a system whose key n8n may never get."""
+    nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    kinds = {k for node in nodes for k in cast(Mapping[str, Any], node.get("credentials") or {})}
+    said = {kind: spec.said for spec in KEYS.values() for kind in spec.by_kind}
+    for system in CATALOGUE.values():
+        if isinstance(system.setup, Form):
+            said[system.setup.kind] = system.said
+        if (signs_in := sign_in_of(system)) is not None:
+            said[signs_in.kind] = system.said
+    by_key = {said[kind] for kind in kinds if kind in said}
+    by_block = {kept_from(str(n.get("type", ""))) for n in nodes if not n.get("disabled")}
+    return sorted(by_key | {name for name in by_block if name is not None})
 
 
 def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dict[str, Any]:

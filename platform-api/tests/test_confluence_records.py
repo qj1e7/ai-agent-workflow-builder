@@ -1,0 +1,201 @@
+"""A deploy record names Confluence for a workflow with n8n's own Confluence block (ADR 0061,
+section 4, and ADR 0071, section 7), so a run stops once the sign-in is over, and a changed site or
+account pauses it. Each record here is made by a real Deploy to live."""
+
+from collections.abc import AsyncIterator
+from dataclasses import replace
+from datetime import timedelta
+from typing import Any, cast
+
+import httpx
+import pytest
+
+from platform_api.app import create_app
+from platform_api.builder.deploys import Deploy, still_in_place
+from platform_api.builder.live_check_rows import LiveCheckRows
+from platform_api.builder.n8n_facts import BuilderWorkflowFacts
+from platform_api.builder.sweep import moved_systems
+from platform_api.orchestration import RanWith, WorkflowPlan
+from platform_api.orchestration.live_check_run_start import RunStartChecks
+from platform_api.orchestration.n8n_calls import Publisher, RanVersion, Refused
+from platform_api.orchestration.people_store import People
+from platform_api.orchestration.platform_keys import systems_keyed
+from platform_api.shared import UserId
+from platform_api.wiring import SystemsHeld
+from tests import test_n8n_calls
+from tests.fake_atlassian import FakeAtlassian, a_site
+from tests.held_connections import tracked
+from tests.practice import PracticeKit
+from tests.support import LOCAL_ENV
+from tests.test_confluence_cloud import SITE, atlassian, saved
+from tests.test_drafted_layout import block, release_check, wire
+from tests.test_drafted_workflows import HELD, drafted, lab
+from tests.test_drafted_workflows import Lab as DraftLab
+from tests.test_lent_tokens import KIND, time_passes
+from tests.test_live_check_daily import Asked
+from tests.test_live_checks import checks
+from tests.test_n8n_calls import Calls, t
+from tests.test_own_confluence import USER, WIKI, a_token, add
+from tests.test_system_keys import Lab, Outside, system_keys_lab
+
+__all__ = ["atlassian", "lab", "t"]
+
+pytestmark = pytest.mark.anyio
+
+REFUSED = "Confluence refused the key. An Admin checks it on Settings, Systems."
+
+
+@pytest.fixture
+async def sk(lab: DraftLab) -> AsyncIterator[Lab]:
+    """Settings, Systems over the database the workflow deploys in, whose people are seeded."""
+    people, outside = People(lab.db), Outside()
+    systems, keys, n8n = system_keys_lab(lab.db, people, outside)
+    app = create_app(LOCAL_ENV)
+    app.state.people = people
+    app.state.system_keys = systems
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield Lab(lab.db, n8n, keys, systems, client, app, outside)
+
+
+def reads_confluence() -> WorkflowPlan:
+    """The release check, with n8n's own Confluence block after its read."""
+    plan = release_check().model_dump()
+    page = {"__rl": True, "mode": "id", "value": "4821"}
+    plan["blocks"].append(
+        block(
+            "Read the page",
+            "n8n-nodes-base.confluence",
+            1,
+            resource="page",
+            operation="get",
+            pageId=page,
+        )
+    )
+    plan["wires"].append(wire("Read new releases", "Read the page"))
+    return WorkflowPlan.model_validate(plan)
+
+
+async def deployed(lab: DraftLab, sk: Lab) -> Deploy:
+    """Deployed to live with the systems as Settings, Systems holds them, by a press and a yes."""
+    assert lab.deploys is not None
+    lab.deploys._systems = SystemsHeld(sk.systems, HELD)  # pyright: ignore[reportPrivateUsage]
+    lab.facts.keys = dict(await sk.keys.made())
+    lab.drafter.answers = [drafted(reads_confluence())]
+    after = await lab.deployed(await lab.start())
+    assert after["state"] == "deployed", after
+    record = await lab.deploys.get(after["deploy"]["deploy_id"])
+    assert record is not None and record.described is not None
+    return record
+
+
+def facts_of(lab: DraftLab, sk: Lab) -> BuilderWorkflowFacts:
+    return BuilderWorkflowFacts(
+        lab.db, cast(Any, None), None, (), systems=SystemsHeld(sk.systems, HELD)
+    )
+
+
+async def runs(lab: DraftLab, sk: Lab, record: Deploy) -> bool:
+    """Whether n8n may run the version, as a run's first call asks."""
+    assert record.n8n_workflow_id is not None and record.n8n_version_id is not None
+    ran = await facts_of(lab, sk).version(
+        record.n8n_workflow_id, record.n8n_version_id, RanWith(record.settings or {})
+    )
+    return ran is not None and ran.deployed is not None
+
+
+async def moved(sk: Lab, record: Deploy) -> list[str]:
+    held = await SystemsHeld(sk.systems, HELD).held()
+    assert still_in_place(record.described, held) == (not moved_systems(record.described, held))
+    return moved_systems(record.described, held)
+
+
+async def test_an_ended_sign_in_stops_a_deployed_workflow_s_run_before_any_block(
+    t: Calls, lab: DraftLab, sk: Lab, atlassian: FakeAtlassian, monkeypatch: pytest.MonkeyPatch
+):
+    await saved(sk, atlassian.fields)
+    record = await deployed(lab, sk)
+    document = lab.n8n.saved[0]
+    [its_key] = [n["credentials"] for n in document["nodes"] if n["name"] == "Read the page"]
+    assert list(its_key) == [KIND], "deployed with the lent key"
+    live = RunStartChecks(
+        Asked(checks(t.h.db, PracticeKit(t.h.db))),
+        LiveCheckRows(lab.db, lab.deploys),
+        lab.db.clock,
+        sign_ins=sk.keys,
+    )
+    monkeypatch.setattr(test_n8n_calls, "WORKFLOW", record.n8n_workflow_id)
+    t.calls.check_writes_with(live)
+    facts = facts_of(lab, sk)
+
+    async def published(*asked: Any) -> RanVersion | None:
+        ran = await facts.version(*asked)
+        return None if ran is None else replace(ran, publisher=Publisher(UserId("carol")))
+
+    # The lab's turn on is a stand-in, so it names no publisher as the real one does.
+    monkeypatch.setattr(t.workflows, "version", published)
+    assert (await live.check(record.deploy_id)).stop is None
+
+    atlassian.client_secret = a_token()
+    await time_passes(lab.db, timedelta(minutes=31))
+    await sk.keys.sweep()
+    t.started("101", version=record.n8n_version_id, workflow=str(record.n8n_workflow_id))
+    t.n8n.executions["101"] = replace(t.n8n.executions["101"], settings=record.settings)
+
+    with tracked():
+        assert await t.call("101") == Refused(409, f"Stopped by the live check. {REFUSED}")
+    assert t.sources.reads == []
+
+
+async def test_another_site_or_account_pauses_a_workflow_with_n8n_s_block(
+    sk: Lab, atlassian: FakeAtlassian, lab: DraftLab
+):
+    await saved(sk, atlassian.fields)
+    record = await deployed(lab, sk)
+    assert record.described is not None
+    [place] = [p for p in record.described.systems if p.system == "Confluence"]
+    assert (place.address, place.account) == (SITE, "712020:made-up-account")
+
+    atlassian.client_secret = a_token()
+    await saved(sk, atlassian.fields)
+    assert await moved(sk, record) == [] and await runs(lab, sk, record), "a renewal"
+
+    atlassian.account["accountId"] = "712020:another-account"
+    await saved(sk, atlassian.fields)
+    assert await moved(sk, record) == ["Confluence"] and not await runs(lab, sk, record)
+
+    atlassian.account["accountId"] = "712020:made-up-account"
+    atlassian.sites.append(a_site("another"))
+    await saved(sk, atlassian.fields)
+    assert await runs(lab, sk, record)
+    await saved(sk, {**atlassian.fields, "address": "https://another.atlassian.net"})
+    assert await moved(sk, record) == ["Confluence"] and not await runs(lab, sk, record)
+
+
+async def test_a_confluence_the_company_hosts_pauses_one_with_n8n_s_block_the_same_way(
+    sk: Lab, lab: DraftLab
+):
+    """n8n never gets this key, so Deploy to live's checks refuse the block. A record made where
+    the checks read no system still names the place."""
+
+    async def own_server(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=USER)
+
+    sk.outside.answer = own_server
+    await add(sk, a_token())
+    record = await deployed(lab, sk)
+    assert record.described is not None
+    assert (WIKI, USER["userKey"]) in {(p.address, p.account) for p in record.described.systems}
+    assert await moved(sk, record) == []
+    await add(sk, a_token(), userKey="another-user")
+    assert await moved(sk, record) == ["Confluence"] and not await runs(lab, sk, record)
+
+
+@pytest.mark.parametrize("kind", ["confluence", "confluenceTool"])
+def test_a_block_goes_to_its_system_by_its_key_or_by_what_it_is(kind: str):
+    plain = {"name": "Read", "type": f"n8n-nodes-base.{kind}"}
+    assert systems_keyed({"nodes": [plain]}) == ["Confluence"], "n8n holds no key for it"
+    assert systems_keyed({"nodes": [{**plain, "disabled": True}]}) == []
+    by_key = {"type": "n8n-nodes-base.httpRequest", "credentials": {KIND: {"id": "wab-s-1"}}}
+    assert systems_keyed({"nodes": [by_key]}) == ["Confluence"]
+    assert systems_keyed({"nodes": [{"type": "n8n-nodes-base.set"}]}) == []
