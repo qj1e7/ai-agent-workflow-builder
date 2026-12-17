@@ -1,0 +1,160 @@
+/* One decision card (the sketch's `.dc`, ADR 0075). Its own width decides whether a label sits beside its lines or above them, so the
+   run page's side column and the side panel stack them whatever the window's width. */
+.card {
+  container: decision / inline-size;
+  min-width: 0;
+  border-radius: var(--r-lg);
+  outline: 1px solid transparent;
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  overflow-wrap: anywhere;
+}
+
+.body {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.body > *,
+.card p {
+  margin: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.head > :is(h1, h2) {
+  flex: 1 1 14ch;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-head);
+  font-weight: var(--fw-bold);
+  line-height: 1.3;
+}
+
+.head > h1 {
+  font-size: var(--fs-title);
+  line-height: 1.2;
+}
+
+.rows {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.rows > div {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+}
+
+.rows dt {
+  color: var(--text-2);
+  font-weight: var(--fw-semi);
+}
+
+.rows dd {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.rows p[data-high-risk] {
+  color: var(--stop-text);
+  font-weight: var(--fw-semi);
+}
+
+/* A name inside our sentence stands out, so a block named "Security approved" never reads as our verdict. */
+.card bdi:not(:only-child) {
+  font-weight: var(--fw-semi);
+}
+
+.ai {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-md);
+  background: var(--ai-bg);
+}
+
+.ai > b {
+  color: var(--ai-text);
+  font-size: var(--fs-small);
+}
+
+.ai p {
+  white-space: pre-line;
+}
+
+.stands {
+  font-weight: var(--fw-semi);
+}
+
+.stands:focus {
+  outline: none;
+}
+
+.foot {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.foot:empty {
+  display: none;
+}
+
+.foot > * {
+  margin: 0;
+}
+
+@container decision (max-width: 30rem) {
+  .body {
+    padding: var(--space-4);
+  }
+
+  .rows > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rows dt {
+    font-size: var(--fs-small);
+  }
+}
+
+.full {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.full > :is(h2, h3) {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+}
+
+.full dl {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.full dt {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semi);
+}
+
+.full dd {
+  margin: 0;
+}

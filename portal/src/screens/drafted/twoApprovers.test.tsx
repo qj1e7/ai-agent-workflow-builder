@@ -19,7 +19,7 @@ import { createDevSession } from '../../api/session'
 import type { DeployApprovalView, DeployNeedsView, DraftedWorkflowView } from '../../api/types'
 import { approvesLine } from '../home/approves'
 import { DeployApproval } from './DeployApprovalPage'
-import { APPROVAL_OFF_WORDS, APPROVE_AND_DEPLOY, APPROVE_THEN_ANOTHER, deployLines, deployWords, goesAtOnce, LIVE_UNASKED, needsWords, READS_ONLY_WORDS, riskyWords } from './drafted'
+import { APPROVAL_OFF_WORDS, APPROVE_AND_DEPLOY, APPROVE_THEN_ANOTHER, deployLines, deployWords, goesAtOnce, LIVE_UNASKED, needsWords, READS_ONLY_WORDS } from './drafted'
 
 type RiskReason = DeployNeedsView['reasons'][number]
 
@@ -39,7 +39,7 @@ function text(view: DeployApprovalView): string {
       </ApiProvider>
     </QueryClientProvider>,
   )
-  return html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
+  return html.replace(/<(span|bdi)>([^<]*)<\/\1>/g, '$2').replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
 }
 
 describe('a draft, before anyone presses', () => {
@@ -122,13 +122,14 @@ describe('the Approves row', () => {
 describe('the Approver’s page', () => {
   it('tells the first Approver a second comes next, on the button itself', () => {
     const words = text(page(first))
-    expect(words).toContain(`High risk: ${DELETES}. It needs two Approvers. ${APPROVE_THEN_ANOTHER}`)
+    expect(words).toContain(`High risk. ${DELETES}.`)
+    expect(words).toContain(APPROVE_THEN_ANOTHER)
     expect(words).not.toContain(APPROVE_AND_DEPLOY)
   })
 
   it('tells the second who approved first, and their button deploys it', () => {
     const words = text(page(second))
-    expect(words).toContain(`High risk: ${DELETES}. Dan approved it first. ${APPROVE_AND_DEPLOY}`)
+    expect(words).toContain(`Dan approved it first, at 09:15. It needs a second Approver. ${APPROVE_AND_DEPLOY}`)
     expect(words).not.toContain(APPROVE_THEN_ANOTHER)
   })
 
@@ -137,17 +138,6 @@ describe('the Approver’s page', () => {
     expect(words).toContain('You approved it. It waits for a second Approver.')
     expect(words).not.toContain(APPROVE_THEN_ANOTHER)
     expect(words).not.toContain(APPROVE_AND_DEPLOY)
-  })
-
-  it('never says nothing looks risky for one that deletes, whoever reads it', () => {
-    for (const fixture of [first, second, wasFirst]) expect(text(page(fixture))).not.toContain(riskyWords(0))
-    expect(text(page(one))).toContain(riskyWords(0))
-  })
-
-  it('names both once it is approved', () => {
-    const view = page(second)
-    const done = { ...view, you_can_decide: false, after_yes: { state: 'live' as const, words: 'Version 2 is live.' }, approval: { ...view.approval, status: 'approved' as const, approved_by: ['Dan', 'Bob'], decided_by: 'Bob' } }
-    expect(text(done)).toContain('Approved by Dan and Bob.')
   })
 
   it('reads as it did for a version one Approver decides', () => {

@@ -6,12 +6,12 @@ import bob from '@contracts/fixtures/approvals/apr_01JB8.bob.json'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import type { ApprovalStepView, ApprovalView, ReadFieldView, ReadRowView } from '../../api/types'
+import type { ApprovalView, DecisionCard, ReadFieldView, ReadRowView } from '../../api/types'
+import { lineText } from '../decision/card'
 import { declineReasons, partyOf, stepsAfter } from './decision'
 import { WhatItRead } from './ApprovalAsk'
 import { RunDecision, type RunDecisionProps } from './RunDecision'
 import { NO_QUESTIONS } from './questions'
-import { factsOf } from './words'
 
 const BOB = bob as ApprovalView
 const ALICE = alice as ApprovalView
@@ -19,19 +19,23 @@ const ERIN = erin as ApprovalView
 const BOB_TWO = bobTwo as ApprovalView
 const AT = '2026-11-03T01:04:00Z'
 const NOW = new Date('2026-11-03T10:00:00+08:00')
+
+const story = (name: string) => JSON.parse(readFileSync(new URL(`../../../../contracts/fixtures/decision-cards/run.${name}.json`, import.meta.url), 'utf8')) as DecisionCard
 const FOUND = 'LangGraph 1.2.16 is out (2 Nov).'
 const BODY = 'LangGraph has 2 new releases on GitHub (langchain-ai/langgraph) newer than our version 1.2.14:\n- 1.2.16\n- 1.2.15\n\nProposed by the AI workflow builder.'
 
 const nameOf = (id: string) => ({ alice: 'Alice', bob: 'Bob', carol: 'Carol' })[id] ?? id
 const idle: RunDecisionProps['decision'] = { pending: null, recorded: null, steps: null, error: null, decide: () => undefined }
-const decidedAs = (approval: ApprovalView, status: ApprovalStepView['status'], reason: string | null = null): ApprovalView => ({
+const decidedAs = (approval: ApprovalView, status: 'approved' | 'declined' | 'expired', reason: string | null = null): ApprovalView => ({
   ...approval,
+  card: story(status),
   you_can_decide: false,
   why_not: 'not_open',
   steps: approval.steps.map((step) => ({ ...step, status, decided_by: 'bob', decided_at: AT, reason })),
 })
 
-const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replaceAll('&amp;', '&').replace(/\s+/g, ' ').trim()
+/** The words as they read. A card's line is drawn in pieces, with nothing between them. */
+const text = (html: string) => html.replace(/<(span|bdi)>([^<]*)<\/\1>/g, '$2').replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replaceAll('&amp;', '&').replace(/\s+/g, ' ').trim()
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) => text(match[1] ?? ''))
 
 function draw(approval: ApprovalView, over: Partial<RunDecisionProps> & { me?: string } = {}): string {
@@ -41,16 +45,13 @@ function draw(approval: ApprovalView, over: Partial<RunDecisionProps> & { me?: s
       <RunDecision
         approval={approval}
         found={FOUND}
-        tense="wants"
         decision={idle}
-        facts={null}
         reasons={declineReasons('software_watchlist')}
         requester="Alice"
         questions={NO_QUESTIONS}
         me={me}
         party={partyOf(approval, me)}
         nameOf={nameOf}
-        next={null}
         now={NOW}
         {...rest}
       />
@@ -61,21 +62,17 @@ function draw(approval: ApprovalView, over: Partial<RunDecisionProps> & { me?: s
 describe('the run page’s decision, for an Approver while it waits', () => {
   const html = draw(BOB)
 
-  it('leads with what was found, then what the run wants to do, then the ticket as a small preview', () => {
+  it('leads with the decision card, then what was found, then the ticket as a small preview', () => {
     const words = text(html)
-    expect(words.indexOf(FOUND)).toBe(0)
-    expect(words.indexOf('This run wants to create 1 Jira ticket in MOCK:')).toBeGreaterThan(words.indexOf(FOUND))
-    expect(words.indexOf('Upgrade LangGraph from 1.2.14 to 1.2.16')).toBeGreaterThan(words.indexOf('This run wants'))
-    expect(words).toContain('LangGraph has 2 new releases on GitHub (langchain-ai/langgraph) newer than our version 1.2.14:')
+    expect(words.indexOf(lineText(BOB.card.title))).toBe(0)
+    expect(words.indexOf('Until Thursday 5 Nov at 10:14. If nobody answers by then, nothing is written.')).toBeGreaterThan(0)
+    expect(words.indexOf('Approve Decline')).toBeLessThan(words.indexOf(FOUND))
+    expect(words.indexOf('LangGraph has 2 new releases on GitHub')).toBeGreaterThan(words.indexOf(FOUND))
   })
 
-  it('says who decides and when they were asked', () => {
-    expect(text(html)).toContain('An Approver decides in the Portal (notice in Teams 10:14).')
-  })
-
-  it('says when the request ends, and that nothing is written if nobody answers (ADR 0076)', () => {
-    expect(text(html)).toContain('Ends Thursday at 10:14. If nobody answers, nothing is written.')
-    expect(text(draw({ ...BOB, expires_at: null })), 'a request from before requests ended').not.toContain('Ends')
+  it('says only what the card lacks beside the buttons: when Teams got its notice', () => {
+    expect(text(html)).toContain('Notice in Teams 10:14.')
+    expect(text(draw({ ...BOB, steps: BOB.steps.map((step) => ({ ...step, post: 'failed' as const, sent_at: null })) }))).toContain('Teams could not be reached, so no notice went there.')
   })
 
   it('offers Ask Alice, Approve and Decline in the same block, with one main button', () => {
@@ -97,11 +94,11 @@ describe('the run page’s decision, for an Approver while it waits', () => {
     expect(text(draw({ ...BOB, actions: [{ ...ticket, fields }] }))).toContain('Issue type Task Labels upgrade, fastapi')
   })
 
-  it('leaves out what the page no longer carries: the AI’s summary, Not checked, the old rows and the status', () => {
+  it('says nothing the card says a second time', () => {
     const words = text(html)
-    for (const gone of ['Summary by AI', 'Not checked', 'What will be written', 'Why you', 'Why not you', 'Sent', 'Waiting for approval', 'Needs your']) expect(words).not.toContain(gone)
-    expect(html).not.toContain('data-run-pill')
-    expect(html).not.toContain('data-approval-pill')
+    for (const gone of ['This run wants to', 'An Approver decides in the Portal', 'Ends Thursday', 'Why you', 'Why not you']) expect(words).not.toContain(gone)
+    expect(words.split('Waiting for approval')).toHaveLength(2)
+    expect(words.split('AI summary')).toHaveLength(2)
   })
 
   it('never says yes as a noun', () => {
@@ -113,16 +110,12 @@ describe('the same decision for the person who started the run', () => {
   const html = draw(ALICE, { me: 'alice' })
 
   it('says they cannot approve their own run, and offers no way to', () => {
-    expect(text(html)).toContain('An Approver decides in the Portal (notice in Teams 10:14). You can’t approve your own run.')
+    expect(text(html)).toContain('You can’t approve your own run. Notice in Teams 10:14.')
     expect(buttons(html)).toEqual([])
   })
 
-  it('says when it ends too', () => {
-    expect(text(html)).toContain('Ends Thursday at 10:14.')
-  })
-
-  it('says nothing about an end once it is decided', () => {
-    expect(text(draw(decidedAs(ALICE, 'approved'), { me: 'alice' }))).not.toContain('Ends')
+  it('reads the same card as the Approver', () => {
+    for (const row of ALICE.card.rows) for (const line of row.lines) expect(text(html)).toContain(lineText(line))
   })
 
   it('still shows the found line and the whole ticket', () => {
@@ -143,17 +136,18 @@ describe('someone who is not an Approver', () => {
 describe('two Approvers, one after the other', () => {
   const TWO: ApprovalView = {
     ...BOB,
+    card: story('one-of-two'),
     steps: [
-      { index: 0, label: 'First approver', status: 'approved', decided_by: 'carol', decided_at: '2026-11-03T01:01:00Z', reason: null, post: 'sent' },
+      { index: 0, label: 'First approver', status: 'approved', decided_by: 'bob', decided_at: '2026-11-03T01:01:00Z', reason: null, post: 'sent' },
       { index: 1, label: 'Second approver', status: 'open', decided_by: null, decided_at: null, reason: null, post: 'sent', sent_at: '2026-11-03T01:02:00Z' },
     ],
   }
 
-  it('says whose turn it is, and who approved first, without yes', () => {
-    const words = text(draw(TWO))
-    expect(words).toContain('Step 2 of 2. Carol approved first.')
-    expect(words).not.toMatch(/\byes\b/i)
-    expect(buttons(draw(TWO))).toEqual(['Ask Alice', 'Approve', 'Decline'])
+  it('tells the second Approver who approved first, and still offers them the decision', () => {
+    const html = draw(TWO, { me: 'erin' })
+    expect(text(html)).toContain('Bob approved it first, at 10:12. It needs a second Approver.')
+    expect(text(html)).not.toMatch(/Step 2 of 2/)
+    expect(buttons(html)).toEqual(['Ask Alice', 'Approve', 'Decline'])
   })
 
   it('offers the first Approver nothing more once their approval is recorded here', () => {
@@ -164,56 +158,26 @@ describe('two Approvers, one after the other', () => {
   })
 })
 
-describe('the same structure once the request is decided', () => {
-  it('right after approval: who approved, and that the ticket is being created, with the wants line in the present', () => {
-    const steps = stepsAfter(BOB.steps, { step: 0, by: 'bob', verdict: 'approve', at: AT, reason: null })
-    const html = draw(BOB, { tense: 'doing', decision: { ...idle, recorded: 'approve', steps }, facts: factsOf('awaiting_approval', { count: 1 }) })
-    expect(text(html)).toContain('This run is creating 1 Jira ticket in MOCK:')
-    expect(text(html)).toContain('Approved by Bob at 9:04. Creating the ticket…')
+describe('once the request is over', () => {
+  it.each(['approved', 'declined', 'expired'] as const)('%s: the card says where it stands, the ticket stays, and nothing can be pressed', (status) => {
+    const html = draw(decidedAs(BOB, status))
+    expect(text(html)).toContain(lineText(story(status).stands))
+    expect(text(html)).toContain('Upgrade LangGraph from 1.2.14 to 1.2.16')
+    expect(text(html)).not.toMatch(/Notice in Teams|Only an Approver|can’t approve your own/)
     expect(buttons(html)).toEqual([])
   })
 
-  it('once written: the ticket’s key and a Created stamp, with the wants line in the past', () => {
-    const html = draw(decidedAs(BOB, 'approved'), { tense: 'did', facts: factsOf('succeeded', { count: 1, refs: ['MOCK-22'] }) })
-    expect(text(html)).toContain('This run created 1 Jira ticket in MOCK:')
-    expect(text(html)).toContain('Approved by Bob at 9:04. MOCK-22 created.')
-    expect(html).toMatch(/<span[^>]*aria-hidden="true"[^>]*>Created<\/span>/)
+  it('offers nothing on a request the gate refuses, even when an old read still says Bob may decide', () => {
+    expect(buttons(draw({ ...BOB, card: { ...BOB.card, state: 'invalid', tag: 'Can’t be approved' } }))).toEqual([])
   })
 
-  it('declined: who declined and why, that nothing was written, and what happens next, and never created', () => {
-    const html = draw(decidedAs(BOB, 'declined', 'Not this week'), {
-      me: 'alice',
-      tense: 'wanted',
-      facts: factsOf('rejected', { declinedBy: 'bob' }),
-      next: 'The tickets will be proposed again at the next check, tomorrow at 8:00.',
-    })
-    expect(text(html)).toContain('This run wanted to create 1 Jira ticket in MOCK:')
-    expect(text(html)).toContain('Declined by Bob at 9:04: not this week. Nothing was written. The tickets will be proposed again at the next check, tomorrow at 8:00.')
-    expect(text(html)).not.toMatch(/\bcreated\b|Created/)
-    expect(buttons(html)).toEqual([])
+  it('keeps the questions', () => {
+    const asked = { ...decidedAs(BOB, 'approved'), questions: [{ question_id: 'q1', text: 'Is this urgent?', asked_by: 'bob', asked_at: AT, answer: null }] } as unknown as ApprovalView
+    expect(text(draw(asked))).toContain('Is this urgent?')
   })
 
   it('leaves out the found line when the run has none', () => {
-    expect(text(draw(BOB, { found: null })).startsWith('This run wants to create')).toBe(true)
-  })
-})
-
-describe('a request nobody decided in time, or that the platform lost', () => {
-  it('keeps the ticket and says why nothing was written, with no yes', () => {
-    const expired: ApprovalView = { ...BOB, you_can_decide: false, why_not: 'not_open', steps: BOB.steps.map((step) => ({ ...step, status: 'expired' as const })) }
-    const html = draw(expired, { tense: 'wanted', facts: factsOf('expired') })
-    expect(text(html)).toContain('This run wanted to create 1 Jira ticket in MOCK:')
-    expect(text(html)).toContain('Upgrade LangGraph from 1.2.14 to 1.2.16')
-    expect(text(html)).toContain('No one approved in time. Nothing was written, and it can’t be decided now.')
-    expect(text(html)).not.toMatch(/\byes\b/i)
-    expect(buttons(html)).toEqual([])
-  })
-
-  it('keeps the questions on a lost run’s request', () => {
-    const lost = { ...decidedAs(BOB, 'approved'), questions: [{ question_id: 'q1', text: 'Is this urgent?', asked_by: 'bob', asked_at: AT, answer: null }] } as unknown as ApprovalView
-    const html = draw(lost, { tense: 'wanted', facts: factsOf('lost') })
-    expect(text(html)).toContain('Is this urgent?')
-    expect(text(html)).toContain('but the run stopped before it could make the change. Nothing was written.')
+    expect(text(draw(BOB, { found: null }))).not.toContain(FOUND)
   })
 })
 
@@ -221,8 +185,8 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
   const html = draw(ERIN, { found: null, me: 'erin' })
   const words = text(html)
 
-  it('leads with what the Approver decides and never says 0 changes', () => {
-    expect(words).toContain('Waiting for your approval.')
+  it('leads with the card and never says 0 changes', () => {
+    expect(words.indexOf('Quarterly access review: approve its next steps')).toBe(0)
     expect(words).not.toMatch(/0 changes|wants to write/)
   })
 
@@ -233,8 +197,8 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     expect(html.match(/Changes something/g)).toHaveLength(1)
   })
 
-  it('shows the count, the pass-on line and every item with every field in full, none hidden', () => {
-    expect(words).toContain('2 items. Approving passes these on to the next steps.')
+  it('shows every item with every field in full, none hidden, and leaves the count to the card', () => {
+    expect(words.match(/2 items/g)).toHaveLength(1)
     for (const value of ['u-7f3a', 'alee@codesparks.example', 'Ann Lee', 'u-91c2', 'bko@codesparks.example', 'Ben Ko']) expect(words).toContain(value)
     expect(words).not.toMatch(/hidden/i)
   })
@@ -345,31 +309,18 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     expect(text(draw({ ...ERIN, read: [{ fields: [nested] }] }, { found: null, me: 'erin' })), 'and a row inside a list or fields too').toContain('owner Fields N 5 Number On true True or false')
   })
 
-  it('says it needs two Approvers one after the other, and whose turn it is', () => {
-    expect(words).toContain('Step 2 of 2. Bob approved first.')
-    const first = draw({ ...ERIN, steps: ERIN.steps.map((step) => ({ ...step, status: step.index === 0 ? 'open' : 'waiting', decided_by: null })) }, { found: null, me: 'erin' })
-    expect(text(first)).toContain('Step 1 of 2. It needs two Approvers, one after the other.')
-  })
-
   it('offers Approve and Decline to Erin, and nothing to Bob, who decided the first step', () => {
     // Show field names only changes what the page shows, so it is the one other button, beside the decision's own.
-    expect(buttons(html)).toEqual(['Show field names', 'Ask Alice', 'Approve', 'Decline'])
+    expect(buttons(html)).toEqual(['Ask Alice', 'Approve', 'Decline', 'Show field names'])
     const bobs = draw(BOB_TWO, { found: null, me: 'bob' })
     expect(buttons(bobs).filter((label) => label !== 'Show field names')).toEqual([])
     expect(text(bobs)).toContain('You approved the step before, so another Approver decides this one.')
   })
 
-  it('keeps the existing words for a request with actions', () => {
-    expect(text(draw(BOB))).toContain('This run wants to create 1 Jira ticket in MOCK:')
-    expect(text(draw(BOB))).not.toContain('Next steps')
-  })
-
   it('shows the next steps and every item with a proposal too, since approving passes the items on either way', () => {
     const both: ApprovalView = { ...BOB, guards: ERIN.guards, read: ERIN.read }
     const words = text(draw(both))
-    expect(words).toContain('This run wants to create 1 Jira ticket in MOCK:')
     expect(words).toContain('“Remove from group” Could change data in Microsoft Entra')
-    expect(words).toContain('2 items. Approving passes these on to the next steps.')
     expect(words).toContain('bko@codesparks.example')
   })
 
@@ -382,46 +333,5 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
       expect(/white-space:\s*([^;]+);/.exec(value)?.[1], selector).toBe('break-spaces')
       expect(value, selector).toMatch(/overflow-wrap:\s*anywhere;/)
     }
-  })
-})
-
-describe('the line over a request that proposes nothing, for each reader (walk 10, minor 1)', () => {
-  const sent = (people: readonly [string, string][]) => people.map(([id, display]) => ({ id, display }))
-  const step = (index: number, over: Partial<ApprovalStepView>): ApprovalStepView => ({ index, label: 'Team approver', status: 'waiting', post: 'sent', sent_at: AT, sent_to: [], decided_by: null, decided_at: null, reason: null, ...over })
-  const bobAndErin = sent([['bob', 'Bob'], ['erin', 'Erin']])
-  const firstStep = [step(0, { status: 'open', sent_to: bobAndErin }), step(1, { sent_to: bobAndErin })]
-  const secondStep = [step(0, { status: 'approved', decided_by: 'bob', decided_at: AT }), step(1, { status: 'open', sent_to: sent([['erin', 'Erin']]) })]
-  const asked = (steps: readonly ApprovalStepView[], you: boolean, whyNot: ApprovalView['why_not']): ApprovalView => ({ ...ERIN, owner: 'carol', started_by: 'alice', requester: 'alice', steps: [...steps], you_can_decide: you, why_not: whyNot })
-  const lead = (approval: ApprovalView, me: string) => text(draw(approval, { found: null, me })).split(' Next steps ')[0]
-
-  it('tells Alice, who pressed Run now, and Carol, the owner, whose approval it waits for, never that it waits for theirs', () => {
-    expect(lead(asked(firstStep, false, 'own_work'), 'alice')).toBe('Waiting for Bob or Erin to approve.')
-    expect(lead(asked(firstStep, false, 'own_work'), 'carol')).toBe('Waiting for Bob or Erin to approve.')
-  })
-
-  it('tells Bob, after he approved the first step, that it now waits for Erin', () => {
-    expect(lead(asked(secondStep, false, 'decided_earlier_step'), 'bob')).toBe('You approved. Now waiting for Erin.')
-  })
-
-  it('tells someone who can decide that it waits for theirs, and anyone else, before it is in Teams, that it waits for an Approver', () => {
-    expect(lead(asked(secondStep, true, null), 'erin')).toBe('Waiting for your approval.')
-    const unsent = asked([step(0, { status: 'open', post: 'waiting' }), step(1, { post: 'waiting' })], false, 'own_work')
-    expect(lead(unsent, 'alice')).toBe('Waiting for an Approver.')
-  })
-})
-
-describe('ADR 0070: an approval for a run above its step’s number', () => {
-  // No fixture carries `counted` yet, so the one the platform's schema describes is built here.
-  const counted = { above: 20, records: 37, steps_before: 0, tries_before: 0, line: '37 records. This step asks above 20.' }
-
-  it('says the platform’s own line, after what was found and before what it wants', () => {
-    const said = text(draw({ ...BOB, counted }))
-    expect(said).toContain(`${FOUND} 37 records. This step asks above 20.`)
-    expect(said.indexOf('37 records.')).toBeLessThan(said.indexOf('wants to'))
-  })
-
-  it('says nothing more for a step that asks every time', () => {
-    expect(text(draw({ ...BOB, counted: null }))).not.toContain('This step asks above')
-    expect(text(draw(BOB))).not.toContain('This step asks above')
   })
 })

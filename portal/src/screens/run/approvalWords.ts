@@ -1,8 +1,8 @@
 import { connectorLabel } from '../../api/labels'
 import type { ApprovalActionView, ApprovalStepView, ApprovalView, Refusal, WriteActionView } from '../../api/types'
-import { endsWhen, runWhen } from '../workflows/times'
+import { runWhen } from '../workflows/times'
 import type { Standing } from './decision'
-import { andList, count, LOST_TAIL, sentence, settledWhen, stageWords, UNSENT_WORDS, type NameOf, type StageFacts, type StageTone } from './words'
+import { andList, count, sentence, stageWords, UNSENT_WORDS, type NameOf, type StageFacts, type StageTone } from './words'
 
 const isTicket = (action: Pick<WriteActionView, 'connector' | 'operation'>) => action.connector === 'jira' && action.operation === 'create_ticket'
 
@@ -16,12 +16,6 @@ export function approvalTitle(actions: readonly Pick<WriteActionView, 'connector
   const where = new Set(actions.map((action) => connectorLabel(action.connector)))
   return `Write ${count(actions.length, 'change')}${where.size === 1 ? ` in ${[...where].join('')}` : ''}`
 }
-
-const IF_NOBODY_ANSWERS = { run: 'nothing is written', deploy: 'nothing goes live' } as const
-
-/** When a waiting request ends by itself, and what that means (ADR 0076). Null for a request made before requests ended. */
-export const endsLine = (expiresAt: string | null, of: keyof typeof IF_NOBODY_ANSWERS, now: Date): string | null =>
-  expiresAt === null ? null : `Ends ${endsWhen(expiresAt, now)}. If nobody answers, ${IF_NOBODY_ANSWERS[of]}.`
 
 /** "Approval, from Alice’s FastAPI release check": whose workflow asks. */
 export function kindWords(approval: Pick<ApprovalView, 'owner' | 'use_case_name'>, nameOf: NameOf): string {
@@ -142,44 +136,6 @@ export function sentRowWords(steps: readonly ApprovalStepView[], now: Date): str
   const open = stepAt(steps)
   if (open?.post === 'failed') return UNSENT_WORDS
   return open?.post === 'sent' && open.sent_at ? `${runWhen(open.sent_at, now)}, in Teams` : null
-}
-
-const WRITING = new Set<StageFacts['state']>(['pending', 'working', 'proposed', 'awaiting_approval', 'acting'])
-
-/** What the run did after the last yes, in the words every place gives a run's stage, without naming the Approvers again. */
-function afterYes(facts: StageFacts, nameOf: NameOf): string {
-  if (WRITING.has(facts.state)) return `${stageWords({ ...facts, state: 'acting' }, nameOf)}…`
-  return sentence(stageWords({ ...facts, approvedBy: [] }, nameOf))
-}
-
-const quickOrTyped = (reason: string, quick: readonly string[]) => sentence(quick.includes(reason) ? reason.charAt(0).toLowerCase() + reason.slice(1) : reason)
-
-/**
- * The record once the request is decided or over: "Approved by Bob at 9:04. MOCK-22 created.", or "Declined by Bob at 9:04:
- * not this week. Nothing was written.". A declined record never names a result. Null while it waits.
- */
-export function recordWords(standing: Standing, facts: StageFacts | null, nameOf: NameOf, quick: readonly string[], now: Date): string | null {
-  const when = (at: string | null) => (at ? ` ${settledWhen(Date.parse(at), now)}` : '')
-  switch (standing.is) {
-    case 'open':
-      return null
-    case 'approved': {
-      const head = `Approved by ${standing.by.map(nameOf).join(', then ')}${when(standing.at)}`
-      if (facts?.state === 'lost') return `${head}, but ${LOST_TAIL}`
-      return facts ? `${head}. ${afterYes(facts, nameOf)}` : `${head}.`
-    }
-    case 'declined': {
-      const { by, approvedBy, reason } = standing.record
-      const who = approvedBy.length > 0 ? `Approved by ${approvedBy.map(nameOf).join(', then ')}, then declined by ${nameOf(by)}` : `Declined by ${nameOf(by)}`
-      return `${who}${when(standing.at)}${reason ? `: ${quickOrTyped(reason, quick)}` : '.'} Nothing was written.`
-    }
-    case 'expired':
-      return 'No one approved in time. Nothing was written, and it can’t be decided now.'
-    case 'cancelled':
-      return 'The workflow was deleted before anyone decided. Nothing was written, and it can’t be decided now.'
-    case 'closed':
-      return 'The platform was updated before anyone decided. Nothing was written, and it can’t be decided now.'
-  }
 }
 
 /** The short record at the left of the card's foot: "Approved. MOCK-22 created." or "Declined. Nothing was written.". */

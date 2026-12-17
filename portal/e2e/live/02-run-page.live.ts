@@ -23,7 +23,7 @@ const state = (page: Page) => page.locator('[data-run-pill]')
 const stepLog = (page: Page) => page.getByRole('list', { name: 'Run history', exact: true })
 /** The agents' own words, behind Show agent messages. */
 const agentMessages = (page: Page) => page.getByRole('list', { name: 'Agent messages', exact: true })
-/** A section of the approval, named by its heading: What will be written, or Not checked. */
+/** A section of the approval, named by its heading. */
 const part = (scope: Page | Locator, name: string) => scope.getByRole('region', { name, exact: true })
 /** The request's own pill, which the run page does not draw: its status is the run's pill in the top line. */
 const approvalPill = (scope: Page | Locator) => scope.locator('[data-approval-pill]')
@@ -43,10 +43,11 @@ const SEE_EVERY_ITEM = 'See every item on the approval page before you decide.'
  * The page's words outside What the run read. That section shows every item the run brought to the step, in full, and the
  * agents' report is one of them (ADR 0061, DG-ASK), so it is data there and never a summary anywhere else.
  */
+/** The page without the two places that may hold what the agents wrote: the decision card, which labels it, and the run's items. */
 const outsideWhatItRead = (page: Page) =>
   page.getByRole('main').evaluate((main) => {
     const copy = main.cloneNode(true) as HTMLElement
-    copy.querySelector('[aria-labelledby="ask-what-read"]')?.remove()
+    for (const held of copy.querySelectorAll('[data-decision-card], [aria-labelledby="ask-what-read"]')) held.remove()
     return copy.textContent
   })
 
@@ -78,13 +79,13 @@ test('alice starts a check; bob opens the waiting run, sees the ticket it will c
   await expect(heading(bob), 'the page is named for the workflow the check belongs to').toHaveText('Software watchlist')
   await expect(bob.locator('#decision')).toBeFocused()
   const main = bob.getByRole('main')
-  await expect(main).toContainText('This run wants to create 1 Jira ticket in MOCK:')
-  await expect(main, 'the page no longer carries the AI’s summary or Not checked').not.toContainText(/Summary by AI|Not checked/)
+  await expect(main).toContainText('approve 1 change')
+  await expect(bob.locator('[data-ai-summary]'), 'the AI’s words sit in a box of their own, named for what they are').toContainText('AI summary, to help you read')
   await expect(approvalPill(bob), 'the run page shows one pill, the run’s').toHaveCount(0)
   await expect(bob.locator('#decision').getByText(title, { exact: true }).first(), 'the ticket is a small preview, its title first').toBeVisible()
   await bob.getByText('Show full text', { exact: true }).click()
   await expect(bob.locator('#decision'), 'exactly what will be written, from the request, once the full text is open').toContainText(new RegExp(`Where\\s*Jira project MOCK on the practice Jira\\s*Summary\\s*${escaped(title)}`))
-  await expect(bob.locator('#decision'), 'when the Approver was asked, and who decides').toContainText(/An Approver decides in the Portal \(notice in Teams [^)]+\)\./)
+  await expect(bob.locator('#decision'), 'when the Approver was asked, and who decides').toContainText(/Notice in Teams [^.]+\./)
   await showHistory(bob)
   await expect(bob.locator('li[aria-current="step"]')).toContainText('Waiting for approval')
   expect(await runLinks(bob), 'amber dashes lead into the yes that waits, and the links into the steps done are solid').toEqual(['solid', 'wait', 'todo'])
@@ -112,7 +113,7 @@ test('alice starts a check; bob opens the waiting run, sees the ticket it will c
   await expect(stepLog(bob)).toContainText(`Created ${written[0]?.key ?? ''}`)
   const key = written[0]?.key ?? ''
   await expect(steps(bob).last().getByRole('link', { name: key }), 'the ticket pops out under its step and opens it').toHaveAttribute('href', new RegExp(`/${key}$`))
-  await expect(bob.locator('#decision'), 'the decision says who approved, and what was created').toContainText(new RegExp(`Approved by Bob (at|on \\w{3} \\d{1,2} \\w{3} at) \\d{1,2}:\\d{2}\\. ${key} created\\.`))
+  await expect(bob.locator('#decision'), 'the decision says who approved, and what was created').toContainText(new RegExp(`Approved by Bob (at|on \\w+ \\d{1,2} \\w{3} at) \\d{1,2}:\\d{2}\\. ${key} created\\.`))
   expect((await backend.run(runId)).state).toBe('succeeded')
   await shot(bob, info, 'p5-02-bob-done')
   assertClean(bobWatch)
@@ -147,7 +148,7 @@ test('the link in a Teams message opens the run page at the decision', async ({ 
 
   await decline(page)
   await expect(state(page)).toHaveText('Declined', { timeout: 60_000 })
-  await expect(page.locator('#decision')).toContainText(/Declined by Bob (at|on \w{3} \d{1,2} \w{3} at) \d{1,2}:\d{2}\./)
+  await expect(page.locator('#decision')).toContainText(/Declined by Bob (at|on \w+ \d{1,2} \w{3} at) \d{1,2}:\d{2}\./)
   await expect(page.getByRole('main')).toContainText('Nothing was written.')
   expect(await runLinks(page), 'faint dots lead into the write that was not needed').toEqual(['solid', 'solid', 'dead'])
   expect((await backend.tickets()).filter((ticket) => ticket.run_id === runId)).toEqual([])
@@ -197,16 +198,16 @@ for (const phone of [false, true]) {
     await page.goto(`/runs/${runId}`)
     await expect(state(page)).toHaveText('Waiting for approval')
     await expect(page.locator('#decision')).toBeFocused()
-    await expect(page.locator('#decision'), 'what the run wants to do comes before who decides').toContainText(/This run wants to create 1 Jira ticket in MOCK:[\s\S]*An Approver decides in the Portal/)
+    await expect(page.locator('#decision'), 'what the run wants to do comes before who decides').toContainText(/approve 1 change[\s\S]*Nothing is written until an Approver approves it\./)
     await expect(approvalPill(page), 'one pill on the page').toHaveCount(0)
     await settled(page)
     await expectAccessible(page, path.join(OUT, 'axe'), `run-waiting-bob-${width}`)
     await page.getByText('Show full text', { exact: true }).click()
     await expect(page.locator('#decision')).toContainText(/Where\s*Jira project MOCK on the practice Jira\s*Summary/)
-    await expect(page.locator('#decision'), 'when it went to Teams').toContainText(/An Approver decides in the Portal \(notice in Teams (\d{1,2}:\d{2}|\w{3} \d{1,2} \w{3}, \d{1,2}:\d{2})\)\./)
-    await expect(page.getByRole('main'), 'the AI’s summary, Not checked and the old rows are gone from the page').not.toContainText(/Summary by AI|Not checked|Why you|What will be written/)
+    await expect(page.locator('#decision'), 'when it went to Teams').toContainText(/Notice in Teams (\d{1,2}:\d{2}|\w{3} \d{1,2} \w{3}, \d{1,2}:\d{2})\./)
+    await expect(page.getByRole('main'), 'nothing it checked was left out, and the old rows are gone').not.toContainText(/Not checked|Why you|What will be written/)
     await expect(part(page, 'What the run read'), 'the run’s items show in full, and the agents’ report is one of them (DG-ASK)').toContainText(answered.found)
-    expect(await outsideWhatItRead(page), 'the agents’ report is never a summary anywhere else on the page').not.toContain(answered.found)
+    expect(await outsideWhatItRead(page), 'the agents’ report is nowhere else on the page').not.toContain(answered.found)
     await expect(part(page, 'What the run read'), 'the findings read as rows under plain labels, with List beside them').toContainText(/Findings\s*List\s*Software id\s*sw_\w+\s*State\s*behind/)
     await expect(part(page, 'What the run read'), 'never as JSON').not.toContainText('"software_id"')
     const names = part(page, 'What the run read').getByRole('button', { name: 'Show field names', exact: true })
@@ -216,7 +217,7 @@ for (const phone of [false, true]) {
     await part(page, 'What the run read').getByRole('button', { name: 'Hide field names', exact: true }).press('Enter')
     await expect(part(page, 'What the run read')).not.toContainText('software_id')
     await expect(page.getByRole('main'), 'nothing unbuilt is named: no backup, no reminder').not.toContainText(/backup|expires|reminder/i)
-    await expect(page.locator('#decision'), 'when the request ends, and what that means (ADR 0076)').toContainText(/Ends [\w ]+ at \d{1,2}:\d{2}\. If nobody answers, nothing is written\./)
+    await expect(page.locator('#decision'), 'when the request ends, and what that means (ADR 0076)').toContainText(/Until\s*[\w ]+ at \d{2}:\d{2}\. If nobody answers by then, nothing is written\./)
     await expect(page.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(2)
     await expect(page.getByRole('button', { name: 'Ask Alice', exact: true })).toBeVisible()
 
@@ -241,7 +242,7 @@ for (const phone of [false, true]) {
     const watch = watchPage(page)
     await page.goto(`/runs/${runId}`)
     await expect(state(page)).toHaveText('Waiting for approval')
-    await expect(page.locator('#decision')).toContainText('An Approver decides in the Portal')
+    await expect(page.locator('#decision')).toContainText('Nothing is written until an Approver approves it.')
     await expect(page.locator('#decision')).toContainText('You can’t approve your own run.')
     await showHistory(page)
     await expect(sentLine(page), 'her request went to the other Approvers, never to her').toHaveText(SENT_TO_BOB)
@@ -562,7 +563,7 @@ for (const phone of [false, true]) {
     await shot(bob, info, `r15-declined-message-bob-${width}`)
 
     await expect(state(bob)).toHaveText('Declined', { timeout: 60_000 })
-    await expect(bob.locator('#decision')).toContainText(/Declined by Bob (at|on \w{3} \d{1,2} \w{3} at) \d{1,2}:\d{2}: wrong version\. Nothing was written\./)
+    await expect(bob.locator('#decision')).toContainText(/Declined by Bob (at|on \w+ \d{1,2} \w{3} at) \d{1,2}:\d{2}: Wrong version\. Nothing was written\./)
     await expect(pill(bob)).toBeVisible()
     await showHistory(bob)
     await expect(steps(bob).filter({ hasText: 'Nothing written' }), 'the write step says nothing was written').toHaveCount(1)
@@ -621,7 +622,7 @@ test('APPR-decline-none: a decline needs no reason, and then the record gives no
   await page.goto(`/runs/${runId}`)
   await decline(page)
   await expect(state(page)).toHaveText('Declined', { timeout: 60_000 })
-  await expect(page.locator('#decision')).toContainText(/Declined by Bob (at|on \w{3} \d{1,2} \w{3} at) \d{1,2}:\d{2}\. Nothing was written\./)
+  await expect(page.locator('#decision')).toContainText(/Declined by Bob (at|on \w+ \d{1,2} \w{3} at) \d{1,2}:\d{2}\. Nothing was written\./)
   await expect(page.getByRole('main')).not.toContainText('Reason:')
   const view = await backend.get<{ steps: { reason: string | null }[] }>('bob', `/api/v1/approvals/${approvalId}`)
   expect(view.steps.map((step) => step.reason)).toEqual([null])
@@ -834,8 +835,7 @@ test('KEYS-APPR: Ask, the decline reasons and Decline with the keyboard only, ea
 })
 
 /**
- * Not checked (spec 10.4, ADR 0043): what the run couldn't check, from the run and the capability registry, after What will
- * change on the page and in the side panel. Matches APPR-not-checked, APPR-not-checked-jira, C and KEYS-C in checks/paths-v4.cjs.
+ * Not checked (ADR 0075): what the run couldn't check, as a row of the decision card, on the page and in the side panel. Matches APPR-not-checked, APPR-not-checked-jira, C and KEYS-C in checks/paths-v4.cjs.
  */
 test.describe('what a run didn’t check', () => {
   test.beforeAll(async ({ baseURL }) => {
@@ -867,8 +867,8 @@ test.describe('what a run didn’t check', () => {
     await tidy('resetting the watchlist', () => backend.freshWatchlist('alice'))
   })
 
-  /** The Not checked section, named by its heading. */
-  const unchecked = (scope: Page | Locator) => part(scope, 'Not checked')
+  /** The decision card's Not checked row. */
+  const unchecked = (scope: Page | Locator) => scope.locator('[data-decision-card] [data-about="not_checked"]')
   const box = (page: Page) => page.getByLabel('Ask, or describe a task')
   const newest = (page: Page) => page.getByRole('list', { name: 'Conversation with the Planner' }).locator(':scope > li').last()
   const sidePanel = (page: Page) => page.locator('#side-panel')
@@ -919,7 +919,7 @@ test.describe('what a run didn’t check', () => {
     return { runId, approvalId }
   }
 
-  test('APPR-not-checked: the run page leaves out what the run didn’t check, for a check that couldn’t read Redis, for bob and alice', async ({ browser, backend }, info) => {
+  test('APPR-not-checked: the run page’s card says what the run didn’t check, for a check that couldn’t read Redis, for bob and alice', async ({ browser, backend }, info) => {
     test.slow()
     const { runId, approvalId } = await backend.waitingRunWithUnread('alice')
     leftWaiting.push(approvalId)
@@ -932,9 +932,8 @@ test.describe('what a run didn’t check', () => {
         const watch = watchPage(page)
         await page.goto(`/runs/${runId}`)
         await expect(state(page)).toHaveText('Waiting for approval')
-        await expect(page.locator('#decision')).toContainText('This run wants to create 1 Jira ticket in MOCK:')
-        await expect(unchecked(page), 'Not checked is not on the run page').toHaveCount(0)
-        await expect(page.getByRole('main')).not.toContainText(/Not checked|Summary by AI/)
+        await expect(page.locator('#decision')).toContainText('approve 1 change')
+        await expect(unchecked(page), 'the card says what the run couldn’t read, before anyone approves').toContainText('The run couldn’t check Redis.')
         await expect(page.getByRole('button', { name: /^(Approve|Decline)/ }), user === 'bob' ? 'bob decides' : 'alice, whose run it is, has no button').toHaveCount(user === 'bob' ? 2 : 0)
         await noSidewaysScroll(page)
         if (width === 1280) await expectAccessible(page, path.join(OUT, 'axe'), `r14-not-checked-${user}-1280`)
@@ -955,7 +954,7 @@ test.describe('what a run didn’t check', () => {
         const watch = watchPage(page)
         await page.goto(`/runs/${runId}`)
         await expect(state(page)).toHaveText('Waiting for approval')
-        await expect(page.locator('#decision')).toContainText('This run wants to create 1 Jira ticket in MOCK:')
+        await expect(page.locator('#decision')).toContainText('approve 1 change')
         await expect(unchecked(page)).toHaveCount(0)
         await expect(page.getByRole('button', { name: /^(Approve|Decline)/ }), 'carol started it, so both may decide').toHaveCount(2)
         await noSidewaysScroll(page)
@@ -982,9 +981,8 @@ test.describe('what a run didn’t check', () => {
         await expect(newest(page)).toHaveAttribute('data-answer', 'true')
         await newest(page).locator(`[data-opens="approval:${run.runId}"]`).click()
         const panel = sidePanel(page)
-        await expect(panel, 'what the run wants to do, then the whole ticket one click away').toContainText(/This run wants to create 1 Jira ticket in MOCK:[\s\S]*Where[\s\S]*Summary/)
-        await expect(unchecked(panel), 'Not checked is not in the panel').toHaveCount(0)
-        await expect(panel, 'the AI’s summary and Why you are not in the panel').not.toContainText(/Summary by AI|Why you|Not checked/)
+        await expect(panel, 'what the run wants to do, then the whole ticket one click away').toContainText(/approve 1 change[\s\S]*Where[\s\S]*Summary/)
+        await expect(unchecked(panel), 'nothing was left unchecked, so the card has no row for it').toHaveCount(0)
         await noSidewaysScroll(page)
         if (width === 1280) await expectAccessible(page, path.join(OUT, 'axe'), `r14-not-checked-panel-${kind}-1280`)
         await shot(page, info, `r14-not-checked-${kind}-panel-alice-${String(width)}`)
@@ -1012,7 +1010,7 @@ test.describe('what a run didn’t check', () => {
     await shot(page, info, 'r14-keys-c-approve-focused-1280')
     await page.keyboard.press('Enter')
     await expect(state(page)).toHaveText('Done', { timeout: 60_000 })
-    await expect(page.locator('#decision')).toContainText(/Approved by Bob (at|on \w{3} \d{1,2} \w{3} at) \d{1,2}:\d{2}\. MOCK-\d+ created\./)
+    await expect(page.locator('#decision')).toContainText(/Approved by Bob (at|on \w+ \d{1,2} \w{3} at) \d{1,2}:\d{2}\. MOCK-\d+ created\./)
     await expect(page.locator('#decision'), 'after the approval, focus is on the decision, which says what happened').toBeFocused()
     expect((await backend.get<{ not_checked: string[] }>('alice', `/api/v1/approvals/${approvalId}`)).not_checked).toEqual(['Redis'])
     await shot(page, info, 'r14-keys-c-decided-bob-1280')
