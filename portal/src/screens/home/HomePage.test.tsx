@@ -183,7 +183,7 @@ describe('Home for an Approver with a run waiting for their yes', () => {
 
   it('puts the waiting run first, as a row that opens the run at the decision', () => {
     expect(keysOf(html)).toEqual(['approval:apr_01JB8', 'confirmation:cfm_01JADDR', 'confirmation:cfm_01JD4VE'])
-    expect(linksIn(html)).toContainEqual(['Software watchlist needs your approval', '/runs/run_01JB8'])
+    expect(linksIn(html)).toContainEqual(['Software watchlist needs your approval, ends Thursday at 10:14', '/runs/run_01JB8'])
     expect(linksIn(html)).toContainEqual(['Dave waits to be confirmed as an Approver', '/settings?tab=people'])
   })
 

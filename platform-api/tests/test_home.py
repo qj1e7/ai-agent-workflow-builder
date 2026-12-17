@@ -1,9 +1,9 @@
 import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Final, cast
 
 import httpx
 import pytest
@@ -15,7 +15,7 @@ from platform_api.builder import Builder, Home, TeamRequests, Watchlist
 from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.builder.draft_tests import TESTS_IT_FIRST
 from platform_api.builder.home import DeclinedItem, NeedsPage
-from platform_api.builder.models import DeploySubject, WatchedSoftwareView
+from platform_api.builder.models import DeployKind, DeploySubject, WatchedSoftwareView
 from platform_api.monitoring import CannotRetry
 from platform_api.orchestration import (
     AnyApprover,
@@ -23,6 +23,7 @@ from platform_api.orchestration import (
     ApprovalStep,
     ScheduleBook,
     TeamsPost,
+    Unanswered,
 )
 from platform_api.orchestration.connections import Reading
 from platform_api.orchestration.deploy_approvals import DeployApprovals
@@ -31,6 +32,7 @@ from platform_api.orchestration.people_store import People, PersonRow
 from platform_api.orchestration.person_runs import PersonRuns, runs_of
 from platform_api.orchestration.runs import (
     AwaitingApproval,
+    Expired,
     Failed,
     Leg,
     Pending,
@@ -56,7 +58,7 @@ from platform_api.shared import (
 from tests.conftest import PostgresUrls
 from tests.declared import declared_status
 from tests.fake_n8n import FakeN8n
-from tests.support import ALICE, BOB, LOCAL_ENV, NOW, SPEC
+from tests.support import ALICE, BOB, CAROL, LOCAL_ENV, NOW, SPEC
 from tests.test_builder_http import NothingLearned
 from tests.test_builder_lifecycle import ModelConnected
 from tests.test_card_runs import output, ticket
@@ -91,6 +93,7 @@ EMPTY = {
     "questions_for_me_total": 0,
     "needs_next": None,
     "deploy_approvals": [],
+    "unanswered": [],
     "waiting_on_others": [],
     "waiting_on_others_total": 0,
     "waiting_on_others_next": None,
@@ -208,7 +211,14 @@ async def lab(postgres: PostgresUrls) -> AsyncIterator[Lab]:
         app.state.team_requests = requests
         setups = DeployApprovals(h.db, Channel(), people, "http://localhost:8000", TEAM_TIME_ZONE)
         app.state.home = Home(
-            builder, h.orchestrator, people, requests, connections, watchlist, setups
+            builder,
+            h.orchestrator,
+            people,
+            requests,
+            connections,
+            watchlist,
+            setups,
+            Unanswered(h.db),
         )
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -317,8 +327,26 @@ async def test_an_approver_sees_a_run_waiting_for_their_yes_with_what_it_would_c
         "first_changes": [
             {"connector": "jira", "operation": "create_ticket", "title": "New release"}
         ],
+        "expires_at": "2026-11-05T02:14:00Z",
     }
     assert home["waiting_on_others"] == []
+
+
+async def test_a_request_sent_on_friday_at_16_00_ends_on_tuesday_at_16_00_wherever_it_waits(
+    lab: Lab,
+):
+    """ADR 0076, build step 1: two working days from Friday at 16:00 in the team's zone, which is
+    Singapore, on the run's approval and on both Needs you rows."""
+    lab.h.clock["now"] = datetime(2026, 11, 6, 8, 0, tzinfo=UTC)
+    tuesday = "2026-11-10T08:00:00Z"
+    await waiting_run(lab, await workflow(lab), by="carol")
+    await lab.setups.send(ASK, "dep_1")
+
+    bob = await lab.home("bob")
+    (run,), (deploy,) = bob["approvals"], bob["deploy_approvals"]
+    page = (await lab.call("bob", "GET", f"/api/v1/approvals/{run['approval_id']}")).json()
+
+    assert (run["expires_at"], deploy["expires_at"], page["expires_at"]) == (tuesday,) * 3
 
 
 async def test_a_run_whose_starter_left_the_list_names_no_one(lab: Lab):
@@ -797,6 +825,143 @@ async def test_a_declined_test_run_leaves_needs_you_when_its_starter_is_no_longe
     assert (home["declined"], home["declined_total"]) == ([], 0)
 
 
+PAST_ITS_END: Final = timedelta(days=4)
+"""Two working days from any weekday, with the weekend."""
+
+
+async def unanswered_run(
+    lab: Lab, use_case_id: str, by: str = "alice", *, schedule_of: str | None = None
+) -> RunId:
+    """A run whose request nobody answered. `schedule_of` names the owner of the schedule that
+    started it, in place of a person."""
+    if schedule_of is None:
+        run_id = await waiting_run(lab, use_case_id, by)
+    else:
+        spec = replace(
+            SPEC,
+            use_case_id=UseCaseId(use_case_id),
+            owner=UserId(schedule_of),
+            trigger="schedule",
+        )
+        started = await lab.h.orchestrator.start_run(spec, ALICE, f"tick-{uuid.uuid4()}")
+        run_id = started.run_id
+        await work(lab, run_id, cards=False)
+    lab.h.advance(PAST_ITS_END)
+    await lab.h.orchestrator.tick()
+    assert isinstance(await lab.h.state(run_id), Expired)
+    return run_id
+
+
+async def put_away(lab: Lab, user: str, approval_id: str) -> int:
+    path = f"/api/v1/home/unanswered/{approval_id}/put-away"
+    return (await lab.call(user, "POST", path)).status_code
+
+
+async def test_whoever_started_a_run_hears_that_nobody_answered_its_request_and_nobody_else_does(
+    lab: Lab,
+):
+    """ADR 0076, build step 2."""
+    use_case_id = await workflow(lab)
+    run_id = await unanswered_run(lab, use_case_id, by="carol")
+
+    (item,) = (await lab.home("carol"))["unanswered"]
+
+    assert item == {
+        "approval_id": item["approval_id"],
+        "kind": "run",
+        "name": "Watch LangGraph",
+        "use_case_id": use_case_id,
+        "ended_at": "2026-11-07T02:14:00Z",
+    }
+    run = (await lab.call("carol", "GET", f"/api/v1/runs/{run_id}")).json()
+    assert item["approval_id"] == run["approval"]["approval_id"]
+    for other in ("alice", "bob", "dave"):
+        assert (await lab.home(other))["unanswered"] == [], other
+    assert await lab.h.orchestrator.needing_you(CAROL, ()) == {use_case_id: "unanswered"}
+    assert await lab.h.orchestrator.needing_you(BOB, ()) == {}
+
+
+async def test_a_run_its_schedule_started_tells_the_workflows_owner(lab: Lab):
+    """The schedule starts a run as the platform does, so its owner is the one who asked. The
+    schedule's next run never takes the row away before they saw it."""
+    use_case_id = await workflow(lab, owner="carol")
+    await unanswered_run(lab, use_case_id, schedule_of="carol")
+    spec = replace(
+        SPEC, use_case_id=UseCaseId(use_case_id), owner=UserId("carol"), trigger="schedule"
+    )
+    await lab.h.orchestrator.start_run(spec, ALICE, "the next day")
+
+    assert [u["use_case_id"] for u in (await lab.home("carol"))["unanswered"]] == [use_case_id]
+    assert (await lab.home("alice"))["unanswered"] == [], "Alice owns nothing here"
+
+
+async def test_an_unanswered_request_leaves_when_its_asker_runs_the_workflow_again(lab: Lab):
+    use_case_id = await workflow(lab)
+    await unanswered_run(lab, use_case_id, by="carol")
+    await start(lab, use_case_id, by="alice")
+    assert len((await lab.home("carol"))["unanswered"]) == 1, "someone else's run asks for them"
+
+    await start(lab, use_case_id, by="carol")
+
+    assert (await lab.home("carol"))["unanswered"] == []
+
+
+async def test_only_the_newest_unanswered_run_of_a_workflow_is_listed_and_putting_it_away_ends_it(
+    lab: Lab,
+):
+    use_case_id = await workflow(lab, owner="carol")
+    await unanswered_run(lab, use_case_id, schedule_of="carol")
+    (older,) = (await lab.home("carol"))["unanswered"]
+    await unanswered_run(lab, use_case_id, schedule_of="carol")
+    (newest,) = (await lab.home("carol"))["unanswered"]
+    assert newest["approval_id"] != older["approval_id"]
+
+    assert await put_away(lab, "carol", newest["approval_id"]) == 204
+
+    assert (await lab.home("carol"))["unanswered"] == [], "the older one never comes back"
+    assert await put_away(lab, "carol", newest["approval_id"]) == 204, "a second press is fine"
+
+
+async def test_only_whoever_asked_can_put_an_unanswered_request_away(lab: Lab):
+    use_case_id = await workflow(lab)
+    await unanswered_run(lab, use_case_id, by="carol")
+    (item,) = (await lab.home("carol"))["unanswered"]
+
+    for other in ("alice", "bob"):
+        assert await put_away(lab, other, item["approval_id"]) == 404, other
+    assert await put_away(lab, "carol", "apr_none") == 404
+
+    assert (await lab.home("carol"))["unanswered"] == [item]
+
+
+async def test_a_request_that_waits_or_was_decided_is_not_unanswered_and_cant_be_put_away(
+    lab: Lab,
+):
+    use_case_id = await workflow(lab)
+    run_id = await waiting_run(lab, use_case_id, by="carol")
+    run = (await lab.call("carol", "GET", f"/api/v1/runs/{run_id}")).json()
+    approval_id = run["approval"]["approval_id"]
+    assert (await lab.home("carol"))["unanswered"] == []
+    assert await put_away(lab, "carol", approval_id) == 404
+
+    await decide_first_step(lab, "bob", run_id)
+
+    assert (await lab.home("carol"))["unanswered"] == []
+    assert await put_away(lab, "carol", approval_id) == 404
+
+
+async def test_a_deleted_workflows_unanswered_request_is_not_shown(lab: Lab):
+    """Deleting a workflow ends its waiting request as deleted, which its asker did not miss."""
+    use_case_id = await workflow(lab)
+    await unanswered_run(lab, use_case_id)
+    assert len((await lab.home("alice"))["unanswered"]) == 1
+
+    deleted = await lab.call("alice", "DELETE", f"/api/v1/use-cases/{use_case_id}")
+
+    assert deleted.status_code == 200
+    assert (await lab.home("alice"))["unanswered"] == []
+
+
 async def test_a_confirmation_shows_to_approvers_who_may_decide_it_and_not_to_the_asker(lab: Lab):
     assert isinstance(await lab.people.ask_approver(ALICE_NOW, "carol"), PersonRow)
 
@@ -825,6 +990,7 @@ async def test_a_set_up_approval_is_in_needs_you_for_each_approver_who_may_decid
             "made_by_name": None,
             "use_case_id": None,
             "sent_at": bob["deploy_approvals"][0]["sent_at"],
+            "expires_at": "2026-11-05T02:14:00Z",
             "link": f"/deploy-approvals/{request.id}",
         }
     ]
@@ -1249,5 +1415,62 @@ async def test_a_fix_waiting_for_bob_says_what_it_is_and_marks_its_workflow_as_h
 
     (row,) = (await lab.home("bob"))["deploy_approvals"]
     assert (row["kind"], row["made_by_name"], row["use_case_id"]) == ("fix", "Alice", "uc_1")
-    assert await home.deciding(BOB) == {"uc_1"}
-    assert await home.deciding(ALICE) == set(), "Alice sent it"
+    assert await home.deploys_needing(BOB) == {"uc_1": "approval"}
+    assert await home.deploys_needing(ALICE) == {}, "Alice sent it"
+
+
+@pytest.mark.parametrize("kind", ["draft", "change", "fix", "again"])
+async def test_whoever_pressed_deploy_to_live_hears_that_nobody_answered(
+    lab: Lab, kind: DeployKind
+):
+    """ADR 0076, build step 2. `Deploys.unanswered` says which of a person's presses still count,
+    and the request says its name and when it ended."""
+    home = cast(Home, lab.app.state.home)
+    request = await lab.setups.send(ASK, "dep_1")
+    sent = {UserId("alice"): {request.id: "uc_1"}}
+
+    async def unanswered(person: UserId) -> Mapping[ApprovalId, str]:
+        return sent.get(person, {})
+
+    async def subjects(ids: Sequence[str]) -> Mapping[str, DeploySubject]:
+        return {"dw_1": DeploySubject(kind, UserId("alice"), "uc_1")}
+
+    home.reads_deploys(unanswered)
+    home.reads_subjects(subjects)
+    assert (await lab.home("alice"))["unanswered"] == [], "it still waits"
+    lab.h.advance(PAST_ITS_END)
+    await lab.setups.work_once()
+
+    (item,) = (await lab.home("alice"))["unanswered"]
+
+    assert item == {
+        "approval_id": request.id,
+        "kind": kind,
+        "name": "Release check",
+        "use_case_id": "uc_1",
+        "ended_at": "2026-11-07T02:14:00Z",
+    }
+    assert (await lab.home("bob"))["unanswered"] == []
+    assert (await lab.home("bob"))["deploy_approvals"] == [], "it can't be approved any more"
+    assert await home.deploys_needing(ALICE) == {"uc_1": "unanswered"}
+    assert await put_away(lab, "bob", request.id) == 404
+    assert await put_away(lab, "alice", request.id) == 204
+    assert (await lab.home("alice"))["unanswered"] == []
+    assert await home.deploys_needing(ALICE) == {}
+
+
+async def test_the_newest_unanswered_request_comes_first_whatever_its_kind(lab: Lab):
+    use_case_id = await workflow(lab)
+    await unanswered_run(lab, use_case_id)
+    request = await lab.setups.send(ASK, "dep_1")
+    lab.h.advance(timedelta(days=6))
+    await lab.setups.work_once()
+
+    async def unanswered(person: UserId) -> Mapping[ApprovalId, str]:
+        return {request.id: "uc_1"}
+
+    cast(Home, lab.app.state.home).reads_deploys(unanswered)
+
+    rows = (await lab.home("alice"))["unanswered"]
+
+    assert [row["kind"] for row in rows] == ["draft", "run"]

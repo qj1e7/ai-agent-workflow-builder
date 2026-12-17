@@ -737,6 +737,7 @@ def approval_view_for(
         questions=list(questions),
         guards=[],
         read=[],
+        expires_at=story.t0 + timedelta(days=2),
     )
 
 

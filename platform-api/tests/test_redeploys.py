@@ -178,13 +178,16 @@ async def test_whoever_last_saved_the_moved_system_s_key_never_approves_it_again
     moving: tuple[Versions, dict[str, SystemPlace]],
 ):
     """The final review of the deploy gate, minor 2: only the key's address or account changed,
-    so the person who saved that key is a party, as the presser and the version's authors are."""
+    so the person who saved that key is a party, as the presser and the version's authors are.
+    Carol is an Approver too here, so somebody is left to ask (ADR 0076)."""
     v, held = moving
     use_case_id, _ = await off_for_jira(v, held)
     cast(HeldNow, v.own.systems).savers["Jira"] = UserId("bob")
     await v.own.planner.control.always_ask(BOB)
+    async with v.own.lab.h.db.transaction("orchestration") as uow:
+        await uow.conn.execute("UPDATE orchestration.people SET is_approver = true")
 
-    pressed = await again(v, use_case_id, user="carol", method="POST")
+    pressed = await again(v, use_case_id, user="alice", method="POST")
     assert pressed.status_code == 200, pressed.text
     approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
     state = await v.own.planner.approvals.latest(again_of(use_case_id))

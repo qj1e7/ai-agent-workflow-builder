@@ -73,6 +73,11 @@ describe('the run page’s decision, for an Approver while it waits', () => {
     expect(text(html)).toContain('An Approver decides in the Portal (notice in Teams 10:14).')
   })
 
+  it('says when the request ends, and that nothing is written if nobody answers (ADR 0076)', () => {
+    expect(text(html)).toContain('Ends Thursday at 10:14. If nobody answers, nothing is written.')
+    expect(text(draw({ ...BOB, expires_at: null })), 'a request from before requests ended').not.toContain('Ends')
+  })
+
   it('offers Ask Alice, Approve and Decline in the same block, with one main button', () => {
     expect(buttons(html)).toEqual(['Ask Alice', 'Approve', 'Decline'])
     expect(html.match(/class="[^"]*primary/g)).toHaveLength(1)
@@ -110,6 +115,14 @@ describe('the same decision for the person who started the run', () => {
   it('says they cannot approve their own run, and offers no way to', () => {
     expect(text(html)).toContain('An Approver decides in the Portal (notice in Teams 10:14). You can’t approve your own run.')
     expect(buttons(html)).toEqual([])
+  })
+
+  it('says when it ends too', () => {
+    expect(text(html)).toContain('Ends Thursday at 10:14.')
+  })
+
+  it('says nothing about an end once it is decided', () => {
+    expect(text(draw(decidedAs(ALICE, 'approved'), { me: 'alice' }))).not.toContain('Ends')
   })
 
   it('still shows the found line and the whole ticket', () => {
