@@ -81,6 +81,10 @@ def _report(document: Mapping[str, Any]) -> object:
     if isinstance(found, dict):
         for later in LATER_FIELDS:
             found.pop(later, None)
+        # The Site code filled in on a Confluence block (ADR 0071). None of the snapshot's documents
+        # has one, so only an empty answer is left out, and any other fails test 4.
+        if not found.get("set_for_you"):
+            found.pop("set_for_you", None)
     if isinstance(found, dict) and "flags" in found:
         flags = cast(list[dict[str, Any]], found["flags"])
         found["flags"] = [flag for flag in flags if flag["rule"] not in NEW_NOTES]

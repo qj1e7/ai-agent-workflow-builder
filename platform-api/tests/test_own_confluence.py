@@ -312,6 +312,7 @@ async def test_another_account_or_address_pauses_what_uses_it_and_a_new_token_or
         "address": WIKI,
         "account": USER["userKey"],
         "account_name": "Workflow reader",
+        "needs": [],
     }
     deployed = Described((place,), ())
 

@@ -222,6 +222,7 @@ def _happens(facts: DeployApprovalFacts) -> list[DecisionRow]:
     for said in map(_system, facts.systems or _unrecorded(report.touches)):
         if said not in systems:
             systems.append(said)
+    systems += map(_words, report.set_for_you)
     return [
         *(r for label, said in glance for r in row("happens", label, [_words(said)])),
         *row("happens", "Systems", systems or [line(NO_SYSTEM)]),
@@ -369,6 +370,8 @@ def _practice_copy(system: str) -> DecisionLine:
 
 
 def _was_and_now(moved: MovedSystemView) -> DecisionLine:
+    if moved.less_access:
+        return line(theirs(moved.system), ": its sign-in can do less now than this workflow needs.")
     return line(
         theirs(moved.system),
         ": was ",

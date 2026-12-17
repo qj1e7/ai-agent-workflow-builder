@@ -89,6 +89,15 @@ describe('the drafted workflow card', () => {
     for (const retired of ['Turn on', 'Try again', 'An Approver checks it once']) expect(words, retired).not.toContain(retired)
   })
 
+  it('says what the platform set on a block for the person, before Deploy to live', () => {
+    const base = ready as DraftedWorkflowView
+    const said = ['The platform set the Site in ', 'Read the page', ' to ', 'https://codesparks.atlassian.net', '.']
+    const line = said.map((part, index) => ({ text: part, quoted: index % 2 === 1 }))
+    const report = base.report && { ...base.report, set_for_you: [line] }
+    expect(text(card({ ...base, report }))).toContain('The platform set the Site in “Read the page” to “https://codesparks.atlassian.net”')
+    expect(card(base)).not.toContain('data-set-for-you')
+  })
+
   it('wraps its step line onto more rows in a narrow card, so nothing scrolls sideways (team lead, 11 Dec 2026)', () => {
     expect(card(ready as DraftedWorkflowView)).toMatch(/class="[^"]*_wraps_[^"]*"/)
   })

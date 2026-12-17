@@ -59,6 +59,7 @@ from platform_api.orchestration import (
     guarded_by_asks,
     read_flow,
     records_words,
+    sites_we_set,
     some_paths_skip,
     unconnected,
     write_tools_used,
@@ -282,6 +283,9 @@ class WorkflowReport:
     approval card leads with it."""
     when: Words = ()
     """When it runs, as In short starts. Empty when the checker can't read it."""
+    set_for_you: tuple[Words, ...] = ()
+    """What code set on a block where nobody had, such as Confluence's Site, for the person and
+    the Approver to see."""
 
     @property
     def stops(self) -> tuple[Flag, ...]:
@@ -545,6 +549,10 @@ def _report(
         asked if drafted is None else sum(s.mark == "needed" for s in settings),
         _summary(touches),
         when,
+        tuple(
+            ("The platform set the Site in ", _quote(block), " to ", _quote(site), ".")
+            for block, site in sites_we_set(document)
+        ),
     )
 
 

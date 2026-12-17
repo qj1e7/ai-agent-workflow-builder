@@ -11,15 +11,22 @@ from typing import Any
 import pytest
 
 from platform_api.orchestration.live_check_lines import (
+    ADDS_AND_EDITS_PAGES,
     ANY_CUSTOM_FIELD,
+    HTTP_REQUEST,
     ConfluencePage,
     ConfluenceSpace,
     JiraNewTicket,
     NotCheckedLine,
+    access_needed,
     line_of,
     lines_json,
+    needed_by,
     write_lines,
 )
+from platform_api.orchestration.n8n_blocks import SERVED
+from platform_api.orchestration.platform_keys import attach_keys, made_key
+from platform_api.orchestration.system_catalogue import CONFLUENCE_CLOUD
 
 JIRA = "n8n-nodes-base.jira"
 CONFLUENCE = "n8n-nodes-base.confluence"
@@ -308,6 +315,118 @@ def test_confluence_pages_that_cant_be_named_and_other_changes_are_not_checked()
             "change in Confluence.",
         ),
     ]
+
+
+@pytest.mark.parametrize("kind", [CONFLUENCE, f"{CONFLUENCE}Tool"])
+@pytest.mark.parametrize(
+    ("resource", "operation", "needs"),
+    [
+        ("page", "create", "write:page"),
+        ("page", "update", "write:page"),
+        ("page", "append", "write:page"),
+        ("page", "delete", "delete:page"),
+        ("page", "addComment", "write:comment"),
+        ("page", "deleteComment", "delete:comment"),
+        ("page", "addLabels", "write:label"),
+        ("page", "removeLabel", "write:label"),
+        ("attachment", "upload", "write:attachment"),
+        ("attachment", "delete", "delete:attachment"),
+        ("page", "={{ $json.do }}", "write:page"),
+        ("={{ $json.on }}", "get", "write:page"),
+        ("page", "oneN8nAddedSince", "write:page"),
+        ("page", "get", None),
+    ],
+)
+def test_each_change_in_confluence_says_the_access_it_needs(
+    kind: str, resource: str, operation: str, needs: str | None
+):
+    changing = document(block("Do", kind, resource=resource, operation=operation))
+    expected = frozenset() if needs is None else frozenset({f"{needs}:confluence"})
+    assert access_needed(changing).get("Confluence", frozenset()) == expected
+    said = [needed_by(line) for line in write_lines(changing, "Task")]
+    assert said == ([] if needs is None else [expected]), "the live check has a line to stop"
+
+
+def carrying(node_type: str, version: float = 4.2, **parameters: Any) -> Any:
+    """A block that names the Confluence sign-in's key, as Deploy to live attaches keys."""
+    lent = {"wab-s-0123456789": made_key("confluence", CONFLUENCE_CLOUD.kind, bound=True)}
+    named = {CONFLUENCE_CLOUD.kind: {"id": "a-mock", "name": "Confluence"}}
+    node = {**block("Call", node_type, version, **parameters), "credentials": named}
+    return attach_keys(document(node), lent)
+
+
+CHANGES_PAGES = frozenset({ADDS_AND_EDITS_PAGES})
+
+
+@pytest.mark.parametrize("node_type", [HTTP_REQUEST, f"{HTTP_REQUEST}Tool"])
+@pytest.mark.parametrize(
+    ("version", "parameters", "needs"),
+    [
+        (4.2, {}, frozenset()),
+        (4.2, {"method": "GET"}, frozenset()),
+        (4.2, {"method": "head"}, frozenset()),
+        (4.2, {"method": "POST"}, CHANGES_PAGES),
+        (4.2, {"method": "DELETE"}, CHANGES_PAGES),
+        (4.2, {"method": "={{ $json.method }}"}, CHANGES_PAGES),
+        (4.2, {"method": "=GET"}, CHANGES_PAGES),
+        (4.2, {"method": "ONE WE DONT KNOW"}, CHANGES_PAGES),
+        (4.2, {"method": None}, CHANGES_PAGES),
+        (4.2, {"requestMethod": "POST"}, frozenset()),
+        (1, {"requestMethod": "POST"}, CHANGES_PAGES),
+        (2, {"method": "GET", "requestMethod": "PUT"}, CHANGES_PAGES),
+    ],
+)
+def test_a_call_with_the_sign_in_s_key_changes_confluence_unless_it_only_reads(
+    node_type: str, version: float, parameters: dict[str, Any], needs: frozenset[str]
+):
+    calling = carrying(node_type, version, **parameters)
+    assert access_needed(calling).get("Confluence", frozenset()) == needs
+    said = [line for line in write_lines(calling, "Task") if needed_by(line)]
+    assert [(line.system, needed_by(line)) for line in said] == [("Confluence", needs)] * bool(
+        needs
+    )
+
+
+@pytest.mark.parametrize("node_type", sorted(SERVED))
+def test_every_kind_of_block_that_gets_the_key_has_an_answer(node_type: str):
+    """Whatever block `MadeKey.goes_to` hands the key to counts as changing Confluence, until
+    code here can show it only reads."""
+    calling = carrying(node_type, method="POST")
+    [node] = calling["nodes"]
+    if CONFLUENCE_CLOUD.kind not in node.get("credentials", {}):
+        return
+    assert access_needed(calling) == {"Confluence": CHANGES_PAGES}
+    assert any(needed_by(line) == CHANGES_PAGES for line in write_lines(calling, "Task"))
+    can_read = access_needed(carrying(node_type)) == {}
+    assert can_read == (node_type in {HTTP_REQUEST, f"{HTTP_REQUEST}Tool"})
+
+
+@pytest.mark.parametrize("version", [1, 4.2])
+def test_an_older_http_request_is_read_by_its_own_setting_for_the_method(version: float):
+    """Before version 3 n8n kept the method in requestMethod."""
+    calling = document(block("Call", HTTP_REQUEST, version, requestMethod="POST"))
+    assert len(write_lines(calling, "Task")) == (1 if version < 3 else 0)
+
+
+def test_the_two_answers_agree_on_n8n_s_own_block_with_an_odd_setting():
+    odd = document(block("Pages", CONFLUENCE, 1, resource=None))
+    assert access_needed(odd) == {"Confluence": CHANGES_PAGES}
+    assert [needed_by(line) for line in write_lines(odd, "Task")] == [CHANGES_PAGES]
+
+
+def test_a_call_without_the_key_or_turned_off_needs_nothing_at_confluence():
+    assert access_needed(document(block("Call", HTTP_REQUEST, 4.2, method="POST"))) == {}
+    off = carrying(HTTP_REQUEST, method="POST")
+    off["nodes"][0]["disabled"] = True
+    assert access_needed(off) == {}
+
+
+def test_the_access_a_line_needs_is_kept_and_an_older_line_says_none():
+    line = NotCheckedLine(("Tidy",), "Confluence", "Not checked.", ("delete:page:confluence",))
+    [kept] = lines_json([line])
+    assert line_of(kept) == line
+    older = {k: v for k, v in kept.items() if k != "needs"}
+    assert line_of(older) == NotCheckedLine(("Tidy",), "Confluence", "Not checked.")
 
 
 def test_every_other_system_says_not_checked():

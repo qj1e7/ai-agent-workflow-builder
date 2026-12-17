@@ -37,7 +37,14 @@ from platform_api.builder.place_links import (
     Unreached,
 )
 from platform_api.builder.workflow_report import Touch, WorkflowReport
-from platform_api.orchestration import called_hosts, kept_from, system_called
+from platform_api.orchestration import (
+    SignedInSite,
+    called_hosts,
+    kept_from,
+    other_sites,
+    picks_a_site,
+    system_called,
+)
 from platform_api.shared import JIRA_PROJECT_PATTERN
 from platform_api.wire import REPO_PATTERN
 
@@ -95,6 +102,8 @@ class SystemNow:
     n8n_cant: str | None = None
     """What a version is told when one of n8n's own blocks calls the system and n8n never gets its
     key (ADR 0078). None for a system n8n has a key for, or would get one for."""
+    site: SignedInSite | None = None
+    """For a system that signs in, the one site a version may use (ADR 0071, section 5)."""
 
 
 class SystemsNow(Protocol):
@@ -393,7 +402,19 @@ async def version_checks(
         lines = await checks_for(places, places, named, used, kept)
     wrote = writes.of(places.write_lines(document))
     practice = practice_checks(called_hosts(document), await places.practice_hosts())
-    return (*lines, *wrote, *practice)
+    sites = site_checks(document, await places.now()) if picks_a_site(document) else ()
+    return (*lines, *sites, *wrote, *practice)
+
+
+def site_checks(document: Mapping[str, Any], now: Mapping[str, SystemNow]) -> tuple[Check, ...]:
+    """A line for each of n8n's own blocks on another site than the one its system's sign-in is
+    for (ADR 0071, section 5)."""
+    return tuple(
+        Check("doesnt_fit", words, name, None, None, says_the_change=True)
+        for name, system in now.items()
+        if system.site is not None
+        for words in other_sites(document, system.site)
+    )
 
 
 def refusal(checks: Sequence[Check]) -> str | None:

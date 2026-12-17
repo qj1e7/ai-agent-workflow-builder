@@ -27,13 +27,13 @@ Pure."""
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, cast, get_args
 
 from platform_api.jira_format import json_list, json_object
 from platform_api.orchestration import live_check_words as words
 from platform_api.orchestration.node_classes import NODE_CLASSES, Off, OnType, Runs
-from platform_api.orchestration.system_catalogue import CATALOGUE
+from platform_api.orchestration.system_catalogue import CATALOGUE, CONFLUENCE_CLOUD
 from platform_api.orchestration.workflow_check import Block, read_flow
 
 PROPOSE: Final = "CUSTOM.wabProposeChange"
@@ -43,7 +43,11 @@ PROJECT_INPUT: Final = "Jira project"
 MAKE: Final = "CUSTOM.wabMakeApprovedChanges"
 JIRA: Final = "n8n-nodes-base.jira"
 CONFLUENCE: Final = "n8n-nodes-base.confluence"
+CONFLUENCES: Final = frozenset({CONFLUENCE, f"{CONFLUENCE}Tool"})
+"""n8n's own Confluence blocks, the one its agent uses as a tool included."""
 HTTP_REQUEST: Final = "n8n-nodes-base.httpRequest"
+HTTP_REQUESTS: Final = frozenset({HTTP_REQUEST, f"{HTTP_REQUEST}Tool"})
+"""n8n's HTTP Request, the one its agent uses as a tool included."""
 NEW_TICKET: Final = "jira.create_ticket"
 ANY_CUSTOM_FIELD: Final = "customfield_*"
 """In `maybe`: a custom field whose id is set while the run runs, so it may be any of them."""
@@ -82,6 +86,21 @@ CONFLUENCE_READS: Final = frozenset(
         ("space", "getMany"),
     }
 )
+ADDS_AND_EDITS_PAGES: Final = "write:page:confluence"
+CONFLUENCE_NEEDS: Final[Mapping[tuple[str, str], str]] = {
+    ("page", "create"): ADDS_AND_EDITS_PAGES,
+    ("page", "update"): ADDS_AND_EDITS_PAGES,
+    ("page", "append"): ADDS_AND_EDITS_PAGES,
+    ("page", "delete"): "delete:page:confluence",
+    ("page", "addComment"): "write:comment:confluence",
+    ("page", "deleteComment"): "delete:comment:confluence",
+    ("page", "addLabels"): "write:label:confluence",
+    ("page", "removeLabel"): "write:label:confluence",
+    ("attachment", "upload"): "write:attachment:confluence",
+    ("attachment", "delete"): "delete:attachment:confluence",
+}
+"""The access Atlassian asks for each change n8n's Confluence block makes, by its docs and the
+scopes n8n's own sign-in asks for (n8n 2.42.6)."""
 PAGE_IN_LINK: Final = re.compile(r"/pages/(?:edit-v2/)?([0-9]{1,20})(?:[/?#]|$)")
 DIGITS: Final = re.compile(r"[0-9]{1,20}")
 SYSTEM_OF: Final[Mapping[str, str]] = {
@@ -135,6 +154,8 @@ class NotCheckedLine:
     blocks: tuple[str, ...]
     system: str
     words: str
+    needs: tuple[str, ...] = ()
+    """The access at the system's provider the change needs, for a system that signs in."""
 
 
 type WriteLine = JiraNewTicket | ConfluencePage | ConfluenceSpace | NotCheckedLine
@@ -149,8 +170,7 @@ def write_lines(document: Mapping[str, Any], issue_type: str) -> tuple[WriteLine
     made = any(block.type == MAKE for block in on)
     found: dict[WriteLine, list[str]] = {}
     for block in on:
-        line = _line(block, issue_type, made)
-        if line is not None:
+        for line in _lines(block, issue_type, made):
             found.setdefault(_named(line, ()), []).extend(line.blocks)
     return tuple(_named(line, tuple(names)) for line, names in found.items())
 
@@ -173,7 +193,19 @@ def _named(line: WriteLine, blocks: tuple[str, ...]) -> WriteLine:
         case ConfluenceSpace():
             return ConfluenceSpace(blocks, line.space)
         case NotCheckedLine():
-            return NotCheckedLine(blocks, line.system, line.words)
+            return replace(line, blocks=blocks)
+
+
+def _lines(block: Block, issue_type: str, made: bool) -> Iterable[WriteLine]:
+    """A block's own line, and one for Confluence when it carries the sign-in's key and isn't
+    n8n's own Confluence block. That one takes the place of an own line nobody checks."""
+    line = _line(block, issue_type, made)
+    needs = () if block.type in CONFLUENCES else tuple(sorted(_block_needs(block)))
+    if line is not None and not (needs and isinstance(line, NotCheckedLine)):
+        yield line
+    if needs:
+        carried = _not_checked(block, "Confluence", words.MAY_CHANGE_CONFLUENCE)
+        yield replace(carried, needs=needs)
 
 
 def _line(block: Block, issue_type: str, made: bool) -> WriteLine | None:
@@ -183,11 +215,13 @@ def _line(block: Block, issue_type: str, made: bool) -> WriteLine | None:
         return _agent(block, issue_type) if made else None
     if block.type == JIRA:
         return _n8n_jira(block)
-    if block.type == CONFLUENCE:
-        return _confluence(block)
+    if block.type in CONFLUENCES:
+        line = _confluence(block)
+        if isinstance(line, NotCheckedLine):
+            return replace(line, needs=tuple(sorted(_block_needs(block))))
+        return line
     if block.type == HTTP_REQUEST:
-        method = block.parameters.get("method", "GET")
-        if isinstance(method, str) and method.upper() in READS:
+        if _call_changes(block.version, block.parameters) is False:
             return None
         return _not_checked(block, "the address it calls", words.OTHER_SYSTEM)
     return _other_system(block)
@@ -305,19 +339,68 @@ def _custom_fields(value: object) -> Iterable[str | None]:
             yield _located(found.get("fieldId"))
 
 
+def access_needed(document: Mapping[str, Any]) -> dict[str, frozenset[str]]:
+    """The access at its provider each change of the document needs, beyond reading, by the system
+    as the workflow report names it. Confluence is the one system that signs in (ADR 0071)."""
+    nodes = (json_object(node) for node in json_list(document.get("nodes")))
+    needed = [
+        _needs(
+            str(node.get("type")),
+            node.get("typeVersion"),
+            json_object(node.get("parameters")),
+            json_object(node.get("credentials")),
+        )
+        for node in nodes
+        if not node.get("disabled")
+    ]
+    confluence = frozenset[str]().union(*needed)
+    return {"Confluence": confluence} if confluence else {}
+
+
+def needed_by(line: WriteLine) -> frozenset[str]:
+    """The access at its system's provider a write line's change needs, empty for a system that
+    doesn't sign in."""
+    match line:
+        case ConfluencePage() | ConfluenceSpace():
+            return frozenset({ADDS_AND_EDITS_PAGES})
+        case NotCheckedLine(needs=needs):
+            return frozenset(needs)
+        case _:
+            return frozenset()
+
+
+def _block_needs(block: Block) -> frozenset[str]:
+    return _needs(block.type, block.version, block.parameters, block.credentials)
+
+
+def _needs(
+    node_type: str, version: object, parameters: Mapping[str, Any], credentials: Mapping[str, Any]
+) -> frozenset[str]:
+    """What a block needs at Confluence beyond reading. Any other block than n8n's own that names
+    the sign-in's key, whatever its kind, may add or edit a page unless it shows it only reads, and
+    so may n8n's own when the run picks its change or n8n added it since. This is the one answer
+    the checks before deploy, the live check, a deploy record and Settings go by."""
+    if node_type not in CONFLUENCES:
+        if CONFLUENCE_CLOUD.kind not in credentials:
+            return frozenset()
+        if node_type in HTTP_REQUESTS and _call_changes(version, parameters) is False:
+            return frozenset()
+        return frozenset({ADDS_AND_EDITS_PAGES})
+    resource = parameters.get("resource", "page")
+    operation = parameters.get("operation", CONFLUENCE_DEFAULTS.get(str(resource)))
+    if (resource, operation) in CONFLUENCE_READS:
+        return frozenset()
+    return frozenset({CONFLUENCE_NEEDS.get((str(resource), str(operation)), ADDS_AND_EDITS_PAGES)})
+
+
 def changes_confluence(block: Mapping[str, Any]) -> bool | None:
     """Whether a block that called Confluence changes something as it is written: n8n's own by its
     operation, and HTTP Request by its method. None for any other block, or when the run picks
     what it does."""
     parameters = json_object(block.get("parameters"))
-    if block.get("type") == HTTP_REQUEST:
-        version = block.get("typeVersion") or 1
-        old = isinstance(version, int | float) and version < 3
-        method = parameters.get("requestMethod" if old else "method", "GET")
-        if not isinstance(method, str) or _expression(method):
-            return None
-        return method.upper() not in READS
-    if block.get("type") != CONFLUENCE:
+    if block.get("type") in HTTP_REQUESTS:
+        return _call_changes(block.get("typeVersion"), parameters)
+    if block.get("type") not in CONFLUENCES:
         return None
     resource = parameters.get("resource", "page")
     if not isinstance(resource, str) or _expression(resource):
@@ -328,10 +411,20 @@ def changes_confluence(block: Mapping[str, Any]) -> bool | None:
     return (resource, operation) not in CONFLUENCE_READS
 
 
+def _call_changes(version: object, parameters: Mapping[str, Any]) -> bool | None:
+    """Whether an HTTP Request changes something, by its method. None when the run picks it."""
+    version = version or 1
+    old = isinstance(version, int | float) and version < 3
+    method = parameters.get("requestMethod" if old else "method", "GET")
+    if not isinstance(method, str) or _expression(method):
+        return None
+    return method.upper() not in READS
+
+
 def _confluence(block: Block) -> WriteLine | None:
     resource = block.parameters.get("resource", "page")
     if not isinstance(resource, str):
-        return None
+        return _set_while_running(block, "Confluence", "change")
     operation = block.parameters.get("operation", CONFLUENCE_DEFAULTS.get(resource))
     if not isinstance(operation, str) or _expression(resource) or _expression(operation):
         return _set_while_running(block, "Confluence", "change")
@@ -441,7 +534,8 @@ def line_json(line: WriteLine) -> dict[str, Any]:
         case ConfluenceSpace():
             return {"kind": "confluence_space", **kept, "space": line.space}
         case NotCheckedLine():
-            return {"kind": "not_checked", **kept, "words": line.words}
+            needs = {"needs": list(line.needs)} if line.needs else {}
+            return {"kind": "not_checked", **kept, "words": line.words, **needs}
 
 
 def line_of(kept: Mapping[str, Any]) -> WriteLine:
@@ -465,7 +559,12 @@ def line_of(kept: Mapping[str, Any]) -> WriteLine:
         case "confluence_space":
             return ConfluenceSpace(blocks, _text(kept.get("space")))
         case "not_checked":
-            return NotCheckedLine(blocks, _text(kept.get("system")), _text(kept.get("words")))
+            return NotCheckedLine(
+                blocks,
+                _text(kept.get("system")),
+                _text(kept.get("words")),
+                tuple(_texts(kept.get("needs", []))),
+            )
         case other:
             raise ValueError(f"no write line of kind {other!r}")
 

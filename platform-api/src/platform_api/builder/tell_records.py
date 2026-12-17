@@ -2,10 +2,10 @@
 
 A record keeps what it named. Beside a Tell's place that named no flow it keeps the first flow
 connected after the deploy, who connected it and when, and beside a host named before ADR 0063
-the flow in use at the upgrade. That pauses nothing. The save asks first how many live
+the flow in use at the upgrade. That pauses nothing. The save asks first, naming the live
 workflows a different flow would pause, by the same rule the sweep pauses them with."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any, Final
@@ -15,13 +15,11 @@ from platform_api.builder.deploys import (
     TELL_SYSTEMS,
     FirstFlow,
     SystemPlace,
-    counted,
-    deploying_again,
     flow_of,
     place_json,
     tell_moved,
 )
-from platform_api.builder.lifecycle import On, Paused, lifecycle_of
+from platform_api.builder.live_uses import live_workflows_at
 from platform_api.db import Database, UnitOfWork, json
 from platform_api.orchestration import FlowMark, TellFlowConnected
 
@@ -36,16 +34,6 @@ _NAMING_NONE: Final = """
     ORDER BY deploy_id
     FOR UPDATE
 """
-_LIVE: Final = """
-    SELECT u.use_case_id, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by, u.draft,
-           u.changed_outside_at, u.changed_outside, v.digest
-    FROM builder.use_cases u
-    JOIN builder.use_case_versions v
-      ON v.use_case_id = u.use_case_id AND v.version = u.current_version
-    WHERE u.engine = 'own' AND u.n8n_workflow_id IS NOT NULL
-      AND u.deleted_at IS NULL AND u.deleted_in_n8n_at IS NULL AND v.digest IS NOT NULL
-"""
-"""The live workflows the sweep looks at (sweep._OWN)."""
 
 
 def _first_for(
@@ -107,33 +95,10 @@ class DeployTellRecords:
                 (json(kept), row["deploy_id"]),
             )
 
-    async def would_pause(self, flow: FlowMark) -> int:
-        """How many live workflows connecting `flow` would pause: each the sweep looks at whose
+    async def would_pause(self, flow: FlowMark) -> list[str]:
+        """The live workflows connecting `flow` would pause: each the sweep looks at whose
         record that counts has a Tell place that goes by another flow (`tell_moved`)."""
         now = SystemPlace("Teams", flow.mark, None)
         return await live_workflows_at(
             self._db, lambda place: place.system in TELL_SYSTEMS and tell_moved(place, now)
         )
-
-
-async def would_pause_at(db: Database, now: SystemPlace) -> int:
-    """How many live workflows pause once the platform holds the system as `now`: each whose
-    record that counts names another address or account for it (ADR 0071, section 7)."""
-    return await live_workflows_at(db, lambda place: place.system == now.system and place != now)
-
-
-async def live_workflows_at(db: Database, named: Callable[[SystemPlace], bool]) -> int:
-    """How many live workflows have a record that counts with such a place in it."""
-    found = 0
-    async with db.connection("builder") as conn:
-        rows = await (await conn.execute(_LIVE)).fetchall()
-        for row in rows:
-            if not isinstance(lifecycle_of(row), On | Paused):
-                continue
-            if await deploying_again(conn, row["use_case_id"]):
-                continue
-            record = await counted(conn, row["use_case_id"], row["digest"])
-            described = None if record is None else record.described
-            if described is not None and any(named(place) for place in described.systems):
-                found += 1
-    return found

@@ -39,6 +39,7 @@ from platform_api.db import Database
 from platform_api.orchestration import CantRun, NeedsAnAnswer, NeedsASetting
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
+from platform_api.orchestration.signed_in_sites import SignedInSite
 from platform_api.orchestration.system_github import FOLLOWS_FOR
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
@@ -738,3 +739,45 @@ async def test_a_step_gets_its_system_s_key_though_the_draft_names_none(places_l
     assert [n.get("credentials") for n in of_pagerduty(lab.n8n.sent[-1])] == [
         {"pagerDutyApi": {"id": "wab-pagerduty", "name": "PagerDuty"}}
     ] * 2
+
+
+async def test_a_step_with_no_key_whose_change_needs_more_access_says_both():
+    """The key from the checker and the system's line, the access from the live check."""
+    document = proposing("SUP")
+    change = {"resource": "page", "operation": "delete"}
+    kind = {"type": "n8n-nodes-base.confluence", "typeVersion": 1}
+    document["nodes"].append({"name": "Their change", **kind, "parameters": change})
+    lacks = "The workflow needs access to delete pages, which Confluence’s sign-in doesn’t have."
+    places = reaching(frozenset())
+    places.writes = FakeWrites({"SUP": WriteReading("doesnt_fit", lacks, "Confluence")})
+    places.systems["Confluence"] = SystemNow("not_added", "confluence")
+    report = report_of(document)
+
+    checks = await version_checks(places, document, report, writes=ASK_NOW)
+
+    assert [c.words for c in checks if c.system == "Confluence"] == [
+        "Confluence isn’t added yet, so the workflow can’t reach it.",
+        lacks,
+    ]
+    assert "no_platform_key" in {
+        f.rule for f in report.stops if f.block is not None and f.block.text == "Their change"
+    }
+
+
+async def test_deploy_to_live_waits_for_a_confluence_block_on_another_site():
+    """Through version_checks, as each way to live asks (ADR 0071, section 5)."""
+    places = FakePlaces()
+    site = SignedInSite("https://codesparks.atlassian.net", "codesparks.atlassian.net", "site-1")
+    places.systems["Confluence"] = SystemNow("working", "confluence", site=site)
+
+    async def refused_at(address: str) -> str | None:
+        document = react()
+        at = {"__rl": True, "mode": "url", "value": address}
+        parameters = {"resource": "page", "operation": "get", "site": at}
+        kind = {"type": "n8n-nodes-base.confluence", "typeVersion": 1}
+        document["nodes"].append({"name": "Their read", **kind, "parameters": parameters})
+        return refusal(await version_checks(places, document, report_of(document), writes=ASK_NOW))
+
+    said = "“Their read” uses another Confluence site."
+    assert said in (await refused_at("https://another.atlassian.net") or "")
+    assert said not in (await refused_at(site.address) or "")

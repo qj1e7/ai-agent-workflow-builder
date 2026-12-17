@@ -41,7 +41,6 @@ from platform_api.orchestration.confluence_rest import (
     SpaceAccess,
     SpaceFound,
     SpaceNotAsked,
-    SpaceReadOnly,
 )
 from platform_api.orchestration.dispatch import Identity
 from platform_api.orchestration.jira import (
@@ -55,12 +54,14 @@ from platform_api.orchestration.jira import (
     MetaRefused,
 )
 from platform_api.orchestration.live_check_lines import (
+    ADDS_AND_EDITS_PAGES,
     ANY_CUSTOM_FIELD,
     ConfluencePage,
     ConfluenceSpace,
     JiraNewTicket,
     NotCheckedLine,
     WriteLine,
+    needed_by,
 )
 from platform_api.orchestration.live_check_store import (
     Kept,
@@ -246,6 +247,10 @@ class ConfluenceAccess(Protocol):
 
     async def space_access(self, space: str, *, timeout: float = ...) -> SpaceAccess: ...
 
+    async def gives(self) -> frozenset[str] | None:
+        """What the sign-in it writes with may do, or None when no sign-in says."""
+        ...
+
 
 type Sleep = Callable[[float], Awaitable[None]]
 
@@ -283,13 +288,29 @@ class LiveChecks:
             for key, group in groups.items()
         }
         answers: dict[Hashable, Reading | LineResult] = {}
+        access = (
+            asyncio.create_task(self._gives(self._confluence))
+            if self._confluence is not None and any(needed_by(line) for line in lines)
+            else None
+        )
         if asks:
             done, pending = await asyncio.wait(asks.values(), timeout=self._limits.total_seconds)
             for task in pending:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
             answers = {key: task.result() for key, task in asks.items() if task in done}
-        return LiveCheck(tuple((line, _result(line, answers)) for line in lines))
+        gives = None if access is None else await access
+        return LiveCheck(
+            tuple((line, _lacks(line, gives) or _result(line, answers)) for line in lines)
+        )
+
+    async def _gives(self, confluence: ConfluenceAccess) -> frozenset[str] | None:
+        """None too when it can't be read in time, as the lines' own asks then say."""
+        try:
+            async with asyncio.timeout(self._limits.ask_seconds):
+                return await confluence.gives()
+        except TimeoutError:
+            return None
 
     def _asking(
         self, group: Sequence[Asked], fresh: bool, ends: float
@@ -408,8 +429,6 @@ class LiveChecks:
             await self._sleep(self._limits.retry_wait_seconds)
             answer = await self._confluence_try(lambda t: confluence.space_access(space, timeout=t))
         match answer:
-            case SpaceReadOnly():
-                return DoesntFit(words.MAY_NOT_ADD.format(space=space))
             case SpaceFound():
                 return Fits((words.ADDING_PAGES,))
             case ConfluenceNotAsked(why):
@@ -444,6 +463,18 @@ def _key(line: Asked) -> Hashable:
             return ("page", line.page_id)
         case ConfluenceSpace():
             return ("space", line.space)
+
+
+def _lacks(line: WriteLine, gives: frozenset[str] | None) -> DoesntFit | None:
+    """A change the system's sign-in has no access for, whatever the system says of the place
+    (ADR 0071, section 6)."""
+    missing = sorted(needed_by(line) - gives) if gives is not None else []
+    if not missing:
+        return None
+    if gives is not None and ADDS_AND_EDITS_PAGES in gives:
+        access = words.listed(missing)
+        return DoesntFit(words.LACKS_ACCESS.format(access=access, system=line.system))
+    return DoesntFit(words.READ_ONLY_SIGN_IN.format(system=line.system))
 
 
 def _result(line: WriteLine, answers: dict[Hashable, Reading | LineResult]) -> LineResult:

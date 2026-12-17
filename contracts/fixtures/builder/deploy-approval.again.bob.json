@@ -443,6 +443,7 @@
         "said": "Set in n8n"
       }
     ],
+    "set_for_you": [],
     "approval": "None needed. An Operator with n8n access set it up.",
     "needs_an_answer": 0
   },
@@ -479,7 +480,8 @@
         "was_address": "https://acme.atlassian.net",
         "was_account": "ops@acme.test",
         "address": "https://acme-new.atlassian.net",
-        "account": "ops@acme.test"
+        "account": "ops@acme.test",
+        "less_access": false
       }
     ]
   },

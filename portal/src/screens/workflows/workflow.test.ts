@@ -1194,6 +1194,11 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
     expect(of(againReady, OPERATOR)).toEqual({ tone: 'bad', text: SAY, action: { kind: 'deployagain' }, moved: [LINE], notes: [], link: null })
   })
 
+  it('says a sign-in can do less, for a system that is still where it was', () => {
+    const less = { ...(againReady as DeployAgainView), moved: againReady.moved.map((one) => ({ ...one, system: 'Confluence', less_access: true })) }
+    expect(of(less, OPERATOR)).toMatchObject({ moved: ['Confluence: its sign-in can do less now than this workflow needs'] })
+  })
+
   it('draws no button for an Approver who is not an Operator, and still lists what moved', () => {
     expect(of(againReady, APPROVER)).toEqual({ tone: 'bad', text: SAY, action: null, moved: [LINE], notes: [], link: null })
   })

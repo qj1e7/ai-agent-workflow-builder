@@ -151,6 +151,7 @@ from platform_api.orchestration import (
     pin_for_tests,
     sandbox_digest,
     sandbox_form,
+    sites_we_set,
     workflow_digest,
 )
 from platform_api.shared import Digest, Principal, Role, UseCaseId, UserId, as_said_now, new_id
@@ -514,7 +515,13 @@ def what_changes(row: ChangeRow, base: Mapping[str, Any]) -> list[str]:
     """What differs from the version in use, `base`, led by the version it goes back to."""
     assert row.document is not None
     back = [] if row.back_to is None else [GOES_BACK.format(version=row.back_to)]
-    return [*back, *changes_between(base, row.document)]
+    before = sites_we_set(base)
+    ours = [
+        f"The platform set the Site in “{block}” to {site}."
+        for block, site in sites_we_set(row.document)
+        if (block, site) not in before
+    ]
+    return [*back, *changes_between(base, row.document), *ours]
 
 
 AFTER_YES: Final[Mapping[ChangeState, AfterYes]] = {

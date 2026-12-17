@@ -22,5 +22,7 @@
     "notes": [],
     "ours_only": false
   },
-  "test": "not_available"
+  "test": "not_available",
+  "moves": null,
+  "yes": null
 }

@@ -24,6 +24,12 @@ READ_ONLY_SIGN_IN: Final = (
     "{system} can only be read with this sign-in. An Admin can give it more access on Settings, "
     "Systems."
 )
+LACKS_ACCESS: Final = (
+    "The workflow needs {access} at Atlassian, which {system}’s sign-in doesn’t have. An Admin "
+    "connects a service account that has it on Settings, Systems."
+)
+"""For a change that needs more than adding and editing pages, which is all the platform asks for
+when a person signs in (ADR 0071, section 6)."""
 SIGN_IN_WORKS: Final = (
     "{system} refused the key, but the sign-in works now. If it happens again, an Admin checks it "
     "on Settings, Systems."
@@ -44,7 +50,6 @@ NOT_FOUND: Final = "Jira can’t find project {project} or its issue type {issue
 PAGE_GONE: Final = "Confluence page {page} can’t be found now."
 MAY_NOT_UPDATE: Final = "The Confluence account may not update page {page} now."
 SPACE_GONE: Final = "Confluence space {space} can’t be found now."
-MAY_NOT_ADD: Final = "The Confluence account may not add a page in space {space} now."
 
 SET_WHILE_RUNNING: Final = "Not checked. “{block}” sets its {part} while the run runs."
 OTHER_JIRA_CHANGE: Final = (
@@ -53,6 +58,9 @@ OTHER_JIRA_CHANGE: Final = (
 OTHER_CONFLUENCE_CHANGE: Final = (
     "Not checked. Only a page update or a new page is checked, and “{block}” makes another "
     "change in Confluence."
+)
+MAY_CHANGE_CONFLUENCE: Final = (
+    "Not checked. “{block}” calls Confluence itself, and may change something there."
 )
 OTHER_SYSTEM: Final = (
     "Not checked. Only Jira and Confluence are checked, and “{block}” may write to {system}."

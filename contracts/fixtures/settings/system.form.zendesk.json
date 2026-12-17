@@ -35,5 +35,9 @@
       "shown_when": []
     }
   ],
-  "ways": []
+  "ways": [],
+  "used_by": [
+    "Ticket summary",
+    "Weekly support summary"
+  ]
 }

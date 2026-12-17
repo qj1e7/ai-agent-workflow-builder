@@ -1426,11 +1426,12 @@ label.ap-opt { cursor: pointer; }
     <h2 id="h-si">Sign in to Confluence, 18 Dec 2026 (ADR 0071, build steps 8 and 9)</h2>
     <p class="muted small">At atlassian.net, the form offers a second way after the service account. Pick a state. The other tab is the small page Atlassian sends the person back to.</p>
     <div class="demo">
-      <div class="ctl"><span class="lbl" id="sis-l">State</span><div class="seg" id="siState" role="group" aria-labelledby="sis-l"><button type="button" data-si="app">No app yet</button><button type="button" data-si="ready">Ready</button><button type="button" data-si="waiting">Waiting</button><button type="button" data-si="asks">Another account</button><button type="button" data-si="done">Connected</button><button type="button" data-si="bad">Refused</button><button type="button" data-si="ended">Ended later</button></div></div>
+      <div class="ctl"><span class="lbl" id="sis-l">State</span><div class="seg" id="siState" role="group" aria-labelledby="sis-l"><button type="button" data-si="app">No app yet</button><button type="button" data-si="ready">Ready</button><button type="button" data-si="waiting">Waiting</button><button type="button" data-si="asks">Another account</button><button type="button" data-si="less">Only Read now</button><button type="button" data-si="done">Connected</button><button type="button" data-si="bad">Refused</button><button type="button" data-si="ended">Ended later</button></div></div>
     </div>
     <div class="cols" id="siCols"></div>
     <ul>
-      <li>Nothing changes until the sign-in passes the same test as a key. Another account than before asks first, and says how many live workflows it pauses.</li>
+      <li>Nothing changes until the sign-in passes the same test as a key. Another account than before asks first, and names the live workflows it pauses.</li>
+      <li>The Admin picks Read or Read and change, and the platform asks Atlassian for no more. Read is picked at first, or what the sign-in in use may do. Going down to Read asks first and names the live workflows that change Confluence.</li>
       <li>The other tab closes by itself. If the browser keeps it open, or nothing waits for it, it says so in one line.</li>
       <li>A sign-in nobody finishes ends after 10 minutes.</li>
       <li>It renews itself each half hour. Only Atlassian’s clear refusal ends it. Then each run that uses it stops before it starts, and an Admin signs in again. Nothing pauses when the account is the same.</li>
@@ -5465,6 +5466,10 @@ const cfAppHTML = (c) => `<div class="cf-app" role="group" aria-labelledby="cfAp
     <div class="cs-f"><label for="cfRedir">${nw('Redirect address')}</label><span class="cf-copy"><input id="cfRedir" type="text" readonly value="https://workflows.codesparks.example/connect/atlassian"><button class="btn ghost sm" type="button" data-cfcopy>${nw('Copy')}</button></span></div>
     ${csField(c, TX(CF_APP[0], 'Paste it here'), 8)}${csField(c, KEY(CF_APP[1]), 9)}
     <div class="cs-test" data-cfappbox aria-live="polite">${cfAppBtn(c)}</div></div>`;
+/* The live workflows a change to a system's key touches, from their deploy records (#514, 18 Dec 2026). Nothing shows when there are none. */
+const USED_BY = { confluence: ['Release notes page', 'Weekly support summary'], jira: ['React release check'], gitlab: ['Quarterly access review'] };
+const liveList = (names) => `<ul class="small muted">${names.map((n) => `<li>${nw(n)}</li>`).join('')}</ul>`;
+const usedBy = (id) => (CONN[id] && USED_BY[id] ? `<div class="cf-app" role="group" aria-label="Live workflows that use ${CAT[id].name}"><p><b>${nw(`Live workflows that use ${CAT[id].name}`)}</b><span class="s">${nw('With the same address and account, they use the new key. With another, they pause until each is deployed again.')}</span></p>${liveList(USED_BY[id])}</div>` : '');
 /* Signing in happens in a new tab at Atlassian. This tab waits, and tests by itself once the person has agreed. */
 function cfSignHTML(c) {
   if (!ATAPP || c.app) return cfAppHTML(c);
@@ -5473,7 +5478,7 @@ function cfSignHTML(c) {
   const changeApp = `<button class="linkbtn" type="button" data-cfchange>${nw('Change the Atlassian app')}</button>`;
   if (c.sign === 'waiting') return `<span class="cs-run" role="status">${fw('safety', 20, 'working')}<span>${nw('Finish at Atlassian, in the other tab.')}</span></span><button class="btn ghost sm" type="button" data-cfsign>${nw('Open it again')}</button>`;
   if (c.sign === 'done') return `<span class="okline">${ICON.check}${nw(`Signed in as ${c.acct}.`)}</span>`;
-  if (c.sign === 'other') return `<div class="ap-ask" role="group" aria-labelledby="cfOther"><p><b id="cfOther">${nw(`This is another account.`)}</b> ${nw(`Confluence was connected as ${CONN[c.id].acct}, and you signed in as ${c.acct}. Using it pauses 2 live workflows until each is deployed again.`)}</p><div class="c-act"><button class="btn ghost sm" type="button" data-cfsign>${nw('Sign in again')}</button><button class="btn sm" type="button" data-cfuse>${nw(`Use ${c.acct}`)}</button></div></div>`;
+  if (c.sign === 'other') return `<div class="ap-ask" role="group" aria-labelledby="cfOther"><p><b id="cfOther">${nw(`This is another account.`)}</b> ${nw(`Confluence was connected as ${CONN[c.id].acct}, and you signed in as ${c.acct}. Using it pauses these live workflows until each is deployed again:`)}</p>${liveList(USED_BY.confluence)}<div class="c-act"><button class="btn ghost sm" type="button" data-cfsign>${nw('Sign in again')}</button><button class="btn sm" type="button" data-cfuse>${nw(`Use ${c.acct}`)}</button></div></div>`;
   const bad = { cancelled: 'The sign-in was cancelled at Atlassian, so nothing changed.', wrong: `That account can’t open ${esc(cfHost(c))}, so nothing changed. Sign in with another account.` }[c.sign];
   return `${may}${bad ? `<p class="callout" role="alert">${ICON.alert}<span>${nw(bad)}</span></p>` : ''}<span class="cs-test">${go}${changeApp}</span><span class="s">${nw('A new tab opens at Atlassian. The test runs by itself once you have signed in.')}</span>`;
 }
@@ -5485,7 +5490,7 @@ function cfWaysHTML(c) {
   const opt = (k, t, sub) => `<label class="ap-opt"><input type="radio" name="cfway" value="${k}" data-cfway="${k}"${c.way === k ? ' checked' : ''}><span><b>${nw(t)}</b><span class="s">${nw(sub)}</span></span>${k === 'svc' ? `<span class="pill" data-s="ok">${nw('Recommended')}</span>` : ''}</label>`;
   return `<fieldset class="ap-ch"><legend class="vh">How it connects</legend>${opt('svc', 'With a service account', 'An Atlassian admin makes one for the platform. It keeps working when a person leaves.')}${opt('me', 'By signing in', 'Use a shared account, such as a support bot, not your own.')}</fieldset>${c.way === 'me' ? cfSignHTML(c) : rest}`;
 }
-const cfHTML = (c) => `<div class="cset" aria-label="${verb(c.id)} Confluence"><ol class="cs-steps">
+const cfHTML = (c) => `<div class="cset" aria-label="${verb(c.id)} Confluence">${usedBy(c.id)}<ol class="cs-steps">
     <li class="cs-step"${cfKind(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw('Where is your Confluence?')}</span>${csField(c, CAT[c.id].fields[0], 0)}${!c.fix && c.where === 'settings' ? `<button class="linkbtn" type="button" data-csback>${nw('Pick another system')}</button>` : ''}</div></li>
     <li class="cs-step" data-cs1${csReady(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('How it connects')}</span>${cfWaysHTML(c)}</div></li>
     <li class="cs-step"${c.phase === 'pass' ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">3</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
@@ -5526,7 +5531,7 @@ function csHTML(c) {
     : S.fields.map((f, i) => csField(c, f, i)).join('');
   const lead = S.signin ? `${n} signs in, so there is nothing to fill in.` : `n8n says ${n} needs ${S.fields.length === 1 ? 'one thing' : S.fields.length + ' things'}.`;
   const done = c.phase === 'pass';
-  return `<div class="cset" aria-label="${v(c.id)} ${n}">${c.fix && c.where === 'settings' ? '' : keyNotes(S)}<ol class="cs-steps">
+  return `<div class="cset" aria-label="${v(c.id)} ${n}">${c.fix && c.where === 'settings' ? '' : keyNotes(S)}${usedBy(c.id)}<ol class="cs-steps">
     <li class="cs-step" data-cs1${csReady(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw(S.signin ? `Sign in to ${n}` : `Fill in what ${n} needs`)}</span><span class="s">${nw(lead)}</span>${fields}${!c.fix && c.where === 'settings' ? `<button class="linkbtn" type="button" data-csback>${nw('Pick another system')}</button>` : ''}</div></li>
     <li class="cs-step"${done ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
   </ol></div>`;
@@ -7000,18 +7005,21 @@ function siBoard() {
   press($('#siState'), 'data-si', SI);
   const btn = (t, ghost = false) => `<button class="btn${ghost ? ' ghost' : ''} sm" type="button">${nw(t)}</button>`;
   const line = (t) => `<span class="s">${nw(t)}</span>`;
-  const start = `${btn('Sign in with Atlassian')}${line('A new tab opens. The app was set up by Alice, today 10:02.')}<button class="linkbtn" type="button">${nw('Change the app')}</button>`;
+  const may = `<span class="cs-l" id="siMay">${nw('What workflows may do')}</span><span class="pick" role="group" aria-labelledby="siMay"><button type="button" aria-pressed="true">${nw('Read')}</button><button type="button" aria-pressed="false">${nw('Read and change')}</button></span>${line('Read pages and spaces.')}`;
+  const pauses = (lead) => `<p>${lead} ${nw('This pauses these live workflows until each is deployed again:')}</p>${liveList(SI === 'less' ? ['Weekly support summary'] : USED_BY.confluence)}`;
+  const start = `${may}${btn('Sign in with Atlassian')}${line('A new tab opens. The app was set up by Alice, today 10:02.')}<button class="linkbtn" type="button">${nw('Change the app')}</button>`;
   const step3 = {
     app: `${line('Make an app at Atlassian once, give it this address, then copy its client ID and secret here.')}<code>https://workflows.codesparks.example/connect/atlassian</code><label class="cs-f" for="siId">${nw('Client ID')}<input id="siId" type="text" autocomplete="off"></label><label class="cs-f" for="siSecret">${nw('Client secret')}<input id="siSecret" type="password" autocomplete="new-password"></label>${line('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}${btn('Save the app')}`,
     ready: start,
     waiting: `${line('Waiting for you to sign in, in the other tab.')}<button class="linkbtn" type="button">${nw('Open the sign-in page again')}</button>${btn('Stop waiting', true)}`,
-    asks: `<div class="ap-ask" role="group" aria-labelledby="siAskH"><p><b id="siAskH">${nw('Use Support bot at https://codesparks.atlassian.net instead of Workflow builder?')}</b> ${nw('This pauses 2 live workflows until each is deployed again.')}</p><div class="c-act">${btn('Keep the old one', true)}${btn('Use Support bot')}</div></div>`,
+    asks: `<div class="ap-ask" role="group" aria-labelledby="siAskH">${pauses(`<b id="siAskH">${nw('Use Support bot at https://codesparks.atlassian.net instead of Workflow builder?')}</b>`)}<div class="c-act">${btn('Keep the old one', true)}${btn('Use Support bot')}</div></div>`,
+    less: `<div class="ap-ask" role="group" aria-labelledby="siAskH">${pauses(`<b id="siAskH">${nw('Use a sign-in that can do less?')}</b> ${nw('It can only read pages and spaces.')}`)}<div class="c-act">${btn('Keep the old one', true)}${btn('Use Support bot')}</div></div>`,
     done: `<span class="okline">${ICON.check}${nw('Confluence answered. It is Working.')}</span><ul class="small muted"><li>Site: https://codesparks.atlassian.net</li><li>Account: Support bot</li><li>Can read pages and spaces. Can’t change anything.</li></ul>${btn('Done')}`,
     bad: `<p class="callout">${ICON.alert}<span>${nw('This sign-in can’t be used. Start again.')}</span></p>${start}`,
   }[SI];
   const ended = `<div class="col"><h3>The card on Settings, Systems</h3><p><b>Confluence</b>, not working</p><p>${nw('The sign-in has ended. Sign in again.')}</p>${btn('Fix Confluence')}</div>`;
   if (SI === 'ended') { $('#siCols').innerHTML = ended; return; }
-  const tab = { waiting: 'Atlassian’s own page. The platform never sees a password.', asks: 'You can close this tab. The platform carries on in the other one.', done: 'You can close this tab. The platform carries on in the other one.', bad: 'Nothing is waiting for this sign-in. Start again on Settings, Systems.' }[SI] || 'Not open yet.';
+  const tab = { waiting: 'Atlassian’s own page. The platform never sees a password.', asks: 'You can close this tab. The platform carries on in the other one.', less: 'You can close this tab. The platform carries on in the other one.', done: 'You can close this tab. The platform carries on in the other one.', bad: 'Nothing is waiting for this sign-in. Start again on Settings, Systems.' }[SI] || 'Not open yet.';
   $('#siCols').innerHTML = `<div class="col"><h3>Settings, Systems</h3><div class="cset"><ol class="cs-steps">
     <li class="cs-step" data-done><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw('Where is your Confluence?')}</span><span>codesparks.atlassian.net</span></div></li>
     <li class="cs-step" data-done><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('How it connects')}</span><label><input type="radio" name="siway" style="width:auto;min-height:0"> ${nw('With a service account')}</label><label><input type="radio" name="siway" checked style="width:auto;min-height:0"> ${nw('By signing in')}</label>${line('Use an account the team shares, such as a support bot, and never your own.')}${line('Tested against a stand-in, not yet a real Atlassian site.')}</div></li>
