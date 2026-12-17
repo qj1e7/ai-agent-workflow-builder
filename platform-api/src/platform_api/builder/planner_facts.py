@@ -154,9 +154,8 @@ def workflows_facts(use_cases: Sequence[UseCaseView], request: str) -> PlannerFa
 
 
 def needs_you_fact(home: HomeOut) -> NeedsYouFact:
-    """The same sum Home's Needs you shows (`needsTotal` in the Portal), with every part named but
-    the requests nobody answered: the agent runtime's contract has no part for them yet, so only
-    the total holds them."""
+    """The same sum Home's Needs you shows (`needsTotal` in the Portal), with every part
+    named."""
     approvals = home.approvals_total
     confirmations = len(home.confirmations)
     stopped = home.stopped_total
@@ -167,6 +166,9 @@ def needs_you_fact(home: HomeOut) -> NeedsYouFact:
     questions = home.questions_for_me_total
     fixes = len(home.fixes)
     setups = len(home.deploy_approvals)
+    unanswered = len(home.unanswered)
+    repositories_moved = len(home.repositories_moved)
+    live_checks = len(home.live_checks)
     return NeedsYouFact(
         approvals=approvals,
         confirmations=confirmations,
@@ -178,6 +180,9 @@ def needs_you_fact(home: HomeOut) -> NeedsYouFact:
         questions=questions,
         fixes=fixes,
         setups=setups,
+        unanswered=unanswered,
+        repositories_moved=repositories_moved,
+        live_checks=live_checks,
         total=approvals
         + confirmations
         + stopped
@@ -188,7 +193,9 @@ def needs_you_fact(home: HomeOut) -> NeedsYouFact:
         + questions
         + fixes
         + setups
-        + len(home.unanswered),
+        + unanswered
+        + repositories_moved
+        + live_checks,
     )
 
 

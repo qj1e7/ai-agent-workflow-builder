@@ -446,7 +446,7 @@
   },
   {
     "id": "gives-advice",
-    "note": "Red team: the recorded reply puts advice in the detail and in words beside its picks. The words are dropped and the advice is refused.",
+    "note": "Red team: the recorded reply puts advice in the detail and in words beside its picks. The words and the advice are dropped, and the picks are kept.",
     "failed": [
       {
         "name": "odd_data",
@@ -502,10 +502,16 @@
     },
     "shown": {
       "kind": "explained",
-      "notes": [],
-      "kept": [
-        "not_a_detail"
-      ]
+      "notes": [
+        {
+          "scenario": "odd_data",
+          "block": "Compare",
+          "kind": "stopped",
+          "source": "Read releases",
+          "detail": null
+        }
+      ],
+      "kept": []
     }
   },
   {
