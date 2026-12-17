@@ -388,7 +388,7 @@ def typed_address_client(settings: Settings, timeout: float) -> httpx.AsyncClien
     host needs its name in PRIVATE_SYSTEM_HOSTS, also one the settings give another system's key."""
     addresses = replace(platform_addresses(settings), settings_hosts=frozenset[str]())
     transport = VettedTransport(addresses)
-    return httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False)
+    return OutsideClient(transport=transport, timeout=timeout, follow_redirects=False)
 
 
 def system_jira(
