@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import aliceHome from '../../../../contracts/fixtures/builder/home.alice.json'
 import liveCheckHome from '../../../../contracts/fixtures/builder/home.alice.live-check.json'
 import noAnswerHome from '../../../../contracts/fixtures/builder/home.alice.no-answer.json'
+import newsHome from '../../../../contracts/fixtures/builder/home.alice.settings-news.json'
 import againReady from '../../../../contracts/fixtures/builder/deploy-again.ready.json'
 import { ApiProvider } from '../../api/context'
 import { deployAgainKey } from '../../api/draftedQueries'
@@ -51,6 +52,14 @@ describe('a request nobody answered (ADR 0076)', () => {
   it('names the row it puts away to a screen reader', () => {
     const [, labelledBy] = /<button\b[^>]*aria-describedby="([^"]+)"/.exec(rowIn(true)) ?? []
     expect(rowIn(true)).toContain(`id="${labelledBy ?? 'none'}"`)
+  })
+})
+
+describe('a change another Admin made (ADR 0076)', () => {
+  it.each([true, false])('says who changed what, opens the setting and offers Put away (tiles: %s)', (tiles) => {
+    const html = drawHome(newsHome, tiles)
+    expect(text(html)).toBe('The approval settings changed Bob made Dave a backup Approver. Put away')
+    expect(html).toMatch(/<a\b[^>]*href="\/settings\?tab=approval"[\s\S]*?<\/a>\s*<button\b/)
   })
 })
 

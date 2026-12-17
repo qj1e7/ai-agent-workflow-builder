@@ -30,6 +30,20 @@ export interface SavedSystem {
   readonly test: 'passed' | 'not_available'
 }
 
+/** What to know about a system's key before giving it. */
+export function Notes({ lines }: { lines: readonly string[] }) {
+  const [only, ...more] = lines
+  if (only === undefined) return null
+  if (more.length === 0) return <p className={styles['small']}>{only}</p>
+  return (
+    <ul className={`${styles['small']} ${own['notes']}`}>
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  )
+}
+
 interface FieldProps {
   readonly field: FieldOut
   readonly id: string
@@ -110,7 +124,7 @@ export function SystemFormView({ form, values, phase, problem, checked, onChange
   const name = form.name
   return (
     <div className={own['form']} role="group" aria-label={`Add or fix ${name}`}>
-      {form.note ? <p className={styles['small']}>{form.note}</p> : null}
+      <Notes lines={form.notes} />
       <ol className={own['steps']}>
         <li className={own['step']} data-done={missing === undefined ? '' : undefined}>
           <span className={own['n']} aria-hidden="true">
@@ -118,7 +132,7 @@ export function SystemFormView({ form, values, phase, problem, checked, onChange
           </span>
           <div className={own['body']} ref={firstField}>
             <span className={own['label']}>Fill in what {name} needs</span>
-            <span className={styles['small']}>{needsWords(name, shown.length)}</span>
+            <span className={styles['small']}>{needsWords(name, shown.length, form.ours_only)}</span>
             <fieldset className={own['fields']} disabled={phase !== 'edit'}>
               <legend className="visually-hidden">What {name} needs</legend>
               {shown.map((field) => (
@@ -256,11 +270,11 @@ interface FormProps {
   /** The way back to the list of systems, when the person picked this one from it. */
   readonly onBack?: () => void
   /** False inside a system's card, which says what to know about the key already. */
-  readonly withNote?: boolean
+  readonly withNotes?: boolean
 }
 
 /** Adds, updates or fixes one system. It holds no idea of which system, only what n8n says it needs. */
-export function SystemForm({ system, onDone, onCancel, onBack, withNote = true }: FormProps) {
+export function SystemForm({ system, onDone, onCancel, onBack, withNotes = true }: FormProps) {
   const form = useSystemForm(system)
   const words = useErrorWords()
   if (form.isPending) {
@@ -288,5 +302,5 @@ export function SystemForm({ system, onDone, onCancel, onBack, withNote = true }
       </div>
     )
   }
-  return <Loaded form={withNote ? form.data : { ...form.data, note: null }} onDone={onDone} onCancel={onCancel} onBack={onBack} />
+  return <Loaded form={withNotes ? form.data : { ...form.data, notes: [] }} onDone={onDone} onCancel={onCancel} onBack={onBack} />
 }

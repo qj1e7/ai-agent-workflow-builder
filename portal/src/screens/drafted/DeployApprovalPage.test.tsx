@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import bobSetUp from '../../../../contracts/fixtures/builder/deploy-approval.bob.json'
 import bobAgain from '../../../../contracts/fixtures/builder/deploy-approval.again.bob.json'
 import bobChange from '../../../../contracts/fixtures/builder/deploy-approval.change.bob.json'
@@ -75,6 +75,36 @@ describe('a deploy approval that waits (walk, 12 Dec 2026)', () => {
     expect(words).toContain(ONCE_APPROVED)
     expect(words).not.toContain('You decide.')
     expect(words).toContain('You sent it, and only an Approver can decide it.')
+  })
+})
+
+describe('when the request ends (ADR 0076)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-11-18T10:00:00+08:00'))
+  })
+  afterEach(() => void vi.useRealTimers())
+  const ends = bobSetUp as DeployApprovalView
+  const LINE = 'Until Thursday 19 Nov at 09:03. If nobody answers by then, nothing goes live.'
+
+  it('says it to the Approver who decides and to the person who sent it, once', () => {
+    expect(text(draw(ends, null)).split(LINE)).toHaveLength(2)
+    const sender = text(draw({ ...ends, you_can_decide: false, why_not: 'Waiting for an Approver.' }, null))
+    expect(sender).toContain(`${LINE} `)
+    expect(sender).toContain('Waiting for an Approver.')
+  })
+
+  it('keeps who was reminded and when, under the end', () => {
+    const reminded = [{ at: '2026-11-18T01:30:00Z', said: 'Reminded Bob. Asked Dan, the backup.' }]
+    for (const you_can_decide of [true, false]) {
+      const words = text(draw({ ...ends, you_can_decide, approval: { ...ends.approval, reminded } }, null))
+      expect(words.indexOf('Today, 9:30: Reminded Bob. Asked Dan, the backup.')).toBeGreaterThan(words.indexOf(LINE))
+    }
+  })
+
+  it('says nothing about nobody answering once it is decided, as the card keeps only the day it had', () => {
+    expect(text(draw(ends, null))).toContain('If nobody answers')
+    expect(text(draw(deployAt('on'), null))).not.toContain('If nobody answers')
   })
 })
 

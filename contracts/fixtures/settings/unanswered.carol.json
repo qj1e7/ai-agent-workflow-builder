@@ -1,0 +1,21 @@
+{
+  "remind_after": "4_hours",
+  "approvers": [
+    {
+      "id": "alice",
+      "display": "Alice",
+      "backup": false
+    },
+    {
+      "id": "bob",
+      "display": "Bob",
+      "backup": false
+    },
+    {
+      "id": "dave",
+      "display": "Dave",
+      "backup": true
+    }
+  ],
+  "you_can_change": false
+}

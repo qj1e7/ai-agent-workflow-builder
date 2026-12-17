@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import Field, model_validator
 
-from platform_api.shared import sentence, shortened, shortened_apart
+from platform_api.shared import ASK_WHO_RUNS_IT, sentence, shortened, shortened_apart
 from platform_api.wire import WireModel
 
 
@@ -368,7 +368,7 @@ def _stands(request: Request) -> DecisionLine:
 
 
 def _cant_be_approved(why: str) -> DecisionLine:
-    return line(f"It can’t be approved. {why} Ask a maintainer.")
+    return line(f"It can’t be approved. {why} {ASK_WHO_RUNS_IT}")
 
 
 def _late_press(request: Request) -> DecisionLine | None:

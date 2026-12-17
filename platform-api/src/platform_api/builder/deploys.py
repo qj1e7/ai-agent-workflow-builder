@@ -43,6 +43,7 @@ from platform_api.builder.workflow_report import (
 )
 from platform_api.db import Connection, Database, UnitOfWork, json
 from platform_api.orchestration import (
+    NOBODY_ELSE,
     NOT_RECORDED,
     RETRY_POLICY,
     TYPE_OF,
@@ -253,6 +254,13 @@ class SystemPlace:
     only."""
     first: FirstFlow | None = field(default=None, compare=False)
     """For a Tell's place that named no flow, the first flow connected after it."""
+    account_name: str | None = field(default=None, compare=False)
+    """What people call the account, where `account` is only its id in the system. A name can
+    change, so it is for words only (ADR 0078)."""
+
+    @property
+    def account_said(self) -> str | None:
+        return self.account_name or self.account
 
 
 @dataclass(frozen=True)
@@ -1073,6 +1081,8 @@ class Deploys:
             done, due = await self._keep(uow, deploy, reached)
         if done:
             log.info("deploy %s: %s, then %s", deploy.deploy_id, deploy.state, reached.state)
+            if reached.state in {"failed", "test_failed"}:
+                log.warning("deploy %s ended: %r", deploy.deploy_id, reached.fields.get("words"))
             if due:
                 self.nudge()
 
@@ -2206,9 +2216,6 @@ def approvers_for(choice: ApprovalChoice, level: RiskLevel, again: bool) -> int:
     return 0 if reads and not again else 1
 
 
-NOBODY_ELSE: Final = "Nobody else can approve this. Ask an Admin to add an Approver."
-
-
 def too_few(could: Sequence[str]) -> str:
     """Why a version that needs two Approvers isn't sent, with who could approve it by name."""
     who = f"Only {could[0]} can approve it" if could else "Nobody can approve it yet"
@@ -2464,7 +2471,14 @@ def _first(found: object) -> FirstFlow | None:
 
 def _places(rows: Sequence[Mapping[str, Any]]) -> tuple[SystemPlace, ...]:
     return tuple(
-        SystemPlace(s["system"], s["address"], s["account"], s.get("end"), _first(s.get("first")))
+        SystemPlace(
+            s["system"],
+            s["address"],
+            s["account"],
+            s.get("end"),
+            _first(s.get("first")),
+            s.get("account_name"),
+        )
         for s in rows
     )
 
@@ -2475,6 +2489,8 @@ def place_json(place: SystemPlace) -> dict[str, Any]:
         "address": place.address,
         "account": place.account,
     }
+    if place.account_name is not None:
+        kept["account_name"] = place.account_name
     if place.end is not None:
         kept["end"] = place.end
     if (first := place.first) is not None:

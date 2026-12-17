@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from platform_api.decision_card import DecisionCard
+from platform_api.decision_card import DecisionCard, DecisionLine
 from platform_api.orchestration.runs import Leg
 from platform_api.shared import ApprovalId, N8nExecutionId, RunId
 
@@ -190,6 +190,10 @@ class CardNotice:
     card: DecisionCard
     run_id: RunId | None = None
     """None for a deploy's request, which has no run."""
+    reminder: tuple[DecisionLine, ...] = ()
+    """On a reminder only (ADR 0076): why the card comes again and who it is for."""
+    first: tuple[DecisionLine, ...] = ()
+    """On the card that asks, when too few people may decide it: so it says, with the Admins."""
 
 
 @dataclass(frozen=True)
@@ -231,7 +235,9 @@ class ApprovalChannel(Protocol):
 
     async def identity_now(self) -> Identity: ...
 
-    async def announce(self, notice: CardNotice) -> MessageRef: ...
+    async def announce(self, notice: CardNotice) -> MessageRef:
+        """Posts the card of a request, or a reminder of it, which is a message of its own."""
+        ...
 
     async def update(self, ref: MessageRef, notice: CardNotice) -> None:
         """Shows where the request stands now, on the message that asked or under it."""

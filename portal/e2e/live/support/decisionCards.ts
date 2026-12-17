@@ -33,7 +33,7 @@ export const said = (line: readonly Piece[]): string => line.map((piece) => piec
 const CANT: Partial<Card> = {
   state: 'invalid',
   tag: 'Can’t be approved',
-  stands: [{ text: 'It can’t be approved. The same person answered twice. Ask a maintainer.', ours: true }],
+  stands: [{ text: 'It can’t be approved. The same person answered twice. Ask an Admin to contact whoever runs the platform.', ours: true }],
 }
 
 export function cardOf(kind: Kind, state: State): Card {

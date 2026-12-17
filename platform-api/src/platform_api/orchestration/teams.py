@@ -51,6 +51,7 @@ CARD_VERSION = "1.4"
 uses nothing newer than 1.2."""
 OPEN_IN = "Open in AI Workflow Builder"
 FALLBACK = "An approval request is waiting in AI Workflow Builder."
+REMINDER_FALLBACK = "An approval request still waits for an answer in AI Workflow Builder."
 SEE_ALL: Final = "Open the request to see them all."
 CUT_SHORT: Final = "Part of this is cut short. Open the request to read it whole."
 OUTCOME_FALLBACK = "An approval request was answered or ended. Open AI Workflow Builder to see it."
@@ -229,7 +230,12 @@ def _row(row: DecisionRow, lines: int, room: int) -> list[CardElement]:
 def _card(notice: CardNotice, lines: int, room: int) -> AdaptiveCard:
     card = notice.card
     found = card.ai_summary
+    again = [
+        _drawn(one, room, weight=None if at else "bolder", spacing="none" if at else None)
+        for at, one in enumerate(notice.reminder or notice.first)
+    ]
     head: list[CardElement] = [
+        *again,
         _drawn(card.title, room, weight="bolder"),
         RichTextBlock(
             spacing="none",
@@ -246,6 +252,7 @@ def _card(notice: CardNotice, lines: int, room: int) -> AdaptiveCard:
     if any(map(_is_cut, [*head, *others, *tail])):
         tail.append(_drawn(line(CUT_SHORT), room))
     return AdaptiveCard(
+        fallbackText=REMINDER_FALLBACK if notice.reminder else FALLBACK,
         body=[*head, *(part for _, drawn in rows for part in drawn), *tail],
         actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
     )
@@ -371,7 +378,11 @@ def check_card() -> AdaptiveCard:
 def practice_text(notice: CardNotice) -> str:
     """The card's lines in plain words, kept beside the card in the practice copy. The agents'
     words stay out, as no line here labels them as theirs."""
-    lines = [notice.card.title, *(one for row in notice.card.rows for one in row.lines)]
+    lines = [
+        *(notice.reminder or notice.first),
+        notice.card.title,
+        *(one for row in notice.card.rows for one in row.lines),
+    ]
     return "\n".join("".join(piece.text for piece in one) for one in lines)
 
 
@@ -388,7 +399,8 @@ class TeamsMessage:
     run_id: RunId | None
     """None for a set-up approval, which has no run."""
     approval_id: ApprovalId | None
-    """None for a Tell notice and a stopped run, which ask for nothing."""
+    """None for a Tell notice and a stopped run, which ask for nothing, and for a reminder, as the
+    message that asked is the one an Approver answers under."""
     card: AdaptiveCard | None
     """None only for a message posted before cards (migration 0009)."""
 
@@ -426,7 +438,8 @@ class TeamsStub:
         return PRACTICE
 
     async def announce(self, notice: CardNotice) -> MessageRef:
-        """One message per request. A request that now asks one more Approver shows so on it."""
+        """One message per request. A request that now asks one more Approver shows so on it. A
+        reminder is a new message, and the one that asked stays as it is."""
         async with self._db.transaction("orchestration") as uow:
             row = await (
                 await uow.conn.execute(
@@ -441,7 +454,7 @@ class TeamsStub:
                         practice_text(notice),
                         notice.link,
                         notice.run_id,
-                        notice.approval_id,
+                        None if notice.reminder else notice.approval_id,
                         json(decision_message(notice).as_json()),
                     ),
                 )

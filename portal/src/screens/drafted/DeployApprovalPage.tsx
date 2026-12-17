@@ -7,6 +7,7 @@ import { useNow } from '../../api/ticking'
 import { pressOnce, useLatch } from '../../api/latch'
 import type { DeployApprovalView, DeployDeclineReason, DeployDecisionIn } from '../../api/types'
 import { ApiError } from '../../api/client'
+import { tourMark } from '../../tour/mark'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { cx } from '../../ui/cx'
@@ -28,6 +29,7 @@ import { FixEvidence } from './FixEvidence'
 import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
 import styles from './Drafted.module.css'
 import workflowStyles from '../workflows/Workflows.module.css'
+import { runWhen } from '../workflows/times'
 
 const notFound = (error: unknown): boolean => error instanceof ApiError && error.status === 404
 
@@ -237,7 +239,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
       <div className={styles['page']}>
         <Back />
         <div className={cx(styles['layout'], evidence !== null && styles['withEvidence'])}>
-          <div className={styles['lead']}>
+          <div className={styles['lead']} {...tourMark('decision')}>
             <DecisionCard card={card} heading="h1" highRisk={view.needs?.level === 'high'} standsRef={stands}>
               {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'approval' : 'none'} decides={view.you_can_decide} line /> : null}
               {decide.error ? (
@@ -247,6 +249,11 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
               ) : null}
               {waiting && view.you_can_decide ? <MoreToRead parts={cutBelow(card)} /> : null}
               {waiting ? view.you_can_decide ? <Decide view={view} pending={decide.isPending} send={send} /> : <p className={styles['stand']}>{view.why_not}</p> : <After view={view} />}
+              {view.approval.reminded.map((one) => (
+                <p key={one.at} className={styles['note']}>
+                  {runWhen(one.at, now)}: {one.said}
+                </p>
+              ))}
             </DecisionCard>
           </div>
           {evidence ? <div className={cx(styles['box'], styles['evidence'])}>{evidence}</div> : null}

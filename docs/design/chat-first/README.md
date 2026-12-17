@@ -87,7 +87,9 @@ An approval request says the same lines in the same order in the app, in the app
 | State | What the card says | Buttons |
 |---|---|---|
 | Waiting | "Waiting for approval", as its tag | As the list below says |
-| Reminder | "Still waiting for an Approver" | The same |
+| Reminder | Above the title: "Still waiting for an Approver." and "Bob can decide it. So can Dan, the backup." The last one adds "This ends tomorrow at 10:00." | Only "Open in AI Workflow Builder". The message that asked keeps its own |
+| Only a backup | Above the title, on the card that asks: "Only Dan, the backup, can decide it." | Only "Open in AI Workflow Builder" |
+| Nobody can decide | Above the title, on the card that asks or on the next reminder: "Nobody else can approve this. Ask an Admin to add an Approver." and "The Admins are Alice and Bob." | Only "Open in AI Workflow Builder" |
 | One of two approved | "Dan approved it first, at 11:05. It needs a second Approver." | The same, for the second Approver |
 | Approved | Who approved, when, and what became of it | None |
 | Refused | Who declined, when, why, and that nothing went live | None |
@@ -102,9 +104,15 @@ Where to click: the first board under the app window. Press a button on one card
 
 ## When nobody answers, 17 Dec 2026 (ADR 0076)
 
-Status: **accepted, not built yet.** Settings, People has "Remind after" and "Backup Approvers". An Admin changes them, and everyone else reads one sentence that says what is set. When one Admin marks a backup, the other Admins are told.
+Status: **accepted and built.**
 
-Where to click: open Settings, People as Alice and then as Bob.
+- **A reminder is a new message,** in the Teams channel and in the practice drawer. It is the request's own card with its lines above the title, because Teams folds a long card: why it comes again, and who may decide.
+- **A backup is named as one.** "Bob can decide it. So can Dan, the backup." A backup who can't decide is said too: "Dan is the backup, but this is their own work."
+- **The run's log** says "Reminded Bob. Asked Dan, the backup." From then on it is "Reminded Bob and Dan that the approval request still waits." A deploy's page says the same under its end time, with when.
+
+"When nobody answers" sits on Settings, People, under the approval choices. An Admin changes "Remind after" and "Backup Approvers", and everyone else reads one sentence that says what is set. When one Admin changes either, the other Admins get a row in Needs you, "The approval settings changed", that says who changed what. It opens the setting, and "Put away" takes it off.
+
+Where to click: open Settings, People as Alice and then as Bob. Then press "Erin changes the backup" beside "Approval" and look at Alice's Home.
 
 ## A button in Teams that acts, 17 Dec 2026 (proposed, ADR 0077)
 
@@ -977,11 +985,48 @@ The round initial at the foot of the rail opens a menu: your name and roles, the
 - Act as is for an Admin on a test environment. In the sketch Alice is an Operator and an Admin. She picks Bob and sees the app as Bob without signing out. Every screen says "Acting as Bob, Approver." with "Back to me", and a gold ring shows round the initial.
 - The rules see Bob, so one person can draft as Alice and approve as Bob. What they do is recorded as Bob, with Alice's name beside it.
 - Set "Environment" to Production and Act as is gone. Bob isn't an Admin, so his menu never has it.
-- My notifications picks Teams, Email, or both. Help and tour starts the tour from #519. Sign out signs you out, and you sign in again with your Microsoft account.
+- My notifications picks Teams, Email, or both. Help and tour starts the tour (see the next section). Sign out signs you out, and you sign in again with your Microsoft account.
 
 Act as and the Admin role wait for ADR 0069 to be accepted. Until then this is only a sketch.
 
 New words: "Act as", "Back to me", "Acting as Bob, Approver.", "My notifications", "Help and tour", "Operator and Admin".
+
+## Help and tour, 17 Dec 2026 (issue #519)
+
+Help and tour in the person menu starts a short tour that a new person does on the real app. It follows the team lead's choice of 25 Oct, the small card and the ring.
+
+- **The card** sits at the bottom right and says one step. It moves to another corner when it would cover what the step points at.
+- **The card never covers** Approve, Decline, a confirm button or an open menu. It moves first. Where no corner has room, as in a narrow window or at 200% zoom, it folds to one line with Show more, and folds again when the person goes back to the page. When an open menu fills the window, the card is out of sight until the menu closes.
+- **While a page loads,** the card says only the step's name. It says nothing about the thing until it knows whether the thing is there.
+- **The ring** sits on the real button or box. The page is never dimmed, and everything on it still works. The ring is not drawn while a menu is open over it.
+- **A step ticks off when the person does it.** There is no Next button. Skip this step, Leave the tour and Start again are always there.
+- **On another page,** the ring shows the way first, such as Home in the menu.
+- **When there is nothing to point at,** such as no workflow yet, the card says so in plain words, and the step can be skipped.
+- **Escape leaves the tour too.** An open menu, the Teams drawer or a dialog takes the first Escape, and the tour takes the next one.
+- **Leaving keeps the place,** on the person's own device. Help and tour opens it again at the same step. Two tabs show the same step, and neither takes back what the other did.
+- **No step asks anyone to send, approve, change or delete.** The furthest it goes is typing in the Planner's box and opening pages.
+
+Each role has its own steps. A person with two roles gets both, and a step they share shows once.
+
+| Step | Operator | Approver | Admin |
+|---|---|---|---|
+| Say what you want done | Yes | | |
+| See what needs you | Yes | Yes | Yes |
+| Read before you approve | | Yes | |
+| Look at Teams | | Yes | |
+| Open a workflow | Yes | Yes | |
+| See what it has done | Yes | Yes | |
+| See what it can do | Yes | | |
+| Open Settings | | | Yes |
+| See who can do what | | | Yes |
+| Find the AI model | | | Yes |
+| Find Act as | | | Yes, on a test environment |
+
+"See what it can do" is in the app only, because the sketch's person menu has no What it can do.
+
+Where to click: press the round initial, then Help and tour. View as Bob for the Approver's tour, and set Environment to Production to see the Admin's tour without Act as.
+
+New words: each step's title above and the sentences on its card, "Step 1 of 8", "Done", "Skip this step", "Leave the tour", "Start again", "That’s the tour", "You did all 8 steps.", "You did 4 steps and skipped 1.", "To open it again, press your round initial, then Help and tour.", "It isn’t on this page right now. You can skip this step.", "Show more", "Show less" and, in the app only, "Help and tour didn’t load. Reload the page, then try again." The Teams drawer’s own note is now "Practice copy. Nothing reaches the real Teams. But Approve and Decline are real." It says so for everyone, in the tour or not.
 
 ## What changed since it last worked, 17 Dec 2026 (#516, step 3)
 
@@ -999,7 +1044,7 @@ New words: "What changed since it last worked", "More about this version", "What
 
 ## Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078)
 
-Both get the key form the other systems have, on Settings, Connections and in the chat. ADR 0078 is accepted, and nothing here is built yet. Where an older section says any Operator adds a system, read Admin (ADR 0069).
+Both get the key form the other systems have, on Settings, Connections and in the chat. ADR 0078 is accepted. Confluence is built, and Google Sheets isn't yet. Where an older section says any Operator adds a system, read Admin (ADR 0069).
 
 - **Confluence** asks for a web address and an access token. An address at `atlassian.net`, or one that starts with `http://`, is refused on the form, before anything is sent. The card says our Read block only reads, and that n8n's own Confluence block can't reach this server.
 - **Google Sheets** asks for a service account's email and its private key. There is no sign-in window any more. The card says to make an account for this alone, with no roles and no domain-wide delegation, and to share only the sheets workflows need with its email. This key can do more than a Slack token, so the card says so before anyone gives it.
@@ -1008,7 +1053,7 @@ Both get the key form the other systems have, on Settings, Connections and in th
 
 Where to click: Settings, Connections, then "Fix Confluence", or "Add a system" and Google Sheets. Set "Test connection" to Fails to see a refused key.
 
-New words: "Access token", "Service account email", "Private key", "None. Our Read block only reads." and the lines about each key.
+New words: "Access token", "Service account email", "Private key", "None. Our Read block only reads.", "n8n has no Confluence key here. Our Read block reads Confluence.", "The platform’s settings name a Confluence already. Adding one here pauses the live workflows that read it, until they are deployed again." and the lines about each key.
 
 ## A change is read against the last approved version, 17 Dec 2026 (ADR 0074)
 

@@ -40,6 +40,7 @@ from platform_api.orchestration.model_settings import (
     StoredModel,
 )
 from platform_api.orchestration.n8n_credentials import KeyState
+from platform_api.orchestration.nobody_answers import NobodyAnswersNow
 from platform_api.orchestration.people_http import history_out
 from platform_api.orchestration.people_store import HistoryLine
 from platform_api.orchestration.settings_http import (
@@ -50,6 +51,7 @@ from platform_api.orchestration.settings_http import (
     SavedOut,
     TellSetupOut,
     approval_view,
+    nobody_answers_view,
     view_of,
 )
 from platform_api.orchestration.system_catalogue import (
@@ -71,7 +73,7 @@ from platform_api.orchestration.systems_http import (
 )
 from platform_api.orchestration.systems_http import SavedOut as SystemSavedOut
 from platform_api.shared import Principal, Role, UserId, may_change_settings
-from platform_api.wire import WireModel
+from platform_api.wire import ApproverRef, WireModel
 
 # As the dev seed has them (ADR 0069): Alice and Bob are Admins, and Carol is an Operator who is
 # no Admin, so she reads Settings only.
@@ -152,6 +154,14 @@ BY_RISK_ASKED = Confirmation(
 )
 """Bob asked to move to Ask by risk (ADR 0070)."""
 BOB_MOVED_BY_RISK = BOB_TURNED_IT_OFF
+
+
+NOBODY_ANSWERS = NobodyAnswersNow(
+    "4_hours",
+    tuple(ApproverRef(id=UserId(name.lower()), display=name) for name in ("Alice", "Bob", "Dave")),
+    frozenset({UserId("dave")}),
+)
+"""When nobody answers: the usual wait, and Dave as the backup (ADR 0076, section 7)."""
 
 
 def approval_history() -> list[HistoryLine]:
@@ -254,7 +264,7 @@ def connections_view() -> ConnectionsView:
                 problem="Confluence is not connected.",
                 key_ends_in=None,
                 expires_at=None,
-                fix="Ask whoever set up the platform to connect Confluence.",
+                fix="An Admin can add one your company hosts under Settings, Systems.",
             ),
             ConnectionOut(
                 id="model",
@@ -351,11 +361,13 @@ def system_row(
     state: KeyState = "working",
     state_words: str | None = None,
     updated: Principal | None = None,
+    account_name: str | None = None,
 ) -> SystemRow:
     return SystemRow(
         CATALOGUE[system],
         address=address,
         account=account,
+        account_name=account_name,
         from_settings=from_settings,
         state=state,
         state_words=state_words,
@@ -380,6 +392,13 @@ JIRA_ROW = system_row(
 ZENDESK_ROW = system_row("zendesk", "https://codesparks.zendesk.com", "ops@codesparks.example")
 PAGERDUTY_ROW = system_row(
     "pagerduty", "https://api.pagerduty.com", state_words=OWN_TESTS["pagerduty"].worked
+)
+CONFLUENCE_ROW = system_row(
+    "confluence",
+    "https://wiki.codesparks.example",
+    "8a7f808a5c1d2e3f015c1d2e4a5b0001",
+    account_name="Workflow reader",
+    state_words=OWN_TESTS["confluence"].worked,
 )
 ADDED = (
     JIRA_ROW,
@@ -513,11 +532,15 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/systems.carol.json": systems_view(CAROL),
         "settings/system.form.zendesk.json": form_out(system_form("zendesk")),
         "settings/system.form.postgres.json": form_out(system_form("postgres")),
+        "settings/system.form.confluence.json": form_out(system_form("confluence")),
         "settings/system.form.pagerduty.json": form_out(system_form("pagerduty")),
         "settings/system.in.json": SystemIn(
             fields={"subdomain": "codesparks", "email": "ops@codesparks.example", "apiToken": "…"}
         ),
         "settings/system.saved.json": SystemSavedOut(system=system_out(ZENDESK_ROW), test="passed"),
+        "settings/system.saved.confluence.json": SystemSavedOut(
+            system=system_out(CONFLUENCE_ROW), test="passed"
+        ),
         "settings/system.saved.not_available.json": SystemSavedOut(
             system=system_out(
                 system_row("airtable", "https://api.airtable.com", state="not_tested")
@@ -572,6 +595,8 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/approval.off.in.json": ApprovalChoiceIn(choice="off", confirmed=True),
         "settings/approval.by-risk.in.json": ApprovalChoiceIn(choice="ask_by_risk", confirmed=True),
         "settings/approval.always.in.json": ApprovalChoiceIn(choice="always_ask"),
+        "settings/unanswered.alice.json": nobody_answers_view(NOBODY_ANSWERS, ALICE),
+        "settings/unanswered.carol.json": nobody_answers_view(NOBODY_ANSWERS, CAROL),
         "settings/history.approval.json": history_out(approval_history()),
         "settings/me.approval_off.json": Me(
             id=ALICE.user_id,

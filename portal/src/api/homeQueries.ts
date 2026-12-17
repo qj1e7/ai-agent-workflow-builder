@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { ApiError, unwrap } from './client'
+import { ApiError, unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
 import type { DecidedReply, FollowingUpItem, FollowingUpPage, HomeOut, NeedsPage, WaitingItem, WaitingPage } from './types'
 
@@ -97,13 +97,21 @@ function usePages<P extends Paging>(list: string, first: P | undefined, read: (a
   return { pages: query.data?.pages, busy: reading, failed, showMore }
 }
 
-/** Takes a request nobody answered off this person's Needs you. It stays pending until Home is read again, so its button never comes back for a moment. */
-export function usePutAway(approvalId: string, onDone: () => void) {
+/** What a person puts away from their own Needs you: a request nobody answered, or a change another Admin made. */
+export type PutAwayOf = { readonly kind: 'unanswered'; readonly approvalId: string } | { readonly kind: 'news'; readonly changeId: number }
+
+const putAwayOf = (client: ApiClient, of: PutAwayOf) =>
+  of.kind === 'unanswered'
+    ? client.POST('/api/v1/home/unanswered/{approval_id}/put-away', { params: { path: { approval_id: of.approvalId } } })
+    : client.POST('/api/v1/home/settings-news/{change_id}/put-away', { params: { path: { change_id: of.changeId } } })
+
+/** Takes a row off this person's Needs you. It stays pending until Home is read again, so its button never comes back for a moment. */
+export function usePutAway(of: PutAwayOf, onDone: () => void) {
   const client = useApiClient()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async () => {
-      const { error, response } = await client.POST('/api/v1/home/unanswered/{approval_id}/put-away', { params: { path: { approval_id: approvalId } } })
+      const { error, response } = await putAwayOf(client, of)
       if (!response.ok) throw new ApiError(response.status, error)
     },
     onSuccess: onDone,

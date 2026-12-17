@@ -208,6 +208,17 @@ describe('once the request is over', () => {
   it('leaves out the found line when the run has none', () => {
     expect(text(draw(BOB, { found: null }))).not.toContain(FOUND)
   })
+
+  it('says a request whose answers can’t count can’t be decided, never that an Approver decides it or approved it', () => {
+    const said = 'It can’t be approved. The same person answered twice. Ask an Admin to contact whoever runs the platform.'
+    const card: DecisionCard = { ...BOB.card, state: 'invalid', tag: 'Can’t be approved', stands: [{ text: said, ours: true }] }
+    for (const status of ['open', 'approved'] as const) {
+      const html = draw({ ...BOB, card, you_can_decide: false, why_not: 'invalid_decisions', steps: BOB.steps.map((step) => ({ ...step, status, decided_by: status === 'approved' ? 'bob' : null })) })
+      expect(text(html)).toContain(said)
+      expect(text(html)).not.toMatch(/An Approver decides|Approved by|already decided/)
+      expect(buttons(html)).toEqual([])
+    }
+  })
 })
 
 describe('the run page’s decision, for a request that proposes nothing', () => {

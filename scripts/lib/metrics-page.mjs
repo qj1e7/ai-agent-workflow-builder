@@ -38,17 +38,28 @@ export async function start({ image, memory, env, args = [], publicPort, health,
   }
 }
 
-/** Sends one request on a connection of its own. */
+/**
+ * Sends one request on a connection of its own. A server may refuse a body from the headers alone and close, which breaks
+ * a body still on its way. So the headers go first, and the body follows only when no answer has come.
+ */
 export function ask(port, path, { method = 'GET', headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
-    const request = http.request({ host: '127.0.0.1', port, path, method, headers, agent: false }, (response) => {
+    let rest
+    const sent = body ? { 'Content-Length': body.length, ...headers } : headers
+    const request = http.request({ host: '127.0.0.1', port, path, method, headers: sent, agent: false }, (response) => {
+      clearTimeout(rest)
       let text = ''
       response.on('data', (chunk) => (text += chunk))
-      response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, text }))
+      response.on('end', () => {
+        resolve({ status: response.statusCode, headers: response.headers, text })
+        request.destroy()
+      })
       response.on('error', reject)
     })
     request.on('error', reject)
-    request.end(body)
+    if (!body) return request.end()
+    request.flushHeaders()
+    rest = setTimeout(() => request.end(body), 200)
   })
 }
 

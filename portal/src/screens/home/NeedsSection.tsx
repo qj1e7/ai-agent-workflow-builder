@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { NavigationType, useNavigationType } from 'react-router'
+import { tourMark } from '../../tour/mark'
 import { cx } from '../../ui/cx'
 import { useGlide, usePresence } from '../../ui/presence'
 import type { Need, Needs } from './home'
@@ -87,7 +88,7 @@ export function NeedsSection({ needs, now, arrival, more, whenNone, quiet = fals
   const headingId = useId()
   if (needs.shown.length === 0 && whenNone === null) return null
   return (
-    <section id={anchor} className={cx(styles['section'], arrival.page && styles['arrive'])} aria-labelledby={headingId}>
+    <section id={anchor} className={cx(styles['section'], arrival.page && styles['arrive'])} aria-labelledby={headingId} {...(needs.shown.length > 0 ? tourMark('needs-you') : {})}>
       <h2 id={headingId}>
         Needs you <Count value={needs.total} />
       </h2>

@@ -372,11 +372,12 @@ class ConfirmationStore:
         *,
         changed_by_real: UserId | None,
         confirmed_by_real: UserId | None = None,
-    ) -> None:
-        """One line of the settings history. changed_by_real and confirmed_by_real are the people
-        really signed in while they acted as changed_by and confirmed_by (ADR 0069, section 5),
-        None when nobody acted. Every caller says which, so none leaves it out by mistake."""
-        await self._record(
+    ) -> int:
+        """One line of the settings history, and its id. changed_by_real and confirmed_by_real are
+        the people really signed in while they acted as changed_by and confirmed_by (ADR 0069,
+        section 5), None when nobody acted. Every caller says which, so none leaves it out by
+        mistake."""
+        return await self._record(
             uow,
             area,
             changed_by,
@@ -411,12 +412,12 @@ class ConfirmationStore:
         confirmation_id: ConfirmationId | None,
         changed_by_real: UserId | None,
         confirmed_by_real: UserId | None,
-    ) -> None:
-        await uow.conn.execute(
+    ) -> int:
+        made = await uow.conn.execute(
             "INSERT INTO orchestration.settings_changes "
             "(changed_at, area, changed_by, confirmed_by, confirmation_id, summary, "
             "changed_by_real, confirmed_by_real) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
             (
                 uow.now,
                 area,
@@ -428,6 +429,9 @@ class ConfirmationStore:
                 confirmed_by_real,
             ),
         )
+        row = await made.fetchone()
+        assert row is not None
+        return int(row["id"])
 
     async def asked_real(self, uow: UnitOfWork, confirmation: Confirmation) -> UserId | None:
         """The person really signed in when the confirmation was asked for, from the asker's

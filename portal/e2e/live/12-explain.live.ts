@@ -45,18 +45,21 @@ test.describe('Explain this workflow', () => {
   let fastapi: Made
   let terraform: Made
   let versioned: Made
+  const others: Made[] = []
 
   test.beforeAll(async ({ backend, baseURL }) => {
     await connectMockModel(String(baseURL))
     fastapi = await releaseCheck(backend, `FastAPI release ${OURS} check`, 'fastapi/fastapi')
     terraform = await releaseCheck(backend, `Terraform release ${OURS} check`, 'hashicorp/terraform')
     versioned = await releaseCheck(backend, `Versioned check ${tag()}`, 'fastapi/fastapi')
+    // The chat's card shows five workflows, and See all workflows only when there are more.
+    for (let more = 0; more < 3; more += 1) others.push(await releaseCheck(backend, `Another check ${tag()}`, 'fastapi/fastapi'))
     const saved = await backend.saveWorkflowSchedule('alice', versioned.id, { day: 'monday', at: '09:00' })
     expect(saved.status, `alice moves ${versioned.name} to version 2: ${JSON.stringify(saved.body)}`).toBe(200)
   })
 
   test.afterAll(async ({ backend }) => {
-    for (const made of [fastapi, terraform, versioned]) await backend.delete('alice', `/api/v1/use-cases/${made.id}`, [200, 404])
+    for (const made of [fastapi, terraform, versioned, ...others]) await backend.delete('alice', `/api/v1/use-cases/${made.id}`, [200, 404])
   })
 
   test('EXPLAIN-gone: no Explain on a Workflows row, the workflow page, its versions or the side panel, and an old Explain address opens the workflow’s page', async ({ browser }, info) => {

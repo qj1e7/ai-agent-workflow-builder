@@ -44,7 +44,7 @@ export const refusalLabel: Record<Refusal, string> = {
   wrong_step: 'This is not the step that is waiting for a decision.',
   not_open: 'This request is not open for a decision.',
   stale_digest: 'The request changed after you opened this page. Reload to see what will be written.',
-  invalid_decisions: 'This approval has a problem. Ask a maintainer.',
+  invalid_decisions: 'The answers on record don’t add up, so nobody can decide this. Ask an Admin to contact whoever runs the platform.',
   live_check: 'The live check didn’t pass, so nothing was approved. The request stays open.',
 }
 

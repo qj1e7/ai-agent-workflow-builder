@@ -433,7 +433,7 @@ _Avoid_: blocked node, disabled node
 Retired on 3 Dec 2026 (ADR 0061). It was a key the platform made in its own n8n that could only read or post. A System key took its place, and it may write.
 
 **System key**:
-The key for one system, such as Jira, GitLab or Slack, that any Operator adds on Settings, Systems, with no approval. It is kept in Key Vault and in the platform's own n8n, never in the sandbox n8n, and only a deployed version runs where it is. It decides what a workflow can read and change in that system. A change to its address or account pauses each live workflow that uses it until that workflow is deployed again (ADR 0061).
+The key for one system, such as Jira, GitLab or Slack, that any Admin adds on Settings, Systems, with no approval. It is kept sealed in the platform's database, or in Key Vault when the platform's settings give it, and in the platform's own n8n, never in the sandbox n8n, and only a deployed version runs where it is. The one for a Confluence the company hosts never goes into n8n at all: only our own page reads use it (ADR 0078). It decides what a workflow can read and change in that system. A change to its address or account pauses each live workflow that uses it until that workflow is deployed again (ADR 0061).
 _Avoid_: Platform key, write key, connection, credential, token
 
 **Credential sweep**:
@@ -490,11 +490,11 @@ Asking a step's backup because the first Approver has not answered in time. It c
 _Avoid_: Reassignment, handover
 
 **Backup Approver**:
-An Approver whom an Admin marks to be asked only when nobody else has answered. They may decide from the start like any Approver, and are never asked about their own work (ADR 0076, not built yet).
+An Approver whom an Admin marks to be asked only when nobody else has answered. They may decide from the start like any Approver, and are never asked about their own work (ADR 0076).
 _Avoid_: Deputy, delegate, stand-in
 
 **Reminder**:
-A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076, not built yet).
+A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076). At most two for each step: one after 4 working hours, and one when 4 working hours are left. When fewer people may decide the request than it needs, it tells the Admins too.
 _Avoid_: Nudge, chaser, escalation
 
 **Expired request**:
@@ -649,6 +649,10 @@ _Avoid_: Owner, superuser
 **Act as**:
 An Admin, on a test environment only, using the app as another person on the People list without signing out. Every screen says so, the rules see the chosen person, and records name both people, as "Alice, acting as Carol" (ADR 0069).
 _Avoid_: Impersonate, log in as, view as
+
+**Help and tour**:
+A short tour of the app for each role, opened from the person menu. A small card says one step, a ring marks the real button or box, and a step ticks off when the person does it. It never asks anyone to send, approve, change or delete. How far a person got is kept on their own device only.
+_Avoid_: Onboarding, walkthrough, quest
 
 **People list**:
 The platform's own record of who may use it and which roles they hold. Sign-in only says who someone is; the People list gives them their roles. Someone who signs in but is not on it is told to ask an Admin.

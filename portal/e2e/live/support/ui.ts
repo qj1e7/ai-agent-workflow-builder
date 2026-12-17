@@ -106,8 +106,11 @@ export async function showHistory(scope: Page | Locator): Promise<void> {
   const details = scope.locator('details').filter({ hasText: HISTORY }).first()
   const summary = details.locator('summary').first()
   await summary.waitFor()
-  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) await summary.click()
-  await expect(details).toHaveJSProperty('open', true)
+  // The app opens and folds it as the run moves on, so a click can land just after the app's own and close it again.
+  await expect(async () => {
+    if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) await summary.click({ timeout: 2_000 })
+    await expect(details).toHaveJSProperty('open', true, { timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
 }
 
 /** The reasons Decline opens, before anything is declined (spec 10.4). */

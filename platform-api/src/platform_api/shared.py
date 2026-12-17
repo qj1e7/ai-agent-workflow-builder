@@ -44,6 +44,9 @@ def day_start(day: date, zone: ZoneInfo) -> datetime:
     return datetime.combine(day, clock_time(), zone)
 
 
+ASK_WHO_RUNS_IT: Final = "Ask an Admin to contact whoever runs the platform."
+"""For a fault no Admin can fix in the app: a template in git, a record, a deployment setting."""
+
 WRITE_STOP_ADVICE = (
     "Check whether the approved change was made, for example a Jira ticket with this run’s "
     "label. If it was, the work is done and no new run is needed. If it wasn’t, report it to "
@@ -204,11 +207,14 @@ UNKNOWN_PUBLISHER_WORDS = "Published by someone we don’t know."
 stops the run as it starts. None is about a write. A version no deploy record counts for, and
 no deploy is testing, isn't deployed, which says nothing about the checker's grade."""
 DELETED_BEFORE_WORDS = "This workflow was deleted. Nothing was written."
-CANNOT_SEAL = (
+CANNOT_SEAL = "The platform isn’t fully set up, so it can’t ask an Approver."
+"""Why a run stops at its Ask an Approver, before it asks anyone and before any write. The platform
+has no settings key, so it can't keep the address n8n goes on from safe."""
+OLD_CANNOT_SEAL = (
     "This platform cannot keep n8n’s resume address safe, because SETTINGS_ENCRYPTION_KEY is not "
     "set."
 )
-"""Why a run stops at its Ask an Approver, before it asks anyone and before any write."""
+"""The words runs stopped with before 17 Dec 2026, which the AI troubleshooter still reads."""
 BEFORE_WRITE_STOP_ADVICE = "Start a new run."
 """What to do after a stop before the write step that retrying cannot fix: nothing was written."""
 

@@ -41,6 +41,9 @@ class Person:
     n8n_access: bool = False
     """Only an Operator who is no Approver holds it (ENGINE-PLAN 2.9)."""
     is_admin: bool = False
+    is_backup: bool = False
+    """A mark on an Approver, not a role: asked by name only when nobody else has answered (ADR
+    0076, section 2). It goes with the role."""
 
     @property
     def on_list(self) -> bool:
@@ -282,7 +285,7 @@ def with_role(person: Person, role: Role, on: bool) -> tuple[Person, str]:
         case Role.APPROVER, True:
             return grant_approver(person)
         case Role.APPROVER, False:
-            return replace(person, is_approver=False), ""
+            return replace(person, is_approver=False, is_backup=False), ""
         case Role.ADMIN, on:
             return replace(person, is_admin=on), ""
     raise AssertionError(role)
@@ -448,6 +451,7 @@ def _removed(person: Person, now: datetime) -> Person:
         is_operator=False,
         is_approver=False,
         is_admin=False,
+        is_backup=False,
         n8n_access=False,
         entra_oid=None,
         bound_at=None,

@@ -5,6 +5,7 @@ import json
 import re
 from collections.abc import Iterator
 from dataclasses import fields, replace
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -22,6 +23,7 @@ from platform_api.decision_card import (
     DecisionRow,
 )
 from platform_api.orchestration.dispatch import CardNotice
+from platform_api.orchestration.reminders import Wait, reminder_lines
 from platform_api.orchestration.run_decision import run_card
 from platform_api.orchestration.teams import (
     CARD_VERSION,
@@ -34,7 +36,8 @@ from platform_api.orchestration.teams import (
     outcome_card,
     webhook_message,
 )
-from platform_api.shared import ApprovalId
+from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, UserId
+from platform_api.wire import ApproverRef
 from tests.support import FIXTURES
 
 pytestmark = pytest.mark.anyio
@@ -87,6 +90,15 @@ def filled(text: str) -> DecisionCard:
     )
 
 
+def reminder(card: DecisionCard, *names: str) -> CardNotice:
+    """The last reminder of a request that ends on Wednesday, to these people."""
+    ends = datetime(2026, 12, 16, 10, 0, tzinfo=TEAM_TIME_ZONE)
+    people = tuple(ApproverRef(id=UserId(name.lower()), display=name) for name in names)
+    wait = Wait(ApprovalId("apr_1"), 0, ends - timedelta(days=2), ends, people)
+    said = reminder_lines("last", wait, ends - timedelta(hours=19), TEAM_TIME_ZONE)
+    return replace(notice(card), reminder=said)
+
+
 def every_card() -> dict[str, AdaptiveCard]:
     return {
         **{story: decision_message(notice(card)) for story, card in cards().items()},
@@ -94,6 +106,8 @@ def every_card() -> dict[str, AdaptiveCard]:
         **{f"{story}, outcome": outcome_card(notice(card)) for story, card in cards().items()},
         "many and hostile": decision_message(notice(outside(HOSTILE))),
         "long": decision_message(notice(filled("word " * 60))),
+        "a reminder": decision_message(reminder(outside(HOSTILE), "Bob", HOSTILE)),
+        "a long reminder": decision_message(reminder(filled("word " * 60), *(["word " * 60] * 30))),
         "the one-time check": check_card(),
     }
 
@@ -199,6 +213,21 @@ def test_the_outcome_card_says_where_it_stands_in_the_same_words(story: str):
     card = cards()[story]
     stands = text(card.stands) or f"{card.tag}."
     assert shown(outcome_card(notice(card))) == [text(card.title), stands]
+
+
+def test_a_reminder_says_first_why_it_comes_and_who_it_is_for_above_the_same_card():
+    """Teams folds a long card, so what is new stands at its top (ADR 0076)."""
+    card = cards()["draft.waiting"]
+    reminded = decision_message(reminder(card, "Bob", "Dan", "Erin"))
+    assert shown(reminded) == [
+        "Still waiting for an Approver. This ends tomorrow at 10:00.",
+        "Bob, Dan or Erin can decide it.",
+        *lines_of(card),
+    ]
+    assert wire(reminded)["actions"] == wire(decision_message(notice(card)))["actions"]
+    assert "still waits" in wire(reminded)["fallbackText"]
+    for run in texts(wire(decision_message(reminder(card, INERT))), "TextRun", "text"):
+        assert not any(mark in run.lower() for mark in ("://", "](", "www.", "mailto:")), run
 
 
 def test_a_waiting_card_says_until_when():
@@ -340,15 +369,17 @@ def test_the_ai_summary_has_a_box_of_its_own_under_the_rows():
 
 def test_no_field_of_the_notice_or_the_card_can_carry_a_secret_into_a_card():
     # A card is posted where many people read it. The notice holds only the card, the request's
-    # ids and its page, and the card only what it shows, so a token, a key or the webhook address
-    # cannot reach it. `full`, the whole of a cut text, is for the app's page alone: the next test
-    # proves that no message holds it.
+    # ids, its page and the lines of who it needs or why it comes again, and the card only what it
+    # shows, so a token, a key or the webhook address cannot reach it. `full`, the whole of a cut
+    # text, is for the app's page alone: the next test proves that no message holds it.
     assert {f.name for f in fields(CardNotice)} == {
         "approval_id",
         "link",
         "open_url",
         "card",
         "run_id",
+        "reminder",
+        "first",
     }
     assert {
         model.__name__: set(model.model_fields)

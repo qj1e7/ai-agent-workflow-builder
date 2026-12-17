@@ -27,6 +27,7 @@ from platform_api.orchestration.jira import (
     JiraRefused,
     JiraUnavailable,
     JiraUnreached,
+    MetaAddressRefused,
     MetaField,
     MetaForbidden,
     MetaGone,
@@ -39,10 +40,12 @@ from platform_api.orchestration.jira import (
     TicketStatus,
     jira_summary,
 )
+from platform_api.orchestration.platform_addresses import AddressRefused
 
 type Sleep = Callable[[float], Awaitable[None]]
-type JiraReach = Literal["working", "token_refused", "not_answering"]
+type JiraReach = Literal["working", "token_refused", "address_refused", "not_answering"]
 
+ADDRESS_REFUSED: Final = "Jira’s address on Settings, Systems can’t be used. {why}"
 ATTEMPTS: Final = 3
 """Each call is tried at most three times when Jira is busy or down."""
 MAX_WAIT_SECONDS: Final = 5.0
@@ -217,6 +220,9 @@ def _wait(response: httpx.Response | None) -> float:
     return min(max(seconds, 0.0), MAX_WAIT_SECONDS)
 
 
+type MetaFailed = MetaRefused | MetaAddressRefused | MetaForbidden | MetaGone | MetaNoAnswer
+
+
 class JiraRestAdapter:
     """The JiraPort over Jira's REST API."""
 
@@ -313,6 +319,8 @@ class JiraRestAdapter:
                     headers={"Authorization": self._auth.header, "Accept": "application/json"},
                     follow_redirects=False,
                 )
+            except AddressRefused as refused:
+                raise JiraUnavailable(ADDRESS_REFUSED.format(why=refused)) from refused
             except httpx.HTTPError as error:
                 if not repeatable or attempt == attempts:
                     raise JiraUnreached(
@@ -362,6 +370,8 @@ class JiraRestAdapter:
                 headers={"Authorization": self._auth.header, "Accept": "application/json"},
                 follow_redirects=False,
             )
+        except AddressRefused:
+            return "address_refused"
         except httpx.HTTPError, httpx.InvalidURL:
             return "not_answering"
         if response.status_code in _KEY_REFUSED_STATUSES:
@@ -394,7 +404,7 @@ class JiraRestAdapter:
             who = await self._meta_call("/myself", {}, timeout)
             if isinstance(who, MetaRefused | MetaForbidden):
                 return MetaRefused()
-            if isinstance(who, MetaNoAnswer):
+            if isinstance(who, MetaAddressRefused | MetaNoAnswer):
                 return who
         if not isinstance(listed, list):
             return listed
@@ -411,7 +421,7 @@ class JiraRestAdapter:
 
     async def _meta_call(
         self, path: str, params: Mapping[str, int], timeout: float
-    ) -> Mapping[str, object] | MetaRefused | MetaForbidden | MetaGone | MetaNoAnswer:
+    ) -> Mapping[str, object] | MetaFailed:
         try:
             async with asyncio.timeout(timeout):
                 response = await self._client.get(
@@ -423,6 +433,8 @@ class JiraRestAdapter:
                 )
         except TimeoutError, httpx.TimeoutException:
             return MetaNoAnswer("timeout")
+        except AddressRefused:
+            return MetaAddressRefused()
         except httpx.HTTPError, httpx.InvalidURL:
             return MetaNoAnswer("unreachable")
         status = response.status_code
@@ -445,9 +457,7 @@ class JiraRestAdapter:
             return MetaNoAnswer("down", status)
         return MetaNoAnswer("unreadable", status)
 
-    async def _meta_pages(
-        self, path: str, timeout: float
-    ) -> list[object] | MetaRefused | MetaForbidden | MetaGone | MetaNoAnswer:
+    async def _meta_pages(self, path: str, timeout: float) -> list[object] | MetaFailed:
         """Every item of a paged createmeta answer. Cloud pages by total, Data Center by isLast."""
         items: list[object] = []
         for _ in range(META_MAX_PAGES):

@@ -136,6 +136,7 @@ from platform_api.builder.drafted_views import (
     FixEvidenceView,
     ListedState,
     RefinementView,
+    RemindedOut,
     SandboxState,
     check_views,
     report_settings,
@@ -280,6 +281,7 @@ from platform_api.orchestration import (
     workflow_digest,
     zone_name,
 )
+from platform_api.request_cause import apart
 from platform_api.shared import ApprovalId, Digest, Principal, Role, UserId, new_id
 
 log = logging.getLogger(__name__)
@@ -1418,7 +1420,7 @@ class DraftedWorkflows:
         if asked is not None and now - asked < ASK_AGAIN_AFTER:
             return
         self._open_asked[kept.drafted_id] = now
-        task = asyncio.create_task(self._lost_in_n8n(kept.drafted_id, held))
+        task = asyncio.create_task(self._lost_in_n8n(kept.drafted_id, held), context=apart())
         self._running.add(task)
         task.add_done_callback(self._running.discard)
 
@@ -2607,7 +2609,7 @@ class DraftedWorkflows:
                 await _finish(self._db, drafted_id, number, said=said)
 
     def _draft_in_the_background(self, drafted_id: str, number: int) -> None:
-        task = asyncio.create_task(self._draft_safely(drafted_id, number))
+        task = asyncio.create_task(self._draft_safely(drafted_id, number), context=apart())
         self._running.add(task)
         task.add_done_callback(self._running.discard)
 
@@ -3399,7 +3401,7 @@ def _systems_view(
             system=p.system,
             # A Tell's place is a flow's one-way mark, never shown: its words say it.
             address=None if (said := tell_said(p, zone)) is not None else p.address,
-            account=None if said is not None else p.account,
+            account=None if said is not None else p.account_said,
             renewed_by=None if (r := renewals.get(p.system)) is None else r.by,
             renewed_at=None if r is None else r.at,
             practice=practice_address is not None and p.address == practice_address,
@@ -3510,6 +3512,7 @@ def _approval_view(state: SetUpState) -> DraftedApprovalView:
         decided_at=None if decided is None else decided.at,
         reason=None if decided is None else decided.reason,
         posted=state.post,
+        reminded=[RemindedOut(at=r.at, said=r.said) for r in state.reminded],
     )
 
 
