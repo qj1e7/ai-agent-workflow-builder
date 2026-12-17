@@ -13807,7 +13807,7 @@
             "type": "string"
           },
           "pauses": {
-            "description": "How many live workflows a yes pauses until they are deployed again.",
+            "description": "How many live workflows pause, if the Admin agrees, until they are deployed again.",
             "title": "Pauses",
             "type": "integer"
           },
