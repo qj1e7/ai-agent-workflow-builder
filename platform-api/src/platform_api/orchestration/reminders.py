@@ -434,7 +434,8 @@ class Reminders:
         """Whether a queued reminder still holds, read just before it goes. `wait` is what its
         request waits for now. One that holds no more is dropped here, for good: its request was
         answered, ended, went on to another step or was given more time, or the next reminder is
-        due or soon will be. One that nobody may decide goes to the Admins."""
+        due or soon will be. One that nobody may decide goes to the Admins, and with no Admin on the
+        list either it would name nobody, so it is dropped too."""
         stands = None if wait is None or wait.step != due.step else await self._of(uow, due, wait)
         if wait is not None and stands is not None and now < stands:
             if not in_working_hours(now, self._zone):
@@ -444,7 +445,9 @@ class Reminders:
             else:
                 lines = reminder_lines(due.moment, wait, now, self._zone)
                 newly = wait.backups - await self._named_before(uow, wait.approval_id)
-                return Go(lines, wait, newly, stands)
+                go = Go(lines, wait, newly, stands)
+                if go.people:
+                    return go
         await self.came_of(uow, due, "dropped")
         return None
 

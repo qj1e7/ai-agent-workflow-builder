@@ -331,6 +331,23 @@ async def test_the_admins_hear_when_nobody_may_decide_and_one_added_can_still_an
     assert state is not None and isinstance(state.status, Approved)
 
 
+async def test_a_reminder_that_would_name_nobody_is_not_sent(lab: Lab):
+    """No Admin is on the list and nobody may decide. An Approver added later still hears."""
+    await lab.approvals.send(replace(ASK, parties=ASK.parties | {BOB.user_id}), PRESS)
+    await lab.approvals.work_once()
+    await approver(lab, DAN, False)
+    async with lab.db.transaction("orchestration") as uow:
+        await uow.conn.execute("UPDATE orchestration.people SET is_admin = false")
+
+    await lab.go_to(FIRST)
+
+    assert lab.teams.reminders == []
+    assert (await lab.rows())[0][:3] == (0, "first", "dropped")
+    await approver(lab, CAROL, True)
+    await lab.go_to(LAST)
+    assert [lines[1:] for lines in lab.teams.reminders] == [["Carol can decide it."]]
+
+
 async def test_a_request_nobody_may_decide_as_it_is_posted_tells_the_admins(lab: Lab):
     """Someone lost the role between the press and the post."""
     await lab.approvals.send(replace(ASK, parties=ASK.parties | {BOB.user_id}), PRESS)
