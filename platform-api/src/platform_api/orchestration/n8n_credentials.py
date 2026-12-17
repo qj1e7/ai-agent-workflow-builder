@@ -267,13 +267,13 @@ class _Held:
         except (psycopg.Error, TimeoutError) as error:
             raise LockLost from error
 
-    async def create(
+    async def create_credential(
         self, key: str, name: str, kind: str, data: Mapping[str, Any], home: str
     ) -> N8nCredential:
         await self.still()
         return await self._api.create_credential(key, name, kind, data, home)
 
-    async def delete(self, key: str) -> None:
+    async def delete_credential(self, key: str) -> None:
         await self.still()
         await self._api.delete_credential(key)
 
@@ -504,8 +504,8 @@ class PlatformKeys:
         # no check counts the key as made, a sweep makes it again from the record, and no live
         # workflow goes off for want of it (`ours`).
         try:
-            await held.delete(key)
-            made = await held.create(key, putting.name, putting.kind, putting.data, home)
+            await held.delete_credential(key)
+            made = await held.create_credential(key, putting.name, putting.kind, putting.data, home)
             async with held.transaction() as uow:
                 await uow.conn.execute(
                     "UPDATE orchestration.system_keys SET n8n_created_at = %s,"
@@ -544,7 +544,7 @@ class PlatformKeys:
             return await self._tested("", putting.system, putting.address, putting.data)
         trial = f"{TRYING}{secrets.token_hex(5)}"
         try:
-            await held.create(trial, putting.name, putting.kind, putting.data, home)
+            await held.create_credential(trial, putting.name, putting.kind, putting.data, home)
         except N8nError as error:
             if error.status == 400:
                 return NotPassed(
@@ -733,7 +733,7 @@ class PlatformKeys:
                 continue
             if credential.id in quarantined and credential.project == home:
                 continue
-            await held.delete(credential.id)
+            await held.delete_credential(credential.id)
             changed = record is not None and record["n8n_created_at"] is not None
             removed.append(KeyRemoved(credential.id, credential.project, changed))
             log.warning(
@@ -766,7 +766,7 @@ class PlatformKeys:
         for row in rows:
             if row["source"] == "settings" and row["system"] not in self._keys:
                 if row["id"] in there:
-                    await held.delete(row["id"])
+                    await held.delete_credential(row["id"])
                 await self._forget(held, row["id"])
                 continue
             try:
@@ -792,7 +792,7 @@ class PlatformKeys:
                 ):
                     continue
                 if row["id"] in there:
-                    await held.delete(row["id"])
+                    await held.delete_credential(row["id"])
                 noted = _RENEWALS.get(compared) if row["source"] == "settings" else None
                 await self._make(held, row, data, home, noted)
             except (N8nError, httpx.HTTPError) as error:
@@ -859,7 +859,7 @@ class PlatformKeys:
         name = name_in_n8n(row["system"])
         print_ = fingerprint(row["kind"], data, secrets.token_hex(8), self._mark)
         try:
-            made = await held.create(row["id"], name, row["kind"], data, home)
+            made = await held.create_credential(row["id"], name, row["kind"], data, home)
         except N8nError as error:
             if error.status != 400:
                 raise
@@ -931,7 +931,7 @@ class PlatformKeys:
         data = {"accessToken": f"not-a-key-{secrets.token_hex(8)}"}
         async with self._holding() as held:
             try:
-                await held.create(key, PLANTED_NAME, PLANTED_KIND, data, home)
+                await held.create_credential(key, PLANTED_NAME, PLANTED_KIND, data, home)
             except (N8nError, httpx.HTTPError) as error:
                 self._plant_failed = answered(error)
                 raise
