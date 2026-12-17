@@ -13,6 +13,8 @@ export type Connection =
   | { readonly is: 'connecting' }
   | { readonly is: 'live' }
   | { readonly is: 'reconnecting'; readonly attempt: number; readonly inMs: Ms }
+  /** The run stopped with run_failed and the server closed the stream. Nothing is wrong with the connection. The feed checks back in `inMs`, in case a retry started. */
+  | { readonly is: 'idle'; readonly inMs: Ms }
   /** run_succeeded or run_rejected was yielded. The feed made no further requests and has returned. */
   | { readonly is: 'settled' }
   /** The server refused the run with a 4xx. Asking again would get the same answer, so the feed has returned. */
@@ -247,7 +249,12 @@ export async function* runFeed(o: FeedOptions): AsyncGenerator<FeedItem> {
       }
       // A dead socket is not the server's failure, so its reconnect starts the ladder again.
       if (end === 'silent') state.attempt = 0
-      wait = end === 'closed' && state.lastKind === 'run_failed' ? { attempt: 0, inMs: IDLE_RECHECK_MS } : failed()
+      if (end === 'closed' && state.lastKind === 'run_failed') {
+        yield connection({ is: 'idle', inMs: IDLE_RECHECK_MS })
+        await sleep(o.clock, IDLE_RECHECK_MS, o.signal)
+        continue
+      }
+      wait = failed()
     } catch (error) {
       if (o.signal.aborted) return
       if (error instanceof Refusal) {
