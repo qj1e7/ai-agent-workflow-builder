@@ -23,6 +23,7 @@ from platform_api.shared import (
     JIRA_SITE_CHANGED,
     JIRA_SITE_CHANGED_UNASKED,
     NO_START_BLOCK,
+    OLD_CANNOT_SEAL,
     OLD_VERSION_NOT_DEPLOYED,
     UNKNOWN_PUBLISHER_WORDS,
     VERSION_FAILED_CHECK,
@@ -267,6 +268,15 @@ _NOT_LIVE = Advice(
     "it to support.",
 )
 
+_NOT_SET_UP = Advice(
+    explanation="The run stopped before it asked for approval, because the platform isn’t fully "
+    "set up.",
+    likely_cause="It has no settings key, which keeps an approval request safe. Nobody can add one "
+    "in the app.",
+    suggested_action="ask_maintainer",
+    suggestion=f"{NOTHING_WRITTEN} {ASK_WHO_RUNS_IT} Then start a new run.",
+)
+
 SAFETY_STOPS: Mapping[str, Advice] = {
     VERSION_FAILED_CHECK: Advice(
         explanation="The run stopped as it started, because this version of the workflow hasn’t "
@@ -296,13 +306,8 @@ SAFETY_STOPS: Mapping[str, Advice] = {
         suggestion=f"{NOTHING_WRITTEN} A deleted workflow runs no more, so nothing else is "
         "needed unless it was deleted by mistake.",
     ),
-    CANNOT_SEAL: Advice(
-        explanation="The run stopped before it asked for approval, because the platform can’t "
-        "keep n8n’s resume address safe.",
-        likely_cause="The platform has no settings key.",
-        suggested_action="ask_maintainer",
-        suggestion=f"{NOTHING_WRITTEN} {ASK_WHO_RUNS_IT} Then start a new run.",
-    ),
+    CANNOT_SEAL: _NOT_SET_UP,
+    OLD_CANNOT_SEAL: _NOT_SET_UP,
 }
 """The safety checker's stops before any write, by the words the run stopped with. Each says
 what stopped the run, so none is taken for a blocked write."""
