@@ -61,6 +61,7 @@ This ADR lets an Admin remove it. It changes nothing about who approves, and it 
 
 - **A key from the settings file can't be removed here.** The next restart would bring it back. The card has no Remove button and says that the key is set in the platform's settings.
 - **When an Admin's key stands in front of one from the settings, the settings' key is used again at once.** Waiting for the next restart would bring it back when nobody expects it. The question says so before the yes. The live workflows pause all the same.
+- **Jira with no key is read with the account that makes approved changes,** as on a platform where nobody added Jira (ADR 0061, DG13). No live workflow does that until it is deployed again.
 
 ### 6. What the record keeps
 
