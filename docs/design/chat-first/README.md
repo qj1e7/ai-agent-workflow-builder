@@ -987,11 +987,48 @@ The round initial at the foot of the rail opens a menu: your name and roles, the
 - Act as is for an Admin on a test environment. In the sketch Alice is an Operator and an Admin. She picks Bob and sees the app as Bob without signing out. Every screen says "Acting as Bob, Approver." with "Back to me", and a gold ring shows round the initial.
 - The rules see Bob, so one person can draft as Alice and approve as Bob. What they do is recorded as Bob, with Alice's name beside it.
 - Set "Environment" to Production and Act as is gone. Bob isn't an Admin, so his menu never has it.
-- My notifications picks Teams, Email, or both. Help and tour starts the tour from #519. Sign out signs you out, and you sign in again with your Microsoft account.
+- My notifications picks Teams, Email, or both. Help and tour starts the tour (see the next section). Sign out signs you out, and you sign in again with your Microsoft account.
 
 Act as and the Admin role wait for ADR 0069 to be accepted. Until then this is only a sketch.
 
 New words: "Act as", "Back to me", "Acting as Bob, Approver.", "My notifications", "Help and tour", "Operator and Admin".
+
+## Help and tour, 17 Dec 2026 (issue #519)
+
+Help and tour in the person menu starts a short tour that a new person does on the real app. It follows the team lead's choice of 25 Oct, the small card and the ring.
+
+- **The card** sits at the bottom right and says one step. It moves to another corner when it would cover what the step points at.
+- **The card never covers** Approve, Decline, a confirm button or an open menu. It moves first. Where no corner has room, as in a narrow window or at 200% zoom, it folds to one line with Show more, and folds again when the person goes back to the page. When an open menu fills the window, the card is out of sight until the menu closes.
+- **While a page loads,** the card says only the step's name. It says nothing about the thing until it knows whether the thing is there.
+- **The ring** sits on the real button or box. The page is never dimmed, and everything on it still works. The ring is not drawn while a menu is open over it.
+- **A step ticks off when the person does it.** There is no Next button. Skip this step, Leave the tour and Start again are always there.
+- **On another page,** the ring shows the way first, such as Home in the menu.
+- **When there is nothing to point at,** such as no workflow yet, the card says so in plain words, and the step can be skipped.
+- **Escape leaves the tour too.** An open menu, the Teams drawer or a dialog takes the first Escape, and the tour takes the next one.
+- **Leaving keeps the place,** on the person's own device. Help and tour opens it again at the same step. Two tabs show the same step, and neither takes back what the other did.
+- **No step asks anyone to send, approve, change or delete.** The furthest it goes is typing in the Planner's box and opening pages.
+
+Each role has its own steps. A person with two roles gets both, and a step they share shows once.
+
+| Step | Operator | Approver | Admin |
+|---|---|---|---|
+| Say what you want done | Yes | | |
+| See what needs you | Yes | Yes | Yes |
+| Read before you approve | | Yes | |
+| Look at Teams | | Yes | |
+| Open a workflow | Yes | Yes | |
+| See what it has done | Yes | Yes | |
+| See what it can do | Yes | | |
+| Open Settings | | | Yes |
+| See who can do what | | | Yes |
+| Find the AI model | | | Yes |
+| Find Act as | | | Yes, on a test environment |
+
+"See what it can do" is in the app only, because the sketch's person menu has no What it can do.
+
+Where to click: press the round initial, then Help and tour. View as Bob for the Approver's tour, and set Environment to Production to see the Admin's tour without Act as.
+
+New words: each step's title above and the sentences on its card, "Step 1 of 8", "Done", "Skip this step", "Leave the tour", "Start again", "That’s the tour", "You did all 8 steps.", "You did 4 steps and skipped 1.", "To open it again, press your round initial, then Help and tour.", "It isn’t on this page right now. You can skip this step.", "Show more", "Show less" and, in the app only, "Help and tour didn’t load. Reload the page, then try again." The Teams drawer’s own note is now "Practice copy. Nothing reaches the real Teams. But Approve and Decline are real." It says so for everyone, in the tour or not.
 
 ## What changed since it last worked, 17 Dec 2026 (#516, step 3)
 
