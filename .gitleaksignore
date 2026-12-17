@@ -9,3 +9,6 @@
 7e796c3ff95fec96029e9a53058ff433b5b10193:docs/evidence/2026-12-04-n8n-retry-spike/q5-retry.answer.json:generic-api-key:214
 cea356f5f1a1e1c70274294e913268eac978a6fa:docs/evidence/prototypes/p11-deploy-gate-runs/harness/probe.py:private-key:299
 f475285db48f628820762f58854c07e32d22b5f3:docs/evidence/2026-12-03-sandbox-editor-isolation/output/attempts.json:generic-api-key:9
+# The made-up n8n id of a key in a test of #595, not a key. Its name then was GOOGLE_KEY. The
+# current file calls it SHEETS_ID, so only this commit still shows it.
+4bb668a427253e16ced7ce05641a78a8b8a9e7ba:platform-api/tests/test_workflow_check.py:generic-api-key:1452
