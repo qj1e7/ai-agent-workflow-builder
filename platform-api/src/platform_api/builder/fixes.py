@@ -1719,9 +1719,7 @@ class Fixes:
     def owns(self, drafted_id: str) -> bool:
         return drafted_id.startswith("fix_")
 
-    async def approval(
-        self, state: SetUpState, viewer: Principal, reworded: bool
-    ) -> SideApproval | None:
+    async def approval(self, state: SetUpState, reworded: bool) -> SideApproval | None:
         row = await self._settled(state.request.drafted_id)
         ran = None if row is None else await self._ran(row)
         if row is None or ran is None or row.plan is None or row.document is None:

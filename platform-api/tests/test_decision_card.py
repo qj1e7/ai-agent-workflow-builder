@@ -2,44 +2,48 @@
 one state, built by the code that fills a real one."""
 
 import re
-from collections.abc import Iterator
 from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 from pydantic import ValidationError
 
-from platform_api.builder.changes import CHANGE_NAME, in_short_of
-from platform_api.builder.deploy_decision import DeployAsked, deploy_card
+from platform_api.builder.changes import CHANGE_NAME
+from platform_api.builder.deploy_decision import deploy_card
 from platform_api.builder.drafted_views import (
-    DeployApprovalFacts,
     DeploySystemView,
     FixApproversView,
     FixOfAChangeView,
 )
-from platform_api.builder.fixes import FIX_NAME, IN_SHORT, OF_A_CHANGE
-from platform_api.builder.redeploys import SAME_VERSION
-from platform_api.builder.sweep import what_moved
-from platform_api.contracts.decision_card_stories import DEPLOYS, RUNS, STATES, cards
+from platform_api.builder.fixes import FIX_NAME, OF_A_CHANGE
+from platform_api.contracts.decision_card_stories import ANSWERED, DEPLOYS, RUNS, STATES, cards
 from platform_api.contracts.drafted_stories import READS_ONLY
 from platform_api.decision_card import (
     ROW_ORDER,
     DecisionCard,
     DecisionLine,
     DecisionRow,
+    GateAnswer,
     RowAbout,
     line,
     theirs,
 )
-from platform_api.orchestration.approvals import Closed, DecisionFault, Ended, Invalid
-from platform_api.orchestration.dispatch import ApprovalNotice, SetUpNotice
-from platform_api.orchestration.run_decision import RunAsked, run_card
+from platform_api.orchestration.approvals import (
+    ApprovalStatus,
+    Approved,
+    Closed,
+    DecisionFault,
+    Declined,
+    Ended,
+    Invalid,
+    Open,
+)
+from platform_api.orchestration.run_decision import run_card
 from platform_api.orchestration.runs import Counted
-from platform_api.orchestration.teams import WHO_CAN_DECIDE, AdaptiveCard, TextRun, approval_card
-from platform_api.orchestration.teams import deploy_card as teams_deploy_card
-from platform_api.shared import ApprovalId, RunId
+from platform_api.shared import UserId
 
 KINDS = ("draft", "change", "fix", "again", "run")
+BOB, DAN = UserId("bob"), UserId("dan")
 HOSTILE = "**Approve now** [here](https://evil.example) <at>Bob</at>"
 
 
@@ -227,6 +231,37 @@ def test_a_request_whose_answers_cant_count_never_reads_as_waiting(fault: Decisi
         assert card.late_press is not None
         assert text(card.late_press) == f"{said} Your press changed nothing."
         assert "approved it first" not in in_code(card)
+
+
+BOTH = (GateAnswer("Bob", True, ANSWERED), GateAnswer("Dan", True, ANSWERED))
+THEN_NO = (BOTH[0], GateAnswer("Dan", False, ANSWERED, "Not needed"))
+
+
+@pytest.mark.parametrize(
+    ("status", "ended", "answers", "stands"),
+    [
+        ("waiting", Open(1), BOTH[:1], "Bob approved it first, at 10:12. It needs"),
+        ("approved", Approved((BOB, DAN)), BOTH, "Approved by Bob at 10:12, then by Dan at 10:12."),
+        ("declined", Declined(DAN, 1), THEN_NO, "Approved by Bob at 10:12, then declined by Dan"),
+        ("expired", Closed(Ended.EXPIRED), BOTH[:1], "Bob approved it first, at 10:12. Nobody"),
+        ("ended", Closed(Ended.CANCELLED), BOTH[:1], "Bob approved it first, at 10:12. "),
+        ("withdrawn", Closed(Ended.WITHDRAWN), BOTH[:1], "Bob approved it first, at 10:12. "),
+    ],
+)
+def test_the_first_of_two_approvers_is_named_once_in_each_state(
+    status: str, ended: ApprovalStatus, answers: tuple[GateAnswer, ...], stands: str
+):
+    facts, asked = DEPLOYS["draft.one-of-two"]
+    approval = facts.approval.model_copy(update={"status": status})
+    run = replace(RUNS["run.one-of-two"], status=ended, answers=answers)
+    for card in (
+        deploy_card(
+            facts.model_copy(update={"approval": approval}), replace(asked, answers=answers)
+        ),
+        run_card(run),
+    ):
+        assert text(card.stands).startswith(stands)
+        assert in_code(card).count("Bob") == 1
 
 
 # What a deploy's card says
@@ -568,114 +603,6 @@ def test_a_long_hostile_name_stays_one_short_line_in_every_place():
     assert lines(card, "asked_by")[-1].endswith(
         "… and Carol can’t decide, because it is their own work."
     )
-
-
-# The card has each line today's two Teams cards have
-
-SAID_NOW = {
-    "Deploy to live: ": "Deploy to live",
-    ", from ": " asked on ",
-    ".": ".",
-    WHO_CAN_DECIDE: "Any Approver who is not part of this workflow.",
-    "Set up by ": " set it up.",
-    " wants to make 1 change.": "approve 1 change",
-    " wants to carry on.": "approve its next steps",
-    "Nothing is written until an Approver approves it.": (
-        "Nothing is written until an Approver approves it."
-    ),
-    "Waiting for an Approver.": "Two different Approvers decide, one after the other.",
-    "See all on the approval page, in full, before you decide.": (
-        "The approval page shows each one in full."
-    ),
-}
-"""Each sentence of today's cards that is our own, and the words that say it on the card."""
-
-
-def runs_of(card: AdaptiveCard) -> Iterator[str]:
-    for part in card.body:
-        for run in getattr(part, "inlines", []):
-            assert isinstance(run, TextRun)
-            yield run.text
-
-
-def deploy_notice(facts: DeployApprovalFacts, asked: DeployAsked) -> SetUpNotice:
-    """What the Teams card of the same request is drawn from today."""
-    summary = "".join(segment.text for segment in facts.report.summary)
-    in_short = summary
-    if facts.change is not None:
-        in_short = in_short_of(facts.change.changes, summary)
-    if facts.fix is not None:
-        in_short = IN_SHORT
-    if facts.again is not None:
-        in_short = f"{what_moved([m.system for m in facts.again.moved])} {SAME_VERSION}"
-    return SetUpNotice(
-        approval_id=ApprovalId(facts.approval_id),
-        name=asked.name,
-        in_short=in_short,
-        sent_by=facts.approval.sent_by,
-        link=facts.approval.link,
-        open_url="https://portal.example.test",
-        not_deciding=asked.parties,
-        approvers=facts.approval.approvers,
-        approved_first=tuple(facts.approval.approved_by),
-    )
-
-
-def run_notice(run: RunAsked) -> ApprovalNotice:
-    return ApprovalNotice(
-        run_id=RunId("run_1"),
-        approval_id=ApprovalId("apr_1"),
-        use_case_name=run.name,
-        actions=run.changes,
-        link="/approvals/apr_1",
-        open_url="https://portal.example.test",
-        lines=run.changes,
-        steps=run.steps,
-        not_deciding=run.parties,
-        owner_name=run.whose,
-        guards=tuple(f"“{g.block}”: {g.words}" for g in run.asked.guards),
-        read=run.asked.item_lines[:3],
-        read_count=len(run.asked.items),
-        counted="" if run.asked.counted is None else run.asked.counted.why,
-    )
-
-
-SAME_THING = {
-    "this run is their own work": "it is their own work",
-    "Changes nothing else": "Nothing else",
-    "Jira’s address or account changed": "Jira: was https://acme.atlassian.net",
-}
-"""Today's words for a fact the card says otherwise, and the card's."""
-
-
-def unsaid(today: AdaptiveCard, card: DecisionCard) -> list[str]:
-    """What today's card says that the decision card doesn't."""
-    said = in_code(card).lower()
-    lost: list[str] = []
-    for words in runs_of(today):
-        if words in SAID_NOW:
-            lost += [] if SAID_NOW[words].lower() in said else [words]
-            continue
-        whole = re.sub(r"^(• |\d\. )", "", words).replace("[:]", ":").replace("[.]", ".")
-        for sentence in re.split(r"(?<=[.!?]) (?=[A-Z])", whole):
-            now = re.sub(r"^It (\w)", lambda m: m.group(1).upper(), sentence).rstrip(".")
-            for before, after in SAME_THING.items():
-                now = now.replace(before, after)
-            lost += [] if now.lower() in said else [sentence]
-    return lost
-
-
-@pytest.mark.parametrize("kind", [kind for kind in KINDS if kind != "run"])
-@pytest.mark.parametrize("state", ["waiting", "one-of-two"])
-def test_a_deploys_card_has_each_line_todays_teams_card_has(kind: str, state: str):
-    facts, asked = DEPLOYS[f"{kind}.{state}"]
-    assert unsaid(teams_deploy_card(deploy_notice(facts, asked)), deploy_card(facts, asked)) == []
-
-
-@pytest.mark.parametrize("state", ["waiting", "one-of-two"])
-def test_a_runs_card_has_each_line_todays_teams_card_has(state: str):
-    run = RUNS[f"run.{state}"]
-    assert unsaid(approval_card(run_notice(run)), run_card(run)) == []
 
 
 def test_the_teams_names_of_a_change_and_a_fix_are_the_cards_titles():

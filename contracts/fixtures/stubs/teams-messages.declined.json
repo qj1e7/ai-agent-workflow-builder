@@ -4,7 +4,7 @@
       "id": "tm_01JB8",
       "ts": "2026-11-03T02:14:10.612000Z",
       "channel": "CODESparks Ops",
-      "text": "A run of the Software watchlist needs an Approver. It would create a Jira ticket in MOCK titled \"Upgrade LangGraph from 1.2.14 to 1.2.16\". Open the approval page to decide. The agents said: LangGraph has a new release: 1.2.16.",
+      "text": "Software watchlist: approve 1 change\nAlice started it on Tuesday 3 Nov at 10:14.\nAlice set it up.\nAlice can\u2019t decide, because it is their own work.\nCreate Jira ticket in MOCK on the practice Jira: Upgrade LangGraph from 1.2.14 to 1.2.16\n1 record.\nNothing is written until an Approver approves it.\nAny Approver who is not part of this run.\nThursday 5 Nov at 10:14.",
       "link": "/approvals/apr_01JB8",
       "run_id": "run_01JB8",
       "approval_id": "apr_01JB8",
@@ -15,28 +15,6 @@
         "body": [
           {
             "type": "RichTextBlock",
-            "id": "outcome",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "Declined by Bob",
-                "weight": "bolder",
-                "color": "attention"
-              }
-            ]
-          },
-          {
-            "type": "RichTextBlock",
-            "id": "outcome_note",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "Nothing was written. Reason: Wrong version."
-              }
-            ]
-          },
-          {
-            "type": "RichTextBlock",
             "inlines": [
               {
                 "type": "TextRun",
@@ -45,44 +23,167 @@
               },
               {
                 "type": "TextRun",
-                "text": " wants to make 1 change."
+                "text": ": approve 1 change",
+                "weight": "bolder"
               }
             ]
           },
           {
             "type": "RichTextBlock",
+            "spacing": "none",
             "inlines": [
               {
                 "type": "TextRun",
-                "text": "Set up by "
-              },
-              {
-                "type": "TextRun",
-                "text": "Alice"
-              }
-            ]
-          },
-          {
-            "type": "RichTextBlock",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "\u2022 Create Jira ticket in MOCK on the practice Jira: Upgrade LangGraph from 1.2.14 to 1.2.16"
+                "text": "Declined",
+                "weight": "bolder",
+                "color": "attention"
               }
             ]
           },
           {
             "type": "TextBlock",
-            "text": "What the agents found",
+            "text": "Asked by",
             "wrap": true,
             "weight": "bolder"
+          },
+          {
+            "type": "RichTextBlock",
+            "spacing": "none",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "Alice"
+              },
+              {
+                "type": "TextRun",
+                "text": " started it on Tuesday 3 Nov at 10:14."
+              }
+            ]
+          },
+          {
+            "type": "RichTextBlock",
+            "spacing": "none",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "Alice"
+              },
+              {
+                "type": "TextRun",
+                "text": " set it up."
+              }
+            ]
+          },
+          {
+            "type": "RichTextBlock",
+            "spacing": "none",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "Alice"
+              },
+              {
+                "type": "TextRun",
+                "text": " can\u2019t decide, because it is their own work."
+              }
+            ]
+          },
+          {
+            "type": "TextBlock",
+            "text": "Changes",
+            "wrap": true,
+            "weight": "bolder"
+          },
+          {
+            "type": "RichTextBlock",
+            "spacing": "none",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "Create Jira ticket in MOCK on the practice Jira: Upgrade LangGraph from 1.2.14 to 1.2.16"
+              }
+            ]
+          },
+          {
+            "type": "TextBlock",
+            "text": "Records",
+            "wrap": true,
+            "weight": "bolder"
+          },
+          {
+            "type": "RichTextBlock",
+            "spacing": "none",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "1 record."
+              }
+            ]
+          },
+          {
+            "type": "TextBlock",
+            "text": "Who decides",
+            "wrap": true,
+            "weight": "bolder"
+          },
+          {
+            "type": "RichTextBlock",
+            "spacing": "none",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "Nothing is written until an Approver approves it."
+              }
+            ]
+          },
+          {
+            "type": "RichTextBlock",
+            "spacing": "none",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "Any Approver who is not part of this run."
+              }
+            ]
+          },
+          {
+            "type": "TextBlock",
+            "text": "Until",
+            "wrap": true,
+            "weight": "bolder"
+          },
+          {
+            "type": "RichTextBlock",
+            "spacing": "none",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "Thursday 5 Nov at 10:14."
+              }
+            ]
           },
           {
             "type": "RichTextBlock",
             "inlines": [
               {
                 "type": "TextRun",
-                "text": "LangGraph has a new release: 1.2.16."
+                "text": "Declined by "
+              },
+              {
+                "type": "TextRun",
+                "text": "Bob"
+              },
+              {
+                "type": "TextRun",
+                "text": " at 10:20: "
+              },
+              {
+                "type": "TextRun",
+                "text": "Wrong version."
+              },
+              {
+                "type": "TextRun",
+                "text": " Nothing was written."
               }
             ]
           }

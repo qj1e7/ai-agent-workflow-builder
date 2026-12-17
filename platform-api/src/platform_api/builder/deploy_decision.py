@@ -33,7 +33,6 @@ from platform_api.decision_card import (
     SaidYes,
     Standing,
     Waiting,
-    approved_first,
     counted,
     decision_card,
     each,
@@ -45,9 +44,6 @@ from platform_api.decision_card import (
     theirs,
 )
 from platform_api.orchestration import (
-    ONE_DECIDES,
-    TWO_DECIDE,
-    WHO_CAN_DECIDE,
     RiskLevel,
     ended_words,
 )
@@ -60,6 +56,12 @@ NO_VALUE_CHANGED: Final = "No value changed."
 NO_SYSTEM: Final = "No system is recorded for it."
 NO_RISK_LEVEL: Final = "Its risk level isn’t recorded."
 NOTHING_RISKY: Final = "Nothing looks risky."
+ONE_DECIDES: Final = "Nothing goes live until an Approver approves it."
+TWO_DECIDE: Final = (
+    "It deletes something or changes who has access, so two different Approvers decide, one after"
+    " the other. Nothing goes live until both approve it."
+)
+WHO_CAN_DECIDE: Final = "Any Approver who is not part of this workflow."
 BEING_DEPLOYED: Final = "It’s being deployed to live now."
 DEPLOYED: Final = "Deployed to live. The check passed, so it’s live."
 DID_NOT_FINISH: Final = "It didn’t finish going live."
@@ -85,6 +87,8 @@ class DeployAsked:
     zone: ZoneInfo
     cant_count: str | None = None
     """Why its recorded answers can't count. None for a request the gate can read."""
+    kept: bool = False
+    """The card is kept as it was sent, as in Teams, so it leaves out what is still under way."""
 
 
 def with_card(facts: DeployApprovalFacts, asked: DeployAsked) -> DeployApprovalView:
@@ -98,7 +102,9 @@ def deploy_card(facts: DeployApprovalFacts, asked: DeployAsked) -> DecisionCard:
         expires_at=facts.approval.expires_at,
         needs=facts.approval.approvers,
         answers=asked.answers,
-        standing=_standing(facts) if asked.cant_count is None else CantCount(asked.cant_count),
+        standing=_standing(facts, asked.kept)
+        if asked.cant_count is None
+        else CantCount(asked.cant_count),
         zone=asked.zone,
     )
     return decision_card(
@@ -118,13 +124,13 @@ def deploy_card(facts: DeployApprovalFacts, asked: DeployAsked) -> DecisionCard:
     )
 
 
-def _standing(facts: DeployApprovalFacts) -> Standing:
+def _standing(facts: DeployApprovalFacts, kept: bool) -> Standing:
     nothing = NOTHING_HAPPENED["deploy"]
     match facts.approval.status:
         case "waiting":
             return Waiting()
         case "approved":
-            return SaidYes(_since(facts))
+            return SaidYes(_since(facts, kept))
         case "declined":
             return SaidNo()
         case "expired":
@@ -138,9 +144,11 @@ def _standing(facts: DeployApprovalFacts) -> Standing:
             return EndedUnanswered(line("Cancelled before an answer. ", theirs(ended_words(why))))
 
 
-def _since(facts: DeployApprovalFacts) -> DecisionLine:
+def _since(facts: DeployApprovalFacts, kept: bool) -> DecisionLine:
     """What became of it after the last yes, as its own page says it."""
     if facts.after_yes is not None:
+        if kept and facts.after_yes.state in ("approved", "testing"):
+            return []
         return line(theirs(facts.after_yes.words))
     deploy = facts.deploy
     if deploy is None:
@@ -153,7 +161,7 @@ def _since(facts: DeployApprovalFacts) -> DecisionLine:
         case "test_failed" | "failed" | "declined" | "withdrawn" | "expired":
             return line(theirs(ended_words(deploy.words or DID_NOT_FINISH)))
         case _:
-            return line(BEING_DEPLOYED)
+            return [] if kept else line(BEING_DEPLOYED)
 
 
 def _asked_by(facts: DeployApprovalFacts, asked: DeployAsked) -> Iterable[DecisionLine]:
@@ -340,5 +348,4 @@ def _records(facts: DeployApprovalFacts) -> DecisionLine:
 
 def _who_decides(request: Request) -> Iterable[DecisionLine]:
     yield line(ONE_DECIDES if request.needs == 1 else TWO_DECIDE)
-    yield line(f"{WHO_CAN_DECIDE}.")
-    yield approved_first(request)
+    yield line(WHO_CAN_DECIDE)

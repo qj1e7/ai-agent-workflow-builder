@@ -7,7 +7,8 @@ from dataclasses import replace
 
 import pytest
 
-from platform_api.orchestration.dispatch import ApprovalNotice, AskedStep
+from platform_api.contracts.decision_card_stories import RUNS
+from platform_api.orchestration.dispatch import CardNotice
 from platform_api.orchestration.n8n_calls import (
     Asked,
     ShownField,
@@ -15,9 +16,10 @@ from platform_api.orchestration.n8n_calls import (
     plain_label,
     shown_fields,
 )
-from platform_api.orchestration.teams import approval_card
+from platform_api.orchestration.run_decision import run_card
+from platform_api.orchestration.teams import decision_message
 from platform_api.orchestration.write_actions import Json
-from platform_api.shared import ApprovalId, RunId
+from platform_api.shared import ApprovalId
 
 FINDING: dict[str, Json] = {
     "software_id": "sw_01M9",
@@ -123,23 +125,9 @@ def test_a_list_s_entries_follow_one_another_on_the_card():
 
 
 def test_the_approval_card_shows_the_rows_and_no_raw_list():
-    notice = ApprovalNotice(
-        run_id=RunId("run_1"),
-        approval_id=ApprovalId("apr_1"),
-        use_case_name="Software watchlist",
-        actions=(),
-        link="/approvals/apr_1",
-        open_url="https://portal.example.test/approvals/apr_1",
-        summary="",
-        lines=(),
-        digest="sha256:abc",
-        steps=(AskedStep("Approver"),),
-        not_deciding=("Alice",),
-        owner_name="Alice",
-    )
-    asked = Asked(items=(WATCHLIST_ITEM,))
-    card = approval_card(replace(notice, read=asked.item_lines, read_count=1))
-    said = card.model_dump_json()
+    card = run_card(replace(RUNS["run.waiting"], asked=Asked(items=(WATCHLIST_ITEM,))))
+    notice = CardNotice(ApprovalId("apr_1"), "/approvals/apr_1", "https://wab.example/a", card)
+    said = decision_message(notice).model_dump_json()
     assert "Findings: Software id: sw_01M9, State: behind" in said
     assert "software_id" not in said
 
