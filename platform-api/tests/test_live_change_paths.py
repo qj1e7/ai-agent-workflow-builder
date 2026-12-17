@@ -177,19 +177,25 @@ PATHS: Final[dict[tuple[str, str, str], Entry]] = {
     ("legacy_n8n_drain.py", "LegacyN8nDrain._end", "self._api.delete_user"): entry(
         "exempt", "none"
     ),
-    ("orchestration/n8n_credentials.py", "PlatformKeys._make", "self._api.create_credential"): (
+    # Every key is made through the key lock, by the callers below.
+    (
+        "orchestration/n8n_credentials.py",
+        "_Held.create_credential",
+        "self._api.create_credential",
+    ): (entry("exempt", "none")),
+    ("orchestration/n8n_credentials.py", "PlatformKeys._make", "held.create_credential"): (
         entry("exempt", "none")
     ),
     # A System key, and no version (DG9). An Operator's key is tried under an id of its own, then
     # made with the system's fixed id. A changed address or account pauses the workflows that use
     # it (builder/sweep.py) and stops their runs at the first call.
-    ("orchestration/n8n_credentials.py", "PlatformKeys._try", "self._api.create_credential"): (
+    ("orchestration/n8n_credentials.py", "PlatformKeys._try", "held.create_credential"): (
         entry("exempt", "none")
     ),
-    ("orchestration/n8n_credentials.py", "PlatformKeys.put", "self._api.create_credential"): (
+    ("orchestration/n8n_credentials.py", "PlatformKeys._put", "held.create_credential"): (
         entry("exempt", "none")
     ),
-    ("orchestration/n8n_credentials.py", "PlatformKeys.plant", "self._api.create_credential"): (
+    ("orchestration/n8n_credentials.py", "PlatformKeys.plant", "held.create_credential"): (
         entry("exempt", "none")
     ),
     ("orchestration/n8n_starts.py", "N8nStarts._run_draft", "self._api.run_draft"): entry(
