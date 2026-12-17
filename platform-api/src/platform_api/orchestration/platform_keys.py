@@ -152,8 +152,12 @@ _BY_SIGN_IN: Final[Mapping[str, Picks]] = dict.fromkeys(
 """n8n's own blocks that use the key a sign-in lends their system (ADR 0071)."""
 
 
+_JIRA_TOO: Final = frozenset({"n8n-nodes-base.jiraTool", "n8n-nodes-base.jiraTrigger"})
+"""n8n's other Jira blocks, which take the same two keys (ADR 0079, section 3)."""
+
+
 def picks_of(node_type: str) -> Picks | None:
-    spec = KEY_FOR_TYPE.get(node_type)
+    spec = KEYS["jira"] if node_type in _JIRA_TOO else KEY_FOR_TYPE.get(node_type)
     if spec is not None:
         return Picks(spec.picks, spec.picked, spec.by_kind)
     return _BY_FORM.get(node_type) or _BY_SIGN_IN.get(node_type)

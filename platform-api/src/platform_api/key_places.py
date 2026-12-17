@@ -222,6 +222,7 @@ class KeyPlaces:
                 row.system.id,
                 _n8n_cant(row.system) if row.ours_only else None,
                 row.site,
+                row.hosted,
             )
         added = {row.system.said for row in rows}
         for name, place in (await self.held()).items():

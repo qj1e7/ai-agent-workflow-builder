@@ -62,7 +62,7 @@ NAMES: Mapping[str, str] = {
     "n8n": "172.18.0.3",
     "postgres": "172.18.0.4",
     "acme.zendesk.com": "93.184.216.10",
-    "jira.example.test": "93.184.216.11",
+    "acme.atlassian.net": "93.184.216.11",
     "slack.com": "93.184.216.12",
     "api.pagerduty.com": "93.184.216.13",
     "api.datadoghq.eu": "93.184.216.17",
@@ -75,13 +75,16 @@ NAMES: Mapping[str, str] = {
     "moved.example.test": "10.20.0.7",
     "mock-gitlab": "93.184.216.21",
     "sneaky.example.test": "172.18.0.4",
-    "jira-b.example.test": "93.184.216.15",
+    "acme-b.atlassian.net": "93.184.216.15",
     "db.inside.example": "10.20.0.9",
     "db.reserved.example": "240.0.0.5",
     "db.bench.example": "198.18.0.5",
     "db.public.example": "93.184.216.34",
     "ghe.example.test": "93.184.216.16",
     "api.github.com": "140.82.112.5",
+    "jira.codesparks.example": "140.82.112.21",
+    "jira-b.codesparks.example": "140.82.112.22",
+    "jira.unnamed.example": "10.20.0.12",
     "wiki.codesparks.example": "140.82.112.19",
     "wiki-b.codesparks.example": "140.82.112.20",
     "wiki.devnet.example": "10.20.0.10",
@@ -127,6 +130,11 @@ WORKS: Mapping[str, dict[str, Any]] = {
         "userKey": "8a7f808a5c1d2e3f",
         "displayName": "Workflow reader",
     },
+    "/rest/api/2/myself": {
+        "key": "JIRAUSER10100",
+        "name": "wf-reader",
+        "displayName": "Workflow reader",
+    },
 }
 """What each read of our own connection tests answers for a key that works."""
 
@@ -147,6 +155,11 @@ class Outside:
 
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self._answered))
+
+
+def asked(form: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Every field a form asks, with its first way's when the address picks one."""
+    return [*form["fields"], *(form["ways"][0]["fields"] if form["ways"] else ())]
 
 
 @dataclass
@@ -383,8 +396,8 @@ async def test_the_systems_port_names_each_key_only_the_platform_s_settings_hold
     given: dict[KeySystem, N8nKey] = {
         "jira": N8nKey(
             "jiraSoftwareServerPatApi",
-            {"domain": "https://jira.example.test", "personalAccessToken": "a-test-token"},
-            "https://jira.example.test",
+            {"domain": "https://acme.atlassian.net", "personalAccessToken": "a-test-token"},
+            "https://acme.atlassian.net",
         )
     }
 
@@ -403,7 +416,7 @@ async def test_a_jira_key_an_operator_saved_is_not_one_only_the_settings_hold(sk
     assert await held.settings_only() == {"Jira"}
     saved = await sk.put(
         "jira",
-        {"domain": "https://jira.example.test", "email": "a@example.test", "apiToken": "t-1"},
+        {"domain": "https://acme.atlassian.net", "email": "a@example.test", "apiToken": "t-1"},
     )
     assert saved.status_code == 200, saved.text
     assert await held.settings_only() == frozenset()
@@ -678,7 +691,7 @@ async def test_the_form_is_drawn_from_n8n_with_every_field_it_shows_with_no_defa
     async def form(system: str) -> dict[str, dict[str, Any]]:
         drawn = await sk.call("bob", "GET", f"/api/v1/settings/systems/{system}/form")
         assert drawn.status_code == 200, drawn.text
-        return {f["name"]: f for f in drawn.json()["fields"]}
+        return {f["name"]: f for f in asked(drawn.json())}
 
     jira, slack, postgres, github = (
         await form("jira"),
@@ -726,21 +739,21 @@ async def test_github_s_server_field_says_github_as_the_product_writes_it(sk: La
 
 
 async def test_an_address_typed_with_no_scheme_is_kept_as_n8n_reads_it(sk: Lab):
-    fields = {"domain": "jira.example.test", "email": "bot@example.test", "apiToken": "jt-1234"}
+    fields = {"domain": "acme.atlassian.net", "email": "bot@example.test", "apiToken": "jt-1234"}
 
     added = await sk.put("jira", fields)
 
     assert added.status_code == 200, added.text
     [key] = list(sk.n8n.credentials.values())
     assert (key["data"]["domain"], key["data"]["allowedDomains"]) == (
-        "https://jira.example.test",
-        "jira.example.test",
+        "https://acme.atlassian.net",
+        "acme.atlassian.net",
     )
-    assert added.json()["system"]["address"] == "https://jira.example.test"
+    assert added.json()["system"]["address"] == "https://acme.atlassian.net"
 
 
 async def test_a_required_field_left_empty_or_one_n8n_doesn_t_name_is_refused(sk: Lab):
-    empty = await sk.put("jira", {"domain": "jira.example.test", "apiToken": "jira-token-1"})
+    empty = await sk.put("jira", {"domain": "acme.atlassian.net", "apiToken": "jira-token-1"})
     unknown = await sk.put("slack", {"accessToken": "xoxb-1", "allowedDomains": "*"})
 
     assert (empty.status_code, empty.json()["detail"]) == (422, "Fill in Email first.")
@@ -930,10 +943,10 @@ async def test_check_now_is_an_admin_s_and_an_operator_calls_out_nowhere(sk: Lab
 
 SETTINGS_JIRA = N8nKey(
     "jiraSoftwareCloudApi",
-    {"domain": "https://jira.example.test", "email": "bot@a", "apiToken": "settings-jira-token"},
-    "https://jira.example.test",
+    {"domain": "https://acme.atlassian.net", "email": "bot@a", "apiToken": "settings-jira-token"},
+    "https://acme.atlassian.net",
 )
-JIRA_PLACE = ("https://jira.example.test", "bot@a")
+JIRA_PLACE = ("https://acme.atlassian.net", "bot@a")
 
 
 def wired(
@@ -1055,7 +1068,7 @@ async def test_jira_and_github_say_their_key_reads_for_anyone_who_builds_a_workf
     await sk.put("zendesk", ZENDESK)
 
     renewed = await sk.put(
-        "jira", {"domain": "jira-b.example.test", "email": "c@b", "apiToken": "jt-1234"}
+        "jira", {"domain": "acme-b.atlassian.net", "email": "c@b", "apiToken": "jt-1234"}
     )
     listed = (await sk.call("bob", "GET", "/api/v1/settings/systems")).json()["added"]
     forms = {
@@ -1074,8 +1087,9 @@ async def test_jira_and_github_say_their_key_reads_for_anyone_who_builds_a_workf
         "slack": [],
         "zendesk": [],
     }
+    assert [way["notes"] for way in forms["jira"]["ways"] if way["at"]] == [[said]] * 3
     assert {system: form["notes"] for system, form in forms.items()} == {
-        "jira": [said],
+        "jira": [],
         "github": [said],
         "zendesk": [],
     }
@@ -1090,7 +1104,7 @@ async def test_an_operator_s_jira_key_stays_at_restart_and_its_place_is_the_one_
     first = platform_keys(sk, given)
     await first.adopt()
     await first.sweep()
-    renewed = {"domain": "jira-b.example.test", "email": "carol@b", "apiToken": "operator-jira"}
+    renewed = {"domain": "acme-b.atlassian.net", "email": "carol@b", "apiToken": "operator-jira"}
     assert (await sk.put("jira", renewed)).status_code == 200
 
     restarted = platform_keys(sk, given)
@@ -1101,12 +1115,12 @@ async def test_an_operator_s_jira_key_stays_at_restart_and_its_place_is_the_one_
     key = sk.n8n.credentials["wab-jira-read"]
     assert (key["data"]["apiToken"], key["data"]["allowedDomains"]) == (
         "operator-jira",
-        "jira-b.example.test",
+        "acme-b.atlassian.net",
     )
-    assert (await systems.places())["Jira"] == ("https://jira-b.example.test", "carol@b")
+    assert (await systems.places())["Jira"] == ("https://acme-b.atlassian.net", "carol@b")
     in_use = await restarted.in_use("jira")
     assert in_use is not None and not in_use.from_settings
-    assert (in_use.address, in_use.account) == ("https://jira-b.example.test", "carol@b")
+    assert (in_use.address, in_use.account) == ("https://acme-b.atlassian.net", "carol@b")
     row = await sk.row("jira")
     assert row is not None and row["from_settings"] is False
 
@@ -1122,7 +1136,7 @@ async def test_a_jira_key_with_the_writer_s_token_is_refused_and_the_token_never
     await sk.keys.adopt()
     await sk.keys.sweep()
     wired(sk, sk.keys, jira_writer_token=WRITER)
-    fields = {"domain": "jira.example.test", "email": "bot@example.test"}
+    fields = {"domain": "acme.atlassian.net", "email": "bot@example.test"}
 
     refused = await sk.put("jira", {**fields, "apiToken": WRITER})
     reader = await sk.put("jira", {**fields, "apiToken": "reader-token-1234"})
@@ -1140,7 +1154,7 @@ async def test_a_jira_key_with_the_writer_s_token_is_refused_and_the_token_never
         pytest.param(
             {
                 **LOCAL_ENV,
-                "JIRA_BASE_URL": "https://jira.example.test",
+                "JIRA_BASE_URL": "https://acme.atlassian.net",
                 "JIRA_API_TOKEN": WRITER,
             },
             WRITER,
@@ -1178,7 +1192,7 @@ async def test_a_browser_only_host_that_resolves_to_nothing_stops_only_an_addres
         "github", {"server": "https://api.github.com", "user": "carol", "accessToken": "ghp-1234"}
     )
     moved = await sk.put(
-        "jira", {"domain": "jira-b.example.test", "email": "c@b", "apiToken": "jt-1234"}
+        "jira", {"domain": "acme-b.atlassian.net", "email": "c@b", "apiToken": "jt-1234"}
     )
     tried = len(sk.creates())
     named = await sk.put("gitlab", {"server": "http://sandbox.localhost:5690", "accessToken": "g"})
@@ -1189,7 +1203,7 @@ async def test_a_browser_only_host_that_resolves_to_nothing_stops_only_an_addres
     assert (github.status_code, moved.status_code) == (200, 200), (github.text, moved.text)
     places = await systems.places()
     assert places["GitHub"] == ("https://api.github.com", "carol")
-    assert places["Jira"] == ("https://jira-b.example.test", "c@b")
+    assert places["Jira"] == ("https://acme-b.atlassian.net", "c@b")
     assert (named.status_code, named.json()["detail"]) == (422, OWN_ADDRESS)
     assert (rebound.status_code, rebound.json()["detail"]) == (
         422,
@@ -1245,12 +1259,12 @@ async def test_update_starts_from_the_address_and_account_the_key_has_and_never_
 
     async def defaults(system: str) -> dict[str, Any]:
         drawn = await sk.call("alice", "GET", f"/api/v1/settings/systems/{system}/form")
-        return {f["name"]: f["default"] for f in drawn.json()["fields"]}
+        return {f["name"]: f["default"] for f in asked(drawn.json())}
 
     assert await defaults("jira") == {
         "email": "bot@a",
         "apiToken": None,
-        "domain": "https://jira.example.test",
+        "domain": "https://acme.atlassian.net",
     }
     assert (await defaults("github"))["server"] == "http://github"
     assert await defaults("zendesk") == {"subdomain": None, "email": None, "apiToken": None}
@@ -1279,19 +1293,16 @@ async def test_an_operator_keeps_the_address_the_settings_gave_and_n8n_reaches_i
     form = await sk.call("alice", "GET", "/api/v1/settings/systems/jira/form")
     domain = next(f for f in form.json()["fields"] if f["name"] == "domain")
 
-    kept = await sk.put(
-        "jira", {"domain": domain["default"], "email": "ops2@example.test", "apiToken": "reader"}
-    )
-    elsewhere = await sk.put(
-        "jira", {"domain": "http://platform-api:8000/other", "email": "o@x", "apiToken": "r"}
-    )
+    token = {"personalAccessToken": "reader", "tokenEnds": "never"}
+    kept = await sk.put("jira", {"domain": domain["default"], **token})
+    elsewhere = await sk.put("jira", {"domain": "http://platform-api:8000/other", **token})
     gitlab = await sk.put("gitlab", {"server": PRACTICE_JIRA, "accessToken": "glpat-1234"})
 
     assert (domain["default"], kept.status_code) == (PRACTICE_JIRA, 200), kept.text
-    assert (await systems.places())["Jira"] == (PRACTICE_JIRA, "ops2@example.test")
+    assert (await systems.places())["Jira"] == (PRACTICE_JIRA, None)
     key = sk.n8n.credentials["wab-jira-read"]
     assert (key["type"], key["data"]["domain"], key["data"]["allowedDomains"]) == (
-        "jiraSoftwareCloudApi",
+        "jiraSoftwareServerPatApi",
         "http://blocks-api:8001/practice-jira",
         "blocks-api",
     )

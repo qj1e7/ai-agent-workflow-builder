@@ -40,6 +40,7 @@ from platform_api.builder.workflow_report import Touch, WorkflowReport
 from platform_api.orchestration import (
     SignedInSite,
     called_hosts,
+    cant_there,
     kept_from,
     other_sites,
     picks_a_site,
@@ -103,6 +104,8 @@ class SystemNow:
     key (ADR 0078). None for a system n8n has a key for, or would get one for."""
     site: SignedInSite | None = None
     """For a system that signs in, the one site a version may use (ADR 0071, section 5)."""
+    hosted: bool = False
+    """The company hosts it, so some of n8n's steps don't work there (ADR 0079, section 3)."""
 
 
 class SystemsNow(Protocol):
@@ -397,7 +400,20 @@ async def version_checks(
     wrote = writes.of(places.write_lines(document))
     practice = practice_checks(called_hosts(document), await places.practice_hosts())
     sites = site_checks(document, await places.now()) if picks_a_site(document) else ()
-    return (*lines, *sites, *wrote, *practice)
+    cant = cant_there(document)
+    hosted = hosted_checks(cant, await places.now()) if cant else ()
+    return (*lines, *sites, *hosted, *wrote, *practice)
+
+
+def hosted_checks(cant: Sequence[str], now: Mapping[str, SystemNow]) -> tuple[Check, ...]:
+    """A line for each step n8n can't do on the Jira the company hosts, when that is the one
+    added."""
+    jira = now.get("Jira")
+    if jira is None or not jira.hosted:
+        return ()
+    return tuple(
+        Check("doesnt_fit", words, "Jira", None, None, says_the_change=True) for words in cant
+    )
 
 
 def site_checks(document: Mapping[str, Any], now: Mapping[str, SystemNow]) -> tuple[Check, ...]:

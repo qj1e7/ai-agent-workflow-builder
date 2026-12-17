@@ -68,7 +68,7 @@ Nothing changes in the gateway, the reads or the live check. With this form the 
 
 1. **Our API asks Jira whose token it is,** with `GET /rest/api/2/myself`. Jira gives a 401 for a token it doesn't take. Then n8n runs its own test, so we know n8n can reach that Jira too. Both must pass.
 2. **The account is the user's `key`, such as `JIRAUSER10100`.** A user name can change, or pass to someone else. The key changes only when Jira [makes a user anonymous][at-gdpr]. The deploy record keeps the key and shows the name, as for Confluence. Another key or address pauses each live workflow that uses Jira until it is deployed again. A new token or name for the same user pauses nothing.
-3. **A key from the platform's settings names no account, as now.** Giving it one would pause every live workflow on the day of the upgrade.
+3. **A key from the platform's settings names no account, as now.** Giving it one would pause every live workflow on the day of the upgrade. A key at the practice Jira names none either, since our guarded client never calls the platform's own addresses.
 
 ### 6. What the form says
 

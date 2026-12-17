@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import confluence from '../../../../contracts/fixtures/settings/system.form.confluence.json'
 import confluenceCloud from '../../../../contracts/fixtures/settings/system.saved.confluence-cloud.json'
+import jira from '../../../../contracts/fixtures/settings/system.form.jira.json'
 import pagerduty from '../../../../contracts/fixtures/settings/system.form.pagerduty.json'
 import postgres from '../../../../contracts/fixtures/settings/system.form.postgres.json'
 import asks from '../../../../contracts/fixtures/settings/system.saved.asks.json'
@@ -12,10 +13,11 @@ import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { MoveOut, SystemFormOut, SystemId } from '../../api/types'
 import { type FormPhase, SystemForm, SystemFormView } from './SystemForm'
-import { initialValues, type FieldValues } from './systems'
+import { initialValues, startOf, type FieldValues } from './systems'
 
 const ZEN = zendesk as SystemFormOut
 const WAYS = confluence as SystemFormOut
+const JIRA = jira as SystemFormOut
 const SHEETS = sheets as SystemFormOut
 const PG = postgres as SystemFormOut
 const PD = pagerduty as SystemFormOut
@@ -84,6 +86,26 @@ describe('a system whose address decides how it connects', () => {
     expect(passed).toContain('Site: https://codesparks.atlassian.net')
     expect(passed).toContain('Account: Workflow builder')
     expect(passed).toContain('Can read pages and spaces. Can’t change anything.')
+  })
+})
+
+describe('Jira, at Atlassian or where the company hosts it', () => {
+  it('asks for the address first, which picks an email and an API token or a personal access token', () => {
+    expect(text(draw(JIRA))).toContain('Where is your Jira?')
+    const cloud = draw(JIRA, { values: { domain: 'codesparks.atlassian.net' } })
+    expect(cloud).toMatch(/<label[^>]*>API Token/)
+    expect(cloud).not.toMatch(/<label[^>]*>Personal Access Token/)
+    expect(text(cloud)).toContain('Fill in Email first')
+
+    const own = draw(JIRA, { values: { domain: 'https://jira.codesparks.example' } })
+    expect(own).toMatch(/<label[^>]*>Personal Access Token/)
+    expect(own).not.toMatch(/<label[^>]*>(Email|API Token)/)
+    for (const said of ['It needs Jira 8.14 or later.', 'Tested against a stand-in, not yet a real Jira your company hosts.', 'Token end date']) expect(text(own)).toContain(said)
+  })
+
+  it('starts an update from the account it has, and never from a secret', () => {
+    const ways = JIRA.ways.map((way) => ({ ...way, fields: way.fields.map((f) => (f.name === 'email' ? { ...f, default: 'ops@codesparks.example' } : f)) }))
+    expect(startOf({ ...JIRA, ways })).toMatchObject({ email: 'ops@codesparks.example', apiToken: '', personalAccessToken: '' })
   })
 })
 

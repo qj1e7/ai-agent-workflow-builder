@@ -193,7 +193,7 @@ async def test_our_blocks_call_jira_where_the_record_and_n8n_s_key_name_it(sk: L
     )
     jira = SystemJira(keys, told, client, client, writer)
 
-    for renewed in (None, {"domain": "jira-b.example.test", "email": "c@b", "apiToken": "t-1234"}):
+    for renewed in (None, {"domain": "acme-b.atlassian.net", "email": "c@b", "apiToken": "t-1234"}):
         if renewed is not None:
             assert (await sk.put("jira", renewed)).status_code == 200
         held = (await SystemsHeld(systems, {}).held())["Jira"]

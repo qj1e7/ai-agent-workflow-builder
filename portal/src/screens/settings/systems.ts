@@ -172,6 +172,9 @@ export function initialValues(fields: readonly FieldOut[]): FieldValues {
   )
 }
 
+/** What the form starts with, for every way its address may pick. */
+export const startOf = (form: SystemFormOut): FieldValues => initialValues([...form.fields, ...form.ways.flatMap((way) => way.fields)])
+
 /** A field shows while each field it names holds one of its values. */
 export function shownFields(fields: readonly FieldOut[], values: FieldValues): readonly FieldOut[] {
   return fields.filter((field) => field.shown_when.every((rule) => rule.values.some((value) => String(value) === String(values[rule.field] ?? ''))))

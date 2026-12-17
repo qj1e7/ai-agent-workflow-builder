@@ -12,12 +12,12 @@ import {
   askedFields,
   askingWords,
   fillInWords,
-  initialValues,
   needsWords,
   nextMissing,
   payloadOf,
   saveFailWords,
   shownFields,
+  startOf,
   STOP_ANYTIME_WORDS,
   VAULT_WORDS,
   waysOf,
@@ -294,7 +294,7 @@ interface LoadedProps {
 }
 
 function Loaded({ form, onDone, onCancel, onBack }: LoadedProps) {
-  const [values, setValues] = useState<FieldValues>(() => initialValues(form.fields))
+  const [values, setValues] = useState<FieldValues>(() => startOf(form))
   const [phase, setPhase] = useState<FormPhase>('edit')
   const [problem, setProblem] = useState<string | null>(null)
   const [saved, setSaved] = useState<SavedSystem | null>(null)

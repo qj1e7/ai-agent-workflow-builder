@@ -24,7 +24,7 @@ from typing import Any, Final, cast
 
 import httpx
 
-from platform_api.orchestration.system_catalogue import SystemId
+from platform_api.orchestration.system_catalogue import HOSTED_JIRA, SystemId
 
 log = logging.getLogger(__name__)
 
@@ -160,6 +160,10 @@ _SLACK_REFUSED: Final = NotPassed(
 _CONFLUENCE_REFUSED: Final = NotPassed(
     "Confluence didn’t accept this token. It is wrong, has expired or was turned off. Make a new "
     "one in Confluence, in the account’s profile."
+)
+_JIRA_REFUSED: Final = NotPassed(
+    "Jira didn’t accept this token. It is wrong, has expired or was turned off. Make a new one in "
+    "Jira, in the account’s profile."
 )
 _LINEAR_REFUSED: Final = NotPassed(
     "Linear didn’t accept this key. Workflows need a personal API key, which a person makes under "
@@ -328,6 +332,34 @@ OWN_TESTS: Final[Mapping[SystemId, OwnTest]] = {
         worked="Linear knows this key. What it may change and which teams it sees weren’t checked.",
     ),
 }
+
+
+WHOSE_KEY: Final[Mapping[str, OwnTest]] = {
+    HOSTED_JIRA.form.kind: OwnTest(
+        reads=(
+            Read(
+                Get("/rest/api/2/myself"),
+                {"Authorization": "Bearer {personalAccessToken}", "Accept": "application/json"},
+                (
+                    Says(_WORKS, (200,), ("key",), str, whose=("key", "displayName")),
+                    Says(
+                        NotPassed(
+                            "Jira took the token but didn’t give its user’s key, so it can’t be "
+                            "connected here."
+                        ),
+                        (200,),
+                        ("name",),
+                        str,
+                    ),
+                    Says(_JIRA_REFUSED, (401,)),
+                ),
+            ),
+        ),
+        worked="Jira knows this token. Which projects it can use wasn’t checked.",
+    ),
+}
+"""For an n8n credential type whose form names no account, the read that says whose key it is
+(ADR 0079, section 5). n8n's own test runs as well, as n8n must reach the system too."""
 
 
 async def run_own_test(
