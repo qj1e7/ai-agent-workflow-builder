@@ -45,6 +45,11 @@ type DraftedState = Literal[
 type ListedState = Literal["drafting", "draft", "waiting", "deploying", "declined"]
 
 
+class RemindedOut(WireModel):
+    at: datetime
+    said: str = Field(description="Who it asked, such as: Reminded Bob. Asked Dan, the backup.")
+
+
 class DraftedApprovalView(WireModel):
     approval_id: str
     link: str = Field(description="The deploy approval page, as the Teams card opens it.")
@@ -73,6 +78,9 @@ class DraftedApprovalView(WireModel):
     reason: str | None = Field(description="Why it was declined, from the short list.")
     posted: Literal["waiting", "sent", "failed"] = Field(
         description="Whether the request is in the Teams channel yet."
+    )
+    reminded: list[RemindedOut] = Field(
+        description="The reminders that went to the channel, in order (ADR 0076, section 8)."
     )
 
 

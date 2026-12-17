@@ -465,6 +465,89 @@
       "title": "AgentStepStartedData",
       "type": "object"
     },
+    "ApprovalAdminsTold": {
+      "additionalProperties": false,
+      "description": "Fewer people may decide the request than it needs, so the Admins were told, on the card\nthat asked or on a reminder (ADR 0076, section 4).",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "data": {
+          "$ref": "#/$defs/ApprovalAdminsToldData"
+        },
+        "kind": {
+          "const": "approval_admins_told",
+          "default": "approval_admins_told",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "actor",
+        "summary",
+        "data"
+      ],
+      "title": "ApprovalAdminsTold",
+      "type": "object"
+    },
+    "ApprovalAdminsToldData": {
+      "additionalProperties": false,
+      "properties": {
+        "admins": {
+          "items": {
+            "$ref": "#/$defs/ApproverRef"
+          },
+          "title": "Admins",
+          "type": "array"
+        },
+        "approval_id": {
+          "title": "Approval Id",
+          "type": "string"
+        },
+        "channel": {
+          "title": "Channel",
+          "type": "string"
+        },
+        "link": {
+          "title": "Link",
+          "type": "string"
+        },
+        "step": {
+          "title": "Step",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "approval_id",
+        "step",
+        "channel",
+        "link",
+        "admins"
+      ],
+      "title": "ApprovalAdminsToldData",
+      "type": "object"
+    },
     "ApprovalAnnounceFailed": {
       "additionalProperties": false,
       "properties": {
@@ -3802,6 +3885,7 @@
       "agent_message": "#/$defs/AgentMessage",
       "agent_step_finished": "#/$defs/AgentStepFinished",
       "agent_step_started": "#/$defs/AgentStepStarted",
+      "approval_admins_told": "#/$defs/ApprovalAdminsTold",
       "approval_announce_failed": "#/$defs/ApprovalAnnounceFailed",
       "approval_announced": "#/$defs/ApprovalAnnounced",
       "approval_decided": "#/$defs/ApprovalDecided",
@@ -3891,6 +3975,9 @@
     },
     {
       "$ref": "#/$defs/ApprovalReminded"
+    },
+    {
+      "$ref": "#/$defs/ApprovalAdminsTold"
     },
     {
       "$ref": "#/$defs/ApprovalReminderFailed"

@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useApprovalControl, useDecideConfirmation, useSetApproval } from '../../api/settingsQueries'
 import type { ApprovalChoice, ApprovalChoiceIn, ApprovalControlView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { Pill } from '../../ui/Pill'
+import { NobodyAnswers } from './NobodyAnswers'
 import { whenWords } from './settings'
 import { FieldError, History, Rules, useFocusOnNextRender, useSettingsWords } from './SettingsParts'
 import { WhoApprovedWhat } from './WhoApprovedWhat'
@@ -24,7 +25,7 @@ export const APPROVAL_RULES = [
   'Moving to Ask by risk or Off needs a second Admin.',
   'A workflow’s own approval step still asks, whatever the choice.',
 ] as const
-export const APPROVAL_HISTORY_TITLE = 'Changes to this setting'
+export const APPROVAL_HISTORY_TITLE = 'Changes to these settings'
 export const DOWNLOADS_TITLE = 'Downloads of who approved what'
 
 /** What each choice asks before anything is sent. Always ask needs no second Admin, so it says only what changes. */
@@ -80,9 +81,11 @@ interface PanelProps {
   readonly problem: string | undefined
   readonly onEvent: (event: ControlEvent) => void
   readonly onDecide: (verdict: 'confirm' | 'not_now') => void
+  /** What happens when nobody answers, under the choices (ADR 0076, section 7). */
+  readonly children?: ReactNode
 }
 
-export function ApprovalPanel({ view, myId, now: today, picked, busy, problem, onEvent, onDecide }: PanelProps) {
+export function ApprovalPanel({ view, myId, now: today, picked, busy, problem, onEvent, onDecide, children }: PanelProps) {
   const { choice: now, waiting } = view
   const canPick = view.you_can_change && !waiting
   const asking = canPick && picked !== null && picked !== now ? picked : null
@@ -162,6 +165,7 @@ export function ApprovalPanel({ view, myId, now: today, picked, busy, problem, o
         </div>
       ) : null}
       <FieldError id="approval-problem" words={problem} />
+      {children}
       <Rules title={APPROVAL_RULES_TITLE} rules={APPROVAL_RULES} />
       {view.you_can_change ? <WhoApprovedWhat now={today} /> : null}
       <History area="approval" title={APPROVAL_HISTORY_TITLE} />
@@ -225,7 +229,9 @@ export function ApprovalTab({ myId, now }: { myId?: string | undefined; now: Dat
           </div>
         </>
       ) : (
-        <ApprovalPanel view={view.data} myId={myId} now={now} picked={picked} busy={set.isPending || decide.isPending} problem={problem} onEvent={onEvent} onDecide={onDecide} />
+        <ApprovalPanel view={view.data} myId={myId} now={now} picked={picked} busy={set.isPending || decide.isPending} problem={problem} onEvent={onEvent} onDecide={onDecide}>
+          <NobodyAnswers />
+        </ApprovalPanel>
       )}
     </section>
   )

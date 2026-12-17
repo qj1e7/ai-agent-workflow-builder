@@ -16,6 +16,7 @@ from platform_api.monitoring import (
     ActivityEvent,
     Actor,
     AgentEvent,
+    ApprovalAdminsToldData,
     ApprovalAnnouncedData,
     ApprovalAnnounceFailedData,
     ApprovalDecidedData,
@@ -131,10 +132,15 @@ from platform_api.orchestration.reminders import (
     Due,
     Go,
     Later,
+    Moment,
     Reminders,
     Wait,
+    first_lines,
     names_of,
     next_try,
+    reminded_words,
+    team_now,
+    told_words,
     wait_of,
 )
 from platform_api.orchestration.run_decision import RunAsked, run_card
@@ -1796,11 +1802,13 @@ class Orchestrator:
         asked = await self._store.waiting_requests(uow, now, only)
         requests = await self._store.load_approvals(uow, asked)
         decisions = await self._store.load_decisions_for(uow, list(asked))
-        approvers = await self._store.approvers(uow) if asked else {}
+        if not asked:
+            return {}
+        team = await team_now(uow)
         waits: dict[ApprovalId, tuple[RunId, Wait]] = {}
-        for approval_id, (run_id, asked_at) in asked.items():
+        for approval_id, (run_id, asked_at, remind_after) in asked.items():
             decided = decisions.get(approval_id, ())
-            wait = wait_of(requests[approval_id], decided, asked_at, approvers, now)
+            wait = wait_of(requests[approval_id], decided, asked_at, remind_after, team, now)
             if wait is not None:
                 waits[approval_id] = (run_id, wait)
         return waits
@@ -1856,7 +1864,7 @@ class Orchestrator:
             if row.kind == START_LEG:
                 await self._dispatch_leg(row)
             elif row.kind == ANNOUNCE:
-                await self._dispatch_announcement(row)
+                await self._dispatch_announcement(row, max(now, self._db.clock()))
             elif row.kind == SHOW_OUTCOME:
                 await self._dispatch_outcome(row)
             elif row.kind == WAKE:
@@ -2004,10 +2012,16 @@ class Orchestrator:
         """The approval page as an absolute address, for a card read outside the Portal."""
         return f"{self._public_base_url}{approval_link(approval_id)}"
 
-    async def _dispatch_announcement(self, row: OutboxRow) -> None:
+    async def _dispatch_announcement(self, row: OutboxRow, now: datetime) -> None:
+        """Posts the card that asks. With too few people to decide it, it tells the Admins."""
         approval_id = ApprovalId(row.payload["approval_id"])
         notice = await self._card_notice(approval_id)
-        ref = await _through_channel(self._channel.announce(notice))
+        async with self._db.transaction("orchestration") as uow:
+            waits = await self._waits(uow, now, approval_id)
+        _, wait = waits.get(approval_id, (None, None))
+        ref = await _through_channel(
+            self._channel.announce(replace(notice, first=first_lines(wait)))
+        )
         async with self._db.transaction("orchestration") as uow:
             await self._store.save_message_ref(uow, approval_id, ref)
             await self._store.outbox_sent(uow, row.id)
@@ -2031,7 +2045,8 @@ class Orchestrator:
                             sent_at=sent.at,
                         ),
                         dedupe_key=f"announced:{notice.approval_id}",
-                    )
+                    ),
+                    *_admins_told(wait, ref.channel, notice.link, "asked"),
                 ],
             )
 
@@ -2056,24 +2071,13 @@ class Orchestrator:
         ref = await _through_channel(self._channel.announce(replace(notice, reminder=go.lines)))
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_sent(uow, row.id)
-            await self._reminders.came_of(uow, due, "sent", go.people, ref.channel)
+            await self._reminders.came_of(uow, due, "sent", go.people, ref.channel, go.said)
             await self._activity.append(
                 uow,
                 row.run_id,
                 [
-                    PendingEvent(
-                        PLATFORM,
-                        "approval_reminded",
-                        f"Reminded {names_of(go.people)} that the approval request still waits.",
-                        ApprovalRemindedData(
-                            approval_id=due.approval_id,
-                            step=due.step,
-                            channel=ref.channel,
-                            link=notice.link,
-                            sent_to=list(go.people),
-                        ),
-                        dedupe_key=f"reminded:{due.approval_id}:{due.step}:{due.moment}",
-                    )
+                    *_reminded(go, ref.channel, notice.link, due.moment),
+                    *_admins_told(go.wait, ref.channel, notice.link, due.moment),
                 ],
             )
 
@@ -2531,6 +2535,51 @@ class Orchestrator:
             {"workflow": record.spec.workflow, "leg": leg.value, "attempt": attempt},
             next_at,
         )
+
+
+def _admins_told(
+    wait: Wait | None, channel: str, link: str, on: Moment | Literal["asked"]
+) -> list[PendingEvent]:
+    """The log's line about the Admins, on the card that asked or on a reminder. None when enough
+    people may decide it."""
+    if wait is None or not wait.told:
+        return []
+    return [
+        PendingEvent(
+            PLATFORM,
+            "approval_admins_told",
+            told_words(wait),
+            ApprovalAdminsToldData(
+                approval_id=wait.approval_id,
+                step=wait.step,
+                channel=channel,
+                link=link,
+                admins=list(wait.told),
+            ),
+            dedupe_key=f"admins_told:{wait.approval_id}:{wait.step}:{on}",
+        )
+    ]
+
+
+def _reminded(go: Go, channel: str, link: str, on: Moment) -> list[PendingEvent]:
+    wait = go.wait
+    if not wait.may_decide:
+        return []
+    return [
+        PendingEvent(
+            PLATFORM,
+            "approval_reminded",
+            reminded_words(wait, go.newly),
+            ApprovalRemindedData(
+                approval_id=wait.approval_id,
+                step=wait.step,
+                channel=channel,
+                link=link,
+                sent_to=list(wait.may_decide),
+            ),
+            dedupe_key=f"reminded:{wait.approval_id}:{wait.step}:{on}",
+        )
+    ]
 
 
 def _reminder_in(row: OutboxRow) -> Due:

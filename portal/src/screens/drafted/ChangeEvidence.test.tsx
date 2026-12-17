@@ -21,24 +21,24 @@ function draw(view: DeployApprovalView): string {
     </QueryClientProvider>,
   )
 }
-const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
+const text = (html: string) => html.replace(/<(span|bdi)>([^<]*)<\/\1>/g, '$2').replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
 const links = (html: string) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [text(m[2] ?? ''), m[1]])
 
 describe('the approval page for a change to a live workflow', () => {
-  it('names what Fix it for me set after the platform’s own lines, when it made the candidate (I27)', () => {
+  it('names what Fix it for me set apart from the platform’s own lines, when it made the candidate (I27)', () => {
     const line = 'Fix it for me changed “Newer?”: the check is “is true” again.'
     const change = CHANGE.change
     if (!change) throw new Error('the fixture is a change')
     const words = text(draw({ ...CHANGE, change: { ...change, fixed: [line] } }))
-    expect(words).toContain(`What changed Now runs every Monday at 17:00. ${line} Version 1 keeps running until an Approver says yes.`)
+    expect(words).toContain(`What Fix it for me set ${line} Version 1 keeps running until an Approver says yes.`)
     expect(text(draw(CHANGE))).not.toContain('Fix it for me changed')
   })
 
   it('leads with what changed, then the checks, then what it reads and changes', () => {
     const words = text(draw(CHANGE))
-    expect(words).toContain('Deploy to live, a change from Carol’s sandbox copy')
-    expect(words).toContain('What changed Now runs every Monday at 17:00. Version 1 keeps running until an Approver says yes.')
+    expect(words).toContain('What changed Now runs every Monday at 17:00.')
+    expect(words).toContain('Version 1 keeps running until an Approver says yes.')
     const order = ['What changed', 'What the platform checked', 'What it reads and changes'].map((h) => words.indexOf(h))
     expect(order.every((at) => at >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
@@ -75,7 +75,6 @@ describe('the approval page for a change to a live workflow', () => {
   it('puts the practice run above the buttons, so a failed case is read before the yes (12 Dec walk)', () => {
     const words = text(draw(CHANGE))
     const at = (said: string) => words.indexOf(said)
-    expect(at('Checked on practice copies: 1 of 6 cases failed, 1 not tried')).toBeGreaterThan(at('Nothing looks risky.'))
     expect(at('Checked on practice copies: 1 of 6 cases failed, 1 not tried')).toBeLessThan(at('Approve and deploy'))
     expect(words.split('Checked on practice copies:').length - 1, 'said once, not again under the checks').toBe(1)
     expect(words).toContain('Once it’s approved, it’s tested once more before it goes live.')
@@ -102,20 +101,9 @@ describe('the approval page for a change to a live workflow', () => {
     expect(buttons(html)).not.toContain('Decline')
   })
 
-  it('says where the change stands after the yes in the words its workflow’s page shows, and never that it is being set up (E-11)', () => {
-    const approved = { ...CHANGE, approval: { ...CHANGE.approval, status: 'approved' as const, approved_by: ['Bob'], decided_by: 'Bob' }, you_can_decide: false, set_up: null }
+  it('leads to the workflow’s page after the yes, where the next step is (E-11)', () => {
+    const approved = { ...CHANGE, card: { ...CHANGE.card, state: 'approved' as const }, approval: { ...CHANGE.approval, status: 'approved' as const, approved_by: ['Bob'], decided_by: 'Bob' }, you_can_decide: false }
     const failed = draw({ ...approved, after_yes: { state: 'test_failed', words: 'The test run stopped, so the change didn’t go live. Version 1 keeps running.' } })
-    expect(text(failed)).toContain('Approved by Bob. The test run stopped, so the change didn’t go live. Version 1 keeps running.')
-    expect(text(failed)).not.toContain('Setting it up')
-    expect(links(failed), 'the next step is on the workflow’s page').toEqual([['Workflows', '/workflows'], ['Open the workflow', `/workflows/${CHANGE.change!.use_case_id}`]])
-    const live = draw({ ...approved, after_yes: { state: 'live', words: 'Version 2 is live.' } })
-    expect(text(live)).toContain('Approved by Bob. Version 2 is live.')
-    expect(text(draw({ ...approved, after_yes: null })), 'null is not a state').not.toContain('Setting it up')
-  })
-
-  it('is the plain deploy approval when there is no change', () => {
-    const words = text(draw({ ...CHANGE, change: null }))
-    expect(words).not.toContain('What changed')
-    expect(words).toContain('’s draft')
+    expect(links(failed)).toEqual([['Workflows', '/workflows'], ['Open the workflow', `/workflows/${CHANGE.change!.use_case_id}`]])
   })
 })

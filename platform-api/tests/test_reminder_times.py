@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from platform_api.orchestration.reminders import reminder_times
+from platform_api.orchestration.reminders import WAITS, reminder_times
 from platform_api.orchestration.working_hours import (
     EXPIRES_AFTER,
     after_working_time,
@@ -71,7 +71,7 @@ def test_a_second_step_is_reminded_from_when_it_began(
 def test_no_step_gets_two_at_once_or_one_outside_its_wait_or_outside_working_hours():
     """A second step that begins at each quarter of an hour of the wait, with each choice of
     Remind after."""
-    for after in (timedelta(hours=2), timedelta(hours=4), timedelta(hours=9)):
+    for after in WAITS:
         began = SENT
         while began < ENDS:
             times = [when for _, when in reminder_times(began, ENDS, SG, after)]
@@ -83,7 +83,7 @@ def test_no_step_gets_two_at_once_or_one_outside_its_wait_or_outside_working_hou
 
 def test_the_last_one_still_goes_when_the_first_would_come_at_the_end_or_after():
     late = at(3, 12)
-    assert dict(reminder_times(late, ENDS, SG, timedelta(hours=9))) == {"last": at(3, 15)}
+    assert dict(reminder_times(late, ENDS, SG, "1_day")) == {"last": at(3, 15)}
 
 
 def test_a_step_that_begins_at_night_with_four_working_hours_left_gets_none():

@@ -32,7 +32,7 @@ from platform_api.orchestration.runs import (
     Proof,
     WriteDone,
 )
-from platform_api.shared import CountId, Digest, ProposalId, RunId, UseCaseId, UserId
+from platform_api.shared import CountId, Digest, ProposalId, RunId, UseCaseId, UserId, shortened
 
 type Json = str | int | float | bool | None | Mapping[str, Json] | Sequence[Json]
 
@@ -350,10 +350,7 @@ def one_line(text: str, limit: int) -> str:
     Every piece of model-written text that people read goes through here, so it cannot break
     out of the sentence the platform wrote around it.
     """
-    flat = " ".join(text.split())
-    if len(flat) > limit:
-        flat = flat[: limit - 1].rstrip() + "…"
-    return flat
+    return shortened(" ".join(text.split()), limit)
 
 
 TITLE_LIMIT = 120

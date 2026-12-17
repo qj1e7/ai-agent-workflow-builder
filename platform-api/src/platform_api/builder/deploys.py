@@ -43,6 +43,7 @@ from platform_api.builder.workflow_report import (
 )
 from platform_api.db import Connection, Database, UnitOfWork, json
 from platform_api.orchestration import (
+    NOBODY_ELSE,
     RETRY_POLICY,
     TYPE_OF,
     ApprovalChoice,
@@ -1067,6 +1068,8 @@ class Deploys:
             done, due = await self._keep(uow, deploy, reached)
         if done:
             log.info("deploy %s: %s, then %s", deploy.deploy_id, deploy.state, reached.state)
+            if reached.state in {"failed", "test_failed"}:
+                log.warning("deploy %s ended: %r", deploy.deploy_id, reached.fields.get("words"))
             if due:
                 self.nudge()
 
@@ -2108,9 +2111,6 @@ def approvers_for(choice: ApprovalChoice, level: RiskLevel, again: bool) -> int:
         return TWO
     reads = choice == "ask_by_risk" and level == "reads_and_reports"
     return 0 if reads and not again else 1
-
-
-NOBODY_ELSE: Final = "Nobody else can approve this. Ask an Admin to add an Approver."
 
 
 def too_few(could: Sequence[str]) -> str:

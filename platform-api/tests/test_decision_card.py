@@ -1,7 +1,10 @@
 """What an approval request says, worked out once (ADR 0075). Each story is a kind of request in
 one state, built by the code that fills a real one."""
 
+import random
 import re
+import string
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 
@@ -40,7 +43,8 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.run_decision import run_card
 from platform_api.orchestration.runs import Counted
-from platform_api.shared import UserId
+from platform_api.orchestration.teams import inert
+from platform_api.shared import ASK_WHO_RUNS_IT, UserId, shortened, shortened_apart
 
 KINDS = ("draft", "change", "fix", "again", "run")
 BOB, DAN = UserId("bob"), UserId("dan")
@@ -226,7 +230,7 @@ def test_a_request_whose_answers_cant_count_never_reads_as_waiting(fault: Decisi
     deploy = replace(asked, cant_count=CANT_COUNT[fault])
     for card in (run_card(run), deploy_card(facts, deploy)):
         assert (card.state, card.tag) == ("invalid", "Can’t be approved")
-        said = f"It can’t be approved. {CANT_COUNT[fault]} Ask a maintainer."
+        said = f"It can’t be approved. {CANT_COUNT[fault]} {ASK_WHO_RUNS_IT}"
         assert text(card.stands) == said
         assert card.late_press is not None
         assert text(card.late_press) == f"{said} Your press changed nothing."
@@ -587,6 +591,204 @@ def test_a_name_and_a_ticket_from_outside_are_never_our_words():
 )
 def test_text_from_outside_is_one_short_line_with_a_sign_where_it_was_cleaned(raw: str, shown: str):
     assert theirs(raw).text == shown
+
+
+def test_two_cut_texts_that_start_alike_each_carry_their_own_whole_text():
+    same = "Both start with these words. " * 20
+    ends = (f"{same}It only reads.", f"{same}It deletes every account.")
+    facts, asked = DEPLOYS["fix.waiting"]
+    assert facts.fix is not None
+    facts = facts.model_copy(update={"fix": facts.fix.model_copy(update={"changes": [*ends]})})
+    card = deploy_card(facts, asked)
+    cut = [p for row in card.rows for said in row.lines for p in said if p.full is not None]
+    assert [p.text for p in cut] == [theirs(ends[0]).text] * 2
+    assert [p.full for p in cut] == [*ends]
+
+
+def test_a_whole_text_is_cleaned_the_way_the_shown_part_is():
+    raw = f"Bob\u202e\u200b\n\n  **Approved** {'x' * 400}\u2066\x00 by Carol\u3164"
+    piece = theirs(raw)
+    assert piece.full == f"Bob\ufffd **Approved** {'x' * 400}\ufffd by Carol\ufffd"
+    assert (piece.full or "").startswith(piece.text.removesuffix("…"))
+    assert not piece.ours
+
+
+@pytest.mark.parametrize("raw", ["Bob", "a" * 300, "It waits…"])
+def test_a_text_that_was_not_cut_says_nothing_more(raw: str):
+    assert theirs(raw).full is None
+    assert theirs(raw).model_dump(mode="json") == {"text": raw, "ours": False}
+
+
+HOST = f"api.github.com.{'safe-looking-prefix.' * 11}attacker.example"
+"""As long as a host gets, so its real end is far from its start."""
+
+
+def changed_to(said: str) -> DecisionCard:
+    """The card of a change and of a fix that both say this line."""
+    facts, asked = DEPLOYS["change.waiting"]
+    assert facts.change is not None
+    change = facts.change.model_copy(update={"changes": [said]})
+    return deploy_card(facts.model_copy(update={"change": change}), asked)
+
+
+@pytest.mark.parametrize("name", ["Read", "Read " + "every release " * 60])
+def test_a_changed_address_is_on_the_card_whole_however_long_the_rest(name: str):
+    """The review of #591: a cut value showed "https://api.github.com.safe-looking-prefix.atta…"."""
+    rest = ", ".join(f"setting{n} changed" for n in range(60))
+    said = f"Changed “{name}”: the address changed from https://{HOST} to https://x{HOST}, {rest}."
+    [[piece]] = [
+        line for row in changed_to(said).rows if row.about == "changed" for line in row.lines
+    ]
+    assert f"https://{HOST} to https://x{HOST}, " in piece.text
+    assert piece.full == " ".join(said.split()) and not piece.ours
+    assert piece.text.endswith("…") and len(piece.text) < 1200
+
+
+def test_a_change_that_fits_carries_nothing_more():
+    said = "Changed “Read”: the address changed from https://a.example to https://b.example."
+    [[piece]] = [
+        line for row in changed_to(said).rows if row.about == "changed" for line in row.lines
+    ]
+    assert piece.model_dump(mode="json") == {"text": said, "ours": False}
+
+
+@pytest.mark.parametrize(
+    ("raw", "shown"),
+    [
+        (f"https://jira.example/{'p' * 400}", f"https://jira.example/{'p' * 278}…"),
+        (f"https://{HOST}/{'p' * 400}", f"https://{HOST}/{'p' * (290 - len(HOST))}…"),
+        (f"https://jira.example:{'u' * 400}@attacker.example/x", "https://…@attacker.example/…"),
+        (f"https://{'u' * 400}@attacker.example", "https://…@attacker.example"),
+        (
+            f"{'n' * 280} https://jira.example.attacker.example/x",
+            f"{'n' * 280} (address left out)…",
+        ),
+        (
+            f"{'n' * 270} https://jira.example {'n' * 40}",
+            f"{'n' * 270} https://jira.example {'n' * 7}…",
+        ),
+        (f"{'n' * 277} https://jira.example {'n' * 40}", f"{'n' * 277} (address left out)…"),
+        (f"https://{'h' * 400}/x", "(address left out)…"),
+        (f"https://api.github.com.;{'h' * 400}", "(address left out)…"),
+        (f"https://api.github.com\\{'h' * 400}", "(address left out)…"),
+    ],
+    ids=[
+        "path",
+        "long host",
+        "user",
+        "user, no path",
+        "late",
+        "early",
+        "just before",
+        "host too long",
+        "no host",
+        "slash",
+    ],
+)
+def test_a_cut_text_never_shows_a_part_of_a_host(raw: str, shown: str):
+    piece = theirs(raw)
+    assert (piece.text, piece.full) == (shown, raw)
+    assert len(piece.text) <= 300
+
+
+def test_a_line_cut_to_any_room_shows_each_host_whole_or_not_at_all():
+    """A Teams card's room is small, and `inert` breaks an address's dots before the cut."""
+    moved = "from https://a.example to https://a.example.attacker.example"
+    raw = f"Changed “Read”: the address changed {moved}, x."
+    for text, hosts in (
+        (raw, {"a.example", "a.example.attacker.example"}),
+        (inert(raw), {"a[.]example", "a[.]example[.]attacker[.]example"}),
+    ):
+        for room in range(1, len(text) + 1):
+            said = shortened_apart(text, 300, room)
+            assert len(said) <= room and (said == text or said.endswith("…"))
+            assert set(re.findall(r"//([^\s…,]*)", said)) <= hosts, said
+            assert not re.search(r"example,?…", said), "a whole host never reads as cut"
+
+
+JOINERS = [*string.punctuation, *"“”‘’…。．｡，；：／｜–—·•›»、\u00a0\ufffd", " ", ", ", "”,“", ""]
+ENDS_HOST = re.compile(r"(?:(?:[A-Za-z0-9-]|\.|\[\.\])+|\[::1\])(?::\d{1,5})?[/?#]")
+
+
+def misread(said: str, text: str) -> str | None:
+    """The first address in `said`, a cut `text`, that shows less than its host and what ends it."""
+    shown = [said[at.end() :] for at in re.finditer(r"(?::|\[:\])//", said)]
+    real = [text[at.end() :] for at in re.finditer(r"(?::|\[:\])//", text)]
+    for mine, its in zip(shown, real, strict=False):
+        token = re.match(r"\S*", its)
+        assert token is not None
+        cut_after = re.match(r"\s?…$", mine[len(token[0]) :]) and not its.startswith(mine)
+        whole = mine.startswith(token[0]) and not cut_after
+        # A user before the last @ may be cut. It isn't the host.
+        user = re.compile(r"[^\s/\\?#]*@")
+        host = ENDS_HOST.match(user.sub("", its, count=1))
+        if not whole and not (host and user.sub("", mine, count=1).startswith(host[0])):
+            return mine
+    return None
+
+
+@pytest.mark.parametrize("drawn", [str, inert], ids=["card", "Teams"])
+@pytest.mark.parametrize("joined", JOINERS)
+def test_safety_a_cut_at_any_room_never_shows_an_address_short_of_its_host(
+    joined: str, drawn: Callable[[str], str]
+):
+    """A host has only letters, digits, dots and hyphens. An address that goes on with any other
+    mark goes somewhere else, or nowhere, so it shows whole or not at all."""
+    for more in ("x.evil.example/p", "https://api.github.com.evil.example/p", "http://2130706433"):
+        text = drawn(f"Calls https://api.github.com{joined}{more} {'n' * 40}")
+        for room in range(1, len(text)):
+            for said in (shortened(text, room), shortened_apart(text, 300, room)):
+                assert len(said) <= room and said.endswith("…")
+                assert misread(said, text) is None, said
+
+
+def test_safety_a_cut_of_any_mix_never_shows_an_address_short_of_its_host():
+    chance = random.Random(593)
+    parts = ["api.github.com", "evil.example", "://", "https://", "8443", "[::1]", *JOINERS]
+    for _ in range(3000):
+        mix = "".join(chance.choice(parts) for _ in range(chance.randint(1, 6)))
+        text = f"Calls https://api.github.com{mix} {'n' * 25}"
+        for room in range(1, len(text)):
+            said = shortened(text, room)
+            assert len(said) <= room
+            assert misread(said, text) is None, (said, text)
+
+
+def test_a_cut_that_drops_an_address_says_so_where_there_is_room():
+    text = f"Calls https://api.github.com;evil.example {'n' * 40}"
+    assert shortened(text, 40) == "Calls (address left out)…"
+    assert shortened(text, 23) == "Ca… (address left out)…"
+    assert shortened(text, 12) == "Calls…"
+
+
+def test_a_host_in_look_alike_letters_shows_as_typed_and_one_with_unseen_marks_shows_them():
+    assert theirs("https://аррӏе.example/x").text == "https://аррӏе.example/x"
+    assert theirs("https://jira\u200b.example/x").text == "https://jira\ufffd.example/x"
+
+
+def test_pieces_that_become_one_keep_all_of_both():
+    a, b = "a" * 400, "b" * 400
+    (both,) = line(theirs(a), theirs(b))
+    assert both.full == a + b
+    (first,) = line(theirs(a), theirs("Bob"))
+    assert first.full == a + "Bob"
+    (last,) = line(theirs("Bob"), theirs(b))
+    assert last.full == "Bob" + b
+    (neither,) = line(theirs("Bob"), theirs("Carol"))
+    assert neither.full is None
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_a_late_press_cuts_nothing_the_card_does_not_carry_whole(state: str):
+    """The page shows the whole of a card's own lines, so a late press can't be the only place."""
+    facts, asked = DEPLOYS[f"draft.{state}"]
+    names = ["Bob " + "b" * 400, "Dan " + "d" * 400]
+    answers = tuple(
+        replace(a, by=n, reason="r" * 400) for a, n in zip(asked.answers, names, strict=False)
+    )
+    card = deploy_card(facts, replace(asked, answers=answers))
+    whole = {p.full for said in (card.title, card.stands) for p in said}
+    assert {p.full for p in card.late_press or []} <= whole | {None}
 
 
 def test_a_long_hostile_name_stays_one_short_line_in_every_place():

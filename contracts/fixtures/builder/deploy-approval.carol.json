@@ -16,7 +16,8 @@
     "decided_by": null,
     "decided_at": null,
     "reason": null,
-    "posted": "sent"
+    "posted": "sent",
+    "reminded": []
   },
   "made_by": "Carol",
   "report": {

@@ -14,7 +14,7 @@ import type { DraftedWorkflowView, DeployApprovalView } from '../../api/types'
 import { ChatProvider } from '../home/ChatProvider'
 import { DraftedCard } from './DraftedCard'
 import { sureDiscard } from './drafted'
-import { DeployApproval, deployApprovalPill } from './DeployApprovalPage'
+import { DeployApproval } from './DeployApprovalPage'
 
 const scope = createDevSession(null).cacheScope()
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replaceAll('&quot;', '"').replace(/\s+/g, ' ').trim()
@@ -77,11 +77,10 @@ describe('Discard on a drafted workflow’s card', () => {
 })
 
 describe('the approval page of a discarded draft', () => {
-  it('reads Withdrawn, says why, and offers no Approve', () => {
+  it('says it was withdrawn, and offers no Approve', () => {
     const view = withdrawn as DeployApprovalView
     const html = render(<DeployApproval view={view} />)
-    expect(deployApprovalPill(view).label).toBe('Withdrawn')
-    expect(text(html)).toContain('Withdrawn, because the draft was discarded. Nothing went live.')
+    expect(text(html)).toContain('Withdrawn before an answer. Nothing went live.')
     expect(buttons(html)).not.toContain('Approve and deploy')
   })
 })

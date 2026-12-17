@@ -7,19 +7,17 @@ import {
   cardStatusWords,
   kindWords,
   leadWords,
-  recordWords,
   sentRowWords,
   turnWords,
   waitingFor,
   waitingWords,
   whereWords,
 } from './approvalWords'
-import { APPROVE, decisionFor, declineReasons, standingOf, stepsAfter, type Standing } from './decision'
+import { APPROVE, decisionFor, standingOf, stepsAfter, type Standing } from './decision'
 import { factsOf } from './words'
 
 const BOB = bob as ApprovalView
 const nameOf = (id: string) => ({ alice: 'Alice', bob: 'Bob', carol: 'Carol' })[id] ?? id
-const QUICK = declineReasons('software_watchlist')
 /** 9:04 and 9:01 in Singapore, on the day NOW is. */
 const AT = '2026-11-03T01:04:00Z'
 const EARLIER = '2026-11-03T01:01:00Z'
@@ -183,47 +181,6 @@ describe('the request’s words', () => {
       expect(after[0]?.sent_to?.map((p) => p.id), 'the step they decided keeps who it went to').toEqual(['bob', 'carol'])
       expect(after[1]?.sent_to?.map((p) => p.id)).toEqual(['bob_2', 'carol'])
       expect(waitingFor(after), 'the other Bob may still say the second yes').toEqual(['Bob', 'Carol'])
-    })
-  })
-
-  describe('the record', () => {
-    const approved: Standing = { is: 'approved', by: ['bob'], at: AT }
-    const record = (standing: Standing, facts = factsOf('acting', { count: 1 })) => recordWords(standing, facts, nameOf, QUICK, NOW)
-
-    it('says nothing while the request waits', () => {
-      expect(record(open)).toBeNull()
-    })
-
-    it('says who approved and when, then what the run is doing, then what it wrote', () => {
-      expect(record(approved)).toBe('Approved by Bob at 9:04. Creating the ticket…')
-      expect(record(approved, factsOf('awaiting_approval', { count: 1 })), 'the run’s own events lag').toBe('Approved by Bob at 9:04. Creating the ticket…')
-      expect(record(approved, factsOf('succeeded', { count: 1, refs: ['MOCK-22'] }))).toBe('Approved by Bob at 9:04. MOCK-22 created.')
-      expect(record(approved, factsOf('succeeded', { count: 2 }))).toBe('Approved by Bob at 9:04. 2 tickets created.')
-      expect(record(approved, factsOf('lost'))).toBe('Approved by Bob at 9:04, but the run stopped before it could make the change. Nothing was written.')
-      expect(recordWords(approved, null, nameOf, QUICK, NOW), 'with no run to read').toBe('Approved by Bob at 9:04.')
-    })
-
-    it('names both Approvers in turn', () => {
-      expect(record({ is: 'approved', by: ['carol', 'bob'], at: AT })).toBe('Approved by Carol, then Bob at 9:04. Creating the ticket…')
-    })
-
-    it('says the day when it was not today', () => {
-      expect(recordWords(approved, null, nameOf, QUICK, new Date('2026-11-05T10:00:00+08:00'))).toBe('Approved by Bob on Tue 3 Nov at 9:04.')
-    })
-
-    it('reads a quick reason on in the sentence, keeps a typed one as typed, and never says created', () => {
-      const declined = (reason: string | null, approvedBy: readonly string[] = []): Standing => ({ is: 'declined', record: { by: 'bob', approvedBy, reason }, at: AT })
-      expect(record(declined('Not this week'))).toBe('Declined by Bob at 9:04: not this week. Nothing was written.')
-      expect(record(declined('The login service breaks on 1.2.16'))).toBe('Declined by Bob at 9:04: The login service breaks on 1.2.16. Nothing was written.')
-      expect(record(declined(null))).toBe('Declined by Bob at 9:04. Nothing was written.')
-      expect(record(declined(null, ['carol']))).toBe('Approved by Carol, then declined by Bob at 9:04. Nothing was written.')
-      expect(record(declined('Wrong version'), factsOf('succeeded', { count: 1, refs: ['MOCK-22'] }))).not.toMatch(/created/)
-    })
-
-    it('says why nobody can decide an expired or cancelled request', () => {
-      expect(record({ is: 'expired' })).toBe('No one approved in time. Nothing was written, and it can’t be decided now.')
-      expect(record({ is: 'cancelled' })).toBe('The workflow was deleted before anyone decided. Nothing was written, and it can’t be decided now.')
-      expect(record({ is: 'closed' })).toBe('The platform was updated before anyone decided. Nothing was written, and it can’t be decided now.')
     })
   })
 

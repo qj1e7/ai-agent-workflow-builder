@@ -40,6 +40,7 @@ from platform_api.orchestration.model_settings import (
     StoredModel,
 )
 from platform_api.orchestration.n8n_credentials import KeyState
+from platform_api.orchestration.nobody_answers import NobodyAnswersNow
 from platform_api.orchestration.people_http import history_out
 from platform_api.orchestration.people_store import HistoryLine
 from platform_api.orchestration.settings_http import (
@@ -50,6 +51,7 @@ from platform_api.orchestration.settings_http import (
     SavedOut,
     TellSetupOut,
     approval_view,
+    nobody_answers_view,
     view_of,
 )
 from platform_api.orchestration.system_catalogue import (
@@ -71,7 +73,7 @@ from platform_api.orchestration.systems_http import (
 )
 from platform_api.orchestration.systems_http import SavedOut as SystemSavedOut
 from platform_api.shared import Principal, Role, UserId, may_change_settings
-from platform_api.wire import WireModel
+from platform_api.wire import ApproverRef, WireModel
 
 # As the dev seed has them (ADR 0069): Alice and Bob are Admins, and Carol is an Operator who is
 # no Admin, so she reads Settings only.
@@ -152,6 +154,14 @@ BY_RISK_ASKED = Confirmation(
 )
 """Bob asked to move to Ask by risk (ADR 0070)."""
 BOB_MOVED_BY_RISK = BOB_TURNED_IT_OFF
+
+
+NOBODY_ANSWERS = NobodyAnswersNow(
+    "4_hours",
+    tuple(ApproverRef(id=UserId(name.lower()), display=name) for name in ("Alice", "Bob", "Dave")),
+    frozenset({UserId("dave")}),
+)
+"""When nobody answers: the usual wait, and Dave as the backup (ADR 0076, section 7)."""
 
 
 def approval_history() -> list[HistoryLine]:
@@ -608,6 +618,8 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/approval.off.in.json": ApprovalChoiceIn(choice="off", confirmed=True),
         "settings/approval.by-risk.in.json": ApprovalChoiceIn(choice="ask_by_risk", confirmed=True),
         "settings/approval.always.in.json": ApprovalChoiceIn(choice="always_ask"),
+        "settings/unanswered.alice.json": nobody_answers_view(NOBODY_ANSWERS, ALICE),
+        "settings/unanswered.carol.json": nobody_answers_view(NOBODY_ANSWERS, CAROL),
         "settings/history.approval.json": history_out(approval_history()),
         "settings/me.approval_off.json": Me(
             id=ALICE.user_id,

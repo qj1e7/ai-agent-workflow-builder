@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ApprovalActionView, ApprovalStepView } from '../../api/types'
-import { decidesLine, foundLine, previewOf, runByWords, statusOf, tenseOf, wantsLine } from './happened'
+import { foundLine, holdsARequest, noticeLine, previewOf, runByWords, statusOf, whyNotYou } from './happened'
 import { factsOf } from './words'
 
 const NOW = new Date('2026-11-25T10:00:00+08:00')
@@ -41,30 +41,6 @@ describe('the line of what was found', () => {
   })
 })
 
-describe('what the run wants to do', () => {
-  const one = [{ connector: 'jira', operation: 'create_ticket', target: { project: 'MOCK' } }]
-  const ANYONE = { steps: [], canDecide: false, me: undefined }
-
-  it.each([
-    ['wants', 'This run wants to create 1 Jira ticket in MOCK:'],
-    ['doing', 'This run is creating 1 Jira ticket in MOCK:'],
-    ['did', 'This run created 1 Jira ticket in MOCK:'],
-    ['wanted', 'This run wanted to create 1 Jira ticket in MOCK:'],
-  ] as const)('says it in the %s tense', (tense, words) => {
-    expect(wantsLine(one, tense, ANYONE)).toBe(words)
-  })
-
-  it('counts tickets', () => {
-    expect(wantsLine([], 'wants', { steps: [], canDecide: true, me: 'bob' })).toBe('Waiting for your approval.')
-    expect(wantsLine([], 'doing', ANYONE)).toBe('Its next steps are running.')
-    expect(wantsLine([...one, ...one], 'wants', ANYONE)).toBe('This run wants to create 2 Jira tickets in MOCK:')
-  })
-
-  it('says a write that is not a ticket as a change, and where', () => {
-    expect(wantsLine([{ connector: 'confluence', operation: 'update_page', target: {} }], 'wants', ANYONE)).toBe('This run wants to write 1 change in Confluence:')
-  })
-})
-
 describe('the ticket as a small preview', () => {
   it('gives the title, then the first line of the text as a one-line gist', () => {
     const preview = previewOf(ticket({ title: 'New FastAPI release 0.165.0', body: 'Links the release notes. Suggests reviewing whether to upgrade.\nMore lines.\nhttps://example.com' }))
@@ -85,36 +61,17 @@ describe('the ticket as a small preview', () => {
   })
 })
 
-describe('who decides, and when they were asked', () => {
+describe('the notice in Teams', () => {
   const step = (over: Partial<ApprovalStepView> = {}): ApprovalStepView => ({ index: 0, label: 'Team approver', status: 'open', decided_by: null, decided_at: null, reason: null, post: 'sent', sent_to: [], sent_at: '2026-11-25T02:25:00Z', ...over })
 
-  it('says an Approver decides in the Portal, and when Teams got the notice', () => {
-    expect(decidesLine({ steps: [step()], canDecide: true, whyNot: null, party: null, now: NOW })).toBe('An Approver decides in the Portal (notice in Teams 10:25).')
+  it('says when it went, with the day when that was another day', () => {
+    expect(noticeLine([step()], NOW)).toBe('Notice in Teams 10:25.')
+    expect(noticeLine([step({ sent_at: '2026-11-24T02:25:00Z' })], NOW)).toBe('Notice in Teams Tue 24 Nov, 10:25.')
   })
 
-  it('names the day when they were asked on another day', () => {
-    expect(decidesLine({ steps: [step({ sent_at: '2026-11-24T02:25:00Z' })], canDecide: true, whyNot: null, party: null, now: NOW })).toBe('An Approver decides in the Portal (notice in Teams Tue 24 Nov, 10:25).')
-  })
-
-  it('tells the person who started the run that they cannot approve it', () => {
-    expect(decidesLine({ steps: [step()], canDecide: false, whyNot: 'own_work', party: STARTER, now: NOW })).toBe('An Approver decides in the Portal (notice in Teams 10:25). You can’t approve your own run.')
-  })
-
-  it('says why someone else cannot decide', () => {
-    expect(decidesLine({ steps: [step()], canDecide: false, whyNot: 'not_an_approver', party: null, now: NOW })).toBe('An Approver decides in the Portal (notice in Teams 10:25). Only an Approver can decide.')
-  })
-
-  it('does not name a time before the request is in Teams', () => {
-    expect(decidesLine({ steps: [step({ post: 'waiting', sent_at: null })], canDecide: true, whyNot: null, party: null, now: NOW })).toBe('An Approver decides in the Portal.')
-  })
-
-  it('says an Approver can still decide on the page when Teams could not be reached', () => {
-    expect(decidesLine({ steps: [step({ post: 'failed', sent_at: null })], canDecide: true, whyNot: null, party: null, now: NOW })).toBe('An Approver decides on this page. Teams could not be reached.')
-  })
-
-  it('never says yes as a noun', () => {
-    const all = [step(), step({ post: 'failed' }), step({ post: 'waiting' })].map((one) => decidesLine({ steps: [one], canDecide: false, whyNot: 'decided_earlier_step', party: null, now: NOW }))
-    expect(all.join(' ')).not.toMatch(/\byes\b/i)
+  it('says so when Teams could not be reached, and nothing before it is tried', () => {
+    expect(noticeLine([step({ post: 'failed', sent_at: null })], NOW)).toBe('Teams could not be reached, so no notice went there.')
+    expect(noticeLine([step({ post: 'waiting', sent_at: null })], NOW)).toBeNull()
   })
 })
 
@@ -150,35 +107,28 @@ describe('who ran it', () => {
   })
 })
 
-describe('who may be told they cannot approve their own run', () => {
-  const step: ApprovalStepView = { index: 0, label: 'Team approver', status: 'open', decided_by: null, decided_at: null, reason: null, post: 'sent', sent_to: [], sent_at: '2026-11-25T02:25:00Z' }
-  const line = (party: Parameters<typeof decidesLine>[0]['party']) => decidesLine({ steps: [step], canDecide: false, whyNot: 'own_work', party, now: NOW })
-
-  it('tells the person who started the run, in those words', () => {
-    expect(line(STARTER)).toContain('You can’t approve your own run.')
+describe('why this reader can’t decide', () => {
+  it('tells the person who started the run that it is their own', () => {
+    expect(whyNotYou('own_work', STARTER)).toBe('You can’t approve your own run.')
   })
 
   it('gives the owner who did not start it, and someone who retried it, their own reason', () => {
-    expect(line({ ...NOBODY, ownsIt: true })).toContain('You set this workflow up, so another Approver must decide.')
-    expect(line({ ...NOBODY, ownsIt: true })).not.toContain('own run')
-    expect(line({ ...NOBODY, retriedIt: true })).toContain('You retried this run, so another Approver must decide.')
+    expect(whyNotYou('own_work', { ...NOBODY, ownsIt: true })).toContain('You set this workflow up, so another Approver must decide.')
+    expect(whyNotYou('own_work', { ...NOBODY, retriedIt: true })).toContain('You retried this run, so another Approver must decide.')
+  })
+
+  it('tells anyone else who can, and an Approver nothing', () => {
+    expect(whyNotYou('not_an_approver', null)).toBe('Only an Approver can decide.')
+    expect(whyNotYou(null, null)).toBeNull()
   })
 })
 
-describe('the tense of what a run wants to do, in every state that holds a request', () => {
-  it.each([
-    ['awaiting_approval', 'wants'],
-    ['acting', 'doing'],
-    ['succeeded', 'did'],
-    ['rejected', 'wanted'],
-    ['expired', 'wanted'],
-    ['lost', 'wanted'],
-  ] as const)('%s is %s', (state, tense) => {
-    expect(tenseOf(state)).toBe(tense)
+describe('whether a run holds a request', () => {
+  it.each(['awaiting_approval', 'acting', 'succeeded', 'rejected', 'expired', 'lost'] as const)('%s does', (state) => {
+    expect(holdsARequest(state)).toBe(true)
   })
 
-  it('has none for a run with no request yet', () => {
-    expect(tenseOf('working')).toBeUndefined()
-    expect(tenseOf('failed')).toBeUndefined()
+  it.each(['working', 'failed'] as const)('%s doesn’t', (state) => {
+    expect(holdsARequest(state)).toBe(false)
   })
 })

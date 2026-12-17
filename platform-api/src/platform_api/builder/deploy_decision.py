@@ -33,6 +33,7 @@ from platform_api.decision_card import (
     SaidYes,
     Standing,
     Waiting,
+    a_change,
     counted,
     decision_card,
     each,
@@ -256,7 +257,7 @@ def _moved(again: AgainEvidenceView) -> Iterable[DecisionLine]:
 
 
 def _edited(change: ChangeEvidenceView) -> Iterable[DecisionLine]:
-    return [line(theirs(said)) for said in change.changes] or [line(NO_VALUE_CHANGED)]
+    return [line(a_change(said)) for said in change.changes] or [line(NO_VALUE_CHANGED)]
 
 
 def _fixed(fix: FixEvidenceView) -> Iterable[DecisionLine]:
@@ -266,11 +267,11 @@ def _fixed(fix: FixEvidenceView) -> Iterable[DecisionLine]:
         yield line(FOR_A_STOPPED_RUN)
     else:
         yield line(theirs(fix.of_a_change.words))
-        yield from (line(theirs(said)) for said in fix.of_a_change.changes)
+        yield from (line(a_change(said)) for said in fix.of_a_change.changes)
     if fix.cause is not None:
         yield line("The cause: ", theirs(fix.cause))
     yield from map(_approvers, fix.approvers)
-    yield from (line(theirs(said)) for said in fix.changes)
+    yield from (line(a_change(said)) for said in fix.changes)
     if not (fix.approvers or fix.changes):
         yield line(NO_VALUE_CHANGED)
     if fix.read_list is not None:

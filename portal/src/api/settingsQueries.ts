@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
 import { useCapabilities } from './plannerQueries'
-import type { AddPersonIn, ApprovalChoiceIn, ConfirmationDecisionIn, ChangeableDefault } from './types'
+import type { AddPersonIn, ApprovalChoiceIn, ConfirmationDecisionIn, ChangeableDefault, RemindAfter } from './types'
 
 const settingsKeys = {
   people: (user: string) => ['people', user] as const,
@@ -11,6 +11,7 @@ const settingsKeys = {
   n8nLogin: (user: string) => ['n8n-login', user] as const,
   history: (user: string) => ['settings-history', user] as const,
   approval: (user: string) => ['approval-control', user] as const,
+  nobodyAnswers: (user: string) => ['nobody-answers', user] as const,
   teamDefaults: (user: string) => ['team-defaults', user] as const,
   aiUsage: (user: string, month: string | null) => ['ai-usage', user, month] as const,
 }
@@ -46,7 +47,7 @@ export function useSettingsHistory() {
 
 function refreshPeople(queryClient: QueryClient): Promise<unknown> {
   return Promise.all(
-    ['people', 'confirmations', 'settings-history', 'me', 'approval-control', 'model-settings', 'home'].map((key) =>
+    ['people', 'confirmations', 'settings-history', 'me', 'approval-control', 'nobody-answers', 'model-settings', 'home'].map((key) =>
       queryClient.invalidateQueries({ queryKey: [key] }),
     ),
   )
@@ -203,6 +204,38 @@ export function useSetApproval() {
     mutationFn: (body: ApprovalChoiceIn) => sendApproval(client, body),
     onSuccess: () =>
       Promise.all(['approval-control', 'settings-history', 'me', 'confirmations', 'home'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+  })
+}
+
+export function useNobodyAnswers() {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery({
+    queryKey: settingsKeys.nobodyAnswers(user),
+    queryFn: async () => unwrap(await client.GET('/api/v1/settings/unanswered')),
+    staleTime: 0,
+  })
+}
+
+const refreshNobodyAnswers = (queryClient: QueryClient): Promise<unknown> =>
+  Promise.all(['nobody-answers', 'settings-history'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
+
+export function useSetRemindAfter() {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (to: RemindAfter) => unwrap(await client.PUT('/api/v1/settings/unanswered/remind-after', { body: { remind_after: to } })),
+    onSettled: () => refreshNobodyAnswers(queryClient),
+  })
+}
+
+export function useSetBackup() {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ personId, on }: { personId: string; on: boolean }) =>
+      unwrap(await client.PUT('/api/v1/settings/unanswered/backups/{person_id}', { params: { path: { person_id: personId } }, body: { backup: on } })),
+    onSettled: () => refreshNobodyAnswers(queryClient),
   })
 }
 

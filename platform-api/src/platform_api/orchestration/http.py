@@ -63,6 +63,7 @@ from platform_api.orchestration.stop_cards import FixOffers
 from platform_api.orchestration.teams import AdaptiveCard, TeamsStub
 from platform_api.orchestration.write_actions import Proposal
 from platform_api.shared import (
+    ASK_WHO_RUNS_IT,
     ApprovalId,
     Digest,
     N8nExecutionId,
@@ -687,7 +688,9 @@ REFUSAL_MESSAGES: dict[Refusal, str] = {
     ),
     Refusal.NOT_ELIGIBLE: "You are not one of the people who can decide this step.",
     Refusal.STALE_DIGEST: "The proposal changed since you saw it. Reload the page and look again.",
-    Refusal.INVALID_DECISIONS: "The recorded decisions are inconsistent. Ask a maintainer.",
+    Refusal.INVALID_DECISIONS: (
+        f"The answers on record don’t add up, so nobody can decide this. {ASK_WHO_RUNS_IT}"
+    ),
 }
 
 
