@@ -40,12 +40,13 @@ from platform_api.orchestration.n8n_calls import (
     not_read,
     refuses,
 )
+from platform_api.orchestration.platform_addresses import AddressRefused
 from platform_api.settings import ConfluencePage, ConfluenceSettings
 
 log = logging.getLogger(__name__)
 
 type Sleep = Callable[[float], Awaitable[None]]
-type ConfluenceReach = Literal["working", "token_refused", "not_answering"]
+type ConfluenceReach = Literal["working", "token_refused", "address_refused", "not_answering"]
 
 TIMEOUT_SECONDS: Final = 10.0
 ATTEMPTS: Final = 3
@@ -61,6 +62,7 @@ TOKEN_REFUSED: Final = (
 SYSTEM_TOKEN_REFUSED: Final = (
     "Confluence refused the token. An Admin can add a new one on Settings, Systems, then retry."
 )
+ADDRESS_REFUSED: Final = "Confluence’s address on Settings, Systems can’t be used. {why}"
 CANT_READ: Final = (
     "Confluence’s token on Settings, Systems can’t be read with now. Add it again there."
 )
@@ -262,6 +264,8 @@ class ConfluenceRest:
                 headers=self._headers,
                 follow_redirects=False,
             )
+        except AddressRefused:
+            return "address_refused"
         except httpx.HTTPError, httpx.InvalidURL:
             return "not_answering"
         if response.status_code in {401, 403}:
@@ -391,6 +395,8 @@ class ConfluenceRest:
                     headers=self._headers,
                     follow_redirects=False,
                 )
+            except AddressRefused as refused:
+                raise ConfluenceRefused(ADDRESS_REFUSED.format(why=refused)) from refused
             except httpx.HTTPError as error:
                 if attempt == ATTEMPTS:
                     raise ConfluenceUnreached(

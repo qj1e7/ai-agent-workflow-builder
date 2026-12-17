@@ -11,6 +11,7 @@ import pytest
 from platform_api.auth import ConfigError
 from platform_api.orchestration.platform_addresses import (
     N8N_BLOCKED,
+    AddressRefused,
     IpAddress,
     PlatformAddresses,
     VettedTransport,
@@ -269,7 +270,12 @@ async def answer(host: str) -> frozenset[IpAddress]:
     return ANSWERS.get(host, frozenset())
 
 
-RESOLVED = PlatformAddresses(OWN.hosts, OWN.services, resolve=answer)
+RESOLVED = PlatformAddresses(
+    OWN.hosts,
+    OWN.services,
+    resolve=answer,
+    private_hosts=frozenset({"jira.devnet.example", "two.example"}),
+)
 
 
 @pytest.mark.anyio
@@ -382,7 +388,8 @@ async def test_a_name_that_rebinds_to_a_platform_address_after_the_check_is_refu
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    "url", ["http://unknown.example/", "http://metadata.example/latest", "http://postgres:5432/"]
+    "url",
+    ["https://unknown.example/", "https://metadata.example/latest", "https://postgres:5432/"],
 )
 async def test_platform_api_never_connects_to_a_platform_address_or_a_name_that_doesn_t_resolve(
     url: str,
@@ -392,6 +399,131 @@ async def test_platform_api_never_connects_to_a_platform_address_or_a_name_that_
         with pytest.raises(httpx.ConnectError):
             await client.get(url)
     assert network.connected == []
+
+
+SYSTEMS: dict[str, frozenset[IpAddress]] = {
+    "jira.inside.example": ips("10.9.9.9"),
+    "half.inside.example": ips("93.184.216.34", "10.9.9.9"),
+    "jira.public.example": ips("93.184.216.34"),
+    "mock-github": ips("172.20.0.9"),
+    "mock-jira": ips("93.184.216.35"),
+    "git.ncs": ips("10.9.9.9"),
+    "flows.example": ips("10.9.9.7"),
+    "portal.codesparks.example": ips("93.184.216.36"),
+}
+
+
+async def lookup(host: str) -> frozenset[IpAddress]:
+    try:
+        return ips(host)
+    except ValueError:
+        return SYSTEMS.get(host.rstrip("."), ANSWERS.get(host, frozenset()))
+
+
+TYPED = replace(RESOLVED, resolve=lookup, private_hosts=frozenset({"git.ncs"}))
+
+
+async def called(addresses: PlatformAddresses, url: str) -> list[tuple[str, int]]:
+    """Where a call to `url` connected."""
+    network = Network()
+    async with httpx.AsyncClient(transport=VettedTransport(addresses, network)) as client:
+        await client.get(url)
+    return network.connected
+
+
+async def refused(addresses: PlatformAddresses, url: str) -> str:
+    """What the platform says when it sends nothing to `url`."""
+    network = Network()
+    async with httpx.AsyncClient(transport=VettedTransport(addresses, network)) as client:
+        with pytest.raises(AddressRefused) as said:
+            await client.get(url)
+    assert network.connected == []
+    return str(said.value)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "host",
+    [
+        "jira.inside.example",
+        "half.inside.example",
+        "10.9.9.9",
+        "[fd00::9]",
+        "[::ffff:10.9.9.9]",
+        "[64:ff9b::a09:909]",
+        "[2002:a09:909::1]",
+    ],
+)
+async def test_our_own_call_to_a_private_address_no_setting_names_sends_nothing(host: str):
+    """What n8n's SSRF protection refuses for n8n's calls, the platform refuses for its own."""
+    said = await refused(TYPED, f"https://{host}/rest")
+
+    assert "PRIVATE_SYSTEM_HOSTS" in said and host.strip("[]") in said
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("written", ["git.ncs", "GIT.ncs", "git.ncs."])
+async def test_our_own_call_reaches_a_private_host_the_setting_names(written: str):
+    assert await called(TYPED, f"https://{written}/api") == [("10.9.9.9", 443)]
+
+
+@pytest.mark.anyio
+async def test_a_public_name_that_turns_private_after_the_save_is_refused_as_we_connect():
+    assert await called(TYPED, "https://jira.public.example/rest") == [("93.184.216.34", 443)]
+
+    async def moved(host: str) -> frozenset[IpAddress]:
+        return ips("10.9.9.9") if host == "jira.public.example" else await lookup(host)
+
+    said = await refused(replace(TYPED, resolve=moved), "https://jira.public.example/rest")
+    assert "PRIVATE_SYSTEM_HOSTS" in said
+
+
+@pytest.mark.anyio
+async def test_our_own_call_reaches_a_private_host_the_settings_give_a_key_for():
+    """The end-to-end stack's mock GitHub, and a GitHub the team runs on a private network. Only
+    what the settings name passes, and typing that host on Settings, Systems names nothing."""
+    given = {
+        **STACK,
+        "N8N_KEY_GITHUB_URL": "http://mock-github:8200",
+        "N8N_KEY_GITHUB_TOKEN": "-".join(("made", "up")),
+    }
+    addresses = replace(platform_addresses(settings_from_env(given)), resolve=lookup)
+
+    assert await called(addresses, "http://mock-github:8200/repos") == [("172.20.0.9", 8200)]
+    assert addresses.private_unnamed("mock-github", ips("172.20.0.9"))
+
+
+@pytest.mark.anyio
+async def test_a_teams_flow_at_a_private_address_is_reached_where_the_settings_name_its_host():
+    flows = {**STACK, "TEAMS_FLOW_HOSTS": "flows.example"}
+    addresses = replace(platform_addresses(settings_from_env(flows)), resolve=lookup)
+
+    assert await called(addresses, "https://flows.example/run") == [("10.9.9.7", 443)]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("portal", "url", "goes"),
+    [
+        ("http://localhost:8080", "http://mock-jira:8700/rest", True),
+        ("http://localhost:8080", "http://jira.public.example/rest", False),
+        ("http://localhost:8080", "http://93.184.216.34/rest", False),
+        ("http://localhost:8080", "http://[2606:2800:21f::1]/rest", False),
+        ("https://portal.codesparks.example", "http://mock-jira:8700/rest", False),
+        ("https://portal.codesparks.example", "https://jira.public.example/rest", True),
+    ],
+)
+async def test_a_key_goes_over_plain_http_only_inside_a_test_stack(
+    portal: str, url: str, goes: bool
+):
+    """ADR 0078, section 1: a test environment, to a host with no dot in its name."""
+    settings = replace(settings_from_env(STACK), public_base_url=portal)
+    addresses = replace(platform_addresses(settings), resolve=lookup)
+
+    if goes:
+        assert len(await called(addresses, url)) == 1
+    else:
+        assert "https" in await refused(addresses, url)
 
 
 EDITOR = platform_addresses(
@@ -500,11 +632,11 @@ async def test_platform_api_tries_each_checked_address_until_one_answers():
         )
 
     network = Refusing()
-    transport = VettedTransport(PlatformAddresses(OWN.hosts, OWN.services, resolve=two), network)
+    transport = VettedTransport(replace(RESOLVED, resolve=two), network)
     async with httpx.AsyncClient(transport=transport) as client:
-        answer = await client.get("http://two.example/")
+        answer = await client.get("https://two.example/")
     assert answer.status_code == 204
-    assert network.connected == [("10.9.9.8", 80), ("10.9.9.9", 80)]
+    assert network.connected == [("10.9.9.8", 443), ("10.9.9.9", 443)]
 
 
 @pytest.mark.anyio
@@ -517,7 +649,7 @@ async def test_a_lookup_that_hangs_ends_at_the_connect_timeout():
     transport = VettedTransport(PlatformAddresses(OWN.hosts, resolve=hangs), network)
     async with httpx.AsyncClient(transport=transport, timeout=0.2) as client:
         with pytest.raises(httpx.ConnectTimeout):
-            await asyncio.wait_for(client.get("http://slow.example/"), 5)
+            await asyncio.wait_for(client.get("https://slow.example/"), 5)
     assert network.connected == []
 
 

@@ -37,7 +37,7 @@ from tests.test_n8n_access import PLATFORM_PROJECT, InN8n, in_the_platforms_proj
 from tests.test_n8n_api import api_for
 from tests.test_n8n_builder import WRITES
 from tests.test_n8n_lifecycle import Workflows, made
-from tests.test_system_keys import Outside
+from tests.test_system_keys import ADDRESSES, Outside
 
 PAT = "jiraSoftwareServerPatApi"
 """The credential type of a Data Center personal access token."""
@@ -99,7 +99,9 @@ async def member(k: Keyed, email: str = "carol@example.test") -> str:
 
 @pytest.fixture
 async def k(s: InN8n) -> AsyncIterator[Keyed]:
-    keys = PlatformKeys(s.lab.h.db, api_for(s.n8n), GIVEN, outside=Outside().client())
+    keys = PlatformKeys(
+        s.lab.h.db, api_for(s.n8n), GIVEN, outside=Outside().client(), addresses=ADDRESSES
+    )
     await keys.adopt()
     workflows = Workflows(s.n8n, s.lab.h.db)
     sweep = KeySweep(s.lab.h.db, keys, workflows, NO_ADDRESSES)

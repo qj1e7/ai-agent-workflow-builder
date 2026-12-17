@@ -4,11 +4,13 @@ with no approval.
 The form is n8n's own description of the system's credential type, cached for the n8n version the
 last bootstrap read. What a person fills in is held to it, and the address it names must be no
 address of the platform's own, read as written and as it resolves now, before n8n is asked to
-test anything (DG-NET). n8n then tries the key under an id of its own, and only a key that passes,
-or one nothing can test, becomes the system's key (`PlatformKeys.put`). For a system n8n has no
-test for, or too loose a one, our API tests it instead (orchestration/key_tests.py). The key is
-never shown back. A Confluence the company hosts has a form of our own, and its token never goes
-into n8n (ADR 0078).
+test anything (DG-NET). Our own calls must be ready to reach it too, so it goes over https and is
+on no private network PRIVATE_SYSTEM_HOSTS doesn't name (`PlatformAddresses.refusal`).
+
+n8n then tries the key under an id of its own, and only a key that passes, or one nothing can test,
+becomes the system's key (`PlatformKeys.put`). For a system n8n has no test for, or too loose a
+one, our API tests it instead (orchestration/key_tests.py). The key is never shown back. A
+Confluence the company hosts has a form of our own, and its token never goes into n8n (ADR 0078).
 
 `places` is each system's address and account as its key holds them, which deploy records keep.
 A change to either pauses the live workflows that use the system (builder/sweep.py), and their
@@ -64,11 +66,6 @@ OWN_ADDRESS: Final = (
 NOT_FOUND: Final = (
     "The platform can’t find {host}, or it leads to one of the platform’s own addresses. Check "
     "the address."
-)
-PRIVATE_ADDRESS: Final = (
-    "{host} is on a private network, and the platform connects there only for a server it is told "
-    "about. Ask the team that runs the platform to add the server’s host name to "
-    "PRIVATE_SYSTEM_HOSTS in the platform’s settings. Then use that name here."
 )
 ONLY_ADMINS: Final = "Only an Admin can change Settings."
 NOT_DESCRIBED: Final = "n8n doesn’t describe {name}, so it can’t be added here."
@@ -177,8 +174,6 @@ class SystemKeys:
         pin: Callable[[], Awaitable[str | None]],
         approved_changes: ApprovedChanges | None = None,
         jira_writer_token: str | None = None,
-        *,
-        test_environment: bool = False,
     ) -> None:
         self._db = db
         self._approved_changes = approved_changes
@@ -186,8 +181,6 @@ class SystemKeys:
         """The token the write connector signs in to Jira with, which no Jira key in n8n may hold,
         as the settings refuse it for N8N_KEY_JIRA_TOKEN (the Fable review of walk 4's fixes,
         minor 2)."""
-        self._test_environment = test_environment
-        """Where a key of our own may go to a service of the stack's by plain http (ADR 0078)."""
         self._keys = keys
         self._n8n = n8n
         self._addresses = addresses
@@ -340,7 +333,7 @@ class SystemKeys:
         if isinstance(place, Refused):
             return place
         ours = isinstance(drawn.form, OurForm)
-        if ours and (refused := ours_refused(place, test_environment=self._test_environment)):
+        if ours and (refused := ours_refused(place)):
             return refused
         data: dict[str, Any] = dict(values)
         reached_at = place.host
@@ -354,9 +347,8 @@ class SystemKeys:
             found = await self._addresses.vetted(place.host)
             if not found:
                 return Refused(NOT_FOUND.format(host=place.host))
-            outside_ssrf = isinstance(field, DatabaseAddress)
-            if (outside_ssrf or ours) and self._addresses.private_unnamed(place.host, found):
-                return Refused(PRIVATE_ADDRESS.format(host=place.host))
+            if why := self._addresses.refusal(place.address, place.host, found):
+                return Refused(why)
             if isinstance(field, UrlField):
                 data[field.name] = place.address
             if isinstance(field, DatabaseAddress):

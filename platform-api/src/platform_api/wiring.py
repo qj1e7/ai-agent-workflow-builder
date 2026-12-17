@@ -213,7 +213,7 @@ from platform_api.practice_jira import (
     practice_reader_token,
     practice_token,
 )
-from platform_api.settings import GITHUB_API, KeySystem, N8nKey, Settings, is_test_environment
+from platform_api.settings import GITHUB_API, KeySystem, N8nKey, Settings
 from platform_api.shared import N8nExecutionId, Principal, RunId, TaskId, UseCaseId, UserId
 
 log = logging.getLogger(__name__)
@@ -381,8 +381,10 @@ def account_of(key: N8nKey) -> str | None:
 
 
 def typed_address_client(settings: Settings, timeout: float) -> httpx.AsyncClient:
-    """For a token that never goes into n8n, at an address an Admin typed (ADR 0078)."""
-    transport = VettedTransport(platform_addresses(settings), private_by_name=True)
+    """For Confluence's System key (ADR 0078), whose address an Admin always typed. So a private
+    host needs its name in PRIVATE_SYSTEM_HOSTS, also one the settings give another system's key."""
+    addresses = replace(platform_addresses(settings), settings_hosts=frozenset[str]())
+    transport = VettedTransport(addresses)
     return httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False)
 
 
@@ -641,7 +643,6 @@ async def system_keys_of(
         workflows.n8n_version,
         ApprovedChanges(APPROVED_JIRA, jira_address(settings), jira_account(settings)),
         jira_writer_token(settings),
-        test_environment=is_test_environment(settings.public_base_url),
     )
 
 
@@ -1075,7 +1076,7 @@ async def build(settings: Settings) -> Services:
                 timeout=KEY_TEST_WAITS,
                 follow_redirects=False,
             ),
-            ours=typed_address_client(settings, KEY_TEST_WAITS),
+            addresses=platform_addresses(settings),
         )
     )
     jira_reads = system_jira(settings, keys, jira, platform_addresses(settings))

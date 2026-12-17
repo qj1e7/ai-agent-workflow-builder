@@ -32,12 +32,13 @@ from platform_api.orchestration.live_check_lines import ConfluencePage, Confluen
 from platform_api.orchestration.live_checks import LiveChecks, NotChecked
 from platform_api.orchestration.n8n_calls import CONFLUENCE_PAGE, NodeOption, ReadRefused
 from platform_api.orchestration.platform_addresses import (
+    PRIVATE_ADDRESS,
     IpAddress,
     PlatformAddresses,
     VettedTransport,
 )
 from platform_api.orchestration.system_catalogue import CATALOGUE, OurForm
-from platform_api.orchestration.system_keys import NOT_FOUND, OWN_ADDRESS, PRIVATE_ADDRESS
+from platform_api.orchestration.system_keys import NOT_FOUND, OWN_ADDRESS
 from platform_api.orchestration.systems_history import PointsTo
 from platform_api.settings import ConfluencePage as ListedPage
 from platform_api.settings import Settings, is_test_environment, settings_from_env
@@ -61,6 +62,9 @@ USER = {
 }
 ONLY_HTTPS = (
     "Use an address that starts with https. Without it, others on the network could read the token."
+)
+HAS_A_QUERY = (
+    "Web address has a ? or a # in it. Put only the address there, without them and what follows."
 )
 NOT_ATLASSIAN = (
     "Confluence at atlassian.net can’t be connected here yet. This form takes one your company "
@@ -213,7 +217,9 @@ async def test_only_an_admin_saves_or_checks_it(sk: Lab):
     ("address", "says"),
     [
         ("http://wiki.codesparks.example", ONLY_HTTPS),
-        ("http://wiki", ONLY_HTTPS),
+        ("http://platform-api", OWN_ADDRESS),
+        ("https://wiki.codesparks.example/?next=", HAS_A_QUERY),
+        ("https://wiki.codesparks.example/#top", HAS_A_QUERY),
         ("http://10.20.0.10", ONLY_HTTPS),
         ("https://codesparks.atlassian.net/wiki", NOT_ATLASSIAN),
         ("codesparks.atlassian.net", NOT_ATLASSIAN),
@@ -266,9 +272,10 @@ async def test_a_test_environment_also_takes_plain_http_to_a_service_of_the_stac
     async def stack(host: str) -> frozenset[IpAddress]:
         return frozenset({ip_address("172.18.0.9")}) if host == "wiki" else await resolve(host)
 
-    inside = replace(ADDRESSES, resolve=stack, private_hosts=frozenset({"wiki"}))
+    inside = replace(
+        ADDRESSES, resolve=stack, private_hosts=frozenset({"wiki"}), test_environment=True
+    )
     monkeypatch.setattr(sk.systems, "_addresses", inside)
-    monkeypatch.setattr(sk.systems, "_test_environment", True)
 
     assert ((await add(sk, a_token(), address)).status_code == 200) is taken
 
@@ -472,41 +479,39 @@ async def test_an_address_that_later_leads_inside_gets_no_token_at_a_test_or_a_r
 
     network = Network()
     inside = replace(ADDRESSES, resolve=moved)
-    client = httpx.AsyncClient(transport=VettedTransport(inside, network, private_by_name=True))
+    client = httpx.AsyncClient(transport=VettedTransport(inside, network))
     keys = platform_keys(sk, {}, client)
     pages = ConfluencePages((), None, keys=keys, vetted=client)
 
     await keys.check("confluence")
-    with pytest.raises(ConfluenceUnavailable):
-        await ConfluencePages.read_page(pages, "4821")
+    with pytest.raises((ConfluenceRefused, ConfluenceUnavailable)):
+        await pages.read_page("4821")
     assert network.connected == []
+
+
+async def test_a_page_read_says_what_to_do_about_an_address_now_on_a_private_network():
+    client = httpx.AsyncClient(transport=VettedTransport(ADDRESSES, Network()))
+    keys = Keys(a_token(), "https://wiki.unnamed.example")
+    pages = ConfluencePages((), None, keys=keys, vetted=client)
+    with pytest.raises(ConfluenceRefused, match="PRIVATE_SYSTEM_HOSTS"):
+        await pages.read_page("4821")
+    assert await pages.check() == "address_refused"
 
 
 async def test_a_private_host_the_settings_name_is_called():
     network = Network()
-    client = httpx.AsyncClient(transport=VettedTransport(ADDRESSES, network, private_by_name=True))
+    client = httpx.AsyncClient(transport=VettedTransport(ADDRESSES, network))
     await client.get("https://wiki.devnet.example/rest/api/user/current")
     assert network.connected == [("10.20.0.10", 443)]
-
-
-async def test_the_client_the_other_systems_tests_use_never_gets_the_token(sk: Lab):
-    """That one may call any private address, so the token waits rather than go by it."""
-    await add(sk, a_token())
-    general = list[httpx.Request]()
-    sk.keys._ours = None  # pyright: ignore[reportPrivateUsage]
-    sk.keys._outside = wiki(general)  # pyright: ignore[reportPrivateUsage]
-    await sk.keys.check("confluence")
-    sk.keys._ours = sk.outside.client()  # pyright: ignore[reportPrivateUsage]
-    asked = len(sk.outside.seen)
-    await sk.keys.check("confluence")
-    assert (len(general), len(sk.outside.seen)) == (0, asked + 1)
 
 
 async def test_the_app_s_own_client_refuses_an_unnamed_private_host(
     monkeypatch: pytest.MonkeyPatch,
 ):
+    """Also one the settings give another system's key, since an Admin typed this address."""
+
     def addresses(_: Settings) -> PlatformAddresses:
-        return ADDRESSES
+        return replace(ADDRESSES, settings_hosts=frozenset({"wiki.unnamed.example"}))
 
     monkeypatch.setattr(wiring, "platform_addresses", addresses)
     async with wiring.typed_address_client(settings_from_env(LOCAL_ENV), 1.0) as client:

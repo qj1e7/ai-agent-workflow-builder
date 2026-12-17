@@ -39,10 +39,12 @@ from platform_api.orchestration.jira import (
     TicketStatus,
     jira_summary,
 )
+from platform_api.orchestration.platform_addresses import AddressRefused
 
 type Sleep = Callable[[float], Awaitable[None]]
-type JiraReach = Literal["working", "token_refused", "not_answering"]
+type JiraReach = Literal["working", "token_refused", "address_refused", "not_answering"]
 
+ADDRESS_REFUSED: Final = "Jira’s address on Settings, Systems can’t be used. {why}"
 ATTEMPTS: Final = 3
 """Each call is tried at most three times when Jira is busy or down."""
 MAX_WAIT_SECONDS: Final = 5.0
@@ -313,6 +315,8 @@ class JiraRestAdapter:
                     headers={"Authorization": self._auth.header, "Accept": "application/json"},
                     follow_redirects=False,
                 )
+            except AddressRefused as refused:
+                raise JiraUnavailable(ADDRESS_REFUSED.format(why=refused)) from refused
             except httpx.HTTPError as error:
                 if not repeatable or attempt == attempts:
                     raise JiraUnreached(
@@ -362,6 +366,8 @@ class JiraRestAdapter:
                 headers={"Authorization": self._auth.header, "Accept": "application/json"},
                 follow_redirects=False,
             )
+        except AddressRefused:
+            return "address_refused"
         except httpx.HTTPError, httpx.InvalidURL:
             return "not_answering"
         if response.status_code in _KEY_REFUSED_STATUSES:
@@ -423,6 +429,8 @@ class JiraRestAdapter:
                 )
         except TimeoutError, httpx.TimeoutException:
             return MetaNoAnswer("timeout")
+        except AddressRefused:
+            return MetaRefused()
         except httpx.HTTPError, httpx.InvalidURL:
             return MetaNoAnswer("unreachable")
         status = response.status_code

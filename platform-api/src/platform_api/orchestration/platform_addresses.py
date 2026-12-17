@@ -4,9 +4,14 @@ and the cloud's metadata addresses.
 
 `named` judges an address as it is written, for the safety checker's stop (DG10). `reached`
 resolves a name first, and `VettedTransport` checks each address platform-api itself connects to,
-so a name that answers differently after a check gains nothing there. Any other address passes,
-private ones too, so a system on DevNet works. An address with no single host that n8n, libpq and
-this module all read the same way is refused, and so is a scheme this module can't vouch for.
+so a name that answers differently after a check gains nothing there.
+
+For a system somebody typed, `refusal` and `VettedTransport` hold one more rule, as n8n's SSRF
+protection does for n8n's calls. A private address is refused unless PRIVATE_SYSTEM_HOSTS names its
+host, so a system on DevNet is named there, and a key goes over https (ADR 0078).
+
+An address with no single host that n8n, libpq and this module all read the same way is refused,
+and so is a scheme this module can't vouch for.
 
 Settings, Systems calls it (DG9, orchestration/system_keys.py) before n8n tests a key. A name
 in an n8n key is looked up again by n8n when it connects, and n8n's SSRF protection checks that
@@ -32,7 +37,7 @@ import httpcore
 import httpx
 
 from platform_api.auth import ConfigError
-from platform_api.settings import Settings
+from platform_api.settings import Settings, is_test_environment, plain_http_allowed
 
 type IpAddress = IPv4Address | IPv6Address
 type Resolve = Callable[[str], Awaitable[frozenset[IpAddress]]]
@@ -81,8 +86,16 @@ BLOCKED: Final = tuple(
     for cidr in (N8N_DEFAULT if part == "default" else (part,))
 )
 """Private, shared, reserved and the platform's cloud ranges: what n8n's SSRF protection refuses
-for a web address. The platform refuses them for a system n8n reaches outside that protection,
-such as a database, unless PRIVATE_SYSTEM_HOSTS names its host (the Fable review of DG9, M2)."""
+for a web address. The platform refuses them for every system, also one n8n reaches outside that
+protection, such as a database, unless PRIVATE_SYSTEM_HOSTS names its host."""
+PRIVATE_ADDRESS: Final = (
+    "{host} is on a private network, and the platform connects there only for a server it is told "
+    "about. Ask the team that runs the platform to add the server’s host name to "
+    "PRIVATE_SYSTEM_HOSTS in the platform’s settings. Then use that name here."
+)
+NEEDS_HTTPS: Final = (
+    "Use an address that starts with https. Without it, others on the network could read the token."
+)
 SCHEMES = frozenset({"http", "https", "postgres", "postgresql"})
 """The only URL schemes whose host this module can vouch for. Others, such as mongodb+srv, redis
 or kafka, name one host and connect to others that DNS or the server announces."""
@@ -105,6 +118,10 @@ _WHOLE = re.compile(r"(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(?::[0-9]{1,5})?(?:/\S*)?")
 """A host the WHATWG parser and resolvers read as an IPv4 address, in some form."""
 
 
+class AddressRefused(httpx.ConnectError):
+    """Nothing was sent, as the platform sends no key to this address. Its words say what to do."""
+
+
 async def resolve(host: str) -> frozenset[IpAddress]:
     try:
         found = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
@@ -124,6 +141,12 @@ class PlatformAddresses:
     private_hosts: frozenset[str] = frozenset()
     """PRIVATE_SYSTEM_HOSTS: the hosts of systems on a private network, such as DevNet, that the
     team named. The DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
+    settings_hosts: frozenset[str] = frozenset()
+    """The hosts of the system keys and Teams flows the platform's settings give. The platform
+    team chose them, so our own calls reach one on a private network. Typed on Settings, Systems,
+    such a host still needs its name in `private_hosts`."""
+    test_environment: bool = False
+    """Where a key may go over plain http to a service of the stack's (`plain_http_allowed`)."""
     browser_only_hosts: frozenset[str] = frozenset()
     """The hosts the platform only hands to people's browsers and never calls. One that names this
     machine, such as the sandbox editor's sandbox.localhost, may resolve to nothing inside
@@ -139,7 +162,19 @@ class PlatformAddresses:
     def private_unnamed(self, host: str, found: Iterable[IpAddress]) -> bool:
         """True when `host` resolves into a range n8n's SSRF protection refuses, and no setting
         names it."""
-        return host not in self.private_hosts and any(in_blocked_range(ip) for ip in found)
+        return _canonical(host) not in self.private_hosts and any(
+            in_blocked_range(ip) for ip in found
+        )
+
+    def refusal(self, address: str, host: str, found: Iterable[IpAddress]) -> str | None:
+        """Why the platform sends no key to a system's `address`, whose host resolves to `found`,
+        or None when it may. `VettedTransport` holds each call to the same rule as it connects."""
+        if address.lower().startswith("http://") and not self.plain_http_allowed(host):
+            return NEEDS_HTTPS
+        return PRIVATE_ADDRESS.format(host=host) if self.private_unnamed(host, found) else None
+
+    def plain_http_allowed(self, host: str) -> bool:
+        return plain_http_allowed(host, test_environment=self.test_environment)
 
     def named(self, address: str) -> bool:
         """True when `address` names one of the platform's own addresses, or has no single host
@@ -208,39 +243,36 @@ class PlatformAddresses:
 class VettedTransport(httpx.AsyncHTTPTransport):
     """platform-api's transport for a call to a system's address. It looks the host up as it
     connects, within the connect timeout, refuses a name that resolves to nothing or to a
-    platform address, and tries each address it checked in turn. TLS and the Host header still
-    name the host, so its certificate is checked against the name. A client given this transport
-    uses no proxy from the environment, so a stack behind an egress proxy must vet at the proxy.
+    platform address, and tries each address it checked in turn. It refuses a private address no
+    setting names, and plain http outside a test stack, with `AddressRefused`.
 
-    With `private_by_name`, it also refuses a private address unless PRIVATE_SYSTEM_HOSTS names the
-    host, as for a Confluence whose address a person typed (ADR 0078)."""
+    TLS and the Host header still name the host, so its certificate is checked against the name.
+    A client given this transport uses no proxy from the environment, so a stack behind an egress
+    proxy must vet at the proxy."""
 
     def __init__(
-        self,
-        addresses: PlatformAddresses,
-        network: httpcore.AsyncNetworkBackend | None = None,
-        *,
-        private_by_name: bool = False,
+        self, addresses: PlatformAddresses, network: httpcore.AsyncNetworkBackend | None = None
     ) -> None:
         super().__init__()
+        self._addresses = addresses
         # httpcore types AnyIOBackend apart from AsyncNetworkBackend for when anyio is missing.
         anyio = cast(httpcore.AsyncNetworkBackend, httpcore.AnyIOBackend())
         self._pool = httpcore.AsyncConnectionPool(
             ssl_context=httpx.create_ssl_context(),
-            network_backend=_VettedNetwork(addresses, network or anyio, private_by_name),
+            network_backend=_VettedNetwork(addresses, network or anyio),
         )
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        url = request.url
+        if url.scheme != "https" and not self._addresses.plain_http_allowed(url.host):
+            raise AddressRefused(NEEDS_HTTPS)
+        return await super().handle_async_request(request)
 
 
 class _VettedNetwork(httpcore.AsyncNetworkBackend):
-    def __init__(
-        self,
-        addresses: PlatformAddresses,
-        network: httpcore.AsyncNetworkBackend,
-        private_by_name: bool,
-    ) -> None:
+    def __init__(self, addresses: PlatformAddresses, network: httpcore.AsyncNetworkBackend) -> None:
         self._addresses = addresses
         self._network = network
-        self._private_by_name = private_by_name
 
     async def connect_tcp(
         self,
@@ -259,10 +291,9 @@ class _VettedNetwork(httpcore.AsyncNetworkBackend):
             raise httpcore.ConnectError(
                 f"{host} is one of the platform’s own addresses, or resolves to none."
             )
-        if self._private_by_name and self._addresses.private_unnamed(host, vetted):
-            raise httpcore.ConnectError(
-                f"{host} is on a private network, and PRIVATE_SYSTEM_HOSTS doesn’t name it."
-            )
+        chosen = _canonical(host) in self._addresses.settings_hosts
+        if not chosen and self._addresses.private_unnamed(host, vetted):
+            raise AddressRefused(PRIVATE_ADDRESS.format(host=host))
         refused: list[Exception] = []
         for address in sorted(vetted, key=lambda ip: (ip.version, int(ip))):
             try:
@@ -305,12 +336,21 @@ def platform_addresses(settings: Settings) -> PlatformAddresses:
         urls.append(settings.simulation.url)
     if settings.blocks_api is not None:
         urls.append(settings.blocks_api.url)
+    given = [
+        *(key.asks for key in settings.n8n_keys.values()),
+        settings.teams_webhook_url,
+        settings.teams_requests_webhook_url,
+        settings.teams_tell_webhook_url,
+    ]
     called = frozenset(host for url in urls for host in _setting_hosts(url))
     browser_only = frozenset(host for url in browsers for host in _setting_hosts(url)) - called
     return PlatformAddresses(
         called | browser_only,
         frozenset(settings.platform_services),
         private_hosts=frozenset(settings.private_system_hosts),
+        settings_hosts=settings.teams_flow_hosts
+        | {host for url in given if url is not None for host in _setting_hosts(url)},
+        test_environment=is_test_environment(settings.public_base_url),
         browser_only_hosts=browser_only,
     )
 

@@ -547,6 +547,12 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
             if host is None or not address.lower().startswith(("https://", "http://")):
                 can_use = "" if isinstance(form, OurForm) else " n8n can use"
                 return Refused(f"{_label(drawn, name)} isn’t a web address{can_use}.")
+            if "?" in address or "#" in address:
+                # A path added after either one would be read as part of it.
+                return Refused(
+                    f"{_label(drawn, name)} has a ? or a # in it. Put only the address there, "
+                    "without them and what follows."
+                )
             if "@" in address.partition("://")[2].partition("/")[0]:
                 # Everyone signed in sees the address, and deploy records keep it unsealed.
                 return Refused(
@@ -582,22 +588,12 @@ NOT_AT_ATLASSIAN: Final = (
     "Confluence at atlassian.net can’t be connected here yet. This form takes one your company "
     "hosts."
 )
-NEEDS_HTTPS: Final = (
-    "Use an address that starts with https. Without it, others on the network could read the token."
-)
 
 
-def ours_refused(place: Place, *, test_environment: bool) -> Refused | None:
-    """Why platform-api sends no token of ours to this address (ADR 0078, section 1). A test
-    environment also takes plain http to a host with no dot in its name, a service on the stack's
-    own network."""
-    if place.host == "atlassian.net" or place.host.endswith(".atlassian.net"):
-        return Refused(NOT_AT_ATLASSIAN)
-    if place.address.lower().startswith("https://"):
-        return None
-    if test_environment and _LABEL.fullmatch(place.host):
-        return None
-    return Refused(NEEDS_HTTPS)
+def ours_refused(place: Place) -> Refused | None:
+    """Why this address can't be a Confluence the company hosts (ADR 0078, section 1)."""
+    cloud = place.host == "atlassian.net" or place.host.endswith(".atlassian.net")
+    return Refused(NOT_AT_ATLASSIAN) if cloud else None
 
 
 def _label(drawn: SystemForm, name: str) -> str:
