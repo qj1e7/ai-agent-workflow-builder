@@ -1449,8 +1449,8 @@ def test_a_google_change_is_still_off_and_runs_anyway(
     ]
 
 
-GOOGLE_KEY = "wab-s-0123456789"
-WITH_GOOGLE = {**KEYS_MADE, GOOGLE_KEY: made_key("sheets", "googleApi", True)}
+SHEETS_ID = "wab-s-0123456789"
+WITH_GOOGLE = {**KEYS_MADE, SHEETS_ID: made_key("sheets", "googleApi", True)}
 
 
 def sheets_findings(
@@ -1476,7 +1476,7 @@ def test_a_sheets_block_a_person_set_to_sign_in_with_google_is_told_what_to_do(
         {"operation": operation, "documentId": SHEET, "authentication": "oAuth2"},
         "Use it",
     )
-    share = "Then share the sheet with the service account’s email."
+    share = "Share the sheet with the service account’s email."
 
     assert sheets_findings(signs_in, KEYS_MADE) == [
         (

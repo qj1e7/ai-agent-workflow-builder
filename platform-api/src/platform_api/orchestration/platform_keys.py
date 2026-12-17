@@ -143,6 +143,21 @@ def picks_of(node_type: str) -> Picks | None:
     return _BY_FORM.get(node_type)
 
 
+def signs_in_another_way(node: Mapping[str, Any]) -> str | None:
+    """What a person does once the platform's key is on this block, when it is set to another way
+    of signing in, as Google Sheets to a person's own Google account. None when it isn't, or when
+    n8n starts the block on the platform's way."""
+    for system in CATALOGUE.values():
+        by = system.setup.signs_in_by if isinstance(system.setup, Form) else None
+        if by is None or node.get("type") not in system.blocks:
+            continue
+        parameters = cast(Mapping[str, Any], node.get("parameters") or {})
+        set_to = parameters.get(by.parameter)
+        starts_so = set_to is None and float(node.get("typeVersion") or 1) < by.since
+        return None if set_to == by.value or starts_so else by.then
+    return None
+
+
 def systems_keyed(document: Mapping[str, Any]) -> list[str]:
     """Each system whose key one of the document's blocks names, by the name the workflow report
     gives it, whatever the report can say of what the block does."""

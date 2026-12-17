@@ -663,7 +663,7 @@ async def test_a_required_field_left_empty_or_one_n8n_doesn_t_name_is_refused(sk
 
     assert (empty.status_code, empty.json()["detail"]) == (422, "Fill in Email first.")
     assert unknown.status_code == 422
-    assert unknown.json()["detail"] == "n8n names no field allowedDomains for Slack."
+    assert unknown.json()["detail"] == "The form for Slack doesn’t ask for a field you sent."
 
 
 async def test_a_subdomain_holds_one_label_so_the_key_can_t_be_sent_elsewhere(sk: Lab):

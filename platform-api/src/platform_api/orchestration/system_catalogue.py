@@ -128,6 +128,9 @@ class SignsInBy:
 
     parameter: str
     value: str
+    since: float
+    """The first version of the block that n8n starts on another way. n8n's editor leaves a value
+    out when it is the one the version starts on."""
     then: str
     """What a person does next, once the block signs in with the key."""
 
@@ -304,7 +307,8 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
                 signs_in_by=SignsInBy(
                     "authentication",
                     "serviceAccount",
-                    "Then share the sheet with the service account’s email.",
+                    2,
+                    "Share the sheet with the service account’s email.",
                 ),
             ),
             notes=(
@@ -556,8 +560,9 @@ def values_of(drawn: SystemForm, given: Mapping[str, object]) -> dict[str, Value
     required field that is shown, and each value of the field's kind. Text is trimmed, and an
     empty field is left out, so n8n uses its default."""
     by_name = {f.name: f for f in drawn.fields}
-    if unknown := sorted(set(given) - set(by_name)):
-        return Refused(f"n8n names no field {unknown[0]} for {drawn.system.name}.")
+    if set(given) - set(by_name):
+        # Never the name: a key pasted as one would come back in the answer and the log.
+        return Refused(f"The form for {drawn.system.name} doesn’t ask for a field you sent.")
     asks = drawn.form.asks if isinstance(drawn.form, Form) else ()
     read = {asked.name: asked.read for asked in asks}
     values: dict[str, Value] = {}

@@ -19,7 +19,7 @@ from platform_api.orchestration.google_key import (
     NOT_A_SERVICE_ACCOUNT,
     THE_WHOLE_FILE,
 )
-from platform_api.orchestration.system_catalogue import CATALOGUE, form_of
+from platform_api.orchestration.system_catalogue import CATALOGUE, Form, System, form_of
 from platform_api.wiring import SystemsHeld
 from tests.google_account import EMAIL, body_of, key_file, made_up_key
 from tests.test_n8n_lifecycle import made
@@ -137,7 +137,9 @@ async def test_a_request_that_names_what_the_platform_sets_is_refused(
     refused = await sk.put("sheets", {**fields(), **named})
 
     assert refused.status_code == 422, refused.text
-    assert next(iter(named)) in refused.json()["detail"]
+    assert refused.json()["detail"] == (
+        "The form for Google Sheets doesn’t ask for a field you sent."
+    )
     assert sk.creates() == []
     assert await sk.row("sheets") is None
 
@@ -217,6 +219,32 @@ async def test_a_body_of_the_wrong_shape_is_refused_without_what_it_held(sk: Lab
     none_of_the_key(refused.text, key)
 
 
+async def test_a_key_pasted_as_a_field_s_name_never_comes_back(
+    sk: Lab, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level(logging.DEBUG)
+    key = made_up_key()
+    path = "/api/v1/settings/systems/sheets"
+
+    named = await sk.put("sheets", {**fields(), key: "x"})
+    of_the_wrong_kind = await sk.call("alice", "PUT", path, {"fields": {key: ["x"]}})
+    beside_the_fields = await sk.call("alice", "PUT", path, {"fields": {}, key: "x"})
+
+    refused = [named, of_the_wrong_kind, beside_the_fields]
+    assert [r.status_code for r in refused] == [422, 422, 422]
+    assert of_the_wrong_kind.json()["detail"][0]["loc"] == ["body", "fields"]
+    none_of_the_key("\n".join([*(r.text for r in refused), caplog.text]), key)
+    assert sk.creates() == []
+
+
+async def test_a_body_without_its_fields_is_told_they_are_missing(sk: Lab):
+    refused = await sk.call("alice", "PUT", "/api/v1/settings/systems/sheets", {})
+
+    assert refused.json()["detail"] == [
+        {"type": "missing", "loc": ["body", "fields"], "msg": "This field is missing."}
+    ]
+
+
 async def test_another_account_pauses_what_uses_it_and_a_new_key_of_the_same_one_does_not(sk: Lab):
     await sk.put("sheets", fields())
     place = (await held(sk))["Google Sheets"]
@@ -274,6 +302,36 @@ async def test_the_deploy_record_names_the_account_whatever_the_block_does_and_a
         Drifted(use_case_id, (what_moved(["Google Sheets"]),))
     ]
     assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
+
+
+@pytest.mark.parametrize(
+    "system",
+    [s for s in CATALOGUE.values() if isinstance(s.setup, Form) and s.blocks],
+    ids=lambda s: s.id,
+)
+async def test_the_deploy_record_names_every_system_whose_key_a_step_carries(
+    moving: tuple[Versions, dict[str, SystemPlace]], system: System
+):
+    """The step does what the class file doesn't know, so the report names no system for it. Its
+    key still does, so a changed account of any system pauses the workflow (ADR 0078)."""
+    v, places = moving
+    assert isinstance(system.setup, Form)
+    places[system.said] = SystemPlace(system.said, "https://made-up.example.test", "ops")
+    carries = {system.setup.kind: {"id": "wab-s-made-up", "name": system.name}}
+    step = {
+        "name": "Use it",
+        "type": system.blocks[0],
+        "typeVersion": 1,
+        "position": [0, 0],
+        "parameters": {"operation": "made-up-operation"},
+        "credentials": carries,
+    }
+
+    described = await v.own.planner.deploys._describe(  # pyright: ignore[reportPrivateUsage]
+        {"nodes": [step], "connections": {}}
+    )
+
+    assert described.systems == (places[system.said],)
 
 
 async def test_a_drafted_sheets_block_is_switched_to_the_service_account(sk: Lab):
