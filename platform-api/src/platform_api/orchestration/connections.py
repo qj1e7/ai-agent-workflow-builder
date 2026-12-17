@@ -556,9 +556,12 @@ class Connections:
             fix=None,
         )
         soon = check.runs_out_soon(now)
+        # Half a day past noon_of, the day itself is over.
+        passed = check.expires_at is not None and now - check.expires_at >= timedelta(hours=12)
+        ending = "The key’s end date has passed." if passed else "The key runs out soon."
         return replace(
             check,
-            problem=check.problem or ("The key runs out soon." if soon else None),
+            problem=check.problem or (ending if soon else None),
             fix=fix_for(entry, shown.state, expiring=soon, problem=shown.problem),
         )
 

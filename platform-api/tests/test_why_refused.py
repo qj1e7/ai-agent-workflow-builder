@@ -41,6 +41,11 @@ def block(operation: str = "update", resource: str = "page") -> dict[str, Any]:
     }
 
 
+def http(version: float = 4.2, **parameters: str) -> dict[str, Any]:
+    ran = {**block(), "type": "n8n-nodes-base.httpRequest", "typeVersion": version}
+    return {**ran, "parameters": parameters}
+
+
 async def failure_of(error: dict[str, Any], ran: dict[str, Any] | None = None) -> FailedExecution:
     ran = ran or block()
     n8n = FakeN8n()
@@ -179,6 +184,19 @@ CANT_TELL = "Confluence refused the key. The platform couldn’t find out why."
         (KeyRefusal("Confluence", "works", may_change=False), block(), READ_ONLY),
         (KeyRefusal("Confluence", "works", may_change=False), block("get"), WORKS),
         (KeyRefusal("Confluence", "works", may_change=False), block("={{ $json.do }}"), WORKS),
+        (KeyRefusal("Confluence", "works", may_change=False), http(method="PUT"), READ_ONLY),
+        (
+            KeyRefusal("Confluence", "works", may_change=False),
+            http(2, requestMethod="POST"),
+            READ_ONLY,
+        ),
+        (KeyRefusal("Confluence", "works", may_change=False), http(), WORKS),
+        (
+            KeyRefusal("Confluence", "works", may_change=False),
+            http(method="={{ $json.how }}"),
+            WORKS,
+        ),
+        (KeyRefusal("Confluence", "works", may_change=True), http(method="PUT"), WORKS),
         (KeyRefusal("Confluence", "works", may_change=True), block(), WORKS),
         (KeyRefusal("Confluence", "cant_tell"), block(), CANT_TELL),
     ],

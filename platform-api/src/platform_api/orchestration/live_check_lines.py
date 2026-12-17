@@ -306,11 +306,19 @@ def _custom_fields(value: object) -> Iterable[str | None]:
 
 
 def changes_confluence(block: Mapping[str, Any]) -> bool | None:
-    """Whether n8n's Confluence block changes something as it is written. None for any other block,
-    or when the run picks what it does."""
+    """Whether a block that called Confluence changes something as it is written: n8n's own by its
+    operation, and HTTP Request by its method. None for any other block, or when the run picks
+    what it does."""
+    parameters = json_object(block.get("parameters"))
+    if block.get("type") == HTTP_REQUEST:
+        version = block.get("typeVersion") or 1
+        old = isinstance(version, int | float) and version < 3
+        method = parameters.get("requestMethod" if old else "method", "GET")
+        if not isinstance(method, str) or _expression(method):
+            return None
+        return method.upper() not in READS
     if block.get("type") != CONFLUENCE:
         return None
-    parameters = json_object(block.get("parameters"))
     resource = parameters.get("resource", "page")
     if not isinstance(resource, str) or _expression(resource):
         return None

@@ -111,6 +111,17 @@ async def test_the_warning_starts_14_days_before(sk: Lab, days: int, soon: bool)
         )
 
 
+async def test_a_day_that_passed_is_said_as_past_while_the_token_still_works(sk: Lab):
+    await ends_in(sk, 0)
+    async with sk.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.system_keys SET token_ends_on = %s", (in_days(sk, -2),)
+        )
+
+    [warned] = await home(sk)
+    assert (warned.state, warned.problem) == ("working", "The key’s end date has passed.")
+
+
 async def test_a_new_token_or_a_corrected_day_ends_the_warning(sk: Lab):
     token = a_token()
     await ends_in(sk, 5, token)
