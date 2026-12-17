@@ -14,6 +14,7 @@ from platform_api.monitoring import (
     MonthUsage,
     NotCounted,
     RanWorkflow,
+    SavedMonth,
     Tally,
     UsageNotRead,
 )
@@ -44,6 +45,24 @@ class Runs:
             raise self.error
         return {run_id: self.runs[run_id] for run_id in run_ids if run_id in self.runs}
 
+    async def workflows_called(
+        self, use_case_ids: Collection[UseCaseId]
+    ) -> Mapping[UseCaseId, RanWorkflow]:
+        return {w.use_case_id: w for w in self.runs.values() if w.use_case_id in use_case_ids}
+
+    async def use_cases_of(self, run_ids: Collection[RunId]) -> Mapping[RunId, UseCaseId]:
+        return {run: w.use_case_id for run, w in (await self.workflows_of(run_ids)).items()}
+
+
+class NothingSaved:
+    """No trace is old enough to go."""
+
+    async def until(self) -> datetime | None:
+        return None
+
+    async def month(self, month: date, next_month: date, since: date) -> SavedMonth:
+        return SavedMonth(None, None, {})
+
 
 RUNS = Runs({"run_1": RELEASES, "run_2": RELEASES, "run_9": LEAVERS})
 
@@ -71,7 +90,9 @@ def usage_of(
     environment: str | None = None,
     runs: Runs = RUNS,
 ) -> AiUsage:
-    return AiUsage(langfuse.reader(environment), runs, SINGAPORE, clock or MovingClock(NOW))
+    return AiUsage(
+        langfuse.reader(environment), NothingSaved(), runs, SINGAPORE, clock or MovingClock(NOW)
+    )
 
 
 async def counted(langfuse: FakeLangfuse, month: date | None = DEC) -> MonthUsage:
@@ -256,7 +277,10 @@ async def test_a_month_no_one_can_pick_is_refused_and_langfuse_is_not_asked(mont
     langfuse = FakeLangfuse([chat(at(4))])
     assert await usage_of(langfuse).month(month) == MonthNotOffered()
     assert langfuse.seen == []
-    assert await AiUsage(None, RUNS, SINGAPORE, MovingClock(NOW)).month(month) == MonthNotOffered()
+    assert (
+        await AiUsage(None, NothingSaved(), RUNS, SINGAPORE, MovingClock(NOW)).month(month)
+        == MonthNotOffered()
+    )
 
 
 async def test_a_year_back_is_the_oldest_month_to_pick():
@@ -355,7 +379,7 @@ async def test_langfuse_is_asked_for_no_text_and_no_person():
 
 
 async def test_with_langfuse_off_nothing_is_counted_and_it_says_so():
-    usage = AiUsage(None, RUNS, SINGAPORE, MovingClock(NOW))
+    usage = AiUsage(None, NothingSaved(), RUNS, SINGAPORE, MovingClock(NOW))
     assert await usage.month(DEC) == NotCounted()
 
 

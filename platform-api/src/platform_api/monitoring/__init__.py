@@ -85,12 +85,15 @@ from platform_api.monitoring.fix_events import (
     handed_back_words,
 )
 from platform_api.monitoring.langfuse_calls import LangfuseCalls, Tally
+from platform_api.monitoring.langfuse_traces import LangfuseTraces
 from platform_api.monitoring.log import ActivityLog, FixRefused
+from platform_api.monitoring.old_traces import OldTraces, old_traces_line
 from platform_api.monitoring.our_block_stops import (
     a_field_is_missing,
     missing_field_words,
     our_block_words,
 )
+from platform_api.monitoring.saved_usage import SavedDays, SavedMonth
 from platform_api.monitoring.source_stops import (
     NOTHING_READ_YET,
     REQUEST_LIMIT_SECONDS,
@@ -188,10 +191,12 @@ __all__ = [
     "LiveCheckStoppedData",
     "LangfuseCalls",
     "LangfuseScores",
+    "LangfuseTraces",
     "LegDispatchedData",
     "MonthNotOffered",
     "MonthUsage",
     "NoTraceScores",
+    "OldTraces",
     "PendingEvent",
     "RanWorkflow",
     "RealActor",
@@ -203,6 +208,8 @@ __all__ = [
     "RunRetriedData",
     "RunSkippedData",
     "RunSucceededData",
+    "SavedDays",
+    "SavedMonth",
     "SourceStop",
     "limited_words",
     "no_answer_in",
@@ -243,6 +250,7 @@ __all__ = [
     "fix_summary",
     "handed_back_words",
     "next_step",
+    "old_traces_line",
     "person_actor",
     "a_field_is_missing",
     "missing_field_words",

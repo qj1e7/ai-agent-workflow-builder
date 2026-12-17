@@ -168,7 +168,12 @@ class PlatformNumbers:
     async def _read(self) -> Recorded | None:
         try:
             async with self._state.db.transaction("orchestration") as uow:
-                return Recorded(await recorded_checks(uow), await run_numbers(uow))
+                return Recorded(
+                    await recorded_checks(
+                        uow, deletes_traces=self._state.settings.langfuse is not None
+                    ),
+                    await run_numbers(uow),
+                )
         except psycopg.Error as error:
             log.warning("the metrics page could not read PostgreSQL: %s", type(error).__name__)
             return None

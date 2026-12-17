@@ -296,6 +296,7 @@ CHECKS = {
     "workflows",
     "self_test",
     "key_sweep",
+    "old_traces",
     "postgresql",
     "sealing_key",
     "write_gateway",

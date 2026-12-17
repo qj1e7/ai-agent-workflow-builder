@@ -11,7 +11,7 @@ from platform_api.wiring import ai_calls_for
 from tests.declared import ALICE, BOB, CAROL, app_with, declared_status
 from tests.fake_langfuse import PUBLIC_KEY, SECRET_KEY, FakeLangfuse
 from tests.support import LOCAL_ENV, MovingClock, TestClient
-from tests.test_ai_usage import NOW, RUNS, SINGAPORE, chat, judged, step
+from tests.test_ai_usage import NOW, RUNS, SINGAPORE, NothingSaved, chat, judged, step
 from tests.test_builder_lifecycle import Lab, agent_workflow, lab, start_run
 
 __all__ = ["lab"]
@@ -21,7 +21,7 @@ PATH = "/api/v1/settings/ai-usage"
 
 def app_for(langfuse: LangfuseCalls | None) -> FastAPI:
     app = app_with()
-    app.state.ai_usage = AiUsage(langfuse, RUNS, SINGAPORE, MovingClock(NOW))
+    app.state.ai_usage = AiUsage(langfuse, NothingSaved(), RUNS, SINGAPORE, MovingClock(NOW))
     return app
 
 

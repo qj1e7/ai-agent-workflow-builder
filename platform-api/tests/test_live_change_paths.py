@@ -219,6 +219,7 @@ HTTP_CLIENTS: Final[dict[str, str]] = {
     "orchestration/agents.py": "the agent runtime",
     "orchestration/simulation_driver.py": "the simulation gateway",
     "monitoring/langfuse_calls.py": "Langfuse, at the address in the settings",
+    "monitoring/langfuse_traces.py": "Langfuse, at the address in the settings",
     "monitoring/traces.py": "LangSmith",
 }
 """Each module outside BUILDS_N8N_CLIENTS that builds a raw HTTP client, and what it reaches. None

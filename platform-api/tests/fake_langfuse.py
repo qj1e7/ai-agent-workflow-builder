@@ -1,26 +1,32 @@
-"""Langfuse's metrics route, over a list of calls. It groups, filters, limits and answers as its
+"""Langfuse's metrics route, over a list of calls, and its routes that list observations and delete
+traces. The metrics route groups, filters, limits and answers as its
 v2 API documents: the time range holds both its ends, a full page is the first rows, days are UTC
 days with a row for each day, whole numbers come as text, and a call with no price costs 0. Tokens
 come by kind, one row for each, as the traces name them."""
 
 import asyncio
+import itertools
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import httpx
 
-from platform_api.monitoring import LangfuseCalls
+from platform_api.monitoring import LangfuseCalls, LangfuseTraces
 
 PUBLIC_KEY = "pk-lf-not-real"
 SECRET_KEY = "-".join(("sk", "lf", "not", "real"))
 BASE_URL = "http://langfuse-web:3000"
+METRICS = "/api/public/v2/metrics"
 MOST_ROWS = 1000
 JUDGE = "langfuse-llm-as-a-judge"
 NO_TOKENS: Mapping[str, int] = {}
+SOME_PAGE = 2
+"""The observations a page holds here, so every list takes a few pages."""
+_ids = itertools.count(1)
 
 
 @dataclass(frozen=True)
@@ -36,6 +42,7 @@ class Call:
     level: str = "DEFAULT"
     environment: str = "default"
     type: str = "GENERATION"
+    trace_id: str = field(default_factory=lambda: f"trace_{next(_ids):04}")
 
     def dimension(self, name: str) -> str | None:
         return {
@@ -46,6 +53,11 @@ class Call:
             "environment": self.environment,
             "type": self.type,
         }[name]
+
+
+def _began(day: date, granularity: str) -> str:
+    assert granularity in ("day", "month")
+    return (day if granularity == "day" else day.replace(day=1)).isoformat()
 
 
 def _moment(text: str) -> datetime:
@@ -61,17 +73,32 @@ class FakeLangfuse:
     """Sent in place of the rows, for an answer that isn't what the docs promise."""
     seen: list[httpx.Request] = field(default_factory=list[httpx.Request])
     waits: asyncio.Event | None = None
+    deletes: list[list[str]] = field(default_factory=list[list[str]])
+    """The trace ids of each request to delete."""
+    deletes_late: bool = False
+    """Says yes to a deletion and keeps the traces, as Langfuse does for some minutes."""
+    on_request: Callable[[httpx.Request], None] = lambda _: None
 
     @property
     def queries(self) -> list[dict[str, Any]]:
-        return [json.loads(request.url.params["query"]) for request in self.seen]
+        return [
+            json.loads(request.url.params["query"])
+            for request in self.seen
+            if request.url.path == METRICS
+        ]
 
     def reader(self, environment: str | None = None) -> LangfuseCalls:
-        client = httpx.AsyncClient(transport=httpx.MockTransport(self.handle))
-        return LangfuseCalls(BASE_URL, PUBLIC_KEY, SECRET_KEY, environment, client)
+        return LangfuseCalls(BASE_URL, PUBLIC_KEY, SECRET_KEY, environment, self._client())
+
+    def traces(self) -> LangfuseTraces:
+        return LangfuseTraces(BASE_URL, PUBLIC_KEY, SECRET_KEY, self._client())
+
+    def _client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self.handle))
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
         self.seen.append(request)
+        self.on_request(request)
         if self.waits is not None:
             await self.waits.wait()
         if self.error is not None:
@@ -80,8 +107,49 @@ class FakeLangfuse:
             return httpx.Response(self.status, json={"message": "no"})
         if self.answer is not None:
             return httpx.Response(200, json=self.answer)
-        assert request.method == "GET" and request.url.path == "/api/public/v2/metrics"
+        if (request.method, request.url.path) == ("DELETE", "/api/public/traces"):
+            return self._delete(json.loads(request.content)["traceIds"])
+        assert request.method == "GET"
+        if request.url.path == "/api/public/v2/observations":
+            return httpx.Response(200, json=self._observations(request.url.params))
+        assert request.url.path == METRICS
         return httpx.Response(200, json={"data": self._rows(self.queries[-1])})
+
+    def _delete(self, trace_ids: list[str]) -> httpx.Response:
+        assert 1 <= len(trace_ids) <= 1000
+        self.deletes.append(trace_ids)
+        if not self.deletes_late:
+            self.calls = [call for call in self.calls if call.trace_id not in trace_ids]
+        return httpx.Response(200, json={"message": "Traces deleted successfully"})
+
+    def _observations(self, asked: httpx.QueryParams) -> dict[str, object]:
+        """Newest first. The cursor is the last one shown, and the page after the last full one
+        may be empty."""
+        assert asked["fields"] == "core", "no word of a trace is asked for"
+        assert 1 <= int(asked["limit"]) <= 1000
+        found = sorted(self.calls, key=lambda call: (call.at, call.trace_id), reverse=True)
+        if "fromStartTime" in asked:
+            found = [call for call in found if call.at >= _moment(asked["fromStartTime"])]
+        if "toStartTime" in asked:
+            found = [call for call in found if call.at < _moment(asked["toStartTime"])]
+        for one in json.loads(asked.get("filter", "[]")):
+            assert (one["type"], one["column"], one["operator"]) == (
+                "stringOptions",
+                "traceId",
+                "any of",
+            )
+            found = [call for call in found if call.trace_id in one["value"]]
+        if "cursor" in asked:
+            at, trace_id = asked["cursor"].split("|")
+            found = [call for call in found if (call.at, call.trace_id) < (_moment(at), trace_id)]
+        page = found[: min(int(asked["limit"]), SOME_PAGE)]
+        last = f"{page[-1].at.isoformat()}|{page[-1].trace_id}" if page else None
+        return {
+            "data": [
+                {"id": "o", "traceId": c.trace_id, "startTime": c.at.isoformat()} for c in page
+            ],
+            "meta": {} if last is None else {"cursor": last},
+        }
 
     def _rows(self, query: dict[str, Any]) -> list[dict[str, object]]:
         assert query["view"] == "observations"
@@ -96,10 +164,10 @@ class FakeLangfuse:
         start, end = _moment(query["fromTimestamp"]), _moment(query["toTimestamp"])
         groups: dict[tuple[str | None, ...], list[Call]] = {}
         if by_day:
-            assert query["timeDimension"] == {"granularity": "day"}
+            by = query["timeDimension"]["granularity"]
             day = start.astimezone(UTC).date()
             while day <= end.astimezone(UTC).date():
-                groups[(day.isoformat(), *(None for _ in dimensions))] = []
+                groups.setdefault((_began(day, by), *(None for _ in dimensions)), [])
                 day += timedelta(days=1)
         sums: dict[tuple[str | None, ...], int] = {}
         for call in self.calls:
@@ -112,7 +180,8 @@ class FakeLangfuse:
                 continue
             key = tuple(call.dimension(name) for name in dimensions)
             if by_day:
-                key = (call.at.astimezone(UTC).date().isoformat(), *key)
+                by = query["timeDimension"]["granularity"]
+                key = (_began(call.at.astimezone(UTC).date(), by), *key)
             groups.setdefault(key, []).append(call)
         if by_kind:
             assert dimensions[-1] == "usageType"
