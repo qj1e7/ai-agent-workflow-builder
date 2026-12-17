@@ -120,7 +120,13 @@ export class Backend {
       await this.post('bob', `/api/v1/deploy-approvals/${approvalId}/decisions`, { verdict: 'approve', digest }, undefined, [201])
     }
     await expect
-      .poll(async () => (await this.get<{ deploy: { state: string } | null }>(user, path)).deploy?.state, { message: `${made.use_case_id} is deployed to live`, timeout: 60_000 })
+      .poll(
+        async () => {
+          const { deploy } = await this.get<{ deploy: { state: string; words: string | null } | null }>(user, path)
+          return deploy?.words ? `${deploy.state}: ${deploy.words}` : deploy?.state
+        },
+        { message: `${made.use_case_id} is deployed to live`, timeout: 60_000 },
+      )
       .toBe('on')
     return made.use_case_id
   }
