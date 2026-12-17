@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agent_runtime.capped import MEGABYTE, OutOfTime, TooLarge, read_capped, time_left
 from agent_runtime.contract import Severity, Vulnerability, VulnerabilitySource
+from agent_runtime.request_cause import OutsideClient
 from agent_runtime.tags import parse_tag
 
 DEFAULT_OSV_BASE = "https://api.osv.dev"
@@ -141,7 +142,7 @@ class Score:
 class Osv:
     def __init__(self, base_url: str = DEFAULT_OSV_BASE, client: httpx.Client | None = None):
         self._base_url = base_url.rstrip("/")
-        self._client = client or httpx.Client(timeout=TIMEOUT_SECONDS)
+        self._client = client or OutsideClient(timeout=TIMEOUT_SECONDS)
 
     def query(self, ecosystem: str, name: str, version: str) -> Found:
         """The advisories on up to OSV_PAGES pages. Found.all_read is False when OSV had more."""
@@ -220,7 +221,7 @@ class Nvd:
         self._headers = {"User-Agent": USER_AGENT}
         if api_key:
             self._headers["apiKey"] = api_key
-        self._client = client or httpx.Client(timeout=TIMEOUT_SECONDS)
+        self._client = client or OutsideClient(timeout=TIMEOUT_SECONDS)
         self.pace = NvdPace.for_key(api_key)
 
     def score(self, cve: str) -> Score | None:
