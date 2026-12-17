@@ -46,7 +46,9 @@ from platform_api.builder.redeploys import DeployAgainView
 from platform_api.builder.simulation_views import UseCaseSimulationView
 from platform_api.builder.team_defaults_http import TeamDefaultIn, TeamDefaultsOut
 from platform_api.builder.what_changed import WhatChangedView
+from platform_api.contracts.decision_card_stories import decision_card_fixtures
 from platform_api.contracts.explain_stories import explain_fixtures
+from platform_api.decision_card import DecisionCard
 from platform_api.monitoring.agent_events import AgentEventPost
 from platform_api.monitoring.ai_usage_http import AiUsageOut
 from platform_api.monitoring.events import (
@@ -327,6 +329,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/home.alice.json": TypeAdapter(HomeOut),
     "builder/home.alice.declined-test.json": TypeAdapter(HomeOut),
     "builder/home.alice.question.json": TypeAdapter(HomeOut),
+    "builder/home.alice.no-answer.json": TypeAdapter(HomeOut),
     "builder/home.alice.live-check.json": TypeAdapter(HomeOut),
     "builder/home.day-one.json": TypeAdapter(HomeOut),
     "internal/step-responses.json": TypeAdapter(list[StepResponseOut]),
@@ -500,6 +503,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "by-risk",
             "deployed-reads",
             "too-few-approvers",
+            "nobody-else",
         )
     },
     "builder/drafted.answer.link.json": TypeAdapter(DraftAnswerIn),
@@ -547,6 +551,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/deploy-approval.you-were-first.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.withdrawn.json": TypeAdapter(DeployApprovalView),
     **{path: TypeAdapter(CodeWording) for path in explain_fixtures()},
+    **{path: TypeAdapter(DecisionCard) for path in decision_card_fixtures()},
 }
 
 

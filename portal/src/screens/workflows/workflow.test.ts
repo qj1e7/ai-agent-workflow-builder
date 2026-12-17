@@ -73,6 +73,7 @@ import {
   sentenceOf,
   stageOfRun,
   runWhen,
+  endsWhen,
   firstRunWhen,
   newestLiveRun,
   runsOf,
@@ -286,6 +287,16 @@ describe('a first run, as the set-up card says it', () => {
     expect(firstRunWhen('2026-11-05T01:00:00Z', NOW)).toBe('tomorrow, 9:00')
     expect(firstRunWhen('2026-11-09T01:00:00Z', NOW)).toBe('Monday, 9:00')
     expect(firstRunWhen('2026-11-20T01:00:00Z', NOW)).toBe('Fri 20 Nov, 9:00')
+  })
+})
+
+describe('when a request ends, as every page says it (ADR 0076)', () => {
+  it('says Tuesday at 16:00 for a request sent on Friday at 16:00', () => {
+    expect(endsWhen('2026-11-10T08:00:00Z', new Date('2026-11-06T08:00:00Z'))).toBe('Tuesday at 16:00')
+  })
+
+  it('says today, tomorrow, then the day', () => {
+    expect(['2026-11-04T09:00:00Z', '2026-11-05T01:00:00Z', '2026-11-20T01:00:00Z'].map((iso) => endsWhen(iso, NOW))).toEqual(['today at 17:00', 'tomorrow at 9:00', 'Fri 20 Nov at 9:00'])
   })
 })
 

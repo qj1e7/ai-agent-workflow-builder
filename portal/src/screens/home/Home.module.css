@@ -564,6 +564,31 @@
   }
 }
 
+/* A row with a button of its own: the button lies over the link's foot, lined up with the words, so the rest of the row still opens the item. */
+.dismissible {
+  --words-at: 32px;
+  display: grid;
+}
+
+.dismissible > .need,
+.dismissible > button {
+  grid-area: 1 / 1;
+}
+
+.dismissible > .need {
+  padding-bottom: calc(32px + 2 * var(--space-3));
+}
+
+.dismissible > button {
+  z-index: 1;
+  place-self: end start;
+  margin: 0 0 var(--space-3) var(--words-at);
+}
+
+.tiles .dismissible {
+  --words-at: calc(var(--space-5) + 36px + var(--space-3));
+}
+
 .mark {
   display: grid;
   place-items: center;

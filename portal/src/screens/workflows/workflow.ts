@@ -204,7 +204,7 @@ export function lastRunWords({ last_run: last }: Pick<UseCaseView, 'last_run'>, 
   return `${lineWhen(lastRunAt(last), now)}: ${lastRunWhat(last, nameOf, room)}`
 }
 
-export { firstRunWhen, formatterFactory, lineWhen, nextRunAt, runWhen, timesZone } from './times'
+export { endsWhen, firstRunWhen, formatterFactory, lineWhen, nextRunAt, runWhen, timesZone } from './times'
 
 /** When the workflow runs next, while its schedule will start a run. Null while it is paused, held or has no schedule. */
 export function nextRunOf(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'> | undefined): NextRun | null {
