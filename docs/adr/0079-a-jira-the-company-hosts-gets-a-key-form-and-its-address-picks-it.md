@@ -42,7 +42,7 @@ All of it has run only against the practice Jira and samples from Atlassian's do
 
 Read from the block in the pinned n8n 2.42.6, and from [Atlassian's docs for Jira 9.12][at-912].
 
-All three can take the token: Jira, the Jira tool an agent uses, and Jira Trigger. The platform now puts the key on all three and sets their version. Before, it did that for the Jira block alone. Jira Trigger makes a webhook, which [Jira lets only its administrators do][at-hooks], so it needs a token of one.
+All three can take the token: Jira, the Jira tool an agent uses, and Jira Trigger. The platform now puts the key on all three and sets their version. Before, it did that for the Jira block alone. The safety checker asks the same of all three as before. Jira Trigger makes a webhook, which [Jira lets only its administrators do][at-hooks], so it needs a token of one.
 
 Five things the Jira block offers don't work there:
 
