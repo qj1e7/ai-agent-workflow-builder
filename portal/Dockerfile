@@ -17,11 +17,13 @@ ENV PORTAL_MODE=live \
     PORTAL_CSP_AUTH=""
 COPY portal/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY portal/nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY portal/nginx/metrics.conf portal/nginx/metrics.js /etc/nginx/portal/
 COPY --chmod=755 portal/nginx/16-portal-auth.envsh /docker-entrypoint.d/
 COPY --from=build /repo/portal/dist /usr/share/nginx/html
 # The entrypoint renders templates into conf.d as the running user, so that folder must be writable.
 RUN rm -f /etc/nginx/conf.d/default.conf && chown nginx:nginx /etc/nginx/conf.d
 USER nginx
+# 8080 for everyone, and 9464 for Prometheus alone when WAB_METRICS_KEY is set (nginx/metrics.conf).
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
