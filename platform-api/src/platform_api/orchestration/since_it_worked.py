@@ -251,7 +251,7 @@ def _saved(row: Mapping[str, Any], renewals: Mapping[datetime, PostsKind]) -> Sa
         case LineKind.KEY_ADDED | LineKind.SIGN_IN_ADDED:
             moved = Repointed(_NOT_SAID, PointsTo.read(said["now"]))
             return ConnectionSaved(_SAID[said["system"]], (), by, at, moved)
-        case LineKind.SIGN_IN_REFUSED:
+        case LineKind.SIGN_IN_REFUSED | LineKind.SIGN_IN_APP_SET_UP | LineKind.SIGN_IN_APP_CHANGED:
             return None
         case LineKind.SIGN_IN_ENDED:
             return SaveNotRead(_SAID[said["system"]], by, at)

@@ -22,7 +22,7 @@ from platform_api.builder.deploys import (
 )
 from platform_api.builder.layout import lay_out
 from platform_api.builder.sweep import what_moved
-from platform_api.builder.tell_records import DeployTellRecords
+from platform_api.builder.tell_records import DeployTellRecords, would_pause_at
 from platform_api.db import Database, json
 from platform_api.orchestration import FlowMark, TellFlowConnected
 from platform_api.shared import TEAM_TIME_ZONE, UserId
@@ -261,6 +261,23 @@ async def test_a_different_flow_would_pause_each_live_workflow_that_goes_by_anot
 
     assert await records.would_pause(A) == 0, "the same flow again pauses nothing"
     assert await records.would_pause(B) == 2, "uc_a and uc_none go by flow A, uc_later by the next"
+
+
+async def test_a_system_moved_to_another_account_would_pause_each_live_workflow_that_names_it(
+    db: Database, postgres: PostgresUrls
+):
+    site = "https://codesparks.atlassian.net"
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        for id_, system, account in (
+            ("uc_one", "Confluence", "bot-1"),
+            ("uc_two", "Confluence", "bot-2"),
+            ("uc_jira", "Jira", "bot-1"),
+        ):
+            place = {"system": system, "address": site, "account": account}
+            _tell_deployed(conn, id_, [place], AT)
+
+    assert await would_pause_at(db, SystemPlace("Confluence", site, "bot-1")) == 1
+    assert await would_pause_at(db, SystemPlace("Confluence", site, "bot-3")) == 2
 
 
 def test_whoever_connected_the_flow_a_record_that_named_none_goes_by_is_a_party():

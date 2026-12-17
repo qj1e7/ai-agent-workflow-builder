@@ -1988,6 +1988,62 @@ def test_safety_a_downgrade_below_orchestration_migration_0053_keeps_who_downloa
             )
 
 
+def test_orchestration_migration_0063_keeps_a_sign_in_s_secret_only_where_its_state_needs_it(
+    postgres: PostgresUrls,
+):
+    made = (
+        "INSERT INTO orchestration.sign_in_attempts (state_hash, provider, system, address,"
+        " started_by, state, sealed, ends_at) VALUES ('h', 'atlassian', 'confluence',"
+        " 'https://codesparks.atlassian.net', 'alice', %s, %s, now())"
+    )
+    there = (
+        "SELECT to_regclass('orchestration.sign_in_attempts') IS NOT NULL,"
+        " to_regclass('orchestration.sign_in_apps') IS NOT NULL"
+    )
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            for state, sealed in (("open", None), ("asking", None), ("finishing", "x")):
+                with pytest.raises(psycopg.errors.CheckViolation):
+                    conn.execute(made, (state, sealed))
+            conn.execute(made, ("open", "x"))
+            downgrade("orchestration", postgres.owner, "0062")
+            assert conn.execute(there).fetchone() == (False, False)
+            upgrade("orchestration", postgres.owner)
+            assert conn.execute(there).fetchone() == (True, True)
+            rows = conn.execute("SELECT count(*) FROM orchestration.sign_in_attempts").fetchone()
+            assert rows == (0,)
+        finally:
+            upgrade("orchestration", postgres.owner)
+
+
+def test_orchestration_migration_0064_keeps_a_sign_in_and_tells_it_from_the_next(
+    postgres: PostgresUrls,
+):
+    read = "SELECT sealed, sign_in_id, renewing_at FROM orchestration.system_sign_ins"
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("orchestration", postgres.owner, "0063")
+            conn.execute(
+                "INSERT INTO orchestration.system_keys (id, system, kind, checked_at, source,"
+                " added_at) VALUES ('wab-s-x', 'confluence', 'confluenceCloudOAuth2Api', now(),"
+                " 'sign_in', now())"
+            )
+            conn.execute(
+                "INSERT INTO orchestration.system_sign_ins (key_id, sealed, scopes, token_sealed,"
+                " token_got_at, token_ends_at) VALUES ('wab-s-x', 's', '{}', 't', now(), now())"
+            )
+            upgrade("orchestration", postgres.owner)
+            row = conn.execute(read).fetchone()
+            assert row is not None and (row[0], row[2]) == ("s", None) and row[1]
+            downgrade("orchestration", postgres.owner, "0063")
+            kept = conn.execute("SELECT sealed FROM orchestration.system_sign_ins").fetchall()
+            assert kept == [("s",)]
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.system_sign_ins")
+            conn.execute("DELETE FROM orchestration.system_keys")
+
+
 def test_builder_migration_0068_gives_a_level_to_what_was_high_and_lets_only_reads_go_unasked(
     postgres: PostgresUrls,
 ):

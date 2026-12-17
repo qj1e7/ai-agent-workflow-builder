@@ -89,7 +89,9 @@ from platform_api.orchestration.sign_ins import (
     SignedIn,
     SignIns,
     Token,
+    Way,
     can,
+    way_of,
 )
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
@@ -281,12 +283,11 @@ class Putting:
 
 @dataclass(frozen=True)
 class SigningIn:
-    """A service account for a system that signs in, as the form gave it (ADR 0071)."""
+    """A sign-in an Admin makes to a system (ADR 0071)."""
 
     system: str
     name: str
     kind: str
-    who: ServiceAccount
     address: str
     by: str
     by_real: UserId | None = None
@@ -295,6 +296,23 @@ class SigningIn:
 @dataclass(frozen=True)
 class Put:
     tested: Tested
+
+
+@dataclass(frozen=True)
+class Once:
+    """What a save of a person's sign-in also needs, in the one transaction that saves it."""
+
+    replaces: PointsTo | None
+    """Where the system pointed when the Admin said yes to moving it."""
+    use_up: Callable[[UnitOfWork], Awaitable[bool]]
+    """Ends the attempt it comes from. False when that attempt is gone already."""
+
+
+@dataclass(frozen=True)
+class Moves:
+    """The save would move the system from `was`, and the Admin hasn't said yes to that."""
+
+    was: PointsTo
 
 
 @dataclass(frozen=True)
@@ -325,7 +343,7 @@ _ROW = (
 )
 _SIGN_INS = (
     "SELECT k.id, k.system, k.address, k.account, k.account_name, k.state, k.state_words,"
-    " k.checked_at, k.tested_at, s.sealed AS signs_in_with"
+    " k.checked_at, k.tested_at, s.sealed AS signs_in_with, s.sign_in_id, s.renewing_at"
     " FROM orchestration.system_keys k"
     " JOIN orchestration.system_sign_ins s ON s.key_id = k.id"
 )
@@ -407,6 +425,10 @@ class PlatformKeys:
         connects (`VettedTransport`)."""
         self._addresses = addresses
         self._sign_ins = SignIns(db, vault, outside)
+
+    @property
+    def sign_ins(self) -> SignIns:
+        return self._sign_ins
 
     async def close(self) -> None:
         await self._outside.aclose()
@@ -610,25 +632,38 @@ class PlatformKeys:
         log.info("an Operator %s %s's key in n8n", verb, putting.name)
         return Put(tried)
 
-    async def sign_in(self, signing: SigningIn) -> Put:
+    async def sign_in(self, signing: SigningIn, who: ServiceAccount) -> Put:
         """A service account for a system that signs in, tested first, with nothing kept until it
         passes. Atlassian is asked before the key lock is taken, so a slow answer keeps no other
         key work waiting."""
         if self._api is None or self._vault is None:
             return Put(CANT_KEEP_SIGN_IN)
-        signed = await self._sign_ins.connect(signing.who, signing.address)
+        signed = await self._sign_ins.connect(who, signing.address)
         if not isinstance(signed, SignedIn):
             if isinstance(signed, NotPassed):
-                await self._sign_in_refused(signing)
+                await self.sign_in_refused(signing, sign_ins.BY_SERVICE_ACCOUNT)
             return Put(signed)
+        kept = await self.keep_signed_in(signing, signed)
+        assert isinstance(kept, Passed | TryLater)
+        return Put(kept)
+
+    async def keep_signed_in(
+        self, signing: SigningIn, signed: SignedIn, once: Once | None = None
+    ) -> Passed | NotPassed | TryLater | Moves | None:
+        """Puts a sign-in that passed its test in use, and lends n8n its token. None when the
+        attempt it comes from ended meanwhile."""
+        if self._api is None or self._vault is None:
+            return CANT_KEEP_SIGN_IN
         try:
             async with self._holding() as held:
-                key = await self._keep_sign_in(held, signing, signed)
-                await self._lend_now(held, key)
+                kept = await self._keep_sign_in(held, signing, signed, once)
+                if not isinstance(kept, str):
+                    return kept
+                await self._lend_now(held, kept)
         except LockLost:
-            return Put(TryLater(NOTHING_CHANGED))
-        log.info("an Admin connected %s with a service account", signing.name)
-        return Put(Passed(signed.found.words, signed.found.account))
+            return TryLater(NOTHING_CHANGED)
+        log.info("an Admin connected %s %s", signing.name, way_of(signed.who).said)
+        return Passed(signed.found.words, signed.found.account)
 
     async def _lend_now(self, held: _Held, key: str) -> None:
         """Lends a sign-in just saved its token, so n8n needn't wait for the next sweep."""
@@ -642,7 +677,9 @@ class PlatformKeys:
         except (N8nError, httpx.HTTPError, LockLost) as error:
             log.warning("n8n is lent key %s at the next sweep: %s", key, answered(error))
 
-    async def _keep_sign_in(self, held: _Held, signing: SigningIn, signed: SignedIn) -> str:
+    async def _keep_sign_in(
+        self, held: _Held, signing: SigningIn, signed: SignedIn, once: Once | None
+    ) -> str | NotPassed | Moves | None:
         async with held.transaction() as uow:
             row = await (
                 await uow.conn.execute(
@@ -655,9 +692,10 @@ class PlatformKeys:
                 )
             ).fetchone()
             key = key_id() if row is None else row["id"]
-            client = signed.who.client_id
+            client = signed.who.client_id if isinstance(signed.who, ServiceAccount) else None
             told = signed.found.account
-            whose = told or Account(client)
+            # A person's sign-in is never kept without its account (`SignIns.swap`).
+            whose = told or Account(cast(str, client))
             lent = False
             if row is not None and row["source"] == "sign_in" and row["address"] == signing.address:
                 if self._sign_ins.client_of(row["signs_in_with"]) == client:
@@ -665,6 +703,18 @@ class PlatformKeys:
                 # Another account's token goes with its key, so n8n never holds it under this
                 # record.
                 lent = row["account"] == whose.id
+            if once is not None:
+                was = None if row is None else _points_to(row)
+                moved = was is not None and was != PointsTo(signing.address, whose.id)
+                if was is not None and moved and was != once.replaces:
+                    return Moves(was)
+                # Pausing the workflows that change pages is build step 11, so until then a
+                # sign-in that can do less never takes the place of one that can do more.
+                had = () if row is None or moved else row["scopes"] or ()
+                if CHANGES in had and CHANGES not in signed.found.scopes:
+                    return NotPassed(sign_ins.LESS_ACCESS)
+                if not await once.use_up(uow):
+                    return None
             keeping = _Keeping(
                 "sign_in",
                 signing.kind,
@@ -685,7 +735,7 @@ class PlatformKeys:
             await _keep(uow, key, signing.system, keeping)
             await self._sign_ins.keep(uow, key, signed)
             now = PointsTo(signing.address, whose.id, whose.name).words
-            access = signed_in_to(can(signed.found.scopes))
+            access = signed_in_to(way_of(signed.who).said, can(signed.found.scopes))
             if row is None:
                 line = systems_line(
                     LineKind.SIGN_IN_ADDED, system=signing.name, now=now, access=access
@@ -694,8 +744,12 @@ class PlatformKeys:
                 line = systems_line(
                     LineKind.SIGN_IN_RENEWED,
                     system=signing.name,
-                    was=PointsTo(row["address"], row["account"], row["account_name"]).words,
-                    had="" if row["scopes"] is None else signed_in_to(can(row["scopes"])),
+                    was=_points_to(row).words,
+                    had=""
+                    if row["scopes"] is None
+                    else signed_in_to(
+                        self._sign_ins.way_kept(row["signs_in_with"]).said, can(row["scopes"])
+                    ),
                     now=now,
                     access=access,
                 )
@@ -704,9 +758,11 @@ class PlatformKeys:
             )
         return key
 
-    async def _sign_in_refused(self, signing: SigningIn) -> None:
+    async def sign_in_refused(self, signing: SigningIn, way: Way) -> None:
         """The line names no client ID, as a secret may have been pasted there by mistake."""
-        line = systems_line(LineKind.SIGN_IN_REFUSED, system=signing.name, now=signing.address)
+        line = systems_line(
+            LineKind.SIGN_IN_REFUSED, system=signing.name, now=signing.address, way=way.said
+        )
         async with self._db.transaction("orchestration") as uow:
             await _history.record_systems_change(
                 uow, UserId(signing.by), line, changed_by_real=signing.by_real
@@ -719,7 +775,10 @@ class PlatformKeys:
         async with self._db.connection("orchestration") as conn:
             rows = await (await conn.execute(_SIGN_INS)).fetchall()
         for row in rows:
-            again = self._db.clock() - row["checked_at"] >= TEST_AGAIN
+            # A renewal that brought no answer is asked about again while it still can be.
+            again = (
+                row["renewing_at"] is not None or self._db.clock() - row["checked_at"] >= TEST_AGAIN
+            )
             if self._due(row) or (row["state"] == "not_working" and again):
                 await self._test_sign_in(row)
                 continue
@@ -734,7 +793,11 @@ class PlatformKeys:
         if token is None:
             return TryLater(NOTHING_CHANGED)
         found = (
-            await self._sign_ins.test(token, row["address"]) if isinstance(token, Token) else token
+            await self._sign_ins.test(
+                token, row["address"], self._sign_ins.way_kept(row["signs_in_with"])
+            )
+            if isinstance(token, Token)
+            else token
         )
         if not isinstance(found, Found):
             return await self._found(row, found)
@@ -758,7 +821,7 @@ class PlatformKeys:
                 "UPDATE orchestration.system_keys SET checked_at = %s, state = %s,"
                 " state_words = %s, tested_at = %s, account = %s, account_name = %s"
                 " WHERE id = %s AND EXISTS (SELECT 1 FROM orchestration.system_sign_ins"
-                " WHERE key_id = system_keys.id AND sealed = %s)",
+                " WHERE key_id = system_keys.id AND sign_in_id = %s)",
                 (
                     uow.now,
                     *(state or (row["state"], row["state_words"])),
@@ -766,7 +829,7 @@ class PlatformKeys:
                     whose.id,
                     whose.name,
                     row["id"],
-                    row["signs_in_with"],
+                    row["sign_in_id"],
                 ),
             )
             if was is None or kept.rowcount == 0:
@@ -777,9 +840,11 @@ class PlatformKeys:
                     (site_id, row["id"]),
                 )
             if isinstance(tested, NotPassed) and was["state"] == "working":
-                now = PointsTo(row["address"], row["account"], row["account_name"]).words
                 line = systems_line(
-                    LineKind.SIGN_IN_ENDED, system=name_in_n8n(row["system"]), now=now
+                    LineKind.SIGN_IN_ENDED,
+                    system=name_in_n8n(row["system"]),
+                    now=_points_to(row).words,
+                    way=self._sign_ins.way_kept(row["signs_in_with"]).said,
                 )
                 await _history.record_systems_change(uow, DEPLOY, line, changed_by_real=None)
         return tested
@@ -1444,6 +1509,10 @@ async def _keep(uow: UnitOfWork, key: str, system: str, keeping: _Keeping) -> No
             None if keeping.ends is None else keeping.ends.on,
         ),
     )
+
+
+def _points_to(row: Mapping[str, Any]) -> PointsTo:
+    return PointsTo(row["address"], row["account"], row["account_name"])
 
 
 def _same_account(row: Mapping[str, Any], client: str | None, told: Account | None) -> Account:

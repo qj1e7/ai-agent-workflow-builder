@@ -134,9 +134,9 @@ async def copies(postgres: PostgresUrls, db: Database) -> AsyncIterator[Copies]:
         await opened.close()
 
 
-def signing(stand_in: FakeAtlassian) -> SigningIn:
+def signing(stand_in: FakeAtlassian) -> tuple[SigningIn, ServiceAccount]:
     who = ServiceAccount(stand_in.client_id, stand_in.client_secret)
-    return SigningIn("confluence", "Confluence", KIND, who, SITE, "alice")
+    return SigningIn("confluence", "Confluence", KIND, SITE, "alice"), who
 
 
 def after_replace(
@@ -161,7 +161,7 @@ async def test_the_other_copy_s_sweep_waits_while_one_lends(
     stand_in = FakeAtlassian()
     copies.outside.answer = stand_in.answer
     lending, sweeping = await copies.another(), await copies.another()
-    await lending.sign_in(signing(stand_in))
+    await lending.sign_in(*signing(stand_in))
     await time_passes(db, timedelta(minutes=31))
     await lending.sweep()
     sweeps: list[asyncio.Task[Any]] = []
@@ -183,7 +183,7 @@ async def test_a_lend_never_waits_for_a_copy_that_asks_atlassian(copies: Copies,
     stand_in = FakeAtlassian()
     copies.outside.answer = stand_in.answer
     asking, lending = await copies.another(), await copies.another()
-    await asking.sign_in(signing(stand_in))
+    await asking.sign_in(*signing(stand_in))
     await time_passes(db, timedelta(minutes=31))
 
     async def the_other_lends_meanwhile(request: httpx.Request) -> httpx.Response:
@@ -208,7 +208,7 @@ async def test_a_copy_that_stops_before_it_records_the_token_is_put_right_by_the
     stand_in = FakeAtlassian()
     copies.outside.answer = stand_in.answer
     stopping, sweeping = await copies.another(), await copies.another()
-    await stopping.sign_in(signing(stand_in))
+    await stopping.sign_in(*signing(stand_in))
     [key] = copies.n8n.credentials
     await time_passes(db, timedelta(minutes=31))
     await stopping.sweep()

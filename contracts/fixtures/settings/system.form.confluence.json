@@ -45,7 +45,8 @@
           "choices": [],
           "shown_when": []
         }
-      ]
+      ],
+      "signs_in": null
     },
     {
       "at": null,
@@ -108,7 +109,8 @@
             }
           ]
         }
-      ]
+      ],
+      "signs_in": null
     }
   ]
 }

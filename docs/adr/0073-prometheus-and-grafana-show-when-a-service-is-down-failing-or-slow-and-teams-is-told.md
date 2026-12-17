@@ -115,8 +115,8 @@ A Prometheus that has stopped asking is harder to see. We tried that too. It sti
 
 One dashboard for each service shows whether it is up, its requests, errors, times and memory. The fifth shows workflow runs in the last 24 hours: how many started, how each one stands, how many asked an Approver, and how many wait now. They are JSON files in git and can't be saved over in Grafana. A change is a pull request.
 
-- **On Azure, Grafana signs people in with Entra ID,** which the open source edition includes ([Entra ID][graf-entra]). It gets its own Entra app, as Langfuse has, with assignment required and only the team's group. Password sign-in and the built-in admin are off. The team are Editors, because a Viewer can't silence an alert.
-- **An address list can narrow it further,** as ADR 0034 does for n8n's editor. We recommend setting it. Grafana's own metrics page is turned off, because it has no lock either.
+- **On Azure, Grafana signs people in with Entra ID,** which the open source edition includes ([Entra ID][graf-entra]). It gets its own Entra app, as Langfuse has, with assignment required and only the team's group. Grafana also refuses anyone without a role on that app, so a missed setting in Entra ID doesn't let the whole tenant in. Password sign-in and the built-in admin are off. The team are Editors, because a Viewer can't silence an alert.
+- **Only the addresses on a list can reach it.** With no list, Grafana stays closed to the internet, as Langfuse does. Step 5 made this stricter than our first choice, which only recommended a list. Grafana's own metrics page is turned off, because it has no lock either.
 - **On a laptop** it is on localhost only, with a password from `deploy/make-env.sh`.
 - **The Portal never shows or calls Grafana.** It stays the product for support staff.
 
@@ -133,7 +133,7 @@ One dashboard for each service shows whether it is up, its requests, errors, tim
 | Grafana, or the whole app | An Azure Monitor alert on the app's replica count sends an email, as the Langfuse VM's alerts do |
 | The Teams flow | Nobody. Grafana shows the failed post on its own page. So sending a test alert is a step each time the environment is brought up |
 
-Azure's docs don't say whether a stopped app reports zero replicas or nothing. If it reports nothing, this alert reads the environment's system log instead. Step 6 below finds out before anyone relies on it. Both containers also get a health check, so Azure restarts one that hangs.
+Azure's docs don't say whether a stopped app reports zero replicas or nothing. If it reports nothing, this alert reads the environment's system log instead. Step 6 below finds out before anyone relies on it. Azure checks Grafana and restarts it if it hangs. It can't check Prometheus, because Azure's checks don't reach localhost, and opening its port would let others read it. Azure still restarts a Prometheus that exits, and Grafana posts Prometheus down for one that hangs.
 
 ### 7. DevNet
 

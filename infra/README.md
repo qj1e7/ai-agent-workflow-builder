@@ -28,6 +28,7 @@ One environment, `dev`, in the resource group `rg-wab-dev`. The region is Southe
 | Container Apps Job | `bootstrap` | Migrations again, which finds nothing to do on Azure, then n8n owner, workflow load and lint. Runs on every deploy |
 | Managed identities | `id-<app>-wab-dev`, one per app and job | AcrPull on the registry, and Key Vault Secrets User on each secret it reads. platform-api's also has Cosmos DB's built-in Data Contributor role on the `activity` database |
 | Langfuse VM and its parts | `vm-langfuse-wab-dev` and others | Only while `langfuse_enabled` is `true`. Off by default ([Langfuse](#langfuse)) |
+| Prometheus and Grafana | `service-health` and its alert | Only while `service_health_enabled` is `true`. Off by default ([Service health](#service-health)) |
 | The simulation n8n and its parts | `cae-wab-dev-sim`, `sim-n8n` and others | Only while `enable_simulation` is `true`. Off by default ([The simulation n8n](#the-simulation-n8n)) |
 
 PostgreSQL 17 matches Compose and is listed as supported in [Azure's version list](https://learn.microsoft.com/en-us/azure/postgresql/configure-maintain/concepts-supported-versions). The first deploy created it in East Asia without trouble, and the code kept `17` (31 Oct 2026, run 41185568874). Southeast Asia was not tried, because the subscription's policy refuses it. If a later region says it has no 17, set `version = "16"` in `modules/postgres/main.tf`.
@@ -50,6 +51,7 @@ infra/
     container_app/     one Container App
     container_app_job/ one Container Apps Job
     langfuse_vm/       the Langfuse VM, its network, storage, alerts and compose file (ADR 0050)
+    service_health/    Prometheus and Grafana in one app, and the email when they are down (ADR 0073)
   sql/db-init.sql      the role setup that the db-init job runs
   sql/db-init-langfuse.sql  Langfuse's role, added to the db-init job only while Langfuse is on
   sql/db-init-simulation.sql  the simulation's two databases, which its own db-init job makes first
@@ -274,6 +276,89 @@ The offline checks cannot show these. Langfuse has never been applied, so all ar
 - `az vm run-command invoke` works for the deploy identity, and `Perf` in the Log Analytics workspace gets the root disk's `% Used Space` every 5 minutes.
 - The VM's peak memory under `docker stats` stays under 6 GiB. ADR 0050 moves it to `Standard_B4as_v2` if not.
 
+## Service health
+
+[ADR 0073](../docs/adr/0073-prometheus-and-grafana-show-when-a-service-is-down-failing-or-slow-and-teams-is-told.md) uses Prometheus and Grafana to say when platform-api, agent-runtime, n8n or the Portal is down, failing or slow. **It is off.** `service_health_enabled` defaults to `false`. Then plan makes nothing for it, no app opens its metrics port, and agent-runtime and the Portal still sleep. **Nobody turns it on before the team lead says yes to the cost.**
+
+### What it creates
+
+- **One app, `service-health`,** with exactly one copy. It holds Prometheus and Grafana, each with 0.25 vCPU and 512 MiB.
+- **Two images of our own,** which the deploy builds from `deploy/service-health/`. A laptop builds the same two. So the alert rules, the dashboards and the Teams words are the same files, with no copy here. The tag is the folder's git hash, so a deploy that doesn't change the folder doesn't restart the app.
+- **Port 9464 on the four apps,** open only inside the environment. Each app asks for a key there.
+- **Two keys,** which Terraform makes. `wab-n8n-metrics-key` opens n8n's page alone. `wab-metrics-key` opens the other three. Like our other made keys, they are in Key Vault and in the Terraform state.
+- **Two secrets a person sets in Key Vault,** so their values are never in the state: `grafana-entra-client-secret` and `service-alerts-webhook-url`.
+- **One email alert.** Azure sends it when the app runs no copy for 5 minutes, because Grafana can't say that Grafana is down.
+- **One copy of agent-runtime and the Portal that stays awake.** Prometheus can't tell asleep from down.
+
+Prometheus listens only inside its own app, so it has no address at all. Grafana takes Entra ID sign-in only, from our tenant, and only from a person with a role on Grafana's Entra app. It opens to the internet only for the addresses in `SERVICE_HEALTH_ALLOWED_IPS`. With no list, nobody outside can reach it, as with Langfuse, and alerts still go to Teams.
+
+Prometheus keeps 15 days or 500 MB of numbers, but only as long as Azure keeps the same copy of the app. A change to the app, or Azure moving it, empties them. It also drops any silence set by hand in Grafana, so a silenced alert can post again.
+
+### Cost
+
+**About USD 71 to 110 a month while it is on, and USD 0 while it is off.** This is an estimate from ADR 0073, at Southeast Asia list prices fetched on 17 Dec 2026, for a month of running all the time. A day is about USD 2.30 to 3.60.
+
+| Part | USD a month |
+|---|---|
+| The `service-health` app, 0.5 vCPU and 1 GiB | about 55 |
+| agent-runtime and the Portal kept awake | 16 to 55 |
+| The email alert | 0 |
+
+Azure for Students gives USD 100 a year, so turn it on only for test weeks and demos. Half the size would save about USD 28 a month. A day of real use must first show that it is enough.
+
+### How the team lead turns it on
+
+1. **Make the Entra app.** In the Entra admin center, register a web app named Grafana in the tenant of `OIDC_ISSUER`.
+   1. Under App roles, add a role for users with the value `Editor`.
+   2. Under Enterprise applications, open Grafana and set Assignment required to Yes.
+   3. Give the team's group, or each teammate, the role Editor. Grafana refuses anyone without it.
+   4. Create a client secret and keep its value for step 5.
+2. **Make the Teams flow.** In the channel of whoever runs the platform, add a Workflows flow that posts a card when it gets a webhook request. Copy its address. Use a flow that does nothing else, and never the approval requests channel.
+3. **Set the values in GitHub,** under Settings, Environments, `azure-dev`.
+
+   | Name | Kind | Value |
+   |---|---|---|
+   | `SERVICE_HEALTH_ENABLED` | Variable | `true` |
+   | `SERVICE_HEALTH_ENTRA_CLIENT_ID` | Secret | The Application (client) ID from step 1 |
+   | `SERVICE_HEALTH_ALERT_EMAIL` | Secret | The email Azure writes to when Grafana itself is down |
+   | `SERVICE_HEALTH_ALLOWED_IPS` | Secret | The team's public addresses, separated by commas |
+
+4. **Deploy.** Open Actions, `deploy`, and press Run workflow. Leave `allow_destroy` off. If the deploy stops and lists something it would destroy, don't tick the box. Ask first. The run summary prints Grafana's address.
+5. **Put the two secrets in Key Vault.** Your account needs the role Key Vault Secrets Officer on the vault. Copy a value, then run the command for it. `pbpaste` keeps it out of the shell's history.
+
+   ```sh
+   az keyvault secret set --vault-name kv-wab-dev-<suffix> --name grafana-entra-client-secret --value "$(pbpaste)" --output none
+   az keyvault secret set --vault-name kv-wab-dev-<suffix> --name service-alerts-webhook-url --value "$(pbpaste)" --output none
+   ```
+
+6. **Add the redirect address** to the Entra app: Grafana's address plus `/login/azuread`.
+7. **Wait up to 30 minutes.** Azure reads the new secrets and restarts the app by itself.
+
+### How to see that it works
+
+1. Open Grafana's address and sign in. The folder Service health has five dashboards. Each service shows as up.
+2. Open the address from a phone on mobile data. Azure must refuse it.
+3. Under Alerting, Contact points, send a test to Service alerts in Teams. Do this each time the environment is brought up, because nobody is told when the Teams flow breaks.
+4. Stop agent-runtime in the Azure portal. Teams gets one Service down post within about 4 minutes. Start it again, and one Back to normal post comes.
+5. Stop `service-health` itself. The email comes within about 10 minutes. Start it again.
+
+### How to turn it off
+
+Set `SERVICE_HEALTH_ENABLED` to `false` and run the deploy. It stops and lists what it would destroy. Check that the list holds only `module.service_health`, `random_password.service_health`, the four Key Vault secrets above, the four apps' roles on the two keys, and the `internal_ports` of agent-runtime and the Portal. Then run it again with `allow_destroy` ticked.
+
+**What is lost:** every number and graph, and any silence set in Grafana. Nobody is told any more when a service stops. Workflows, runs, approvals and the activity log are untouched. The alert rules and dashboards stay in git. The cost stops, and agent-runtime and the Portal sleep again. Before you turn it on again, check both secrets from step 5, because they may be back to `set-by-a-person`.
+
+### What only a real Azure can show
+
+Service health has never been applied, so all of these are open.
+
+- The role Editor signs a person in, and a person without it is refused. A laptop showed only that Grafana sends people to the right Entra page and refuses passwords.
+- Prometheus reaches the four apps by name on port 9464, and nothing outside does.
+- Both images can write to their temporary disks.
+- The email comes. Azure's docs don't say whether a stopped app reports zero copies or nothing. If no email comes, the alert must read the environment's system log instead.
+- Teams draws the card in full.
+- A day at this size, which decides whether half is enough.
+
 ## The simulation n8n
 
 [ADR 0054](../docs/adr/0054-simulation-mode-tries-each-workflow-on-mock-systems-in-a-separate-n8n-before-the-real-test-run.md) tries each workflow version against mock systems in a second n8n, before its test run. **On Azure it is off.** `enable_simulation` defaults to `false`, and then Terraform makes none of it. **Nothing here is applied until the team lead turns it on.** `deploy/compose.simulation.yaml` is the same stack on a laptop and in CI.
@@ -324,6 +409,7 @@ This is an **estimate** from Azure's published US-dollar list prices for pay-as-
 | Container registry, Basic | about USD 5 |
 | Cosmos DB on the free tier, capped at the free 1000 RU/s and well under its 25 GB | USD 0. Serverless, if the free tier is refused, costs cents at our volume |
 | Log Analytics, under the first 5 GB free | USD 0 to 3 |
+| Prometheus and Grafana, off by default | USD 0. About USD 71 to 110 while on ([Service health](#service-health)) |
 | Key Vault operations, Terraform state storage | under USD 1 |
 | **Total** | **about USD 35 to 85** |
 
@@ -444,7 +530,7 @@ The script runs, each in a Docker image pinned by digest:
 1. `terraform fmt -check -recursive`
 2. `terraform init -backend=false`, then `terraform validate`, for each environment
 3. `scripts/check-variables.sh`, which plans each environment's `variables.tf` alone with good sign-in values and with each kind of value that platform-api or the Portal would refuse at startup, or that would open n8n wider than meant
-4. `terraform test`, which applies each environment's `tests/*.tftest.hcl` against mocked providers, with Langfuse off and on
+4. `terraform test`, which applies each environment's `tests/*.tftest.hcl` against mocked providers, with Langfuse and service health off and on
 5. `tofu init -backend=false`, then `tofu validate`, on a copy without the lock file
 6. `scripts/check-n8n-editor-gate.sh`, which runs the deploy's gate for n8n's editor against a fake `az`
 7. `scripts/check-langfuse-images.sh`, which fails when the Langfuse VM's images differ from `deploy/compose.yaml`'s `langfuse` profile
