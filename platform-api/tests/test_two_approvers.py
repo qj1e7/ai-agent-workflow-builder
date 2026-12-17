@@ -130,8 +130,9 @@ async def test_the_card_says_where_a_request_for_two_stands_and_keeps_its_lines(
     assert timeless(one["card"]["stands"]) == (
         "Bob approved it first, then. It needs a second Approver."
     )
-    first = card_lines(one, "who_decides")[-1]
-    assert line_text(one["card"]["stands"]).startswith(first)
+    assert one["card"]["rows"] == asked["card"]["rows"], (
+        "the first yes is said once, where it stands"
+    )
     assert one["digest"] == asked["digest"]
 
     assert (await lab.approve(approval, "alice")).status_code == 201
@@ -142,9 +143,8 @@ async def test_the_card_says_where_a_request_for_two_stands_and_keeps_its_lines(
         "Approved by Bob then, then by Alice then."
         " Deployed to live. The check passed, so it’s live."
     )
-    moves_on = ("who_decides", "until")
-    kept = [row for row in done["card"]["rows"] if row["about"] not in moves_on]
-    assert kept == [row for row in asked["card"]["rows"] if row["about"] not in moves_on]
+    kept = [row for row in done["card"]["rows"] if row["about"] != "until"]
+    assert kept == [row for row in asked["card"]["rows"] if row["about"] != "until"]
 
 
 async def test_the_card_of_a_request_whose_yes_cant_count_never_says_it_waits(

@@ -429,7 +429,7 @@ _Avoid_: blocked node, disabled node
 Retired on 3 Dec 2026 (ADR 0061). It was a key the platform made in its own n8n that could only read or post. A System key took its place, and it may write.
 
 **System key**:
-The key for one system, such as Jira, GitLab or Slack, that any Operator adds on Settings, Systems, with no approval. It is kept in Key Vault and in the platform's own n8n, never in the sandbox n8n, and only a deployed version runs where it is. It decides what a workflow can read and change in that system. A change to its address or account pauses each live workflow that uses it until that workflow is deployed again (ADR 0061).
+The key for one system, such as Jira, GitLab or Slack, that any Admin adds on Settings, Systems, with no approval. It is kept sealed in the platform's database, or in Key Vault when the platform's settings give it, and in the platform's own n8n, never in the sandbox n8n, and only a deployed version runs where it is. The one for a Confluence the company hosts never goes into n8n at all: only our own page reads use it (ADR 0078). It decides what a workflow can read and change in that system. A change to its address or account pauses each live workflow that uses it until that workflow is deployed again (ADR 0061).
 _Avoid_: Platform key, write key, connection, credential, token
 
 **Credential sweep**:
@@ -490,7 +490,7 @@ An Approver whom an Admin marks to be asked only when nobody else has answered. 
 _Avoid_: Deputy, delegate, stand-in
 
 **Reminder**:
-A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076, not built yet).
+A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076). At most two for each step: one after 4 working hours, and one when 4 working hours are left.
 _Avoid_: Nudge, chaser, escalation
 
 **Expired request**:

@@ -263,6 +263,7 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
     case 'notAsked':
       return { speaker: platform, text: item.line, tone: 'plain' }
     case 'liveCheck':
+    case 'reminded':
       return { speaker: platform, text: item.line, tone: item.bad ? 'bad' : 'plain' }
     case 'fix':
       return { speaker: item.speaker ? { kind: 'agent', agent: item.speaker } : app, text: item.text, tone: item.tone }

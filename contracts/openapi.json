@@ -229,6 +229,8 @@
             "approval_announced": "#/components/schemas/ApprovalAnnounced",
             "approval_decided": "#/components/schemas/ApprovalDecided",
             "approval_outcome_not_posted": "#/components/schemas/ApprovalOutcomeNotPosted",
+            "approval_reminded": "#/components/schemas/ApprovalReminded",
+            "approval_reminder_failed": "#/components/schemas/ApprovalReminderFailed",
             "approval_requested": "#/components/schemas/ApprovalRequested",
             "execution_linked": "#/components/schemas/ExecutionLinked",
             "execution_resumed": "#/components/schemas/ExecutionResumed",
@@ -309,6 +311,12 @@
           },
           {
             "$ref": "#/components/schemas/ApprovalDecided"
+          },
+          {
+            "$ref": "#/components/schemas/ApprovalReminded"
+          },
+          {
+            "$ref": "#/components/schemas/ApprovalReminderFailed"
           },
           {
             "$ref": "#/components/schemas/ApprovalOutcomeNotPosted"
@@ -2522,6 +2530,163 @@
         "title": "ApprovalRef",
         "type": "object"
       },
+      "ApprovalReminded": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ApprovalRemindedData"
+          },
+          "kind": {
+            "const": "approval_reminded",
+            "default": "approval_reminded",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "ApprovalReminded",
+        "type": "object"
+      },
+      "ApprovalRemindedData": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "sent_to": {
+            "description": "Who it named: everyone who could decide the step as it went.",
+            "items": {
+              "$ref": "#/components/schemas/ApproverRef"
+            },
+            "title": "Sent To",
+            "type": "array"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_id",
+          "step",
+          "channel",
+          "link",
+          "sent_to"
+        ],
+        "title": "ApprovalRemindedData",
+        "type": "object"
+      },
+      "ApprovalReminderFailed": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ApprovalReminderFailedData"
+          },
+          "kind": {
+            "const": "approval_reminder_failed",
+            "default": "approval_reminder_failed",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "ApprovalReminderFailed",
+        "type": "object"
+      },
+      "ApprovalReminderFailedData": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_id",
+          "step",
+          "channel",
+          "message"
+        ],
+        "title": "ApprovalReminderFailedData",
+        "type": "object"
+      },
       "ApprovalRequested": {
         "additionalProperties": false,
         "properties": {
@@ -3725,6 +3890,7 @@
       "CardElement": {
         "discriminator": {
           "mapping": {
+            "Container": "#/components/schemas/Container",
             "RichTextBlock": "#/components/schemas/RichTextBlock",
             "TextBlock": "#/components/schemas/TextBlock"
           },
@@ -3736,6 +3902,9 @@
           },
           {
             "$ref": "#/components/schemas/TextBlock"
+          },
+          {
+            "$ref": "#/components/schemas/Container"
           }
         ]
       },
@@ -5395,6 +5564,50 @@
           "tell"
         ],
         "title": "ConnectionsView",
+        "type": "object"
+      },
+      "Container": {
+        "additionalProperties": false,
+        "description": "A box of its own, for the AI summary.",
+        "properties": {
+          "items": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "RichTextBlock": "#/components/schemas/RichTextBlock",
+                  "TextBlock": "#/components/schemas/TextBlock"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/RichTextBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TextBlock"
+                }
+              ]
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "style": {
+            "const": "emphasis",
+            "default": "emphasis",
+            "title": "Style",
+            "type": "string"
+          },
+          "type": {
+            "const": "Container",
+            "default": "Container",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Container",
         "type": "object"
       },
       "CreateAgentUseCase": {
@@ -17637,6 +17850,16 @@
             "title": "Inlines",
             "type": "array"
           },
+          "spacing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Spacing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "type": {
             "const": "RichTextBlock",
             "default": "RichTextBlock",
@@ -19588,6 +19811,10 @@
         "title": "SourceView",
         "type": "object"
       },
+      "Spacing": {
+        "const": "none",
+        "type": "string"
+      },
       "StartRunIn": {
         "additionalProperties": false,
         "properties": {
@@ -20293,7 +20520,7 @@
         "additionalProperties": false,
         "properties": {
           "fields": {
-            "description": "What n8n says the system needs, in n8n's order.",
+            "description": "What the system needs, in n8n's order.",
             "items": {
               "$ref": "#/components/schemas/FieldOut"
             },
@@ -20304,17 +20531,18 @@
             "title": "Name",
             "type": "string"
           },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The same as the system's card says, shown first.",
-            "title": "Note"
+          "notes": {
+            "description": "The same as the system's card says, shown first. What adding it pauses, if anything, comes before them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "ours_only": {
+            "description": "The platform asks for these fields itself, not n8n, which never gets the key.",
+            "title": "Ours Only",
+            "type": "boolean"
           },
           "system": {
             "$ref": "#/components/schemas/SystemId"
@@ -20323,7 +20551,8 @@
         "required": [
           "system",
           "name",
-          "note",
+          "notes",
+          "ours_only",
           "fields"
         ],
         "title": "SystemFormOut",
@@ -20398,7 +20627,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who its key signs in as, when the key names one.",
+            "description": "Who its key signs in as, when the key names one, by the name people know.",
             "title": "Account"
           },
           "added_at": {
@@ -20457,17 +20686,18 @@
             "title": "Name",
             "type": "string"
           },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What to know before giving its key, in plain sentences, as that workflows read whatever Jira's or GitHub's key can read. Null when there is nothing to know.",
-            "title": "Note"
+          "notes": {
+            "description": "What to know before giving its key, one plain line each, as that workflows read whatever Jira's or GitHub's key can read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "ours_only": {
+            "description": "Its key stays in the platform and never goes into n8n, so only our own blocks use it, and they only read (ADR 0078).",
+            "title": "Ours Only",
+            "type": "boolean"
           },
           "reads": {
             "description": "What workflows can read with it, in the class file's words.",
@@ -20559,7 +20789,8 @@
           "updated_at",
           "reads",
           "changes",
-          "note"
+          "notes",
+          "ours_only"
         ],
         "title": "SystemOut",
         "type": "object"
@@ -32976,7 +33207,7 @@
     },
     "/api/v1/settings/systems/{system}/form": {
       "get": {
-        "description": "What n8n says the system's key needs, drawn from n8n's own description.",
+        "description": "What the system's key needs, drawn from n8n's own description, or ours for a key n8n never gets.",
         "operationId": "get_system_form_api_v1_settings_systems__system__form_get",
         "parameters": [
           {

@@ -11,10 +11,14 @@ import re
 from collections.abc import Sequence
 from typing import Final
 
+from platform_api.orchestration.system_catalogue import N8N_CANT_REACH_CONFLUENCE
+
 FIELD_NAME_LIMIT: Final = 60
 """The most characters of a field's name from Jira that a line repeats (ADR 0067, ADR 0055)."""
 
 KEY_REFUSED: Final = "{system} refused the key. An Admin checks it on Settings, Systems."
+_ADDRESS_REFUSED: Final = "The platform can’t use {system}’s address"
+_SEE_HOW: Final = "An Admin presses Check now on Settings, Systems to see how to fix it."
 NO_ANSWER: Final = "{system} didn’t answer, so nothing ran."
 CONFLUENCE_KEY_REFUSED: Final = (
     "Confluence refused the key. Ask whoever set up the platform to check it."
@@ -50,6 +54,10 @@ OLD_JIRA: Final = (
     "Not checked. This Jira is older than 8.4, so it can’t say what a new ticket needs."
 )
 NO_CONFLUENCE: Final = "Not checked. Confluence isn’t connected to the platform."
+CONFLUENCE_NOT_ASKED: Final = {
+    "not_connected": NO_CONFLUENCE,
+    "n8n_cant_reach": f"Not checked. {N8N_CANT_REACH_CONFLUENCE}",
+}
 SPACE_BY_NUMBER: Final = "Not checked. Confluence can’t look up space {space} by its number."
 PARTS_NOT_CHECKED: Final = "Fits. Not checked: {parts}."
 PART_SET_WHILE_RUNNING: Final = "{part}, set while the run runs"
@@ -126,6 +134,12 @@ def asked(systems: Sequence[str], tickets: int) -> str:
     return ASKED.format(systems=listed(systems))
 
 
+def address_refused(system: str) -> str:
+    """The platform sends no key to the system's address, so the system refused nothing. It stops
+    a run as a refused key does (ADR 0067), in words of its own."""
+    return f"{_ADDRESS_REFUSED.format(system=system)}. {_SEE_HOW}"
+
+
 def yes_not_taken(result: str, said: str, system: str | None) -> str:
     """Why an Approver's yes wasn't taken, from the result that stopped the check, its line's
     words and the system the line asks. No system means the check couldn't finish on our side."""
@@ -134,6 +148,9 @@ def yes_not_taken(result: str, said: str, system: str | None) -> str:
     match result:
         case "doesnt_fit":
             return YES_NOT_TAKEN.format(what=said.removesuffix("."))
+        case "key_refused" if said == address_refused(system):
+            not_taken = YES_NOT_TAKEN.format(what=_ADDRESS_REFUSED.format(system=system))
+            return f"{not_taken} {_SEE_HOW}"
         case "key_refused" if system == "Confluence":
             return YES_CONFLUENCE_KEY_REFUSED
         case "key_refused":

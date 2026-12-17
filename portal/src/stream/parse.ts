@@ -57,6 +57,8 @@ const REQUIRED_KEYS = {
   approval_requested: ['approval_id', 'steps', 'link'],
   approval_announced: ['approval_id', 'channel'],
   approval_announce_failed: ['approval_id', 'channel', 'message'],
+  approval_reminded: ['approval_id', 'step', 'channel'],
+  approval_reminder_failed: ['approval_id', 'channel', 'message'],
   approval_decided: ['approval_id', 'step', 'verdict', 'by'],
   approval_outcome_not_posted: ['approval_id'],
   write_action_denied: ['reason', 'detail'],

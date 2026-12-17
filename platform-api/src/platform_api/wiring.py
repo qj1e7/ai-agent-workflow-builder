@@ -91,6 +91,9 @@ from platform_api.orchestration import (
 from platform_api.orchestration.agents import HttpAgentRuntime, ModelAccess, PlatformReady
 from platform_api.orchestration.approval_control import ApprovalControl
 from platform_api.orchestration.confluence_rest import (
+    TIMEOUT_SECONDS as CONFLUENCE_TIMEOUT_SECONDS,
+)
+from platform_api.orchestration.confluence_rest import (
     ConfluencePages,
     confluence_identity,
     confluence_pages,
@@ -193,6 +196,7 @@ from platform_api.orchestration.since_it_worked import SinceItWorked
 from platform_api.orchestration.slack_channels import WAITS as SLACK_WAITS
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.stop_cards import StopCards
+from platform_api.orchestration.system_catalogue import SystemId
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.orchestration.system_keys import ApprovedChanges, SystemKeys
 from platform_api.orchestration.teams import TeamsStub
@@ -381,6 +385,14 @@ def key_in_use(system: KeySystem, key: N8nKey) -> KeyInUse:
 
 def account_of(key: N8nKey) -> str | None:
     return key.data.get("email") or key.data.get("user") or None
+
+
+def typed_address_client(settings: Settings, timeout: float) -> httpx.AsyncClient:
+    """For Confluence's System key (ADR 0078), whose address an Admin always typed. So a private
+    host needs its name in PRIVATE_SYSTEM_HOSTS, also one the settings give another system's key."""
+    addresses = replace(platform_addresses(settings), settings_hosts=frozenset[str]())
+    transport = VettedTransport(addresses)
+    return OutsideClient(transport=transport, timeout=timeout, follow_redirects=False)
 
 
 def system_jira(
@@ -639,6 +651,9 @@ async def system_keys_of(
         workflows.n8n_version,
         ApprovedChanges(APPROVED_JIRA, jira_address(settings), jira_account(settings)),
         jira_writer_token(settings),
+        named_in_settings=frozenset[SystemId](
+            () if settings.confluence.base_url is None else ("confluence",)
+        ),
     )
 
 
@@ -654,8 +669,9 @@ class SystemsHeld:
 
     async def held(self) -> Mapping[str, SystemPlace]:
         held = dict(self.settings_hold)
+        names = await self.keys.account_names()
         for said, (address, account) in (await self.keys.places()).items():
-            held[said] = SystemPlace(said, address, account)
+            held[said] = SystemPlace(said, address, account, account_name=names.get(said))
         return held
 
     async def renewals(self) -> Mapping[str, Renewal]:
@@ -906,17 +922,23 @@ def ai_calls_for(settings: Settings) -> LangfuseCalls | None:
 CONFLUENCE_UNSET = "Confluence is not connected."
 
 
+NO_CONFLUENCE: Final = Identity("confluence")
+
+
 def confluence_entry(settings: Settings, confluence: ConfluenceChecker | None) -> Entry:
     """Confluence is optional: the platform runs without it, and only the reads that need it say
-    so."""
-    if settings.confluence.base_url is None or confluence is None:
-        return Entry("confluence", "Confluence", Identity("confluence"), Unset(CONFLUENCE_UNSET))
-    key = key_hint(settings.confluence.token)
+    so. An Admin may add one while the platform runs (ADR 0078)."""
+    unset = Unset(CONFLUENCE_UNSET)
+    if confluence is None:
+        return Entry("confluence", "Confluence", NO_CONFLUENCE, unset)
+    given = settings.confluence
+    without_key = NO_CONFLUENCE if given.base_url is None else confluence_identity(given)
     return Entry(
         "confluence",
         "Confluence",
-        confluence_identity(settings.confluence),
-        Checked(confluence_probe(confluence, key)),
+        system_identity("confluence", confluence, without_key, None),
+        Checked(confluence_probe(confluence, key_hint(given.token), key_hint)),
+        known_as={NO_CONFLUENCE: unset},
     )
 
 
@@ -941,7 +963,7 @@ def connections_for(
         "Teams",
         channel.identity_now,
         Observed(TEAMS_NOT_CHECKED),
-        practice=Checked(practice_teams),
+        known_as={PRACTICE: Checked(practice_teams)},
     )
     connections = Connections(
         db,
@@ -984,8 +1006,9 @@ def live_checks_for(
 ) -> LiveChecks:
     """The live check (ADR 0067). It asks as the account that makes each write: the write
     connector's for our block, and Jira's System key now for n8n's Jira block, with the identity
-    connection checks give that key. Confluence is asked with the platform's own Confluence key,
-    the only one it has. Checks before deploy call it (`LiveWrites`)."""
+    connection checks give that key. Confluence is asked with the settings' key, and not at all
+    once it has a System key, which nothing writes with. Checks before deploy call it
+    (`LiveWrites`)."""
     writer_id = writer_identity(settings)
     practice_at = jira_address(settings) if settings.jira.practice else None
     key_identity = system_identity("jira", reads, writer_id, practice_at)
@@ -997,7 +1020,7 @@ def live_checks_for(
             return None
         return JiraAccount(await key_identity(), jira)
 
-    return LiveChecks(db, JiraAccount(writer_id, writer), system_key, confluence.rest)
+    return LiveChecks(db, JiraAccount(writer_id, writer), system_key, confluence)
 
 
 NO_ADMIN = (
@@ -1074,6 +1097,7 @@ async def build(settings: Settings) -> Services:
                 timeout=KEY_TEST_WAITS,
                 follow_redirects=False,
             ),
+            addresses=platform_addresses(settings),
         )
     )
     jira_reads = system_jira(settings, keys, jira, platform_addresses(settings))
@@ -1083,7 +1107,11 @@ async def build(settings: Settings) -> Services:
     waker = None
     if settings.node_key is not None and box is not None:
         waker = N8nWaker(settings.n8n_base_url, settings.node_key, box, _n8n_http())
-    confluence = confluence_pages(settings.confluence)
+    confluence = confluence_pages(
+        settings.confluence,
+        keys,
+        typed_address_client(settings, CONFLUENCE_TIMEOUT_SECONDS),
+    )
     github = system_github(settings, keys, platform_addresses(settings))
     connections, channel = connections_for(
         settings, db, jira_reads, jira, channel, github, model_settings, confluence

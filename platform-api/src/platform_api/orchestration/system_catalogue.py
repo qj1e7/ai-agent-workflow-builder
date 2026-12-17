@@ -84,6 +84,30 @@ class Database:
 
 type Address = UrlField | Subdomain | Fixed | Database
 
+type FieldKind = Literal["text", "secret", "number", "switch", "choice"]
+type Value = str | float | bool
+
+
+@dataclass(frozen=True)
+class Choice:
+    value: str
+    label: str
+
+
+@dataclass(frozen=True)
+class FormField:
+    name: str
+    label: str
+    kind: FieldKind
+    required: bool
+    default: Value | None
+    placeholder: str | None
+    choices: tuple[Choice, ...] = ()
+    shown_when: Mapping[str, tuple[Value, ...]] = field(
+        default_factory=dict[str, tuple[Value, ...]]
+    )
+    """Shown only while each named field holds one of these values."""
+
 
 @dataclass(frozen=True)
 class Form:
@@ -95,6 +119,23 @@ class Form:
     optional: frozenset[str] = frozenset()
     """Fields n8n shows with no default that only its triggers use, such as Slack's signature
     secret, so a key works without them."""
+
+
+@dataclass(frozen=True)
+class OurForm:
+    """A key that stays in platform-api (ADR 0078): only our own blocks use it, and it never goes
+    into an n8n. Its form is ours, since n8n has no key type for it."""
+
+    kind: str
+    """No n8n credential type, so an n8n refuses a key of this kind."""
+    address: UrlField
+    fields: tuple[FormField, ...]
+    reads: tuple[str, ...]
+    """What our blocks read with it. They change nothing with it."""
+    n8n_cant: str
+    """What a workflow with one of n8n's own blocks for the system is told."""
+    account: None = None
+    """No field names the account. The key's own test does (key_tests)."""
 
 
 @dataclass(frozen=True)
@@ -111,8 +152,8 @@ class System:
     """As the workflow report names it, so the deploy record and the Systems port agree."""
     blocks: tuple[str, ...]
     """The n8n node types that use the key."""
-    setup: Form | NeedsSetup
-    note: str | None = None
+    setup: Form | OurForm | NeedsSetup
+    notes: tuple[str, ...] = ()
     """What a person should know before giving the key, shown on its card and its form."""
 
 
@@ -125,6 +166,11 @@ Operator who builds a workflow, even a place they can't see themselves (the lead
 review of DG13)."""
 
 
+N8N_CANT_REACH_CONFLUENCE: Final = (
+    "n8n’s Confluence block can’t reach this server. Use our Read block."
+)
+
+
 def _signs_in(provider: str) -> NeedsSetup:
     return NeedsSetup(f"Signing in to {provider} needs an app the platform doesn’t have yet.")
 
@@ -133,12 +179,12 @@ def _system(
     id_: SystemId,
     name: str,
     blocks: Sequence[str],
-    setup: Form | NeedsSetup,
+    setup: Form | OurForm | NeedsSetup,
     said: str = "",
-    note: str | None = None,
+    notes: tuple[str, ...] = (),
 ) -> System:
     return System(
-        id_, name, said or name, tuple(f"n8n-nodes-base.{b}" for b in blocks), setup, note
+        id_, name, said or name, tuple(f"n8n-nodes-base.{b}" for b in blocks), setup, notes
     )
 
 
@@ -150,7 +196,7 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
             "Jira",
             ["jira"],
             Form("jiraSoftwareCloudApi", UrlField("domain"), "email"),
-            note=READS_FOR_ANYONE,
+            notes=(READS_FOR_ANYONE,),
         ),
         _system("gitlab", "GitLab", ["gitlab"], Form("gitlabApi", UrlField("server"), None)),
         _system(
@@ -179,7 +225,29 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
             ["zendesk"],
             Form("zendeskApi", Subdomain("subdomain", "zendesk.com"), "email"),
         ),
-        _system("confluence", "Confluence", ["confluence"], _signs_in("Atlassian")),
+        _system(
+            "confluence",
+            "Confluence",
+            ["confluence"],
+            OurForm(
+                "confluenceServerToken",
+                UrlField("address"),
+                (
+                    FormField(
+                        "address", "Web address", "text", True, None, "wiki.codesparks.example"
+                    ),
+                    FormField("accessToken", "Access token", "secret", True, None, None),
+                ),
+                reads=("Read Confluence pages",),
+                n8n_cant=N8N_CANT_REACH_CONFLUENCE,
+            ),
+            notes=(
+                "Only our own Read block reads it. n8n’s Confluence block can’t reach this server.",
+                READS_FOR_ANYONE,
+                "The token can do all its owner can. Use a shared account with read access only.",
+                "Tested against a stand-in, not yet a real Confluence server.",
+            ),
+        ),
         _system("sheets", "Google Sheets", ["googleSheets"], _signs_in("Google")),
         _system(
             "notion", "Notion", ["notion"], Form("notionApi", Fixed("https://api.notion.com"), None)
@@ -249,11 +317,26 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
                 "user",
                 optional=frozenset({"user"}),
             ),
-            note=READS_FOR_ANYONE,
+            notes=(READS_FOR_ANYONE,),
         ),
     )
 }
 SYSTEM_IDS: Final = tuple(CATALOGUE)
+
+
+def stays_here(system_id: str) -> bool:
+    """The system's key stays in platform-api, and no n8n ever gets it (ADR 0078)."""
+    system = CATALOGUE.get(cast(SystemId, system_id))
+    return system is not None and isinstance(system.setup, OurForm)
+
+
+def kept_from(block_type: str) -> str | None:
+    """The system one of n8n's own blocks calls and n8n never gets a key for, by the name the
+    workflow report gives it, or None. The block's tool form calls the same system."""
+    plain = block_type.removesuffix("Tool")
+    return next(
+        (s.said for s in CATALOGUE.values() if plain in s.blocks and stays_here(s.id)), None
+    )
 
 
 def outside_ssrf(system_id: str) -> bool:
@@ -283,35 +366,10 @@ allowed domains, the sign-in token and sign-in addresses, and the insecure switc
 DRAWN: Final = frozenset({"string", "number", "boolean", "options"})
 
 
-type FieldKind = Literal["text", "secret", "number", "switch", "choice"]
-type Value = str | float | bool
-
-
-@dataclass(frozen=True)
-class Choice:
-    value: str
-    label: str
-
-
-@dataclass(frozen=True)
-class FormField:
-    name: str
-    label: str
-    kind: FieldKind
-    required: bool
-    default: Value | None
-    placeholder: str | None
-    choices: tuple[Choice, ...] = ()
-    shown_when: Mapping[str, tuple[Value, ...]] = field(
-        default_factory=dict[str, tuple[Value, ...]]
-    )
-    """Shown only while each named field holds one of these values."""
-
-
 @dataclass(frozen=True)
 class SystemForm:
     system: System
-    form: Form
+    form: Form | OurForm
     fields: tuple[FormField, ...]
 
 
@@ -332,8 +390,11 @@ def merged_properties(kind: str, types: Mapping[str, Mapping[str, Any]]) -> list
 
 def form_of(system: System, types: Mapping[str, Mapping[str, Any]]) -> SystemForm | None:
     """The form for a system with a form, drawn from n8n's description of its type. None when
-    n8n describes no such type, so the system can't be offered."""
+    n8n describes no such type, so the system can't be offered. Our own form is drawn without
+    asking n8n."""
     form = system.setup
+    if isinstance(form, OurForm):
+        return SystemForm(system, form, form.fields)
     if not isinstance(form, Form) or form.kind not in types:
         return None
     props = merged_properties(form.kind, types)
@@ -484,7 +545,14 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
             address = (raw if "://" in raw else f"https://{raw}").rstrip("/")
             host = host_of(address)
             if host is None or not address.lower().startswith(("https://", "http://")):
-                return Refused(f"{_label(drawn, name)} isn’t a web address n8n can use.")
+                can_use = "" if isinstance(form, OurForm) else " n8n can use"
+                return Refused(f"{_label(drawn, name)} isn’t a web address{can_use}.")
+            if "?" in address or "#" in address:
+                # A path added after either one would be read as part of it.
+                return Refused(
+                    f"{_label(drawn, name)} has a ? or a # in it. Put only the address there, "
+                    "without them and what follows."
+                )
             if "@" in address.partition("://")[2].partition("/")[0]:
                 # Everyone signed in sees the address, and deploy records keep it unsealed.
                 return Refused(
@@ -514,6 +582,18 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
                 port = int(port)
             database = values.get(database_field) or defaults.get(database_field) or ""
             return Place(f"postgres://{host}:{port}/{database}", host, who)
+
+
+NOT_AT_ATLASSIAN: Final = (
+    "Confluence at atlassian.net can’t be connected here yet. This form takes one your company "
+    "hosts."
+)
+
+
+def ours_refused(place: Place) -> Refused | None:
+    """Why this address can't be a Confluence the company hosts (ADR 0078, section 1)."""
+    cloud = place.host == "atlassian.net" or place.host.endswith(".atlassian.net")
+    return Refused(NOT_AT_ATLASSIAN) if cloud else None
 
 
 def _label(drawn: SystemForm, name: str) -> str:
@@ -563,6 +643,8 @@ def uses_of(system: System) -> Uses:
     """What workflows can read and change with the system, in the class file's own words for its
     blocks, so a row never claims what the checker doesn't let run (principle 5). A block the
     class file doesn't class says nothing yet."""
+    if isinstance(system.setup, OurForm):
+        return Uses(system.setup.reads, ())
     reads: list[str] = []
     changes: list[str] = []
     for node_type in system.blocks:

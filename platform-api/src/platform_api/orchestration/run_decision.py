@@ -21,7 +21,6 @@ from platform_api.decision_card import (
     SaidYes,
     Standing,
     Waiting,
-    approved_first,
     counted,
     decision_card,
     each,
@@ -111,6 +110,8 @@ class RunAsked:
     status: ApprovalStatus
     run: RunState
     zone: ZoneInfo
+    kept: bool = False
+    """The card is kept as it was sent, as in Teams, so it leaves out what is still under way."""
 
 
 def run_card(run: RunAsked) -> DecisionCard:
@@ -148,18 +149,18 @@ def _standing(run: RunAsked) -> Standing:
         case Invalid(fault):
             return CantCount(CANT_COUNT[fault])
         case Approved():
-            return SaidYes(_since(run.run))
+            return SaidYes(_since(run.run, run.kept))
         case Declined():
             return SaidNo()
         case Closed(ended):
             return EndedUnanswered(line(f"{ENDED[ended]} {NOTHING_HAPPENED['run']}"))
 
 
-def _since(state: RunState) -> DecisionLine:
+def _since(state: RunState, kept: bool) -> DecisionLine:
     """What the run did after the last yes, as its own page says it."""
     match state:
         case Pending() | Working() | Proposed() | AwaitingApproval() | Acting():
-            return line("The run is going on.")
+            return [] if kept else line("The run is going on.")
         case Succeeded(outcome=outcome, written=written):
             if outcome is Outcome.MAY_HAVE_CHANGED:
                 return line("May have changed data in another system.")
@@ -226,4 +227,3 @@ def _who_decides(run: RunAsked, request: Request) -> Iterable[DecisionLine]:
         yield line(NOTHING_WRITTEN_UNTIL if run.changes else WAITS_FOR_ONE)
         for step in run.steps:
             yield line(*each(step.who, "or"), ".") if step.who else line(ANY_APPROVER)
-    yield approved_first(request)

@@ -20,6 +20,8 @@ from platform_api.monitoring import (
     ApprovalAnnounceFailedData,
     ApprovalDecidedData,
     ApprovalOutcomeNotPostedData,
+    ApprovalRemindedData,
+    ApprovalReminderFailedData,
     CannotRetry,
     CanRetry,
     DeniedReason,
@@ -72,16 +74,14 @@ from platform_api.orchestration.dispatch import (
     RETRY_POLICY,
     WAKE_POLICY,
     ApprovalChannel,
-    ApprovalNotice,
-    ApprovalOutcome,
     AskedStep,
+    CardNotice,
     Delivered,
     DispatchFailure,
     DispatchRefused,
     Gone,
     HeldWait,
     MessageRef,
-    OutcomeVerdict,
     RetryPolicy,
     WakeDecision,
     WakeLanding,
@@ -97,7 +97,6 @@ from platform_api.orchestration.n8n_calls import (
     Asked,
     FromTheStop,
     FromTheTrigger,
-    GuardedStep,
     RetryFrom,
     StartKind,
     unless_uncounted,
@@ -128,7 +127,17 @@ from platform_api.orchestration.questions import (
     requester_of,
     save_answer,
 )
-from platform_api.orchestration.run_decision import READ_SHOWN, RunAsked, run_card
+from platform_api.orchestration.reminders import (
+    Due,
+    Go,
+    Later,
+    Reminders,
+    Wait,
+    names_of,
+    next_try,
+    wait_of,
+)
+from platform_api.orchestration.run_decision import RunAsked, run_card
 from platform_api.orchestration.run_gist import RunGist, gist_of
 from platform_api.orchestration.runs import (
     PLANNER,
@@ -176,6 +185,7 @@ from platform_api.orchestration.spec import (
 from platform_api.orchestration.stop_cards import StopCards
 from platform_api.orchestration.store import (
     ANNOUNCE,
+    REMIND,
     RETRY,
     SHOW_OUTCOME,
     START,
@@ -205,7 +215,6 @@ from platform_api.orchestration.write_actions import (
     OnTheSharedEngine,
     Proposal,
     ProposedIntent,
-    Sites,
     UnboundIntent,
     WriteGateway,
     WritingRun,
@@ -215,7 +224,6 @@ from platform_api.orchestration.write_actions import (
     describe,
     describe_at,
     digest,
-    intents,
     site_name,
 )
 from platform_api.shared import (
@@ -362,6 +370,29 @@ class ApprovalDetail:
     """What an Ask an Approver step showed beside the proposal: the steps it guards, and what
     the run brought to it (DG-ASK)."""
     card: DecisionCard
+
+
+@dataclass(frozen=True)
+class AskedOnRecord:
+    """A run's request with all its decision card is made from, read at one moment."""
+
+    request: ApprovalRequest
+    proposal: Proposal
+    record: RunRecord
+    decisions: tuple[Decision, ...]
+    asked: Asked
+    names: Mapping[UserId, str]
+
+    @property
+    def found(self) -> str:
+        """What the agents wrote, while the request waits."""
+        match self.record.state:
+            case AwaitingApproval(approval_id=waiting, summary=summary) if (
+                waiting == self.request.id
+            ):
+                return summary
+            case _:
+                return ""
 
 
 @dataclass(frozen=True)
@@ -574,51 +605,11 @@ def request_for(
     )
 
 
-NOTHING_ASKED = Asked()
-
-
-def guard_line(step: GuardedStep) -> str:
-    """One step an Ask an Approver step guards, as the card and the page say it."""
-    return f"“{step.block}”: {step.words}"
-
-
 async def enqueue_announcement(
-    uow: UnitOfWork,
-    store: Store,
-    record: RunRecord,
-    request: ApprovalRequest,
-    proposal: Proposal,
-    summary: str,
-    sites: Sites,
-    asked: Asked = NOTHING_ASKED,
+    uow: UnitOfWork, store: Store, run_id: RunId, approval_id: ApprovalId
 ) -> None:
-    """The Teams card that asks for a yes, sent by the tick, with the steps an Ask an Approver
-    step guards and the first few items the run brought to it."""
-    names = await store.names(uow, _notice_people(request))
-    link = approval_link(request.id)
-    await store.enqueue(
-        uow,
-        record.run_id,
-        ANNOUNCE,
-        {
-            "run_id": record.run_id,
-            "approval_id": request.id,
-            "use_case_name": record.spec.use_case_name,
-            "actions": list(intents(proposal.actions)),
-            "link": link,
-            "summary": summary,
-            "lines": [describe_at(a, sites).line for a in proposal.actions],
-            "digest": request.digest,
-            "steps": [asdict(step) for step in _asked_steps(request, names)],
-            "not_deciding": sorted({names[p] for p in request.parties}),
-            "owner_name": names[record.spec.owner],
-            "guards": [guard_line(g) for g in asked.guards],
-            "read": list(asked.item_lines[:READ_SHOWN]),
-            "read_count": len(asked.items),
-            "counted": "" if asked.counted is None else asked.counted.why,
-        },
-        uow.now,
-    )
+    """The Teams card that asks for a yes. The tick draws it when it sends it."""
+    await store.enqueue(uow, run_id, ANNOUNCE, {"approval_id": approval_id}, uow.now)
 
 
 ENDED_STEPS: Mapping[Ended, ApprovalStepStatus] = {
@@ -807,6 +798,7 @@ class Orchestrator:
         self._models = models
         self._people = people
         self._store = Store()
+        self._reminders = Reminders(time_zone)
         self._watch = WatchStore()
         self._activity = activity
         self._engine = engine
@@ -823,7 +815,8 @@ class Orchestrator:
         self._live: RunStartChecks | None = None
         self._wake = asyncio.Event()
         self._aside: set[asyncio.Task[None]] = set()
-        """The starts and stop cards being sent, each in a task of its own (`_send_aside`)."""
+        """The starts, stop cards and reminders being sent, each in a task of its own
+        (`_send_aside`)."""
 
     def serve_retries(self, checks: RetryChecks) -> None:
         """The node calls' side, bound once both are built."""
@@ -1125,9 +1118,7 @@ class Orchestrator:
             link = approval_link(request.id)
             moved = proposed.open_approval(request.id, steps_view(request, ()), link)
             record = await self._commit(uow, record, moved)
-            await enqueue_announcement(
-                uow, self._store, record, request, proposal, proposed.summary, self._gateway.sites
-            )
+            await enqueue_announcement(uow, self._store, run_id, request.id)
         self.nudge()
         return StepReply(False, "approval_opened", f"Approval {request.id} opened")
 
@@ -1200,65 +1191,76 @@ class Orchestrator:
         self, approval_id: ApprovalId, principal: Principal
     ) -> ApprovalDetail | None:
         async with self._db.transaction("orchestration") as uow:
-            request = await self._store.load_approval(uow, approval_id)
-            if request is None:
+            on_record = await self._asked_on_record(uow, approval_id)
+            if on_record is None:
                 return None
-            proposal = await self._store.load_proposal(uow, request.proposal_id)
-            record = await self._store.load_run(uow, request.run_id)
-            assert proposal is not None and record is not None
-            decisions = await self._store.load_decisions(uow, approval_id)
             asked = await load_questions_for(uow, [approval_id])
             post = await self._posts(uow, [approval_id])
-            step = await self._store.load_asked(uow, approval_id)
-            people = {
-                *_notice_people(request),
-                record.started_by,
-                record.spec.owner,
-                *(d.by for d in decisions),
-            }
-            names = await self._store.names(uow, people)
-        match record.state:
-            case AwaitingApproval(approval_id=waiting, summary=summary) if waiting == approval_id:
-                found = summary
-            case _:
-                found = ""
-        sites = self._gateway.sites
-        card = run_card(
-            RunAsked(
-                name=record.spec.use_case_name,
-                whose=names[record.spec.owner],
-                started_by=None if record.spec.trigger == "schedule" else names[record.started_by],
-                started_at=record.started_at,
-                parties=tuple(sorted({names[p] for p in request.parties})),
-                changes=tuple(describe_at(a, sites).line for a in proposal.actions),
-                asked=step,
-                not_checked=unread_in(record.state),
-                found=found,
-                steps=_asked_steps(request, names),
-                answers=tuple(
-                    GateAnswer(names[d.by], d.verdict is Verdict.APPROVE, d.at, d.reason)
-                    for d in decisions
-                ),
-                expires_at=request.expires_at,
-                status=approval_status(request, decisions),
-                run=record.state,
-                zone=self._time_zone,
-            )
-        )
+        request, proposal, record = on_record.request, on_record.proposal, on_record.record
+        decisions, sites = on_record.decisions, self._gateway.sites
         return ApprovalDetail(
             request,
             proposal,
             decisions,
             approvals.why_not(request, decisions, principal),
             record,
-            found,
+            on_record.found,
             unread_in(record.state),
             tuple(site_name(action, sites) for action in proposal.actions),
             asked.get(approval_id, ()),
             requester_of(record.spec, record.started_by),
             post.get(approval_id),
-            step,
-            card,
+            on_record.asked,
+            self._card(on_record),
+        )
+
+    async def _asked_on_record(
+        self, uow: UnitOfWork, approval_id: ApprovalId
+    ) -> AskedOnRecord | None:
+        request = await self._store.load_approval(uow, approval_id)
+        if request is None:
+            return None
+        proposal = await self._store.load_proposal(uow, request.proposal_id)
+        record = await self._store.load_run(uow, request.run_id)
+        assert proposal is not None and record is not None
+        decisions = await self._store.load_decisions(uow, approval_id)
+        asked = await self._store.load_asked(uow, approval_id)
+        people = {
+            *_notice_people(request),
+            record.started_by,
+            record.spec.owner,
+            *(d.by for d in decisions),
+        }
+        names = await self._store.names(uow, people)
+        return AskedOnRecord(request, proposal, record, decisions, asked, names)
+
+    def _card(self, on_record: AskedOnRecord, kept: bool = False) -> DecisionCard:
+        request, record, names = on_record.request, on_record.record, on_record.names
+        scheduled = record.spec.trigger == "schedule"
+        return run_card(
+            RunAsked(
+                name=record.spec.use_case_name,
+                whose=names[record.spec.owner],
+                started_by=None if scheduled else names[record.started_by],
+                started_at=record.started_at,
+                parties=tuple(sorted({names[p] for p in request.parties})),
+                changes=tuple(
+                    describe_at(a, self._gateway.sites).line for a in on_record.proposal.actions
+                ),
+                asked=on_record.asked,
+                not_checked=unread_in(record.state),
+                found=on_record.found,
+                steps=_asked_steps(request, names),
+                answers=tuple(
+                    GateAnswer(names[d.by], d.verdict is Verdict.APPROVE, d.at, d.reason)
+                    for d in on_record.decisions
+                ),
+                expires_at=request.expires_at,
+                status=approval_status(request, on_record.decisions),
+                run=record.state,
+                zone=self._time_zone,
+                kept=kept,
+            )
         )
 
     async def decide(
@@ -1356,7 +1358,7 @@ class Orchestrator:
             await self._activity.append(uow, record.run_id, [decided])
             return Decided(status, decision, False)
         if isinstance(status, Approved | Declined):
-            await self._enqueue_outcome(uow, record, request, all_decisions, status, principal)
+            await self._show_outcome(uow, record.run_id, request.id)
         held = await self._store.held_wait(uow, request.id)
         wake = wake_decision(request, all_decisions)
         if held is not None and wake is not None:
@@ -1773,7 +1775,7 @@ class Orchestrator:
             if held is None:
                 log.info("another tick took outbox row %s, so this one leaves it", row.id)
                 continue
-            if held.kind in (START, TELL_STOPPED):
+            if held.kind in (START, TELL_STOPPED, REMIND):
                 self._send_aside(held, now)
             else:
                 await self._send(held, now)
@@ -1785,13 +1787,40 @@ class Orchestrator:
             unanswered = await self._store.requests_past_expiry(uow, now)
         for run_id in unanswered:
             await self._expire_request(run_id, now)
+        await self._queue_reminders(now)
+
+    async def _waits(
+        self, uow: UnitOfWork, now: datetime, only: ApprovalId | None = None
+    ) -> dict[ApprovalId, tuple[RunId, Wait]]:
+        """What each waiting request waits for now, or only this one's, with its run."""
+        asked = await self._store.waiting_requests(uow, now, only)
+        requests = await self._store.load_approvals(uow, asked)
+        decisions = await self._store.load_decisions_for(uow, list(asked))
+        approvers = await self._store.approvers(uow) if asked else {}
+        waits: dict[ApprovalId, tuple[RunId, Wait]] = {}
+        for approval_id, (run_id, asked_at) in asked.items():
+            decided = decisions.get(approval_id, ())
+            wait = wait_of(requests[approval_id], decided, asked_at, approvers, now)
+            if wait is not None:
+                waits[approval_id] = (run_id, wait)
+        return waits
+
+    async def _queue_reminders(self, now: datetime) -> None:
+        """Queues each reminder that is due, once (ADR 0076). The next tick sends it."""
+        async with self._db.transaction("orchestration") as uow:
+            waits = await self._waits(uow, now)
+            for due in await self._reminders.due(uow, [wait for _, wait in waits.values()], now):
+                run_id, _ = waits[due.approval_id]
+                key = f"{REMIND}:{due.approval_id}:{due.step}:{due.moment}"
+                await self._store.enqueue(uow, run_id, REMIND, asdict(due), uow.now, once_as=key)
 
     def _send_aside(self, row: OutboxRow, now: datetime) -> None:
         """A start is checked live before it is posted to n8n, which waits up to 10 seconds on
         the real systems, so it is sent in a task of its own, and the rows behind it, such as a
         wake after an Approver's yes, are not held. Its lease covers it: the check, n8n's read
         and the post end well inside it, and no other tick takes the row meanwhile. A stop's card
-        reads n8n and posts to Teams, so it holds nothing up either."""
+        reads n8n and posts to Teams, and a reminder posts to Teams, so neither holds anything
+        up."""
         task = asyncio.create_task(self._send(row, now))
         self._aside.add(task)
         task.add_done_callback(self._aside.discard)
@@ -1838,6 +1867,8 @@ class Orchestrator:
                 await self._dispatch_retry(row)
             elif row.kind == TELL_STOPPED:
                 await self._dispatch_stopped(row)
+            elif row.kind == REMIND:
+                await self._dispatch_reminder(row, max(now, self._db.clock()))
             else:
                 raise DispatchFailure(f"unknown outbox kind {row.kind}")
         except DispatchFailure as error:
@@ -1974,27 +2005,8 @@ class Orchestrator:
         return f"{self._public_base_url}{approval_link(approval_id)}"
 
     async def _dispatch_announcement(self, row: OutboxRow) -> None:
-        payload = row.payload
-        approval_id = ApprovalId(payload["approval_id"])
-        # A notice queued before a field was added has none of it.
-        notice = ApprovalNotice(
-            run_id=RunId(payload["run_id"]),
-            approval_id=approval_id,
-            use_case_name=payload["use_case_name"],
-            actions=tuple(payload["actions"]),
-            link=payload["link"],
-            open_url=self.approval_url(approval_id),
-            summary=payload.get("summary", ""),
-            lines=tuple(payload.get("lines", ())),
-            digest=payload.get("digest", ""),
-            steps=tuple(AskedStep(s["label"], tuple(s["who"])) for s in payload.get("steps", ())),
-            not_deciding=tuple(payload.get("not_deciding", ())),
-            owner_name=payload.get("owner_name", ""),
-            guards=tuple(payload.get("guards", ())),
-            read=tuple(payload.get("read", ())),
-            read_count=payload.get("read_count", 0),
-            counted=payload.get("counted", ""),
-        )
+        approval_id = ApprovalId(row.payload["approval_id"])
+        notice = await self._card_notice(approval_id)
         ref = await _through_channel(self._channel.announce(notice))
         async with self._db.transaction("orchestration") as uow:
             await self._store.save_message_ref(uow, approval_id, ref)
@@ -2023,45 +2035,102 @@ class Orchestrator:
                 ],
             )
 
-    async def _enqueue_outcome(
-        self,
-        uow: UnitOfWork,
-        record: RunRecord,
-        request: ApprovalRequest,
-        decisions: tuple[Decision, ...],
-        status: Approved | Declined,
-        decider: Principal,
-    ) -> None:
-        approved_first: tuple[UserId, ...] = ()
-        reason: str | None = None
-        match status:
-            case Approved(approvers):
-                verdict: OutcomeVerdict = "approved"
-                deciders = approvers
-            case Declined(by, step):
-                verdict = "declined"
-                deciders = (by,)
-                steps = sorted(decisions, key=lambda d: d.step_index)
-                approved_first = tuple(d.by for d in steps if d.step_index < step)
-                reason = next(d.reason for d in steps if d.step_index == step)
-        names = {
-            **await self._store.names(uow, (*approved_first, *deciders)),
-            decider.user_id: decider.display,
-        }
-        await self._store.enqueue(
-            uow,
-            record.run_id,
-            SHOW_OUTCOME,
-            {
-                "approval_id": request.id,
-                "verdict": verdict,
-                "by": [names[d] for d in deciders],
-                "approved_first": [names[d] for d in approved_first],
-                "reason": reason,
-                "use_case_name": record.spec.use_case_name,
-            },
-            uow.now,
+    async def _dispatch_reminder(self, row: OutboxRow, now: datetime) -> None:
+        """Posts a reminder that still holds. Its request is read again once the card is ready,
+        and no lock is held while Teams answers, so an answer never waits for it."""
+        due = _reminder_in(row)
+        notice = await self._card_notice(due.approval_id)
+        async with self._db.transaction("orchestration") as uow:
+            waits = await self._waits(uow, now, due.approval_id)
+            _, wait = waits.get(due.approval_id, (None, None))
+            go = await self._reminders.standing(uow, due, wait, now)
+            match go:
+                case None:
+                    await self._store.outbox_sent(uow, row.id)
+                    return
+                case Later(when):
+                    await self._store.outbox_retry(uow, row.id, when, "it waits for working hours")
+                    return
+                case Go():
+                    pass
+        ref = await _through_channel(self._channel.announce(replace(notice, reminder=go.lines)))
+        async with self._db.transaction("orchestration") as uow:
+            await self._store.outbox_sent(uow, row.id)
+            await self._reminders.came_of(uow, due, "sent", go.people, ref.channel)
+            await self._activity.append(
+                uow,
+                row.run_id,
+                [
+                    PendingEvent(
+                        PLATFORM,
+                        "approval_reminded",
+                        f"Reminded {names_of(go.people)} that the approval request still waits.",
+                        ApprovalRemindedData(
+                            approval_id=due.approval_id,
+                            step=due.step,
+                            channel=ref.channel,
+                            link=notice.link,
+                            sent_to=list(go.people),
+                        ),
+                        dedupe_key=f"reminded:{due.approval_id}:{due.step}:{due.moment}",
+                    )
+                ],
+            )
+
+    async def _reminder_failed(self, row: OutboxRow, now: datetime, error: str) -> None:
+        """A reminder is tried until an hour before the next one, or until the request ends. It
+        never changes the request."""
+        due = _reminder_in(row)
+        channel = await self._channel.name_now()
+        async with self._db.transaction("orchestration") as uow:
+            waits = await self._waits(uow, now, due.approval_id)
+            _, wait = waits.get(due.approval_id, (None, None))
+            go = await self._reminders.standing(uow, due, wait, now)
+            again_at = go.at if isinstance(go, Later) else None
+            if isinstance(go, Go):
+                again_at = next_try(row.attempt + 1, now, go.until, self._time_zone)
+            if again_at is not None:
+                await self._store.outbox_retry(uow, row.id, again_at, error)
+                return
+            await self._store.outbox_give_up(uow, row.id, error)
+            if not isinstance(go, Go):
+                return
+            await self._reminders.came_of(uow, due, "gave_up", go.people, channel)
+            await self._activity.append(
+                uow,
+                row.run_id,
+                [
+                    PendingEvent(
+                        PLATFORM,
+                        "approval_reminder_failed",
+                        f"The reminder to {names_of(go.people)} could not be posted to Teams.",
+                        ApprovalReminderFailedData(
+                            approval_id=due.approval_id,
+                            step=due.step,
+                            channel=channel,
+                            message=error,
+                        ),
+                    )
+                ],
+            )
+
+    async def _card_notice(self, approval_id: ApprovalId) -> CardNotice:
+        """The request's decision card as it stands now, for Teams to keep (ADR 0075)."""
+        async with self._db.transaction("orchestration") as uow:
+            asked = await self._asked_on_record(uow, approval_id)
+        if asked is None:
+            raise DispatchFailure("the approval request is not on record")
+        return CardNotice(
+            approval_id,
+            approval_link(approval_id),
+            self.approval_url(approval_id),
+            self._card(asked, kept=True),
+            asked.record.run_id,
         )
+
+    async def _show_outcome(self, uow: UnitOfWork, run_id: RunId, approval_id: ApprovalId) -> None:
+        """Once a request is decided or ended, its card in Teams says so."""
+        await self._store.enqueue(uow, run_id, SHOW_OUTCOME, {"approval_id": approval_id}, uow.now)
 
     async def _dispatch_stopped(self, row: OutboxRow) -> None:
         """The stop as it stands now. A run that goes on again has nothing to tell. While n8n
@@ -2113,15 +2182,7 @@ class Orchestrator:
                     ],
                 )
             return
-        outcome = ApprovalOutcome(
-            verdict=row.payload["verdict"],
-            by=tuple(row.payload["by"]),
-            use_case_name=row.payload["use_case_name"],
-            open_url=self.approval_url(approval_id),
-            approved_first=tuple(row.payload.get("approved_first", ())),
-            reason=row.payload.get("reason"),
-        )
-        await _through_channel(self._channel.update(ref, outcome))
+        await _through_channel(self._channel.update(ref, await self._card_notice(approval_id)))
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_sent(uow, row.id)
 
@@ -2244,6 +2305,9 @@ class Orchestrator:
         if row.kind == TELL_STOPPED:
             await self._stop_card_failed(row, now, error)
             return
+        if row.kind == REMIND:
+            await self._reminder_failed(row, max(now, self._db.clock()), error)
+            return
         failures = row.attempt + 1
         if retryable and failures <= len(self._retry.delays):
             async with self._db.transaction("orchestration") as uow:
@@ -2361,6 +2425,7 @@ class Orchestrator:
                 return
             await self._store.end_request(uow, request.id, Ended.EXPIRED)
             await self._commit(uow, record, record.state.expire())
+            await self._show_outcome(uow, run_id, request.id)
             wake = wake_decision(replace(request, ended=Ended.EXPIRED), decisions)
             if wake is not None and await self._store.held_wait(uow, request.id) is not None:
                 await self._enqueue_wake(uow, run_id, request.id, wake)
@@ -2387,18 +2452,7 @@ class Orchestrator:
                     case Open():
                         await self._store.end_request(uow, request.id, Ended.CANCELLED)
                         await self._commit(uow, record, record.state.cancel())
-                        await self._store.enqueue(
-                            uow,
-                            run_id,
-                            SHOW_OUTCOME,
-                            {
-                                "approval_id": request.id,
-                                "verdict": "cancelled",
-                                "by": [],
-                                "use_case_name": record.spec.use_case_name,
-                            },
-                            uow.now,
-                        )
+                        await self._show_outcome(uow, run_id, request.id)
                         ended += 1
                     case Approved():
                         why = "its workflow was deleted before n8n took the approval."
@@ -2427,18 +2481,7 @@ class Orchestrator:
                     case AwaitingApproval() as state:
                         await self._store.end_request(uow, state.approval_id, Ended.CLOSED)
                         await self._commit(uow, record, state.stop_for_update())
-                        await self._store.enqueue(
-                            uow,
-                            run_id,
-                            SHOW_OUTCOME,
-                            {
-                                "approval_id": state.approval_id,
-                                "verdict": "closed",
-                                "by": [],
-                                "use_case_name": record.spec.use_case_name,
-                            },
-                            uow.now,
-                        )
+                        await self._show_outcome(uow, run_id, state.approval_id)
                     case _:
                         continue
                 await self._store.cancel_outbox(uow, run_id)
@@ -2488,6 +2531,11 @@ class Orchestrator:
             {"workflow": record.spec.workflow, "leg": leg.value, "attempt": attempt},
             next_at,
         )
+
+
+def _reminder_in(row: OutboxRow) -> Due:
+    payload = row.payload
+    return Due(ApprovalId(payload["approval_id"]), int(payload["step"]), payload["moment"])
 
 
 def _pending_at(state: RunState, attempt: int) -> bool:

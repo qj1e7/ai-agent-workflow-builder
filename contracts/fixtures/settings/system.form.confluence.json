@@ -1,0 +1,33 @@
+{
+  "system": "confluence",
+  "name": "Confluence",
+  "notes": [
+    "Only our own Read block reads it. n8n\u2019s Confluence block can\u2019t reach this server.",
+    "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.",
+    "The token can do all its owner can. Use a shared account with read access only.",
+    "Tested against a stand-in, not yet a real Confluence server."
+  ],
+  "ours_only": true,
+  "fields": [
+    {
+      "name": "address",
+      "label": "Web address",
+      "kind": "text",
+      "required": true,
+      "default": null,
+      "placeholder": "wiki.codesparks.example",
+      "choices": [],
+      "shown_when": []
+    },
+    {
+      "name": "accessToken",
+      "label": "Access token",
+      "kind": "secret",
+      "required": true,
+      "default": null,
+      "placeholder": null,
+      "choices": [],
+      "shown_when": []
+    }
+  ]
+}
