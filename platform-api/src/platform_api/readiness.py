@@ -97,3 +97,18 @@ def _copy_detail(copying: bool, behind: bool) -> str:
     if behind:
         return "listening for events to copy to Cosmos DB, but the copy is behind and retrying"
     return "listening for events to copy to Cosmos DB"
+
+
+async def not_run_yet(uow: UnitOfWork) -> dict[str, bool]:
+    """The daily checks that have never run, while their first run isn't late. `recorded_checks`
+    still says they don't pass, and only the Platform check failing alert waits on this."""
+    row = await (
+        await uow.conn.execute(
+            "SELECT NOT EXISTS (SELECT FROM orchestration.self_tests) AS self_test, "
+            "NOT EXISTS (SELECT FROM orchestration.n8n_key_tests) AS key_sweep, "
+            "EXISTS (SELECT FROM orchestration.engine_status WHERE first_loaded_at > %s) AS new",
+            (uow.now - self_test.STALE_AFTER,),
+        )
+    ).fetchone()
+    assert row is not None
+    return {name: row["new"] and row[name] for name in ("self_test", "key_sweep")}

@@ -21,7 +21,7 @@
 # - n8n calls platform-api at the door platform-api reads from the same WAB_API_URL, an alias on
 #   a network that n8n and platform-api alone sit on, with no way out, and the platform's own
 #   addresses hold every service that shares a network with n8n (DG-NET);
-# - no service publishes the metrics port, 9464, n8n's metrics key is n8n's alone, n8n doesn't hold
+# - no service publishes the metrics port, 9464, only n8n and Prometheus hold n8n's metrics key, n8n doesn't hold
 #   the other services' key, and nothing changes which numbers our n8n image shows (ADR 0073).
 # infra/envs/dev/tests/n8n.tftest.hcl checks the same of Terraform. Needs Docker, jq and python3.
 set -euo pipefail
@@ -140,14 +140,15 @@ else
 fi
 
 # The metrics pages (ADR 0073). n8n runs people's blocks, so its key must open no other page.
+docker compose --env-file "$work/env" -f deploy/compose.yaml --profile service-health config --format json >"$work/health.json"
 found=$(jq -r '
   .services as $s | ($s.n8n.environment // {}) as $env
   | [ ([$s | to_entries[] | select([.value.ports[]?.target] | index(9464)) | .key] | if . == [] then empty else "\(join(", ")) publish port 9464" end),
       (if $env | has("WAB_N8N_METRICS_KEY") then empty else "n8n does not read WAB_N8N_METRICS_KEY" end),
       (if $env | has("WAB_METRICS_KEY") then "n8n holds the key of the other pages" else empty end),
-      ([$s | to_entries[] | select(.key != "n8n" and (.value.environment // {} | has("WAB_N8N_METRICS_KEY"))) | .key] | if . == [] then empty else "\(join(", ")) hold n8n'"'"'s key" end),
+      ([$s | to_entries[] | select(.key != "n8n" and .key != "prometheus" and (.value.environment // {} | has("WAB_N8N_METRICS_KEY"))) | .key] | if . == [] then empty else "\(join(", ")) hold n8n'"'"'s key" end),
       ([$env | keys[] | select(startswith("N8N_METRICS"))] | if . == [] then empty else "\(join(", ")) change which numbers n8n shows" end) ]
-  | join("; ")' "$work/config.json")
+  | join("; ")' "$work/health.json")
 if [ -z "$found" ]; then
   pass "The metrics pages stay inside, and n8n's has a key of its own."
 else
@@ -226,7 +227,7 @@ fi
 
 # The platform's own addresses (DG-NET) hold every service that shares a network with n8n, with
 # every profile on: a URL platform-api's settings name, or a name on its PLATFORM_SERVICES.
-docker compose --env-file "$work/env" -f deploy/compose.yaml --profile langfuse --profile knowledge config --format json >"$work/full.json"
+docker compose --env-file "$work/env" -f deploy/compose.yaml --profile '*' config --format json >"$work/full.json"
 unlisted=$(jq -c '
   .services as $s
   | ($s.n8n.networks // {} | keys) as $nets
