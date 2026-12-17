@@ -10,10 +10,11 @@ any other block taken off.
 Pure.
 """
 
+import re
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, Final, cast
 
 from platform_api.orchestration.node_classes import On
 from platform_api.orchestration.system_catalogue import CATALOGUE
@@ -142,3 +143,50 @@ def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dic
         if parameters.get(spec.picks, spec.picked) != spec.by_kind[kind]:
             parameters[spec.picks] = spec.by_kind[kind]
     return attached
+
+
+_PLATFORM_S_ID: Final = re.compile(
+    "|".join([*(re.escape(spec.id) for spec in KEYS.values()), r"wab-s-[0-9a-f]{10}"])
+)
+"""The id of a key the platform made: a fixed one above, or one `n8n_credentials.key_id` gives."""
+_NAMED_BEFORE: Final[Mapping[tuple[str, str], KeySystem]] = {
+    ("slackApi", "The platform's Slack key, posts only"): "slack",
+    ("githubApi", "The platform's GitHub key, reads only"): "github",
+    ("jiraSoftwareCloudApi", "The platform's Jira key, reads only"): "jira",
+    ("jiraSoftwareServerPatApi", "The platform's Jira key, reads only"): "jira",
+    ("jiraSoftwareServerPatApi", "jiraSoftwareServerPatApi"): "jira",
+}
+"""Each name a version stored before 16 Dec 2026 (#551) may give the platform's key for a system,
+by the key's n8n credential type. Every other key had its one name already."""
+
+
+def named_as_n8n_holds_them(document: Mapping[str, Any]) -> dict[str, Any]:
+    """The document with each of the platform's own keys it names as before #551 under the name n8n
+    holds it by now, which n8n writes over the old one on every save. A name is only what n8n's
+    editor shows: n8n finds a key by its id and type, which never change here, and nor does
+    anything else."""
+    nodes = document.get("nodes")
+    if not isinstance(nodes, list):
+        return dict(document)
+    return {**document, "nodes": [_keys_named_now(node) for node in cast(list[object], nodes)]}
+
+
+def _keys_named_now(node: object) -> object:
+    if not isinstance(node, dict):
+        return node
+    block = cast(dict[str, Any], node)
+    keys = block.get("credentials")
+    if not isinstance(keys, dict):
+        return block
+    named = cast(dict[str, Any], keys)
+    return {**block, "credentials": {kind: _named_now(kind, key) for kind, key in named.items()}}
+
+
+def _named_now(kind: str, key: object) -> object:
+    if not isinstance(key, dict):
+        return key
+    given = cast(dict[str, Any], key)
+    system = _NAMED_BEFORE.get((kind, str(given.get("name"))))
+    if system is None or _PLATFORM_S_ID.fullmatch(str(given.get("id"))) is None:
+        return given
+    return {**given, "name": name_in_n8n(system)}

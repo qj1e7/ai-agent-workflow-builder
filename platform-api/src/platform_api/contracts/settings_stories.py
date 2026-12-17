@@ -33,6 +33,7 @@ from platform_api.orchestration.confirmations import (
     SettingsChange,
     digest_of,
 )
+from platform_api.orchestration.key_tests import OWN_TESTS
 from platform_api.orchestration.model_settings import (
     ModelChange,
     SettingsState,
@@ -53,7 +54,6 @@ from platform_api.orchestration.settings_http import (
 )
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
-    Form,
     NeedsSetup,
     SystemForm,
     SystemId,
@@ -125,6 +125,7 @@ CHECKED = datetime(2026, 11, 9, 1, 0, tzinfo=UTC)
 
 APPROVAL_ON = datetime(2026, 12, 2, 1, 30, tzinfo=UTC)
 APPROVAL_OFF = datetime(2026, 12, 3, 2, 12, tzinfo=UTC)
+WHO_APPROVED_WHAT_TAKEN = datetime(2026, 12, 3, 2, 20, tzinfo=UTC)
 BOB_TURNED_IT_OFF = Flip(BOB.user_id, BOB.display, APPROVAL_OFF, ALICE.user_id, ALICE.display)
 """Bob asked to turn approval off, and Alice, a second Admin, confirmed it (ADR 0070)."""
 OFF_CHANGE = {"choice": "off"}
@@ -154,9 +155,21 @@ BOB_MOVED_BY_RISK = BOB_TURNED_IT_OFF
 
 
 def approval_history() -> list[HistoryLine]:
-    """Newest first: Bob asked to turn approval off and Alice confirmed it, after Alice had
-    moved to Always ask."""
+    """Newest first: Alice downloaded who approved what, after Bob asked to turn approval off and
+    she confirmed it. Before that she had moved to Always ask."""
     return [
+        HistoryLine(
+            SettingsChange(
+                WHO_APPROVED_WHAT_TAKEN,
+                "downloads",
+                ALICE.user_id,
+                None,
+                None,
+                "Alice downloaded who approved what, 3 Sep 2026 to 3 Dec 2026.",
+            ),
+            ALICE.display,
+            None,
+        ),
         HistoryLine(
             SettingsChange(
                 APPROVAL_OFF,
@@ -365,10 +378,17 @@ JIRA_ROW = system_row(
     updated=CAROL,
 )
 ZENDESK_ROW = system_row("zendesk", "https://codesparks.zendesk.com", "ops@codesparks.example")
-PAGERDUTY_ROW = system_row("pagerduty", "https://api.pagerduty.com", state="not_tested")
+PAGERDUTY_ROW = system_row(
+    "pagerduty", "https://api.pagerduty.com", state_words=OWN_TESTS["pagerduty"].worked
+)
 ADDED = (
     JIRA_ROW,
-    system_row("slack", "https://slack.com/api", from_settings=True),
+    system_row(
+        "slack",
+        "https://slack.com/api",
+        from_settings=True,
+        state_words=OWN_TESTS["slack"].worked,
+    ),
     ZENDESK_ROW,
     PAGERDUTY_ROW,
 )
@@ -384,7 +404,6 @@ def systems_view(principal: Principal) -> SystemsView:
                 name=system.name,
                 added=system.id in added,
                 needs_setup=system.setup.why if isinstance(system.setup, NeedsSetup) else None,
-                tested=isinstance(system.setup, Form) and system.setup.tested,
             )
             for system in CATALOGUE.values()
         ],
@@ -500,7 +519,10 @@ def settings_fixtures() -> dict[str, WireModel]:
         ),
         "settings/system.saved.json": SystemSavedOut(system=system_out(ZENDESK_ROW), test="passed"),
         "settings/system.saved.not_available.json": SystemSavedOut(
-            system=system_out(PAGERDUTY_ROW), test="not_available"
+            system=system_out(
+                system_row("airtable", "https://api.airtable.com", state="not_tested")
+            ),
+            test="not_available",
         ),
         "settings/system.not_working.json": system_out(
             system_row(

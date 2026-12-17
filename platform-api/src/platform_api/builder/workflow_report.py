@@ -858,7 +858,7 @@ def _touches(version: _Version, name: str) -> list[Touch]:
         case None if not seen.ours:
             spec = KEY_FOR_TYPE.get(block.type)
             system = None if spec is None else spec.said
-            host = _called_host(block)
+            host = called_host(block)
             then = _then(version, name)
             if block.type == CODE:
                 return [Touch("writes", None, None, quoted, (RUNS_CODE, quoted, CODE_CAN, then))]
@@ -903,7 +903,7 @@ def _tickets(parameters: Mapping[str, JsonValue]) -> tuple[str, str]:
     return ("open tickets" if open_only else "tickets", quiet)
 
 
-def _called_host(block: Block) -> Quoted | None:
+def called_host(block: Block) -> Quoted | None:
     """The host an HTTP Request calls, when the block writes its address out. None for any other
     block, and for an address a run's data picks."""
     if block.type != HTTP_REQUEST:

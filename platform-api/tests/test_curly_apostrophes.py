@@ -68,10 +68,10 @@ STAYS_STRAIGHT: dict[str, str] = {
     "contracts/n8n_access_stories.py::SET_UP_BEFORE": JSON_TEXT,
     "contracts/planner_stories.py::CLASH_ROWS": TYPED_TITLE,
     "contracts/stories.py::APPROVAL_NOTICE": TYPED_TITLE,
+    "key_shapes.py::RUNTIME_KEY_SHAPES": REGEX,
     "n8n_catalogue.py::dump": JSON_TEXT,
     "orchestration/ask_number.py::_QUOTED": REGEX,
     "orchestration/jira_tickets.py::scoped": "JQL, Jira's query language.",
-    "orchestration/key_shapes.py::RUNTIME_KEY_SHAPES": REGEX,
     "orchestration/missing_fields.py::_STRING": REGEX,
     "orchestration/workflow_check.py::_KEY": REGEX,
     "orchestration/workflow_check.py::_NAME": REGEX,
@@ -82,6 +82,7 @@ STAYS_STRAIGHT: dict[str, str] = {
     "builder/sweep.py::the platform's own record of it": LOGGED,
     "contracts/planner_stories.py::I'll approve it myself": STANDS_FOR_TYPED,
     "orchestration/platform_keys.py::KEYS": N8N_NAME,
+    "orchestration/platform_keys.py::_NAMED_BEFORE": N8N_NAME,
     (
         "contracts/settings_stories.py::Zendesk didn’t accept it. n8n said: Couldn't connect with "
         "these settings"

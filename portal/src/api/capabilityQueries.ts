@@ -60,7 +60,7 @@ export function useSystemForm(system: SystemId) {
 const settle = (queryClient: ReturnType<typeof useQueryClient>) => () =>
   Promise.all(['systems', 'home'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
 
-/** The one save. n8n tests the key first, so a save that comes back saved has passed, or n8n has no test for the system. */
+/** The one save. The key is tested first, so a save that comes back saved has passed, or nothing could test it. */
 export function useSaveSystem(system: SystemId) {
   const client = useApiClient()
   const queryClient = useQueryClient()

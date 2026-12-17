@@ -168,7 +168,8 @@ async def test_a_required_field_shows_and_a_create_without_it_is_refused(
     with pytest.raises(JiraRefused) as refused:
         await kit.jira.create_issue(WRITE)
     assert refused.value.status == 400
-    assert "components:" in str(refused.value)
+    said = "components:" if flavor == "datacenter" else "Field 'components' is required"
+    assert said in str(refused.value)
     assert await kit.tickets() == []
     other = await kit.jira.create_issue(NewIssue("SUP", "Upgrade", "", ("wab-label",)))
     assert other.startswith("SUP-")

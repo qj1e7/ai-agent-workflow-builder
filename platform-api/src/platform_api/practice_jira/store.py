@@ -3,7 +3,7 @@
 import hashlib
 import hmac
 import re
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -122,6 +122,10 @@ class PracticeJira:
         self.createmeta_page_limit: int | None = None
         """For tests: the most items a create metadata page holds, whatever was asked, as a real
         Jira may send fewer than asked."""
+        self.index_lag = 0
+        """For tests: how many of Cloud's word searches miss a new ticket before one finds it.
+        Cloud's search trails a write by seconds (issue #341)."""
+        self._word_searches: Counter[str] = Counter()
         self._screens: dict[tuple[str, str], dict[str, dict[str, bool] | None]] = {}
         """Changes to the samples' create screens, by project and issue type name: a field made
         required, or None for a field taken off the screen. In memory, like fail_next."""
@@ -272,6 +276,12 @@ class PracticeJira:
                 )
             ).fetchall()
         return [_ticket(row) for row in rows]
+
+    def indexed(self, tickets: Sequence[PracticeTicket]) -> list[PracticeTicket]:
+        """The tickets Cloud's word search has caught up with, counting this search."""
+        found = [t for t in tickets if self._word_searches[t.key] >= self.index_lag]
+        self._word_searches.update(t.key for t in tickets)
+        return found
 
     async def projects(self) -> list[str]:
         """The projects anybody can see here, though it has every project Jira would allow: the

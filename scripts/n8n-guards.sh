@@ -20,7 +20,9 @@
 #   without its key);
 # - n8n calls platform-api at the door platform-api reads from the same WAB_API_URL, an alias on
 #   a network that n8n and platform-api alone sit on, with no way out, and the platform's own
-#   addresses hold every service that shares a network with n8n (DG-NET).
+#   addresses hold every service that shares a network with n8n (DG-NET);
+# - no service publishes the metrics port, 9464, n8n's metrics key is n8n's alone, n8n doesn't hold
+#   the other services' key, and nothing changes which numbers our n8n image shows (ADR 0073).
 # infra/envs/dev/tests/n8n.tftest.hcl checks the same of Terraform. Needs Docker, jq and python3.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -135,6 +137,21 @@ if [ "$limit" = "$said" ] && [ "$sim" = "$said" ] && [ "$terraform" = "$said" ] 
   pass "n8n and the simulation n8n give up on a read after $said seconds a try, in compose and Terraform, as the stop words say."
 else
   fail "The stop words say $said seconds a try, but n8n has $limit and the simulation n8n $sim in compose, and Terraform has ${terraform:-unset} for $used of its 2 n8n apps."
+fi
+
+# The metrics pages (ADR 0073). n8n runs people's blocks, so its key must open no other page.
+found=$(jq -r '
+  .services as $s | ($s.n8n.environment // {}) as $env
+  | [ ([$s | to_entries[] | select([.value.ports[]?.target] | index(9464)) | .key] | if . == [] then empty else "\(join(", ")) publish port 9464" end),
+      (if $env | has("WAB_N8N_METRICS_KEY") then empty else "n8n does not read WAB_N8N_METRICS_KEY" end),
+      (if $env | has("WAB_METRICS_KEY") then "n8n holds the key of the other pages" else empty end),
+      ([$s | to_entries[] | select(.key != "n8n" and (.value.environment // {} | has("WAB_N8N_METRICS_KEY"))) | .key] | if . == [] then empty else "\(join(", ")) hold n8n'"'"'s key" end),
+      ([$env | keys[] | select(startswith("N8N_METRICS"))] | if . == [] then empty else "\(join(", ")) change which numbers n8n shows" end) ]
+  | join("; ")' "$work/config.json")
+if [ -z "$found" ]; then
+  pass "The metrics pages stay inside, and n8n's has a key of its own."
+else
+  fail "The metrics pages: $found."
 fi
 
 # n8n's SSRF protection (ADR 0059, amended 3 Dec 2026). The e2e stack renders with the same made-up

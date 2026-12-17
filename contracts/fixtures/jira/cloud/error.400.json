@@ -1,6 +1,6 @@
 {
-  "errorMessages": [],
-  "errors": {
-    "summary": "You must specify a summary of the issue."
-  }
+  "errorMessages": [
+    "Field 'summary' is required"
+  ],
+  "errors": {}
 }

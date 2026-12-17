@@ -44,6 +44,7 @@ from platform_api.orchestration import (
     Unreadable,
     block_id,
     free_name,
+    named_as_n8n_holds_them,
     parameters_as_n8n_runs,
     read_flow,
     schedule_intervals,
@@ -499,11 +500,13 @@ def same_settings(ran: Mapping[str, Any] | None, deployed: Mapping[str, Any] | N
 
 
 def as_n8n_runs(document: Mapping[str, Any]) -> dict[str, Any]:
-    """The workflow with n8n's own value wherever a block leaves one out, so two workflows n8n
-    runs the same way compare equal however its editor saved them."""
+    """The workflow with n8n's own value wherever a block leaves one out, and each of the platform's
+    keys under the name n8n holds it by (`named_as_n8n_holds_them`), so two workflows n8n runs the
+    same way compare equal however its editor saved them."""
+    document = named_as_n8n_holds_them(document)
     nodes = document.get("nodes")
     if not isinstance(nodes, list):
-        return dict(document)
+        return document
     return {**document, "nodes": [_node_as_n8n_runs(node) for node in cast(list[object], nodes)]}
 
 

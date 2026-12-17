@@ -1,0 +1,25 @@
+{
+  "run_id": "run_01JB9",
+  "state": "changed",
+  "words": "It last worked on 3 Nov, 09:00.",
+  "changes": [
+    {
+      "kind": "new_version",
+      "words": "Version 5 went live on 3 Nov, 16:10. Carol deployed it.",
+      "details": [
+        "Added \u201cNewer than ours?\u201d."
+      ]
+    },
+    {
+      "kind": "connection",
+      "words": "Jira\u2019s key was renewed on 3 Nov, 17:30, by Alice, acting as Carol.",
+      "details": []
+    },
+    {
+      "kind": "input",
+      "words": "\u201cRead release\u201d passed on no records. Last time it passed on 14.",
+      "details": []
+    }
+  ],
+  "not_checked": []
+}
