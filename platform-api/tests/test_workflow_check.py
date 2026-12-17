@@ -18,6 +18,7 @@ from platform_api.orchestration import (
     CantRun,
     FixedForYou,
     KnownOptions,
+    NeedsASetting,
     Note,
     PlatformAddresses,
     RuleId,
@@ -37,7 +38,7 @@ from platform_api.orchestration.node_classes import (
     Operations,
     Resources,
 )
-from platform_api.orchestration.platform_keys import NO_KEY, MadeKey, made_key
+from platform_api.orchestration.platform_keys import NO_KEY, MadeKey, attach_keys, made_key
 from platform_api.orchestration.workflow_check import ERROR_WORKFLOW as ERROR_WORKFLOW_NAME
 from platform_api.orchestration.workflow_check import (
     OURS_FIRST,
@@ -1438,10 +1439,61 @@ def test_a_google_change_is_still_off_and_runs_anyway(
     block_type: str, version: float, parameters: dict[str, Any], does: str
 ) -> None:
     """ADR 0059: only the reads are classed. Everything else Google Drive and Google Sheets do
-    stays off, and n8n would run it all the same."""
-    assert run_findings(n8n_read(block_type, version, parameters, "Change it")) == [
-        ("operation_off", f"“Change it” does something {CANT_DESCRIBE}: {does}.", False)
+    stays off, and n8n would run it all the same. A Google Sheets step with no key can't run, so it
+    also waits for one (ADR 0078)."""
+    waits = ("no_platform_key", "“Change it” has no key: the platform has none for it.", False)
+    sheets = block_type.endswith("googleSheets")
+    assert sorted(run_findings(n8n_read(block_type, version, parameters, "Change it"))) == [
+        *([waits] if sheets else []),
+        ("operation_off", f"“Change it” does something {CANT_DESCRIBE}: {does}.", False),
     ]
+
+
+SHEETS_ID = "wab-s-0123456789"
+WITH_GOOGLE = {**KEYS_MADE, SHEETS_ID: made_key("sheets", "googleApi", True)}
+
+
+def sheets_findings(
+    document: Doc, keys: dict[str, MadeKey]
+) -> list[tuple[str, NeedsASetting | None]]:
+    graded = grade(document, ERROR_WORKFLOW, TEAM_ZONE, with_keys(keys))
+    return [
+        (f.rule, f.clears if isinstance(f.clears, NeedsASetting) else None)
+        for f in graded.findings
+        if f.rule != "operation_off"
+    ]
+
+
+@pytest.mark.parametrize("operation", ["read", "append"])
+def test_a_sheets_block_a_person_set_to_sign_in_with_google_is_told_what_to_do(
+    operation: str,
+) -> None:
+    """ADR 0078, section 2, point 4: the platform has no way to sign in as a person, so the words
+    lead to the service account, for a step that changes a sheet too."""
+    signs_in = n8n_read(
+        "n8n-nodes-base.googleSheets",
+        4.7,
+        {"operation": operation, "documentId": SHEET, "authentication": "oAuth2"},
+        "Use it",
+    )
+    share = "Share the sheet with the service account’s email."
+
+    assert sheets_findings(signs_in, KEYS_MADE) == [
+        (
+            "no_platform_key",
+            NeedsASetting(f"An Admin adds Google Sheets on Settings, Systems. {share}"),
+        )
+    ]
+    assert sheets_findings(signs_in, WITH_GOOGLE) == [
+        (
+            "not_platform_key",
+            NeedsASetting(
+                "Open it in n8n and press Done, and the platform sets it to sign in with the key "
+                f"on Settings, Systems. {share}"
+            ),
+        )
+    ]
+    assert sheets_findings(attach_keys(signs_in, WITH_GOOGLE), WITH_GOOGLE) == []
 
 
 def test_only_a_block_for_a_system_that_only_reads_goes_without_a_key() -> None:

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import confluence from '../../../../contracts/fixtures/settings/system.form.confluence.json'
 import pagerduty from '../../../../contracts/fixtures/settings/system.form.pagerduty.json'
 import postgres from '../../../../contracts/fixtures/settings/system.form.postgres.json'
+import sheets from '../../../../contracts/fixtures/settings/system.form.sheets.json'
 import zendesk from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
@@ -13,6 +14,7 @@ import { initialValues, type FieldValues } from './systems'
 
 const ZEN = zendesk as SystemFormOut
 const WIKI = confluence as SystemFormOut
+const SHEETS = sheets as SystemFormOut
 const PG = postgres as SystemFormOut
 const PD = pagerduty as SystemFormOut
 
@@ -51,6 +53,15 @@ describe('the system form, step 1', () => {
     expect(WIKI.notes).toHaveLength(4)
     expect(html).toMatch(/<label[^>]*>Web address/)
     expect(html.match(/type="password"/g)).toHaveLength(1)
+  })
+
+  it('asks for a Google service account’s email and key alone, with each line to know first, and hides the key', () => {
+    const html = draw(SHEETS)
+    expect(text(html)).toContain('Google Sheets needs 2 things.')
+    expect([...html.matchAll(/<label[^>]*>([^<]+)/g)].map((m) => m[1])).toEqual(['Service account email', 'Private key'])
+    expect(html).toMatch(/<input[^>]*type="password"/)
+    expect(SHEETS.notes).toHaveLength(5)
+    for (const note of SHEETS.notes) expect(html).toContain(`<li>${note}</li>`)
   })
 
   it('says what n8n says the system needs, and draws one box for each', () => {
