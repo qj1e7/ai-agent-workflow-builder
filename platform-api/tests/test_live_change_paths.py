@@ -1,27 +1,26 @@
 """Every code path that writes in the platform's n8n, and why it may (ADR 0058, point 4).
 docs/evidence/2026-12-03-live-change-paths/README.md holds the same table in words.
 
-The scan reads platform-api's code and finds each call of a write method, by its name, whatever
-object it is called on: one that changes a workflow in the platform's n8n, which version of it is
-live, where it sits, the keys there, or who has an account there, or that starts a run there.
-Only an object on NOT_N8N, which reaches no n8n, is left out. The helpers in in_n8n.py that wrap
-the writes count too. A new call fails this test until it is classified here, so a change to a
-live workflow never reaches the platform's n8n without a decision. The n8n clients, and every raw
-HTTP client, are held to where they are built, so no other way into n8n can be added unseen.
+The scan reads platform-api's code and finds each mention of a write method, by its name, called
+or not, whatever object it is read from (mentions.py): one that changes a workflow in the
+platform's n8n, which version of it is live, where it sits, the keys there, or who has an account
+there, or that starts a run there. Only an object on NOT_N8N, which reaches no n8n, and a value on
+VALUES are left out. The helpers in in_n8n.py that wrap the writes count too, and any other
+wrapper must have the name of a write. A new mention fails this test until it is classified here,
+so a change to a live workflow never reaches the platform's n8n without a decision. The n8n
+clients, and every raw HTTP client, are held to where they are built, so no other way into n8n can
+be added unseen.
 
 Stopping and removing (go_off, remove, archive) change no document and are left out: Pause and
 Turn off stay instant (decision 5). The client itself, and the modules that reach only the
 sandbox n8n through the simulation gateway, are left out too."""
 
 import ast
-from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Final, Literal
 
-import platform_api
+from tests.mentions import ROOT, Mention, Parsed, hidden_wrappers, mentions, modules
 
-ROOT: Final = Path(platform_api.__file__).parent
 WRITES: Final = frozenset(
     {
         "change",
@@ -44,27 +43,64 @@ WRITES: Final = frozenset(
         "create_credential",
     }
 )
-NOT_N8N: Final[dict[str, str]] = {
-    "self": "an object's own method, whose calls to n8n are scanned where it makes them",
-    "builder": "the builder, whose calls to n8n are scanned inside it",
-    "drafted": "the drafted workflows, whose calls to n8n are scanned inside them",
-    "moves": "the moves to n8n, whose calls to n8n are scanned inside them",
-    "orchestrator": "the orchestrator, whose calls to n8n are scanned inside it",
-    "_starts": "N8nStarts, whose calls to n8n are scanned inside it",
-    "_copies": "a change's or a drafted workflow's copy, in the sandbox n8n through the gateway",
-    "_cards": "the card library in PostgreSQL",
-    "kept": "the team requests in PostgreSQL",
-    "practice": "the practice Jira",
-    "state": "a run's state, a value",
-    "_catalog": "the node catalogue, which looks a write up",
-    "model": "the model that writes a fix's scenarios",
-    "_model": "the model that writes a simulation's scenarios",
-    "writer": "a socket of the sandbox editor's forwarder, to the sandbox n8n only",
-    "up_writer": "a socket of the sandbox editor's forwarder, to the sandbox n8n only",
-    "stdout": "the console",
-    "defaults": "the team's defaults in PostgreSQL (DG14)",
+NOT_N8N: Final[dict[tuple[str, str], str]] = {
+    ("builder/moves.py", "self"): "its own method, whose calls to n8n are scanned where it makes "
+    "them",
+    ("builder/drafts_http.py", "builder"): "the builder, whose calls to n8n are scanned inside it",
+    ("builder/drafted_workflows_http.py", "drafted"): "the drafted workflows, whose calls to n8n "
+    "are scanned inside them",
+    ("builder/service.py", "moves"): "the moves to n8n, whose calls to n8n are scanned inside them",
+    ("orchestration/http.py", "orchestrator"): "the orchestrator, whose calls to n8n are scanned "
+    "inside it",
+    ("orchestration/service.py", "_starts"): "N8nStarts, whose calls to n8n are scanned inside it",
+    ("builder/changes.py", "_copies"): "a change's copy, in the sandbox n8n through the gateway",
+    ("builder/drafted_workflows.py", "_copies"): "a drafted workflow's copy, in the sandbox n8n "
+    "through the gateway",
+    ("builder/service.py", "_cards"): "the card library in PostgreSQL",
+    ("builder/team_requests_http.py", "kept"): "the team requests in PostgreSQL",
+    ("practice_jira/http.py", "practice"): "the practice Jira",
+    ("orchestration/service.py", "state"): "a run's state, a value",
+    ("orchestration/n8n_call_service.py", "_catalog"): "the node catalogue, which looks a write up",
+    ("builder/fix_parts.py", "model"): "the model that writes a fix's scenarios",
+    ("orchestration/simulation_driver.py", "_model"): "the model that writes a simulation's "
+    "scenarios",
+    ("orchestration/sandbox_editor.py", "writer"): "a socket of the sandbox editor's forwarder, "
+    "to the sandbox n8n only",
+    ("orchestration/sandbox_editor.py", "up_writer"): "a socket of the sandbox editor's "
+    "forwarder, to the sandbox n8n only",
+    ("n8n_catalogue.py", "stdout"): "the console",
+    ("builder/team_defaults_http.py", "defaults"): "the team's defaults in PostgreSQL (DG14)",
 }
-"""Objects that reach no n8n, by the last name of the receiver, with why."""
+"""Objects that reach no n8n, by module and the last name of the receiver, with why."""
+VALUES: Final[dict[str, frozenset[str]]] = {
+    # What a version changed, or the change a setting, a person or a practice ticket is asked for.
+    "change": frozenset(
+        {
+            "version",
+            "shown",
+            "ready",
+            "versions[0]",
+            "target",
+            "newest",
+            "_version_of(row)",
+            "confirmation",
+            "waiting",
+            "line",
+            "body",
+            "self",
+        }
+    ),
+    # Which write a step makes.
+    "write": frozenset({"s", "step", "admitted"}),
+    # Whether a stopped run can be retried, or which start is a retry.
+    "retry": frozenset({"stop", "detail", "self", "run", "start", "page"}),
+    # The version a draft puts back.
+    "put_back": frozenset({"draft"}),
+    # The move a version's record names.
+    "move": frozenset({"recorded"}),
+}
+"""Records with a field that has the name of a write, by the last name of the receiver. The field
+is read and never called: a call on one of them still counts."""
 HELPERS: Final = frozenset({"write_in_n8n", "put_back"})
 NOT_THE_PLATFORMS: Final = frozenset(
     {
@@ -208,6 +244,11 @@ N8N_CLIENTS: Final = frozenset({"N8nApi", "N8nClient", "N8nWorkflows"})
 BUILDS_N8N_CLIENTS: Final = frozenset(
     {"wiring.py", "bootstrap.py", "orchestration/simulation_gateway.py"}
 )
+HTTPX_CLIENTS: Final = frozenset({"AsyncClient", "Client", "AsyncHTTPTransport", "HTTPTransport"})
+HTTPX_CALLS: Final = frozenset(
+    {"get", "post", "put", "patch", "delete", "head", "options", "request", "stream"}
+)
+"""httpx's own functions, each of which builds a client for one call."""
 HTTP_CLIENTS: Final[dict[str, str]] = {
     "oidc.py": "the identity provider",
     "orchestration/n8n.py": "n8n, inside the n8n clients, which only BUILDS_N8N_CLIENTS build",
@@ -215,53 +256,52 @@ HTTP_CLIENTS: Final[dict[str, str]] = {
     "orchestration/simulated_calls.py": "mock GitHub, in the sandbox stack",
     "orchestration/agents.py": "the agent runtime",
     "orchestration/simulation_driver.py": "the simulation gateway",
-    "monitoring/traces.py": "LangSmith",
+    "orchestration/platform_addresses.py": "an outside system's address, vetted on each call, and "
+    "none of the platform's own",
+    "monitoring/traces.py": "Langfuse",
 }
 """Each module outside BUILDS_N8N_CLIENTS that builds a raw HTTP client, and what it reaches. None
 reaches n8n: N8nStarts, N8nWebhooks and N8nWaker take theirs from wiring.py. Teams posts build no
 client: FlowPoster sends through the vetted transport wiring.py gives it (ADR 0063)."""
 
 
-def _modules() -> Iterator[tuple[str, ast.AST]]:
-    for path in sorted(ROOT.rglob("*.py")):
-        yield path.relative_to(ROOT).as_posix(), ast.parse(path.read_text())
+def writes_in(code: list[Parsed]) -> list[Mention]:
+    return [
+        m
+        for parsed in code
+        for m in mentions(parsed, WRITES | HELPERS, HELPERS)
+        if (m.module, m.receiver) not in NOT_N8N
+        and (m.called or m.receiver not in VALUES.get(m.name, ()))
+    ]
 
 
-def platform_writes() -> set[tuple[str, str, str]]:
-    found: set[tuple[str, str, str]] = set()
-    for module, tree in _modules():
-        if module not in NOT_THE_PLATFORMS:
-            found |= _calls(module, tree)
-    return found
-
-
-def _calls(module: str, tree: ast.AST) -> set[tuple[str, str, str]]:
-    found: set[tuple[str, str, str]] = set()
-
-    def visit(node: ast.AST, inside: tuple[str, ...]) -> None:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            inside = (*inside, node.name)
-        if isinstance(node, ast.Call):
-            called = node.func
-            if (
-                isinstance(called, ast.Attribute)
-                and called.attr in WRITES
-                and ast.unparse(called.value).split(".")[-1] not in NOT_N8N
-            ):
-                found.add((module, ".".join(inside), ast.unparse(called)))
-            if isinstance(called, ast.Name) and called.id in HELPERS:
-                found.add((module, ".".join(inside), called.id))
-        for child in ast.iter_child_nodes(node):
-            visit(child, inside)
-
-    visit(tree, ())
-    return found
+def platform_writes(code: list[Parsed]) -> set[tuple[str, str, str]]:
+    return {m.place for m in writes_in(code) if m.module not in NOT_THE_PLATFORMS}
 
 
 def test_every_write_to_the_platform_s_n8n_is_classified():
-    found = platform_writes()
+    found = platform_writes(list(modules()))
     assert found - PATHS.keys() == set(), "a new write to the platform's n8n: classify it here"
     assert PATHS.keys() - found == set(), "a classified write is gone: take it out of the table"
+
+
+def test_a_function_that_wraps_a_write_has_the_name_of_one():
+    code = list(modules())
+    assert hidden_wrappers(code, writes_in(code), WRITES | HELPERS) == set(), (
+        "nothing scans its callers: give it the name of the write it wraps"
+    )
+
+
+def test_each_object_and_value_left_out_is_still_there():
+    used = {
+        m
+        for parsed in modules()
+        if parsed[0] not in NOT_THE_PLATFORMS
+        for m in mentions(parsed, WRITES | HELPERS, HELPERS)
+    }
+    assert NOT_N8N.keys() - {(m.module, m.receiver) for m in used} == set()
+    values = {(name, receiver) for name, receivers in VALUES.items() for receiver in receivers}
+    assert values - {(m.name, m.receiver) for m in used if not m.called} == set()
 
 
 def test_a_change_or_a_fix_reaches_the_builder_only_through_its_deploy_s_steps():
@@ -277,11 +317,10 @@ def test_a_change_or_a_fix_reaches_the_builder_only_through_its_deploy_s_steps()
         ("builder/beside_deploys.py", "BesideDeploys.move", "self._tries.try_beside"),
         ("builder/beside_deploys.py", "BesideDeploys.turn_on", "self._tries.put_live"),
     }
+    built = {"BuilderTries", "BesideDeploys"}
     assert {
-        (module, _called_name(node))
-        for module, node in _nodes(ast.Call)
-        if _called_name(node) in {"BuilderTries", "BesideDeploys"}
-    } == {("wiring.py", "BuilderTries"), ("wiring.py", "BesideDeploys")}
+        (m.module, m.name, m.called) for parsed in modules() for m in mentions(parsed, built, built)
+    } == {("wiring.py", "BuilderTries", True), ("wiring.py", "BesideDeploys", True)}
     assert {use for use in _uses({"turn_on"}) if use[0].startswith("builder/")} == {
         ("builder/deploys.py", "Deploys._turn_on", "self._turns_on(deploy).turn_on"),
     }
@@ -337,7 +376,7 @@ def test_each_carry_path_records_through_carry():
 
 def _calls_by_function() -> dict[tuple[str, str], set[str]]:
     found: dict[tuple[str, str], set[str]] = {}
-    for module, tree in _modules():
+    for module, tree in modules():
 
         def visit(node: ast.AST, inside: tuple[str, ...], module: str = module) -> None:
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
@@ -352,31 +391,38 @@ def _calls_by_function() -> dict[tuple[str, str], set[str]]:
 
 
 def _uses(names: set[str]) -> set[tuple[str, str, str]]:
-    found: set[tuple[str, str, str]] = set()
-    for module, tree in _modules():
+    return {(m.module, m.inside, m.text) for parsed in modules() for m in mentions(parsed, names)}
 
-        def visit(node: ast.AST, inside: tuple[str, ...], module: str = module) -> None:
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-                inside = (*inside, node.name)
-            if isinstance(node, ast.Attribute) and node.attr in names:
-                found.add((module, ".".join(inside), ast.unparse(node)))
-            for child in ast.iter_child_nodes(node):
-                visit(child, inside)
 
-        visit(tree, ())
-    return found
+def builds_n8n_clients(code: list[Parsed]) -> set[str]:
+    return {m.module for parsed in code for m in mentions(parsed, N8N_CLIENTS, N8N_CLIENTS)}
+
+
+def builds_http_clients(code: list[Parsed]) -> set[str]:
+    renamed = {
+        module
+        for module, tree in code
+        for node in ast.walk(tree)
+        if (isinstance(node, ast.ImportFrom) and node.module == "httpx")
+        or (
+            isinstance(node, ast.Import)
+            and any(alias.name == "httpx" and alias.asname for alias in node.names)
+        )
+    }
+    return renamed | {
+        m.module
+        for parsed in code
+        for m in mentions(parsed, HTTPX_CLIENTS | HTTPX_CALLS, HTTPX_CLIENTS)
+        if m.name in HTTPX_CLIENTS or m.receiver == "httpx"
+    }
 
 
 def test_the_n8n_clients_are_built_only_where_the_platform_is_wired():
-    built = {module for module, node in _nodes(ast.Call) if _called_name(node) in N8N_CLIENTS}
-    assert built <= BUILDS_N8N_CLIENTS, "an n8n client built elsewhere: build it in wiring.py"
-    http = {
-        module
-        for module, node in _nodes(ast.Call)
-        if _called_name(node) in {"AsyncClient", "Client"}
-        and (not isinstance(node.func, ast.Attribute) or ast.unparse(node.func.value) == "httpx")
-    }
-    assert http - BUILDS_N8N_CLIENTS == HTTP_CLIENTS.keys(), (
+    code = list(modules())
+    assert builds_n8n_clients(code) <= BUILDS_N8N_CLIENTS, (
+        "an n8n client built elsewhere: build it in wiring.py"
+    )
+    assert builds_http_clients(code) - BUILDS_N8N_CLIENTS == HTTP_CLIENTS.keys(), (
         "a raw HTTP client built elsewhere: say what it reaches in HTTP_CLIENTS, and never n8n"
     )
 
@@ -419,10 +465,6 @@ def test_the_drift_check_never_keeps_a_change_made_in_n8n_as_a_version():
 
 
 def _nodes[T: ast.AST](kind: type[T]) -> list[tuple[str, T]]:
-    found: list[tuple[str, T]] = []
-    for path in sorted(ROOT.rglob("*.py")):
-        module = path.relative_to(ROOT).as_posix()
-        found.extend(
-            (module, n) for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, kind)
-        )
-    return found
+    return [
+        (module, n) for module, tree in modules() for n in ast.walk(tree) if isinstance(n, kind)
+    ]
