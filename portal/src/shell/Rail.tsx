@@ -4,6 +4,7 @@ import { notOnTheList } from '../api/me'
 import { useJiraBrowseUrl } from '../api/ticketLinks'
 import type { Me } from '../api/types'
 import { needsTotal } from '../screens/home/home'
+import { tourMark } from '../tour/mark'
 import { PersonChip } from './PersonChip'
 import { PRODUCT } from './product'
 import { PAGES, railCountFor, railCurrent, railNameFor, RAIL_PAGE_IDS, type PageId } from './routes'
@@ -26,7 +27,7 @@ interface RailLinkProps {
 function RailLink({ id, current, count, label, name }: RailLinkProps) {
   const { path, railLabel, icon: Icon } = PAGES[id]
   return (
-    <Link to={path} aria-current={current ? 'page' : undefined} className={styles['item']} aria-label={name} title={name ?? label ?? railLabel}>
+    <Link to={path} aria-current={current ? 'page' : undefined} className={styles['item']} aria-label={name} title={name ?? label ?? railLabel} {...tourMark(`rail-${id}`)}>
       <Icon size={22} />
       <span className={styles['label']}>{label ?? railLabel}</span>
       {count ? (

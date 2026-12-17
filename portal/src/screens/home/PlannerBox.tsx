@@ -1,4 +1,5 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { tourMark } from '../../tour/mark'
 import { cx } from '../../ui/cx'
 import { CHANGE_PLACEHOLDER, changingWords } from '../drafted/drafted'
 import styles from './Planner.module.css'
@@ -54,7 +55,7 @@ export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSen
           </button>
         </p>
       ) : null}
-      <div className={cx(styles['composer'], empty && styles['fresh'])}>
+      <div className={cx(styles['composer'], empty && styles['fresh'])} {...tourMark('planner-box')}>
         {bot ? <span className={styles['inBox']}>{bot}</span> : null}
         <label className="visually-hidden" htmlFor="planner-box">
           {BOX_WORDS}
