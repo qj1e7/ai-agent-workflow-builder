@@ -14,7 +14,7 @@ Turn off stay instant (decision 5). The client itself, and the modules that reac
 sandbox n8n through the simulation gateway, are left out too."""
 
 import ast
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal
@@ -451,6 +451,12 @@ def test_one_method_of_the_n8n_client_changes_a_key_in_place():
         'await self._public("PUT", f"/credentials/{key}", body)',
         'await self._public(method, f"/credentials/{key}", body)',
         'await self._public(json=body, path=f"/credentials/{key}", method="PUT")',
+        'm = "PATCH"; await self._public(m, path, body)',
+        'await self._send(self._http, "PATCH", path, body)',
+        'await self._send(self._http, m, f"/credentials/{key}", body)',
+        'path = f"/credentials/{key}"; await self._public("PUT", path, body)',
+        "await self._public(HTTPMethod.PATCH, path, body)",
+        "send = self._http.patch; await send(path, json=body)",
     ],
 )
 def test_another_way_to_change_a_key_in_place_is_found_under_any_name(line: str):
@@ -459,28 +465,44 @@ def test_another_way_to_change_a_key_in_place_is_found_under_any_name(line: str)
 
 
 def _in_place(source: str) -> set[str]:
-    """Each function that sends a PATCH, or asks for a credential's address any way but by GET,
-    POST or DELETE written out."""
+    """Each function that names PATCH at all, or names a credential's address and either PUT or a
+    method that isn't written out. A variable for the method or the address hides neither."""
     found: set[str] = set()
 
     def look(node: ast.AST, within: tuple[str, ...]) -> None:
         if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
             within = (*within, node.name)
-        if isinstance(node, ast.Call):
-            given = [*node.args, *(k.value for k in node.keywords)]
-            consts = {a.value for a in given if isinstance(a, ast.Constant)}
-            called = _called_name(node)
-            patches = called == "patch" or any(str(c).lower() == "patch" for c in consts)
-            sends = called in {"_public", "_rest", "request"}
-            a_key = any("/credentials" in ast.unparse(a) for a in given)
-            written_out = consts & {"GET", "POST", "DELETE"}
-            if patches or (a_key and (called == "put" or (sends and not written_out))):
-                found.add(".".join(within))
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _changes_a_key(node):
+            found.add(".".join(within))
+        if "patch" in _methods_named([node]):
+            found.add(".".join(within))
         for child in ast.iter_child_nodes(node):
             look(child, within)
 
     look(ast.parse(source), ())
     return found
+
+
+def _changes_a_key(function: ast.AST) -> bool:
+    nodes = list(ast.walk(function))
+    texts = [n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+    if not any("/credentials" in text for text in texts):
+        return False
+    sent = [n for n in nodes if isinstance(n, ast.Call) and _called_name(n) in SENDERS]
+    return "put" in _methods_named(nodes) or any(not _methods_named(ast.walk(n)) for n in sent)
+
+
+SENDERS: Final = frozenset({"_public", "_rest", "_send", "request"})
+
+
+def _methods_named(nodes: Iterable[ast.AST]) -> set[str]:
+    """The HTTP methods written there, as text ("PATCH") or as a name (`http.patch`)."""
+    words = {
+        str(node.value if isinstance(node, ast.Constant) else node.attr).lower()
+        for node in nodes
+        if isinstance(node, ast.Constant | ast.Attribute)
+    }
+    return words & {"get", "post", "delete", "put", "patch"}
 
 
 def _nodes[T: ast.AST](kind: type[T]) -> list[tuple[str, T]]:
