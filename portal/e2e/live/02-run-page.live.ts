@@ -584,7 +584,7 @@ for (const phone of [false, true]) {
     if (!phone) {
       await bob.getByRole('button', { name: /^Teams, practice copy/ }).click()
       const card = bob.getByRole('dialog', { name: 'Teams, practice copy' }).locator(`li[data-approval-id="${approvalId}"]`)
-      await expect(card, 'Teams gives the same record').toContainText(/Declined by Bob\s*Nothing was written\. Reason: Wrong version\./)
+      await expect(card, 'Teams gives the same record').toContainText(/Declined by Bob at \d{1,2}:\d{2}: Wrong version\. Nothing was written\./)
       await bob.keyboard.press('Escape')
     }
     await expectDeclinedEverywhere(bob, runId, info, 'bob', width)
