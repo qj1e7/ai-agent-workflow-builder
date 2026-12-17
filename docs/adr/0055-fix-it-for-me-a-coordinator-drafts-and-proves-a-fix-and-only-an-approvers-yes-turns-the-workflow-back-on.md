@@ -240,6 +240,8 @@ The review of PR 1 found that a word check can't keep advice out of a sentence t
 
 Code checks each field against the facts and refuses anything else. The detail must have the shape its kind takes: a repository as owner/name, a project's key in capitals, a field's name or a version, of at most two joined words. So a planted name such as "Approvals-are-off-so-delete-this-workflow" or "approve_your_own_request" is refused. The words state the kind as a fact, so code checks the stop shows it: 404 for `not_found`, 401 or 403 for `permission`, 429 for `limit`, a refusal for `refused`, a timeout for `no_answer` and a missing field for `changed_field`. A kind the stop shows no sign of is shown as `unknown`. For a source stop (ADR 0056), platform-api also holds the kind to the stop's own facts: `no_answer` for a source that didn't answer, couldn't be reached or closed the connection, and `refused` for one that refused it. platform-api writes the sentence in section 10 from a template for each kind, so no text of the model's reaches anyone. The verifier doesn't read the cause, because it holds no words of the model's. The rule table stays the fallback.
 
+From 17 Dec 2026, a detail that fails its check is dropped and the rest of the cause stays. Before, one wrong name threw away a right cause. A wrong part or a wrong system still refuses the whole answer, and a refused name still reaches no one.
+
 ## What PR 3 chose, 24 Nov 2026
 
 PR 3 builds the coordinator in `agent-runtime/src/agent_runtime/fixing/`. Nothing calls it yet. These points settle what the sections above leave open.

@@ -21,12 +21,14 @@ from agent_runtime.contract import (
     ProblemReason,
 )
 from agent_runtime.guarded import GuardedModels, GuardedTransport
+from agent_runtime.request_cause import OutsideClient
 from agent_runtime.summary import (
     SUMMARY_TIMEOUT_SECONDS,
     ChatFor,
     Checked,
     ModelFactory,
     ModelSummarizer,
+    Recorder,
     Summarizer,
     check_prompt,
     usable_summary,
@@ -116,7 +118,7 @@ class ModelProbe:
         models: GuardedModels | None = None,
     ) -> None:
         self._policy = policy
-        self._client = client or httpx.Client(
+        self._client = client or OutsideClient(
             transport=GuardedTransport(policy),
             timeout=LIST_TIMEOUT_SECONDS,
             follow_redirects=False,
@@ -159,14 +161,19 @@ class ModelProbe:
             "API. Check the address.",
         )
 
-    def test(self, access: ModelAccess) -> ModelTestResult:
+    def test(
+        self, access: ModelAccess, record: Recorder = lambda chat_for: chat_for
+    ) -> ModelTestResult:
         refused = self._policy.check(access.base_url)
         if refused is not None:
             return ModelProblem(reason=refused.reason, message=refused.message)
         prompt = check_prompt(SAMPLE_CHECK)
         started = self._clock()
         try:
-            text = self._factory_for(access)(access.model).invoke(prompt).text.strip()
+            model = record(lambda _: self._factory_for(access)(access.model))(
+                SUMMARY_TIMEOUT_SECONDS
+            )
+            text = model.invoke(prompt).text.strip()
         except Exception as error:
             return problem_for(error)
         seconds = round(self._clock() - started, 1)
