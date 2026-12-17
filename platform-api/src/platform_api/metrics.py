@@ -186,7 +186,7 @@ def _checks(ok: Mapping[str, bool]) -> Metric:
 def _runs(numbers: RunNumbers) -> list[Metric]:
     by_state = GaugeMetricFamily(
         "wab_runs_last_day",
-        "Runs started in the last 24 hours, by the state each is in now, without test runs.",
+        "Live runs started in the last 24 hours, by the state each is in now.",
         labels=["state"],
     )
     for state, count in numbers.last_day.items():
@@ -195,12 +195,12 @@ def _runs(numbers: RunNumbers) -> list[Metric]:
         by_state,
         GaugeMetricFamily(
             "wab_approval_requests_last_day",
-            "Times a run asked an Approver in the last 24 hours, without test runs.",
+            "Times a live run asked an Approver in the last 24 hours.",
             value=numbers.requests_last_day,
         ),
         GaugeMetricFamily(
             "wab_runs_waiting",
-            "Runs waiting for an Approver now, without test runs.",
+            "Live runs waiting for an Approver now.",
             value=numbers.waiting,
         ),
     ]
