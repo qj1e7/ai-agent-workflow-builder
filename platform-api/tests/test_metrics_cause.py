@@ -79,6 +79,7 @@ PLACES: dict[str, frozenset[Cause]] = {
     "orchestration/settings_http.py save_model 502": CALLED,
     "orchestration/settings_http.py turn_model_off 503": OURS,
     "orchestration/settings_http.py decide_address 503": OURS,
+    "orchestration/sign_in_http.py _refused 503": CALLED,
     "orchestration/systems_http.py current_system_keys 503": NOT_CONNECTED,
     "orchestration/systems_http.py get_system_form 503": CALLED,
     "orchestration/systems_http.py put_system 503": CALLED,
@@ -103,6 +104,7 @@ NOT_A_STATUS = {
     "builder/planning.py module 500",
     "orchestration/n8n_calls.py module 500",
     "orchestration/run_causes.py module 512",
+    "orchestration/sign_in_http.py module 500",
     "orchestration/simulated_calls.py module 500",
     "orchestration/simulation_gateway.py module 500",
 }
