@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from platform_api.auth import ApprovalChange, Me, RealPerson
@@ -54,10 +55,15 @@ from platform_api.orchestration.settings_http import (
 )
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
+    CONFLUENCE_CLOUD,
     NeedsSetup,
+    OurForm,
+    SignInForm,
     SystemForm,
     SystemId,
+    Uses,
     form_of,
+    stays_here,
     uses_of,
 )
 from platform_api.orchestration.system_keys import ApprovedChanges, SystemRow
@@ -343,6 +349,16 @@ def system_form(system: SystemId) -> SystemForm:
     return drawn
 
 
+def confluence_with_ways() -> SystemForm:
+    """Confluence's form as build step 4 of ADR 0071 will offer it. Nobody is offered it yet."""
+    system = CATALOGUE["confluence"]
+    assert isinstance(system.setup, OurForm)
+    cloud = replace(CONFLUENCE_CLOUD, state="ready")
+    drawn = form_of(replace(system, setup=replace(system.setup, signs_in=cloud)), {})
+    assert drawn is not None
+    return drawn
+
+
 def system_row(
     system: SystemId,
     address: str,
@@ -352,6 +368,7 @@ def system_row(
     state_words: str | None = None,
     updated: Principal | None = None,
     account_name: str | None = None,
+    signs_in: SignInForm | None = None,
 ) -> SystemRow:
     return SystemRow(
         CATALOGUE[system],
@@ -368,7 +385,9 @@ def system_row(
         updated_by=None if updated is None else updated.user_id,
         updated_by_name=None if updated is None else updated.display,
         updated_at=None if updated is None else SYSTEM_UPDATED,
-        uses=uses_of(CATALOGUE[system]),
+        uses=uses_of(CATALOGUE[system]) if signs_in is None else Uses((), ()),
+        notes=CATALOGUE[system].notes if signs_in is None else signs_in.notes,
+        ours_only=signs_in is None and stays_here(system),
     )
 
 
@@ -389,6 +408,14 @@ CONFLUENCE_ROW = system_row(
     "8a7f808a5c1d2e3f015c1d2e4a5b0001",
     account_name="Workflow reader",
     state_words=OWN_TESTS["confluence"].worked,
+)
+CONFLUENCE_CLOUD_ROW = system_row(
+    "confluence",
+    "https://codesparks.atlassian.net",
+    "712020:5c1d2e4a5b00",
+    account_name="Workflow builder",
+    state_words="Can read pages and spaces. Can’t change anything.",
+    signs_in=CONFLUENCE_CLOUD,
 )
 ADDED = (
     JIRA_ROW,
@@ -523,6 +550,7 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/system.form.zendesk.json": form_out(system_form("zendesk")),
         "settings/system.form.postgres.json": form_out(system_form("postgres")),
         "settings/system.form.confluence.json": form_out(system_form("confluence")),
+        "settings/system.form.confluence-ways.json": form_out(confluence_with_ways()),
         "settings/system.form.pagerduty.json": form_out(system_form("pagerduty")),
         "settings/system.in.json": SystemIn(
             fields={"subdomain": "codesparks", "email": "ops@codesparks.example", "apiToken": "…"}
@@ -530,6 +558,9 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/system.saved.json": SystemSavedOut(system=system_out(ZENDESK_ROW), test="passed"),
         "settings/system.saved.confluence.json": SystemSavedOut(
             system=system_out(CONFLUENCE_ROW), test="passed"
+        ),
+        "settings/system.saved.confluence-cloud.json": SystemSavedOut(
+            system=system_out(CONFLUENCE_CLOUD_ROW), test="passed"
         ),
         "settings/system.saved.not_available.json": SystemSavedOut(
             system=system_out(

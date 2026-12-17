@@ -11,6 +11,7 @@ n8n then tries the key under an id of its own, and only a key that passes, or on
 becomes the system's key (`PlatformKeys.put`). For a system n8n has no test for, or too loose a
 one, our API tests it instead (orchestration/key_tests.py). The key is never shown back. A
 Confluence the company hosts has a form of our own, and its token never goes into n8n (ADR 0078).
+One at atlassian.net signs in with a service account that only platform-api holds (ADR 0071).
 
 `places` is each system's address and account as its key holds them, which deploy records keep.
 A change to either pauses the live workflows that use the system (builder/sweep.py), and their
@@ -30,25 +31,38 @@ import httpx
 from platform_api.db import Connection, Database
 from platform_api.orchestration.key_tests import NoTest, NotPassed, Passed, TryLater
 from platform_api.orchestration.n8n import N8nError
-from platform_api.orchestration.n8n_credentials import KeyState, PlatformKeys, Putting
+from platform_api.orchestration.n8n_credentials import (
+    KeyState,
+    PlatformKeys,
+    Put,
+    Putting,
+    SigningIn,
+)
 from platform_api.orchestration.platform_addresses import PlatformAddresses
 from platform_api.orchestration.service import RolesNow
+from platform_api.orchestration.sign_ins import ServiceAccount
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     NeedsSetup,
     OurForm,
     Place,
     Refused,
+    SignInForm,
     System,
     SystemForm,
     SystemId,
     UrlField,
     Uses,
+    Value,
+    at_its_address,
     form_of,
     host_in,
     ours_refused,
     place_of,
     platform_fields,
+    signs_in_with,
+    site_of,
+    stays_here,
     uses_of,
     values_of,
 )
@@ -106,6 +120,9 @@ class SystemRow:
     updated_by_name: str | None
     updated_at: datetime | None
     uses: Uses
+    notes: tuple[str, ...]
+    ours_only: bool
+    """Only our own blocks use it, since its key never goes into n8n (ADR 0078)."""
 
 
 @dataclass(frozen=True)
@@ -158,7 +175,7 @@ type Saving = Saved | Refused | NotPassed | TryLater | NotAnAdmin | CantRead | C
 
 
 _ROWS = """
-    SELECT k.system, k.address, k.account, k.account_name, k.source, k.state, k.state_words,
+    SELECT k.system, k.kind, k.address, k.account, k.account_name, k.source, k.state, k.state_words,
         k.tested_at, k.added_by, a.display AS added_by_name, k.added_at, k.updated_by,
         u.display AS updated_by_name, k.updated_at
     FROM orchestration.system_keys k
@@ -295,7 +312,7 @@ class SystemKeys:
             if drawn.system.id not in self._named_in_settings:
                 return drawn
             first = PAUSES_WHAT_READS_IT.format(name=drawn.system.name)
-            return replace(drawn, system=replace(drawn.system, notes=(first, *drawn.system.notes)))
+            return replace(drawn, first=(first,))
         now: dict[str, str] = {}
         if isinstance(drawn.form.address, UrlField) and row.address:
             now[drawn.form.address.name] = row.address
@@ -338,6 +355,7 @@ class SystemKeys:
         drawn = await self.form(system_id)
         if not isinstance(drawn, SystemForm):
             return drawn
+        drawn = at_its_address(drawn, given)
         values = values_of(drawn, given)
         if isinstance(values, Refused):
             return values
@@ -346,6 +364,8 @@ class SystemKeys:
         place = place_of(drawn, values)
         if isinstance(place, Refused):
             return place
+        if isinstance(drawn.form, SignInForm):
+            return await self._signs_in(drawn, drawn.form, place, values, person)
         ours = isinstance(drawn.form, OurForm)
         if ours and (refused := ours_refused(place)):
             return refused
@@ -388,6 +408,31 @@ class SystemKeys:
                 real_of(person),
             )
         )
+        return await self._saved(system_id, put)
+
+    async def _signs_in(
+        self,
+        drawn: SystemForm,
+        form: SignInForm,
+        place: Place,
+        values: Mapping[str, Value],
+        person: Principal,
+    ) -> Saving:
+        site = site_of(drawn, place)
+        if isinstance(site, Refused):
+            return site
+        signing = SigningIn(
+            drawn.system.id,
+            drawn.system.name,
+            form.kind,
+            ServiceAccount(str(values["clientId"]), str(values["clientSecret"])),
+            site.address,
+            person.user_id,
+            real_of(person),
+        )
+        return await self._saved(drawn.system.id, await self._keys.sign_in(signing))
+
+    async def _saved(self, system_id: str, put: Put) -> Saving:
         match put.tested:
             case NotPassed() | TryLater() as not_saved:
                 return not_saved
@@ -466,6 +511,7 @@ async def renewals_in(conn: Connection) -> dict[str, tuple[str, datetime]]:
 
 def _row(row: Mapping[str, Any]) -> SystemRow:
     system = CATALOGUE[row["system"]]
+    signs_in = signs_in_with(system, row["kind"])
     added = SystemRow(
         system,
         row["address"],
@@ -481,7 +527,10 @@ def _row(row: Mapping[str, Any]) -> SystemRow:
         row["updated_by"],
         row["updated_by_name"] if row["updated_by"] is not None else None,
         row["updated_at"],
-        uses_of(system),
+        # No workflow can use a sign-in until n8n is lent its token (ADR 0071, build step 3).
+        uses_of(system) if signs_in is None else Uses((), ()),
+        system.notes if signs_in is None else signs_in.notes,
+        signs_in is None and stays_here(system.id),
     )
     return replace(
         added,

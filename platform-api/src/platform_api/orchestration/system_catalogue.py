@@ -17,8 +17,9 @@ Pure."""
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, cast
+from urllib.parse import urlsplit
 
 from platform_api.orchestration.node_classes import NODE_CLASSES, OnType, Operations, Resources
 from platform_api.orchestration.platform_addresses import host_of
@@ -122,6 +123,28 @@ class Form:
 
 
 @dataclass(frozen=True)
+class SignInForm:
+    """A service account platform-api signs in with, at addresses under `at` (ADR 0071). Its
+    secret stays in platform-api, and its form is ours."""
+
+    kind: str
+    """No n8n credential type, so an n8n refuses a key of this kind."""
+    at: str
+    """The domain whose sites sign in this way."""
+    state: Literal["ready", "planned"]
+    """As the capability registry says it. A planned one is offered to nobody, named on no screen
+    and refused when it is sent."""
+    label: str
+    about: str
+    address: UrlField
+    fields: tuple[FormField, ...]
+    """What it asks besides the address."""
+    notes: tuple[str, ...]
+    account: None = None
+    """No field names the account. The sign-in's own test does (sign_ins)."""
+
+
+@dataclass(frozen=True)
 class OurForm:
     """A key that stays in platform-api (ADR 0078): only our own blocks use it, and it never goes
     into an n8n. Its form is ours, since n8n has no key type for it."""
@@ -134,6 +157,8 @@ class OurForm:
     """What our blocks read with it. They change nothing with it."""
     n8n_cant: str
     """What a workflow with one of n8n's own blocks for the system is told."""
+    signs_in: SignInForm | None = None
+    """How the same system signs in at its provider's own addresses."""
     account: None = None
     """No field names the account. The key's own test does (key_tests)."""
 
@@ -165,6 +190,25 @@ READS_FOR_ANYONE: Final = (
 Operator who builds a workflow, even a place they can't see themselves (the lead's security
 review of DG13)."""
 
+
+CONFLUENCE_CLOUD: Final = SignInForm(
+    "atlassianServiceAccount",
+    at="atlassian.net",
+    state="planned",
+    label="With a service account",
+    about="An Atlassian admin makes one for the platform. It keeps working when a person leaves.",
+    address=UrlField("address"),
+    fields=(
+        FormField("clientId", "Client ID", "text", True, None, "Paste it here"),
+        FormField("clientSecret", "Client secret", "secret", True, None, None),
+    ),
+    notes=(
+        READS_FOR_ANYONE,
+        "Tested against a stand-in, not yet a real Atlassian site.",
+    ),
+)
+"""Build step 4 of ADR 0071 makes it ready, once n8n is lent its token and a run stops when the
+sign-in is over."""
 
 N8N_CANT_REACH_CONFLUENCE: Final = (
     "n8n’s Confluence block can’t reach this server. Use our Read block."
@@ -240,6 +284,7 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
                 ),
                 reads=("Read Confluence pages",),
                 n8n_cant=N8N_CANT_REACH_CONFLUENCE,
+                signs_in=CONFLUENCE_CLOUD,
             ),
             notes=(
                 "Only our own Read block reads it. n8n’s Confluence block can’t reach this server.",
@@ -369,8 +414,68 @@ DRAWN: Final = frozenset({"string", "number", "boolean", "options"})
 @dataclass(frozen=True)
 class SystemForm:
     system: System
-    form: Form | OurForm
+    form: Form | OurForm | SignInForm
     fields: tuple[FormField, ...]
+    first: tuple[str, ...] = ()
+    """What a person should know before the system's own notes."""
+
+
+@dataclass(frozen=True)
+class Way:
+    """One way to connect a system whose address decides what its form asks."""
+
+    at: str | None
+    """The domain whose addresses connect this way, or None for any other address."""
+    label: str | None
+    about: str | None
+    fields: tuple[FormField, ...]
+    notes: tuple[str, ...]
+
+
+def offered_sign_in(system: System) -> SignInForm | None:
+    """How the system signs in at its provider's addresses, where the platform offers it."""
+    form = system.setup
+    signs_in = form.signs_in if isinstance(form, OurForm) else None
+    return signs_in if signs_in is not None and signs_in.state == "ready" else None
+
+
+def signs_in_with(system: System, kind: str) -> SignInForm | None:
+    """The sign-in a key of this kind is, or None for a key that is no sign-in."""
+    form = system.setup
+    signs_in = form.signs_in if isinstance(form, OurForm) else None
+    return signs_in if signs_in is not None and signs_in.kind == kind else None
+
+
+def ways_of(drawn: SystemForm) -> tuple[Way, ...]:
+    """The ways the form's address picks from, or none for a form that always asks the same."""
+    signs_in = offered_sign_in(drawn.system)
+    if signs_in is None:
+        return ()
+    others = tuple(f for f in drawn.fields if f.name != signs_in.address.name)
+    return (
+        Way(signs_in.at, signs_in.label, signs_in.about, signs_in.fields, signs_in.notes),
+        Way(None, None, None, others, drawn.system.notes),
+    )
+
+
+def at_its_address(drawn: SystemForm, given: Mapping[str, object]) -> SystemForm:
+    """The form for the address a person typed: the sign-in's own at its provider's addresses."""
+    signs_in = offered_sign_in(drawn.system)
+    if signs_in is None:
+        return drawn
+    host = host_of(_with_scheme(str(given.get(signs_in.address.name) or "").strip()))
+    if host is None or not _under(host, signs_in.at):
+        return drawn
+    address = tuple(f for f in drawn.fields if f.name == signs_in.address.name)
+    return SystemForm(drawn.system, signs_in, (*address, *signs_in.fields))
+
+
+def _with_scheme(raw: str) -> str:
+    return raw if "://" in raw else f"https://{raw}"
+
+
+def _under(host: str, domain: str) -> bool:
+    return host == domain or host.endswith(f".{domain}")
 
 
 def merged_properties(kind: str, types: Mapping[str, Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -542,10 +647,10 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
             raw = str(values.get(name) or defaults.get(name) or "").strip()
             if not raw:
                 return Refused(f"Fill in {_label(drawn, name)} first.")
-            address = (raw if "://" in raw else f"https://{raw}").rstrip("/")
+            address = _with_scheme(raw).rstrip("/")
             host = host_of(address)
             if host is None or not address.lower().startswith(("https://", "http://")):
-                can_use = "" if isinstance(form, OurForm) else " n8n can use"
+                can_use = " n8n can use" if isinstance(form, Form) else ""
                 return Refused(f"{_label(drawn, name)} isn’t a web address{can_use}.")
             if "?" in address or "#" in address:
                 # A path added after either one would be read as part of it.
@@ -592,8 +697,24 @@ NOT_AT_ATLASSIAN: Final = (
 
 def ours_refused(place: Place) -> Refused | None:
     """Why this address can't be a Confluence the company hosts (ADR 0078, section 1)."""
-    cloud = place.host == "atlassian.net" or place.host.endswith(".atlassian.net")
-    return Refused(NOT_AT_ATLASSIAN) if cloud else None
+    return Refused(NOT_AT_ATLASSIAN) if _under(place.host, CONFLUENCE_CLOUD.at) else None
+
+
+NOT_ONE_SITE: Final = (
+    "{label} isn’t one Atlassian site. Use your site’s own address, such as "
+    "codesparks.atlassian.net."
+)
+
+
+def site_of(drawn: SystemForm, place: Place) -> Place | Refused:
+    """The one site a sign-in is for, as one address however it was typed, since deploy records
+    compare it. Nothing is ever sent to it (sign_ins)."""
+    assert isinstance(drawn.form, SignInForm)
+    name, _, rest = place.host.partition(".")
+    port = urlsplit(place.address).port
+    if rest != drawn.form.at or not _LABEL.fullmatch(name) or port not in (None, 443):
+        return Refused(NOT_ONE_SITE.format(label=_label(drawn, drawn.form.address.name)))
+    return replace(place, address=f"https://{place.host}")
 
 
 def _label(drawn: SystemForm, name: str) -> str:

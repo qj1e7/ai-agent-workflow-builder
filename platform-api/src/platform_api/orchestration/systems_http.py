@@ -15,11 +15,12 @@ from platform_api.orchestration.n8n_calls import NODE_WRITES
 from platform_api.orchestration.n8n_credentials import KeyState
 from platform_api.orchestration.system_catalogue import (
     FieldKind,
+    FormField,
     OurForm,
     Refused,
     SystemForm,
     SystemId,
-    stays_here,
+    ways_of,
 )
 from platform_api.orchestration.system_keys import (
     ApprovedChanges,
@@ -135,6 +136,16 @@ class FieldOut(WireModel):
     )
 
 
+class WayOut(WireModel):
+    at: str | None = Field(
+        description="The domain whose addresses connect this way, or null for any other address."
+    )
+    label: str | None = Field(description="What this way is called, when it has a name.")
+    about: str | None = Field(description="What it is, in a line, when it has a name.")
+    notes: list[str] = Field(description="What to know before connecting this way.")
+    fields: list[FieldOut] = Field(description="What this way asks besides the address.")
+
+
 class SystemFormOut(WireModel):
     system: SystemId
     name: str
@@ -146,6 +157,10 @@ class SystemFormOut(WireModel):
         description="The platform asks for these fields itself, not n8n, which never gets the key."
     )
     fields: list[FieldOut] = Field(description="What the system needs, in n8n's order.")
+    ways: list[WayOut] = Field(
+        description="The ways to connect it, for a system whose address decides what its form "
+        "asks next. The fields above are then only the address. Empty for any other system."
+    )
 
 
 class SystemIn(WireIn):
@@ -190,30 +205,43 @@ def system_out(row: SystemRow) -> SystemOut:
         updated_at=row.updated_at,
         reads=list(row.uses.reads),
         changes=list(row.uses.changes),
-        notes=list(row.system.notes),
-        ours_only=stays_here(row.system.id),
+        notes=list(row.notes),
+        ours_only=row.ours_only,
     )
 
 
 def form_out(drawn: SystemForm) -> SystemFormOut:
+    ways = ways_of(drawn)
+    asked_by_a_way = {f.name for way in ways for f in way.fields}
     return SystemFormOut(
         system=drawn.system.id,
         name=drawn.system.name,
-        notes=list(drawn.system.notes),
+        notes=[*drawn.first, *(() if ways else drawn.system.notes)],
         ours_only=isinstance(drawn.form, OurForm),
-        fields=[
-            FieldOut(
-                name=f.name,
-                label=f.label,
-                kind=f.kind,
-                required=f.required,
-                default=f.default,
-                placeholder=f.placeholder,
-                choices=[ChoiceOut(value=c.value, label=c.label) for c in f.choices],
-                shown_when=[ShownWhen(field=k, values=list(v)) for k, v in f.shown_when.items()],
+        fields=[_field_out(f) for f in drawn.fields if f.name not in asked_by_a_way],
+        ways=[
+            WayOut(
+                at=way.at,
+                label=way.label,
+                about=way.about,
+                notes=list(way.notes),
+                fields=[_field_out(f) for f in way.fields],
             )
-            for f in drawn.fields
+            for way in ways
         ],
+    )
+
+
+def _field_out(f: FormField) -> FieldOut:
+    return FieldOut(
+        name=f.name,
+        label=f.label,
+        kind=f.kind,
+        required=f.required,
+        default=f.default,
+        placeholder=f.placeholder,
+        choices=[ChoiceOut(value=c.value, label=c.label) for c in f.choices],
+        shown_when=[ShownWhen(field=k, values=list(v)) for k, v in f.shown_when.items()],
     )
 
 

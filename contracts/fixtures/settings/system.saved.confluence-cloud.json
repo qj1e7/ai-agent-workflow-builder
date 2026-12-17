@@ -1,0 +1,26 @@
+{
+  "system": {
+    "system": "confluence",
+    "name": "Confluence",
+    "address": "https://codesparks.atlassian.net",
+    "account": "Workflow builder",
+    "from_settings": false,
+    "state": "working",
+    "state_words": "Can read pages and spaces. Can\u2019t change anything.",
+    "tested_at": "2026-12-03T02:07:00Z",
+    "added_by": "alice",
+    "added_by_name": "Alice",
+    "added_at": "2026-12-03T02:02:00Z",
+    "updated_by": null,
+    "updated_by_name": null,
+    "updated_at": null,
+    "reads": [],
+    "changes": [],
+    "notes": [
+      "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.",
+      "Tested against a stand-in, not yet a real Atlassian site."
+    ],
+    "ours_only": false
+  },
+  "test": "passed"
+}

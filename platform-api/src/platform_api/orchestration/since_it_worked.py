@@ -234,7 +234,8 @@ _NOT_SAID: Final = PointsTo(None)
 
 
 def _saved(row: Mapping[str, Any], renewals: Mapping[datetime, PostsKind]) -> Save | None:
-    """None for a line about Teams posts that no workflow sends."""
+    """None for a line about Teams posts that no workflow sends, or a sign-in that changed
+    nothing."""
     real = None if row["changed_by_real"] is None else row["real_display"] or "Someone"
     by = None if row["display"] is None else acting_name(row["display"], real)
     at = row["changed_at"]
@@ -247,10 +248,14 @@ def _saved(row: Mapping[str, Any], renewals: Mapping[datetime, PostsKind]) -> Sa
     if said.get("posts", LABELS["tell"]) != LABELS["tell"]:
         return None
     match line.kind:
-        case LineKind.KEY_ADDED:
+        case LineKind.KEY_ADDED | LineKind.SIGN_IN_ADDED:
             moved = Repointed(_NOT_SAID, PointsTo.read(said["now"]))
             return ConnectionSaved(_SAID[said["system"]], (), by, at, moved)
-        case LineKind.KEY_RENEWED:
+        case LineKind.SIGN_IN_REFUSED:
+            return None
+        case LineKind.SIGN_IN_ENDED:
+            return SaveNotRead(_SAID[said["system"]], by, at)
+        case LineKind.KEY_RENEWED | LineKind.SIGN_IN_RENEWED:
             was, now = PointsTo.read(said["was"]), PointsTo.read(said["now"])
             parts: tuple[SavedPart, ...] = (*parts_moved(was, now), "key")
             return ConnectionSaved(_SAID[said["system"]], parts, by, at, Repointed(was, now))
