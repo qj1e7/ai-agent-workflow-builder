@@ -37,7 +37,7 @@ from platform_api.builder.place_links import (
     Unreached,
 )
 from platform_api.builder.workflow_report import Touch, WorkflowReport
-from platform_api.orchestration import called_hosts, kept_from
+from platform_api.orchestration import called_hosts, kept_from, system_called
 from platform_api.shared import JIRA_PROJECT_PATTERN
 from platform_api.wire import REPO_PATTERN
 
@@ -258,14 +258,19 @@ def places_named(touches: Iterable[Touch]) -> list[PlaceToCheck]:
 
 
 def n8n_systems(document: Mapping[str, Any], touches: Iterable[Touch]) -> list[str]:
-    """Each system n8n's own blocks call, as code's report names it."""
+    """Each system n8n's own blocks call, as code's report names it, or as the block's type does
+    where the report can't say what the block does."""
     nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    by_type = (system_called(str(n.get("type", ""))) for n in nodes if not n.get("disabled"))
     theirs = {
         str(node.get("name"))
         for node in nodes
         if not str(node.get("type", "")).startswith("CUSTOM.")
     }
-    return [t.system for t in touches if t.system and t.block.text in theirs]
+    return [
+        *(t.system for t in touches if t.system and t.block.text in theirs),
+        *(name for name in by_type if name is not None),
+    ]
 
 
 def systems_kept_from(document: Mapping[str, Any]) -> list[str]:

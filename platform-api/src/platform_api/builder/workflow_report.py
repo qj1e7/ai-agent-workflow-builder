@@ -370,6 +370,8 @@ ASK_HOLDS_A_PROPOSAL = {
 """Said in its place when a step is after a proposal: a run that proposes nothing leaves it by
 Nothing to change, asking nobody (the Fable review of W11b, minor 5)."""
 NOT_YET = "Can’t run on this platform"
+KEY_FIRST = "Can’t run until it has a key"
+"""For a block whose system an Admin can add on Settings, Systems."""
 NOT_CONNECTED = "Not connected, so it never runs"
 WAITS = {
     1: "Waits for an Approver {when}, who decides in the Portal. Nobody who started the "
@@ -393,6 +395,7 @@ CODE_CAN = ", which could change data or send it to a web address"
 """What n8n's Code block can do: its code may change the run's data, and n8n's request helper lets
 it send to any web address n8n's SSRF protection doesn't refuse."""
 HELD = ", but it can’t run on this platform"
+HELD_FOR_A_KEY = ", but it has no key yet"
 TELL_RULE: frozenset[RuleId] = frozenset(
     {
         "notice_place_expression",
@@ -484,6 +487,15 @@ def _report(
     fixed, passed = _cleared(graded.findings, flow, laid_by != "n8n", above)
     order = [view.name for view in blocks_of(document)]
     held = {f.block for f in flags if not isinstance(f.clears, Note | FixedForYou)}
+    no_key = {
+        f.block
+        for f in flags
+        if f.rule == "no_platform_key" and isinstance(f.clears, NeedsASetting)
+    } - {
+        f.block
+        for f in flags
+        if f.rule != "no_platform_key" and not isinstance(f.clears, Note | FixedForYou)
+    }
     unasked = [f for f in graded.findings if f.block and f.rule == "no_yes_before_write"]
     version = _Version(
         flow,
@@ -493,7 +505,7 @@ def _report(
         some_paths_skip(flow),
         frozenset(f.block for f in graded.findings if f.block and f.rule in TELL_RULE),
         frozenset(f.block for f in graded.findings if f.block and f.rule == "operation_off"),
-        frozenset(n for n in order if _quote(n) in held),
+        {n: KEY_FIRST if _quote(n) in no_key else NOT_YET for n in order if _quote(n) in held},
         team.tell_flow,
         loose,
         _asked_by(document),
@@ -566,8 +578,9 @@ class _Version:
     """n8n's notices that break the Tell rule."""
     changes: frozenset[str]
     """n8n's blocks the checker can't describe, such as a write."""
-    held: frozenset[str]
-    """The blocks with a stop on them, which can't run on this platform as they are."""
+    held: Mapping[str, str]
+    """The blocks with a stop on them, each with KEY_FIRST when a key is all it needs, or else
+    NOT_YET."""
     tell_flow: bool
     unconnected: frozenset[str] = frozenset()
     """The blocks no path from a start reaches, which never run."""
@@ -695,7 +708,7 @@ def _step(version: _Version, name: str) -> Step:
         if name in version.unconnected
         else tag_of(
             block,
-            name in version.held,
+            version.held.get(name),
             name in version.unasked,
             version.asked_when.get(name, ON_EACH_RUN),
         )
@@ -704,7 +717,7 @@ def _step(version: _Version, name: str) -> Step:
 
 
 def tag_of(
-    block: Block, held: bool = False, unasked: bool = False, when: When = ON_EACH_RUN
+    block: Block, held: str | None = None, unasked: bool = False, when: When = ON_EACH_RUN
 ) -> str:
     """What the block does, in the few words its step on the run line and the report show. Our
     write says it writes after approval only where an Ask an Approver step guards every path to
@@ -714,7 +727,7 @@ def tag_of(
         case "write" if unasked:
             return WRITE_TAG_UNASKED
         case None:
-            return NOT_YET if held and not seen.ours else UNCLASSED
+            return held if held is not None and not seen.ours else UNCLASSED
         case "read":
             return f"Reads {_read_system(block.parameters)}"
         case "shape" | "system":
@@ -986,7 +999,7 @@ def _then(version: _Version, name: str) -> str:
     runs after a yes when every path reaches it after an Ask an Approver step, and else with no
     approval (W16h A3)."""
     if name in version.held:
-        return HELD
+        return HELD_FOR_A_KEY if version.held[name] == KEY_FIRST else HELD
     return _after_yes(version, name) if name in version.asked_by else NO_YES_EACH_RUN
 
 
@@ -1032,7 +1045,7 @@ def _n8n_touches(flow: Flow, name: str, told: bool, then: str) -> list[Touch]:
         else (f" in {system}, in a place the run’s data picks",)
     )
     said = _said(flow, name, [_at(block.parameters, path) for path in use.text])
-    does = "would post " if then == HELD else "posts "
+    does = "would post " if then in (HELD, HELD_FOR_A_KEY) else "posts "
     return [Touch("posts", system, at, quoted, (does, *said, *where, then), key)]
 
 
@@ -1230,7 +1243,7 @@ def _approves(version: _Version, approvers: int) -> Iterable[WriteApproval]:
                 yield _waits(version, name, count)
         elif (seen.kind is None and not seen.ours) or (seen.kind == "system" and _posts(block)):
             if name in version.held:
-                yield WriteApproval(quoted, CantRunYet(), f"{NOT_YET}.")
+                yield WriteApproval(quoted, CantRunYet(), f"{version.held[name]}.")
             elif name in version.asked_by:
                 yield _waits(version, name, version.asked_by[name])
             elif seen.kind == "system":

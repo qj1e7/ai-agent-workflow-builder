@@ -18,7 +18,8 @@ import pytest
 
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.platform_keys import MadeKey, attach_keys, made_key
-from platform_api.orchestration.system_catalogue import CONFLUENCE_CLOUD
+from platform_api.orchestration.system_catalogue import CATALOGUE as SYSTEMS
+from platform_api.orchestration.system_catalogue import CONFLUENCE_CLOUD, Form
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.orchestration.workflow_check import platform_stops
 from platform_api.wiring import SystemsHeld
@@ -202,3 +203,15 @@ async def test_our_blocks_call_jira_where_the_record_and_n8n_s_key_name_it(sk: L
         assert "https://writer.example.test" not in called
         n8n_key = sk.n8n.credentials["wab-jira-read"]["data"]
         assert n8n_key["allowedDomains"] == urlsplit(held.address).hostname
+
+
+def test_every_block_of_a_system_an_admin_adds_gets_its_key_though_it_names_none():
+    """A drafter's plan has no place to name a key, so the step failed in its run (K19)."""
+    for system in SYSTEMS.values():
+        if not isinstance(system.setup, Form):
+            continue
+        kind = system.setup.kind
+        made = {"wab-s-0000000005": made_key(system.id, kind, bound=False)}
+        for node_type in system.blocks:
+            [block] = attach_keys({"nodes": [{"name": "Use it", "type": node_type}]}, made)["nodes"]
+            assert list(block["credentials"]) == [kind], node_type

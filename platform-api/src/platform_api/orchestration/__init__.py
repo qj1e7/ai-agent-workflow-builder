@@ -423,7 +423,7 @@ from platform_api.orchestration.spec import (
     WatchedSoftware,
     WatchlistTask,
 )
-from platform_api.orchestration.system_catalogue import CATALOGUE, kept_from
+from platform_api.orchestration.system_catalogue import CATALOGUE, kept_from, system_called
 from platform_api.orchestration.system_github import (
     GitHubNotRead,
     GitHubReleases,
@@ -479,6 +479,7 @@ from platform_api.orchestration.workflow_check import (
     KNOWN_WRITES_RULE,
     NODE_TYPES,
     NOTHING_TO_CHANGE_BLOCK,
+    OPEN_AND_DONE,
     PLATFORM_SHAPES,
     TYPE_OF,
     Block,
@@ -698,6 +699,7 @@ __all__ = [
     "NODE_CLASSES",
     "OURS",
     "NeedsAnAnswer",
+    "OPEN_AND_DONE",
     "NeedsASetting",
     "RuleId",
     "Runs",
@@ -714,6 +716,7 @@ __all__ = [
     "KeySpec",
     "attach_keys",
     "signs_in_another_way",
+    "system_called",
     "systems_keyed",
     "MadeKey",
     "made_key",

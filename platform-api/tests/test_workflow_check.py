@@ -427,7 +427,7 @@ def test_our_step_turned_off_is_no_step_before_n8n_s_blocks() -> None:
         ("n8n-nodes-base.httpRequest", "can_run"),
         ("n8n-nodes-base.code", "can_run"),
         ("n8n-nodes-base.webhook", "can_run"),
-        ("n8n-nodes-base.jira", "can_run"),
+        ("n8n-nodes-base.jira", "cant_run"),
         ("wab.read", "cant_run"),
         ("", "cant_run"),
     ],
@@ -435,7 +435,8 @@ def test_our_step_turned_off_is_no_step_before_n8n_s_blocks() -> None:
 def test_a_block_the_checker_can_t_describe_runs_and_one_n8n_never_loads_stops(
     block_type: str, graded_as: str
 ) -> None:
-    """ADR 0061, section 5: every block n8n loads works, HTTP Request and Code included."""
+    """ADR 0061, section 5: every block n8n loads works, HTTP Request and Code included, and one
+    for a system nobody added stops."""
     assert graded(with_block(release_check(), block_type)) == graded_as
 
 
@@ -1110,7 +1111,8 @@ def test_an_older_version_of_a_system_block_is_off_and_runs_anyway(
     block_type: str, version: float
 ) -> None:
     document = with_block(release_notice(), block_type, "Old", "Newer?", version)
-    assert notice_findings(document) == [
+    off = [f for f in notice_findings(document) if "key" not in f[0]]
+    assert off == [
         (
             f"“Old” uses version {version:g} of the {plain(block_type)} block, "
             "which nobody here has checked.",

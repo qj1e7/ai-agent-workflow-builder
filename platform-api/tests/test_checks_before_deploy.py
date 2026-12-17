@@ -34,6 +34,7 @@ from platform_api.builder.place_links import Found, LinkKind, Named, NotAdded, P
 from platform_api.builder.redeploys import as_it_is
 from platform_api.builder.team_defaults import TeamDefaults
 from platform_api.builder.workflow_report import Flag, Quoted, Touch
+from platform_api.contracts.drafted_stories import PAGERDUTY_KEY, resolve_old_incidents
 from platform_api.db import Database
 from platform_api.orchestration import CantRun, NeedsAnAnswer, NeedsASetting
 from platform_api.orchestration.deploy_approvals import DeployApprovals
@@ -53,6 +54,7 @@ from tests.test_drafted_workflows import (
     N8n,
     Sandbox,
     deploys_for,
+    drafted,
 )
 from tests.test_workflow_report import fastapi, react, report_of
 
@@ -508,8 +510,7 @@ def test_a_stop_an_operator_clears_by_adding_a_system_leaves_the_words_to_its_ch
 
     assert stop_words([no_slack], failing=1) is None
     assert stop_words([no_slack], failing=0) == (
-        "Can’t run on this platform as it is: uses a system the platform has no key for "
-        "(“Post to Slack”)."
+        "“Post to Slack” has no key yet. An Admin adds Slack on Settings, Systems."
     )
     assert stop_words([no_slack, no_teams], failing=1) == stop_words([no_teams], failing=1)
 
@@ -688,3 +689,52 @@ async def test_a_version_with_n8n_s_confluence_block_waits_and_names_the_block_t
     checks = await version_checks(places, document, report_of(document), writes=ASK_NOW)
 
     assert cant in (refusal(checks) or "")
+
+
+def of_pagerduty(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return [n for n in document["nodes"] if n["type"] == "n8n-nodes-base.pagerDuty"]
+
+
+async def test_a_step_whose_system_has_no_key_holds_the_deploy_until_an_admin_adds_it(
+    places_lab: PlacesLab,
+):
+    """K19: the class file doesn't know n8n's PagerDuty block, so nobody said it had no key. It
+    went live with none, and n8n failed at it in each run."""
+    lab, places = places_lab.lab, places_lab.places
+    places.systems["PagerDuty"] = SystemNow("not_added", "pagerduty")
+    lab.drafter.answers = [drafted(resolve_old_incidents())]
+    view = await ready(lab)
+
+    assert [(c["words"], c["system_id"]) for c in view["checks"]] == [
+        ("PagerDuty isn’t added yet, so the workflow can’t reach it.", "pagerduty")
+    ]
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, "Fix 1 check first")
+    refused = await lab.deploy(view["drafted_id"], view["revision"])
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+
+    places.systems["PagerDuty"] = SystemNow("working", "pagerduty")
+    lab.facts.keys.update(PAGERDUTY_KEY)
+    view = await lab.read(view["drafted_id"])
+    assert (view["can_deploy"], view["why_not_deploy"]) == (
+        False,
+        "“Find old incidents” and “Resolve incidents” have no key yet. Open it in n8n and press "
+        "Done, and the platform sets it to sign in with the key on Settings, Systems.",
+    )
+
+
+async def test_a_step_gets_its_system_s_key_though_the_draft_names_none(places_lab: PlacesLab):
+    """A drafter's plan has no place for a key, and the sandbox has no real one to pick."""
+    lab, places = places_lab.lab, places_lab.places
+    places.systems["PagerDuty"] = SystemNow("working", "pagerduty")
+    lab.facts.keys.update(PAGERDUTY_KEY)
+    lab.drafter.answers = [drafted(resolve_old_incidents())]
+    view = await ready(lab)
+
+    assert [c["words"] for c in view["checks"]] == ["PagerDuty is added and working"]
+    sent = await lab.deploy(view["drafted_id"], view["revision"])
+    assert sent.status_code == 200, sent.text
+    await lab.approve(sent.json()["approval"]["approval_id"])
+    await lab.work()
+    assert [n.get("credentials") for n in of_pagerduty(lab.n8n.sent[-1])] == [
+        {"pagerDutyApi": {"id": "wab-pagerduty", "name": "PagerDuty"}}
+    ] * 2
