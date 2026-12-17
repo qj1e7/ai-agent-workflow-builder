@@ -31,7 +31,7 @@ import hmac
 import json
 import logging
 import secrets
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -103,6 +103,11 @@ NOTHING_CHANGED: Final = (
 SILENT_FOR = timedelta(minutes=1)
 """How long PostgreSQL leaves the key lock with a copy it hears nothing from, twice as long as n8n
 has to answer a call. A copy slower than that loses the lock and changes nothing more."""
+
+ANSWERS_WITHIN = timedelta(seconds=10)
+"""How long the connection that holds the key lock has to say it still does, and to let it go. A
+network that drops the connection without a word answers nothing, ever. Cut off here, psycopg
+gives PostgreSQL up to ten seconds more and then closes the connection."""
 
 
 class Vault(Protocol):
@@ -233,7 +238,8 @@ _ROW = (
 
 
 class LockLost(Exception):
-    """The connection that took the key lock is gone, so another copy may hold the lock by now."""
+    """The connection that took the key lock is gone or silent, so another copy may hold the lock
+    by now."""
 
 
 @dataclass(frozen=True)
@@ -248,8 +254,9 @@ class _Held:
 
     async def still(self) -> None:
         try:
-            await self._lock.execute("SELECT 1")
-        except psycopg.Error as error:
+            async with asyncio.timeout(ANSWERS_WITHIN.total_seconds()):
+                await self._lock.execute("SELECT 1")
+        except (psycopg.Error, TimeoutError) as error:
             raise LockLost from error
 
     async def create_credential(
@@ -317,14 +324,23 @@ class PlatformKeys:
         Callers wait their turn in this process before they take a connection, so a copy has one
         at most that waits for the lock or holds it, whatever n8n takes to answer. PostgreSQL
         frees the lock as soon as that connection ends, and after SILENT_FOR when a copy hangs or
-        its network goes."""
-        async with self._turn, self._db.transaction("orchestration") as uow:
+        its network goes. Letting go takes at most ANSWERS_WITHIN, so a silent network never keeps
+        the turn."""
+        async with (
+            self._turn,
+            asyncio.timeout(None) as limit,
+            self._db.transaction("orchestration") as uow,
+        ):
             await uow.conn.execute(
                 "SELECT set_config('idle_in_transaction_session_timeout', %s, true)",
                 (f"{SILENT_FOR // timedelta(milliseconds=1)}ms",),
             )
             await uow.conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('n8n-keys', 0))")
-            yield uow
+            try:
+                yield uow
+            finally:
+                now = asyncio.get_running_loop().time()
+                limit.reschedule(now + ANSWERS_WITHIN.total_seconds())
 
     @asynccontextmanager
     async def _holding(self) -> AsyncGenerator[_Held]:
@@ -336,7 +352,7 @@ class PlatformKeys:
             async with self._alone() as uow:
                 yield _Held(uow.conn, self._db, self._api)
                 done = True
-        except psycopg.Error:
+        except psycopg.Error, TimeoutError:
             if not done:
                 raise
             log.warning("the key lock was lost after the last change made under it")
@@ -344,11 +360,22 @@ class PlatformKeys:
     async def made(self) -> dict[str, MadeKey]:
         """Each key the platform made and n8n holds as it was made, by id. Only these pass the
         checker."""
+        return _by_id(row for row in await self._not_refused() if _in_n8n(row))
+
+    async def ours(self) -> dict[str, MadeKey]:
+        """The keys `made` gives, and each one the platform has yet to put in n8n, by id. n8n is
+        without a key while a save renews it, and until a sweep makes it when the platform or n8n
+        stopped halfway. It is still the platform's, so no live workflow goes off for it. One n8n
+        refused, or whose data the platform can't open, is not on its way."""
+        return _by_id(
+            row
+            for row in await self._not_refused()
+            if _in_n8n(row) or self._data_of(row) is not None
+        )
+
+    async def _not_refused(self) -> list[dict[str, Any]]:
         async with self._db.connection("orchestration") as conn:
-            rows = await (
-                await conn.execute(_ROW + " WHERE refused IS NULL AND n8n_created_at IS NOT NULL")
-            ).fetchall()
-        return {row["id"]: made_key(row["system"], row["kind"], row["bound"]) for row in rows}
+            return await (await conn.execute(_ROW + " WHERE refused IS NULL")).fetchall()
 
     async def sweep(self) -> list[KeyRemoved]:
         """One look at every key in n8n: deletes each the platform did not make, or no longer
@@ -455,7 +482,8 @@ class PlatformKeys:
             )
         # The record comes first, with n8n's stamps empty, so n8n never holds the new key
         # under the record of the old (the Fable review of DG9, minor 5). Until it is stamped,
-        # no check counts the key as made, and a sweep makes it again from the record.
+        # no check counts the key as made, a sweep makes it again from the record, and no live
+        # workflow goes off for want of it (`ours`).
         try:
             await held.delete_credential(key)
             made = await held.create_credential(key, putting.name, putting.kind, putting.data, home)
@@ -966,6 +994,15 @@ def key_test_line(last: tuple[datetime, datetime | None] | None, now: datetime) 
         f"the key planted at {planted.isoformat()} is still in n8n, so a key a member adds may "
         "stay too"
     )
+
+
+def _in_n8n(record: Mapping[str, Any]) -> bool:
+    """n8n took the platform's create, and no sweep has found the key changed since."""
+    return record["n8n_created_at"] is not None
+
+
+def _by_id(records: Iterable[Mapping[str, Any]]) -> dict[str, MadeKey]:
+    return {r["id"]: made_key(r["system"], r["kind"], r["bound"]) for r in records}
 
 
 def _vouched(record: Mapping[str, Any], credential: N8nCredential, home: str) -> bool:

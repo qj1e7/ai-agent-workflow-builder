@@ -3,11 +3,14 @@ n8n (#514). The sweep deletes every key the platform has no record of, so while 
 tries or records a key, no sweep of the other may look."""
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, LiteralString
+from urllib.parse import urlsplit, urlunsplit
 
+import httpx
 import psycopg
 import pytest
 
@@ -18,7 +21,7 @@ from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n import N8nCredential
 from platform_api.orchestration.n8n_credentials import PlatformKeys, Put, Putting
 from platform_api.orchestration.since_it_worked import SinceItWorked
-from platform_api.settings import KeySystem, N8nKey
+from platform_api.settings import CONTEXTS, DatabaseUrls, KeySystem, N8nKey
 from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
 from tests.test_n8n_access import PLATFORM_PROJECT
@@ -50,9 +53,12 @@ class Copies:
     )
 
     async def another(
-        self, given: Mapping[KeySystem, N8nKey] | None = None, pool_size: int = 8
+        self,
+        given: Mapping[KeySystem, N8nKey] | None = None,
+        pool_size: int = 8,
+        urls: DatabaseUrls | None = None,
     ) -> PlatformKeys:
-        db = Database(self.postgres.contexts, pool_size=pool_size)
+        db = Database(urls or self.postgres.contexts, pool_size=pool_size)
         await db.open()
 
         async def home() -> str:
@@ -287,3 +293,95 @@ async def test_a_copy_that_hangs_holds_the_others_up_no_longer_than_the_limit(
     with pytest.raises(n8n_credentials.LockLost):
         await hung
     assert set(made) == {"wab-slack-send"} and await other.sweep() == []
+
+
+class Wire:
+    """The network between a copy and PostgreSQL. Cut, it takes what each side sends and delivers
+    none of it, and tells neither, as a network that drops a connection without a word does."""
+
+    def __init__(self, to: str) -> None:
+        self._to = urlsplit(to)
+        self._open: set[asyncio.Task[None]] = set()
+        self._cut = False
+
+    def cut(self) -> None:
+        self._cut = True
+
+    def mend(self) -> None:
+        self._cut = False
+
+    async def _carry(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            while data := await reader.read(65536):
+                if not self._cut:
+                    writer.write(data)
+        except ConnectionError:
+            pass
+        finally:
+            writer.close()
+
+    async def _connected(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        there = await asyncio.open_connection(self._to.hostname, self._to.port)
+        for each in (self._carry(reader, there[1]), self._carry(there[0], writer)):
+            task = asyncio.create_task(each)
+            self._open.add(task)
+            task.add_done_callback(self._open.discard)
+
+    @asynccontextmanager
+    async def laid(self, urls: DatabaseUrls) -> AsyncGenerator[DatabaseUrls]:
+        """The database's addresses by way of this wire."""
+        server = await asyncio.start_server(self._connected, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+
+        def by_wire(url: str) -> str:
+            parts = urlsplit(url)
+            people = parts.netloc.rpartition("@")[0]
+            return urlunsplit(parts._replace(netloc=f"{people}@127.0.0.1:{port}"))
+
+        try:
+            yield DatabaseUrls(**{each: by_wire(urls.for_context(each)) for each in CONTEXTS})
+        finally:
+            server.close()
+            for task in list(self._open):
+                task.cancel()
+
+
+@pytest.mark.parametrize("n8n", ["answers", "is cut off too"])
+async def test_a_copy_whose_network_goes_silent_gives_up_on_the_lock(
+    copies: Copies, monkeypatch: pytest.MonkeyPatch, n8n: str
+):
+    """Neither asking for the lock nor letting it go waits for ever, so the copy's next key work
+    has its turn once the network is back."""
+    wire = Wire(copies.postgres.contexts.orchestration)
+    async with wire.laid(copies.postgres.contexts) as urls:
+        cut_off = await copies.another(urls=urls)
+        assert await cut_off.put(ADMINS_KEY) == Put(Passed())
+        monkeypatch.setattr(n8n_credentials, "ANSWERS_WITHIN", timedelta(seconds=0.2))
+        api = cut_off._api  # pyright: ignore[reportPrivateUsage]
+        assert api is not None
+        with monkeypatch.context() as outage:
+            test, listed = api.test_credential, api.credentials
+
+            async def tested(key: str) -> tuple[bool, str]:
+                wire.cut()
+                return await test(key)
+
+            async def unlisted() -> list[N8nCredential]:
+                await listed()
+                wire.cut()
+                raise httpx.ConnectTimeout("n8n did not answer")
+
+            outage.setattr(api, "test_credential", tested)
+            outage.setattr(api, "credentials", unlisted)
+            # psycopg itself gives the server ten more seconds to take back what it was asked.
+            async with asyncio.timeout(15):
+                if n8n == "answers":
+                    assert await cut_off.check("zendesk") == TryLater(
+                        n8n_credentials.NOTHING_CHANGED
+                    )
+                else:
+                    with pytest.raises(TimeoutError):
+                        await cut_off.sweep()
+        wire.mend()
+
+        assert await asyncio.wait_for(cut_off.check("zendesk"), 10) == Passed()
