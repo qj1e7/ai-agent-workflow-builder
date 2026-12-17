@@ -1057,6 +1057,7 @@ async def build(settings: Settings) -> Services:
                 timeout=KEY_TEST_WAITS,
                 follow_redirects=False,
             ),
+            addresses=platform_addresses(settings),
         )
     )
     jira_reads = system_jira(settings, keys, jira, platform_addresses(settings))

@@ -255,8 +255,8 @@ class Settings:
     there, as before DG-NET."""
     private_system_hosts: tuple[str, ...] = ()
     """PRIVATE_SYSTEM_HOSTS, the host names of systems on a private network, such as DevNet, that
-    workflows may reach. Settings, Systems lets a database there be added (the Fable review of
-    DG9, M2), and the DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
+    workflows may reach. Settings, Systems lets one be added there, and the platform's own calls
+    connect there. The DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
     n8n_execution_age: timedelta = N8N_EXECUTION_AGE
     """EXECUTIONS_DATA_MAX_AGE, in hours, as n8n reads it: how long n8n keeps an execution, and
     so how long the platform keeps its copy of an ended test run's execution it deleted in n8n
@@ -445,14 +445,18 @@ environment gets its own host and a new one, production included, must never get
 settings alone. Adding a host is a change in code on purpose (ADR 0069, section 5)."""
 
 
+def is_test_environment(public_base_url: str) -> bool:
+    return urlsplit(public_base_url).hostname in ACT_AS_HOSTS
+
+
 def act_as_from_env(env: Mapping[str, str], public_base_url: str) -> bool:
     """Off unless ACT_AS is on, and on only on a test environment's host, never by its name."""
     match env.get("ACT_AS", "").strip().lower() or "off":
         case "off":
             return False
         case "on":
-            host = urlsplit(public_base_url).hostname
-            if host not in ACT_AS_HOSTS:
+            if not is_test_environment(public_base_url):
+                host = urlsplit(public_base_url).hostname
                 raise ConfigError(
                     "ACT_AS=on only works where the host of PUBLIC_BASE_URL is a test "
                     f"environment, one of {', '.join(sorted(ACT_AS_HOSTS))}, not {host!r}. Adding "
@@ -546,15 +550,6 @@ CONFLUENCE_PAGE_ID = re.compile(r"[0-9]{1,20}")
 CONFLUENCE_TITLE_LIMIT = 255
 
 
-def _confluence_address(value: str) -> str:
-    """The token goes to this address with every call, so it is https, or plain http only to a
-    host with no dot in its name, which is a service on the stack's own network."""
-    parts = urlsplit(value)
-    if parts.scheme == "http" and parts.hostname and "." not in parts.hostname:
-        return _web_address("CONFLUENCE_BASE_URL", value, https_only=False)
-    return _web_address("CONFLUENCE_BASE_URL", value, https_only=True)
-
-
 def confluence_pages_from_env(raw: str) -> tuple[ConfluencePage, ...]:
     pages: list[ConfluencePage] = []
     for entry in (part.strip() for part in raw.split(";")):
@@ -578,13 +573,15 @@ def confluence_pages_from_env(raw: str) -> tuple[ConfluencePage, ...]:
     return tuple(pages)
 
 
-def confluence_from_env(env: Mapping[str, str], jira: JiraSettings) -> ConfluenceSettings:
+def confluence_from_env(
+    env: Mapping[str, str], jira: JiraSettings, *, test_environment: bool
+) -> ConfluenceSettings:
     """Unset keeps Confluence not connected. Without a token of its own it signs in with Jira's,
     when Jira is on the same site, as Atlassian Cloud allows."""
     raw_base = env.get("CONFLUENCE_BASE_URL", "").strip()
     if not raw_base:
         return ConfluenceSettings()
-    base_url = _confluence_address(raw_base)
+    base_url = _key_address("CONFLUENCE_BASE_URL", raw_base, test_environment=test_environment)
     email = env.get("CONFLUENCE_EMAIL", "").strip() or None
     token = env.get("CONFLUENCE_API_TOKEN", "").strip() or None
     same_site = jira.base_url is not None and (
@@ -612,9 +609,25 @@ GITHUB_API = "https://api.github.com"
 SLACK_API = "https://slack.com/api"
 
 
+_STACK_NAME = re.compile(r"[a-z][a-z0-9_-]*")
+
+
+def plain_http_allowed(host: str, *, test_environment: bool) -> bool:
+    """Whether a system's key may go to `host` without https: only on a test environment, to a
+    host with no dot in its name, which is a service on the stack's own network (ADR 0078)."""
+    return test_environment and _STACK_NAME.fullmatch(host) is not None
+
+
+def _key_address(name: str, value: str, *, test_environment: bool) -> str:
+    """A system's key goes to this address."""
+    host = urlsplit(value).hostname or ""
+    plain = plain_http_allowed(host, test_environment=test_environment)
+    return _web_address(name, value, https_only=not plain)
+
+
 def _stack_or_https(name: str, value: str) -> str:
-    """A key goes to this address, so it is https, or plain http only to a host with no dot in its
-    name, which is a service on the stack's own network."""
+    """One of the platform's own services, so https, or plain http to a host with no dot in its
+    name, which is on the stack's own network, on any environment."""
     parts = urlsplit(value)
     if parts.scheme == "http" and parts.hostname and "." not in parts.hostname:
         return _web_address(name, value, https_only=False)
@@ -631,7 +644,9 @@ def _secret(env: Mapping[str, str], name: str) -> str | None:
     return value or None
 
 
-def n8n_keys_from_env(env: Mapping[str, str], jira: JiraSettings) -> dict[KeySystem, N8nKey]:
+def n8n_keys_from_env(
+    env: Mapping[str, str], jira: JiraSettings, *, test_environment: bool
+) -> dict[KeySystem, N8nKey]:
     """Each N8N_KEY_ secret comes from Key Vault on Azure, and from deploy/.env or the e2e
     overlay elsewhere. The Jira key reads the platform's Jira unless N8N_KEY_JIRA_URL names
     another, as the same flavor. Every Jira block in n8n can use it, so it is never the JIRA_
@@ -646,7 +661,7 @@ def n8n_keys_from_env(env: Mapping[str, str], jira: JiraSettings) -> dict[KeySys
         raw = env.get("N8N_KEY_JIRA_URL", "").strip() or jira.base_url
         if raw is None:
             raise ConfigError("N8N_KEY_JIRA_TOKEN is set, so set N8N_KEY_JIRA_URL too.")
-        url = _stack_or_https("N8N_KEY_JIRA_URL", raw)
+        url = _key_address("N8N_KEY_JIRA_URL", raw, test_environment=test_environment)
         if jira.flavor == "cloud":
             email = env.get("N8N_KEY_JIRA_EMAIL", "").strip()
             if not email:
@@ -657,10 +672,12 @@ def n8n_keys_from_env(env: Mapping[str, str], jira: JiraSettings) -> dict[KeySys
             data = {"domain": url, "personalAccessToken": token}
             keys["jira"] = N8nKey("jiraSoftwareServerPatApi", data, url)
     if (token := _secret(env, "N8N_KEY_GITHUB_TOKEN")) is not None:
-        url = _stack_or_https("N8N_KEY_GITHUB_URL", env.get("N8N_KEY_GITHUB_URL", "") or GITHUB_API)
+        raw = env.get("N8N_KEY_GITHUB_URL", "") or GITHUB_API
+        url = _key_address("N8N_KEY_GITHUB_URL", raw, test_environment=test_environment)
         keys["github"] = N8nKey("githubApi", {"server": url, "accessToken": token}, url)
     if (token := _secret(env, "N8N_KEY_SLACK_TOKEN")) is not None:
-        asks = _stack_or_https("SLACK_API_URL", env.get("SLACK_API_URL", "") or SLACK_API)
+        raw = env.get("SLACK_API_URL", "") or SLACK_API
+        asks = _key_address("SLACK_API_URL", raw, test_environment=test_environment)
         keys["slack"] = N8nKey("slackApi", {"accessToken": token}, asks)
     return keys
 
@@ -695,6 +712,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
     n8n_owner = n8n_owner_from_env(env)
     cosmos = cosmos_from_env(env)
     public_base_url = auth.public_base_url.rstrip("/")
+    test_environment = is_test_environment(public_base_url)
     practice_systems = practice_systems_from_env(env)
     jira = jira_from_env(env, public_base_url, practice_systems)
     tell_flow = teams_webhook_from_env(env, "TEAMS_TELL_WEBHOOK_URL")
@@ -728,13 +746,13 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         practice_systems=practice_systems,
         watchlist_jira_project=watchlist_jira_project_from_env(env),
         jira=jira,
-        confluence=confluence_from_env(env, jira),
+        confluence=confluence_from_env(env, jira, test_environment=test_environment),
         team_time_zone=team_time_zone_from_env(env),
         planner_answers_per_minute=answers_per_minute_from_env(env),
         node_key=env.get("WAB_NODE_KEY", "").strip() or None,
         start_secret=env.get("WAB_START_SECRET", "").strip() or None,
         n8n_owner=n8n_owner,
-        n8n_keys=n8n_keys_from_env(env, jira),
+        n8n_keys=n8n_keys_from_env(env, jira, test_environment=test_environment),
         langfuse=langfuse_from_env(env),
         trace_pseudonym_key=_secret(env, "TRACE_PSEUDONYM_KEY"),
         simulation=simulation_with_its_editor(env),

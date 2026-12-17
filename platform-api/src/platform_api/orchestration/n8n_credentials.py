@@ -53,6 +53,7 @@ from platform_api.orchestration.key_tests import (
 from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
 from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
 from platform_api.orchestration.people import DEPLOY
+from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.platform_keys import MadeKey, made_key, name_in_n8n
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
@@ -236,6 +237,7 @@ class PlatformKeys:
         home: Callable[[], Awaitable[str | None]] | None = None,
         *,
         outside: httpx.AsyncClient,
+        addresses: PlatformAddresses,
     ) -> None:
         self._db = db
         self._api = api
@@ -252,6 +254,7 @@ class PlatformKeys:
         self._outside = outside
         """Where our own connection tests call a system from, so it must vet each address as it
         connects (`VettedTransport`)."""
+        self._addresses = addresses
 
     async def close(self) -> None:
         await self._outside.aclose()
@@ -468,7 +471,7 @@ class PlatformKeys:
 
     async def _test_again(self, row: Mapping[str, Any]) -> Tested:
         try:
-            tested = await self._tested(
+            tested = await self._refused_now(row) or await self._tested(
                 row["id"], row["system"], row["address"], self._data_of(row)
             )
         except (N8nError, httpx.HTTPError) as error:
@@ -487,6 +490,20 @@ class PlatformKeys:
                     (*found, uow.now, row["id"]),
                 )
         return tested
+
+    async def _refused_now(self, row: Mapping[str, Any]) -> NotPassed | None:
+        """Why Settings, Systems would refuse a kept key's address today, for a name that leads
+        elsewhere since the save, or a key saved before the rule. The platform team chose an
+        address the settings give, and a database's key holds the address that was checked."""
+        address, given = row["address"], self.given(row["system"])
+        chosen = row["source"] == "settings" or (given is not None and given.asks == address)
+        if address is None or chosen or outside_ssrf(row["system"]):
+            return None
+        host = host_of(address)
+        if host is None:
+            return None
+        why = self._addresses.refusal(address, host, await self._addresses.vetted(host))
+        return None if why is None else NotPassed(why)
 
     async def adopt(self) -> None:
         """Each key Key Vault gives through the platform's settings becomes its system's System

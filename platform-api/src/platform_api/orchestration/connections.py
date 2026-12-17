@@ -597,6 +597,10 @@ def jira_probe(jira: JiraChecker, name: str, key_ends_in: str | None) -> Probe:
                 return Reading(
                     "needs_attention", TOKEN_REFUSED.format(name=name), key_ends_in=key_ends_in
                 )
+            case "address_refused":
+                return Reading(
+                    "needs_attention", KEY_UNUSABLE.format(name=name), key_ends_in=key_ends_in
+                )
             case "not_answering":
                 return Reading("not_answering", NOT_ANSWERING.format(name=name))
 

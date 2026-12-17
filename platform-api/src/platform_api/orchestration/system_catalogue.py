@@ -485,6 +485,12 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
             host = host_of(address)
             if host is None or not address.lower().startswith(("https://", "http://")):
                 return Refused(f"{_label(drawn, name)} isn’t a web address n8n can use.")
+            if "?" in address or "#" in address:
+                # A path added after either one would be read as part of it.
+                return Refused(
+                    f"{_label(drawn, name)} has a ? or a # in it. Put only the address there, "
+                    "without them and what follows."
+                )
             if "@" in address.partition("://")[2].partition("/")[0]:
                 # Everyone signed in sees the address, and deploy records keep it unsealed.
                 return Refused(

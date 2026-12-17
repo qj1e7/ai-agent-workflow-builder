@@ -4,10 +4,12 @@ with no approval.
 The form is n8n's own description of the system's credential type, cached for the n8n version the
 last bootstrap read. What a person fills in is held to it, and the address it names must be no
 address of the platform's own, read as written and as it resolves now, before n8n is asked to
-test anything (DG-NET). n8n then tries the key under an id of its own, and only a key that passes,
-or one nothing can test, becomes the system's key (`PlatformKeys.put`). For a system n8n has no
-test for, or too loose a one, our API tests it instead (orchestration/key_tests.py). The key is
-never shown back.
+test anything (DG-NET). Our own calls must be ready to reach it too, so it goes over https and is
+on no private network PRIVATE_SYSTEM_HOSTS doesn't name (`PlatformAddresses.refusal`).
+
+n8n then tries the key under an id of its own, and only a key that passes, or one nothing can test,
+becomes the system's key (`PlatformKeys.put`). For a system n8n has no test for, or too loose a
+one, our API tests it instead (orchestration/key_tests.py). The key is never shown back.
 
 `places` is each system's address and account as its key holds them, which deploy records keep.
 A change to either pauses the live workflows that use the system (builder/sweep.py), and their
@@ -61,10 +63,6 @@ OWN_ADDRESS: Final = (
 NOT_FOUND: Final = (
     "The platform can’t find {host}, or it leads to one of the platform’s own addresses. Check "
     "the address."
-)
-PRIVATE_ADDRESS: Final = (
-    "{host} is on a private network, which n8n reaches for a database only once the team names "
-    "the host in the platform’s settings, PRIVATE_SYSTEM_HOSTS."
 )
 ONLY_ADMINS: Final = "Only an Admin can change Settings."
 NOT_DESCRIBED: Final = "n8n doesn’t describe {name}, so it can’t be added here."
@@ -330,9 +328,8 @@ class SystemKeys:
             found = await self._addresses.vetted(place.host)
             if not found:
                 return Refused(NOT_FOUND.format(host=place.host))
-            outside_ssrf = isinstance(field, DatabaseAddress)
-            if outside_ssrf and self._addresses.private_unnamed(place.host, found):
-                return Refused(PRIVATE_ADDRESS.format(host=place.host))
+            if why := self._addresses.refusal(place.address, place.host, found):
+                return Refused(why)
             if isinstance(field, UrlField):
                 data[field.name] = place.address
             if isinstance(field, DatabaseAddress):

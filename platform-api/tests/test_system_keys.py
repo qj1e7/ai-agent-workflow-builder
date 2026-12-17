@@ -7,7 +7,7 @@ import base64
 import hashlib
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from ipaddress import ip_address
 from typing import Any
@@ -31,7 +31,12 @@ from platform_api.orchestration.n8n_credentials import (
     secrets_in,
 )
 from platform_api.orchestration.people_store import People
-from platform_api.orchestration.platform_addresses import IpAddress, PlatformAddresses
+from platform_api.orchestration.platform_addresses import (
+    NEEDS_HTTPS,
+    PRIVATE_ADDRESS,
+    IpAddress,
+    PlatformAddresses,
+)
 from platform_api.orchestration.system_catalogue import CATALOGUE, Form
 from platform_api.orchestration.system_github import SystemGitHub
 from platform_api.orchestration.system_keys import (
@@ -55,21 +60,25 @@ NAMES: Mapping[str, str] = {
     "platform-api": "172.18.0.2",
     "n8n": "172.18.0.3",
     "postgres": "172.18.0.4",
-    "acme.zendesk.com": "203.0.113.10",
-    "jira.example.test": "203.0.113.11",
-    "slack.com": "203.0.113.12",
-    "api.pagerduty.com": "203.0.113.13",
-    "api.datadoghq.eu": "203.0.113.17",
-    "api.linear.app": "203.0.113.18",
-    "gitlab.example.test": "203.0.113.14",
+    "acme.zendesk.com": "93.184.216.10",
+    "jira.example.test": "93.184.216.11",
+    "slack.com": "93.184.216.12",
+    "api.pagerduty.com": "93.184.216.13",
+    "api.datadoghq.eu": "93.184.216.17",
+    "api.linear.app": "93.184.216.18",
+    "gitlab.example.test": "93.184.216.14",
     "db.devnet.example": "10.20.0.8",
+    "git.devnet.example": "10.20.0.5",
+    "git.inside.example": "10.20.0.7",
+    "moved.example.test": "10.20.0.7",
+    "mock-gitlab": "93.184.216.21",
     "sneaky.example.test": "172.18.0.4",
-    "jira-b.example.test": "203.0.113.15",
+    "jira-b.example.test": "93.184.216.15",
     "db.inside.example": "10.20.0.9",
     "db.reserved.example": "240.0.0.5",
     "db.bench.example": "198.18.0.5",
     "db.public.example": "93.184.216.34",
-    "ghe.example.test": "203.0.113.16",
+    "ghe.example.test": "93.184.216.16",
     "api.github.com": "140.82.112.5",
 }
 """What each name resolves to. sneaky.example.test answers with the database's address."""
@@ -95,9 +104,9 @@ async def resolve(host: str) -> frozenset[IpAddress]:
 ADDRESSES = PlatformAddresses(
     frozenset({"platform-api", "n8n", "postgres"}),
     resolve=resolve,
-    private_hosts=frozenset({"db.devnet.example"}),
+    private_hosts=frozenset({"db.devnet.example", "git.devnet.example"}),
 )
-"""The platform's own hosts, and the one private host the team named (PRIVATE_SYSTEM_HOSTS)."""
+"""The platform's own hosts, and the two private hosts the team named (PRIVATE_SYSTEM_HOSTS)."""
 
 
 WORKS: Mapping[str, dict[str, Any]] = {
@@ -180,6 +189,7 @@ def system_keys_lab(
         KeyBox("a-test-sealing-secret"),
         home,
         outside=(outside or Outside()).client(),
+        addresses=ADDRESSES,
     )
     return SystemKeys(db, keys, api, ADDRESSES, people, pin), keys, n8n
 
@@ -423,12 +433,106 @@ async def test_an_address_of_the_platform_s_own_is_refused_before_n8n_is_asked(
     assert sk.creates() == [], "n8n was never asked to test it"
 
 
-async def test_a_devnet_private_address_is_allowed(sk: Lab):
-    added = await sk.put("gitlab", {"server": "http://10.20.0.7", "accessToken": "glpat-1234"})
+@pytest.mark.parametrize(
+    "host",
+    ["git.inside.example", "10.20.0.7", "[fd00::7]", "[::ffff:10.20.0.7]"],
+    ids=["by-name", "ipv4", "ipv6", "mapped"],
+)
+async def test_a_system_on_a_private_address_no_setting_names_is_refused_before_n8n_is_asked(
+    sk: Lab, host: str
+):
+    """Our own calls send a key to a typed address too, so the rule n8n holds its calls to holds
+    for every system."""
+    refused = await sk.put("gitlab", {"server": f"https://{host}", "accessToken": "glpat-1234"})
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == PRIVATE_ADDRESS.format(host=host.strip("[]"))
+    assert sk.creates() == [], "n8n was never asked"
+
+
+async def test_a_devnet_system_the_setting_names_is_added(sk: Lab):
+    added = await sk.put(
+        "gitlab", {"server": "https://git.devnet.example", "accessToken": "glpat-1234"}
+    )
 
     assert added.status_code == 200, added.text
     row = await sk.row("gitlab")
-    assert row is not None and row["address"] == "http://10.20.0.7"
+    assert row is not None and row["address"] == "https://git.devnet.example"
+
+
+async def test_a_key_goes_over_plain_http_only_to_a_test_stack_s_own_service(sk: Lab):
+    """ADR 0078, section 1."""
+
+    async def typed(server: str) -> tuple[int, str | None]:
+        answer = await sk.put("gitlab", {"server": server, "accessToken": "glpat-1234"})
+        return answer.status_code, answer.json().get("detail")
+
+    assert await typed("http://mock-gitlab:8080") == (422, NEEDS_HTTPS)
+    assert await typed("http://gitlab.example.test") == (422, NEEDS_HTTPS)
+    assert sk.creates() == [], "n8n was never asked"
+
+    wired(sk, sk.keys, replace(ADDRESSES, test_environment=True))
+    assert await typed("http://gitlab.example.test") == (422, NEEDS_HTTPS)
+    assert await typed("http://mock-gitlab:8080") == (200, None)
+
+
+@pytest.mark.parametrize("typed", ["?", "?site=1", "#", "#top"])
+async def test_an_address_with_a_query_or_a_fragment_is_refused(sk: Lab, typed: str):
+    """Our tests add their path to the address, and a ? or a # would swallow it."""
+    refused = await sk.put(
+        "datadog",
+        {"url": f"https://api.datadoghq.eu/x{typed}", "apiKey": "k-1", "appKey": "k-2"},
+    )
+
+    assert refused.status_code == 422, refused.text
+    assert "has a ? or a # in it" in refused.json()["detail"]
+    assert sk.outside.seen == [] and sk.creates() == []
+
+
+@pytest.mark.parametrize("kept", ["https://moved.example.test", "http://gitlab.example.test"])
+async def test_a_system_saved_before_at_an_address_now_refused_says_what_to_do(sk: Lab, kept: str):
+    """A name that went private since the save, or a key saved over plain http before the rule.
+    Its next daily test says it on Settings, Systems, and neither n8n nor we send the key."""
+    await sk.put("gitlab", {"server": "https://gitlab.example.test", "accessToken": "glpat-1234"})
+    async with sk.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.system_keys SET address = %s,"
+            " tested_at = tested_at - interval '2 days',"
+            " checked_at = checked_at - interval '2 days'",
+            (kept,),
+        )
+    sk.n8n.calls.clear()
+
+    await sk.keys.sweep()
+
+    row = await sk.row("gitlab")
+    assert row is not None
+    says = NEEDS_HTTPS
+    if kept.startswith("https"):
+        says = PRIVATE_ADDRESS.format(host="moved.example.test")
+    assert (row["state"], row["state_words"]) == ("not_working", says)
+    assert not [c for c in sk.n8n.calls if c.endswith("/test")]
+
+
+async def test_a_key_at_the_private_address_the_settings_give_is_still_tested(sk: Lab):
+    """The end-to-end stack's mock GitHub, whose key an Admin renews at the same address."""
+    inside = replace(ADDRESSES, resolve=lambda _: _private())
+    keys = platform_keys(sk, GIVEN, addresses=inside)
+    await keys.adopt()
+    await keys.sweep()
+    wired(sk, keys, inside)
+    renewed = await sk.put("github", {"server": "http://github", "accessToken": "renewed-1234"})
+    assert renewed.status_code == 200, renewed.text
+
+    checked = await sk.call("alice", "POST", "/api/v1/settings/systems/github/check")
+
+    assert checked.status_code == 200, checked.text
+    row = await sk.row("github")
+    assert row is not None and row["state"] == "working"
+
+
+async def _private() -> frozenset[IpAddress]:
+    return frozenset({ip_address("10.20.0.6")})
 
 
 async def test_a_renewal_keeps_the_key_s_id_and_makes_it_anew(sk: Lab):
@@ -766,7 +870,10 @@ def wired(
 
 
 def platform_keys(
-    sk: Lab, given: Mapping[KeySystem, N8nKey], outside: httpx.AsyncClient | None = None
+    sk: Lab,
+    given: Mapping[KeySystem, N8nKey],
+    outside: httpx.AsyncClient | None = None,
+    addresses: PlatformAddresses = ADDRESSES,
 ) -> PlatformKeys:
     """platform-api's keys after a restart, with what the settings give then."""
 
@@ -780,6 +887,7 @@ def platform_keys(
         KeyBox("a-test-sealing-secret"),
         home,
         outside=outside or sk.outside.client(),
+        addresses=addresses,
     )
 
 
