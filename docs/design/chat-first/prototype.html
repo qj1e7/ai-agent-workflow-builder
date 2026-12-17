@@ -395,6 +395,15 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .fx-note { margin: 0; font-size: var(--fs-small); color: var(--text-2); }
 .fx .c-act { margin: 0; justify-content: flex-start; flex-direction: row; flex-wrap: wrap; }
 
+/* What changed since it last worked: facts from the platform's records, under the answers and their button, so nothing above moves once it is read */
+.wc { display: grid; gap: 6px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.wc h4 { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
+.wc p, .wc ul { margin: 0; }
+.wc ul { padding-inline-start: 18px; display: grid; gap: 4px; }
+.wc .small { font-size: var(--fs-small); color: var(--text-2); }
+.wc summary { cursor: pointer; font-weight: 600; font-size: var(--fs-small); color: var(--text-2); }
+.wc details[open] summary { margin-bottom: 6px; }
+
 /* Side panel and pages */
 .panel { min-height: 0; overflow-y: auto; background: var(--surface); padding: 18px 24px 28px; box-shadow: -1px 0 0 var(--line); view-transition-name: panel; }
 .main.split { grid-template-columns: minmax(0, 1fr) minmax(380px, 440px); }
@@ -1162,7 +1171,39 @@ label.ap-opt { cursor: pointer; }
 .ap-ask { display: grid; gap: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--wait-bg); color: var(--wait-text); }
 .ap-ask p { margin: 0; }
 .ap-ask .c-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.ap-get { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
+.ap-get label { display: grid; gap: 4px; color: var(--ink); font-size: var(--fs-small); font-weight: 600; }
+.ap-get input { min-height: 40px; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); font: inherit; font-weight: 400; }
+.ap-get .btn { min-height: 40px; }
 .pt[data-s="note"] .ic { background: var(--sunk); color: var(--text-2); }
+
+/* One decision card, the same lines in the app, the Teams channel and the practice drawer (ADR 0075) */
+.dc { display: grid; gap: 12px; padding: 16px 18px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-1); min-width: 0; align-content: start; }
+.tdrawer .dc { margin: 16px 18px; }
+.dc .meta { color: var(--text-2); font-size: var(--fs-small); }
+.dc-h { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px; }
+.dc-h b { font-size: var(--fs-body); flex: 1 1 12ch; }
+.dc-by { margin-top: -8px; }
+.dc-l { margin: 0; display: grid; gap: 8px; }
+.dc-l > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 10px; font-size: var(--fs-small); }
+.dc-l dt { color: var(--text-2); font-weight: 600; }
+.dc-l dd { margin: 0; overflow-wrap: anywhere; }
+.dc-l .hi { color: var(--stop-text); font-weight: 600; }
+.dc-ai { padding: 10px 12px; border-radius: var(--r-sm); background: var(--ai-bg); font-size: var(--fs-small); }
+.dc-ai b { display: block; color: var(--ai-text); }
+.dc-now { font-weight: 600; font-size: var(--fs-small); }
+.dc-now[data-s="ok"] { color: var(--ok-text); }
+.dc-now:focus { outline: none; }
+.dc .c-act { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; justify-content: flex-start; }
+.dcb { gap: 14px; }
+.dcb .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; align-items: start; }
+.dcb .col { display: grid; gap: 8px; padding: 12px; border-radius: var(--r-md); background: var(--bg-app); min-width: 0; }
+.dcb .col h3 { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
+.nb { display: grid; gap: 14px; max-width: 760px; margin-top: 24px; }
+.nb fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.nb legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.nb label { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; }
+.nb input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
 
 /* Reduced motion: every animation stops and the final state shows at once */
 @media (prefers-reduced-motion: reduce) {
@@ -1219,6 +1260,7 @@ label.ap-opt { cursor: pointer; }
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button><button type="button" data-cause="taken">Name taken</button></div></div>
+    <div class="ctl"><span class="lbl" id="wc-l">What changed</span><div class="seg" id="wcSeg" role="group" aria-labelledby="wc-l"><button type="button" data-wc="cause">As the cause says</button><button type="button" data-wc="all">All three</button><button type="button" data-wc="unknown">Can’t check it all</button><button type="button" data-wc="never">Never worked</button></div></div>
     <div class="ctl"><span class="lbl" id="rmv-l">React’s repository</span><div class="seg" id="rmvSeg" role="group" aria-labelledby="rmv-l"><button type="button" data-rmv="same">In place</button><button type="button" data-rmv="moved">Moved</button></div></div>
     <div class="ctl"><span class="lbl" id="lc-l">Live check of MOCK</span><div class="seg" id="lcSeg" role="group" aria-labelledby="lc-l"><button type="button" data-lc="fits">Fits</button><button type="button" data-lc="found">Doesn’t fit, found today</button><button type="button" data-lc="nofit">Doesn’t fit, run stopped</button><button type="button" data-lc="refused">Key refused</button><button type="button" data-lc="silent">No answer</button></div></div>
     <div class="ctl"><span class="lbl" id="lcb-l">React writes with</span><div class="seg" id="lcbSeg" role="group" aria-labelledby="lcb-l"><button type="button" data-lcb="ours">Our block</button><button type="button" data-lcb="n8n">n8n’s block</button></div></div>
@@ -1275,7 +1317,7 @@ label.ap-opt { cursor: pointer; }
   </div>
 
   <section class="read" aria-labelledby="h-cf">
-    <h2 id="h-cf">Connect Confluence, 17 Dec 2026 (ADR 0071)</h2>
+    <h2 id="h-cf">Connect Confluence, 17 Dec 2026 (ADR 0071, not built yet)</h2>
     <ul>
       <li>Play “Connect Confluence”. Alice types the address, picks “By signing in”, sets up the Atlassian app that nobody has set up yet, and signs in. The test then runs by itself.</li>
       <li>The address decides what the form asks. At atlassian.net it offers a service account or a sign-in. Type another address, such as wiki.codesparks.example, and it asks for an access token.</li>
@@ -1285,14 +1327,57 @@ label.ap-opt { cursor: pointer; }
     </ul>
   </section>
 
-  <section class="read" aria-labelledby="h-alert">
-    <h2 id="h-alert">A stopped run in Teams, 16 Dec 2026 (proposed, issue #516)</h2>
+  <section class="read" aria-labelledby="h-wc">
+    <h2 id="h-wc">What changed since it last worked, 17 Dec 2026 (proposed, issue #516)</h2>
     <ul>
-      <li>Play “A run stops, in Teams”. Alice’s own chat has a card that says what happened, whether anything was written, and one button.</li>
-      <li>“Why it stopped” picks the button. “No answer” gives Retry. “A field moved” gives Fix it for me. The other three give Pause, and the card says who can help, because a retry or a fix wouldn’t.</li>
-      <li>Once she presses, the same card says what became of it, from the facts the run page reads.</li>
-      <li>The channel’s card has only “Open in AI Workflow Builder”, because Teams doesn’t tell the platform who pressed there. View as Bob to see it. He isn’t an Operator, so his own chat has no such card.</li>
-      <li>Set “Fix it for me” to Handed back, then play it with “A field moved”. The card says there is one question to answer, and its button opens the run.</li>
+      <li>Open FastAPI release check’s stopped run. Under the AI troubleshooter’s answers, the page says what changed since the last run that worked, so the person knows where to look.</li>
+      <li>“As the cause says” follows “Why it stopped”. “No answer” found nothing, so it points at GitHub, the system the step calls. “A field moved”, “Refused the read” and “AI model refused” each show the change that explains it.</li>
+      <li>“All three” shows a new version, a renewed key and an empty read. How the steps differ waits behind one fold.</li>
+      <li>“Can’t check it all” never says that nothing changed. “Never worked” is a workflow’s first run.</li>
+      <li>Everyone on the team reads the same lines. The side panel and the chat’s card don’t have them.</li>
+    </ul>
+  </section>
+
+  <section class="read" aria-labelledby="h-alert">
+    <h2 id="h-alert">A stopped run in Teams, 16 Dec 2026 (issue #516)</h2>
+    <ul>
+      <li>Play “A run stops, in Teams”. The channel’s card says what happened, whether anything was written, and who can do what next.</li>
+      <li>Its one button, “Open in AI Workflow Builder”, opens the run. A button in Teams that acts isn’t planned (ADR 0077, rejected on 17 Dec 2026).</li>
+      <li>“Why it stopped” and “Fix it for me” change the next step the card names. Once someone acts in the app, the card says what became of it.</li>
+    </ul>
+  </section>
+
+  <section class="read" aria-labelledby="h-keys">
+    <h2 id="h-keys">Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078, not built yet)</h2>
+    <ul>
+      <li>In Settings, Connections, press “Fix Confluence” and type wiki.codesparks.example as the address. The form asks for an access token. Type an address that starts with http://, and it asks for https. Until ADR 0071 is built, the form also refuses an address at atlassian.net.</li>
+      <li>Press “Add a system” and pick Google Sheets. It asks for a service account’s email and its private key, with no sign-in window.</li>
+      <li>Each card says what a person should know before giving the key, and that we tested it against a stand-in.</li>
+    </ul>
+  </section>
+
+  <section class="read dcb" aria-labelledby="h-dc">
+    <h2 id="h-dc">One decision card, 17 Dec 2026 (ADR 0075, not built yet)</h2>
+    <p class="muted small">The same lines in the app, in the app’s practice Teams drawer and in the Teams channel. Press a button on a card, or pick a state. The drawer in the window above draws its cards the same way.</p>
+    <div class="demo">
+      <div class="ctl"><span class="lbl" id="dck-l">Asks about</span><div class="seg" id="dcKind" role="group" aria-labelledby="dck-l"><button type="button" data-dck="deploy">A deploy to live</button><button type="button" data-dck="run">A run’s approval step</button></div></div>
+      <div class="ctl"><span class="lbl" id="dcs-l">State</span><div class="seg" id="dcState" role="group" aria-labelledby="dcs-l"><button type="button" data-dcs="waiting">Waiting</button><button type="button" data-dcs="reminder">Reminder</button><button type="button" data-dcs="first">One of two approved</button><button type="button" data-dcs="approved">Approved</button><button type="button" data-dcs="refused">Refused</button><button type="button" data-dcs="expired">Expired</button><button type="button" data-dcs="old">Already answered</button></div></div>
+    </div>
+    <div class="cols" id="dcCols"></div>
+    <ul>
+      <li>The buttons stay where they are today. The practice drawer is part of our own app, so an Approver who may decide keeps Approve and Decline there on a run’s card. A deploy is decided on its page.</li>
+      <li>When a run brings items to read, the drawer has no Approve or Decline. It sends the Approver to the page, where each item shows in full.</li>
+      <li>“Already answered” is what a page or a drawer left open says when someone presses it late. Nothing changes.</li>
+      <li>The AI summary has its own box under the lines that code writes. It is help, never the check.</li>
+    </ul>
+  </section>
+
+  <section class="read" aria-labelledby="h-nb">
+    <h2 id="h-nb">When nobody answers, 17 Dec 2026 (ADR 0076, not built yet)</h2>
+    <ul>
+      <li>Open Settings, People as Alice. “When nobody answers” sits under the approval choices. Pick when the first reminder goes, and tick who is a backup Approver.</li>
+      <li>As Bob, who isn’t an Admin, it only says what is set.</li>
+      <li>With “State” above on “Reminder”, the same card comes again with one line more. “Expired” is what it says when time runs out: nothing went live.</li>
     </ul>
   </section>
 
@@ -1304,6 +1389,15 @@ label.ap-opt { cursor: pointer; }
       <li>What you do while acting is recorded as Bob, with your name beside it. The rules see Bob, so you can draft as Alice and approve as Bob.</li>
       <li>Set “Environment” to Production and Act as is gone. Bob isn’t an Admin, so his menu never has it.</li>
       <li>My notifications asks where you hear about approvals and stopped workflows: Teams, Email, or both.</li>
+    </ul>
+  </section>
+
+  <section class="read" aria-labelledby="h-who">
+    <h2 id="h-who">Who approved what, 17 Dec 2026 (ADR 0070)</h2>
+    <ul>
+      <li>Open Settings, People as Alice. “Who approved what” sits under the approval choices, with a From date, a To date and Download. The last three months are picked already.</li>
+      <li>Bob isn’t an Admin here, so he doesn’t see it.</li>
+      <li>After a download, “Downloads of who approved what” names who took the file and the days it covers. It is apart from “Changes to this setting”, so many downloads never hide a change.</li>
     </ul>
   </section>
 
@@ -1340,7 +1434,7 @@ label.ap-opt { cursor: pointer; }
       <li>The checker’s findings are plain notes under “What looks risky”. None of them blocks anything.</li>
       <li>Play “Access review”. Alice’s words ask for 2 Approvers, so the draft has an approval step. She can remove it, or put it back.</li>
       <li>The block is called “Ask an Approver” everywhere. The set-up card has an “Approval step” row for each write, with “Remove the step” and “Put it back”.</li>
-      <li>In the Teams drawer, Bob’s own chat has “Approve and deploy”. The channel card has only “Open in AI Workflow Builder”. Type “turn approval off” in the chat to see where that is done.</li>
+      <li>In the Teams drawer, a deploy’s card has only “Open in AI Workflow Builder”. Type “turn approval off” in the chat to see where that is done.</li>
     </ul>
   </section>
   <section class="read" aria-labelledby="h-dg15b">
@@ -1561,6 +1655,8 @@ const CHOICES = {
 };
 const apprIs = (choice, over = {}) => ({ choice, on: choice !== 'off', pick: null, wait: false, log: [], ...over });
 let APPR = apprIs('always');
+/* The file of who approved what, which an Admin downloads for an auditor: the days it covers, and what came of the last press. */
+let APGET = { from: '2026-09-03', to: '2026-12-03', said: '', bad: false, took: [] };
 /* Whether nobody has to approve this one: approval is off, or it only reads and reports under Ask by risk. */
 const asksNobody = (reads) => !APPR.on || (reads === true && APPR.choice === 'risk');
 function vt(fn) {
@@ -2082,6 +2178,22 @@ const TODAY = { get stopped() { return stopWhy(); }, retrying: 'Retrying', waiti
 const RUNPILL = { stopped: ['Stopped', 'err'], retrying: ['Running', 'run'], waiting: ['Waiting for approval', 'wait'], writing: ['Approved by Bob', 'run'], done: ['Done', 'ok'], declined: ['Declined', 'idle'] };
 const ONE_ANSWER = () => (moved() ? 'GitHub answered, but “Read release” couldn’t find the field “tag”. Nothing was written, and a retry would stop in the same place.' : taken() ? `${TAKEN} Nothing was written, and a retry would stop in the same place.` : refused() ? 'GitHub refused the read. Nothing was written, and a retry would be refused the same way.' : modelRefused() ? 'The AI model refused the call, so the agents couldn’t finish. Nothing was written, and a retry is safe once the AI model works again.' : 'GitHub didn’t answer at 8:00. Nothing was written, and a retry is safe.');
 const qaHTML = () => (W.stage === 'stopped' ? `<div><dd>${nw(ONE_ANSWER())}</dd></div>` : QA[W.stage].map(([k, v]) => `<div><dt>${k}</dt><dd>${k === 'Result' && W.stage === 'declined' ? `Bob declined${W.reason ? `: ${lower(W.reason)}` : ''}. Nothing was written.` : v}</dd></div>`).join(''));
+/* What changed since it last worked (#516, step 3): a new version, a connection it uses, or what its steps passed on. Code states each from the platform's records, never the AI. Only the full page has it, because the card and the side panel stay a summary. */
+let WC = 'cause';
+const WC_SINCE = '18 Nov, 08:00';
+const WC_STEPS = ['Changed “Read release”.', 'Added “Newer than ours?”.'];
+const WC_KEY = 'GitHub’s key was renewed on 18 Nov, 17:30, by Carol.';
+const WC_ALL = ['Version 3 went live on 18 Nov, 16:10. Carol deployed it.', WC_KEY, '“Read release” passed on no records. Last time it passed on 14.'];
+const wcByCause = () => (moved() ? ['“Read release” no longer passes on “tag”, which a step uses.'] : refused() ? [WC_KEY] : modelRefused() ? ['The AI model’s settings were changed on 18 Nov, 11:05, by Bob.'] : []);
+function changedHTML() {
+  const head = `<h4>${nw('What changed since it last worked')}</h4>`;
+  if (WC === 'never') return `${head}<p>${nw('This workflow hasn’t worked yet, so there’s no earlier run to compare.')}</p>`;
+  if (WC === 'unknown') return `${head}<p>${nw(`We found no change since it last worked on ${WC_SINCE}, but we couldn’t check everything.`)}</p><p class="small">${nw('n8n didn’t answer, so we can’t compare what its steps passed on.')}</p>`;
+  const lines = WC === 'all' ? WC_ALL : wcByCause();
+  if (!lines.length) return `${head}<p>${nw(`Nothing we record changed since it last worked on ${WC_SINCE}. Check GitHub next.`)}</p>`;
+  const steps = WC === 'all' ? `<details><summary>${nw('More about this version')}</summary><ul class="small">${WC_STEPS.map((l) => `<li>${l}</li>`).join('')}</ul></details>` : '';
+  return `${head}<ul>${lines.map((l) => `<li>${nw(l)}</li>`).join('')}</ul>${steps}<p class="small">${nw(`It last worked on ${WC_SINCE}.`)}</p>`;
+}
 const runCard = () => `<div class="card" data-live="run" data-spec="run">
   <div class="c-head"><b>FastAPI release check</b><span class="pill" data-live="run-pill"></span></div>
   ${runLine()}
@@ -2164,7 +2276,7 @@ const stageHTML = () => `<div class="stage-wrap"><div class="stage" data-stage>
   <ol class="talk" data-talk aria-label="What the agents said"></ol>
   <ol class="stations" data-stations aria-label="Steps"></ol>
   <p class="sysdot" data-sys hidden style="left:calc(20% - 150px);top:242px">${ICON.code}${nw(moved() ? 'GitHub, no “tag” field' : taken() ? 'GitHub, another repository' : refused() ? 'GitHub, refused' : modelRefused() ? 'AI model, refused' : 'GitHub, no answer')}</p>
-  <section class="fix" data-fix hidden aria-label="AI troubleshooter" style="--dl:2.4s">${fw('trouble', 52)}<div><p class="fix-who">AI troubleshooter</p><dl class="qa" data-live="run-qa"></dl><span class="c-act" data-live="run-act"></span><div class="fx" data-live="run-fix" hidden></div></div></section>
+  <section class="fix" data-fix hidden aria-label="AI troubleshooter" style="--dl:2.4s">${fw('trouble', 52)}<div><p class="fix-who">AI troubleshooter</p><dl class="qa" data-live="run-qa"></dl><span class="c-act" data-live="run-act"></span><div class="fx" data-live="run-fix" hidden></div><section class="wc" data-live="run-changed" aria-label="What changed since it last worked"></section></div></section>
   <ul class="key" aria-label="Key"><li><i class="ok"></i>Done</li><li><i class="run"></i>${nw('At work')}</li><li><i class="wait"></i>${nw('Waits for a person')}</li><li><i class="stop"></i>Stopped</li><li><i class="todo"></i>${nw('Not reached yet')}</li></ul>
 </div></div>`;
 function stNow(id, st) {
@@ -2963,6 +3075,12 @@ function patchRun(el) {
   setFace(el, 'trouble', TR_FACE[W.stage]);
   $$('[data-live="run-act"]', el).forEach((p) => { p.innerHTML = W.stage === 'stopped' && canEdit() ? (refused() || taken() ? `<button class="btn" type="button" data-change="fastapi">${nw('Change it')}</button>` : moved() ? '' : '<button class="btn retry" type="button">Retry</button>') : ''; });
   $$('[data-live="run-fix"]', el).forEach(patchFix);
+  $$('[data-live="run-changed"]', el).forEach((p) => {
+    const open = $('details', p)?.open;
+    p.hidden = W.stage !== 'stopped';
+    p.innerHTML = p.hidden ? '' : changedHTML();
+    if (open && $('details', p)) $('details', p).open = true;
+  });
 }
 function patchAppr(el) {
   const map = { waiting: [W.user === 'bob' ? 'Needs your approval' : 'Waiting for approval', 'wait'], approved: ['Approved', 'ok'], declined: ['Declined', 'idle'], none: ['Not sent', 'idle'] };
@@ -3187,6 +3305,7 @@ function refresh() {
   patchHtml('conns', connHTML());
   patchHtml('defs', defsHTML());
   patchHtml('apprset', apprSetHTML());
+  patchHtml('nobody', nobodyHTML());
   patchHtml('rdappr', rdApprInner());
   patchHtml('arun', arunInner());
   renderApOff();
@@ -3970,86 +4089,77 @@ function turnOn(c) {
 /* ---------- Teams practice drawer ---------- */
 /* A deploy approval in Teams leads with what the workflow reads and changes, and what looks risky, then the decision (ADR 0061, proposed). */
 const andList = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || 'nothing');
-/* A deploy card in Teams. The Approver's own chat has Approve and deploy. The channel has Open in AI Workflow Builder only, so nobody decides in front of the team (ADR 0061). */
-function pDeployMsg(d, where) {
-  const risky = d.then === 'jira' && d.noStep;
-  const bob = W.user === 'bob';
-  const mine = where === 'chat' && bob;
-  const act = d.status === 'sent'
-    ? `${mine ? `<button class="btn" type="button" data-tpappr="${d.key}">${nw('Approve and deploy')}</button>` : ''}<button class="btn${mine ? ' ghost' : ''}" type="button" data-tpopen="${d.key}">Open in AI Workflow Builder</button>`
-    : `<span class="okline">${nw(`Approved by ${d.appr} at ${d.at}. Deployed to live.`)}</span>`;
-  const writes = d.then === 'jira' ? 'Changes Jira' : 'Changes nothing';
-  return `<div class="tmsg" data-tcard="${where}"><p class="meta"><b>AI Workflow Builder</b> · ${d.sentAt}</p><p><b>${nw(`Deploy to live: ${d.name}`)}</b>, ${nw('from Alice’s draft.')}</p><p class="small">${nw(`Reads GitHub. ${writes}.`)}</p>${risky ? `<p class="small"><b>${nw('Looks risky')}</b></p><ul class="caps small"><li>${P_RISK}</li></ul>` : ''}<div class="c-act">${act}</div></div>`;
+/* A deploy card in Teams has one button, Open in AI Workflow Builder. Deciding a deploy in Teams isn't planned (ADR 0077, rejected). */
+/* One decision card (ADR 0075). Every place draws these lines in this order, and none writes a sentence of its own. `acts` are the buttons this person has in this place. */
+function dcHTML({ title, pill, by, lines, ai, now, ok, meta }, acts = '', attrs = '') {
+  return `<article class="dc" aria-label="${esc(title)}" ${attrs}>${meta ? `<p class="meta"><b>AI Workflow Builder</b> · ${meta}</p>` : ''}<div class="dc-h"><b>${title}</b><span class="pill" data-s="${pill[1]}">${pill[0]}</span></div><p class="small muted dc-by">${by}</p>
+  <dl class="dc-l">${lines.filter(([, v]) => v).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${ai ? `<div class="dc-ai"><b>AI summary, to help you read</b>${ai}</div>` : ''}${now ? `<p class="dc-now" tabindex="-1"${ok ? ' data-s="ok"' : ''}>${now}</p>` : ''}${acts ? `<div class="c-act">${acts}</div>` : ''}</article>`;
 }
-function deployMsg(d, where = 'chat') {
-  const F = dFacts(d);
-  const sys = (kind) => andList([...new Set(F.rwp.filter(([k]) => k === kind).map(([, p]) => p.replace(/<[^>]+>/g, '').split(/[ ,]/)[0]))]);
-  const rs = dRisks(d);
-  const may = canDecide(d) && where === 'chat';
-  const act = d.status === 'sent' ? `${may ? `<button class="btn" type="button" data-tdeploy="${d.key}">${nw(apprWord(d))}</button>` : ''}<button class="btn${may ? ' ghost' : ''}" type="button" data-tsetup="${d.key}">Open in AI Workflow Builder</button>`
-    : d.status === 'live' ? `<span class="okline">${nw(`Approved by ${d.appr} at ${d.at}. Deployed to live.`)}</span>`
-    : d.status === 'declined' ? '<span class="okline">Declined by Bob at 9:20.</span>'
-    : d.status === 'failed' ? `<span class="okline">Approved by ${d.appr} at ${d.at}. ${nw(D_NOT_OPERATOR)}</span>`
-    : d.status === 'ended' ? `<span class="muted small">${nw(`Cancelled before an answer. ${D_NOT_OPERATOR}`)}</span>`
-    : `<span class="muted small">${nw('Withdrawn before an answer')}</span>`;
-  return `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · ${d.sentAt}</p><p><b>${nw(`Deploy to live: ${dT(d).name}`)}</b>, ${nw('from Alice’s draft.')}</p><p class="small">${nw(`Reads ${sys('Reads')}. Changes ${sys('Changes')}.`)}</p>${d.status === 'sent' && dHigh(d) ? `<p class="small">${nw(`${d.first ? `${d.first} approved it first. ` : ''}It ${dHigh(d).replace(/^.*” /, '')}, so two different Approvers decide, one after the other.`)}</p>` : ''}${rs.length ? `<p class="small"><b>${nw('Looks risky')}</b></p><ul class="caps small">${rs.map((f) => `<li>${f.what}</li>`).join('')}</ul>` : ''}<div class="c-act">${act}</div></div>`;
+const DC_PILL = { wait: ['Waiting for approval', 'wait'], ok: ['Approved', 'ok'], no: ['Declined', 'err'], off: ['Ended', 'idle'] };
+const dcBtn = (data, word, ghost) => `<button class="btn${ghost ? ' ghost' : ''}" type="button" ${data}>${word}</button>`;
+const DC_OPEN = 'Open in AI Workflow Builder';
+const dcRisk = (high, notes) => [high ? `<span class="hi">High risk: ${high}.</span>` : '', ...notes.map((t) => `${t}.`)].filter(Boolean).join('<br>') || 'Nothing looks risky.';
+const DC_TWO = 'Two, one after the other.';
+const dcCant = (who) => `${who} can’t, because it is their own work.`;
+const DC_ENDS = 'After 2 working days. If nobody answers, nothing goes live.';
+function pDeployMsg(d) {
+  const jira = d.then === 'jira';
+  const card = {
+    title: `Deploy to live: ${d.name}`, meta: d.sentAt, pill: d.status === 'sent' ? DC_PILL.wait : DC_PILL.ok, by: `Alice asked at ${d.sentAt}.`,
+    lines: [['Reads', 'GitHub.'], ['Changes', jira ? 'Jira. It creates tickets.' : 'Nothing.'], ['What changed', 'New workflow.'], ['Risk', dcRisk('', jira && d.noStep ? [P_RISK] : [])], ['Approvers', `One. ${dcCant('Alice')}`], ['Ends', d.status === 'sent' ? DC_ENDS : '']],
+    now: d.status === 'sent' ? '' : `Approved by ${d.appr} at ${d.at}. Deployed to live.`, ok: d.status !== 'sent',
+  };
+  return dcHTML(card, d.status === 'sent' ? dcBtn(`data-tpopen="${d.key}"`, DC_OPEN) : '');
 }
-/* A stopped run in Teams (issue #516). Its first words are the run page's own (ONE_ANSWER), and its one button is the one next step: Retry where a
-   retry can work now, Fix it for me where the cause is inside the workflow, and Pause where neither helps, with who can help.
-   An Operator's own chat has that button, since the platform knows who pressed there. The channel has Open in AI Workflow Builder only, as a deploy's card has (ADR 0061). */
-const ALERT_GO = { retry: 'Retry', fix: 'Fix it for me', pause: 'Pause', open: 'Open in AI Workflow Builder' };
-const alertNext = () => (moved() ? (FIXPLAN === 'off' ? 'pause' : 'fix') : refused() || taken() || modelRefused() ? 'pause' : 'retry');
-/* Who can help, then what the chat's own button does. The channel has no such button, so it says what an Operator can do. */
-function alertHelp(mine) {
-  const next = alertNext();
-  if (next === 'retry') return mine ? '' : 'An Operator can retry it.';
-  if (next === 'fix') return mine ? 'I can draft a fix. Nothing changes until an Approver approves it.' : 'An Operator can ask for a fix.';
-  const who = moved() ? 'An Operator can change it in the app.' : taken() ? 'An Operator picks the right repository in the app.' : modelRefused() ? 'An Admin checks it on Settings, AI model.' : 'An Admin checks GitHub’s key on Settings, Systems.';
-  return mine ? `${who} Pause it until then.` : who;
+function deployMsg(d) {
+  const F = dFacts(d, true);
+  const sent = d.status === 'sent';
+  const now = { sent: d.first ? `${d.first} approved it first. It needs a second Approver.` : '', live: `Approved by ${d.appr} at ${d.at}. Deployed to live.`, declined: `Declined by Bob at 9:20: ${d.declWhy}. Nothing went live.`, failed: `Approved by ${d.appr} at ${d.at}. ${D_NOT_OPERATOR}`, ended: `Cancelled before an answer. ${D_NOT_OPERATOR}` }[d.status] ?? 'Withdrawn before an answer. Nothing went live.';
+  const card = {
+    title: `Deploy to live: ${F.name}`, meta: d.sentAt, pill: { sent: DC_PILL.wait, live: DC_PILL.ok, declined: DC_PILL.no }[d.status] || DC_PILL.off, by: `${d.sentBy || d.by} asked at ${d.sentAt}.`,
+    lines: [...F.glance, ['What changed', 'New workflow.'], ['Risk', dcRisk(dHigh(d), dRisks(d).map((f) => f.what))], ['Approvers', `${dHigh(d) ? DC_TWO : 'One.'} ${dcCant('Alice')}`], ['Ends', sent ? DC_ENDS : '']],
+    now, ok: d.status === 'live',
+  };
+  return dcHTML(card, sent ? dcBtn(`data-tsetup="${d.key}"`, DC_OPEN) : '');
 }
-/* What became of it, from the same facts the run page reads: the words, and whether a person has something to do in the app. Nothing yet is null. */
+/* A stopped run in Teams (issue #516). Its first words are the run page's own (ONE_ANSWER), then the one next step, or who can help.
+   Its one button opens the run in the app, where the person is signed in (ADR 0077, rejected: no button in Teams acts). */
+function alertHelp() {
+  if (moved()) return FIXPLAN === 'off' ? 'An Operator can change it in the app.' : 'An Operator can ask for a fix.';
+  if (taken()) return 'An Operator picks the right repository in the app.';
+  return modelRefused() ? 'An Admin checks it on Settings, AI model.' : refused() ? 'An Admin checks GitHub’s key on Settings, Systems.' : 'An Operator can retry it.';
+}
+/* What became of it, from the same facts the run page reads: in words. Nothing yet is null. */
 function alertSays() {
   if (W.paused.fastapi) return ['Paused by Alice. It won’t run until an Operator resumes it.'];
   if (W.stage !== 'stopped') return [`Alice pressed Retry at 9:01. ${{ retrying: 'It is running again.', waiting: 'It ran, and now waits for an Approver.', writing: 'Bob approved, and it is creating the ticket.', done: 'It finished, and created MOCK-22.', declined: 'Bob declined, so nothing was written.' }[W.stage]}`];
   if (!moved() || W.fix === 'none') return null;
-  return { drafting: ['Alice asked for a fix. The agents are drafting it.'], ready: ['A fix is ready. It waits for an Approver.'], back: ['I couldn’t fix this on my own. I have one question for you in the app.', true],
-    approved: ['An Approver approved the fix. Turn the workflow back on in the app.', true], testing: [FIX.testing], on: [FIX.on], failed: [FIX.failed, true], declined: [FIX.declined, true], discarded: [FIX_DISCARDED(), true] }[W.fix];
+  return { drafting: ['Alice asked for a fix. The agents are drafting it.'], ready: ['A fix is ready. It waits for an Approver.'], back: ['I couldn’t fix this on my own. I have one question for you in the app.'],
+    approved: ['An Approver approved the fix. Turn the workflow back on in the app.'], testing: [FIX.testing], on: [FIX.on], failed: [FIX.failed], declined: [FIX.declined], discarded: [FIX_DISCARDED()] }[W.fix];
 }
-function alertMsg(where) {
+function alertMsg() {
   if (!W.order.includes('fastapi')) return '';
   const says = alertSays();
-  const mine = where === 'chat';
-  const go = !mine ? 'open' : !says ? alertNext() : says[1] ? 'open' : '';
-  const help = alertHelp(mine);
-  return `<div class="tmsg" data-talertcard="${where}"><p class="meta"><b>AI Workflow Builder</b> · 08:01</p><p><b>${nw('FastAPI release check stopped')}</b></p><p class="small">${nw(ONE_ANSWER())}${help && !says ? ` ${nw(help)}` : ''}</p>${says ? `<p class="${W.stage === 'done' || W.fix === 'on' ? 'okline' : 'small'}" tabindex="-1" data-tsaid><b>${nw(says[0])}</b></p>` : ''}${go ? `<div class="c-act"><button class="btn" type="button" data-talert="${go}">${go === 'open' ? ALERT_GO.open : nw(ALERT_GO[go])}</button></div>` : ''}</div>`;
+  return `<div class="tmsg" data-talertcard><p class="meta"><b>AI Workflow Builder</b> · 08:01</p><p><b>${nw('FastAPI release check stopped')}</b></p><p class="small">${nw(ONE_ANSWER())}${says ? '' : ` ${nw(alertHelp())}`}</p>${says ? `<p class="${W.stage === 'done' || W.fix === 'on' ? 'okline' : 'small'}" tabindex="-1" data-tsaid><b>${nw(says[0])}</b></p>` : ''}<div class="c-act"><button class="btn" type="button" data-talert>${DC_OPEN}</button></div></div>`;
 }
-async function alertGo(a) {
-  if (a === 'open') { closeTeams(); return openView('run'); }
-  if (!canEdit() || alertSays()) return undefined;
-  const done = a === 'retry' ? retry() : a === 'fix' ? fixAsk() : undefined;
-  if (a === 'pause') { W.paused.fastapi = true; refresh(); }
-  $('#teams [data-tsaid]')?.focus();
-  return done;
-}
+function alertGo() { closeTeams(); return openView('run'); }
 function teamsHTML() {
   const dws = Object.values(W.dw).filter((d) => d.sentAt && ['sent', 'live', 'declined', 'discarded', 'ended', 'failed'].includes(d.status));
   const pds = Object.values(W.drafts).filter((d) => d.sentAt && ['sent', 'testing', 'ready', 'on'].includes(d.status));
-  const bob = W.user === 'bob';
-  const deploys = [...dws.map((d) => deployMsg(d, 'channel')), ...pds.map((d) => pDeployMsg(d, 'channel'))].join('');
-  const chatMsgs = bob ? [...dws.map((d) => deployMsg(d, 'chat')), ...pds.map((d) => pDeployMsg(d, 'chat'))].join('') : '';
-  const own = bob ? chatMsgs || '<p class="tmsg muted">No messages yet.</p>' : NOTIFY === 'email' ? '' : alertMsg('chat');
-  const chat = own ? `<p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0">${nw(`Chat · AI Workflow Builder · signed in as ${bob ? 'Bob' : 'Alice'}`)}</p>${own}` : '';
-  const alerts = alertMsg('channel');
+  const deploys = [...dws.map(deployMsg), ...pds.map(pDeployMsg)].join('');
+  const alerts = alertMsg();
   const waiting = W.appr === 'waiting' || W.appr === 'approved' || W.appr === 'declined';
+  /* The drawer is our own app, so an Approver who may decide keeps Approve and Decline under a run's card (ADR 0036). The real channel's card only opens the app, and so does every other card here (ADR 0077). */
   const decider = W.user === 'bob' && W.appr === 'waiting';
-  const act = !waiting ? '' : decider
-    ? '<button class="btn approve" type="button" data-tclose-after>Approve</button><button class="btn ghost decline" type="button" data-tclose-after>Decline</button>'
-    : W.appr === 'waiting' ? '<button class="btn" type="button" data-topen>Open in AI Workflow Builder</button>'
-    : `<span class="okline">${W.appr === 'approved' ? 'Approved by Bob at 9:04.' : 'Declined by Bob at 9:04.'}</span>`;
+  const said = { approved: 'Approved by Bob at 9:04.', declined: 'Declined by Bob at 9:04. Nothing was written.' }[W.appr] || '';
+  const runCard = !waiting ? '' : dcHTML({
+    title: 'FastAPI release check: approve its next steps', meta: '09:01', by: 'Alice started it at 9:01.', pill: { approved: DC_PILL.ok, declined: DC_PILL.no }[W.appr] || DC_PILL.wait,
+    lines: [['Next', 'Creates 1 Jira ticket in MOCK: Upgrade FastAPI from 0.115.2 to 0.121.0.'], ['Records', '1 ticket.'], ['Approvers', `One. ${dcCant('Alice')}`], ['Ends', said ? '' : 'After 2 working days. If nobody answers, nothing is written.']],
+    now: said, ok: W.appr === 'approved',
+  }, said ? '' : `${decider ? '<button class="btn approve" type="button" data-tclose-after>Approve</button><button class="btn ghost decline" type="button" data-tclose-after>Decline</button>' : ''}${dcBtn('data-topen', DC_OPEN, decider)}`);
   return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
-  ${chat}
   <p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0"># Release checks · signed in as ${W.user === 'bob' ? 'Bob' : 'Alice'}</p>
-  ${alerts}${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${alerts || waiting || deploys || W.ar ? '' : `<p class="tmsg muted">No messages yet. ${nw('When a run stops or needs an approval, its message shows here.')}</p>`}`;
+  ${alerts}${runCard}${W.ar ? arTeams() : ''}${deploys}${alerts || waiting || deploys || W.ar ? '' : `<p class="tmsg muted">No messages yet. ${nw('When a run stops or needs an approval, its message shows here.')}</p>`}`;
 }
 function openTeams() { const d = $('#teams'); d.innerHTML = teamsHTML(); if (!d.open) d.showModal(); $('[data-tclose]', d).focus(); }
 /* An open drawer follows the run, so a card says what became of it. The focus stays on the alert's words, or on Close. */
@@ -5127,7 +5237,7 @@ const CAT = {
   confluence: { name: 'Confluence', ic: 'book', ways: true, fields: [TX('Web address', 'codesparks.atlassian.net')], r: ['Read pages and spaces'], p: [], c: ['Add or edit a page'], n: [] },
   servicenow: { name: 'ServiceNow', ic: 'write', fields: [TX('Instance address', 'codesparks.service-now.example'), TX('User name', 'svc-workflows'), KEY('Password')], r: ['Read incidents'], p: [], c: ['Update an incident'], n: ['Create a change request'] },
   zendesk: { name: 'Zendesk', ic: 'msg', fields: [TX('Address', 'codesparks.zendesk.example'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read Zendesk tickets'], p: [], c: ['Update a ticket'], n: ['Merge tickets'] },
-  sheets: { name: 'Google Sheets', ic: 'book', signin: 'Google', fields: [], r: ['Read a sheet'], p: [], c: ['Add a row'], n: ['Delete a sheet'] },
+  sheets: { name: 'Google Sheets', ic: 'book', fields: [TX('Service account email', 'workflows@codesparks.example'), KEY('Private key')], r: ['Read a sheet'], p: [], c: ['Add a row'], n: ['Delete a sheet'] },
   notion: { name: 'Notion', ic: 'book', fields: [KEY('Integration token')], r: ['Read pages'], p: [], c: ['Add a page'], n: ['Delete a page'] },
   airtable: { name: 'Airtable', ic: 'book', fields: [KEY('Access token')], r: ['Read records'], p: [], c: ['Add a record'], n: ['Delete a record'] },
   pagerduty: { name: 'PagerDuty', ic: 'write', fields: [KEY('API key')], r: ['Read incidents'], p: [], c: ['Acknowledge an incident'], n: ['Resolve an incident'] },
@@ -5196,6 +5306,7 @@ function connAct(id) {
 const csFields = (c) => (CAT[c.id].ways ? cfFields(c) : CAT[c.id].fields);
 /* Confluence's address decides what the form asks. At atlassian.net it takes a service account or a sign-in. Anywhere else the company hosts it, and it takes an access token. While the address could still become atlassian.net, the form asks nothing more. */
 function cfKind(c) {
+  if (csRefused(c)) return '';
   const host = (c.vals['Web address'] || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   const i = host.indexOf('.');
   if (i < 1) return '';
@@ -5210,7 +5321,7 @@ function cfFields(c) {
 }
 const CF_APP = ['App client ID', 'App secret'];
 const csFirstMissing = (c) => csFields(c).find((f) => !(c.vals[f[0]] || '').trim());
-const csReady = (c) => !!c.id && (CAT[c.id].signin ? c.signed : !csFirstMissing(c) && (!CAT[c.id].ways || (!!cfKind(c) && (!cfSigns(c) || c.sign === 'done'))));
+const csReady = (c) => !!c.id && !csRefused(c) && (CAT[c.id].signin ? c.signed : !csFirstMissing(c) && (!CAT[c.id].ways || (!!cfKind(c) && (!cfSigns(c) || c.sign === 'done'))));
 function csMissing(c) {
   if (CAT[c.id].signin) return `Sign in with ${CAT[c.id].signin} first`;
   if (CAT[c.id].ways && !cfKind(c)) return 'Fill in Web address first';
@@ -5219,6 +5330,7 @@ function csMissing(c) {
 }
 function csTestHTML(c) {
   const n = CAT[c.id].name;
+  if (csRefused(c)) return `<p class="callout">${ICON.alert}<span>${nw(csRefused(c))}</span></p>`;
   const test = csReady(c) ? `<button class="btn sm" type="button" data-cstest>${nw('Test connection')}</button>` : `<span class="waiting dwait">${nw(csMissing(c))}</span>`;
   if (c.phase === 'testing') return `<span class="cs-run">${fw('safety', 20, 'working')}<span>${nw(`Asking ${n}…`)}</span></span>`;
   if (c.phase === 'pass') return `<span class="okline">${ICON.check}${nw(`${n} answered. It is Working.`)}</span>${CAT[c.id].ways ? cfFound(c) : ''}<button class="btn sm" type="button" data-csdone>${nw('Done')}</button>`;
@@ -5258,7 +5370,7 @@ function cfWaysHTML(c) {
   const kind = cfKind(c);
   if (!kind) return `<span class="waiting dwait">${nw('Fill in Web address first')}</span>`;
   const rest = cfFields(c).slice(1).map((f, i) => csField(c, f, i + 1)).join('');
-  if (kind === 'self') return `<span class="s">${nw('Your company hosts this one, so it takes an access token. Only our own Read block can read it. n8n’s Confluence block can’t reach it.')}</span>${rest}`;
+  if (kind === 'self') return `<span class="s">${nw('Your company hosts this one, so it takes an access token.')}</span>${c.fix && c.where === 'settings' && cfHosted(c.id, CONN[c.id]) ? '' : keyNotes(CF_HOSTED)}${rest}`;
   const opt = (k, t, sub) => `<label class="ap-opt"><input type="radio" name="cfway" value="${k}" data-cfway="${k}"${c.way === k ? ' checked' : ''}><span><b>${nw(t)}</b><span class="s">${nw(sub)}</span></span>${k === 'svc' ? `<span class="pill" data-s="ok">${nw('Recommended')}</span>` : ''}</label>`;
   return `<fieldset class="ap-ch"><legend class="vh">How it connects</legend>${opt('svc', 'With a service account', 'An Atlassian admin makes one for the platform. It keeps working when a person leaves.')}${opt('me', 'By signing in', 'Use a shared account, such as a support bot, not your own.')}</fieldset>${c.way === 'me' ? cfSignHTML(c) : rest}`;
 }
@@ -5303,7 +5415,7 @@ function csHTML(c) {
     : S.fields.map((f, i) => csField(c, f, i)).join('');
   const lead = S.signin ? `${n} signs in, so there is nothing to fill in.` : `n8n says ${n} needs ${S.fields.length === 1 ? 'one thing' : S.fields.length + ' things'}.`;
   const done = c.phase === 'pass';
-  return `<div class="cset" aria-label="${v(c.id)} ${n}"><ol class="cs-steps">
+  return `<div class="cset" aria-label="${v(c.id)} ${n}">${c.fix && c.where === 'settings' ? '' : keyNotes(S)}<ol class="cs-steps">
     <li class="cs-step" data-cs1${csReady(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw(S.signin ? `Sign in to ${n}` : `Fill in what ${n} needs`)}</span><span class="s">${nw(lead)}</span>${fields}${!c.fix && c.where === 'settings' ? `<button class="linkbtn" type="button" data-csback>${nw('Pick another system')}</button>` : ''}</div></li>
     <li class="cs-step"${done ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
   </ol></div>`;
@@ -5403,7 +5515,23 @@ function apprSetHTML() {
   const said = (x) => (x.ok ? row(`Moved to ${CHOICES[x.to][0]}`, x.to === 'always' ? `By ${x.by}, ${x.at}.` : `${x.by} asked and Erin confirmed, ${x.at}.`) : row(`Asked to move to ${CHOICES[x.to][0]}`, `By ${x.by}, ${x.at}.`));
   return `<div class="apset"><fieldset class="ap-ch"><legend class="sec-title">${nw('Approval before a workflow goes live')}</legend>${admin && !waits ? Object.keys(CHOICES).map(opt).join('') : still}</fieldset>${ask}${wait}
   <details class="d-fold" data-fold="aprules"${open}><summary>${nw('Rules for approval')}</summary><ul class="ap-notes small muted"><li>${nw('A workflow that deletes something or changes access needs two Approvers, unless approval is off.')}</li><li>${nw('Moving to Ask by risk or Off needs a second Admin.')}</li><li>${nw('A workflow’s own approval step still asks, whatever the choice.')}</li></ul></details>
-  <section class="pv-sec"><h4>${nw('Changes to this setting')}</h4><ul class="rows">${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section></div>`;
+  ${admin ? apGetHTML() : ''}
+  <section class="pv-sec"><h4>${nw('Changes to this setting')}</h4><ul class="rows">${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section>
+  <section class="pv-sec"><h4>${nw('Downloads of who approved what')}</h4>${APGET.took.length ? `<ul class="rows">${[...APGET.took].reverse().map((t) => row(t, 'By Alice, today 10:20.')).join('')}</ul>` : `<p class="small muted">${nw('No downloads yet.')}</p>`}</section></div>`;
+}
+/* Only an Admin gets the file, so nobody else sees a button that would refuse them. */
+const apDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+function apGetHTML() {
+  const day = (id, label) => `<label>${nw(label)}<input type="date" data-apday="${id}" value="${APGET[id]}" required></label>`;
+  return `<section class="pv-sec" aria-labelledby="apGetH"><h4 id="apGetH">${nw('Who approved what')}</h4><p class="small muted">${nw('One file for an auditor, which opens in Excel. It says who asked, who decided, and when nobody had to.')}</p>
+    <div class="ap-get">${day('from', 'From')}${day('to', 'To')}<button class="btn ghost" type="button" data-apget>${nw('Download')}</button></div>
+    <p class="small" role="${APGET.bad ? 'alert' : 'status'}">${APGET.said ? nw(APGET.said) : ''}</p></section>`;
+}
+function apGet() {
+  const { from, to } = APGET;
+  if (!from || !to || from > to) { APGET = { ...APGET, bad: true, said: 'Pick a From date that is on or before the To date.' }; refresh(); return; }
+  APGET = { ...APGET, bad: false, said: `Downloaded who-approved-what-${from}-to-${to}.csv.`, took: [...APGET.took, `Downloaded who approved what, ${apDay(from)} to ${apDay(to)}`] };
+  refresh();
 }
 /* Alice asks, and Erin confirms. Always ask is at once, and ends a request that waits. */
 function apprAsk(to) {
@@ -5429,10 +5557,21 @@ function renderApOff() {
 /* Jira's System key only reads; approved changes go through their own card (walk 4, minor 9). */
 function canDo(S, changesElsewhere = '') {
   const grp = (t, items, none = 'Nothing yet') => `<div><dt>${nw(t)}</dt><dd>${items.length ? `<ul>${items.map((u) => `<li>${nw(u)}</li>`).join('')}</ul>` : `<span class="muted small">${nw(none)}</span>`}</dd></div>`;
-  const changes = changesElsewhere ? grp('Changes', [], changesElsewhere) : grp('Changes', [...S.p, ...S.c, ...S.n]);
-  return `<dl class="uses can" aria-label="What workflows can do with ${S.name}">${grp('Reads', S.r)}${changes}</dl>`;
+  const changes = changesElsewhere ? grp('Changes', [], changesElsewhere) : grp('Changes', [...S.p, ...S.c, ...S.n], S.ours ? 'None. Our Read block only reads.' : undefined);
+  return `<dl class="uses can" aria-label="What workflows can do with ${S.name}">${grp('Reads', S.r)}${changes}</dl>${keyNotes(S)}`;
 }
 const JIRA_READS = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.';
+/* What a person should know before giving these two keys (ADR 0078), on the form and on the card. A Confluence the company hosts never has its key in n8n, and only our own block uses it. */
+const CF_HOSTED = { ...CAT.confluence, r: ['Read Confluence pages'], c: [], ours: true, notes: ['Only our own Read block reads it. n8n’s Confluence block can’t reach this server.', JIRA_READS, 'The token can do all its owner can. Use a shared account with read access only.', 'Tested against a stand-in, not yet a real Confluence server.'] };
+const cfHosted = (id, c) => id === 'confluence' && !!c?.place && !/\.atlassian\.net$/i.test(c.place);
+CAT.sheets.notes = ['Make a service account for this alone. Give it no roles and no domain-wide delegation. Its key has no end date, and can do all the account can.', 'Share only the sheets workflows need with its email. Viewer lets them read a sheet, and Editor lets them change it.', 'Workflows can use any sheet shared with this account, for anyone who builds them.', 'The test only signs in. It opens no sheet.', 'Tested against a stand-in, not yet real Google.'];
+const keyNotes = (S) => (S.notes ? `<ul class="ap-notes small muted" aria-label="About the ${S.name} key">${S.notes.map((t) => `<li>${nw(t)}</li>`).join('')}</ul>` : '');
+/* Why this form refuses Confluence's address before anything is sent: plain http shows the token to the network. */
+function csRefused(c) {
+  const a = c.id === 'confluence' ? (c.vals['Web address'] || '').trim() : '';
+  if (/^http:\/\//i.test(a)) return 'Use an address that starts with https. Without it, others on the network could read the token.';
+  return '';
+}
 /* Our Make the approved changes block writes with its own Jira account, set in the platform’s settings, so it is no form here (DG13). */
 const jiraWriteCard = () => `<article class="conn" aria-label="Jira, for approved changes"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.write}</span><div><h4 class="conn-name">${nw('Jira, for approved changes')}</h4><p class="conn-when">${nw('https://codesparks.atlassian.net · changes@codesparks.example')}</p><p class="conn-when">${nw('Set in the platform’s settings, not here.')}</p></div></div>
     <p class="s">${nw('The account our Make the approved changes block writes with.')}</p>
@@ -5522,8 +5661,9 @@ function tpSave(form, sure = false) {
   vis(`[data-tpsopen="${k}"]`)?.focus();
 }
 function connCard(id) {
-  const S = CAT[id];
   const c = CONN[id];
+  const hosted = cfHosted(id, c);
+  const S = hosted ? CF_HOSTED : CAT[id];
   const n = S.name;
   const jira = id === 'jira';
   const open = canEdit() && CSET && CSET.where === 'settings' && CSET.fix && CSET.id === id;
@@ -5537,7 +5677,7 @@ function connCard(id) {
   const fixBtn = can && !open ? `<button class="btn${urgent ? '' : ' ghost'} sm" type="button" data-csopen="${id}|settings">${nw(urgent ? `${verb(id)} ${n}` : `Update ${n}`)}</button>` : '';
   const foot = `${c.st === 'ok' ? check : ''}${fixBtn}`;
   return `<article class="conn${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4>${c.place ? `<p class="conn-when">${nw(`${esc(c.place)} · ${c.acct}`)}</p>` : ''}<p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
-    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S, jira ? 'None with this key. See Jira, for approved changes.' : c.access === 'read' ? 'None. This sign-in only reads.' : '')}${jira ? `<p class="small muted">${nw(JIRA_READS)}</p>` : ''}${note}
+    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S, jira ? 'None with this key. See Jira, for approved changes.' : c.access === 'read' && !hosted ? 'None. This sign-in only reads.' : '')}${jira ? `<p class="small muted">${nw(JIRA_READS)}</p>` : ''}${note}
     ${open ? `<div data-live="cset" data-id="${id}" data-where="settings"></div>` : ''}
     ${foot ? `<div class="conn-foot">${foot}</div>` : ''}</article>`;
 }
@@ -5576,11 +5716,25 @@ function defsHTML() {
   <ul class="rows defs">${rows}</ul>
   ${DEFLOG.length ? `<section class="pv-sec" style="margin-top: 24px"><h4>${nw('Changes')}</h4><ul class="rows">${[...DEFLOG].reverse().map((x) => `<li><span><b>${nw('Records before an Approver is asked')}</b><span class="s">${nw(`Moved to ${x.to} records. By ${x.by}, ${x.at}.`)}</span></span><span></span><span></span></li>`).join('')}<li><span><b>${nw('Records before an Approver is asked')}</b><span class="s">${nw('20 records, since the platform was set up.')}</span></span><span></span><span></span></li></ul></section>` : ''}`;
 }
+/* When nobody answers (ADR 0076): when the first reminder goes, and which Approvers are asked only then. An Admin changes both. */
+const NB_AFTER = ['2 working hours', '4 working hours', '1 working day'];
+let NB = { after: NB_AFTER[1], backups: ['Dan'], said: '' };
+function nobodyHTML() {
+  const admin = W.user !== 'bob';
+  const who = NB.backups.length ? andList(NB.backups) : '';
+  const rest = 'It reminds them once more 4 working hours before the request ends. An unanswered request is never approved.';
+  const says = `After ${NB.after} with no answer, the platform reminds the Approvers${who ? ` and asks ${who} too` : ''}. ${rest}`;
+  if (!admin) return `<section class="nb" aria-labelledby="nbH"><h4 id="nbH">${nw('When nobody answers')}</h4><p class="small muted">${nw(says)}</p></section>`;
+  return `<section class="nb" aria-labelledby="nbH"><h4 id="nbH">${nw('When nobody answers')}</h4>
+    <fieldset><legend>${nw('Remind after')}</legend>${NB_AFTER.map((t) => `<label><input type="radio" name="nbafter" data-nbafter="${t}"${t === NB.after ? ' checked' : ''}> ${nw(t)}</label>`).join('')}</fieldset>
+    <fieldset><legend>${nw('Backup Approvers')}</legend>${['Bob', 'Dan'].map((n) => `<label><input type="checkbox" data-nbwho="${n}"${NB.backups.includes(n) ? ' checked' : ''}> ${n}</label>`).join('')}</fieldset>
+    <p class="small muted">${nw(says)}</p><p class="small" role="status">${NB.said ? nw(NB.said) : ''}</p></section>`;
+}
 function settingsView() {
   const tab = Math.min(W.stab || 0, STABS().length - 1);
   const t = STABS()[tab];
   const body = t === 'Connections' ? '<div data-live="conns"></div>'
-    : t === 'People' ? `<p class="muted">${nw('In the app, people and roles stay as they are today.')}</p><div data-live="apprset"></div>`
+    : t === 'People' ? `<p class="muted">${nw('In the app, people and roles stay as they are today.')}</p><div data-live="apprset"></div><div data-live="nobody"></div>`
       : `<p class="muted">${nw('In the app, the AI model stays as it is today.')}</p><div data-live="defs"></div>`;
   return `<div class="pv"><div class="pg-head"><h3 class="page-title">Settings</h3></div>
   <div class="tabs" role="tablist" aria-label="Settings">${STABS().map((x, i) => `<button type="button" role="tab" id="stab${i}" aria-selected="${tab === i}" aria-controls="stabp" tabindex="${tab === i ? 0 : -1}" data-stab="${i}">${nw(x)}</button>`).join('')}</div>
@@ -5684,7 +5838,7 @@ const TASKS = {
       await retry();
     },
   },
-  /* Issue #516: the card for a stopped run. “Why it stopped” in the bar picks which of the three buttons it has. */
+  /* Issue #516: the card for a stopped run. “Why it stopped” in the bar picks which next step it names. */
   alert: {
     start: () => scene(whoWorld('alice'), true),
     async run() {
@@ -5692,9 +5846,9 @@ const TASKS = {
       await tap($('[data-teams]'));
       openTeams();
       await wait(1800);
-      const b = $('#teams [data-talertcard="chat"] [data-talert]');
+      const b = $('#teams [data-talert]');
       await tap(b);
-      await alertGo(b.dataset.talert);
+      await alertGo();
     },
   },
   words: {
@@ -6027,11 +6181,14 @@ Object.assign(TASKS, {
       await tap($('[data-teams]'));
       openTeams();
       await wait(1600);
-      const b = vis('[data-tpappr]');
-      await tap(b);
-      const k = b.dataset.tpappr;
+      const open = $('#teams [data-tpopen]');
+      await tap(open);
       closeTeams();
-      await pApprove(k);
+      const b = $(`[data-pappr="${open.dataset.tpopen}"]`);
+      b.scrollIntoView({ block: 'center' });
+      await wait(1200);
+      await tap(b);
+      await pApprove(b.dataset.pappr);
     },
   },
   access: {
@@ -6208,6 +6365,8 @@ $('#causeSeg').addEventListener('click', (e) => { const b = e.target.closest('bu
 $('#fixSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { FIXPLAN = b.dataset.fixplan; press($('#fixSeg'), 'data-fixplan', FIXPLAN); refresh(); } });
 press($('#fixSeg'), 'data-fixplan', FIXPLAN);
 press($('#causeSeg'), 'data-cause', 'quiet');
+$('#wcSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { WC = b.dataset.wc; press($('#wcSeg'), 'data-wc', WC); refresh(); } });
+press($('#wcSeg'), 'data-wc', WC);
 press($('#rmvSeg'), 'data-rmv', 'same');
 /* What the software finder says, for the Planner's card: one clear match, several, none, still looking, slow, or a trouble (25 Nov). */
 $('#finderSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; W.finder = b.dataset.finder; press($('#finderSeg'), 'data-finder', W.finder); $$('[data-parts]').forEach(patchParts); });
@@ -6228,6 +6387,7 @@ app.addEventListener('submit', (e) => {
 });
 app.addEventListener('change', (e) => { const w = e.target.dataset?.cfway; if (!w || !CSET) return; Object.assign(CSET, { way: w, sign: '', app: false, phase: 'edit' }); refresh(); vis(`[data-cfway="${w}"]`)?.focus(); });
 /* Picking a choice only shows what it asks. Nothing changes until the button. */
+app.addEventListener('change', (e) => { const d = e.target.dataset?.apday; if (d) APGET = { ...APGET, [d]: e.target.value, said: '', bad: false }; });
 app.addEventListener('change', (e) => { const c = e.target.dataset?.appick; if (!c) return; APPR.pick = c; refresh(); vis(`[data-appick="${c}"]`)?.focus(); });
 app.addEventListener('input', (e) => {
   if (playing) return;
@@ -6271,10 +6431,8 @@ app.addEventListener('click', (e) => {
   if (pick('.g-home')) { quiet(goHome()); return; }
   if (pick('[data-teams]')) { openTeams(); return; }
   if (pick('[data-tclose]')) { closeTeams(); return; }
-  if (pick('[data-talert]')) { quiet(alertGo(pick('[data-talert]').dataset.talert)); return; }
+  if (pick('[data-talert]')) { quiet(alertGo()); return; }
   if (pick('[data-tsetup]')) { const k = pick('[data-tsetup]').dataset.tsetup; closeTeams(); quiet(openView(`setup:${k}`)); return; }
-  if (pick('[data-tdeploy]')) { const k = pick('[data-tdeploy]').dataset.tdeploy; closeTeams(); sApprove(k); toast(W.dw[k].status === 'sent' ? 'Approved. It waits for a second Approver.' : `Approved. ${dT(W.dw[k]).name} is live.`); return; }
-  if (pick('[data-tpappr]')) { const k = pick('[data-tpappr]').dataset.tpappr; closeTeams(); quiet(pApprove(k)); toast('Approved. It is going live.'); return; }
   if (pick('[data-tpopen]')) { const k = pick('[data-tpopen]').dataset.tpopen; closeTeams(); $(`[data-parts="${k}"]`)?.scrollIntoView({ block: 'center' }); return; }
   if (pick('[data-pstep]')) { partsStep(pick('[data-pstep]')); return; }
   if (pick('[data-pchange]')) { pChange(pick('[data-parts]')); return; }
@@ -6327,6 +6485,7 @@ app.addEventListener('click', (e) => {
   if (pick('[data-tpoff]')) { if (!canEdit()) return; TP.off = pick('[data-tpoff]').dataset.tpoff; TP.open = ''; TP.msg = null; refresh(); vis('[data-tpkeep]')?.focus(); return; }
   if (pick('[data-tpkeep]')) { const k = TP.off; TP.off = ''; refresh(); vis(`[data-tpoff="${k}"]`)?.focus(); return; }
   if (pick('[data-tpoffyes]')) { if (!canEdit()) return; const k = pick('[data-tpoffyes]').dataset.tpoffyes; TP.rows[k] = { st: 'off', ch: TP.rows[k].ch }; TP.off = ''; TP.msg = { tone: 'ok', k, text: 'Disconnected. Nothing paused.' }; refresh(); vis(`[data-tpsopen="${k}"]`)?.focus(); toast('Disconnected. Nothing paused.'); return; }
+  if (pick('[data-apget]')) { apGet(); vis('[data-apget]')?.focus(); return; }
   if (pick('[data-apkeep]')) { APPR.pick = null; refresh(); vis(`[data-appick="${APPR.choice}"]`)?.focus(); return; }
   if (pick('[data-apgo]')) { W.stab = STABS().indexOf('People'); quiet(railGo('settings')); return; }
   if (pick('[data-defchg]')) { const id = pick('[data-defchg]').dataset.defchg; DEFED = DEFED === id ? null : id; refresh(); vis(`[data-defchg="${id}"]`)?.focus(); return; }
@@ -6481,6 +6640,70 @@ press($('#pracSeg'), 'data-prac', PRAC);
 $('#driftSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDrift(b.dataset.drift === 'on'); });
 $('#apvSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.apv !== APPR.choice) setAppr(b.dataset.apv); });
 $('#erinOk').addEventListener('click', () => { if (APPR.wait) { const to = APPR.wait; setAppr(to); toast(to === 'off' ? 'Erin confirmed it. Approval is off.' : 'Erin confirmed it. Ask by risk is in use.'); } });
+app.addEventListener('change', (e) => {
+  const { nbafter, nbwho } = e.target.dataset || {};
+  if (!nbafter && !nbwho) return;
+  NB = { ...NB, said: nbafter ? 'Saved. It counts from the next request.' : 'Saved. The other Admins are told.', ...(nbafter ? { after: nbafter } : { backups: ['Bob', 'Dan'].filter((n) => (n === nbwho ? e.target.checked : NB.backups.includes(n))) }) };
+  refresh();
+  vis(nbafter ? `[data-nbafter="${nbafter}"]` : `[data-nbwho="${nbwho}"]`)?.focus();
+});
+/* The board of the decision card (ADR 0075). Each column draws the same facts. */
+let DCS = { kind: 'deploy', state: 'waiting' };
+const DC_FACTS = {
+  deploy: {
+    title: 'Deploy to live: Access review', by: 'Alice asked on Monday at 10:00.', none: 'Nothing went live.', ends: 'nothing goes live.', then: 'Deployed to live.',
+    lines: [['When', 'On the 1st of each quarter at 9:00 Singapore time.'], ['Reads', 'Confluence, the page Team leavers. GitLab, those people’s accounts.'], ['Changes', 'GitLab, as gitlab-admin: removes those accounts from every project. Slack #access-review: posts who was removed.'], ['What changed', 'New workflow.'],
+      ['Risk', dcRisk('“Remove from GitLab” changes who has access', ['Posts names from what the run read'])], ['Records', 'Every run asks 2 Approvers, whatever the number.']],
+  },
+  run: {
+    title: 'Kubernetes release check: approve its next steps', by: 'Its schedule started it on Monday at 10:00. Alice set it up.', none: 'Nothing was written.', ends: 'nothing is written.', then: 'It is creating the ticket.',
+    lines: [['Next', 'Creates 1 Jira ticket in MOCK: Upgrade Kubernetes from 1.34.2 to 1.35.0.'], ['Risk', dcRisk('', [])], ['Records', '1 ticket.']],
+    ai: 'Kubernetes 1.35.0 is out, and the team runs 1.34.2.',
+  },
+};
+const DC_NOW = {
+  waiting: () => ['wait', ''],
+  reminder: () => ['wait', 'Still waiting for an Approver'],
+  first: () => ['wait', 'Dan approved it first, at 11:05. It needs a second Approver.'],
+  mine: () => ['wait', 'Bob approved it first, at 11:20. It needs a second Approver.'],
+  approved: (f) => ['ok', `Approved by Dan at 11:05 and Bob at 11:20. ${f.then}`],
+  refused: (f) => ['no', `Declined by Bob at 11:20: Wrong project or channel. ${f.none}`],
+  expired: (f) => ['off', `Nobody answered in time. ${f.none}`],
+  old: () => ['ok', 'Dan approved this at 11:05, and Erin at 11:12. Your press changed nothing.'],
+};
+function dcBoard() {
+  const f = DC_FACTS[DCS.kind];
+  const [tone, now] = DC_NOW[DCS.state](f);
+  const open = ['waiting', 'reminder', 'first'].includes(DCS.state);
+  const run = DCS.kind === 'run';
+  const ended = !open && DCS.state !== 'mine';
+  const card = { ...f, pill: DC_PILL[tone], ok: tone === 'ok', now, lines: [...f.lines, ['Approvers', `${DC_TWO} ${dcCant('Alice')}`], ['Ends', ended ? '' : `Wednesday at 10:00. If nobody answers, ${f.ends}`]] };
+  const word = run ? 'Approve' : DCS.state === 'first' ? 'Approve and deploy' : 'Approve and ask a second';
+  const link = (ghost) => dcBtn('data-dcopen', DC_OPEN, ghost);
+  const yes = open ? dcBtn('data-dcyes', word) : '';
+  const no = open ? dcBtn('data-dcno', 'Decline', true) : '';
+  const meta = { reminder: 'Monday 14:00' }[DCS.state] || 'Monday 10:00';
+  const cols = (l) => l.map(([h, c]) => `<div class="col"><h3>${h}</h3>${c}</div>`).join('');
+  $('#dcCols').innerHTML = cols([
+    ['In the app', dcHTML(card, `${yes}${no}`)],
+    ['The app’s practice Teams drawer', dcHTML({ ...card, meta }, run ? `${yes}${no}${link(open)}` : link(false))],
+    ['The channel in Teams', dcHTML({ ...card, meta }, link(false))],
+  ]);
+  press($('#dcKind'), 'data-dck', DCS.kind);
+  press($('#dcState'), 'data-dcs', DCS.state === 'mine' ? 'first' : DCS.state);
+}
+/* A press on one card moves them all, as one record does. The focus goes to what the same card now says. */
+const DC_CARDS = '#dcCols .col';
+function dcTo(state, col) { DCS = { ...DCS, state }; dcBoard(); if (col >= 0) $('.dc-now', $$(DC_CARDS)[col])?.focus(); }
+$('#dcKind').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { DCS = { kind: b.dataset.dck, state: 'waiting' }; dcBoard(); } });
+$('#dcState').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) dcTo(b.dataset.dcs); });
+$('#dcCols').addEventListener('click', (e) => {
+  if (e.target.closest('[data-dcopen]')) { const c = $('#dcCols .dc'); c.tabIndex = -1; c.focus(); return; }
+  const col = $$(DC_CARDS).indexOf(e.target.closest('.col'));
+  if (e.target.closest('[data-dcyes]')) dcTo(DCS.state === 'first' ? 'approved' : 'mine', col);
+  if (e.target.closest('[data-dcno]')) dcTo('refused', col);
+});
+dcBoard();
 press($('#apvSeg'), 'data-apv', 'always');
 press($('#envSeg'), 'data-env', 'test');
 $('#envSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; ENV_TEST = b.dataset.env === 'test'; press($('#envSeg'), 'data-env', b.dataset.env); if (!ENV_TEST && W.actingFrom) actAs(null); else renderMe(); });

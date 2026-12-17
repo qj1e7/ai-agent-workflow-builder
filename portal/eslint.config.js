@@ -61,7 +61,10 @@ export default tseslint.config(
     },
   },
   {
-    files: ['eslint.config.js'],
+    files: ['eslint.config.js', 'nginx/**'],
     ...tseslint.configs.disableTypeChecked,
   },
+  // nginx runs these in njs, which is not a browser.
+  { files: ['nginx/**/*.js'], languageOptions: { globals: { ngx: 'readonly', process: 'readonly' } } },
+  { files: ['nginx/**/*.mjs'], languageOptions: { globals: globals.node } },
 )

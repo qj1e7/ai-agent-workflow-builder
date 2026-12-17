@@ -1,0 +1,9 @@
+ok    editor not asked for: false, none
+ok    a new environment, no bootstrap job yet: false, note
+ok    the bootstrap job exists, no execution succeeded: false, note
+ok    the bootstrap job has succeeded before: true, none
+ok    az cannot list the jobs: stop, none
+ok    az cannot list the executions: stop, none
+ok    az answers something that is not a count: stop, none
+ok    a switch that is neither true nor false: stop, none
+check-n8n-editor-gate.sh: all cases behaved as expected

@@ -1,0 +1,14 @@
+13:44:31Z counting rows before
+13:46:14Z run_events: 33 rows, newest 2026-12-16 13:41:23.028241+00. Cosmos DB items: 33. n8n credentials: 1
+13:46:14Z backing up
+13:46:16Z backup took 2s: 204K platform, 512K n8n
+13:46:16Z stopping the apps and dropping both databases
+13:46:22Z restoring
+13:46:26Z drop and restore took 5s
+13:48:01Z row counts match in every table (232 tables)
+13:48:01Z starting the apps
+13:48:31Z apps healthy after 30s
+13:48:35Z n8n decrypted 1 of 1 credentials
+13:48:35Z recreating the Cosmos DB emulator
+13:48:48Z emulator up after 11s, then 33 of 33 items after 1s more
+13:48:49Z done

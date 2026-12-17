@@ -59,6 +59,24 @@ def test_opus_5_5_is_priced_with_its_source_for_the_judge() -> None:
     assert opus["cache_read_usd_per_mtok"] == 0.2 and "Anthropic" in opus["source"]
 
 
+@pytest.mark.parametrize(
+    ("entry", "read", "written"),
+    [
+        ("anthropic:claude-haiku-5-5", 0.01, 0.125),
+        ("anthropic:claude-sonnet-5-5", 0.10, 2.50),
+        ("gateway:claude-sonnet-5-5", 0.10, 2.50),
+        ("gateway:claude-haiku-4-5-20251001", 0.10, 1.25),
+    ],
+)
+def test_cached_input_is_priced_as_the_maker_prices_it(
+    entry: str, read: float, written: float
+) -> None:
+    """https://platform.claude.com/docs/en/about-claude/pricing, read on 17 Dec 2026."""
+    price = json.loads(Path(PRICING).read_text())[entry]
+
+    assert (price["cache_read_usd_per_mtok"], price["cache_write_usd_per_mtok"]) == (read, written)
+
+
 def test_ai_led_mode_runs_the_planners_jobs_on_the_ai_led_planner() -> None:
     names = "answer,anything,reply,spike,red_team"
     rules = jobs_chosen({"EVAL_JOBS": names})

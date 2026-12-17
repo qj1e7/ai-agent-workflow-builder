@@ -60,6 +60,7 @@ function renderOpenCard(system: SystemOut, form: SystemFormOut): string {
 const cardOf = (html: string, id: string) => new RegExp(`<article[^>]*data-system="${id}"[\\s\\S]*?</article>`).exec(html)?.[0] ?? ''
 describe('the Systems tab', () => {
   const html = render({ systems: ALICE_SYSTEMS })
+  const UNTESTED = render({ systems: withSystem('pagerduty', { state: 'not_tested', state_words: null, tested_at: null }) })
 
   it('opens first and shows each added system, and not the ones that are only offered', () => {
     expect(['jira', 'slack', 'zendesk', 'pagerduty'].map((id) => cardOf(html, id) !== '')).toEqual([true, true, true, true])
@@ -68,9 +69,10 @@ describe('the Systems tab', () => {
 
   it('says one word for each state, from the same words on the card as in the count', () => {
     expect(text(cardOf(html, 'jira'))).toContain('Working')
-    expect(text(cardOf(html, 'pagerduty'))).toContain('Not tested')
+    expect(text(cardOf(UNTESTED, 'pagerduty'))).toContain('Not tested')
     expect(text(cardOf(render({ systems: withSystem('zendesk', { state: 'not_working', state_words: 'Zendesk didn’t accept it.' }) }), 'zendesk'))).toContain('Not working')
-    expect(text(html)).toContain('3 of 4 working.')
+    expect(text(html)).toContain('4 of 4 working.')
+    expect(text(UNTESTED)).toContain('3 of 4 working.')
   })
 
   it('says where each key points and who it signs in as', () => {
@@ -133,10 +135,18 @@ describe('the Systems tab', () => {
     expect(text(html).split(note)).toHaveLength(2)
   })
 
-  it('never says Working for a system n8n could not test', () => {
-    const pagerduty = cardOf(html, 'pagerduty')
+  it('never says Working for a system nothing could test', () => {
+    const pagerduty = cardOf(UNTESTED, 'pagerduty')
     expect(text(pagerduty)).not.toMatch(/Working|answered/)
     expect(pagerduty).toMatch(/data-tone="off"/)
+  })
+
+  it('says on a working card what its check could not tell, as plain text and not as a problem', () => {
+    const card = cardOf(html, 'pagerduty')
+    expect(text(card)).toContain('Working')
+    expect(text(card)).toContain('The check only reads, so it can’t say if this key may also make changes.')
+    expect(card).not.toMatch(/callout/)
+    expect(buttonsIn(card)).toEqual(['Check now for PagerDuty', 'Update PagerDuty'])
   })
 
   it('offers an Admin Add a system, Check now and Update on each card, and says who can change what', () => {
@@ -155,7 +165,7 @@ describe('the Systems tab', () => {
   })
 
   it('counts from the same states the pills show, with one dot for each system', () => {
-    expect([...html.matchAll(/<i data-tone="([^"]*)"/g)].map((m) => m[1])).toEqual(['ok', 'ok', 'ok', 'off'])
+    expect([...UNTESTED.matchAll(/<i data-tone="([^"]*)"/g)].map((m) => m[1])).toEqual(['ok', 'ok', 'ok', 'off'])
     expect(text(html)).toContain('A check only reads, so it never changes anything.')
   })
 

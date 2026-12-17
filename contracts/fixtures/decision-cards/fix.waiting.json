@@ -1,0 +1,267 @@
+{
+  "title": [
+    {
+      "text": "Deploy to live: ",
+      "ours": true
+    },
+    {
+      "text": "a fix for Release check",
+      "ours": false
+    }
+  ],
+  "state": "waiting",
+  "tag": "Waiting for approval",
+  "rows": [
+    {
+      "about": "asked_by",
+      "label": "Asked by",
+      "lines": [
+        [
+          {
+            "text": "Carol",
+            "ours": false
+          },
+          {
+            "text": " asked on Monday 14 Dec at 10:00.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Carol",
+            "ours": false
+          },
+          {
+            "text": " asked for the fix.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "It is ",
+            "ours": true
+          },
+          {
+            "text": "Carol",
+            "ours": false
+          },
+          {
+            "text": "\u2019s workflow.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Carol",
+            "ours": false
+          },
+          {
+            "text": " can\u2019t decide, because it is their own work.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "When",
+      "lines": [
+        [
+          {
+            "text": "Every Monday at 17:00",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "Does",
+      "lines": [
+        [
+          {
+            "text": "Reads releases of GitHub repo ",
+            "ours": true
+          },
+          {
+            "text": "langchain-ai/langgraph",
+            "ours": false
+          },
+          {
+            "text": ".",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "Changes",
+      "lines": [
+        [
+          {
+            "text": "Can create Jira tickets in ",
+            "ours": true
+          },
+          {
+            "text": "MOCK",
+            "ours": false
+          },
+          {
+            "text": ", each after approval. Nothing else.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "Systems",
+      "lines": [
+        [
+          {
+            "text": "GitHub",
+            "ours": false
+          },
+          {
+            "text": ": ",
+            "ours": true
+          },
+          {
+            "text": "https://api.github.com",
+            "ours": false
+          },
+          {
+            "text": ", account not recorded.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Jira",
+            "ours": false
+          },
+          {
+            "text": ": ",
+            "ours": true
+          },
+          {
+            "text": "https://acme.atlassian.net",
+            "ours": false
+          },
+          {
+            "text": " as ",
+            "ours": true
+          },
+          {
+            "text": "ops@acme.test",
+            "ours": false
+          },
+          {
+            "text": ".",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "changed",
+      "label": "What changed",
+      "lines": [
+        [
+          {
+            "text": "A fix for a run that stopped.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "The cause: ",
+            "ours": true
+          },
+          {
+            "text": "Jira has no project OLD.",
+            "ours": false
+          }
+        ],
+        [
+          {
+            "text": "\u201cMake the ticket\u201d: the project is MOCK, not OLD.",
+            "ours": false
+          }
+        ]
+      ]
+    },
+    {
+      "about": "risk",
+      "label": "Risk",
+      "lines": [
+        [
+          {
+            "text": "Normal risk.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "\u201c",
+            "ours": true
+          },
+          {
+            "text": "Create ticket",
+            "ours": false
+          },
+          {
+            "text": "\u201d changes something.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "records",
+      "label": "Records",
+      "lines": [
+        [
+          {
+            "text": "Every run asks 1 Approver, whatever the number.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "who_decides",
+      "label": "Who decides",
+      "lines": [
+        [
+          {
+            "text": "Nothing goes live until an Approver approves it.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Any Approver who is not part of this workflow.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "until",
+      "label": "Until",
+      "lines": [
+        [
+          {
+            "text": "Wednesday 16 Dec at 10:00. If nobody answers by then, nothing goes live.",
+            "ours": true
+          }
+        ]
+      ]
+    }
+  ],
+  "ai_summary": null,
+  "stands": [],
+  "late_press": null
+}

@@ -21,12 +21,18 @@ from platform_api.orchestration.people import (
     Person,
     a_role,
 )
+from platform_api.orchestration.systems_history import SystemsLine
 from platform_api.shared import Principal, Role, UserId, may_change_settings
 
 ConfirmationId = NewType("ConfirmationId", str)
 
-type Area = Literal["people", "model", "approval", "systems"]
+type Area = Literal["people", "model", "approval", "systems", "downloads"]
+"""What a line of the settings history is about. `downloads` names who took a file, so it counts
+apart from the changes."""
+type AreaInWords = Literal["people", "model", "approval", "downloads"]
+"""The areas whose lines nothing reads back, so each caller writes its own words."""
 HISTORY_SHOWN = 50
+"""How many lines of each area the settings history shows, so a busy one hides no other's."""
 
 LOCK_PEOPLE = "LOCK TABLE orchestration.people IN SHARE ROW EXCLUSIVE MODE"
 """The lock every change to people and roles takes, and every save or decision of a model
@@ -248,7 +254,7 @@ class SettingsChange:
     """The person really signed in while they acted as confirmed_by."""
 
 
-def _confirmation(row: Mapping[str, Any]) -> Confirmation:
+def confirmation_of(row: Mapping[str, Any]) -> Confirmation:
     return Confirmation(
         id=ConfirmationId(row["id"]),
         kind=ConfirmationKind(row["kind"]),
@@ -292,7 +298,7 @@ class ConfirmationStore:
             )
         ).fetchone()
         assert row is not None
-        return _confirmation(row)
+        return confirmation_of(row)
 
     async def load(
         self, uow: UnitOfWork, confirmation_id: str, lock: bool = False
@@ -304,7 +310,7 @@ class ConfirmationStore:
                 (confirmation_id,),
             )
         ).fetchone()
-        return _confirmation(row) if row is not None else None
+        return confirmation_of(row) if row is not None else None
 
     async def open_one(
         self, uow: UnitOfWork, kind: ConfirmationKind, about: UserId | None, lock: bool = False
@@ -317,7 +323,7 @@ class ConfirmationStore:
                 (kind.value, about or ""),
             )
         ).fetchone()
-        return _confirmation(row) if row is not None else None
+        return confirmation_of(row) if row is not None else None
 
     async def open_ones(self, uow: UnitOfWork) -> list[Confirmation]:
         rows = await (
@@ -326,7 +332,7 @@ class ConfirmationStore:
                 "WHERE decided_at IS NULL ORDER BY asked_at, id"
             )
         ).fetchall()
-        return [_confirmation(r) for r in rows]
+        return [confirmation_of(r) for r in rows]
 
     async def record_decision(self, uow: UnitOfWork, decided: Confirmation) -> bool:
         """Writes the decision once. False when another decision got there first."""
@@ -358,7 +364,7 @@ class ConfirmationStore:
     async def record_change(
         self,
         uow: UnitOfWork,
-        area: Area,
+        area: AreaInWords,
         changed_by: UserId,
         summary: str,
         confirmed_by: UserId | None = None,
@@ -370,6 +376,42 @@ class ConfirmationStore:
         """One line of the settings history. changed_by_real and confirmed_by_real are the people
         really signed in while they acted as changed_by and confirmed_by (ADR 0069, section 5),
         None when nobody acted. Every caller says which, so none leaves it out by mistake."""
+        await self._record(
+            uow,
+            area,
+            changed_by,
+            summary,
+            confirmed_by,
+            confirmation_id,
+            changed_by_real,
+            confirmed_by_real,
+        )
+
+    async def record_systems_change(
+        self,
+        uow: UnitOfWork,
+        changed_by: UserId,
+        line: SystemsLine,
+        *,
+        changed_by_real: UserId | None,
+    ) -> None:
+        """One line about a system or Teams posts. It takes no words of the caller's own, so a
+        stopped run's page can read every one back (`systems_history`)."""
+        await self._record(
+            uow, "systems", changed_by, line.words, None, None, changed_by_real, None
+        )
+
+    async def _record(
+        self,
+        uow: UnitOfWork,
+        area: Area,
+        changed_by: UserId,
+        summary: str,
+        confirmed_by: UserId | None,
+        confirmation_id: ConfirmationId | None,
+        changed_by_real: UserId | None,
+        confirmed_by_real: UserId | None,
+    ) -> None:
         await uow.conn.execute(
             "INSERT INTO orchestration.settings_changes "
             "(changed_at, area, changed_by, confirmed_by, confirmation_id, summary, "
@@ -402,12 +444,12 @@ class ConfirmationStore:
     async def changes(
         self, uow: UnitOfWork, area: Area | None = None, limit: int = HISTORY_SHOWN
     ) -> list[SettingsChange]:
+        """The newest lines of each area, or of one, at most `limit` of each. Newest first."""
         rows = await (
             await uow.conn.execute(
-                "SELECT changed_at, area, changed_by, confirmed_by, confirmation_id, summary, "
-                "changed_by_real, confirmed_by_real "
-                "FROM orchestration.settings_changes "
-                "WHERE %s::text IS NULL OR area = %s ORDER BY id DESC LIMIT %s",
+                "SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY area ORDER BY id DESC)"
+                " AS place FROM orchestration.settings_changes) c "
+                "WHERE (%s::text IS NULL OR area = %s) AND place <= %s ORDER BY id DESC",
                 (area, area, limit),
             )
         ).fetchall()

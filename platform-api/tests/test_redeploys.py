@@ -25,6 +25,7 @@ from tests.support import (
     BOB,
     PRESSES_AT_ONCE,
     RESENT,
+    card_lines,
     deploy_requests,
     deploys_of,
     pressed_at_once,
@@ -161,6 +162,9 @@ async def test_with_approval_on_an_author_of_the_version_never_approves_it(
     moved = page.json()["again"]["moved"]
     assert [(m["system"], m["address"]) for m in moved] == [("Jira", ELSEWHERE)]
     assert page.json()["approvers"] == 1, "W12a: who approves each run shows on this page too"
+    moved_to, same = card_lines(page.json(), "changed")
+    assert moved_to.endswith(f", now {ELSEWHERE} as {held['Jira'].account}.")
+    assert same == "The workflow itself didn’t change."
     alice = await v.own.planner.approve(approval_id, user="alice")
     assert alice.status_code == 403, alice.text
     assert (await v.view(use_case_id))["state"] == "changed_outside"
@@ -178,13 +182,16 @@ async def test_whoever_last_saved_the_moved_system_s_key_never_approves_it_again
     moving: tuple[Versions, dict[str, SystemPlace]],
 ):
     """The final review of the deploy gate, minor 2: only the key's address or account changed,
-    so the person who saved that key is a party, as the presser and the version's authors are."""
+    so the person who saved that key is a party, as the presser and the version's authors are.
+    Carol is an Approver too here, so somebody is left to ask (ADR 0076)."""
     v, held = moving
     use_case_id, _ = await off_for_jira(v, held)
     cast(HeldNow, v.own.systems).savers["Jira"] = UserId("bob")
     await v.own.planner.control.always_ask(BOB)
+    async with v.own.lab.h.db.transaction("orchestration") as uow:
+        await uow.conn.execute("UPDATE orchestration.people SET is_approver = true")
 
-    pressed = await again(v, use_case_id, user="carol", method="POST")
+    pressed = await again(v, use_case_id, user="alice", method="POST")
     assert pressed.status_code == 200, pressed.text
     approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
     state = await v.own.planner.approvals.latest(again_of(use_case_id))

@@ -89,6 +89,8 @@ DECIDES = {
     "/api/v1/settings/model/address-decision": "the model's address, the same confirmation",
     "/api/v1/people/{person_id}/approver": "asks to make someone an Approver, which another "
     "Approver confirms",
+    "/api/v1/home/unanswered/{approval_id}/put-away": "hides a request that already ended from "
+    "its asker's own Home, decides nothing",
 }
 """Every route that may decide an approval, and what it decides. A new one fails the check until
 it has a row here, and one that decides a deploy also refuses every party."""

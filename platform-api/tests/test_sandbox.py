@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 import pytest
 
-from platform_api.orchestration.key_shapes import HIDDEN
+from platform_api.key_shapes import HIDDEN
 from platform_api.orchestration.mock_setup import KEY_IN, KEY_IN_THE_WORKFLOW, MockSetup, plan_copy
 from platform_api.orchestration.n8n import N8nApi
 from platform_api.orchestration.sandbox import (

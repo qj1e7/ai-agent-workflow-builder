@@ -2,9 +2,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
+from pydantic import AfterValidator
+
+from platform_api.key_shapes import keys_hidden
 from platform_api.monitoring import (
     PLATFORM,
     WORKFLOW,
@@ -42,6 +45,7 @@ from platform_api.shared import (
     TaskId,
     UserId,
     named,
+    sentence,
     stop_advice,
 )
 from platform_api.wire import ApprovalStepView, LiveCheckStop, OwnError, StepOutcome, Trigger
@@ -134,7 +138,8 @@ workflow it would carry on in is made of blocks the allow list turns off."""
 @dataclass(frozen=True)
 class Failure:
     reason: FailureReason
-    message: str
+    message: Annotated[str, AfterValidator(keys_hidden)]
+    """Hidden again as a run is read: one that stopped before 17 Dec 2026 may hold a key."""
     retryable: bool
     block: str | None = None
     """The block the run stopped at, by its name in n8n, when a block's call was refused or
@@ -341,11 +346,6 @@ def _step_started(step: StepName, execution: N8nExecutionId, try_number: int) ->
         f"Workflow step {step.value} started (n8n execution {execution}).",
         StepStartedData(step=step.value, n8n_execution_id=execution, try_number=try_number),
     )
-
-
-def sentence(text: str) -> str:
-    """text with one closing full stop. A model's summary often brings its own."""
-    return text if text.endswith((".", "!", "?", "…")) else f"{text}."
 
 
 def step_finished(

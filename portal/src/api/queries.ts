@@ -48,6 +48,7 @@ export const keys = {
   agentCards: (user: string) => ['agent-cards', user] as const,
   approval: (user: string, approvalId: string) => ['approval', user, approvalId] as const,
   troubleshoot: (user: string, runId: string, attempt: number) => ['troubleshoot', user, runId, attempt] as const,
+  whatChanged: (user: string, runId: string, attempt: number) => ['what-changed', user, runId, attempt] as const,
   teamsMessages: (user: string) => ['teams-messages', user] as const,
   jiraTickets: (user: string) => ['jira-tickets', user] as const,
   modelSettings: (user: string) => ['model-settings', user] as const,
@@ -424,6 +425,17 @@ export function useTroubleshoot(runId: string, enabled: boolean, attempt: number
       unwrap(await client.GET('/api/v1/runs/{run_id}/troubleshoot', { params: { path: { run_id: runId } } })),
     refetchInterval: (query) => askAgainWhileN8nRuns(query.state.data),
     enabled,
+  })
+}
+
+/** What changed since the run's workflow last worked. A stop's comparison never changes, so it is read once for each time the run stopped. */
+export function useWhatChanged(runId: string, attempt: number) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery({
+    queryKey: keys.whatChanged(user, runId, attempt),
+    queryFn: async () => unwrap(await client.GET('/api/v1/runs/{run_id}/what-changed', { params: { path: { run_id: runId } } })),
+    staleTime: Infinity,
   })
 }
 

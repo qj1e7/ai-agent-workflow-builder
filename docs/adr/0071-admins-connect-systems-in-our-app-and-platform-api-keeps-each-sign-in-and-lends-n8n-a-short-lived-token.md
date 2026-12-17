@@ -1,10 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Admins connect systems in our app, and platform-api keeps each sign-in and lends n8n a short-lived token
 
-**Proposed on 17 Dec 2026. It waits for the team lead's answer to one question, below.** An independent review read it twice that day, and its points are in the text.
+**Accepted on 17 Dec 2026 by the team lead, before it is built.** An independent review read it twice that day, and its points are in the text.
 
 Confluence, Microsoft Teams, Outlook, Google Sheets and Salesforce can't be added today. Settings, Systems says each one "needs an app the platform doesn't have yet" (#514). This ADR says how an Admin connects them without opening n8n, starting with Confluence.
 
@@ -14,33 +14,24 @@ In short:
 - **A service account comes first** where the provider has one. It is simpler and doesn't end when a person leaves. Signing in as a person is the second way.
 - **A self-hosted Confluence needs neither.** It takes an access token, and only our own Read block can reach it.
 
-## One question for the team lead
+## The team lead's answer
 
-**May platform-api change a key in n8n in place, when that key holds only a lent token?**
+On 17 Dec 2026 we asked: may platform-api change a key in n8n in place, when that key holds only a lent token? **The team lead said yes, for short-lived keys only.**
 
-A lent token is all n8n gets for a system that signs in, such as Confluence. It works for about an hour, at one address, and comes with no refresh token. So platform-api must put in a new one about every half hour. Every other key keeps today's rule.
+A lent token is all n8n gets for a system that signs in, such as Confluence. It works for about an hour, at one address, and comes with no refresh token. So platform-api must put in a new one about every half hour.
 
-- **The rule today** (ADR 0045, 15 Nov 2026, point 4): "A key is never changed or moved in place."
-- **With your yes, it gains:** "The one exception is a key that holds a lent token. platform-api may replace its data, and it records the changed time n8n answers."
+- **The rule** (ADR 0045, 15 Nov 2026, point 4): "A key is never changed or moved in place."
+- **What it gains:** "The one exception is a key that holds only a lent token. platform-api may replace its data, and it records the changed time n8n answers."
+- **Every other key keeps the rule whole.** It is deleted and made again, a long-lived key such as Google's service account key included.
 
-| | Change it in place | Delete it and make it again, as the rule says today |
-|---|---|---|
-| A run at that moment | Finds the old token or the new one. | Finds no key, usually for well under a second (from spike P10's timings). A step that needs the key then fails, and the run stops halfway. That moment comes about 48 times a day for each system. |
-| If platform-api stops halfway | A key is still there. The next sweep makes it again, with that short gap once. | There may be no key for up to a minute, until the next sweep. |
-| What platform-api may do in n8n | Gains the right to change a key. n8n can't limit it to lent tokens, so our code and a test do. | Nothing new. It can already make and delete keys. |
-
-**What guards the change.** One lock keeps every other sweep, save and test away meanwhile. The sweep stays as strict as it is now: it still deletes and makes again any key whose changed time isn't the one on record, these keys included.
-
-**Recommendation: change it in place.** The rule stops anyone else from changing a key unseen, and the sweep still catches that. The other choice keeps the rule whole, but it builds in a rare failure that support staff would find hard to explain. It could hit the quarterly access review.
-
-Either answer lets the work start. It decides only how a new token gets into n8n (section 1, point 3).
+**What guards the change.** One lock keeps every other sweep, save and test away meanwhile. The sweep stays as strict as it is now: it still deletes and makes again any key whose changed time isn't the one on record, these keys included. n8n can't limit the right to lent tokens, so our code and a test do.
 
 ## What it amends
 
-It amends three ADRs once it is accepted. They don't say so yet. Their notes go in with the acceptance.
+It amends three ADRs. Each has a note that says so.
 
-- **ADR 0045, amendment of 15 Nov 2026, point 4,** the rule in the question.
-- **ADR 0061, section 4,** which planned to relay n8n's own sign-in, and gives these systems no form until then. ADR 0078 changes that line first, for two of them only: a self-hosted Confluence, and Google Sheets by service account.
+- **ADR 0045, amendment of 15 Nov 2026, point 4,** the rule above.
+- **ADR 0061, section 4,** which planned to relay n8n's own sign-in, and gives these systems no form until then. ADR 0078 changed that line first, for two of them only: a self-hosted Confluence, and Google Sheets by service account.
 - **ADR 0067, section 5,** whose check at a run's first call asks only about writes.
 
 ## Context
@@ -89,7 +80,7 @@ A self-hosted Confluence has had [personal access tokens][dc-pat] since 7.9 and 
 
 1. **The long-lived parts stay with the platform.** The refresh token, a service account's secret and the app's secret are sealed through the same vault port as every System key (ADR 0061). n8n never gets them, with one exception: Google's service account key (section 2).
 2. **n8n gets a lent token.** The platform makes one key in its own n8n for each connected system, with a fixed id. The key holds an access token, the one host it may be sent to, and the time the token ends (`n8n_expires_at`). Without that time, n8n's Confluence block takes a missing page for an ended token. The token usually lasts about an hour. The key always says `authorizationCode`, because with `clientCredentials` n8n would try to get tokens by itself. A test holds both that and the result: when a lent token is refused, n8n calls no token address.
-3. **platform-api is the only refresher.** A loop looks every minute. When a lent token has less than half its time left, platform-api gets a new one and lends it. To lend is to replace the key's whole data in n8n, then record n8n's new changed time and the new data's fingerprint, which the sweep compares. The sweep's rule stays as strict as it is now. This is the part that waits for the question above.
+3. **platform-api is the only refresher.** A loop looks every minute. When a lent token has less than half its time left, platform-api gets a new one and lends it. To lend is to replace the key's whole data in n8n, then record n8n's new changed time and the new data's fingerprint, which the sweep compares. The sweep's rule stays as strict as it is now. The team lead allowed this for a lent token only.
 4. **Two locks, both in the database.** An Azure deploy runs two copies of platform-api for a moment, and the lock the sweep takes today works inside one copy only (`n8n_credentials.py`). No copy holds both locks at once.
    - **The sign-in's own row,** while a copy asks the provider for a new token. It saves the new refresh token before it lends the access token.
    - **The key lock,** one for all the platform's keys in n8n. A lend holds it from replacing the data to recording it. A sweep holds it from listing the keys in n8n to making the last one again. Saving a key, testing one and planting the daily test key take it too.
@@ -240,6 +231,18 @@ Nobody picks for a service account, because its access is fixed when the provide
 | **D. Service accounts only** | The least code. | No Teams posts through n8n's block. Stuck wherever nobody can make a service account. |
 | **E. n8n's own service account keys** | n8n gets the tokens. | The secret sits in n8n, the sweep would delete the key after its first use, and our own reads can't use it. |
 
+### How a new lent token gets into n8n
+
+We chose the first column. The second was the rule as it stood.
+
+| | Change it in place | Delete it and make it again, as the rule says today |
+|---|---|---|
+| A run at that moment | Finds the old token or the new one. | Finds no key, usually for well under a second (from spike P10's timings). A step that needs the key then fails, and the run stops halfway. That moment comes about 48 times a day for each system. |
+| If platform-api stops halfway | A key is still there. The next sweep makes it again, with that short gap once. | There may be no key for up to a minute, until the next sweep. |
+| What platform-api may do in n8n | Gains the right to change a key. n8n can't limit it to lent tokens, so our code and a test do. | Nothing new. It can already make and delete keys. |
+
+Deleting keeps the old rule whole for every key. But it builds in a rare failure that support staff would find hard to explain, and it could hit the quarterly access review.
+
 ## Consequences
 
 - If platform-api is down for longer than a lent token lasts, steps that use it fail. Every run already needs platform-api at its first call, so few runs reach that point.
@@ -252,16 +255,14 @@ Nobody picks for a service account, because its access is fixed when the provide
 
 Each step is one pull request with its own tests, small enough for a person to review, unless it says otherwise. Step 1 is deployed before step 3, because a copy that doesn't know the key lock would still sweep past it. Steps 2 to 4 together meet the "Done when" of #514.
 
-**Of the steps here, only step 1 can go before this ADR is accepted.** It fixes a fault that is on main today, and it changes no rule. Every other step waits.
+**A self-hosted Confluence and Google Sheets by service account go first, through ADR 0078.** They were steps 6 and 12. Neither needs a lent token: one takes a plain access token, and the other is a System key, not a sign-in. ADR 0061, section 4, gave both no form, and ADR 0078, accepted on 17 Dec 2026, changed that line for these two alone. They are built in two pull requests of their own. The steps below keep their numbers.
 
-**A self-hosted Confluence and Google Sheets by service account go first, through ADR 0078.** They were steps 6 and 12. Neither needs a lent token: one takes a plain access token, and the other is a System key, not a sign-in. ADR 0061, section 4, gave both no form, and ADR 0078, accepted on 17 Dec 2026, changed that line for these two alone. They are built in two pull requests of their own, Confluence first, and neither waits for this ADR. The steps below keep their numbers.
-
-1. **The key lock. Can go now.** It moves from one process to the database, as section 1, point 4, says. A test runs two copies of platform-api on one database and one n8n. While one copy tries a key an Admin saves, the other sweeps. Today that sweep deletes the key, and the Admin is told the system didn't accept it. A second test has more callers waiting than the pool has connections. A third drops the holder's connection.
+1. **The key lock. Built in #584.** It changes no rule. The lock moves from one process to the database, as section 1, point 4, says. A test runs two copies of platform-api on one database and one n8n. While one copy tries a key an Admin saves, the other sweeps. Before this step that sweep deleted the key, and the Admin was told the system didn't accept it. A second test has more callers waiting than the pool has connections. A third drops the holder's connection.
 2. **Confluence Cloud by service account: the form and the token.** The form, getting a token and the connection test. The stand-in answers for Atlassian. It stays hidden until step 4, because no workflow can use it yet.
 3. **Lending the token to n8n.** The new right, the key, its replacement, and Not working. One test runs a deployed workflow across two lent tokens. Another stops a copy between replacing the key and recording it, while the other copy sweeps. **This pull request changes AGENTS.md, product safety rules:** the line that starts "Real keys never go into the sandbox n8n" says n8n holds only a lent token for a system that signs in.
 4. **The stop at the run's first call.** Then Confluence Cloud is offered. **This pull request changes AGENTS.md too:** the live check's line gains the sign-in that ended.
 5. **Which of the two it was.** When Confluence refuses the token in the middle of a run, platform-api tries the sign-in itself. The stopped run then says that the sign-in is over, or that it can only read.
-6. **The date a self-hosted Confluence's token ends.** The form asks for it, and the platform warns 14 days before. ADR 0078 builds the form itself and everything that reads with it.
+6. **The date a self-hosted Confluence's token ends.** The form asks for it, and the platform warns 14 days before. **The form itself is ADR 0078's,** with everything that reads with it.
 7. **Our own reads at atlassian.net** use the same connection, and move to the API paths these scopes allow.
 8. **Set up the app and sign in.** The app's form, start, the redirect page and finish. It stays hidden until step 9.
 9. **Refresh a person's sign-in.** Rotation, the lock on its row, attempts nobody finishes, and renewal against another account. Then signing in is offered.

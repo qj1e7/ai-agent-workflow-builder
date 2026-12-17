@@ -1510,6 +1510,27 @@
         "title": "AgentStepStartedEvent",
         "type": "object"
       },
+      "AiSummary": {
+        "additionalProperties": false,
+        "description": "What the agents wrote. Help for the reader and never the check: nothing is said only\nhere, no rule reads it and the digest never covers it (ADR 0075, section 2).",
+        "properties": {
+          "label": {
+            "const": "AI summary, to help you read",
+            "default": "AI summary, to help you read",
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "AiSummary",
+        "type": "object"
+      },
       "AnswerIn": {
         "additionalProperties": false,
         "properties": {
@@ -2158,6 +2179,19 @@
             "title": "Changes",
             "type": "integer"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the request ends if nobody answers, two working days after it was sent (ADR 0076). Nothing is written and nothing goes live then. Null for a request made before requests could end.",
+            "title": "Expires At"
+          },
           "first_changes": {
             "description": "The first few of them.",
             "items": {
@@ -2229,7 +2263,8 @@
           "steps",
           "step_label",
           "changes",
-          "first_changes"
+          "first_changes",
+          "expires_at"
         ],
         "title": "ApprovalItem",
         "type": "object"
@@ -2423,6 +2458,10 @@
             "title": "Approval Id",
             "type": "string"
           },
+          "card": {
+            "$ref": "#/components/schemas/DecisionCard",
+            "description": "What the request says, in the lines every place draws (ADR 0075). It decides nothing, and the digest above is still what a decision names."
+          },
           "counted": {
             "anyOf": [
               {
@@ -2437,6 +2476,19 @@
           "digest": {
             "title": "Digest",
             "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the request ends if nobody answers, two working days after it was sent (ADR 0076). Nothing is written then. Null for a request made before requests ended.",
+            "title": "Expires At"
           },
           "found": {
             "description": "What the agents found, in their own words. It is empty once the request is decided, and it can be empty before. The digest covers only the actions, so a decision never covers this text.",
@@ -2553,7 +2605,9 @@
           "requester",
           "questions",
           "guards",
-          "read"
+          "read",
+          "expires_at",
+          "card"
         ],
         "title": "ApprovalView",
         "type": "object"
@@ -3641,6 +3695,16 @@
         ],
         "title": "CardRefused",
         "type": "object"
+      },
+      "CardState": {
+        "enum": [
+          "waiting",
+          "approved",
+          "declined",
+          "ended",
+          "invalid"
+        ],
+        "type": "string"
       },
       "CardToolId": {
         "enum": [
@@ -5438,6 +5502,67 @@
         "title": "DecidedReply",
         "type": "object"
       },
+      "DecisionCard": {
+        "additionalProperties": false,
+        "description": "What an approval request says, in finished lines. Draw the title, the rows in this order,\nthe AI summary in its own box, then where it stands. The card holds no button and nothing to\ndecide with: who may decide is the gate's answer, beside it.",
+        "properties": {
+          "ai_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "late_press": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionLine"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to say to someone who answers from a page left open after it stopped waiting. Null while it waits."
+          },
+          "rows": {
+            "description": "Always in this order. A row with nothing to say is left out.",
+            "items": {
+              "$ref": "#/components/schemas/DecisionRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "stands": {
+            "$ref": "#/components/schemas/DecisionLine",
+            "description": "Where it stands: who answered, when, and what happened since. Empty while it waits for its first answer, when the tag says it."
+          },
+          "state": {
+            "$ref": "#/components/schemas/CardState"
+          },
+          "tag": {
+            "description": "Its state in words, for the card's tag.",
+            "title": "Tag",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/DecisionLine"
+          }
+        },
+        "required": [
+          "title",
+          "state",
+          "tag",
+          "rows",
+          "ai_summary",
+          "stands",
+          "late_press"
+        ],
+        "title": "DecisionCard",
+        "type": "object"
+      },
       "DecisionIn": {
         "additionalProperties": false,
         "properties": {
@@ -5472,6 +5597,12 @@
         "title": "DecisionIn",
         "type": "object"
       },
+      "DecisionLine": {
+        "items": {
+          "$ref": "#/components/schemas/DecisionPiece"
+        },
+        "type": "array"
+      },
       "DecisionOut": {
         "additionalProperties": false,
         "properties": {
@@ -5493,6 +5624,53 @@
           "decision"
         ],
         "title": "DecisionOut",
+        "type": "object"
+      },
+      "DecisionPiece": {
+        "additionalProperties": false,
+        "properties": {
+          "ours": {
+            "description": "True only when code wrote every word. False for a name, a ticket, a model's words or a sentence that holds one: draw it as plain text, never as markup or a link.",
+            "title": "Ours",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "ours"
+        ],
+        "title": "DecisionPiece",
+        "type": "object"
+      },
+      "DecisionRow": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "$ref": "#/components/schemas/RowAbout"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionLine"
+            },
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "about",
+          "label",
+          "lines"
+        ],
+        "title": "DecisionRow",
         "type": "object"
       },
       "DecisionView": {
@@ -5860,6 +6038,19 @@
             "title": "Drafted Id",
             "type": "string"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the request ends if nobody answers, two working days after it was sent (ADR 0076). Nothing is written and nothing goes live then.",
+            "title": "Expires At"
+          },
           "kind": {
             "$ref": "#/components/schemas/DeployKind",
             "description": "What it asks about: a draft, a change to a live workflow, a fix, or Deploy to live again, so Needs you words it as its approval page does."
@@ -5914,6 +6105,7 @@
           "sent_by_name",
           "kind",
           "sent_at",
+          "expires_at",
           "link"
         ],
         "title": "DeployApprovalItem",
@@ -5921,7 +6113,7 @@
       },
       "DeployApprovalView": {
         "additionalProperties": false,
-        "description": "A deploy approval as its page shows it: code's report of the exact version the digest\nbinds, what the deploy record says it reaches and whether each write waits for an Approver, and\nwhen, and whether this person may decide it now, by the run gate's own rule.",
+        "description": "A deploy approval: code's report of the exact version the digest binds, what the deploy\nrecord says it reaches and whether each write waits for an Approver, and when, and whether\nthis person may decide it now, by the run gate's own rule. The card says the same, in the\nlines every place draws (ADR 0075).",
         "properties": {
           "after_yes": {
             "anyOf": [
@@ -5993,6 +6185,9 @@
             "description": "False when its Ask an Approver step comes after a proposal, so it asks only when a run proposes a change, as the workflow page says it. The same reading the workflow's short words use.",
             "title": "Asks On Each Run",
             "type": "boolean"
+          },
+          "card": {
+            "$ref": "#/components/schemas/DecisionCard"
           },
           "change": {
             "anyOf": [
@@ -6135,7 +6330,8 @@
           "deploy",
           "systems",
           "writes",
-          "after_yes"
+          "after_yes",
+          "card"
         ],
         "title": "DeployApprovalView",
         "type": "object"
@@ -6232,7 +6428,7 @@
           },
           "too_few": {
             "default": false,
-            "description": "Fewer than two people could approve it, so it can't be sent, and why_not_deploy says who could.",
+            "description": "Fewer people could approve it than it needs, so it can't be sent, and why_not_deploy says so.",
             "title": "Too Few",
             "type": "boolean"
           }
@@ -11056,6 +11252,40 @@
         "title": "FoundCause",
         "type": "object"
       },
+      "FoundChangeView": {
+        "additionalProperties": false,
+        "properties": {
+          "details": {
+            "description": "For a new version, how its steps differ, then each earlier version that went live in between. Empty for any other kind.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Details",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "new_version",
+              "connection",
+              "input"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "words": {
+            "description": "The change in one or two plain sentences.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "words",
+          "details"
+        ],
+        "title": "FoundChangeView",
+        "type": "object"
+      },
       "FoundModel": {
         "additionalProperties": false,
         "properties": {
@@ -11628,6 +11858,14 @@
             "title": "Stopped Total",
             "type": "integer"
           },
+          "unanswered": {
+            "description": "This person's own requests that ended with no answer, the newest first and only the newest of each workflow's runs and of its deploys: a run they started or whose schedule they own, and a Deploy to live they pressed. Part of Needs you. One leaves once they ask again or put it away.",
+            "items": {
+              "$ref": "#/components/schemas/UnansweredItem"
+            },
+            "title": "Unanswered",
+            "type": "array"
+          },
           "waiting_on_others": {
             "description": "Runs waiting for someone else's approval that this person is part of. The first 50.",
             "items": {
@@ -11673,6 +11911,7 @@
           "questions_for_me_total",
           "needs_next",
           "deploy_approvals",
+          "unanswered",
           "drafts",
           "following_up",
           "following_up_total",
@@ -13639,19 +13878,13 @@
           },
           "system": {
             "$ref": "#/components/schemas/SystemId"
-          },
-          "tested": {
-            "description": "n8n has a connection test for it.",
-            "title": "Tested",
-            "type": "boolean"
           }
         },
         "required": [
           "system",
           "name",
           "added",
-          "needs_setup",
-          "tested"
+          "needs_setup"
         ],
         "title": "OfferedOut",
         "type": "object"
@@ -17330,6 +17563,20 @@
         "title": "RoomAddressee",
         "type": "object"
       },
+      "RowAbout": {
+        "enum": [
+          "asked_by",
+          "happens",
+          "read",
+          "changed",
+          "risk",
+          "records",
+          "not_checked",
+          "who_decides",
+          "until"
+        ],
+        "type": "string"
+      },
       "RowKind": {
         "enum": [
           "schedule",
@@ -18613,7 +18860,8 @@
           "people",
           "model",
           "approval",
-          "systems"
+          "systems",
+          "downloads"
         ],
         "type": "string"
       },
@@ -19908,17 +20156,11 @@
           },
           "system": {
             "$ref": "#/components/schemas/SystemId"
-          },
-          "tested": {
-            "description": "n8n has a connection test for it.",
-            "title": "Tested",
-            "type": "boolean"
           }
         },
         "required": [
           "system",
           "name",
-          "tested",
           "note",
           "fields"
         ],
@@ -20085,7 +20327,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why it isn't working, in n8n's words.",
+            "description": "What its last test said, in plain words: why it isn't working, or, for one that works, what the test did and didn't check. Null when there is nothing to add.",
             "title": "State Words"
           },
           "system": {
@@ -21311,6 +21553,52 @@
         "title": "TroubleshootingOut",
         "type": "object"
       },
+      "UnansweredItem": {
+        "additionalProperties": false,
+        "description": "A request this person made that ended with no answer (ADR 0076).",
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "const": "run",
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/DeployKind"
+              }
+            ],
+            "description": "What the request was about: a run's next steps, or Deploy to live of a draft, a change, a fix, or a workflow a system change turned off.",
+            "title": "Kind"
+          },
+          "name": {
+            "description": "The workflow, or the change or the fix to it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_id",
+          "kind",
+          "name",
+          "use_case_id",
+          "ended_at"
+        ],
+        "title": "UnansweredItem",
+        "type": "object"
+      },
       "UnderstoodRowView": {
         "additionalProperties": false,
         "properties": {
@@ -21957,6 +22245,7 @@
                   "stopped",
                   "declined",
                   "question",
+                  "unanswered",
                   "fix"
                 ],
                 "type": "string"
@@ -21965,7 +22254,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why this workflow is in the Needs you of the person asking, or null when it is not: an approval they may give, a run of theirs that stopped, a check an Approver declined, a question to answer, or a workflow that can't run and needs a fix. It holds exactly when their Home has a row for the workflow.",
+            "description": "Why this workflow is in the Needs you of the person asking, or null when it is not: an approval they may give, a run of theirs that stopped, a check an Approver declined, a question to answer, a request of theirs nobody answered, or a workflow that can't run and needs a fix. It holds exactly when their Home has a row for the workflow.",
             "title": "Needs You"
           },
           "next_run_at": {
@@ -22995,6 +23284,56 @@
         "title": "WentLiveView",
         "type": "object"
       },
+      "WhatChangedView": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "description": "New versions first, then connections, then what the steps passed on.",
+            "items": {
+              "$ref": "#/components/schemas/FoundChangeView"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "not_checked": {
+            "description": "Each thing the platform couldn't compare, in one sentence with why.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Checked",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state": {
+            "description": "changed: at least one change was found. nothing_recorded: everything was checked and nothing changed. unknown: no change was found and something couldn't be checked. never_worked: no run of the workflow ever finished.",
+            "enum": [
+              "changed",
+              "nothing_recorded",
+              "unknown",
+              "never_worked"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "words": {
+            "description": "What the state means, in one or two plain sentences.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "state",
+          "words",
+          "changes",
+          "not_checked"
+        ],
+        "title": "WhatChangedView",
+        "type": "object"
+      },
       "WhichSoftwareReply": {
         "additionalProperties": false,
         "properties": {
@@ -23883,7 +24222,7 @@
             "$ref": "#/components/schemas/SystemOut"
           },
           "test": {
-            "description": "n8n's connection test passed, or n8n has none for this system.",
+            "description": "The connection test passed, or nothing could test it, as when an upgrade of n8n drops its test for the system.",
             "enum": [
               "passed",
               "not_available"
@@ -28542,6 +28881,93 @@
         ]
       }
     },
+    "/api/v1/home/unanswered/{approval_id}/put-away": {
+      "post": {
+        "description": "Takes a request nobody answered off this person's Needs you. Only whoever asked can, and only once it ended with no answer. It stays ended, and nothing else changes.",
+        "operationId": "put_unanswered_away_api_v1_home_unanswered__approval_id__put_away_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such request of yours that nobody answered"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Put Unanswered Away",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/home/waiting-on-others": {
       "get": {
         "description": "A page of the runs waiting for someone else's approval that this person is part of, the newest first.",
@@ -30964,6 +31390,110 @@
         ]
       }
     },
+    "/api/v1/runs/{run_id}/what-changed": {
+      "get": {
+        "description": "What changed between the last run of the workflow that worked and this one, which stopped: a new version, a connection the workflow uses, or what its steps passed on. Code works it out from the platform's records and n8n's, never a model. It names fields and counts records, and never shows one. Anyone on the team who is signed in may read it.",
+        "operationId": "read_what_changed_api_v1_runs__run_id__what_changed_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatChangedView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such run"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only a live run that stopped is compared with the last one that worked"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Read What Changed",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/settings/approval": {
       "get": {
         "description": "The approval control (ADR 0070): how many Approvers Deploy to live waits for, and a request for a lower choice while one waits for a second Admin.",
@@ -31113,6 +31643,106 @@
           }
         ],
         "summary": "Set Approval",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/approval/records": {
+      "get": {
+        "description": "Who approved what, as a CSV file for an auditor (ADR 0070): each deploy, each Ask an Approver step in a run and each setting a second Admin confirms, with the ones nobody answered and the ones that asked nobody. Both days are included, in the team's time zone. The file holds at most 50,000 rows, and its last line says when it stopped there. Only an Admin downloads it, and the settings history names who did.",
+        "operationId": "download_decision_records_api_v1_settings_approval_records_get",
+        "parameters": [
+          {
+            "description": "The first day, as 2026-09-17.",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "The first day, as 2026-09-17.",
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The last day, as 2026-12-17.",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "The last day, as 2026-12-17.",
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can download it, the person is not on the People list, or Act as was refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The two days are not a range"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Download Decision Records",
         "tags": [
           "settings"
         ]
@@ -31276,7 +31906,7 @@
     },
     "/api/v1/settings/history": {
       "get": {
-        "description": "Every change to people, roles, the AI model and the approval control: who asked, and who confirmed.",
+        "description": "Every change to people, roles, systems, the AI model and the approval control: who asked, and who confirmed. The area `downloads` names who took the file of who approved what. It gives the newest 50 lines of each area.",
         "operationId": "settings_history_api_v1_settings_history_get",
         "responses": {
           "200": {
@@ -31822,7 +32452,7 @@
     },
     "/api/v1/settings/systems/{system}": {
       "put": {
-        "description": "Adds or renews a system's key. n8n tests it first under a key of its own, and nothing changes unless the test passes, or n8n has no test for the system. An address of the platform's own is refused before n8n is asked. Any Operator may, with no approval.",
+        "description": "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for a system n8n can't test well enough, by the platform with calls that only read. Nothing changes unless the test passes, or nothing can test it. An address of the platform's own is refused before anything is asked. Any Operator may, with no approval.",
         "operationId": "put_system_api_v1_settings_systems__system__put",
         "parameters": [
           {
@@ -31894,7 +32524,7 @@
                 }
               }
             },
-            "description": "What was filled in, or n8n's test, says the key won't work"
+            "description": "What was filled in, or the test, says the key won't work"
           },
           "503": {
             "content": {
@@ -31904,7 +32534,7 @@
                 }
               }
             },
-            "description": "n8n couldn't test it now, or the key can't be kept"
+            "description": "It couldn't be tested now, the answer didn't say if the key works, or the key can't be kept"
           }
         },
         "security": [
@@ -31926,7 +32556,7 @@
     },
     "/api/v1/settings/systems/{system}/check": {
       "post": {
-        "description": "Has n8n test the key an added system has now, and keeps what it says. It makes the platform call out to the system, so only an Operator may, as for adding it. A system the platform also checks as a connection, such as Jira, is checked there too once its key was found, so Home's Needs you says the same.",
+        "description": "Tests the key an added system has now, and keeps what it finds. It makes the platform call out to the system, so only an Operator may, as for adding it. A system the platform also checks as a connection, such as Jira, is checked there too once its key was found, so Home's Needs you says the same.",
         "operationId": "check_system_api_v1_settings_systems__system__check_post",
         "parameters": [
           {
@@ -31998,7 +32628,7 @@
                 }
               }
             },
-            "description": "n8n couldn't test it now"
+            "description": "It couldn't be tested now, or the answer didn't say if the key works. The last result stays"
           }
         },
         "security": [

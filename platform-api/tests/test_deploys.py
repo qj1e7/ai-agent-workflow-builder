@@ -266,6 +266,9 @@ class Renewed:
     async def connectors(self) -> Mapping[str, frozenset[UserId]]:
         return {}
 
+    async def settings_only(self) -> frozenset[str]:
+        return frozenset()
+
 
 async def test_the_deploy_card_says_who_renewed_a_system_s_key_last_and_when(lab: Lab):
     """ADR 0061, section 4, as the lead kept it on 4 Dec: a renewal pauses nothing, so the
@@ -431,7 +434,8 @@ async def test_a_request_its_deploy_left_waiting_never_answers_a_press_by_someon
 ):
     """DG4 safety review, minor 1. Carol's press is cut off between sending its request and
     keeping it, and Carol stops being an Operator, so her deploy ends with its request still
-    waiting. Bob, now an Operator and an Approver, presses. He is a party of his own press."""
+    waiting. Bob, now an Operator and an Approver, presses. He is a party of his own press, as
+    Alice is, so Carol, now an Approver, is who it asks (ADR 0076)."""
     view = await lab.start(user="alice")
     first = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
     with psycopg.connect(postgres.owner, autocommit=True) as conn:
@@ -439,7 +443,10 @@ async def test_a_request_its_deploy_left_waiting_never_answers_a_press_by_someon
             "UPDATE builder.deploys SET state = 'pressed', approval_id = NULL WHERE deploy_id = %s",
             (first["deploy"]["deploy_id"],),
         )
-        conn.execute("UPDATE orchestration.people SET is_operator = false WHERE id = 'carol'")
+        conn.execute(
+            "UPDATE orchestration.people SET is_operator = false, is_approver = true"
+            " WHERE id = 'carol'"
+        )
         conn.execute("UPDATE orchestration.people SET is_operator = true WHERE id = 'bob'")
     await lab.work()
     assert (await lab.read(view["drafted_id"]))["deploy"]["state"] == "failed"

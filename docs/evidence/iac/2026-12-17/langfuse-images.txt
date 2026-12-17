@@ -1,0 +1,6 @@
+ok    langfuse/langfuse-worker:4.80.0@sha256:da9f618dd784219aa6508ab6941c4a89c4ef6fb429fb1734c4163df3baa8f1ca
+ok    langfuse/langfuse:4.80.0@sha256:0814758db3db8e923f733be3884e7d7a9e3afd60568d874a610d78aae47476c5
+ok    clickhouse/clickhouse-server:26.3.62.3@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
+ok    valkey/valkey:8.1.11@sha256:8f836008e0986c36adf50da714c7060cf689dbb335f61fe077939d90fa650809
+ok    /repo/infra/modules/langfuse_vm/clickhouse.xml is the same as /repo/deploy/langfuse/clickhouse.xml
+check-langfuse-images.sh: the VM's images match /repo/deploy/compose.yaml

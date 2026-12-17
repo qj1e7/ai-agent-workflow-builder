@@ -205,6 +205,37 @@ export function useSetApproval() {
   })
 }
 
+export interface Days {
+  readonly from: string
+  readonly to: string
+}
+
+export async function fetchDecisionFile(client: ApiClient, days: Days): Promise<{ readonly name: string; readonly blob: Blob }> {
+  const answered = await client.GET('/api/v1/settings/approval/records', { params: { query: { ...days } }, parseAs: 'blob' })
+  const blob = unwrap(answered)
+  const named = /filename="([^"]+)"/.exec(answered.response.headers.get('Content-Disposition') ?? '')?.[1]
+  return { name: named ?? 'who-approved-what.csv', blob }
+}
+
+/** The browser saves the file under the platform's name for it, which the mutation answers with. */
+export function useDownloadDecisions() {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (days: Days) => {
+      const { name, blob } = await fetchDecisionFile(client, days)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = name
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url))
+      return name
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings-history'] }),
+  })
+}
+
 export function useTeamDefaults() {
   const client = useApiClient()
   const user = useCacheScope()

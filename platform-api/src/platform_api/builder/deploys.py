@@ -487,6 +487,11 @@ class Systems(Protocol):
         since its address or account last changed (ADR 0070, section 2)."""
         ...
 
+    async def settings_only(self) -> frozenset[str]:
+        """Each system whose key, or Teams flow, only the platform's settings give, by the same
+        name. Nothing notes a new one, so a stopped run's page can't tell if it was renewed."""
+        ...
+
 
 @dataclass(frozen=True)
 class HeldNow:
@@ -507,6 +512,9 @@ class HeldNow:
 
     async def connectors(self) -> Mapping[str, frozenset[UserId]]:
         return {system: frozenset({by}) for system, by in self.savers.items()}
+
+    async def settings_only(self) -> frozenset[str]:
+        return frozenset(self.places) - self.savers.keys()
 
 
 class RepositoryIds(Protocol):
@@ -649,11 +657,14 @@ class Deploys:
 
     async def enough(self, needs: Needs, parties: Collection[UserId]) -> Needs:
         """The same, saying why it can't be sent when fewer people could approve it than it
-        needs. Asked only of a version that needs two, as ADR 0069 keeps at least two Approvers."""
-        if needs.approvers < TWO:
+        needs. At least two people are always Approvers (ADR 0069), but its maker and whoever
+        presses can be those two, and then not even one is left (ADR 0076)."""
+        if needs.approvers == 0:
             return needs
         could = await self._approvals.could_approve(parties)
-        return needs if len(could) >= TWO else replace(needs, too_few=too_few(could))
+        if len(could) >= needs.approvers:
+            return needs
+        return replace(needs, too_few=too_few(could) if needs.approvers == TWO else NOBODY_ELSE)
 
     async def to_go_back(self, document: Mapping[str, Any], record: Deploy | None) -> Needs | None:
         """What going back to an earlier version needs, when Roll back can't put it back at once:
@@ -795,6 +806,15 @@ class Deploys:
             approval_id,
             press_of(approval_id),
         )
+
+    async def unanswered(self, person: UserId) -> Mapping[ApprovalId, str]:
+        """The requests this person's presses sent that ended with no answer, each with its
+        workflow, for their Needs you (ADR 0076). One leaves once they press Deploy to live on
+        that workflow again, whatever version, once anyone sends the same one again, and with its
+        deleted workflow or discarded draft."""
+        async with self._db.connection("builder") as conn:
+            rows = await (await conn.execute(_UNANSWERED, {"person": person})).fetchall()
+        return {ApprovalId(row["approval_id"]): row["use_case_id"] for row in rows}
 
     async def record_of(self, n8n_workflow_id: str, n8n_version_id: str) -> Deploy | None:
         """The newest record that makes this n8n version deployed, whatever settings a run of
@@ -1359,6 +1379,18 @@ NOT_DEPLOYED_IN_USE: Final = (
     "first."
 )
 
+_UNANSWERED: Final = """
+    SELECT d.approval_id, d.use_case_id FROM builder.deploys d
+    WHERE d.state = 'expired' AND d.pressed_by = %(person)s
+      AND NOT EXISTS (SELECT 1 FROM builder.deploys later
+        WHERE later.use_case_id = d.use_case_id AND later.state <> 'carried'
+          AND (later.pressed_at, later.deploy_id) > (d.pressed_at, d.deploy_id)
+          AND (later.pressed_by = d.pressed_by OR later.subject_id = d.subject_id))
+      AND NOT EXISTS (SELECT 1 FROM builder.use_cases u
+        WHERE u.use_case_id = d.use_case_id AND u.deleted_at IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM builder.drafted_workflows w
+        WHERE w.drafted_id = d.subject_id AND w.discarded_at IS NOT NULL)
+"""
 _COUNTED: Final = """
     SELECT d.* FROM builder.deploys d
     JOIN (
@@ -1478,6 +1510,18 @@ async def counted(conn: Connection, use_case_id: str, run_digest: str) -> Deploy
         )
     ).fetchone()
     return None if row is None else _deploy(row)
+
+
+async def all_counted(conn: Connection, use_case_id: str) -> list[Deploy]:
+    """Every record that counts of a workflow, oldest first."""
+    rows = await (
+        await conn.execute(
+            "SELECT * FROM builder.deploys WHERE use_case_id = %s AND state IN ('on', 'carried')"
+            " ORDER BY pressed_at, deploy_id",
+            (use_case_id,),
+        )
+    ).fetchall()
+    return [_deploy(row) for row in rows]
 
 
 async def never_deployed(conn: Connection, use_case_ids: Sequence[str]) -> set[str]:
@@ -2052,6 +2096,9 @@ def approvers_for(choice: ApprovalChoice, level: RiskLevel, again: bool) -> int:
         return TWO
     reads = choice == "ask_by_risk" and level == "reads_and_reports"
     return 0 if reads and not again else 1
+
+
+NOBODY_ELSE: Final = "Nobody else can approve this. Ask an Admin to add an Approver."
 
 
 def too_few(could: Sequence[str]) -> str:

@@ -7,7 +7,7 @@ import pytest
 from platform_api.monitoring.events import ApprovalAnnounced
 from platform_api.orchestration.runs import AwaitingApproval, StepName
 from platform_api.shared import RunId
-from tests.support import CAROL, SPEC
+from tests.support import CAROL, SPEC, card_lines, line_text
 from tests.test_home import TWO_STEPS, Lab, decide_first_step, execution_of, lab, work
 
 __all__ = ["lab"]
@@ -73,3 +73,39 @@ async def test_two_steps_each_name_their_own_approvers_in_turn(lab: Lab):
     first, second = await steps_of(lab, run_id)
     assert (first["status"], first["sent_to"]) == ("approved", [BOB_, DAVE_, ERIN_])
     assert (second["status"], second["sent_to"]) == ("open", [DAVE_, ERIN_]), "not Bob again"
+
+
+async def test_the_card_of_a_run_says_its_change_who_may_not_decide_and_how_it_ended(lab: Lab):
+    started = await lab.h.orchestrator.start_run(
+        replace(SPEC, approval_policy=TWO_STEPS), CAROL, "carded"
+    )
+    await work(lab, started.run_id, cards=False)
+    run = (await lab.call("bob", "GET", f"/api/v1/runs/{started.run_id}")).json()
+    url = f"/api/v1/approvals/{run['approval']['approval_id']}"
+
+    asked = (await lab.call("bob", "GET", url)).json()
+    assert line_text(asked["card"]["title"]) == f"{SPEC.use_case_name}: approve 1 change"
+    own = "Alice and Carol can’t decide, because it is their own work."
+    assert card_lines(asked, "asked_by")[-1] == own
+    assert card_lines(asked, "happens"), "each change it proposes"
+    assert asked["card"]["ai_summary"]["text"] == asked["found"]
+
+    await decide_first_step(lab, "bob", started.run_id)
+    one = (await lab.call("dave", "GET", url)).json()
+    assert line_text(one["card"]["stands"]).endswith(" It needs a second Approver.")
+
+    body = {
+        "step": 1,
+        "verdict": "decline",
+        "digest": one["digest"],
+        "reason": "**Not** [this](https://evil.example) week",
+    }
+    assert (await lab.call("dave", "POST", f"{url}/decisions", body)).status_code == 201
+    done = (await lab.call("erin", "GET", url)).json()
+    assert (done["card"]["state"], done["card"]["ai_summary"]) == ("declined", None)
+    ended = line_text(done["card"]["stands"])
+    assert ended.startswith("Approved by Bob at ") and ", then declined by Dave at " in ended
+    assert ended.endswith(" Nothing was written.")
+    [reason] = [p for p in done["card"]["stands"] if "evil.example" in p["text"]]
+    assert reason["ours"] is False
+    assert card_lines(done, "happens") == card_lines(asked, "happens")

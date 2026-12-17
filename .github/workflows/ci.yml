@@ -240,6 +240,10 @@ jobs:
           docker pull --quiet nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
           sh nginx/render.test.sh
 
+      # ADR 0073, on the nginx image pulled above, with the Portal's own nginx files.
+      - name: The Portal's metrics page counts each request and opens only with its key
+        run: node --test nginx/metrics.test.mjs
+
   n8n-node-pack:
     concurrency:
       group: ci-n8n-node-pack-${{ github.ref }}
@@ -297,6 +301,12 @@ jobs:
       - name: Pack smoke, n8n loads every built-in block but seven, the pin checks hold, and the catalogue is current
         working-directory: .
         run: scripts/pack-smoke.sh
+
+      # ADR 0073, on the image the pack smoke built. It also runs workflows that try to read the key
+      # and the page.
+      - name: n8n's metrics page has its own port and key, and names no workflow
+        working-directory: .
+        run: node --test deploy/n8n/metrics.test.mjs
 
       # The drafter's knowledge tools (ADR 0060) describe the blocks and versions in the catalogue
       # above, so a mismatch fails here, not in a draft.

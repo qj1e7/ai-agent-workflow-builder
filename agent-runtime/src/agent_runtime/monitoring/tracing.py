@@ -19,6 +19,19 @@ from agent_runtime.contract import (
 from agent_runtime.fixed_replies import says_it_didnt_follow
 from agent_runtime.summary import ChatFor
 
+type JobName = Literal[
+    "agent-draft",
+    "agent-choice",
+    "workflow-draft",
+    "workflow-explain",
+    "stop-cause",
+    "practice-cases",
+    "practice-explain",
+    "fix",
+    "refinement",
+    "model-test",
+]
+"""What a model was called for, besides a Planner turn and an agent run. It names the trace."""
 type CodeFlag = Literal["flag_didnt_follow", "flag_fallback", "flag_parts_crossed", "flag_slow"]
 
 # ADR 0049's bar for a Planner answer.
@@ -83,8 +96,16 @@ class Tracing(Protocol):
         """One agent task, as one trace in its run's session."""
         ...
 
+    def job(
+        self, name: JobName, *secrets: str, session: str | None = None
+    ) -> AbstractContextManager[Traced]:
+        """Any other work a model does, as one trace under the job's name. It carries each
+        call's model, tokens and time, and no words (ADR 0050). `secrets` are the ones the job
+        was handed."""
+        ...
 
-class _Untraced:
+
+class Untraced:
     def models(self, chat_for: ChatFor) -> ChatFor:
         return chat_for
 
@@ -97,11 +118,15 @@ class NoTracing:
 
     @contextmanager
     def turn(self, request: AnswerRequest) -> Generator[TracedTurn]:
-        yield _Untraced()
+        yield Untraced()
 
     @contextmanager
     def run(self, request: TaskRequest) -> Generator[Traced]:
-        yield _Untraced()
+        yield Untraced()
+
+    @contextmanager
+    def job(self, name: JobName, *secrets: str, session: str | None = None) -> Generator[Traced]:
+        yield Untraced()
 
 
 # The free reply logs why it fell back in its record's `fell_back` field. A filter that drops

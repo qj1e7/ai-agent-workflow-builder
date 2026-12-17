@@ -13,6 +13,7 @@ from platform_api.builder.change_refinements import FIXING_SAID, OFFERED, fixed_
 from platform_api.builder.changes import (
     APPROVAL_LINE,
     APPROVAL_OFF,
+    CHANGE_NAME,
     CHECK_WORDS,
     DECLINED,
     DONE_FIRST,
@@ -35,7 +36,7 @@ from platform_api.builder.drafted_views import (
     ChangeCheckView,
     ChangeEvidenceView,
     CheckView,
-    DeployApprovalView,
+    DeployApprovalFacts,
     DeploySystemView,
     DraftedApprovalView,
     MovedSystemView,
@@ -57,6 +58,7 @@ from platform_api.contracts.drafted_stories import (
     SIMULATED,
     USE_CASE_ID,
     ZONE,
+    carded,
     drafted_release_check,
     simulation,
 )
@@ -131,6 +133,74 @@ def _approval(status: str) -> DraftedApprovalView:
             "decided_at": OPENED + timedelta(minutes=31) if decided else None,
             "reason": "Not needed" if status == "declined" else None,
             "posted": "sent",
+        }
+    )
+
+
+def change_page() -> DeployApprovalFacts:
+    """Bob's page for Carol's change, while it waits."""
+    live, changed = _documents()
+    report = replace(
+        workflow_report(
+            SetUp("n8n", changed, {}), Team(ERROR_WORKFLOW, ZONE, KNOWN, tell_flow=True)
+        ),
+        approval=APPROVAL_LINE,
+    )
+    return DeployApprovalFacts(
+        approval_id=APPROVAL_ID,
+        drafted_id=CHANGE_ID,
+        revision=2,
+        name=NAME,
+        digest=workflow_digest(changed),
+        approval=_approval("waiting"),
+        report=view_of(report, USE_CASE_ID, NAME),
+        you_can_decide=True,
+        why_not=None,
+        decline_reasons=list(DECLINE_REASONS),
+        deploy=None,
+        systems=[],
+        writes=[],
+        after_yes=None,
+        change=ChangeEvidenceView(
+            change_id=CHANGE_ID,
+            use_case_id=USE_CASE_ID,
+            base_version=1,
+            made_by="Carol",
+            changes=changes_between(live, changed),
+            fixed=[],
+            checks=[
+                ChangeCheckView(
+                    check="every_scenario_passed",
+                    passed=False,
+                    words=CHECK_WORDS["every_scenario_passed"],
+                ),
+                ChangeCheckView(
+                    check="safety_check", passed=True, words=CHECK_WORDS["safety_check"]
+                ),
+            ],
+            simulation=SIMULATED,
+        ),
+    )
+
+
+def again_page() -> DeployApprovalFacts:
+    """Bob's page for Deploy to live again, after its Jira moved."""
+    live, _ = _documents()
+    return change_page().model_copy(
+        update={
+            "drafted_id": again_of(USE_CASE_ID),
+            "revision": 1,
+            "digest": workflow_digest(live),
+            "report": view_of(
+                workflow_report(
+                    SetUp("n8n", live, {}), Team(ERROR_WORKFLOW, ZONE, KNOWN, tell_flow=True)
+                ),
+                USE_CASE_ID,
+                NAME,
+            ),
+            "change": None,
+            "systems": [DeploySystemView(system="Jira", address=JIRA_NOW, account=JIRA_ACCOUNT)],
+            "again": AgainEvidenceView(use_case_id=USE_CASE_ID, version=1, moved=[JIRA_MOVED]),
         }
     )
 
@@ -231,41 +301,6 @@ def change_fixtures() -> dict[str, WireModel]:
         }
     )
     over = {"can_discard": False, "why_not_deploy": None}
-    page = DeployApprovalView(
-        approval_id=APPROVAL_ID,
-        drafted_id=CHANGE_ID,
-        revision=2,
-        name=NAME,
-        digest=workflow_digest(changed),
-        approval=_approval("waiting"),
-        report=view_of(report, USE_CASE_ID, NAME),
-        you_can_decide=True,
-        why_not=None,
-        decline_reasons=list(DECLINE_REASONS),
-        deploy=None,
-        systems=[],
-        writes=[],
-        after_yes=None,
-        change=ChangeEvidenceView(
-            change_id=CHANGE_ID,
-            use_case_id=USE_CASE_ID,
-            base_version=1,
-            made_by="Carol",
-            changes=lines,
-            fixed=[],
-            checks=[
-                ChangeCheckView(
-                    check="every_scenario_passed",
-                    passed=False,
-                    words=CHECK_WORDS["every_scenario_passed"],
-                ),
-                ChangeCheckView(
-                    check="safety_check", passed=True, words=CHECK_WORDS["safety_check"]
-                ),
-            ],
-            simulation=SIMULATED,
-        ),
-    )
     return {
         "builder/workflow-change.json": WorkflowChangeOut(
             use_case_id=USE_CASE_ID,
@@ -359,26 +394,10 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.goes-back.json": goes_back,
         "builder/change.approval-off.json": approval_off,
         "builder/change.deploying-approval-off.json": deploying_off,
-        "builder/deploy-approval.change.bob.json": page,
-        "builder/deploy-approval.again.bob.json": page.model_copy(
-            update={
-                "drafted_id": again_of(USE_CASE_ID),
-                "revision": 1,
-                "digest": workflow_digest(live),
-                "report": view_of(
-                    workflow_report(
-                        SetUp("n8n", live, {}), Team(ERROR_WORKFLOW, ZONE, KNOWN, tell_flow=True)
-                    ),
-                    USE_CASE_ID,
-                    NAME,
-                ),
-                "change": None,
-                "systems": [
-                    DeploySystemView(system="Jira", address=JIRA_NOW, account=JIRA_ACCOUNT)
-                ],
-                "again": AgainEvidenceView(use_case_id=USE_CASE_ID, version=1, moved=[JIRA_MOVED]),
-            }
+        "builder/deploy-approval.change.bob.json": carded(
+            change_page(), CHANGE_NAME.format(name=NAME)
         ),
+        "builder/deploy-approval.again.bob.json": carded(again_page()),
         "builder/change.live.json": waiting.model_copy(
             update={**over, "state": "live", "said": LIVE.format(live=2), "live_version": 2}
         ),

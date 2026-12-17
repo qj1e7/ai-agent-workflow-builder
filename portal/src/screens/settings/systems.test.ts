@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import postgres from '../../../../contracts/fixtures/settings/system.form.postgres.json'
 import zendesk from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
+import untested from '../../../../contracts/fixtures/settings/system.saved.not_available.json'
 import systemsAlice from '../../../../contracts/fixtures/settings/systems.alice.json'
 import { ApiError } from '../../api/client'
 import type { FieldOut, SystemFormOut, SystemOut, SystemsView } from '../../api/types'
+import type { SavedSystem } from './SystemForm'
 import {
   addedLine,
   checkedWords,
@@ -23,7 +25,8 @@ import {
 
 const VIEW = systemsAlice as SystemsView
 const NOW = new Date('2026-12-03T03:00:00Z')
-const [JIRA, , ZENDESK, PAGERDUTY] = VIEW.added as [SystemOut, SystemOut, SystemOut, SystemOut]
+const [JIRA, , ZENDESK] = VIEW.added as [SystemOut, SystemOut, SystemOut]
+const UNTESTED = (untested as SavedSystem).system
 const ZEN = zendesk as SystemFormOut
 const PG = postgres as SystemFormOut
 
@@ -42,8 +45,9 @@ describe('the line under a system’s name', () => {
 })
 
 describe('how many work', () => {
-  it('counts only the ones that work, so one with no test never counts as working', () => {
-    expect(healthWords(VIEW.added)).toBe('3 of 4 working.')
+  it('counts only the ones that work, so one not tested never counts as working', () => {
+    expect(healthWords(VIEW.added)).toBe('4 of 4 working.')
+    expect(healthWords([...VIEW.added.slice(1), UNTESTED])).toBe('3 of 4 working.')
     expect(healthWords([])).toBe('No systems added yet.')
   })
 
@@ -56,7 +60,7 @@ describe('how many work', () => {
   it('says the one word for each state in a check’s result', () => {
     expect(checkedWords(ZENDESK)).toBe('Checked just now. Zendesk answered.')
     expect(checkedWords({ ...ZENDESK, state: 'not_working', state_words: 'Zendesk didn’t accept it.' })).toBe('Checked just now. Zendesk didn’t accept it.')
-    expect(checkedWords(PAGERDUTY)).toBe('PagerDuty has no test in n8n, so it stays Not tested.')
+    expect(checkedWords(UNTESTED)).toBe('Airtable has no test now, so it is Not tested.')
   })
 })
 
@@ -133,9 +137,9 @@ describe('what is said when a save ends', () => {
     expect(doneWords('Zendesk', 'not_working', 'passed')).toBe('Zendesk is working again.')
   })
 
-  it('never says Working for a system n8n has no test for', () => {
-    expect(doneWords('PagerDuty', 'new', 'not_available')).toBe('PagerDuty is added. It is Not tested.')
-    expect(doneWords('PagerDuty', 'not_working', 'not_available')).toBe('PagerDuty is updated. It is Not tested.')
+  it('never says Working for a system nothing could test', () => {
+    expect(doneWords('Airtable', 'new', 'not_available')).toBe('Airtable is added. It is Not tested.')
+    expect(doneWords('Airtable', 'not_working', 'not_available')).toBe('Airtable is updated. It is Not tested.')
   })
 
   it('gives the platform’s own words for a refusal or a try-again, and its usual words for anything else', () => {

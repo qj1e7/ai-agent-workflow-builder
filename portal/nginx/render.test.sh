@@ -143,6 +143,11 @@ expect_refused jira-quote JIRA_BROWSE_URL -e 'JIRA_BROWSE_URL=https://jira.examp
 expect_refused jira-query JIRA_BROWSE_URL -e 'JIRA_BROWSE_URL=https://jira.example.test/browse/{key}?x=1'
 expect_refused jira-newline JIRA_BROWSE_URL -e "JIRA_BROWSE_URL=https://jira.example.test/browse/{key}
 \"}"
+letters=$(printf '%032d' 0 | tr 0 k)
+expect_refused metrics-key-short WAB_METRICS_KEY -e "WAB_METRICS_KEY=${letters#k}"
+expect_refused metrics-key-space WAB_METRICS_KEY -e "WAB_METRICS_KEY=$letters k"
+expect_refused metrics-key-newline WAB_METRICS_KEY -e "WAB_METRICS_KEY=$letters
+$letters"
 expect_refused only-authority OIDC_CLIENT_ID -e "OIDC_AUTHORITY=$ENTRA"
 expect_refused only-client-id OIDC_AUTHORITY -e "OIDC_CLIENT_ID=$CLIENT"
 expect_refused only-scope OIDC_AUTHORITY -e "OIDC_SCOPE=$SCOPE"

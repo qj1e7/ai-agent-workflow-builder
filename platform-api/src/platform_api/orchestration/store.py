@@ -17,6 +17,7 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.dispatch import RETRY_POLICY, HeldWait, Identity, MessageRef
 from platform_api.orchestration.n8n_calls import Asked, GuardedStep
+from platform_api.orchestration.questions import asked_by
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
@@ -348,13 +349,20 @@ class Store:
     async def last_finished_start(
         self, uow: UnitOfWork, use_case_id: UseCaseId, before: RunId
     ) -> datetime | None:
-        """When the latest earlier run of this use case that finished (succeeded) started. A test
-        run writes nothing, so it never counts: an Operator's, Deploy to live's own test run of a
-        draft, or one beside the version in use (I17). Otherwise the first real run after Deploy
-        to live would search only what was created that day."""
+        """When the latest earlier run of this use case that finished started."""
+        last = await self.last_finished(uow, use_case_id, before)
+        return None if last is None else last[1]
+
+    async def last_finished(
+        self, uow: UnitOfWork, use_case_id: UseCaseId, before: RunId
+    ) -> tuple[RunId, datetime] | None:
+        """The latest earlier run of this use case that finished (succeeded), and when it
+        started. A test run writes nothing, so it never counts: an Operator's, Deploy to live's own
+        test run of a draft, or one beside the version in use (I17). Otherwise the first real run
+        after Deploy to live would search only what was created that day."""
         row = await (
             await uow.conn.execute(
-                "SELECT started_at FROM orchestration.runs "
+                "SELECT run_id, started_at FROM orchestration.runs "
                 "WHERE use_case_id = %s AND state = 'Succeeded' AND run_id <> %s "
                 "AND NOT COALESCE((spec ->> 'test')::boolean, false) "
                 "AND NOT COALESCE((spec ->> 'stops_at_gate')::boolean, false) "
@@ -364,11 +372,14 @@ class Store:
                 (use_case_id, before, before),
             )
         ).fetchone()
-        return None if row is None else row["started_at"]
+        return None if row is None else (RunId(row["run_id"]), row["started_at"])
 
     async def open_runs(self, uow: UnitOfWork, viewer: UserId) -> list[RunRecord]:
         """Runs waiting for a yes, and each workflow's newest run when it stopped, or when it is
-        the viewer's own test run and was declined. Both are the workflow's own runs."""
+        the viewer's own test run and was declined. And each workflow's newest request of the
+        viewer's that nobody answered, until they run it again or put the row away. A later run
+        its schedule started doesn't take that one away, or it could go before they saw it. All
+        but the waiting are the workflow's own runs."""
         rows = await (
             await uow.conn.execute(
                 f"SELECT {RUN_COLUMNS} FROM orchestration.runs r "
@@ -378,8 +389,17 @@ class Store:
                 "SELECT 1 FROM orchestration.runs newer WHERE newer.use_case_id = r.use_case_id "
                 "AND (newer.started_at, newer.run_id) > (r.started_at, r.run_id) "
                 f"AND {_the_workflows('newer')})) "
+                f"OR (r.state = 'Expired' AND {asked_by('r')} = %s AND {_the_workflows('r')} "
+                "AND EXISTS (SELECT 1 FROM orchestration.approval_requests a "
+                "WHERE a.run_id = r.run_id AND a.ended = 'expired' AND NOT EXISTS ("
+                "SELECT 1 FROM orchestration.put_away p WHERE p.approval_id = a.approval_id)) "
+                "AND NOT EXISTS (SELECT 1 FROM orchestration.runs newer "
+                "WHERE newer.use_case_id = r.use_case_id "
+                "AND (newer.started_at, newer.run_id) > (r.started_at, r.run_id) "
+                f"AND {asked_by('newer')} = %s AND {_the_workflows('newer')} "
+                "AND (newer.spec ->> 'trigger' <> 'schedule' OR newer.state = 'Expired'))) "
                 "ORDER BY r.started_at DESC, r.run_id DESC",
-                (viewer,),
+                (viewer, viewer, viewer),
             )
         ).fetchall()
         return [_record(row) for row in rows]

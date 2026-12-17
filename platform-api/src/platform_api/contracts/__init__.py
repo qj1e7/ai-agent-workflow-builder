@@ -5,6 +5,7 @@ from pathlib import Path
 from platform_api.app import create_app
 from platform_api.contracts.cards_stories import card_fixtures
 from platform_api.contracts.change_stories import change_fixtures
+from platform_api.contracts.decision_card_stories import decision_card_fixtures
 from platform_api.contracts.decisions_stories import decisions_fixtures
 from platform_api.contracts.drafted_stories import drafted_fixtures
 from platform_api.contracts.explain_stories import explain_fixtures
@@ -19,6 +20,7 @@ from platform_api.contracts.settings_stories import settings_fixtures
 from platform_api.contracts.stories import fixtures
 from platform_api.contracts.watchlist_run import watchlist_run_fixtures
 from platform_api.contracts.watchlist_stories import watchlist_fixtures
+from platform_api.contracts.what_changed_stories import what_changed_fixtures
 from platform_api.monitoring.events import activity_event_adapter
 from platform_api.wire import WireModel
 
@@ -48,6 +50,7 @@ OWNED_FIXTURE_DIRS = (
     "cards",
     "people",
     "planner",
+    "decision-cards",
 )
 
 
@@ -89,6 +92,8 @@ def write_all(root: Path) -> list[Path]:
         **explain_fixtures(),
         **drafted_fixtures(),
         **change_fixtures(),
+        **decision_card_fixtures(),
+        **what_changed_fixtures(),
         **planner_fixtures(root),
     }.items():
         path = fixture_root / relative

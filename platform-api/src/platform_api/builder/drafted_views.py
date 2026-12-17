@@ -34,6 +34,7 @@ from platform_api.builder.workflow_report import (
     Words,
     quoted,
 )
+from platform_api.decision_card import DecisionCard
 from platform_api.orchestration import HIDDEN, KEY_SHAPE, DeployDeclineReason, DrafterFacts
 from platform_api.shared import UserId
 from platform_api.wire import WireIn, WireModel
@@ -689,7 +690,7 @@ class AgainEvidenceView(WireModel):
     moved: list[MovedSystemView]
 
 
-class DeployApprovalView(WireModel):
+class DeployApprovalFacts(WireModel):
     """A deploy approval as its page shows it: code's report of the exact version the digest
     binds, what the deploy record says it reaches and whether each write waits for an Approver, and
     when, and whether this person may decide it now, by the run gate's own rule."""
@@ -774,6 +775,15 @@ class DeployApprovalView(WireModel):
         description="For a step with a number, the sentence to show after who approves: what a run "
         "at or under the number does, or why the number isn't used. Null otherwise.",
     )
+
+
+class DeployApprovalView(DeployApprovalFacts):
+    """A deploy approval: code's report of the exact version the digest binds, what the deploy
+    record says it reaches and whether each write waits for an Approver, and when, and whether
+    this person may decide it now, by the run gate's own rule. The card says the same, in the
+    lines every place draws (ADR 0075)."""
+
+    card: DecisionCard
 
 
 class DraftWorkflowIn(WireIn):

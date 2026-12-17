@@ -4,7 +4,9 @@ The fixtures follow Atlassian's REST reference for Data Center v2 and Cloud v3, 
 values. The practice Jira must answer in the same shape, so the adapter can't tell them apart.
 """
 
+import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -16,13 +18,18 @@ from platform_api.db import Database
 from platform_api.orchestration.jira import (
     PRACTICE_SITE,
     IssueSearch,
+    JiraError,
     JiraFlavor,
     JiraRefused,
+    JiraUnavailable,
     JiraWriteConnector,
+    MetaNoAnswer,
     NewIssue,
 )
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
-from tests.practice import BASE, PracticeKit
+from platform_api.orchestration.write_actions import WriteAction, WriteKey, WriteRefused
+from platform_api.shared import ProposalId, RunId
+from tests.practice import BASE, PracticeKit, no_wait
 from tests.support import FIXTURES
 
 pytestmark = pytest.mark.anyio
@@ -369,17 +376,100 @@ async def test_moving_to_done_takes_the_transition_into_the_done_category(flavor
     assert json.loads(seen[1].content) == {"transition": {"id": "41"}}
 
 
-@pytest.mark.parametrize("flavor", ["datacenter", "cloud"])
-async def test_jiras_errors_read_as_its_own_words(flavor: JiraFlavor):
+@pytest.mark.parametrize(
+    ("flavor", "said"),
+    [
+        ("datacenter", "summary: You must specify a summary of the issue"),
+        ("cloud", "Field 'summary' is required"),
+    ],
+)
+async def test_jiras_errors_read_as_its_own_words_and_name_the_field(flavor: JiraFlavor, said: str):
     seen: list[httpx.Request] = []
     answers = {
         ("POST", "/issue"): (400, "error.400.json"),
         ("GET", "/issue/OPS-9"): (404, "error.404.json"),
+        ("GET", "/myself"): (200, "myself.json"),
     }
     jira = jira_answering(flavor, answers, seen)
-    with pytest.raises(JiraRefused, match="summary: You must specify a summary of the issue"):
+    with pytest.raises(JiraRefused, match=said):
         await jira.create_issue(NewIssue("OPS", "", ""))
     assert await jira.get_issue("OPS-9") is None
+
+
+async def test_cloud_with_nothing_there_and_no_word_on_the_key_is_no_answer():
+    """Cloud answers a refused key as if nothing were there. While /myself is down, nobody can
+    tell the two apart, so neither may read as an empty Jira."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/myself"):
+            return httpx.Response(503)
+        if request.url.path.endswith("/search/jql"):
+            return httpx.Response(200, json={"issues": [], "isLast": True})
+        return httpx.Response(404, json=fixture("cloud", "error.404.json"))
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    auth = JiraAuth.basic("bot@example.com", "token-1")
+    jira = JiraRestAdapter(BASES["cloud"], "cloud", auth, client, sleep=no_wait)
+    with pytest.raises(JiraUnavailable):
+        await jira.search(IssueSearch(("OPS",)))
+    with pytest.raises(JiraUnavailable):
+        await jira.get_issue("OPS-9")
+    assert await jira.create_metadata("OPS", "Task") == MetaNoAnswer("down", 503)
+
+
+def cloud_refusing_a_create(myself: Callable[[httpx.Request], Awaitable[int]]) -> JiraRestAdapter:
+    """A Cloud that refuses every create over its summary, and answers /myself with this status."""
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/myself"):
+            return httpx.Response(await myself(request))
+        return httpx.Response(400, json=fixture("cloud", "error.400.json"))
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    auth = JiraAuth.basic("bot@example.com", "token-1")
+    return JiraRestAdapter(BASES["cloud"], "cloud", auth, client, sleep=no_wait)
+
+
+@pytest.mark.parametrize("status", [503, 429, None], ids=["down", "busy", "no answer"])
+async def test_a_refused_create_names_its_field_when_nobody_can_say_who_the_key_is(
+    db: Database, status: int | None
+):
+    async def myself(request: httpx.Request) -> int:
+        if status is not None:
+            return status
+        # Half the deadline below, as one call may take half of the connector's real deadline.
+        await asyncio.sleep(0.5)
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    connector = JiraWriteConnector(
+        cloud_refusing_a_create(myself), db, PRACTICE_SITE, deadline=timedelta(seconds=1)
+    )
+    action = WriteAction("jira", "create_ticket", {"project": "OPS"}, {"title": "", "body": ""})
+    with pytest.raises(WriteRefused, match="Field 'summary' is required"):
+        await connector.execute(action, WriteKey(RunId("run_1"), ProposalId("prp_1"), 0))
+
+
+async def test_a_refused_create_asks_a_busy_myself_once():
+    asked: list[str] = []
+
+    async def myself(request: httpx.Request) -> int:
+        asked.append(request.url.path)
+        return 429
+
+    with pytest.raises(JiraError, match="summary"):
+        await cloud_refusing_a_create(myself).create_issue(NewIssue("OPS", "", ""))
+    assert len(asked) == 1
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_refused_create_with_a_refused_key_is_about_the_key(status: int):
+    async def myself(request: httpx.Request) -> int:
+        return status
+
+    with pytest.raises(JiraError) as refused:
+        await cloud_refusing_a_create(myself).create_issue(NewIssue("OPS", "", ""))
+    assert refused.value.status == status
+    assert "summary" not in str(refused.value)
 
 
 def shape(value: object, prefix: str = "") -> dict[str, str]:
@@ -446,7 +536,11 @@ async def test_the_practice_jira_answers_in_jiras_shape(db: Database, flavor: Ji
 @pytest.mark.parametrize("flavor", ["datacenter", "cloud"])
 async def test_no_permission_is_a_refusal_for_good(flavor: JiraFlavor):
     seen: list[httpx.Request] = []
-    jira = jira_answering(flavor, {("POST", "/issue"): (403, "error.403.json")}, seen)
+    answers = {
+        ("POST", "/issue"): (403, "error.403.json"),
+        ("GET", "/myself"): (200, "myself.json"),
+    }
+    jira = jira_answering(flavor, answers, seen)
     with pytest.raises(JiraRefused, match="do not have permission") as refused:
         await jira.create_issue(NewIssue("OPS", "Upgrade", ""))
     assert refused.value.retryable is False
