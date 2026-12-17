@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from platform_api.request_cause import OutsideClient, apart
 from platform_api.shared import ExternalIdentity
 
 log = logging.getLogger(__name__)
@@ -253,7 +254,7 @@ class SigningKeys:
 
     def _refresh_in_background(self) -> None:
         if self._recent_attempt() is None and (self._refresh is None or self._refresh.done()):
-            self._refresh = asyncio.create_task(self._refresh_quietly())
+            self._refresh = asyncio.create_task(self._refresh_quietly(), context=apart())
 
     async def _refresh_quietly(self) -> None:
         try:
@@ -282,7 +283,7 @@ class SigningKeys:
         try:
             async with (
                 asyncio.timeout(FETCH_DEADLINE_SECONDS),
-                httpx.AsyncClient(
+                OutsideClient(
                     transport=self._transport,
                     timeout=FETCH_TIMEOUT_SECONDS,
                     follow_redirects=False,

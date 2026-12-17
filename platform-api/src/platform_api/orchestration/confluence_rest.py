@@ -41,6 +41,7 @@ from platform_api.orchestration.n8n_calls import (
     refuses,
 )
 from platform_api.orchestration.platform_addresses import AddressRefused
+from platform_api.request_cause import OutsideClient
 from platform_api.settings import ConfluencePage, ConfluenceSettings
 
 log = logging.getLogger(__name__)
@@ -578,7 +579,7 @@ def confluence_pages(
     """Confluence's System key, read at each call, over the Confluence the settings name."""
     if settings.base_url is None:
         return ConfluencePages((), None, keys=keys, vetted=vetted)
-    client = httpx.AsyncClient(timeout=TIMEOUT_SECONDS, follow_redirects=False)
+    client = OutsideClient(timeout=TIMEOUT_SECONDS, follow_redirects=False)
     cloud = settings.email is not None
     rest = ConfluenceRest(settings.base_url, auth_header(settings), client, cloud=cloud)
     return ConfluencePages(settings.pages, rest, client, keys=keys, vetted=vetted)
