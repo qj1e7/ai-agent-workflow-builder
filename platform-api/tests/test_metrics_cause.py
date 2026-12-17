@@ -163,7 +163,7 @@ def test_every_place_that_picks_a_5xx_has_its_cause_decided():
         if (picked := picked_5xx(node, parent)) is not None
     }
     assert found == PLACES.keys() | NOT_COUNTED.keys() | NOT_A_STATUS
-    assert len(PLACES) == 37
+    assert len(PLACES) == 38
     assert not [place for place in PLACES if place.endswith(" 500")], "a 500 is never picked"
 
 
