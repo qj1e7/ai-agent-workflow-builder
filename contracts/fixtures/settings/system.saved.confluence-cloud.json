@@ -14,7 +14,9 @@
     "updated_by": null,
     "updated_by_name": null,
     "updated_at": null,
-    "reads": [],
+    "reads": [
+      "Read Confluence pages"
+    ],
     "changes": [],
     "notes": [
       "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.",

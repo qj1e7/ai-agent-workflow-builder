@@ -395,7 +395,6 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/system.form.zendesk.json": TypeAdapter(SystemFormOut),
     "settings/system.form.postgres.json": TypeAdapter(SystemFormOut),
     "settings/system.form.confluence.json": TypeAdapter(SystemFormOut),
-    "settings/system.form.confluence-ways.json": TypeAdapter(SystemFormOut),
     "settings/system.form.pagerduty.json": TypeAdapter(SystemFormOut),
     "settings/system.in.json": TypeAdapter(SystemIn),
     "settings/system.saved.json": TypeAdapter(SystemSavedOut),

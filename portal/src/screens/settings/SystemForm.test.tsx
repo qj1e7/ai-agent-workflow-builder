@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import confluence from '../../../../contracts/fixtures/settings/system.form.confluence.json'
 import confluenceCloud from '../../../../contracts/fixtures/settings/system.saved.confluence-cloud.json'
-import confluenceWays from '../../../../contracts/fixtures/settings/system.form.confluence-ways.json'
 import pagerduty from '../../../../contracts/fixtures/settings/system.form.pagerduty.json'
 import postgres from '../../../../contracts/fixtures/settings/system.form.postgres.json'
 import zendesk from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
@@ -14,8 +13,7 @@ import { type FormPhase, SystemForm, SystemFormView } from './SystemForm'
 import { initialValues, type FieldValues } from './systems'
 
 const ZEN = zendesk as SystemFormOut
-const WIKI = confluence as SystemFormOut
-const WAYS = confluenceWays as SystemFormOut
+const WAYS = confluence as SystemFormOut
 const PG = postgres as SystemFormOut
 const PD = pagerduty as SystemFormOut
 
@@ -69,11 +67,6 @@ describe('a system whose address decides how it connects', () => {
     expect(passed).toContain('Account: Workflow builder')
     expect(passed).toContain('Can read pages and spaces. Can’t change anything.')
   })
-
-  it('names no service account in the form people are offered now', () => {
-    expect(WIKI.ways).toEqual([])
-    expect(text(draw(WIKI, { values: at('codesparks.atlassian.net') }))).not.toContain('service account')
-  })
 })
 
 describe('the system form, step 1', () => {
@@ -86,11 +79,11 @@ describe('the system form, step 1', () => {
   })
 
   it('draws the platform’s own form for Confluence, with each line to know first and no word of n8n asking', () => {
-    const html = draw(WIKI)
-    expect(text(html)).toContain('Confluence needs 2 things.')
+    const html = draw(WAYS, { values: { address: 'https://wiki.codesparks.example' } })
+    const notes = WAYS.ways[1]?.notes ?? []
     expect(text(html)).not.toContain('n8n says')
-    for (const note of WIKI.notes) expect(html).toContain(`<li>${note}</li>`)
-    expect(WIKI.notes).toHaveLength(4)
+    for (const note of notes) expect(html).toContain(`<li>${note}</li>`)
+    expect(notes).toHaveLength(4)
     expect(html).toMatch(/<label[^>]*>Web address/)
     expect(html.match(/type="password"/g)).toHaveLength(1)
   })

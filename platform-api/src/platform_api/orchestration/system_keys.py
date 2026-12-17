@@ -40,7 +40,7 @@ from platform_api.orchestration.n8n_credentials import (
 )
 from platform_api.orchestration.platform_addresses import PlatformAddresses
 from platform_api.orchestration.service import RolesNow
-from platform_api.orchestration.sign_ins import ServiceAccount
+from platform_api.orchestration.sign_ins import CHANGES, ServiceAccount
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     NeedsSetup,
@@ -57,7 +57,6 @@ from platform_api.orchestration.system_catalogue import (
     at_its_address,
     form_of,
     host_in,
-    ours_refused,
     place_of,
     platform_fields,
     signs_in_with,
@@ -177,8 +176,9 @@ type Saving = Saved | Refused | NotPassed | TryLater | NotAnAdmin | CantRead | C
 _ROWS = """
     SELECT k.system, k.kind, k.address, k.account, k.account_name, k.source, k.state, k.state_words,
         k.tested_at, k.added_by, a.display AS added_by_name, k.added_at, k.updated_by,
-        u.display AS updated_by_name, k.updated_at
+        u.display AS updated_by_name, k.updated_at, s.scopes
     FROM orchestration.system_keys k
+    LEFT JOIN orchestration.system_sign_ins s ON s.key_id = k.id
     LEFT JOIN orchestration.people a ON a.id = k.added_by
     LEFT JOIN orchestration.people u ON u.id = k.updated_by
 """
@@ -367,8 +367,6 @@ class SystemKeys:
         if isinstance(drawn.form, SignInForm):
             return await self._signs_in(drawn, drawn.form, place, values, person)
         ours = isinstance(drawn.form, OurForm)
-        if ours and (refused := ours_refused(place)):
-            return refused
         data: dict[str, Any] = dict(values)
         reached_at = place.host
         field = drawn.form.address
@@ -527,8 +525,9 @@ def _row(row: Mapping[str, Any]) -> SystemRow:
         row["updated_by"],
         row["updated_by_name"] if row["updated_by"] is not None else None,
         row["updated_at"],
-        # No workflow can use a sign-in until n8n is lent its token (ADR 0071, build step 3).
-        uses_of(system) if signs_in is None else Uses((), ()),
+        uses_of(system)
+        if signs_in is None
+        else Uses(signs_in.reads, signs_in.changes if CHANGES in row["scopes"] else ()),
         system.notes if signs_in is None else signs_in.notes,
         stays_here(system.id, row["kind"]),
     )

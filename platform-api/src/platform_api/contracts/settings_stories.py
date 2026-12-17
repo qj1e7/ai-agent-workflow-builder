@@ -1,4 +1,3 @@
-from dataclasses import replace
 from datetime import UTC, datetime
 
 from platform_api.auth import ApprovalChange, Me, RealPerson
@@ -259,7 +258,7 @@ def connections_view() -> ConnectionsView:
                 problem="Confluence is not connected.",
                 key_ends_in=None,
                 expires_at=None,
-                fix="An Admin can add one your company hosts under Settings, Systems.",
+                fix="An Admin can add it under Settings, Systems.",
             ),
             ConnectionOut(
                 id="model",
@@ -348,16 +347,6 @@ def system_form(system: SystemId) -> SystemForm:
     return drawn
 
 
-def confluence_with_ways() -> SystemForm:
-    """Confluence's form as build step 4 of ADR 0071 will offer it. Nobody is offered it yet."""
-    system = CATALOGUE["confluence"]
-    assert isinstance(system.setup, OurForm)
-    cloud = replace(CONFLUENCE_CLOUD, state="ready")
-    drawn = form_of(replace(system, setup=replace(system.setup, signs_in=cloud)), {})
-    assert drawn is not None
-    return drawn
-
-
 def system_row(
     system: SystemId,
     address: str,
@@ -384,7 +373,7 @@ def system_row(
         updated_by=None if updated is None else updated.user_id,
         updated_by_name=None if updated is None else updated.display,
         updated_at=None if updated is None else SYSTEM_UPDATED,
-        uses=uses_of(CATALOGUE[system]) if signs_in is None else Uses((), ()),
+        uses=uses_of(CATALOGUE[system]) if signs_in is None else Uses(signs_in.reads, ()),
         notes=CATALOGUE[system].notes if signs_in is None else signs_in.notes,
         ours_only=signs_in is None and isinstance(CATALOGUE[system].setup, OurForm),
     )
@@ -549,7 +538,6 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/system.form.zendesk.json": form_out(system_form("zendesk")),
         "settings/system.form.postgres.json": form_out(system_form("postgres")),
         "settings/system.form.confluence.json": form_out(system_form("confluence")),
-        "settings/system.form.confluence-ways.json": form_out(confluence_with_ways()),
         "settings/system.form.pagerduty.json": form_out(system_form("pagerduty")),
         "settings/system.in.json": SystemIn(
             fields={"subdomain": "codesparks", "email": "ops@codesparks.example", "apiToken": "…"}

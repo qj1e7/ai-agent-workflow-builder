@@ -41,6 +41,7 @@ from platform_api.orchestration.confluence_rest import (
     SpaceAccess,
     SpaceFound,
     SpaceNotAsked,
+    SpaceReadOnly,
 )
 from platform_api.orchestration.dispatch import Identity
 from platform_api.orchestration.jira import (
@@ -407,6 +408,8 @@ class LiveChecks:
             await self._sleep(self._limits.retry_wait_seconds)
             answer = await self._confluence_try(lambda t: confluence.space_access(space, timeout=t))
         match answer:
+            case SpaceReadOnly():
+                return DoesntFit(words.MAY_NOT_ADD.format(space=space))
             case SpaceFound():
                 return Fits((words.ADDING_PAGES,))
             case ConfluenceNotAsked(why):
@@ -458,7 +461,8 @@ def _result(line: WriteLine, answers: dict[Hashable, Reading | LineResult]) -> L
 
 def _confluence_failed(answer: ConfluenceKeyRefused | ConfluenceNoAnswer) -> LineResult:
     if isinstance(answer, ConfluenceKeyRefused):
-        return KeyRefused(words.CONFLUENCE_KEY_REFUSED)
+        by_admin = words.KEY_REFUSED.format(system="Confluence")
+        return KeyRefused(by_admin if answer.on_settings else words.CONFLUENCE_KEY_REFUSED)
     return NoAnswer(words.NO_ANSWER.format(system="Confluence"))
 
 

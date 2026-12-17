@@ -2,13 +2,12 @@ import asyncio
 import json
 import os
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import httpx
-import pytest
 from starlette import testclient
 from starlette.types import ASGIApp
 
@@ -27,24 +26,9 @@ from platform_api.orchestration import (
 from platform_api.orchestration.approval_control import ApprovalControl, ControlNow, Lower
 from platform_api.orchestration.confirmations import Confirmation
 from platform_api.orchestration.people_store import People
-from platform_api.orchestration.system_catalogue import (
-    CATALOGUE,
-    CONFLUENCE_CLOUD,
-    OurForm,
-    System,
-)
 from platform_api.shared import Principal, Role, SeedPerson, SoftwareId, UseCaseId, UserId
 
 EVENT_LOOP = serve.config().get_loop_factory()
-
-
-def offer_confluence_cloud(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As build step 4 of ADR 0071 will: one word in the catalogue offers it."""
-    system = CATALOGUE["confluence"]
-    assert isinstance(system.setup, OurForm)
-    cloud = replace(CONFLUENCE_CLOUD, state="ready")
-    ready = replace(system, setup=replace(system.setup, signs_in=cloud))
-    monkeypatch.setitem(cast(dict[str, System], CATALOGUE), "confluence", ready)
 
 
 class TestClient(testclient.TestClient):

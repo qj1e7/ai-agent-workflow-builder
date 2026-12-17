@@ -133,14 +133,15 @@ class SignInForm:
     """The one host a lent token may be sent to."""
     at: str
     """The domain whose sites sign in this way."""
-    state: Literal["ready", "planned"]
-    """As the capability registry says it. A planned one is offered to nobody, named on no screen
-    and refused when it is sent."""
     label: str
     about: str
     address: UrlField
     fields: tuple[FormField, ...]
     """What it asks besides the address."""
+    reads: tuple[str, ...]
+    """What workflows read with it."""
+    changes: tuple[str, ...]
+    """What they change with it, where its access lets them."""
     notes: tuple[str, ...]
     account: None = None
     """No field names the account. The sign-in's own test does (sign_ins)."""
@@ -197,7 +198,6 @@ CONFLUENCE_CLOUD: Final = SignInForm(
     "confluenceCloudOAuth2Api",
     api="api.atlassian.com",
     at="atlassian.net",
-    state="planned",
     label="With a service account",
     about="An Atlassian admin makes one for the platform. It keeps working when a person leaves.",
     address=UrlField("address"),
@@ -205,13 +205,13 @@ CONFLUENCE_CLOUD: Final = SignInForm(
         FormField("clientId", "Client ID", "text", True, None, "Paste it here"),
         FormField("clientSecret", "Client secret", "secret", True, None, None),
     ),
+    reads=("Read Confluence pages",),
+    changes=("Add or edit Confluence pages",),
     notes=(
         READS_FOR_ANYONE,
         "Tested against a stand-in, not yet a real Atlassian site.",
     ),
 )
-"""Build step 4 of ADR 0071 makes it ready, once n8n is lent its token and a run stops when the
-sign-in is over."""
 
 N8N_CANT_REACH_CONFLUENCE: Final = (
     "n8n’s Confluence block can’t reach this server. Use our Read block."
@@ -441,23 +441,20 @@ class Way:
     notes: tuple[str, ...]
 
 
-def offered_sign_in(system: System) -> SignInForm | None:
-    """How the system signs in at its provider's addresses, where the platform offers it."""
-    form = system.setup
-    signs_in = form.signs_in if isinstance(form, OurForm) else None
-    return signs_in if signs_in is not None and signs_in.state == "ready" else None
+def sign_in_of(system: System) -> SignInForm | None:
+    """How the system signs in at its provider's addresses."""
+    return system.setup.signs_in if isinstance(system.setup, OurForm) else None
 
 
 def signs_in_with(system: System, kind: str) -> SignInForm | None:
     """The sign-in a key of this kind is, or None for a key that is no sign-in."""
-    form = system.setup
-    signs_in = form.signs_in if isinstance(form, OurForm) else None
+    signs_in = sign_in_of(system)
     return signs_in if signs_in is not None and signs_in.kind == kind else None
 
 
 def ways_of(drawn: SystemForm) -> tuple[Way, ...]:
     """The ways the form's address picks from, or none for a form that always asks the same."""
-    signs_in = offered_sign_in(drawn.system)
+    signs_in = sign_in_of(drawn.system)
     if signs_in is None:
         return ()
     others = tuple(f for f in drawn.fields if f.name != signs_in.address.name)
@@ -469,7 +466,7 @@ def ways_of(drawn: SystemForm) -> tuple[Way, ...]:
 
 def at_its_address(drawn: SystemForm, given: Mapping[str, object]) -> SystemForm:
     """The form for the address a person typed: the sign-in's own at its provider's addresses."""
-    signs_in = offered_sign_in(drawn.system)
+    signs_in = sign_in_of(drawn.system)
     if signs_in is None:
         return drawn
     host = host_of(_with_scheme(str(given.get(signs_in.address.name) or "").strip()))
@@ -696,17 +693,6 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
                 port = int(port)
             database = values.get(database_field) or defaults.get(database_field) or ""
             return Place(f"postgres://{host}:{port}/{database}", host, who)
-
-
-NOT_AT_ATLASSIAN: Final = (
-    "Confluence at atlassian.net can’t be connected here yet. This form takes one your company "
-    "hosts."
-)
-
-
-def ours_refused(place: Place) -> Refused | None:
-    """Why this address can't be a Confluence the company hosts (ADR 0078, section 1)."""
-    return Refused(NOT_AT_ATLASSIAN) if _under(place.host, CONFLUENCE_CLOUD.at) else None
 
 
 NOT_ONE_SITE: Final = (

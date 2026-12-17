@@ -39,7 +39,15 @@ import hmac
 import json
 import logging
 import secrets
-from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -50,6 +58,7 @@ import httpx
 import psycopg
 
 from platform_api.db import Connection, Database, UnitOfWork
+from platform_api.orchestration import sign_ins
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.key_tests import (
     OWN_TESTS,
@@ -61,12 +70,13 @@ from platform_api.orchestration.key_tests import (
     TryLater,
     run_own_test,
 )
-from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
+from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable, SignedInAt, SignInOver
 from platform_api.orchestration.n8n import LentToken, N8nCredential, N8nError, platform_project
 from platform_api.orchestration.people import DEPLOY
 from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.platform_keys import MadeKey, made_key, name_in_n8n
 from platform_api.orchestration.sign_ins import (
+    CHANGES,
     Found,
     ServiceAccount,
     SignedIn,
@@ -713,11 +723,13 @@ class PlatformKeys:
         found = (
             await self._sign_ins.test(token, row["address"]) if isinstance(token, Token) else token
         )
-        return await self._found(
-            row, Passed(found.words, found.account) if isinstance(found, Found) else found
-        )
+        if not isinstance(found, Found):
+            return await self._found(row, found)
+        return await self._found(row, Passed(found.words, found.account), found.site_id)
 
-    async def _found(self, row: Mapping[str, Any], tested: Tested) -> Tested:
+    async def _found(
+        self, row: Mapping[str, Any], tested: Tested, site_id: str | None = None
+    ) -> Tested:
         state = state_of(tested)
         told = tested.account if isinstance(tested, Passed) else None
         whose = _same_account(row, self._sign_ins.client_of(row["signs_in_with"]), told)
@@ -746,6 +758,11 @@ class PlatformKeys:
             )
             if was is None or kept.rowcount == 0:
                 return TryLater(NOTHING_CHANGED)
+            if site_id is not None:
+                await uow.conn.execute(
+                    "UPDATE orchestration.system_sign_ins SET site_id = %s WHERE key_id = %s",
+                    (site_id, row["id"]),
+                )
             if isinstance(tested, NotPassed) and was["state"] == "working":
                 now = PointsTo(row["address"], row["account"], row["account_name"]).words
                 line = systems_line(
@@ -918,10 +935,14 @@ class PlatformKeys:
         return key if isinstance(key, KeyInUse) else None
 
     async def key_now(self, system: str) -> KeyInUse | KeyUnusable | None:
+        """For a system that signs in this may ask its provider for a token, so call it with no
+        database connection or key lock held."""
         async with self._db.connection("orchestration") as conn:
             row = await (await conn.execute(_ROW + " WHERE system = %s", (system,))).fetchone()
         if row is None:
             return None
+        if row["source"] == "sign_in":
+            return await self._signed_in(row)
         data = self._data_of(row)
         if row["address"] is None or data is None:
             return KeyUnusable(system)
@@ -929,6 +950,50 @@ class PlatformKeys:
         return KeyInUse(
             row["system"], row["kind"], data, row["address"], row["account"], from_settings
         )
+
+    async def _signed_in(self, row: Mapping[str, Any]) -> KeyInUse | KeyUnusable:
+        system = row["system"]
+        api = await self._sign_ins.api_of(row["id"])
+        match await self._sign_ins.token(row["id"]):
+            case Token() as token if api is not None:
+                return KeyInUse(
+                    system,
+                    row["kind"],
+                    {"accessToken": token.access},
+                    row["address"],
+                    row["account"],
+                    from_settings=False,
+                    signs_in=SignedInAt(api, may_change=CHANGES in token.scopes),
+                )
+            case NotPassed():
+                return KeyUnusable(system, "refused")
+            case TryLater() as later if later is not sign_ins.CANT_OPEN:
+                return KeyUnusable(system, "no_answer")
+            case _:
+                return KeyUnusable(system)
+
+    async def over(self, systems: Collection[str]) -> tuple[str, SignInOver] | None:
+        """The first of these systems, by the names a deploy record gives them, whose steps in n8n
+        would find no key that works: its sign-in is over, or n8n's token ended (ADR 0071, section
+        7). It reads our own database and asks nobody."""
+        async with self._db.connection("orchestration") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT k.system, k.state, k.lent_ends_at, s.refused, s.token_ends_at"
+                    " FROM orchestration.system_keys k"
+                    " JOIN orchestration.system_sign_ins s ON s.key_id = k.id ORDER BY k.system"
+                )
+            ).fetchall()
+        now = self._db.clock()
+        for row in rows:
+            name = CATALOGUE[row["system"]].said
+            if name not in systems:
+                continue
+            if row["state"] == "not_working" or row["refused"] is not None:
+                return name, "refused"
+            if row["lent_ends_at"] is None or row["lent_ends_at"] <= now:
+                return name, "not_lent" if row["token_ends_at"] > now else "no_answer"
+        return None
 
     async def _seed(self, uow: UnitOfWork, system: KeySystem) -> None:
         key = self._keys[system]

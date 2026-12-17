@@ -261,7 +261,7 @@ def fix_for(
         case _, "not_answering":
             return "Nothing to change yet. Check again in a few minutes."
         case "confluence", "not_set_up":
-            return "An Admin can add one your company hosts under Settings, Systems."
+            return "An Admin can add it under Settings, Systems."
         case _, "not_set_up":
             return f"Ask whoever set up the platform to connect {entry.name}."
         case _, "not_checked":
@@ -616,10 +616,15 @@ def confluence_probe(
 
     async def probe() -> Reading:
         match await confluence.key_now():
+            case KeyUnusable(why="refused"):
+                return Reading("needs_attention", TOKEN_REFUSED.format(name="Confluence"))
+            case KeyUnusable(why="no_answer"):
+                return Reading("not_answering", NOT_ANSWERING.format(name="Confluence"))
             case KeyUnusable():
                 return Reading("needs_attention", KEY_UNUSABLE.format(name="Confluence"))
             case KeyInUse() as key:
-                ends_in = hint(access_token(key))
+                # A sign-in's token changes within the hour, so its end names no key.
+                ends_in = None if key.signs_in else hint(access_token(key))
             case None:
                 ends_in = settings_end_in
         return await jira_probe(confluence, "Confluence", ends_in)()
@@ -633,7 +638,8 @@ def system_identity(
     """The copy a connection checked with a System key reaches: `without_key` while the system
     has none, the practice copy for a key at the practice Jira's address, else a one-way
     fingerprint of the key's address and fields and of `without_key`, which Jira's check also
-    asks. So a new key starts with no history, and a key put back finds its own."""
+    asks. So a new key starts with no history, and a key put back finds its own. A sign-in goes by
+    its account, since its token changes within the hour."""
 
     async def now() -> Identity:
         match await keyed.key_now():
@@ -644,7 +650,8 @@ def system_identity(
             case KeyInUse(address=address) if address == practice_at:
                 return PRACTICE
             case KeyInUse() as key:
-                fields = json.dumps(dict(key.data), sort_keys=True, default=str)
+                told = dict(key.data) if key.signs_in is None else {"account": key.account}
+                fields = json.dumps(told, sort_keys=True, default=str)
                 return identity_of(system, without_key, key.address, key.kind, fields)
 
     return now

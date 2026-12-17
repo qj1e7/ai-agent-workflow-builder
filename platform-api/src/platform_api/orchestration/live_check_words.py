@@ -23,8 +23,7 @@ NO_ANSWER: Final = "{system} didn’t answer, so nothing ran."
 CONFLUENCE_KEY_REFUSED: Final = (
     "Confluence refused the key. Ask whoever set up the platform to check it."
 )
-"""Confluence's key comes from the platform's settings, not Settings, Systems, so the line says
-who can check it."""
+"""For a Confluence the platform's settings name, which no Admin can fix on Settings, Systems."""
 
 NEEDS: Final = "Jira project {project} now needs {fields} on new tickets."
 NO_LONGER_TAKES: Final = "Jira project {project} no longer takes {fields} on new tickets."
@@ -34,6 +33,7 @@ NOT_FOUND: Final = "Jira can’t find project {project} or its issue type {issue
 PAGE_GONE: Final = "Confluence page {page} can’t be found now."
 MAY_NOT_UPDATE: Final = "The Confluence account may not update page {page} now."
 SPACE_GONE: Final = "Confluence space {space} can’t be found now."
+MAY_NOT_ADD: Final = "The Confluence account may not add a page in space {space} now."
 
 SET_WHILE_RUNNING: Final = "Not checked. “{block}” sets its {part} while the run runs."
 OTHER_JIRA_CHANGE: Final = (
@@ -151,7 +151,7 @@ def yes_not_taken(result: str, said: str, system: str | None) -> str:
         case "key_refused" if said == address_refused(system):
             not_taken = YES_NOT_TAKEN.format(what=_ADDRESS_REFUSED.format(system=system))
             return f"{not_taken} {_SEE_HOW}"
-        case "key_refused" if system == "Confluence":
+        case "key_refused" if said == CONFLUENCE_KEY_REFUSED:
             return YES_CONFLUENCE_KEY_REFUSED
         case "key_refused":
             return YES_KEY_REFUSED.format(system=system)

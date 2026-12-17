@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import confluenceWays from '../../../../contracts/fixtures/settings/system.form.confluence-ways.json'
+import confluenceWays from '../../../../contracts/fixtures/settings/system.form.confluence.json'
 import postgres from '../../../../contracts/fixtures/settings/system.form.postgres.json'
 import zendesk from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
 import untested from '../../../../contracts/fixtures/settings/system.saved.not_available.json'

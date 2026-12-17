@@ -4,6 +4,7 @@ build step 2). Nothing here was run against the real ones.
 - The token address: https://support.atlassian.com/user-management/docs/create-oauth-2-0-credential-for-service-accounts/
 - The sites a token reaches: https://developer.atlassian.com/cloud/confluence/oauth-2-3lo-apps/
 - The account: https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-users/
+- The pages: https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/
 - The spaces: https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-space/
 
 Atlassian's docs don't say how the token address refuses, so the refusals are the ones RFC 6749,
@@ -48,6 +49,8 @@ class FakeAtlassian:
     sites: list[dict[str, Any]] = field(default_factory=lambda: [a_site()])
     account: dict[str, Any] = field(default_factory=lambda: dict(ACCOUNT))
     spaces: list[dict[str, Any]] = field(default_factory=lambda: [{"id": "98311", "key": "SUP"}])
+    pages: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
+    """Each page its account sees, by id, as REST v2 gives it."""
     lives_for: int = 3600
     instead: dict[str, httpx.Response] = field(default_factory=dict[str, httpx.Response])
     """What an address, without its query, answers instead of what it should."""
@@ -79,6 +82,10 @@ class FakeAtlassian:
                 return httpx.Response(200, json=self.account)
             case _ if asked == f"{wiki}/api/v2/spaces":
                 return httpx.Response(200, json={"results": self.spaces, "_links": {}})
+            case _ if asked == f"{wiki}/api/v2/pages":
+                return httpx.Response(200, json={"results": list(self.pages.values())})
+            case _ if page := self.pages.get(asked.removeprefix(f"{wiki}/api/v2/pages/")):
+                return httpx.Response(200, json=page)
             case _:
                 return httpx.Response(404, json={"message": "Not Found"})
 

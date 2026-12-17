@@ -139,17 +139,17 @@ test('an Admin connects a Confluence the company hosts: a refused token saves no
     await page.getByRole('button', { name: 'Add a system' }).click()
     await page.getByRole('searchbox', { name: 'Find a system' }).fill('conf')
     await page.getByRole('button', { name: 'Confluence' }).click()
-    await expect(page.getByText('Use a shared account with read access only.')).toBeVisible()
   }
-  await expect(page.getByText('Confluence needs 2 things.')).toBeVisible()
+  await expect(page.getByText('Where is your Confluence?')).toBeVisible()
   const address = page.getByLabel(/^Web address/)
   const token = page.getByLabel(/^Access token/)
 
-  await address.fill('https://codesparks.atlassian.net/wiki')
-  await token.fill('not-a-real-token')
-  await page.getByRole('button', { name: 'Test connection' }).click()
-  await expect(page.getByRole('alert')).toContainText('Confluence at atlassian.net can’t be connected here yet.')
+  // A site at atlassian.net signs in with a service account, and never asks for an access token (ADR 0071).
+  await address.fill('https://codesparks.atlassian.net')
+  await expect(page.getByLabel(/^Client secret/)).toBeVisible()
+  await expect(token).toHaveCount(0)
   await address.fill('http://mock-confluence:8400/wiki')
+  await token.fill('not-a-real-token')
   await page.getByRole('button', { name: 'Test connection' }).click()
   await expect(page.getByRole('alert')).toContainText('Confluence didn’t accept this token.')
   await shot(page, info, 'k3-01-refused-token')

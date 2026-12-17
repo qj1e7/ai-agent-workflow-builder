@@ -11,15 +11,11 @@ import pytest
 
 from platform_api.builder.deploys import Described, moved_places
 from platform_api.orchestration import sign_ins
-from platform_api.orchestration.confluence_rest import ConfluencePages, ConfluenceRefused
-from platform_api.orchestration.keys_in_use import KeyUnusable
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.sign_ins import SignIns, Token
-from platform_api.orchestration.system_catalogue import NOT_AT_ATLASSIAN
 from platform_api.orchestration.systems_history import read_systems_line
 from platform_api.wiring import SystemsHeld
 from tests.fake_atlassian import ACCOUNT, API, CLOUD_ID, READ, SIGN_IN, FakeAtlassian, a_site
-from tests.support import offer_confluence_cloud
 from tests.test_own_confluence import USER, WIKI, a_day_passes, a_token
 from tests.test_system_keys import Lab, sk
 
@@ -34,12 +30,7 @@ ONLY_READS = "Can read pages and spaces. Can’t change anything."
 
 
 @pytest.fixture
-def offered(monkeypatch: pytest.MonkeyPatch) -> None:
-    offer_confluence_cloud(monkeypatch)
-
-
-@pytest.fixture
-def atlassian(sk: Lab, offered: None) -> FakeAtlassian:
+def atlassian(sk: Lab) -> FakeAtlassian:
     stand_in = FakeAtlassian()
     sk.outside.answer = stand_in.answer
     return stand_in
@@ -69,26 +60,10 @@ async def stored(sk: Lab, table: str) -> list[dict[str, Any]]:
 # Hidden until step 4
 
 
-async def test_nobody_is_offered_it_and_an_atlassian_address_is_refused_before_anything_is_asked(
-    sk: Lab,
-):
-    stand_in = FakeAtlassian()
-    sk.outside.answer = stand_in.answer
-    form = await sk.call("alice", "GET", "/api/v1/settings/systems/confluence/form")
-    listed = await sk.call("alice", "GET", "/api/v1/settings/systems")
-
-    assert form.json()["ways"] == []
-    assert "service account" not in form.text + listed.text
-    assert await refused(sk, {"address": SITE, "accessToken": a_token()}) == NOT_AT_ATLASSIAN
-    await refused(sk, stand_in.fields)
-    assert stand_in.seen == []
-    assert await sk.row("confluence") is None
-
-
 # The form
 
 
-async def test_the_address_decides_what_the_form_asks(sk: Lab, offered: None):
+async def test_the_address_decides_what_the_form_asks(sk: Lab):
     form = (await sk.call("bob", "GET", "/api/v1/settings/systems/confluence/form")).json()
 
     assert [f["label"] for f in form["fields"]] == ["Web address"]
@@ -117,8 +92,10 @@ async def test_the_card_names_the_site_the_account_and_what_the_sign_in_may_do(
 
     assert (row["address"], row["account"], row["state"]) == (SITE, "Workflow builder", "working")
     assert row["state_words"] == ONLY_READS
-    assert (row["reads"], row["changes"], row["ours_only"]) == ([], [], False), (
-        "no workflow can use it yet, and the card doesn't say one can"
+    assert (row["reads"], row["changes"], row["ours_only"]) == (
+        ["Read Confluence pages"],
+        [],
+        False,
     )
     assert row["notes"] == [
         "Workflows read whatever this key can read, for anyone who builds them. Use a key that "
@@ -541,25 +518,13 @@ async def test_a_renewal_atlassian_gives_no_id_at_keeps_the_account_there_was(
     assert row["account"] == ACCOUNT["accountId"]
 
 
-async def test_a_secret_sent_as_a_list_is_refused_and_never_sent_back(sk: Lab, offered: None):
+async def test_a_secret_sent_as_a_list_is_refused_and_never_sent_back(sk: Lab):
     secret = a_token()
     answer = await sk.put(
         "confluence", {"address": SITE, "clientId": "a", "clientSecret": [secret]}
     )
     assert answer.status_code == 422
     assert secret not in answer.text
-
-
-async def test_our_read_block_sends_nothing_with_it_before_step_7(
-    sk: Lab, atlassian: FakeAtlassian
-):
-    await saved(sk, atlassian.fields)
-    assert isinstance(await sk.keys.key_now("confluence"), KeyUnusable)
-    asked = len(atlassian.seen)
-    pages = ConfluencePages((), None, keys=sk.keys, vetted=sk.outside.client())
-    with pytest.raises(ConfluenceRefused):
-        await pages.read_page("4821")
-    assert len(atlassian.seen) == asked
 
 
 # The one getter of a token, which step 3 lends from

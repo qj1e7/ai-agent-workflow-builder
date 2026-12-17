@@ -11,7 +11,19 @@ Pure."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
+
+type SignInOver = Literal["refused", "no_answer", "not_lent"]
+"""Why a step in n8n would find no key that works for a system that signs in: the provider refused
+the sign-in, it gave no new token before the last one ended, or it did and n8n doesn't have it."""
+
+
+@dataclass(frozen=True)
+class SignedInAt:
+    api: str
+    """Where the system is called with the token. Its address only names the site (ADR 0071)."""
+    may_change: bool
+    """The access the provider gave lets it change something."""
 
 
 @dataclass(frozen=True)
@@ -29,6 +41,8 @@ class KeyInUse:
     """Key Vault gives it through the platform's settings, so the platform team chose the address.
     An Operator's key is called only through the vetted transport (platform_addresses), unless it
     keeps the address the settings give its system."""
+    signs_in: SignedInAt | None = None
+    """For a system that signs in, whose key is a token that changes within the hour."""
 
 
 class KeysInUse(Protocol):
@@ -39,11 +53,14 @@ class KeysInUse(Protocol):
 
 @dataclass(frozen=True)
 class KeyUnusable:
-    """The system has a System key the platform can't use now: one it can't open, or one whose
-    secret the settings no longer give, until the key sweep removes its row. Its row still names
-    a place, so a read that must go where records name reads nothing rather than go elsewhere."""
+    """The system has a System key the platform can't use now: one it can't open, one whose
+    secret the settings no longer give, until the key sweep removes its row, or a sign-in with no
+    token to give. Its row still names a place, so a read that must go where records name reads
+    nothing rather than go elsewhere."""
 
     system: str
+    why: Literal["cant_open", "refused", "no_answer"] = "cant_open"
+    """`refused` and `no_answer` are what the provider of a sign-in said when asked for a token."""
 
 
 class KeysNow(Protocol):

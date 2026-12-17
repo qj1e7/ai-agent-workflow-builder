@@ -28,13 +28,13 @@ from platform_api.orchestration.system_catalogue import CATALOGUE, Form, SystemI
 from platform_api.settings import KeySystem, N8nKey
 from tests.conftest import PostgresUrls
 from tests.fake_atlassian import SIGN_IN, FakeAtlassian, a_site
-from tests.test_confluence_cloud import SITE, atlassian, check, offered, saved, stored
+from tests.test_confluence_cloud import SITE, atlassian, check, saved, stored
 from tests.test_key_lock import Copies
 from tests.test_n8n_access import PLATFORM_PROJECT
 from tests.test_own_confluence import USER, WIKI, a_token
 from tests.test_system_keys import Lab, sk
 
-__all__ = ["atlassian", "offered", "sk"]
+__all__ = ["atlassian", "sk"]
 
 pytestmark = pytest.mark.anyio
 
@@ -126,7 +126,7 @@ async def test_a_key_somebody_changed_in_n8n_is_still_deleted_and_made_again(
 
 
 @pytest.fixture
-async def copies(postgres: PostgresUrls, db: Database, offered: None) -> AsyncIterator[Copies]:
+async def copies(postgres: PostgresUrls, db: Database) -> AsyncIterator[Copies]:
     found = Copies(postgres)
     yield found
     for opened, keys in found.opened:

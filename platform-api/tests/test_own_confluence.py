@@ -71,10 +71,8 @@ ONLY_HTTPS = (
 HAS_A_QUERY = (
     "Web address has a ? or a # in it. Put only the address there, without them and what follows."
 )
-NOT_ATLASSIAN = (
-    "Confluence at atlassian.net can’t be connected here yet. This form takes one your company "
-    "hosts."
-)
+NOT_ATLASSIAN = "n8n names no field accessToken for Confluence."
+"""The form asks a site at atlassian.net for a service account instead (ADR 0071)."""
 
 
 def a_token() -> str:
@@ -167,7 +165,8 @@ async def test_a_key_kept_here_under_its_id_in_n8n_is_deleted_there(sk: Lab):
 async def test_the_form_asks_for_an_address_and_a_token_and_needs_no_n8n(sk: Lab):
     form = (await sk.call("bob", "GET", "/api/v1/settings/systems/confluence/form")).json()
 
-    assert [(f["label"], f["kind"], f["required"]) for f in form["fields"]] == [
+    fields = [*form["fields"], *form["ways"][1]["fields"]]
+    assert [(f["label"], f["kind"], f["required"]) for f in fields] == [
         ("Web address", "text", True),
         ("Access token", "secret", True),
     ]
@@ -594,7 +593,7 @@ async def test_home_says_confluence_is_not_set_up_until_an_admin_adds_one(sk: La
     [before] = await connections.view()
     assert (before.state, before.fix) == (
         "not_set_up",
-        "An Admin can add one your company hosts under Settings, Systems.",
+        "An Admin can add it under Settings, Systems.",
     )
     await add(sk, a_token())
     [after] = await connections.view()

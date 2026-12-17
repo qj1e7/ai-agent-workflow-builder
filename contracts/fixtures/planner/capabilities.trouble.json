@@ -144,7 +144,7 @@
       "instead": null,
       "drafter_does": false,
       "why": "Confluence is not connected.",
-      "fix": "An Admin can add one your company hosts under Settings, Systems.",
+      "fix": "An Admin can add it under Settings, Systems.",
       "connection": "confluence",
       "last_ok_at": null,
       "needs_model": true,

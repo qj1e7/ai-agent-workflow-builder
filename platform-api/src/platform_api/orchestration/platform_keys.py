@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Final, cast
 
 from platform_api.orchestration.node_classes import On
-from platform_api.orchestration.system_catalogue import CATALOGUE
+from platform_api.orchestration.system_catalogue import CATALOGUE, CONFLUENCE_CLOUD
 from platform_api.settings import KeySystem
 
 
@@ -114,6 +114,21 @@ NO_KEY: frozenset[str] = frozenset({"n8n-nodes-base.hackerNews", "n8n-nodes-base
 none. The platform makes none for them, and they name none (ADR 0059)."""
 
 
+@dataclass(frozen=True)
+class SignInPick:
+    """How one of n8n's blocks is set to use the key a sign-in lends its system (ADR 0071)."""
+
+    kind: str
+    picks: str
+    picked: str
+
+
+SIGN_IN_FOR_TYPE: Mapping[str, SignInPick] = dict.fromkeys(
+    ("n8n-nodes-base.confluence", "n8n-nodes-base.confluenceTool"),
+    SignInPick(CONFLUENCE_CLOUD.kind, "authentication", "cloudOAuth2"),
+)
+
+
 def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dict[str, Any]:
     """The document with each block for a system naming the System key of a credential type it
     takes, and every other key taken off. `made` is each key the platform made, by id. A block
@@ -127,16 +142,25 @@ def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dic
         node_type = str(node.get("type"))
         spec = KEY_FOR_TYPE.get(node_type)
         named = cast(Mapping[str, Any], node.get("credentials") or {})
-        takes = list(spec.by_kind) if spec is not None else list(named)
+        lent = SIGN_IN_FOR_TYPE.get(node_type)
+        takes = (
+            list(spec.by_kind)
+            if spec is not None
+            else [lent.kind]
+            if lent is not None
+            else list(named)
+        )
         kind = next((k for k in takes if k in by_kind and by_kind[k][1].goes_to(node_type)), None)
         if kind is None:
             node.pop("credentials", None)
             continue
         key_id, key = by_kind[kind]
         node["credentials"] = {kind: {"id": key_id, "name": key.name}}
+        parameters = node.setdefault("parameters", {})
+        if lent is not None:
+            parameters[lent.picks] = lent.picked
         if spec is None:
             continue
-        parameters = node.setdefault("parameters", {})
         # Safe to change without a finding: it picks only which credential type the block asks
         # for, such as Jira Cloud or Data Center. What the block does, its resource and
         # operation, stays as it is.

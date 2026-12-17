@@ -133,6 +133,8 @@ class Found:
     """None when Atlassian doesn't say whose sign-in it is."""
     scopes: frozenset[str]
     words: str
+    site_id: str
+    """Atlassian's own id of the site, which its API addresses name."""
 
 
 @dataclass(frozen=True)
@@ -164,12 +166,12 @@ class SignIns:
         token = signed.token
         await uow.conn.execute(
             "INSERT INTO orchestration.system_sign_ins"
-            " (key_id, sealed, scopes, token_sealed, token_got_at, token_ends_at)"
-            " VALUES (%s, %s, %s, %s, %s, %s)"
+            " (key_id, sealed, scopes, token_sealed, token_got_at, token_ends_at, site_id)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s)"
             " ON CONFLICT (key_id) DO UPDATE SET sealed = EXCLUDED.sealed,"
             " scopes = EXCLUDED.scopes, token_sealed = EXCLUDED.token_sealed,"
             " token_got_at = EXCLUDED.token_got_at, token_ends_at = EXCLUDED.token_ends_at,"
-            " refused = NULL",
+            " refused = NULL, site_id = EXCLUDED.site_id",
             (
                 key,
                 self._vault.seal(json.dumps(who)),
@@ -177,6 +179,7 @@ class SignIns:
                 self._vault.seal(token.access),
                 token.got_at,
                 token.ends_at,
+                signed.found.site_id,
             ),
         )
 
@@ -240,6 +243,16 @@ class SignIns:
                         return kept
             return got
 
+    async def api_of(self, key: str) -> str | None:
+        """Where Confluence is called with the sign-in's token, or None before its first test."""
+        async with self._db.connection("orchestration") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT site_id FROM orchestration.system_sign_ins WHERE key_id = %s", (key,)
+                )
+            ).fetchone()
+        return None if row is None or row["site_id"] is None else f"{API}{_wiki(row['site_id'])}"
+
     def client_of(self, sealed: str) -> str | None:
         """The client ID in what the platform signs in with, or None when it can't be opened."""
         opened = None if self._vault is None else self._vault.open(sealed)
@@ -289,7 +302,7 @@ class SignIns:
         site_id = str(reached[host].get("id"))
         if not _SITE_ID.fullmatch(site_id):
             return _untold(status, "the id of the site")
-        wiki = f"/ex/confluence/{site_id}/wiki"
+        wiki = _wiki(site_id)
         status, whose = await self._read(token, f"{wiki}/rest/api/user/current")
         if status not in (200, 401, 403, 404):
             return _untold(status, "the account")
@@ -305,7 +318,7 @@ class SignIns:
         if not listed:
             return NotPassed(NO_SPACE.format(host=host))
         also = f" It also reaches {_listed(others)}." if others else ""
-        return Found(account, scopes, _may(scopes) + also)
+        return Found(account, scopes, _may(scopes) + also, site_id)
 
     async def _signed_in(self, who: ServiceAccount) -> Token | NotPassed | TryLater:
         asked_at = self._db.clock()
@@ -347,6 +360,10 @@ class SignIns:
             return answer.status_code, await json_of(answer)
         finally:
             await answer.aclose()
+
+
+def _wiki(site_id: str) -> str:
+    return f"/ex/confluence/{site_id}/wiki"
 
 
 def _token(access: str, row: Mapping[str, Any]) -> Token:

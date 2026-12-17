@@ -1331,7 +1331,7 @@ async def build(settings: Settings) -> Services:
     live_check_daily = DailyLiveChecks(live_checks, live_check_rows, db.clock)
     # ADR 0067, sections 5 and 6: a run's first call, Run now before its start goes, and an
     # Approver's yes on a waiting run ask the live check of the record the run runs under.
-    run_start_checks = RunStartChecks(live_checks, live_check_rows, db.clock)
+    run_start_checks = RunStartChecks(live_checks, live_check_rows, db.clock, sign_ins=keys)
     node_calls.check_writes_with(run_start_checks)
     if starts is not None:
         starts.check_writes_with(run_start_checks)

@@ -94,7 +94,7 @@ class SystemNow:
     """The system Settings, Systems adds or fixes it as, or None when no Admin can there."""
     n8n_cant: str | None = None
     """What a version is told when one of n8n's own blocks calls the system and n8n never gets its
-    key (ADR 0078). None for a system n8n has a key for."""
+    key (ADR 0078). None for a system n8n has a key for, or would get one for."""
 
 
 class SystemsNow(Protocol):
@@ -320,16 +320,10 @@ def _other_repo(asked: str, now: str) -> bool:
     return asked.casefold() != now.casefold()
 
 
-NO_KEY_IN_N8N: Final = "n8n has no {name} key here. Our Read block reads {name}."
-"""For a system no key was added for and n8n never gets one (ADR 0078). Adding one wouldn't help
-n8n's own block, so the words don't ask for it."""
-
-
 def system_check(name: str, system: SystemNow) -> Check:
     """What one of n8n's own blocks gets from the system."""
     if system.n8n_cant is not None:
-        words = NO_KEY_IN_N8N.format(name=name) if system.state == "not_added" else system.n8n_cant
-        return Check("doesnt_fit", words, name, None, None, says_the_change=True)
+        return Check("doesnt_fit", system.n8n_cant, name, None, None, says_the_change=True)
     match system.state:
         case "working":
             return Check("passed", f"{name} is added and working", name, None, None)
@@ -353,8 +347,8 @@ async def checks_for(
     kept: Sequence[str] = (),
 ) -> tuple[Check, ...]:
     """Every check, each place looked up at once. `used` is the systems n8n's own blocks call,
-    which a place's line already covers for its own system. `kept` is the ones n8n never gets a
-    key for, where a place's line speaks only for our own block."""
+    which a place's line already covers for its own system. `kept` is the ones whose key
+    n8n may never get, where a place's line speaks only for our own block."""
     now = await systems.now()
     found = await asyncio.gather(*(_find(reach, place) for place in places))
     lines = [
@@ -362,7 +356,10 @@ async def checks_for(
     ]
     placed = {SYSTEM_OF[p.kind] for p in places}
     theirs = [n for n in used if n in now and n not in placed]
-    named = dict.fromkeys((*theirs, *(n for n in kept if n in now and now[n].n8n_cant is not None)))
+    # The settings' own Confluence has no id here, and says nothing of n8n's block.
+    cant = [n for n in kept if n in now and now[n].n8n_cant is not None]
+    signs_in = [n for n in kept if n in now and now[n].system_id is not None and n not in placed]
+    named = dict.fromkeys((*theirs, *cant, *signs_in))
     return (*lines, *(system_check(n, now[n]) for n in named))
 
 
