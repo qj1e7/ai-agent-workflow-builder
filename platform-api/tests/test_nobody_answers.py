@@ -13,7 +13,7 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.db import Database
-from platform_api.orchestration.nobody_answers import NobodyAnswers
+from platform_api.orchestration.nobody_answers import NobodyAnswers, OnlyAnAdmin
 from platform_api.orchestration.people_store import People
 from platform_api.shared import Role, SeedPerson, UserId
 from tests.conftest import PostgresUrls, truncate_all
@@ -86,6 +86,18 @@ async def test_it_starts_at_four_hours_with_no_backup_and_everyone_reads_it(lab:
 async def test_only_an_admin_changes_them(lab: Lab):
     refused = [await lab.mark("carol", "dan"), await lab.after("carol", "1_day")]
     assert [r.status_code for r in refused] == [403, 403]
+    view = await lab.view("alice")
+    assert (view["remind_after"], backups(view), await lab.history()) == ("4_hours", [], [])
+
+
+async def test_an_admin_whose_role_was_just_taken_away_changes_nothing(lab: Lab):
+    """Their request was let in with the role they had. The People list no longer has it."""
+    was_admin = replace(CAROL, roles=ALICE.roles)
+    said = [
+        await lab.settings.set_backup(was_admin, "dan", True),
+        await lab.settings.set_remind_after(was_admin, "1_day"),
+    ]
+    assert said == [OnlyAnAdmin(), OnlyAnAdmin()]
     view = await lab.view("alice")
     assert (view["remind_after"], backups(view), await lab.history()) == ("4_hours", [], [])
 
