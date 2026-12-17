@@ -187,5 +187,5 @@ async def old_traces_line(uow: UnitOfWork) -> tuple[bool, str]:
         return True, f"traces older than 60 days were deleted at {done.isoformat()}"
     return False, (
         f"traces older than 60 days were last deleted at {done.isoformat()}. It is tried once a "
-        "day, and platform-api's log says why it failed"
+        "day, and the log of platform-api says why it failed"
     )
