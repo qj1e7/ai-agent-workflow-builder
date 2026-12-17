@@ -83,8 +83,9 @@ describe('the steps right after this person decided, before the platform’s nex
 
 describe('what a decision posts', () => {
   it('sends the open step and the digest Bob is looking at, and a reason only with a decline', () => {
-    expect(decisionFor(BOB, APPROVE)).toEqual({ step: 0, verdict: 'approve', digest: BOB.digest })
-    expect(decisionFor(BOB, { verdict: 'decline', reason: 'Not this week' })).toEqual({ step: 0, verdict: 'decline', digest: BOB.digest, reason: 'Not this week' })
+    expect(decisionFor(BOB, APPROVE)).toEqual({ step: 0, verdict: 'approve', digest: BOB.digest, answered_in: 'app' })
+    expect(decisionFor(BOB, APPROVE, 'practice_drawer')).toMatchObject({ answered_in: 'practice_drawer' })
+    expect(decisionFor(BOB, { verdict: 'decline', reason: 'Not this week' })).toEqual({ step: 0, verdict: 'decline', digest: BOB.digest, answered_in: 'app', reason: 'Not this week' })
     expect(decisionFor(BOB, { verdict: 'decline', reason: null })).not.toHaveProperty('reason')
   })
 

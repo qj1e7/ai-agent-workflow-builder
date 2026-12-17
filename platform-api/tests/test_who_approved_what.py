@@ -312,6 +312,24 @@ async def test_each_of_a_step_s_two_approvers_is_a_row_with_their_own_comment(w:
     ]
 
 
+async def test_an_answer_on_the_page_and_one_in_the_practice_copy_of_teams_read_apart(w: Writes):
+    await people_in(w.h.db)
+    w.workflows.spec = replace(SPEC, approval_policy=TWO_STEPS)
+    await w.ask()
+    await w.decide(BOB)
+    approval = await w.approval_id()
+    [request] = await w.rows("SELECT digest FROM orchestration.approval_requests")
+    digest = Digest(request["digest"])
+    await w.orchestrator.decide(
+        approval, ERIN, 1, Verdict.APPROVE, digest, answered_in="practice_drawer"
+    )
+
+    assert (await download(w.h.db)).cells("Approver", "How it was answered") == [
+        ("1 of 2", IN_THE_APP),
+        ("2 of 2", "In the Teams practice copy"),
+    ]
+
+
 async def test_safety_a_run_s_request_nobody_answered_in_time_is_a_row(w: Writes):
     await people_in(w.h.db)
     await w.ask()

@@ -12,6 +12,7 @@ from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.decision_card import DecisionCard
 from platform_api.monitoring import CanRetry, what_happened
 from platform_api.orchestration.approvals import (
+    AnsweredIn,
     ApprovalRequest,
     Approved,
     Decision,
@@ -453,6 +454,11 @@ class DecisionIn(WireIn):
         description="Why the Approver declines, up to 200 characters. Optional, and only with "
         '"verdict": "decline". It is a note on the decline and decides nothing.',
     )
+    answered_in: AnsweredIn = Field(
+        default="app",
+        description="Where the person answered: the app, or the Teams practice copy. It is a note "
+        "for the record and decides nothing.",
+    )
 
     @model_validator(mode="after")
     def _a_reason_only_with_a_decline(self) -> Self:
@@ -869,7 +875,7 @@ async def decide(
     response: Response,
 ) -> DecisionOut | JSONResponse:
     result = await orchestrator.decide(
-        approval_id, principal, body.step, body.verdict, body.digest, body.reason
+        approval_id, principal, body.step, body.verdict, body.digest, body.reason, body.answered_in
     )
     match result:
         case Decided() as decided:

@@ -1830,6 +1830,13 @@
         "title": "AnswerView",
         "type": "object"
       },
+      "AnsweredIn": {
+        "enum": [
+          "app",
+          "practice_drawer"
+        ],
+        "type": "string"
+      },
       "Answers": {
         "additionalProperties": false,
         "properties": {
@@ -6124,6 +6131,11 @@
       "DecisionIn": {
         "additionalProperties": false,
         "properties": {
+          "answered_in": {
+            "$ref": "#/components/schemas/AnsweredIn",
+            "default": "app",
+            "description": "Where the person answered: the app, or the Teams practice copy. It is a note for the record and decides nothing."
+          },
           "digest": {
             "title": "Digest",
             "type": "string"

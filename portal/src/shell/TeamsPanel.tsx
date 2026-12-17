@@ -117,7 +117,7 @@ export function TeamsDecide({ approval, decision }: { approval: ApprovalView | u
 
 function DecideHere({ approvalId, me }: { approvalId: string; me: Me }) {
   const approval = useApproval(approvalId).data
-  const decision = useDecision(approval, partyOf(approval, me.id))
+  const decision = useDecision(approval, partyOf(approval, me.id), undefined, 'practice_drawer')
   return <TeamsDecide approval={approval} decision={decision} />
 }
 
