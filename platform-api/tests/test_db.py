@@ -13,7 +13,7 @@ def test_each_context_has_a_version_table_in_its_own_schema(postgres: PostgresUr
     with psycopg.connect(postgres.owner) as conn:
         for context, head in (
             ("builder", "0070"),
-            ("orchestration", "0066"),
+            ("orchestration", "0067"),
             ("monitoring", "0003"),
         ):
             table = sql.Identifier(context, "alembic_version")
