@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import Field, model_validator
 
-from platform_api.shared import sentence
+from platform_api.shared import sentence, shortened, shortened_apart
 from platform_api.wire import WireModel
 
 
@@ -115,13 +115,30 @@ _DRAWN_AS_NOTHING: Final = frozenset(
 def theirs(text: str) -> DecisionPiece:
     """Text code didn't write, or a sentence that holds some, as one short line. White space is
     one space, as a screen draws it. Characters that draw as nothing or turn the line around show
-    as `UNSEEN`, and a long text ends in an ellipsis, so neither reads as another name. A text
-    cut short carries all of it in `full`, for the approval page to show below the card.
+    as `UNSEEN`, and a long text ends in an ellipsis, so neither reads as another name. Any other
+    look-alike letter stays as it was typed. A text cut short keeps the host of an address whole
+    (`shortened`) and carries all of it in `full`, for the approval page to show below the card.
 
     Markdown stays as it was typed, because a card gives it no meaning. So the app must draw a
     piece as a text node, never as HTML or markdown. Teams reads basic markdown in its text
     fields, so there a piece that isn't ours may go only in a `TextRun`, with its links broken by
     `inert` (ADR 0036)."""
+    whole = _cleaned(text)
+    return _cut_from(whole, shortened(whole, THEIRS_LIMIT))
+
+
+def a_change(text: str) -> DecisionPiece:
+    """A line code wrote around a workflow's own names and values: `theirs`, with each address cut
+    on its own, so neither a long name nor the old address can push the new one off the card."""
+    whole = _cleaned(text)
+    return _cut_from(whole, shortened_apart(whole, THEIRS_LIMIT))
+
+
+def _cut_from(whole: str, shown: str) -> DecisionPiece:
+    return DecisionPiece(text=shown, ours=False, full=None if shown == whole else whole)
+
+
+def _cleaned(text: str) -> str:
     said: list[str] = []
     for c in " ".join(text.split()):
         if not _unseen(c):
@@ -130,10 +147,7 @@ def theirs(text: str) -> DecisionPiece:
             continue  # It only asks for the colour drawing of the same symbol.
         elif said[-1:] != [UNSEEN]:
             said.append(UNSEEN)
-    whole = "".join(said) or (UNSEEN if text else "")
-    if len(whole) <= THEIRS_LIMIT:
-        return DecisionPiece(text=whole, ours=False)
-    return DecisionPiece(text=whole[: THEIRS_LIMIT - 1].rstrip() + "…", ours=False, full=whole)
+    return "".join(said) or (UNSEEN if text else "")
 
 
 def _unseen(c: str) -> bool:

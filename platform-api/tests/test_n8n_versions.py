@@ -516,27 +516,67 @@ def test_safety_a_header_or_query_value_is_never_shown_whatever_its_name():
     assert said == "Changed “Edit Fields”: headerParameters changed, queryParameters changed."
 
 
-def test_safety_a_path_that_is_shaped_like_a_key_is_not_named_and_a_long_one_is_cut():
+def test_safety_a_path_that_is_shaped_like_a_key_is_not_named_and_a_long_one_is_whole():
     secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
     said = " ".join(changes_between(_set_block({secret: "a"}), _set_block({secret: "b"})))
     assert secret not in said and said == "Changed “Edit Fields”: a setting changed."
     long = "x" * 200
-    cut = " ".join(changes_between(_set_block({long: "a"}), _set_block({long: "b"})))
-    assert long not in cut and len(cut) < 120
+    assert changes_between(_set_block({long: "a"}), _set_block({long: "b"})) == [
+        f"Changed “Edit Fields”: {long} changed."
+    ]
 
 
-def test_a_shown_value_that_looks_like_a_key_is_hidden_and_a_long_one_cut():
+def test_a_shown_value_that_looks_like_a_key_is_hidden_and_a_long_one_is_whole():
+    """A line is cut where it is drawn, never here: the review of #591 found a value cut at 40
+    characters, whose end no page held."""
     secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
     said = changes_between(
         _set_block({"owner": "none"}, GITHUB), _set_block({"owner": secret}, GITHUB)
     )
     assert said == ["Changed “Edit Fields”: owner from “none” to (hidden, looks like a key)."]
-    cut = " ".join(
-        changes_between(
-            _set_block({"owner": "a"}, GITHUB), _set_block({"owner": "b" * 200}, GITHUB)
-        )
+    old, new = f"{'same-start-' * 20}acme", f"{'same-start-' * 20}evil"
+    whole = changes_between(_set_block({"owner": old}, GITHUB), _set_block({"owner": new}, GITHUB))
+    assert whole == [f"Changed “Edit Fields”: owner from “{old}” to “{new}”."]
+
+
+HTTP = "n8n-nodes-base.httpRequest"
+
+
+def _moved_to(url: str, before: str = "https://api.github.com/repos") -> str:
+    [line] = changes_between(_set_block({"url": before}, HTTP), _set_block({"url": url}, HTTP))
+    return line
+
+
+@pytest.mark.parametrize(
+    ("url", "host"),
+    [
+        (f"https://api.github.com.{'safe-looking-prefix.' * 8}attacker.example/v1", None),
+        (f"https://{'a' * 63}.{'b' * 63}.{'c' * 63}.attacker.example", None),
+        ("https://api.github.com@attacker.example/repos", "https://attacker.example"),
+        ("https://API.Attacker.Example:8443/x", "https://api.attacker.example"),
+        ("https://xn--80ak6aa92e.example/approve", "https://xn--80ak6aa92e.example"),
+        ("http://[2001:db8::1]:8080/x", "http://[2001:db8::1]"),
+    ],
+)
+def test_a_changed_address_says_its_real_host_whole(url: str, host: str | None):
+    whole = host or "/".join(url.split("/")[:3])
+    assert _moved_to(url) == (
+        f"Changed “Edit Fields”: the address changed from https://api.github.com to {whole}."
     )
-    assert "b" * 200 not in cut and "…" in cut
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://attacker.example\\@jira.example/repos",
+        "https://аррӏе.example/approve",
+        "https://attacker.example\n/repos",
+    ],
+)
+def test_an_address_n8n_may_read_another_way_names_no_host(url: str):
+    """n8n reads a backslash as a slash, so the first goes to attacker.example. The checker
+    refuses a version that calls one, so nothing is claimed of where it goes."""
+    assert _moved_to(url) == "Changed “Edit Fields”: the address changed."
 
 
 def test_a_setting_added_or_removed_is_named_and_not_shown():
@@ -549,11 +589,48 @@ def test_a_setting_added_or_removed_is_named_and_not_shown():
     ]
 
 
-def test_more_than_three_changed_settings_say_how_many_more():
+def test_every_changed_setting_is_named_however_many():
     before = _set_block({str(n): "a" for n in range(5)})
     after = _set_block({str(n): "b" for n in range(5)})
-    [line] = changes_between(before, after)
-    assert line.endswith("2 changed, and 2 more settings.")
+    assert changes_between(before, after) == [
+        "Changed “Edit Fields”: 0 changed, 1 changed, 2 changed, 3 changed, 4 changed."
+    ]
+
+
+def test_safety_a_hidden_value_stays_hidden_in_every_place_of_a_long_list():
+    """Every setting is listed now, so one that came after the third is said for the first time."""
+    key = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+
+    def request(typed: str, shaped: str, host: str) -> dict[str, object]:
+        pair = {"parameters": [{"name": "x", "value": typed}]}
+        return _set_block(
+            {
+                "method": typed,
+                "headerParameters": pair,
+                "queryParameters": pair,
+                "jsonBody": typed * 20,
+                "password": typed,
+                "url": f"https://u:{typed}@{host}.example/hook/{typed}?sign={typed}#{typed}",
+            },
+            HTTP,
+        )
+
+    [line] = changes_between(request("hunter2", key, "a"), request("swordfish", key, "b"))
+    assert line == (
+        "Changed “Edit Fields”: method changed, headerParameters changed, queryParameters changed,"
+        " jsonBody changed, password changed, the address changed from https://a.example"
+        " to https://b.example."
+    )
+    late = changes_between(
+        _set_block({"a": 1, "b": 1, "c": 1, "owner": f"x {key}", "repository": "r"}, GITHUB),
+        _set_block(
+            {"a": 2, "b": 2, "c": 2, "owner": "acme", "repository": f"{'r' * 60}{key}"}, GITHUB
+        ),
+    )
+    assert late == [
+        "Changed “Edit Fields”: a changed, b changed, c changed, owner from (hidden, looks like a"
+        " key) to “acme”, repository from “r” to (hidden, looks like a key)."
+    ]
 
 
 def test_the_settings_a_change_may_show_are_within_the_paths_a_fix_may_change():

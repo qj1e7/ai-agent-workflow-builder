@@ -40,7 +40,8 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.run_decision import run_card
 from platform_api.orchestration.runs import Counted
-from platform_api.shared import UserId
+from platform_api.orchestration.teams import inert
+from platform_api.shared import UserId, shortened_apart
 
 KINDS = ("draft", "change", "fix", "again", "run")
 BOB, DAN = UserId("bob"), UserId("dan")
@@ -613,6 +614,82 @@ def test_a_whole_text_is_cleaned_the_way_the_shown_part_is():
 def test_a_text_that_was_not_cut_says_nothing_more(raw: str):
     assert theirs(raw).full is None
     assert theirs(raw).model_dump(mode="json") == {"text": raw, "ours": False}
+
+
+HOST = f"api.github.com.{'safe-looking-prefix.' * 11}attacker.example"
+"""As long as a host gets, so its real end is far from its start."""
+
+
+def changed_to(said: str) -> DecisionCard:
+    """The card of a change and of a fix that both say this line."""
+    facts, asked = DEPLOYS["change.waiting"]
+    assert facts.change is not None
+    change = facts.change.model_copy(update={"changes": [said]})
+    return deploy_card(facts.model_copy(update={"change": change}), asked)
+
+
+@pytest.mark.parametrize("name", ["Read", "Read " + "every release " * 60])
+def test_a_changed_address_is_on_the_card_whole_however_long_the_rest(name: str):
+    """The review of #591: a cut value showed "https://api.github.com.safe-looking-prefix.atta…"."""
+    rest = ", ".join(f"setting{n} changed" for n in range(60))
+    said = f"Changed “{name}”: the address changed from https://{HOST} to https://x{HOST}, {rest}."
+    [[piece]] = [
+        line for row in changed_to(said).rows if row.about == "changed" for line in row.lines
+    ]
+    assert f"https://{HOST} to https://x{HOST}, " in piece.text
+    assert piece.full == " ".join(said.split()) and not piece.ours
+    assert piece.text.endswith("…") and len(piece.text) < 1200
+
+
+def test_a_change_that_fits_carries_nothing_more():
+    said = "Changed “Read”: the address changed from https://a.example to https://b.example."
+    [[piece]] = [
+        line for row in changed_to(said).rows if row.about == "changed" for line in row.lines
+    ]
+    assert piece.model_dump(mode="json") == {"text": said, "ours": False}
+
+
+@pytest.mark.parametrize(
+    ("raw", "shown"),
+    [
+        (f"https://jira.example/{'p' * 400}", f"https://jira.example/{'p' * 278}…"),
+        (f"https://{HOST}/{'p' * 400}", f"https://{HOST}/{'p' * (290 - len(HOST))}…"),
+        (f"https://jira.example:{'u' * 400}@attacker.example/x", "https://…@attacker.example/…"),
+        (f"https://{'u' * 400}@attacker.example", "https://…@attacker.example"),
+        (f"{'n' * 280} https://jira.example.attacker.example/x", f"{'n' * 280}…"),
+        (
+            f"{'n' * 270} https://jira.example {'n' * 40}",
+            f"{'n' * 270} https://jira.example {'n' * 7}…",
+        ),
+        (f"{'n' * 277} https://jira.example {'n' * 40}", f"{'n' * 277} https://jira.example …"),
+        (f"https://{'h' * 400}/x", "…"),
+    ],
+    ids=["path", "long host", "user", "user, no path", "late", "early", "just fits", "no host"],
+)
+def test_a_cut_text_never_shows_a_part_of_a_host(raw: str, shown: str):
+    piece = theirs(raw)
+    assert (piece.text, piece.full) == (shown, raw)
+    assert len(piece.text) <= 300
+
+
+def test_a_line_cut_to_any_room_shows_each_host_whole_or_not_at_all():
+    """A Teams card's room is small, and `inert` breaks an address's dots before the cut."""
+    moved = "from https://a.example to https://a.example.attacker.example"
+    raw = f"Changed “Read”: the address changed {moved}, x."
+    for text, hosts in (
+        (raw, {"a.example", "a.example.attacker.example,"}),
+        (inert(raw), {"a[.]example", "a[.]example[.]attacker[.]example,"}),
+    ):
+        for room in range(1, len(text) + 1):
+            said = shortened_apart(text, 300, room)
+            assert len(said) <= room and (said == text or said.endswith("…"))
+            assert set(re.findall(r"//([^\s…]*)", said)) <= hosts, said
+            assert not re.search(r"example,?…", said), "a whole host never reads as cut"
+
+
+def test_a_host_in_look_alike_letters_shows_as_typed_and_one_with_unseen_marks_shows_them():
+    assert theirs("https://аррӏе.example/x").text == "https://аррӏе.example/x"
+    assert theirs("https://jira\u200b.example/x").text == "https://jira\ufffd.example/x"
 
 
 def test_pieces_that_become_one_keep_all_of_both():

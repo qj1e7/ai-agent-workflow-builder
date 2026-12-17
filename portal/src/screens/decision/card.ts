@@ -25,3 +25,16 @@ export function cutTexts(card: DecisionCard): readonly CutText[] {
   ]
   return lines.flatMap(({ label, line }) => line.flatMap(({ full }) => (typeof full === 'string' ? [{ label, text: full }] : [])))
 }
+
+/** One thing the card doesn't show whole, and where on the page the rest is. */
+export interface MoreBelow {
+  readonly said: string
+  /** The link's words. */
+  readonly read: string
+  readonly id: string
+}
+
+/** The heading over each text the card cut short. A page draws one card, so it has one. */
+export const IN_FULL_ID = 'in-full'
+
+export const cutBelow = (card: DecisionCard): readonly MoreBelow[] => (cutTexts(card).length > 0 ? [{ said: 'Part of this is cut short.', read: 'Read it whole below', id: IN_FULL_ID }] : [])

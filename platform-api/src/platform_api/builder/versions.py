@@ -12,7 +12,6 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Literal, cast
-from urllib.parse import urlsplit
 
 from platform_api.builder.layout import (
     CRON_DAYS,
@@ -42,6 +41,7 @@ from platform_api.orchestration import (
     Grade,
     Schedule,
     Unreadable,
+    address_host,
     block_id,
     free_name,
     named_as_n8n_holds_them,
@@ -712,10 +712,6 @@ def runs_as(base: Mapping[str, Any], copy: Mapping[str, Any]) -> bool:
     return same_name and changes_between(base, copy) == [NO_CHANGE]
 
 
-SETTINGS_SHOWN: Final = 3
-VALUE_SHOWN: Final = 40
-PATH_SHOWN: Final = 50
-"""A value or a path longer than this is cut."""
 SHOWN_SETTINGS: Final[Mapping[str, frozenset[str]]] = {
     "CUSTOM.wabRead": frozenset({"place"}),
     "CUSTOM.wabProposeChange": frozenset({"place"}),
@@ -725,7 +721,7 @@ SHOWN_SETTINGS: Final[Mapping[str, frozenset[str]]] = {
 }
 """The only settings whose old and new value a change line shows, by block type: names and places
 that are never secret by design (a repository, where our block reads or proposes, how our block
-tells) and an address, which shows only its scheme, host and path. A path allows what is under
+tells) and an address, which shows only its scheme and host. A path allows what is under
 it. Every other setting is named and never shown: a Set value, a condition operand, a query
 parameter, a header, a password, a title or a message may hold what a person typed, and a secret
 with it. A test holds this within the paths a fix may change (fixing/scope.py MAY_CHANGE)."""
@@ -749,10 +745,6 @@ def leaves(value: object, path: str = "") -> dict[str, object]:
             return {path: value} if path else {}
 
 
-def cut(words: str, limit: int) -> str:
-    return words if len(words) <= limit else f"{words[: limit - 1]}…"
-
-
 def may_show(kind: str, path: str) -> bool:
     flat = re.sub(r"\[\d+\]", "[]", path)
     return any(
@@ -766,23 +758,21 @@ def _setting_name(path: str, shown: bool) -> str:
     top of it, since a path below a setting can hold anything a person typed. Never a name
     shaped like a key."""
     named = path if shown else re.split(r"[.\[]", path, maxsplit=1)[0]
-    return "a setting" if shaped_like_a_key(named) or not named else cut(named, PATH_SHOWN)
+    return "a setting" if shaped_like_a_key(named) or not named else named
 
 
 def host_of(value: object) -> str | None:
-    """An address as its scheme and host, with no user, port, path, query or fragment: a webhook
-    address holds its secret in the path. None for one that isn't a plain address, such as an
-    expression."""
+    """An address as its scheme and its whole host, with no user, port, path, query or fragment: a
+    webhook address holds its secret in the path. None for one that isn't a plain address, such as
+    an expression, and for one n8n may read another way, such as a host with a letter that only
+    looks like ours. A host written as xn-- shows so, which is the name it really has."""
     if not isinstance(value, str) or value.startswith("="):
         return None
-    try:
-        parts = urlsplit(value)
-        host = parts.hostname
-    except ValueError:
+    scheme, marked, _ = value.strip().partition("://")
+    host = address_host(value)
+    if not marked or scheme.lower() not in ("http", "https") or host is None:
         return None
-    if parts.scheme not in ("http", "https") or not host:
-        return None
-    return f"{parts.scheme}://{cut(host, VALUE_SHOWN)}"
+    return f"{scheme.lower()}://{f'[{host}]' if ':' in host else host}"
 
 
 def _address_words(old: object, new: object) -> str:
@@ -804,7 +794,7 @@ def shown_value(path: str, value: object) -> str | None:
         case int() | float():
             return str(value)
         case str():
-            return f"“{cut(value, VALUE_SHOWN)}”"
+            return f"“{value}”"
         case _:
             return None
 
@@ -835,7 +825,7 @@ def _field_name(field: Mapping[str, object]) -> str | None:
     named = field.get("name")
     if not isinstance(named, str) or not named or shaped_like_a_key(named):
         return None
-    return f"“{cut(named, PATH_SHOWN)}”"
+    return f"“{named}”"
 
 
 def _field_words(was: Mapping[str, object], now: Mapping[str, object]) -> list[str]:
@@ -882,10 +872,10 @@ TELL_TYPE: Final = "CUSTOM.wabTell"
 
 
 def changed_words(name: str, was: Block, now: Block) -> str:
-    """A block's changed settings by name. The old and new value come only for a setting a
-    change may show (`SHOWN_SETTINGS`). A Set block's fields are named one by one. A note is
-    words for people, so its change is said in one line. A block of another kind has no
-    settings to compare."""
+    """Every changed setting of a block by name, whole: what draws the line cuts it. The old and
+    new value come only for a setting a change may show (`SHOWN_SETTINGS`). A Set block's fields
+    are named one by one. A note is words for people, so its change is said in one line. A block
+    of another kind has no settings to compare."""
     if was.type != now.type:
         return f"Changed “{name}”."
     if now.type == NOTE_TYPE:
@@ -923,10 +913,6 @@ def changed_words(name: str, was: Block, now: Block) -> str:
             parts.append(f"{_setting_name(path, True)} from {before} to {after}")
         else:
             parts.append(f"{_setting_name(path, True)} changed")
-    extra = len(parts) - SETTINGS_SHOWN
-    parts = parts[:SETTINGS_SHOWN]
-    if extra > 0:
-        parts.append(f"and {extra} more settings")
     return f"Changed “{name}”: {', '.join(parts)}." if parts else f"Changed “{name}”."
 
 

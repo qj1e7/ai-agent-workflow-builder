@@ -150,6 +150,8 @@ function Item({ item, number, names }: { item: ReadItemView; number: number; nam
   )
 }
 
+export const WHAT_IT_READ_ID = 'ask-what-read'
+
 /**
  * What the run read, in full, with the line that says approving passes it on unchanged. Show field names puts each field's own
  * name under its plain label, a press away for the keyboard and touch as well as the mouse (the Fable review of the rows, minor 5).
@@ -159,8 +161,10 @@ export function WhatItRead({ items, namesShown = false }: { items: readonly Read
   const [names, setNames] = useState(namesShown)
   if (items.length === 0) return null
   return (
-    <section className={styles['ask']} aria-labelledby="ask-what-read">
-      <h3 id="ask-what-read">What the run read</h3>
+    <section className={styles['ask']} aria-labelledby={WHAT_IT_READ_ID}>
+      <h3 id={WHAT_IT_READ_ID} tabIndex={-1}>
+        What the run read
+      </h3>
       {anyOwnName(items) ? (
         <p>
           <button type="button" className={styles['names']} onClick={() => setNames((shown) => !shown)}>

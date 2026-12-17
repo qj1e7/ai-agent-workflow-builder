@@ -2,6 +2,7 @@
 order, short enough for Teams, and with text we didn't write kept harmless."""
 
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import fields, replace
 from typing import Any
@@ -243,6 +244,36 @@ def test_a_long_piece_never_hides_the_next_one():
     card = deploy_card(facts.model_copy(update={"systems": [long]}), asked)
     said = shown(decision_message(notice(card)))
     assert said[said.index("Systems") + 1].endswith("y… as ops.")
+
+
+LOOKS_SAFE = f"api.github.com.{'safe-looking-prefix.' * 11}attacker.example"
+
+
+def changed_in(*said: str) -> DecisionCard:
+    facts, asked = DEPLOYS["change.waiting"]
+    assert facts.change is not None
+    change = facts.change.model_copy(update={"changes": [*said]})
+    return deploy_card(facts.model_copy(update={"change": change}), asked)
+
+
+@pytest.mark.parametrize("more", [0, 40], ids=["alone", "in a card too long for Teams"])
+def test_a_cut_change_never_shows_a_part_of_a_host(more: int):
+    moved = f"the address changed from https://{LOOKS_SAFE} to https://x{LOOKS_SAFE}"
+    others = [f"Changed “{'\U0001f600' * 280} {n}”: {moved}." for n in range(more)]
+    drawn = decision_message(notice(changed_in(f"Changed “Read”: {moved}.", *others)))
+    assert posted_size(drawn) < TEAMS_MESSAGE_LIMIT
+    said = " ".join(one for one in shown(drawn) if one.startswith("Changed"))
+    for host in re.findall(r"https://(\S*)", said):
+        assert host.rstrip(".").endswith(LOOKS_SAFE), host
+    if more == 0:
+        assert said.endswith(f"{moved}.")
+
+
+def test_a_card_with_a_cut_line_says_where_the_whole_is_and_one_without_says_nothing():
+    cut_short = "Part of this is cut short. Open the request to read it whole."
+    long = changed_in(f"Changed “{'Read ' * 100}”: place changed.")
+    for card, times in ((long, 1), (changed_in("Added “Read”."), 0)):
+        assert shown(decision_message(notice(card))).count(cut_short) == times
 
 
 # Text we didn't write stays data

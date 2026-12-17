@@ -112,6 +112,71 @@ test('DECISION-CARD: someone who can’t decide reads the same card, with why in
   await expect(declineButton(page)).toHaveCount(0)
 })
 
+for (const verdict of ['approve', 'decline'] as const) {
+  test(`DECISION-CARD: ${verdict} sends the digest of the card on the screen, also once the platform holds a newer one`, async ({ page }) => {
+    const digestOf = (which: string) => `sha256:${which.repeat(64)}`
+    let held = digestOf('a')
+    const platform = await mockPlatform(page, 'draft', { card: cardOf('draft', 'waiting'), state: 'waiting' }, (view) => ({ ...view, digest: held }))
+    await opened(page, 'draft')
+    held = digestOf('b')
+    if (verdict === 'approve') await approveButton(page).click()
+    else {
+      await declineButton(page).click()
+      await theCard(page).getByRole('list', { name: 'Reasons' }).getByRole('button').first().click()
+      await declineButton(page).click()
+    }
+    await expect.poll(() => platform.sent.map(({ verdict: sent, digest }) => [sent, digest])).toEqual([[verdict, digestOf('a')]])
+  })
+}
+
+/** A change as platform-api writes its card: the long name is cut alone, and each address keeps its real host. */
+const REAL_HOST = `api.github.com.${'safe-looking-prefix.'.repeat(11)}attacker.example`
+const NAME = 'Read every release of every project the team follows '.repeat(8).trim()
+const MOVED = `the address changed from https://api.github.com to https://${REAL_HOST}`
+const WHOLE = `Changed “${NAME}”: ${MOVED}, method changed, headerParameters changed, queryParameters changed.`
+const LONG_CHANGE = { text: `${WHOLE.slice(0, 299).trimEnd()}… ${MOVED.slice(MOVED.indexOf('https'))}, method changed, headerParameters changed, queryParameters changed.`, ours: false, full: WHOLE }
+
+test('DECISION-CARD: a change the card cut says so above the buttons, and its link leads to the whole of it', async ({ page }) => {
+  const base = cardOf('change', 'waiting')
+  const card: Card = { ...base, rows: base.rows.map((row) => (row.about === 'changed' ? { ...row, lines: [[LONG_CHANGE]] } : row)) }
+  await mockPlatform(page, 'change', { card, state: 'waiting' })
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 })
+    await opened(page, 'change')
+    await expectWholeCard(page, card)
+    const note = theCard(page).locator('[data-more-to-read]')
+    await expect(note).toHaveText('Part of this is cut short. Read it whole below')
+    const [above, button] = [await note.boundingBox(), await approveButton(page).boundingBox()]
+    expect((above?.y ?? 0) + (above?.height ?? 0), 'the line sits above Approve').toBeLessThanOrEqual(button?.y ?? 0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `nothing scrolls sideways at ${width}`).toBe(0)
+    await shot(page, `change.cut.${width}`)
+    await note.getByRole('link').press('Enter')
+    await expect(page.getByRole('heading', { name: 'In full' })).toBeFocused()
+    await expect(page.locator('[data-in-full] dd')).toHaveText(WHOLE)
+    await expect(page.locator('[data-in-full] dd')).toBeInViewport()
+  }
+  await expectAccessible(page, path.join(OUT, 'axe'), 'decision-card-change-cut')
+})
+
+test('DECISION-CARD: a run that read more than its card lists says so above the buttons, and one that shows it all says nothing', async ({ page }) => {
+  const card = cardOf('run', 'one-of-two')
+  await mockPlatform(page, 'run', { card, state: 'one-of-two' })
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 })
+    await opened(page, 'run')
+    const note = theCard(page).locator('[data-more-to-read]')
+    await expect(note).toHaveText('The card shows only part of what the run read. Read each item in full below')
+    await shot(page, `run.more-items.${width}`)
+    await note.getByRole('link').click()
+    await expect(page.getByRole('heading', { name: 'What the run read' })).toBeFocused()
+  }
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await mockPlatform(page, 'run', { card: cardOf('run', 'waiting'), state: 'waiting' })
+  await opened(page, 'run')
+  await expect(approveButton(page)).toBeVisible()
+  await expect(theCard(page).locator('[data-more-to-read]')).toHaveCount(0)
+})
+
 test('DECISION-CARD: text we didn’t write stays text, and one the card cut is whole below it', async ({ page }) => {
   const odd = '<img src=x onerror="document.title=\'owned\'"> **bold** [a link](https://evil.example)'
   const same = `${odd} ${'and one more reason to read all of it, '.repeat(12)}`
@@ -122,7 +187,7 @@ test('DECISION-CARD: text we didn’t write stays text, and one the card cut is 
   await mockPlatform(page, 'draft', { card, state: 'waiting' })
   await opened(page, 'draft')
   await expectWholeCard(page, card)
-  await expect(theCard(page).locator('img, a, strong, em')).toHaveCount(0)
+  await expect(theCard(page).locator('dl').locator('img, a, strong, em')).toHaveCount(0)
   await expect(page.locator('[data-in-full] dd'), 'two texts that start alike each show their own end').toHaveText([reads, deletes])
   await shot(page, 'draft.in-full.1440')
 })

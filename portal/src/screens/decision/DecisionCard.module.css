@@ -108,6 +108,10 @@
   border-top: 1px solid var(--line);
 }
 
+.below {
+  color: var(--text-2);
+}
+
 .foot:empty {
   display: none;
 }

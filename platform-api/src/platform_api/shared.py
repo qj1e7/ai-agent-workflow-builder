@@ -79,6 +79,55 @@ def sentence(text: str) -> str:
     return text if text.endswith((".", "!", "?", "…")) else f"{text}."
 
 
+_ADDRESS = re.compile(
+    r"(?P<scheme>[a-z][a-z0-9+.-]{0,20}(?::|\[:\])//)(?P<user>[^\s/\\?#]*@)?(?P<host>[^\s/\\?#@]*)",
+    re.IGNORECASE,
+)
+"""An address up to the end of its host, also as a Teams card breaks it (`teams.inert`). What comes
+before the last @ is a user, never the host."""
+
+
+def shortened(text: str, limit: int) -> str:
+    """text in at most `limit` characters, ending in "…" when it was cut. An address in it keeps its
+    whole host or is left out, since the start of a host names another place: only the end of
+    api.github.com.attacker.example says whose it is. A user before an @ is left out first."""
+    if len(text) <= limit:
+        return text
+    kept = limit - 1
+    for address in _ADDRESS.finditer(text):
+        if address.start() >= kept:
+            break
+        if address.end() < kept:
+            continue
+        rest = "/…" if address.end() < len(text) else ""
+        real = f"{text[: address.start()]}{address['scheme']}…@{address['host']}{rest}"
+        if address["user"] and len(real) <= limit:
+            return real
+        kept = address.start()
+        break
+    stem = text[:kept].rstrip()
+    if stem.endswith("…"):
+        return stem
+    # A space keeps a whole host from reading as one that was cut.
+    whole_host = any(address.end() == len(stem) for address in _ADDRESS.finditer(stem))
+    return f"{stem}{' ' if whole_host else ''}…"
+
+
+def shortened_apart(text: str, each: int, room: int | None = None) -> str:
+    """text with each address, and each stretch between two, cut alone at `each` characters, so a
+    long name never hides the address after it. The whole is then cut at `room`, if there is one.
+    An address gets twice as much, as breaking its dots for Teams makes it longer."""
+    said, at = "", 0
+    for address in [*_ADDRESS.finditer(text), None]:
+        start, end = (len(text), len(text)) if address is None else address.span()
+        between = shortened(text[at:start], each)
+        if address is not None and between.endswith("…") and text[at:start] != between:
+            between += " "
+        said += between + shortened(text[start:end], 2 * each)
+        at = end
+    return said if room is None else shortened(said, room)
+
+
 def listed(items: Sequence[str]) -> str:
     """Items as English reads them: "a", "a and b", "a, b and c"."""
     if len(items) <= 1:

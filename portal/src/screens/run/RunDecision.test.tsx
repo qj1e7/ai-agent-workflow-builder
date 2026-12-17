@@ -80,6 +80,29 @@ describe('the run page’s decision, for an Approver while it waits', () => {
     expect(html.match(/class="[^"]*primary/g)).toHaveLength(1)
   })
 
+  const read = (count: number) => Array.from({ length: count }, (_, at) => ({ fields: [{ label: 'Repo', name: 'repo', value: `acme/${at}`, kind: 'text' as const, as_written: false, parts: [] }] }))
+  const withRows = (over: Partial<ApprovalView>, ...rows: DecisionCard['rows']): ApprovalView => ({ ...BOB, ...over, card: { ...BOB.card, rows } })
+  const itemRow = (...lines: string[]): DecisionCard['rows'][number] => ({ about: 'read', label: 'What the run read', lines: [[{ text: 'Items. ', ours: true }], ...lines.map((said) => [{ text: said, ours: false }])] })
+
+  it('says nothing about more to read while the card shows all of it', () => {
+    expect(text(html)).not.toMatch(/cut short|The card shows/)
+    expect(text(draw(withRows({ read: read(2) }, itemRow('Repo: acme/0', 'Repo: acme/1'))))).not.toMatch(/cut short|The card shows/)
+  })
+
+  it.each<[string, ApprovalView, string, string]>([
+    ['items past the ones on the card', withRows({ read: read(5) }, itemRow('Repo: acme/0', 'Repo: acme/1', 'Repo: acme/2')), 'The card shows only part of what the run read. Read each item in full below', 'ask-what-read'],
+    ['an item’s value cut short', withRows({ read: read(1) }, itemRow('Repo: acme…')), 'The card shows only part of what the run read. Read each item in full below', 'ask-what-read'],
+    ['an item’s fields past the eighth', withRows({ read: read(1) }, itemRow('Repo: acme/0 · and 2 more')), 'The card shows only part of what the run read. Read each item in full below', 'ask-what-read'],
+    ['a ticket’s title cut short', withRows({}, { about: 'happens', label: 'Changes', lines: [[{ text: 'Create Jira ticket in MOCK: Upgrade…', ours: false }]] }), 'A change is cut short. Read each change in full below', 'each-change'],
+    ['a long name', withRows({}, { about: 'asked_by', label: 'Asked by', lines: [[{ text: 'Ann…', ours: false, full: 'Ann Lee' }]] }), 'Part of this is cut short. Read it whole below', 'in-full'],
+  ])('says above the buttons, with a link, that there is more below: %s', (_what, approval, said, target) => {
+    const drawn = draw(approval)
+    expect(text(drawn)).toContain(said)
+    expect(text(drawn).indexOf(said)).toBeLessThan(text(drawn).indexOf('Approve Decline'))
+    expect(drawn).toContain(`href="#${target}"`)
+    expect(drawn).toContain(`id="${target}"`)
+  })
+
   it('opens the whole ticket, exactly as it will be written, behind Show full text', () => {
     expect(html).toMatch(/<details[^>]*>[\s\S]*Show full text[\s\S]*<\/details>/)
     const full = text(html)
@@ -282,7 +305,7 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
   it('draws values as plain text, never as links or markup', () => {
     const odd: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'note', label: 'Note', value: '<a href="https://x.example">go</a> https://y.example', kind: 'text', parts: [], as_written: false }] }] }
     const drawn = draw(odd, { found: null, me: 'erin' })
-    expect(drawn).not.toContain('<a href')
+    expect([...drawn.matchAll(/<a\b[^>]*>/g)].map(([tag]) => tag), 'only our own link to what the run read').toEqual(['<a href="#ask-what-read">'])
     expect(drawn).toContain('&lt;a href=')
   })
 

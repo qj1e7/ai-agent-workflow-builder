@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import type { ApprovalActionView, ApprovalView } from '../../api/types'
+import type { ApprovalActionView, ApprovalView, DecisionPiece } from '../../api/types'
 import { DecisionCard } from '../decision/DecisionCard'
+import { cutBelow, type MoreBelow } from '../decision/card'
 import { InFull } from '../decision/InFull'
-import { AskDetails } from './ApprovalAsk'
+import { MoreToRead } from '../decision/MoreToRead'
+import { AskDetails, WHAT_IT_READ_ID } from './ApprovalAsk'
 import { Change, DecideActions } from './ApprovalGate'
 import { canDecideNow, type Decision } from './decision'
 import { noticeLine, previewOf, whyNotYou } from './happened'
@@ -13,12 +15,12 @@ import styles from './RunDecision.module.css'
 import panels from './panels.module.css'
 
 /** One write as a small preview: its title, a one-line gist of its text, and the whole of it, exactly as it will be written, behind "Show full text". */
-function Ticket({ action }: { action: ApprovalActionView }) {
+function Ticket({ action, id }: { action: ApprovalActionView; id: string | undefined }) {
   const { title, gist } = previewOf(action)
   const [open, setOpen] = useState(false)
   return (
     <details className={styles['ticket']} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>
+      <summary id={id}>
         <span className={styles['preview']}>
           <b>{title}</b>
           {gist ? <span className={styles['gist']}>{gist}</span> : null}
@@ -30,6 +32,22 @@ function Ticket({ action }: { action: ApprovalActionView }) {
       </div>
     </details>
   )
+}
+
+const FIRST_CHANGE_ID = 'each-change'
+
+/** What platform-api shortens before the card: a ticket's title, the end of an item's value, or an item's fields past the eighth. `full` marks what the card cut itself. */
+const isShortened = ({ text, full }: DecisionPiece): boolean => typeof full !== 'string' && (text.includes('…') || /· and \d+ more$/.test(text))
+
+/** What this request holds that its card shows only in part, each with its place on the page. */
+function moreBelow({ actions, card, read }: ApprovalView): readonly MoreBelow[] {
+  const theirs = (about: 'happens' | 'read') => card.rows.filter((row) => row.about === about).flatMap((row) => row.lines.flatMap((line) => line.filter((piece) => !piece.ours)))
+  const items = theirs('read')
+  return [
+    ...cutBelow(card),
+    ...(actions.length > 0 && theirs('happens').some(isShortened) ? [{ said: 'A change is cut short.', read: 'Read each change in full below', id: FIRST_CHANGE_ID }] : []),
+    ...(read.length > items.length || items.some(isShortened) ? [{ said: 'The card shows only part of what the run read.', read: 'Read each item in full below', id: WHAT_IT_READ_ID }] : []),
+  ]
 }
 
 export interface RunDecisionProps {
@@ -72,6 +90,7 @@ export function RunDecision({ approval, found, decision, reasons, requester, que
           </p>
         ) : null}
         {why ? <p>{why}</p> : null}
+        {canDecide ? <MoreToRead parts={moreBelow(approval)} /> : null}
         {canDecide ? (
           <div className={styles['choices']}>
             <DecideActions decision={decision} reasons={reasons} requester={requester} questions={questions} thread={thread} />
@@ -82,7 +101,7 @@ export function RunDecision({ approval, found, decision, reasons, requester, que
       <QuestionThread approval={approval} me={me} nameOf={nameOf} answer={questions.answer} heading={thread} level={3} />
       {found ? <p className={styles['found']}>{found}</p> : null}
       {approval.actions.map((action, index) => (
-        <Ticket key={index} action={action} />
+        <Ticket key={index} action={action} id={index === 0 ? FIRST_CHANGE_ID : undefined} />
       ))}
       {/* Approving passes the items on with a proposal too, so the Approver sees them either way. */}
       <AskDetails approval={approval} />

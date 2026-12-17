@@ -119,6 +119,18 @@ describe('the deploy approval page an Approver reads', () => {
     for (const folded of ['What it reads and changes', 'Settings', 'What the platform added and checked']) expect(shown.indexOf(folded)).toBeGreaterThan(shown.indexOf('Details'))
   })
 
+  it('says above the buttons that part of the card is cut short, with a link to all of it, and says nothing when all is shown', () => {
+    const whole = 'Changed “Read”: the address changed from https://a.example to https://b.example. '.repeat(5)
+    const rows = view.card.rows.map((row) => (row.about === 'changed' ? { ...row, lines: [[{ text: `${whole.slice(0, 299)}…`, ours: false, full: whole }]] } : row))
+    const html = draw({ ...view, card: { ...view.card, rows } }, null)
+    const said = text(html)
+    expect(said).toContain('Part of this is cut short. Read it whole below Approve and deploy')
+    expect(html).toContain('href="#in-full"')
+    expect(html).toMatch(/<h2 id="in-full"[^>]*>In full/)
+    expect(shown).not.toContain('cut short')
+    expect(text(draw({ ...view, card: { ...view.card, rows }, you_can_decide: false, why_not: 'You asked for it.' }, null))).not.toContain('cut short')
+  })
+
   it('says nothing the card says a second time, and never the AI’s words as its own', () => {
     expect(shown.split('Waiting for approval')).toHaveLength(2)
     expect(shown).not.toMatch(/needs your approval|What looks risky|from Carol’s draft|Ends /)

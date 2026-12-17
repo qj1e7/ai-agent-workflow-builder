@@ -12,9 +12,10 @@ import { CardFold } from '../../ui/Card'
 import { cx } from '../../ui/cx'
 import { useFromChat } from '../../ui/fromChat'
 import { IconChevronLeft } from '../../ui/icons'
-import { cutTexts, pressedLate } from '../decision/card'
+import { cutBelow, cutTexts, pressedLate } from '../decision/card'
 import { DecisionCard, Line } from '../decision/DecisionCard'
 import { InFull } from '../decision/InFull'
+import { MoreToRead } from '../decision/MoreToRead'
 import { Checks, NamesAsText, Settings, Touches } from '../explain/Report'
 import { useFocusAfter } from '../run/questions'
 import { renewedWords } from '../settings/systems'
@@ -243,6 +244,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
                   {late ? <Line line={late} /> : words(decide.error)}
                 </p>
               ) : null}
+              {waiting && view.you_can_decide ? <MoreToRead parts={cutBelow(card)} /> : null}
               {waiting ? view.you_can_decide ? <Decide view={view} pending={decide.isPending} send={send} /> : <p className={styles['stand']}>{view.why_not}</p> : <After view={view} />}
             </DecisionCard>
           </div>
