@@ -1,4 +1,4 @@
-# The five service alerts (ADR 0073, section 4). `todo` is what the reader does next. An alert names a
+# The six service alerts (ADR 0073, section 4). `todo` is what the reader does next. An alert names a
 # service, a check or a number, and never a workflow, a person or an address.
 #
 # Each rule asks Prometheus for a number for each service, and any number but 0 fires. When Grafana
@@ -135,4 +135,27 @@ groups:
             model:
               refId: firing
               instant: true
-              expr: service_alert:check
+              expr: service_alert:check{check!="old_traces"}
+
+      - uid: old-traces-stay
+        title: Old AI traces stay
+        condition: firing
+        for: 10m
+        noDataState: KeepLast
+        execErrState: KeepLast
+        labels: {level: warning, service: Langfuse}
+        annotations:
+          summary: >-
+            AI traces older than 60 days are not being deleted, often because Langfuse is stopped. The app and every workflow keep working.
+          todo: >-
+            Nothing is urgent. If Langfuse was stopped on purpose, leave it. The platform deletes the traces within a day
+            after Langfuse runs again. If Langfuse runs, open /healthz/ready on platform-api and read why the check old_traces
+            fails. This is posted once.
+        data:
+          - refId: firing
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 60, to: 0}
+            model:
+              refId: firing
+              instant: true
+              expr: service_alert:old_traces

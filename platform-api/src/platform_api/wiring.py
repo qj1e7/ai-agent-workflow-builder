@@ -65,7 +65,7 @@ from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
 from platform_api.builder.what_changed_reads import WhatChangedSince
 from platform_api.builder.workflow_report import TellReach
-from platform_api.builder.workflows_by_run import WorkflowsByRun
+from platform_api.builder.workflows_by_run import RunsKnown, WorkflowsByRun
 from platform_api.db import Database
 from platform_api.key_places import KeyPlaces, LiveWrites
 from platform_api.legacy_n8n_drain import LegacyN8nDrain
@@ -76,7 +76,10 @@ from platform_api.monitoring import (
     CosmosEvents,
     LangfuseCalls,
     LangfuseScores,
+    LangfuseTraces,
     NoTraceScores,
+    OldTraces,
+    SavedDays,
     TraceScores,
     callback_for,
 )
@@ -262,6 +265,7 @@ class Services:
     sandbox_lists: SandboxLists | None
     trace_scores: TraceScores
     ai_usage: AiUsage
+    old_traces: OldTraces | None
     approval_control: ApprovalControl
     nobody_answers: NobodyAnswers
     decision_records: DecisionRecords
@@ -944,6 +948,18 @@ def ai_calls_for(settings: Settings) -> LangfuseCalls | None:
     )
 
 
+def old_traces_for(settings: Settings, db: Database, runs: RunsKnown) -> OldTraces | None:
+    """Deletes traces after 60 days, under the same three settings and the environment, which says
+    which traces are the platform's own."""
+    langfuse, calls = settings.langfuse, ai_calls_for(settings)
+    if langfuse is None or calls is None or langfuse.environment is None:
+        return None
+    traces = LangfuseTraces(
+        langfuse.base_url, langfuse.public_key, langfuse.secret_key, langfuse.environment
+    )
+    return OldTraces(db, calls, traces, runs, SavedDays(db), settings.team_time_zone, db.clock)
+
+
 CONFLUENCE_UNSET = "Confluence is not connected."
 
 
@@ -1555,10 +1571,12 @@ async def build(settings: Settings) -> Services:
         trace_scores=trace_scores,
         ai_usage=AiUsage(
             ai_calls_for(settings),
+            SavedDays(db),
             WorkflowsByRun(db, orchestrator),
             settings.team_time_zone,
             db.clock,
         ),
+        old_traces=old_traces_for(settings, db, orchestrator),
         approval_control=approval_control,
         nobody_answers=nobody_answers,
         decision_records=DecisionRecords(
@@ -1659,6 +1677,8 @@ class Runner:
             self._tasks.append(asyncio.create_task(sandbox_staff.settle_forever(self._stop)))
         if (sandbox_lists := self._services.sandbox_lists) is not None:
             self._tasks.append(asyncio.create_task(sandbox_lists.send_forever(self._stop)))
+        if (old_traces := self._services.old_traces) is not None:
+            self._tasks.append(asyncio.create_task(old_traces.clean_forever(self._stop)))
 
     async def stop(self) -> None:
         self._stop.set()
@@ -1684,6 +1704,8 @@ class Runner:
             await self._services.simulation_client.close()
         await self._services.trace_scores.close()
         await self._services.ai_usage.close()
+        if self._services.old_traces is not None:
+            await self._services.old_traces.close()
         if self._services.copier is not None:
             await self._services.copier.stop()
         await self._services.activity_log.stop()

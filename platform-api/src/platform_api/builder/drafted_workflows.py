@@ -3007,7 +3007,16 @@ class DraftedWorkflows:
         )
         wanted = any(asks_for_approval(r.words) for r in kept.revisions if r.made_by != "answer")
         failing = sum(not c.passed for c in checks)
-        stopped = stop_words(stops, failing)
+        # A step that waits for a write key, which nobody can give yet, isn't sent to Settings.
+        later = {setting.block for setting, _ in waiting if setting.kind == "key"}
+        stopped = stop_words(
+            [
+                s
+                for s in stops
+                if s.rule != "no_platform_key" or not s.block or s.block.text not in later
+            ],
+            failing,
+        )
         why = (
             answer_first(answerable)
             if answerable

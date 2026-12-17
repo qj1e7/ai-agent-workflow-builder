@@ -336,12 +336,12 @@ def check_grafana(stack: Stack) -> None:
 
     until("Grafana asks each alert", 90, lambda: all(r["health"] != "unknown" for r in rules()))
     wrong = [r["name"] for r in rules() if r["health"] != "ok"]
-    if len(rules()) != 5 or wrong:
+    if len(rules()) != 6 or wrong:
         fail(f"Grafana has {len(rules())} alerts, and {wrong} can't be read")
     for rule in rules():
         if not rule["annotations"].get("summary") or not rule["annotations"].get("todo"):
             fail(f"{rule['name']} doesn't say what to do")
-    passed(f"Grafana shows {len(files)} dashboards and reads all 5 alerts.")
+    passed(f"Grafana shows {len(files)} dashboards and reads all 6 alerts.")
 
     def status(path: str, password: str | None) -> int:
         try:

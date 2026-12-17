@@ -177,7 +177,9 @@ class PlatformNumbers:
         try:
             async with self._state.db.transaction("orchestration") as uow:
                 return Recorded(
-                    await recorded_checks(uow), await not_run_yet(uow), await run_numbers(uow)
+                    await recorded_checks(uow, langfuse=self._state.settings.langfuse),
+                    await not_run_yet(uow, langfuse=self._state.settings.langfuse),
+                    await run_numbers(uow),
                 )
         except psycopg.Error as error:
             log.warning("the metrics page could not read PostgreSQL: %s", type(error).__name__)
