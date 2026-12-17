@@ -176,9 +176,10 @@ run "langfuse_on_traces_both_apps" {
   assert {
     condition = (
       local.apps["platform-api"].env.LANGFUSE_BASE_URL == output.langfuse_url &&
+      local.apps["platform-api"].env.LANGFUSE_TRACING_ENVIRONMENT == "azure-dev" &&
       toset([for name in keys(local.apps["platform-api"].secrets) : name if startswith(name, "LANGFUSE_") || name == "TRACE_PSEUDONYM_KEY"]) == toset(["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "TRACE_PSEUDONYM_KEY"])
     )
-    error_message = "platform-api must get Langfuse's address and keys, and the pseudonym key."
+    error_message = "platform-api must get Langfuse's address, keys and the environment agent-runtime traces in, and the pseudonym key."
   }
 
   assert {

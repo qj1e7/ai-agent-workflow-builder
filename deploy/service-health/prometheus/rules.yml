@@ -63,6 +63,17 @@ groups:
           * on (check) (sum by (check) (wab_check_not_run_yet) == bool 0)
           or sum by (check) (wab_check_ok == bool 0)
 
+      # Old AI traces that stay are no failure of the platform, often a Langfuse stopped on purpose. So
+      # this is 1 for the first hour only, and one post goes out. An hour ago is the last time it was
+      # known, so a machine that was off for a day doesn't post again. Without Langfuse it is 0.
+      - record: service_alert:old_traces
+        expr: |
+          sum(
+            service_alert:check{check="old_traces"}
+            * on (check) (last_over_time(service_alert:check{check="old_traces"}[14d] offset 1h) == bool 0)
+            or service_alert:check{check="old_traces"})
+          or vector(0)
+
       - record: service_alert:slow
         expr: |
           service:slow:last_10m

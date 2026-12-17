@@ -149,14 +149,27 @@ locals {
     [for i, cidr in local.n8n_internal_cidrs : { name = "inside-environment-${i + 1}", cidr = cidr }],
   ) : []
 
+  # Grafana (ADR 0073). Closed to the internet until the team lists its addresses, as Langfuse is.
+  service_health_cidrs = [
+    for entry in split(",", nonsensitive(var.service_health_allowed_ips)) :
+    strcontains(entry, "/") ? trimspace(entry) : "${trimspace(entry)}/32"
+    if trimspace(entry) != ""
+  ]
+
   # Container Apps redirect plain HTTP to HTTPS, and our services do not follow redirects, so
   # every call between apps uses the HTTPS host name. Internal apps have "internal." in theirs.
-  ingress = {
+  ingress = merge({
     platform-api  = { external = true, target_port = 8000 }
     agent-runtime = { external = false, target_port = 8100 }
     n8n           = { external = var.n8n_editor_external, target_port = 5678, allowed_cidrs = local.n8n_allowed_cidrs }
     portal        = { external = true, target_port = 8080 }
-  }
+    }, var.service_health_enabled ? {
+    service-health = {
+      external      = length(local.service_health_cidrs) > 0
+      target_port   = 3000
+      allowed_cidrs = [for i, cidr in local.service_health_cidrs : { name = "team-${i + 1}", cidr = cidr }]
+    }
+  } : {})
   url = {
     for name, ingress in local.ingress :
     name => "https://${name}.${ingress.external ? "" : "internal."}${module.container_env.default_domain}"
@@ -167,12 +180,14 @@ locals {
   # name another app there. Being in the environment must grant nothing, and
   # tests/n8n.tftest.hcl fails until a new app with ingress is listed here (DG-NET).
   # tflint-ignore: terraform_unused_declarations # Read only by tests/n8n.tftest.hcl, which tflint doesn't see.
-  callers_need_a_key = {
+  callers_need_a_key = merge({
     platform-api  = "Entra sign-in on every person's route, and the node key on n8n's routes."
     agent-runtime = "X-Agent-Key on every route but /healthz and the static /v1/agents (agent-runtime/tests/test_api.py)."
     n8n           = "Its owner's session or an API key, and the runners' token on its broker's port. A Webhook trigger answers anyone who reaches n8n (ADR 0051), and Start from the Portal checks the start secret."
     portal        = "None needed: it serves the Portal's own files, and sends every API call to platform-api's public address."
-  }
+    }, var.service_health_enabled ? {
+    service-health = "Entra sign-in with a role on Grafana's own app. Only /api/health answers without it, with Grafana's version. Prometheus listens on localhost."
+  } : {})
 
   postgres_admin_login = "wabadmin"
   platform_roles = {
@@ -205,8 +220,8 @@ locals {
   # Another system issues these, so a person sets them in Key Vault. The judge's key is for
   # Langfuse's LLM connection, which the setup script makes (ADR 0050, PR B). The VM never reads it.
   langfuse_secrets_set_by_a_person = ["langfuse-entra-client-secret", "langfuse-judge-anthropic-key"]
-  # Langfuse's Entra app lives in the tenant the Portal signs people in with.
-  langfuse_entra_tenant_id = try(regex("^https://login\\.microsoftonline\\.com/([0-9a-fA-F-]{36})/", var.oidc_issuer)[0], "")
+  # Langfuse's and Grafana's Entra apps live in the tenant the Portal signs people in with.
+  entra_tenant_id = try(regex("^https://login\\.microsoftonline\\.com/([0-9a-fA-F-]{36})/", var.oidc_issuer)[0], "")
   # The team's addresses for Langfuse, written as n8n's are. One address is /32.
   langfuse_team_cidrs = [
     for entry in split(",", nonsensitive(var.langfuse_allowed_ips)) :
@@ -311,6 +326,17 @@ resource "random_password" "langfuse_encryption_key" {
   override_special = "abcdef"
 }
 
+# The keys of the metrics pages (ADR 0073). n8n runs people's blocks, so its key opens no other page.
+resource "random_password" "service_health" {
+  for_each = var.service_health_enabled ? toset(["wab-metrics-key", "wab-n8n-metrics-key"]) : toset([])
+
+  length      = 48
+  special     = false
+  min_upper   = 1
+  min_lower   = 1
+  min_numeric = 1
+}
+
 module "postgres" {
   source = "../../modules/postgres"
 
@@ -367,8 +393,12 @@ module "key_vault" {
         "langfuse-storage-key"    = module.langfuse_vm[0].storage_account_key
       },
     ) : {},
+    { for name, password in random_password.service_health : name => password.result },
   )
-  secrets_set_by_a_person = var.langfuse_enabled ? local.langfuse_secrets_set_by_a_person : []
+  secrets_set_by_a_person = concat(
+    var.langfuse_enabled ? local.langfuse_secrets_set_by_a_person : [],
+    var.service_health_enabled ? ["grafana-entra-client-secret", "service-alerts-webhook-url"] : [],
+  )
 }
 
 # Langfuse on one small VM, not on Container Apps (ADR 0050). Off by default, so plan makes nothing.
@@ -391,7 +421,7 @@ module "langfuse_vm" {
   ))
   postgres_host              = module.postgres.fqdn
   owner_email                = trimspace(var.langfuse_owner_email)
-  entra_tenant_id            = local.langfuse_entra_tenant_id
+  entra_tenant_id            = local.entra_tenant_id
   entra_client_id            = var.langfuse_entra_client_id
   log_analytics_workspace_id = module.observability.log_analytics_workspace_id
   alert_email                = trimspace(var.langfuse_alert_email)
@@ -459,19 +489,31 @@ locals {
   # plain HTTP inside the environment, as the task runner's broker is. The public ingress stays on
   # 8000, which a block reaches as anyone on the internet does, so Entra sign-in guards it.
   blocks_api_url = "http://platform-api:${local.internal_ports["platform-api"][0]}"
+
+  # Each app's metrics page, for Prometheus alone (ADR 0073). Without its key, an app doesn't listen
+  # on it. deploy/service-health/prometheus/prometheus.yml asks the same names and port.
+  metrics_ports = var.service_health_enabled ? [9464] : []
 }
 
 locals {
   secret = module.key_vault.secrets
 
   # Tracing (ADR 0050). Off, neither app gets any Langfuse setting, and tracing stays off.
+  # platform-api counts and deletes only the traces of the environment agent-runtime sends, so both
+  # take it from here.
   langfuse_env = var.langfuse_enabled ? {
-    LANGFUSE_BASE_URL = module.langfuse_vm[0].url
+    LANGFUSE_BASE_URL            = module.langfuse_vm[0].url
+    LANGFUSE_TRACING_ENVIRONMENT = "azure-${var.environment}"
   } : {}
   langfuse_keys = var.langfuse_enabled ? {
     LANGFUSE_PUBLIC_KEY = local.secret["langfuse-public-key"]
     LANGFUSE_SECRET_KEY = local.secret["langfuse-secret-key"]
   } : {}
+
+  metrics_key = var.service_health_enabled ? { WAB_METRICS_KEY = local.secret["wab-metrics-key"] } : {}
+  # agent-runtime and the Portal sleep while nobody uses them. With service health on they stay
+  # awake, because Prometheus can't tell asleep from down.
+  sleeping_replicas = var.service_health_enabled ? 1 : 0
 
   apps = {
     platform-api = {
@@ -543,6 +585,7 @@ locals {
         { for name in keys(local.n8n_key_secrets) : local.n8n_key_env[name] => local.secret[name] },
         local.langfuse_keys,
         var.langfuse_enabled ? { TRACE_PSEUDONYM_KEY = local.secret["trace-pseudonym-key"] } : {},
+        local.metrics_key,
       )
     }
 
@@ -551,7 +594,7 @@ locals {
       command      = null
       cpu          = 0.25
       memory       = "0.5Gi"
-      min_replicas = 0
+      min_replicas = local.sleeping_replicas
       max_replicas = 1
       env = merge(
         {
@@ -562,14 +605,14 @@ locals {
         },
         local.langfuse_env,
         var.langfuse_enabled ? {
-          LANGFUSE_TRACING_ENVIRONMENT = "azure-${var.environment}"
-          LANGFUSE_RELEASE             = var.image_tag
+          LANGFUSE_RELEASE = var.image_tag
         } : {},
       )
       secrets = merge(
         { AGENT_API_KEY = local.secret["agent-api-key"] },
         local.nvd_api_key_set ? { NVD_API_KEY = local.secret["nvd-api-key"] } : {},
         local.langfuse_keys,
+        local.metrics_key,
       )
     }
 
@@ -643,13 +686,15 @@ locals {
           N8N_INSTANCE_OWNER_LAST_NAME      = "Bootstrap"
         } : {},
       )
-      secrets = {
+      secrets = merge({
         DB_POSTGRESDB_PASSWORD = local.secret["n8n-db-password"]
         N8N_ENCRYPTION_KEY     = local.secret["n8n-encryption-key"]
         WAB_NODE_KEY           = local.secret["wab-node-key"]
         WAB_START_SECRET       = local.secret["wab-start-secret"]
         N8N_RUNNERS_AUTH_TOKEN = local.secret["n8n-runners-auth-token"]
-      }
+        }, var.service_health_enabled ? {
+        WAB_N8N_METRICS_KEY = local.secret["wab-n8n-metrics-key"]
+      } : {})
     }
 
     portal = {
@@ -657,7 +702,7 @@ locals {
       command      = null
       cpu          = 0.25
       memory       = "0.5Gi"
-      min_replicas = 0
+      min_replicas = local.sleeping_replicas
       max_replicas = 1
       # With a real Jira, ticket keys link there and the Portal hides its Practice Jira page.
       env = merge(
@@ -672,7 +717,7 @@ locals {
           JIRA_BROWSE_URL = var.jira_browse_url != "" ? var.jira_browse_url : "${trimsuffix(var.jira_base_url, "/")}/browse/{key}"
         },
       )
-      secrets = {}
+      secrets = local.metrics_key
     }
   }
 
@@ -765,7 +810,7 @@ module "app" {
   min_replicas        = each.value.min_replicas
   max_replicas        = each.value.max_replicas
   ingress             = local.ingress[each.key]
-  internal_ports      = lookup(local.internal_ports, each.key, [])
+  internal_ports      = concat(lookup(local.internal_ports, each.key, []), local.metrics_ports)
   env                 = each.value.env
   secrets             = each.value.secrets
   inline_secrets      = lookup(local.inline_secrets, each.key, {})
@@ -811,4 +856,35 @@ module "n8n_runners" {
   auth_token          = local.secret["n8n-runners-auth-token"]
   time_zone           = var.team_time_zone
   tags                = local.tags
+}
+
+# Prometheus and Grafana, which say when one of the platform's own services is down, failing or slow
+# (ADR 0073). Off by default, so plan makes nothing.
+module "service_health" {
+  source = "../../modules/service_health"
+  count  = var.service_health_enabled ? 1 : 0
+
+  name                = "service-health"
+  name_stem           = local.stem
+  location            = var.location
+  resource_group_name = data.azurerm_resource_group.this.name
+  environment_id      = module.container_env.id
+  registry_id         = module.registry.id
+  registry_server     = module.registry.login_server
+  grafana_image       = "${module.registry.login_server}/grafana:${var.service_health_image_tag}"
+  prometheus_image    = "${module.registry.login_server}/prometheus:${var.service_health_image_tag}"
+  url                 = local.url["service-health"]
+  ingress             = local.ingress["service-health"]
+  entra_tenant_id     = local.entra_tenant_id
+  entra_client_id     = var.service_health_entra_client_id
+  grafana_secrets = {
+    GF_AUTH_AZUREAD_CLIENT_SECRET = local.secret["grafana-entra-client-secret"]
+    SERVICE_ALERTS_WEBHOOK_URL    = local.secret["service-alerts-webhook-url"]
+  }
+  prometheus_secrets = {
+    WAB_METRICS_KEY     = local.secret["wab-metrics-key"]
+    WAB_N8N_METRICS_KEY = local.secret["wab-n8n-metrics-key"]
+  }
+  alert_email = trimspace(var.service_health_alert_email)
+  tags        = local.tags
 }

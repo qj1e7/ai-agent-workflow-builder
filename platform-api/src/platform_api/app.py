@@ -192,6 +192,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
             state.activity_log.listening,
             None if copier is None else copier.listening,
             copy_behind=copier is not None and copier.behind,
+            langfuse=state.settings.langfuse,
         )
         return JSONResponse(
             status_code=200 if readiness.ready else 503,
