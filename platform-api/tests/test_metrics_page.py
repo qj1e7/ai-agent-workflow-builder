@@ -272,6 +272,7 @@ ALLOWED: dict[str, set[str]] = {
     "wab_approval_requests_last_day": set(),
     "wab_runs_waiting": set(),
     "wab_check_ok": {"check"},
+    "wab_check_not_run_yet": {"check"},
     **SEEN_IN_PYTHON,
     **{name: set[str]() for name in PROCESS},
 }
@@ -466,6 +467,55 @@ def test_the_checks_say_what_the_ready_page_says_and_each_part_the_platform_must
         "write_gateway": 1,
         "start": 1,
     }
+
+
+def not_run_yet(client: TestClient) -> dict[str, float]:
+    return by(read_page(client), "wab_check_not_run_yet", "check")
+
+
+def test_a_daily_check_that_has_not_run_yet_says_so_for_26_hours_and_never_passes(
+    postgres: PostgresUrls,
+):
+    """Platform check failing waits on it (ADR 0073). The ready page must not say it passed."""
+
+    def first_loaded(ago: timedelta) -> None:
+        # A later bootstrap, as at each deploy, must not start the 26 hours again.
+        with psycopg.connect(postgres.owner) as conn:
+            conn.execute(
+                "UPDATE orchestration.engine_status SET first_loaded_at = now() - %s", (ago,)
+            )
+        record_status(postgres.owner, ready=True, detail="loaded", workflows=[])
+
+    truncate_all(postgres.owner)
+    with TestClient(create_app(with_database(postgres))) as client:
+        assert not_run_yet(client) == {"self_test": 0, "key_sweep": 0}, "no bootstrap yet"
+        record_status(postgres.owner, ready=True, detail="loaded", workflows=[])
+        first_loaded(timedelta(hours=25))
+        assert not_run_yet(client) == {"self_test": 1, "key_sweep": 1}
+        ready = {c["name"]: c["ok"] for c in client.get("/healthz/ready").json()["checks"]}
+        assert (ready["self_test"], ready["key_sweep"]) == (False, False)
+        assert (checks(client)["self_test"], checks(client)["key_sweep"]) == (0, 0)
+        first_loaded(timedelta(hours=27))
+        assert not_run_yet(client) == {"self_test": 0, "key_sweep": 0}
+
+
+def test_a_daily_check_that_ran_and_failed_is_not_one_that_has_not_run_yet(
+    postgres: PostgresUrls,
+):
+    truncate_all(postgres.owner)
+    with TestClient(create_app(with_database(postgres))) as client:
+        record_status(postgres.owner, ready=True, detail="loaded", workflows=[])
+        with psycopg.connect(postgres.owner) as conn:
+            conn.execute(
+                "INSERT INTO orchestration.self_tests (execution_id, workflow_id, sent_at)"
+                " VALUES ('1', 'W1', now())"
+            )
+            conn.execute(
+                "INSERT INTO orchestration.n8n_key_tests (key_id, planted_at)"
+                " VALUES ('wab-test-1', now() - interval '10 minutes')"
+            )
+        assert not_run_yet(client) == {"self_test": 0, "key_sweep": 0}
+        assert (checks(client)["self_test"], checks(client)["key_sweep"]) == (0, 0)
 
 
 def test_a_lost_sealing_key_fails_its_check(postgres: PostgresUrls):

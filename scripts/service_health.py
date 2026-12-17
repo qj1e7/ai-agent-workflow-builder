@@ -32,7 +32,12 @@ from typing import Any, NoReturn
 ROOT = Path(__file__).resolve().parent.parent
 HEALTH = ROOT / "deploy" / "service-health"
 SERVICES = ("platform-api", "agent-runtime", "n8n", "portal")
-NAMES = re.compile(r"\b(?:up|[a-z_]+:[a-z_0-9:]+|(?:wab|n8n|process|nodejs)_[a-z0-9_]+)\b")
+NOT_NAMES = (
+    r"\{[^}]*\}|\[[^]]*\]",
+    r"\b(?:by|without|on|ignoring|group_left|group_right)\b(?:\s*\([^)]*\))?",
+    r"\b(?:and|or|unless|bool|offset|inf|nan)\b|\b[a-z_0-9]+\s*\(",
+)
+"""Labels and ranges, then PromQL's clauses, then its other words and its functions."""
 ONE_SERVICE = re.compile(r'\b([a-z][a-z0-9_:]+)\{service="([a-z0-9-]+)"')
 GRAFANA_PORT = int(os.environ.get("GRAFANA_HOST_PORT", "13001"))
 METRICS_PORT = 9464
@@ -148,6 +153,7 @@ class MadeUpPages:
             text += histogram(name, f'{labels}"5xx",cause="outside"', seconds // 5)
             for check in ("postgresql", "self_test", "sealing_key", "write_gateway", "start"):
                 text += f'wab_check_ok{{check="{check}"}} 1\n'
+            text += 'wab_check_not_run_yet{check="self_test"} 0\n'
             for state, count in (("succeeded", 14), ("failed", 1), ("awaiting_approval", 2)):
                 text += f'wab_runs_last_day{{state="{state}"}} {count}\n'
             text += "wab_approval_requests_last_day 5\nwab_runs_waiting 2\n"
@@ -276,6 +282,14 @@ def asked_for() -> list[tuple[str, str]]:
     return found + [("rules.yml", block or line) for block, line in blocks]
 
 
+def names_in(query: str) -> set[str]:
+    """Every number a query asks for, whoever shows it."""
+    rest = re.sub(r'"[^"]*"', '""', query)
+    for pattern in NOT_NAMES:
+        rest = re.sub(pattern, " ", rest, flags=re.IGNORECASE)
+    return set(re.findall(r"(?<![\w:])[a-zA-Z_:][\w:]*", rest))
+
+
 def check_numbers_exist(stack: Stack) -> None:
     """Every name a dashboard, an alert or a rule asks for is a number some service shows, and
     shows for the service the query names."""
@@ -288,7 +302,7 @@ def check_numbers_exist(stack: Stack) -> None:
         absent = [
             f"{place} asks for {name}"
             for place, expr in queries
-            for name in NAMES.findall(re.sub(r'"[^"]*"', '""', expr))
+            for name in sorted(names_in(expr))
             if name not in names
         ]
         pairs = {(place, *pair) for place, expr in queries for pair in ONE_SERVICE.findall(expr)}

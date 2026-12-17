@@ -111,3 +111,24 @@ tests:
       - expr: service_alert:slow
         eval_time: 3m
         exp_samples: [{labels: 'service_alert:slow{service="n8n"}', value: 3}]
+
+  - name: A daily check that hasn't run yet is quiet, then alerts when it is late, and one that failed alerts at once
+    interval: 30s
+    input_series:
+      - {series: 'wab_check_ok{service="platform-api",check="self_test"}', values: 0x20}
+      - {series: 'wab_check_ok{service="platform-api",check="key_sweep"}', values: 0x20}
+      - {series: 'wab_check_ok{service="platform-api",check="postgresql"}', values: 0x20}
+      - {series: 'wab_check_ok{service="platform-api",check="start"}', values: 1x20}
+      - {series: 'wab_check_not_run_yet{service="platform-api",check="self_test"}', values: 1x10 0x10}
+      - {series: 'wab_check_not_run_yet{service="platform-api",check="key_sweep"}', values: 0x20}
+    promql_expr_test:
+      - expr: service_alert:check
+        eval_time: 5m
+        exp_samples:
+          - {labels: 'service_alert:check{check="self_test"}', value: 0}
+          - {labels: 'service_alert:check{check="key_sweep"}', value: 1}
+          - {labels: 'service_alert:check{check="postgresql"}', value: 1}
+          - {labels: 'service_alert:check{check="start"}', value: 0}
+      - expr: service_alert:check{check="self_test"}
+        eval_time: 6m
+        exp_samples: [{labels: 'service_alert:check{check="self_test"}', value: 1}]

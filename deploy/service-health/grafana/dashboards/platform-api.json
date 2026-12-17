@@ -704,6 +704,11 @@
                   "text": "Fails",
                   "color": "red",
                   "index": 1
+                },
+                "2": {
+                  "text": "Not run yet",
+                  "color": "blue",
+                  "index": 2
                 }
               }
             }
@@ -742,14 +747,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "wab_check_ok",
+          "expr": "2 * (wab_check_not_run_yet == 1) or on (check) wab_check_ok",
           "legendFormat": "",
           "instant": true,
           "range": false,
           "format": "table"
         }
       ],
-      "description": "The daily self-test and the key sweep fail on a new platform until their first run.",
+      "description": "The daily self-test and the key sweep say Not run yet on a new platform, for up to 26 hours.",
       "transformations": [
         {
           "id": "organize",

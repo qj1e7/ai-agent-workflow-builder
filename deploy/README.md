@@ -210,7 +210,7 @@ docker compose -f deploy/compose.yaml --profile service-health up --build --wait
 - Open http://localhost:3001 and sign in as `admin` with `GRAFANA_ADMIN_PASSWORD` from `deploy/.env`. The folder Service health holds five dashboards: one for each service, and one for workflow runs.
 - To send the alerts to Teams, set `SERVICE_ALERTS_WEBHOOK_URL` to the address of a Teams flow that only posts to the channel of whoever runs the platform. Don't use the approval requests channel. While it is empty, alerts show in Grafana alone.
 - To keep an alert quiet during planned work, add a silence under Alerting in Grafana.
-- A new platform fails two of its own checks, the daily self-test and the key sweep, until each has run once. So Platform check failing fires on a new stack after 10 minutes.
+- On a new platform, the daily self-test and the key sweep haven't run yet. Platform check failing waits 26 hours for their first run, then it fires.
 - The settings, rules and dashboards are files in `service-health/`. Grafana can't save over them. Change the file, then run the command above again.
 - `python3 -I -B scripts/service_health.py` checks all of it on a stack of its own. `--made-up` starts only Prometheus and Grafana and reads made-up pages. `--drill services` and `--drill prometheus` stop each part and time the posts.
 

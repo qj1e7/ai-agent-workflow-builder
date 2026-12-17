@@ -56,6 +56,13 @@ groups:
           * (service:errors:last_10m > bool 0.05 * service:requests:last_10m)
           * on (service) up
 
+      # A new platform's daily checks haven't run yet. That is no failure until they are late.
+      - record: service_alert:check
+        expr: |
+          sum by (check) (wab_check_ok == bool 0)
+          * on (check) (sum by (check) (wab_check_not_run_yet) == bool 0)
+          or sum by (check) (wab_check_ok == bool 0)
+
       - record: service_alert:slow
         expr: |
           service:slow:last_10m

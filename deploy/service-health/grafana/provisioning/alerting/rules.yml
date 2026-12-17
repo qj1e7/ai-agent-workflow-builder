@@ -112,7 +112,7 @@ groups:
         annotations:
           summary: >-
             {{ if eq .Labels.check "postgresql" }}platform-api can't read its database, PostgreSQL.
-            {{- else if eq .Labels.check "self_test" }}The daily self-test failed or didn't run.
+            {{- else if eq .Labels.check "self_test" }}n8n didn't run the daily self-test, or the error workflow didn't report it. A run that fails may not show in the app.
             {{- else if eq .Labels.check "sealing_key" }}The key that locks saved keys is missing, so no system can be added or used.
             {{- else if eq .Labels.check "write_gateway" }}The write gateway is missing, so no run can write.
             {{- else if eq .Labels.check "start" }}platform-api hasn't finished starting.
@@ -123,6 +123,7 @@ groups:
             {{- else }}The check {{ .Labels.check }} fails.{{ end }}
           todo: >-
             {{ if eq .Labels.check "postgresql" }}Check that PostgreSQL runs and has free disk. Start it again if it doesn't.
+            {{- else if eq .Labels.check "self_test" }}Run the bootstrap job again. It puts the self-test and the error workflow back in n8n and turns both on. This alert ends after the next daily self-test. If it doesn't, read the errors in n8n's log.
             {{- else if eq .Labels.check "sealing_key" }}Put SETTINGS_ENCRYPTION_KEY back in platform-api's settings, with the same value as before, and start it again.
             {{- else if eq .Labels.check "workflows" }}Run the bootstrap job again and read its log.
             {{- else if eq .Labels.check "activity_copy" }}Check that the activity log's database, Cosmos DB, answers. Then start platform-api again.
@@ -134,4 +135,4 @@ groups:
             model:
               refId: firing
               instant: true
-              expr: sum by (check) (wab_check_ok == bool 0)
+              expr: service_alert:check
