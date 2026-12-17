@@ -1535,7 +1535,7 @@ label.ap-opt { cursor: pointer; }
   <section class="read" aria-labelledby="h-conn">
     <h2 id="h-conn">Systems, defaults, picks and checks, 3 Dec 2026 (designed, not built)</h2>
     <ul>
-      <li>One page sets up any system n8n can connect to. In Settings, Connections, press “Add a system”, find one in the list, fill in what n8n says it needs, then Test connection. Try Jira (address, email, API token), GitLab (server address, access token) and Microsoft Teams (a sign-in, no fields).</li>
+      <li>One page sets up any system n8n can connect to. In Settings, Connections, press “Add a system”, find one in the list, fill in what n8n says it needs, then Test connection. Try Jira (its web address first, which picks what comes next), GitLab (server address, access token) and Microsoft Teams (a sign-in, no fields).</li>
       <li>The same form opens as a card in the chat when a draft needs a system that isn’t added: draft “Close stale GitLab issues” and press “Add Slack”.</li>
       <li>Any Operator adds, updates or fixes a system. Each row says who added it and when. Bob, Approver, only reads.</li>
       <li>Each row says what workflows can read and change with it.</li>
@@ -5340,7 +5340,7 @@ const ONE = (l, opts) => [l, 'choice', '', opts];
 const ON_DAY = (l, when, is) => [l, 'date', '', null, (v) => v[when] === is];
 /* What n8n says each system needs (fields, or a sign-in) and what workflows can do with it. r: reads. p, c and n: what it changes, shown together as Changes (posts, changes to data, and what else n8n offers). */
 const CAT = {
-  jira: { name: 'Jira', ic: 'write', practice: true, fields: [TX('Address', 'codesparks.atlassian.net'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read Jira tickets', 'Read Jira projects'], p: [], c: ['Create a Jira ticket', 'Change a ticket’s status'], n: ['Delete a project'] },
+  jira: { name: 'Jira', ic: 'write', practice: true, ways: true, fields: [TX('Web address', 'codesparks.atlassian.net')], r: ['Read Jira tickets', 'Read Jira projects'], p: [], c: ['Create a Jira ticket', 'Change a ticket’s status'], n: ['Delete a project'] },
   gitlab: { name: 'GitLab', ic: 'code', fields: [TX('Server address', 'gitlab.codesparks.example'), KEY('Access token')], r: ['Read GitLab projects and issues'], p: [], c: ['Close a GitLab issue', 'Remove a person from a project'], n: ['Delete a project'] },
   teams: { name: 'Microsoft Teams', ic: 'msg', practice: true, signin: 'Microsoft', fields: [], r: ['Read channel names'], p: ['Post in a Teams channel', 'Ask an Approver in Teams'], c: [], n: ['Create a channel'] },
   slack: { name: 'Slack', ic: 'msg', fields: [KEY('Bot token')], r: ['Read channel names'], p: ['Post a list in a Slack channel'], c: [], n: ['Invite a person to a channel'] },
@@ -5415,7 +5415,7 @@ function connAct(id) {
 
 /* ----- The one form: drawn from what n8n says the system needs. Test connection, then done. The key is never shown back. ----- */
 const csFields = (c) => (CAT[c.id].ways ? cfFields(c) : CAT[c.id].fields);
-/* Confluence's address decides what the form asks. At atlassian.net it takes a service account or a sign-in. Anywhere else the company hosts it, and it takes an access token. While the address could still become atlassian.net, the form asks nothing more. */
+/* The address of a Confluence or a Jira decides what the form asks. At atlassian.net Confluence takes a service account or a sign-in, and Jira an email and an API token. Anywhere else the company hosts it, and it takes an access token (ADR 0078, ADR 0079). While the address could still become atlassian.net, the form asks nothing more. */
 function cfKind(c) {
   if (csRefused(c)) return '';
   const host = (c.vals['Web address'] || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -5424,10 +5424,11 @@ function cfKind(c) {
   const end = host.slice(i + 1);
   return end === 'atlassian.net' ? 'cloud' : 'atlassian.net'.startsWith(end) ? '' : 'self';
 }
-const cfSigns = (c) => cfKind(c) === 'cloud' && c.way === 'me';
+const cfSigns = (c) => c.id === 'confluence' && cfKind(c) === 'cloud' && c.way === 'me';
 const cfHost = (c) => (c.vals['Web address'] || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 function cfFields(c) {
-  const more = { cloud: c.way === 'me' ? [] : [TX('Client ID', 'Paste it here'), KEY('Client secret')], self: [KEY('Access token'), ONE('Token end date', ['Pick a day', 'It has none', 'I don’t know']), ON_DAY('Day it ends', 'Token end date', 'Pick a day')] };
+  const jira = c.id === 'jira';
+  const more = { cloud: jira ? [TX('Email', 'you@codesparks.example'), KEY('API Token')] : c.way === 'me' ? [] : [TX('Client ID', 'Paste it here'), KEY('Client secret')], self: [KEY(jira ? 'Personal Access Token' : 'Access token'), ONE('Token end date', ['Pick a day', 'It has none', 'I don’t know']), ON_DAY('Day it ends', 'Token end date', 'Pick a day')] };
   return [...CAT[c.id].fields, ...(more[cfKind(c)] || [])].filter((f) => !f[4] || f[4](c.vals));
 }
 const CF_APP = ['App client ID', 'App secret'];
@@ -5457,6 +5458,7 @@ const csPick = (c, f, i) => `<select id="csf${i}" data-csf="${esc(f[0])}">${['',
 const csField = (c, f, i) => `<label class="cs-f" for="csf${i}">${nw(f[0])}${f[1] === 'choice' ? csPick(c, f, i) : `<input id="csf${i}" data-csf="${esc(f[0])}" type="${f[1] === 'secret' ? 'password' : f[1] === 'date' ? 'date' : 'text'}" autocomplete="${f[1] === 'secret' ? 'new-password' : 'off'}" spellcheck="false" placeholder="${esc(f[2])}" value="${c.phase === 'pass' && f[1] === 'secret' ? '' : esc(c.vals[f[0]] || '')}">`}</label>${f[1] === 'secret' ? `<span class="s">${nw('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}</span>` : ''}`;
 /* What the test found, in the provider's own answers: the site, the account, and what it may do. */
 function cfFound(c) {
+  if (c.id === 'jira') return `<ul class="cf-found" aria-label="What the test found"><li>${nw(`Site: ${esc(cfHost(c))}`)}</li><li>${nw(`Account: ${cfKind(c) === 'self' ? 'Workflow reader' : esc(c.vals.Email)}`)}</li>${cfKind(c) === 'self' ? `<li>${nw('Jira knows this token. Which projects it can use wasn’t checked.')}</li>` : ''}</ul>`;
   const acct = cfSigns(c) ? c.acct : cfKind(c) === 'self' ? 'svc-workflows' : 'Workflow builder, a service account';
   const may = cfSigns(c) && c.access === 'change' ? 'Can read pages and spaces, and add or edit a page.' : 'Can read pages and spaces. Can’t change anything.';
   return `<ul class="cf-found" aria-label="What the test found"><li>${nw(`Site: ${esc(cfHost(c))}`)}</li><li>${nw(`Account: ${acct}`)}</li><li>${nw(may)}</li></ul>`;
@@ -5486,12 +5488,13 @@ function cfWaysHTML(c) {
   const kind = cfKind(c);
   if (!kind) return `<span class="waiting dwait">${nw('Fill in Web address first')}</span>`;
   const rest = cfFields(c).slice(1).map((f, i) => csField(c, f, i + 1)).join('');
+  if (c.id === 'jira') return `${keyNotes(kind === 'self' ? JIRA_HOSTED : { name: 'Jira', notes: [JIRA_READS] })}${rest}`;
   if (kind === 'self') return `<span class="s">${nw('Your company hosts this one, so it takes an access token.')}</span>${c.fix && c.where === 'settings' && cfHosted(c.id, CONN[c.id]) ? '' : keyNotes(CF_HOSTED)}${rest}`;
   const opt = (k, t, sub) => `<label class="ap-opt"><input type="radio" name="cfway" value="${k}" data-cfway="${k}"${c.way === k ? ' checked' : ''}><span><b>${nw(t)}</b><span class="s">${nw(sub)}</span></span>${k === 'svc' ? `<span class="pill" data-s="ok">${nw('Recommended')}</span>` : ''}</label>`;
   return `<fieldset class="ap-ch"><legend class="vh">How it connects</legend>${opt('svc', 'With a service account', 'An Atlassian admin makes one for the platform. It keeps working when a person leaves.')}${opt('me', 'By signing in', 'Use a shared account, such as a support bot, not your own.')}</fieldset>${c.way === 'me' ? cfSignHTML(c) : rest}`;
 }
-const cfHTML = (c) => `<div class="cset" aria-label="${verb(c.id)} Confluence">${usedBy(c.id)}<ol class="cs-steps">
-    <li class="cs-step"${cfKind(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw('Where is your Confluence?')}</span>${csField(c, CAT[c.id].fields[0], 0)}${!c.fix && c.where === 'settings' ? `<button class="linkbtn" type="button" data-csback>${nw('Pick another system')}</button>` : ''}</div></li>
+const cfHTML = (c) => `<div class="cset" aria-label="${verb(c.id)} ${CAT[c.id].name}">${usedBy(c.id)}<ol class="cs-steps">
+    <li class="cs-step"${cfKind(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw(`Where is your ${CAT[c.id].name}?`)}</span>${csField(c, CAT[c.id].fields[0], 0)}${!c.fix && c.where === 'settings' ? `<button class="linkbtn" type="button" data-csback>${nw('Pick another system')}</button>` : ''}</div></li>
     <li class="cs-step" data-cs1${csReady(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('How it connects')}</span>${cfWaysHTML(c)}</div></li>
     <li class="cs-step"${c.phase === 'pass' ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">3</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
   </ol></div>`;
@@ -5593,7 +5596,7 @@ function csDone() {
   if (!c || c.phase !== 'pass') return;
   const old = CONN[c.id];
   const moved = !!old && !!old.acct && !!c.acct && old.acct !== c.acct;
-  const at = CAT[c.id].ways ? { place: cfHost(c), acct: cfSigns(c) ? c.acct : cfKind(c) === 'self' ? 'svc-workflows' : 'Workflow builder, a service account', way: c.way, access: cfSigns(c) ? c.access : 'read', end: cfKind(c) === 'self' ? c.vals['Day it ends'] || c.vals['Token end date'] : '' } : {};
+  const at = CAT[c.id].ways ? { place: cfHost(c), acct: cfSigns(c) ? c.acct : c.id === 'jira' ? (cfKind(c) === 'self' ? 'Workflow reader' : c.vals.Email) : cfKind(c) === 'self' ? 'svc-workflows' : 'Workflow builder, a service account', way: c.way, access: cfSigns(c) ? c.access : c.id === 'jira' ? '' : 'read', end: cfKind(c) === 'self' ? c.vals['Day it ends'] || c.vals['Token end date'] : '' } : {};
   CONN[c.id] = old ? { ...old, ...at, st: 'ok', fixed: `${ME}, today 10:07` } : { ...at, st: 'ok', by: ME, when: 'today 10:07' };
   if (c.id === 'jira') W.key = false;
   CSET = null;
@@ -5679,12 +5682,14 @@ function canDo(S, changesElsewhere = '') {
 const JIRA_READS = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.';
 /* What a person should know before giving these two keys (ADR 0078), on the form and on the card. A Confluence the company hosts never has its key in n8n, and only our own block uses it. */
 const CF_HOSTED = { ...CAT.confluence, r: ['Read Confluence pages'], c: [], ours: true, notes: ['Only our own Read block reads it. n8n’s Confluence block can’t reach this server.', JIRA_READS, 'The token can do all its owner can. Use a shared account with read access only.', 'Tested against a stand-in, not yet a real Confluence server.'] };
+/* A Jira the company hosts takes a personal access token (ADR 0079). Unlike Confluence's, n8n holds it, so n8n's own Jira block uses it. */
+const JIRA_HOSTED = { name: 'Jira', notes: [JIRA_READS, 'The token can do all its owner can. Use a shared account that can do only what workflows need.', 'It needs Jira 8.14 or later.', 'Tested against a stand-in, not yet a real Jira your company hosts.'] };
 const cfHosted = (id, c) => id === 'confluence' && !!c?.place && !/\.atlassian\.net$/i.test(c.place);
 CAT.sheets.notes = ['Make a service account for this alone. Give it no roles and no domain-wide delegation. Its key has no end date, and can do all the account can.', 'Share only the sheets workflows need with its email. Viewer lets them read a sheet, and Editor lets them change it.', 'Workflows can use any sheet shared with this account, for anyone who builds them.', 'The test only signs in. It opens no sheet.', 'Tested against a stand-in, not yet real Google.'];
 const keyNotes = (S) => (S.notes ? `<ul class="ap-notes small muted" aria-label="About the ${S.name} key">${S.notes.map((t) => `<li>${nw(t)}</li>`).join('')}</ul>` : '');
-/* Why this form refuses Confluence's address before anything is sent: plain http shows the token to the network. */
+/* Why this form refuses an address before anything is sent: plain http shows the token to the network. */
 function csRefused(c) {
-  const a = c.id === 'confluence' ? (c.vals['Web address'] || '').trim() : '';
+  const a = CAT[c.id]?.ways ? (c.vals['Web address'] || '').trim() : '';
   if (/^http:\/\//i.test(a)) return 'Use an address that starts with https. Without it, others on the network could read the token.';
   return '';
 }
@@ -5803,7 +5808,7 @@ function connCard(id) {
   const fixBtn = can && !open ? `<button class="btn${urgent ? '' : ' ghost'} sm" type="button" data-csopen="${id}|settings">${nw(urgent ? `${verb(id)} ${n}` : `Update ${n}`)}</button>` : '';
   const foot = `${c.st === 'ok' ? check : ''}${fixBtn}`;
   return `<article class="conn${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4>${c.place ? `<p class="conn-when">${nw(`${esc(c.place)} · ${c.acct}`)}</p>` : ''}<p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
-    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S, jira ? 'None with this key. See Jira, for approved changes.' : c.access === 'read' && !hosted ? 'None. This sign-in only reads.' : '')}${jira ? `<p class="small muted">${nw(JIRA_READS)}</p>` : ''}${note}${c.st === 'ok' ? endLine(c) : ''}
+    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S, jira ? 'None with this key. See Jira, for approved changes.' : c.access === 'read' && !hosted ? 'None. This sign-in only reads.' : '')}${jira ? (c.place && !/\.atlassian\.net$/i.test(c.place) ? keyNotes(JIRA_HOSTED) : `<p class="small muted">${nw(JIRA_READS)}</p>`) : ''}${note}${c.st === 'ok' ? endLine(c) : ''}
     ${open ? `<div data-live="cset" data-id="${id}" data-where="settings"></div>` : ''}
     ${foot ? `<div class="conn-foot">${foot}</div>` : ''}</article>`;
 }

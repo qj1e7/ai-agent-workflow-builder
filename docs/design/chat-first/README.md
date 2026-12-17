@@ -34,6 +34,16 @@ Where to click: play "Connect Confluence" and "Confluence’s sign-in ended". "A
 
 New words: "Where is your Confluence?", "How it connects", "With a service account", "By signing in", "What workflows may do", "Read", "Read and change", "Sign in with Atlassian", "Finish at Atlassian, in the other tab.", "Open it again", "The platform has no Atlassian app yet", "Save the app", "Change the Atlassian app", "This is another account.", "Nothing paused." and "None. This sign-in only reads."
 
+## A Jira the company hosts, 18 Dec 2026 (ADR 0079)
+
+Jira's form now asks for the web address first, as Confluence's does. At `atlassian.net` it asks for an email and an API token. Any other address is a Jira the company hosts, so it asks for a personal access token and the day it ends.
+
+Where to click: on Settings, Connections, press "Update Jira" and type `jira.codesparks.example` in the address. An address that starts with `http` is refused before anything is sent.
+
+New words: "Where is your Jira?", "Personal Access Token", "The token can do all its owner can. Use a shared account that can do only what workflows need.", "It needs Jira 8.14 or later.", "Tested against a stand-in, not yet a real Jira your company hosts." and "Jira knows this token. Which projects it can use wasn’t checked."
+
+Beside Deploy to live, for a step n8n can't do on such a Jira: "“Create ticket” sets labels, and n8n leaves them out on a Jira your company hosts. Take the labels out." The sketch doesn't draw that line.
+
 ## A stopped run in Teams, 16 Dec 2026 (issue #516)
 
 When a run stops, Teams gets a card in plain words with one button, so an Operator can act without opening n8n.
