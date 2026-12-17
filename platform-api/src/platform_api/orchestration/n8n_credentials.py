@@ -888,6 +888,13 @@ class PlatformKeys:
             token = await self._sign_ins.token(row["id"])
             if isinstance(token, NotPassed) and row["state"] != "not_working":
                 await self._found(row, token)
+            elif isinstance(token, Token) and self._answers_anew(row, token):
+                await self._test_sign_in(row)
+
+    def _answers_anew(self, row: Mapping[str, Any], token: Token) -> bool:
+        """Whether the provider's answer names other access than before, so the card says it."""
+        was = self._sign_ins.who_kept(row["signs_in_with"])
+        return isinstance(was, PersonSignIn) and was.answered != token.answered
 
     async def _test_sign_in(self, row: Mapping[str, Any]) -> Tested:
         """Signs in anew and reads once more, and keeps what it found, unless an Admin saved

@@ -159,7 +159,7 @@ class SignIns:
         token, refresh = _token_told(provider, told, asked_at), told.get("refresh_token")
         if token is None or not _sendable(refresh):
             return provider.untold(200, "the tokens")
-        who = PersonSignIn(cast(str, refresh), returned.may_change)
+        who = PersonSignIn(cast(str, refresh), returned.may_change, token.answered)
         return await self._passing(provider, who, token, address)
 
     async def _passing(
@@ -226,7 +226,8 @@ class SignIns:
                 access = self._vault.open(row["token_sealed"])
                 if held is None or access is None:
                     return CANT_OPEN
-                who, kept = _read_back(held), _token(access, row)
+                who = _read_back(held)
+                kept = _token(access, row, who)
                 renewing = row["renewing_at"] is not None
                 if not renewing and (noted or not anew):
                     if row["refused"] is not None:
@@ -329,8 +330,11 @@ class SignIns:
             return provider.untold(200, "the new tokens")
         # The old refresh token may be used up even when the access token beside the new one can't
         # be used, so the new one is kept all the same.
-        usable = token or provider.untold(200, "the new token")
-        return Renewed(usable, replace(who, refresh_token=cast(str, refresh)))
+        renewed = replace(who, refresh_token=cast(str, refresh))
+        if token is None:
+            return Renewed(provider.untold(200, "the new token"), renewed)
+        token = replace(token, answered=token.answered or who.answered)
+        return Renewed(token, replace(renewed, answered=token.answered))
 
     async def _renewed(self, uow: UnitOfWork, key: str, token: Token, who: Who) -> None:
         assert self._vault is not None
@@ -382,8 +386,8 @@ class SignIns:
             ).fetchone()
         if row is None or self._vault is None:
             return None
-        access = self._vault.open(row["token_sealed"])
-        return None if access is None else _token(access, row)
+        access, who = self._vault.open(row["token_sealed"]), self.who_kept(row["sealed"])
+        return None if access is None or who is None else _token(access, row, who)
 
     async def test(
         self, provider: Provider, token: Token, address: str, who: Who | None
@@ -451,14 +455,24 @@ def _written(who: Who) -> str:
     match who:
         case ServiceAccount(client_id, client_secret):
             return json.dumps({"clientId": client_id, "clientSecret": client_secret})
-        case PersonSignIn(refresh_token, may_change):
-            return json.dumps({"refreshToken": refresh_token, "mayChange": may_change})
+        case PersonSignIn(refresh_token, may_change, answered):
+            return json.dumps(
+                {
+                    "refreshToken": refresh_token,
+                    "mayChange": may_change,
+                    "answered": sorted(answered),
+                }
+            )
 
 
 def _read_back(opened: str) -> Who:
     held = json.loads(opened)
     if "refreshToken" in held:
-        return PersonSignIn(held["refreshToken"], held.get("mayChange", False))
+        return PersonSignIn(
+            held["refreshToken"],
+            held.get("mayChange", False),
+            frozenset(held.get("answered", ())),
+        )
     return ServiceAccount(held["clientId"], held["clientSecret"])
 
 
@@ -472,16 +486,15 @@ def _token_told(provider: Provider, told: Mapping[str, object], asked_at: dateti
     timed = isinstance(lives, int) and not isinstance(lives, bool) and 0 < lives <= _LONGEST
     if not (bearer and _sendable(access) and timed):
         return None
-    return Token(
-        cast(str, access),
-        provider.scopes_in(told.get("scope")),
-        asked_at,
-        asked_at + timedelta(seconds=cast(int, lives)),
-    )
+    scopes = provider.scopes_in(told.get("scope"))
+    ends_at = asked_at + timedelta(seconds=cast(int, lives))
+    return Token(cast(str, access), scopes, asked_at, ends_at, answered=scopes)
 
 
-def _token(access: str, row: Mapping[str, Any]) -> Token:
-    return Token(access, frozenset(row["scopes"]), row["token_got_at"], row["token_ends_at"])
+def _token(access: str, row: Mapping[str, Any], who: Who) -> Token:
+    answered = who.answered if isinstance(who, PersonSignIn) else frozenset[str]()
+    scopes = frozenset[str](row["scopes"])
+    return Token(access, scopes, row["token_got_at"], row["token_ends_at"], answered)
 
 
 _PLAIN: Final[Mapping[str, str]] = {"Accept": "application/json", "Accept-Encoding": "identity"}

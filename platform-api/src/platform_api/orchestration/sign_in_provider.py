@@ -46,7 +46,10 @@ class PersonSignIn:
 
     refresh_token: str = field(repr=False)
     may_change: bool = False
-    """The Admin picked Read and change."""
+    """The Admin picked Read and change. A workflow may never do more than they picked."""
+    answered: frozenset[str] = frozenset()
+    """All the access the provider's last answer named, for showing only. The lent token carries
+    it all, though no workflow may use more than the Admin picked."""
 
 
 type Who = ServiceAccount | PersonSignIn
@@ -69,6 +72,9 @@ class Token:
     """What the provider says it may do. Empty when the answer doesn't say."""
     got_at: datetime
     ends_at: datetime
+    answered: frozenset[str] = field(default=frozenset(), compare=False)
+    """`PersonSignIn.answered`, as it was when the platform got this token. A service account's
+    isn't kept."""
 
     def lasts(self, now: datetime) -> bool:
         """Less than half its time is gone (ADR 0071, section 1, point 3)."""
@@ -162,10 +168,6 @@ class Provider(ABC):
         if not isinstance(who, PersonSignIn):
             return given
         return given & self.asks(may_change=who.may_change)
-
-    def used(self, scopes: Iterable[str]) -> frozenset[str]:
-        """The access a workflow's steps may count on, of what a sign-in was saved with."""
-        return frozenset(scopes)
 
     def may(self, scopes: frozenset[str], given: frozenset[str]) -> str:
         more = sorted(self.changes_in(given) - {self.changes}.intersection(scopes))

@@ -509,15 +509,17 @@ def _written(signed: SignedIn, yes: str) -> str:
 
 def _read_back(opened: str) -> tuple[SignedIn, str]:
     held = cast(dict[str, Any], json.loads(opened))
+    answered = frozenset[str](held["tokenScopes"])
     token = Token(
         held["access"],
-        frozenset(held["tokenScopes"]),
+        answered,
         datetime.fromisoformat(held["gotAt"]),
         datetime.fromisoformat(held["endsAt"]),
+        answered,
     )
     found = Found(
         Account(*held["account"]), frozenset(held["scopes"]), held["words"], held["siteId"]
     )
     # A question from before this code is asked again, as `was` answers none of its questions.
-    who = PersonSignIn(held["refresh"], held.get("mayChange", False))
+    who = PersonSignIn(held["refresh"], held.get("mayChange", False), answered)
     return SignedIn(who, token, found), held.get("yes", "")

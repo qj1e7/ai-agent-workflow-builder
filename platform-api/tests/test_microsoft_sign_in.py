@@ -204,20 +204,54 @@ async def test_access_the_person_did_not_agree_to_connects_nothing(teams: Teams)
     assert teams.sk.n8n.credentials == {}
 
 
-async def test_more_than_was_asked_for_is_named_now_and_after_each_check(teams: Teams):
-    """An account may have agreed to more before. The lent token carries it all, so the form and
-    the card say so, and whether it only reads comes from Microsoft's answer."""
-    teams.microsoft.also = ("Mail.Read", SEND)
-    words = (
-        "Can read the names of its teams and channels, and post in a channel. Microsoft also gave "
-        "it ChannelMessage.Send and Mail.Read, which the platform didn’t ask for."
-    )
-    system = (await teams.signs_in("read")).json()["system"]
-    assert (system["state_words"], system["changes"]) == (words, ["Post in a Teams channel"])
-    assert (await teams.row()).gives == {*READ, SEND}, "no workflow may count on reading mail"
+STILL_CAN = (
+    "The token itself can still do more, which no workflow may use: {}. A Microsoft admin "
+    "withdraws that in the Entra admin center, under Enterprise apps, this app, Permissions."
+)
+ONLY_READS = "Can read the names of its teams and channels."
 
+
+async def test_with_read_picked_a_token_that_may_post_posts_for_no_workflow(teams: Teams):
+    """An account may have agreed to more before. What a workflow may do is what Microsoft gave
+    and the Admin picked, both, and the card names the rest."""
+    teams.microsoft.also = ("Mail.Read", SEND)
+    words = f"{ONLY_READS} {STILL_CAN.format('ChannelMessage.Send and Mail.Read')}"
+    system = (await teams.signs_in("read")).json()["system"]
+
+    assert (system["state_words"], system["changes"]) == (words, [])
+    assert (await teams.row()).gives == set(READ)
+    assert (await teams.sk.systems.access())["Microsoft Teams account"] == set(READ)
     checked = await teams.sk.call("alice", "POST", "/api/v1/settings/systems/teams/check")
-    assert checked.json()["state_words"] == words
+    assert checked.json()["state_words"] == words, "a check says it too"
+
+
+async def test_a_renewal_that_adds_a_permission_is_shown_and_widens_nothing(teams: Teams):
+    assert (await teams.signs_in("read")).status_code == 200
+    assert (await teams.row()).state_words == f"{ONLY_READS} Can’t change anything."
+    teams.microsoft.also = (SEND,)
+    await time_passes(teams.sk.db, timedelta(minutes=31))
+    await teams.sk.keys.sweep()
+
+    row = await teams.row()
+    assert row.gives == set(READ)
+    assert row.state_words == f"{ONLY_READS} {STILL_CAN.format(SEND)}"
+
+
+async def test_going_down_to_read_asks_first_and_then_no_workflow_may_post(teams: Teams):
+    """Microsoft goes on giving what the person agreed to before, so only the Admin's pick
+    changed."""
+    assert (await teams.signs_in("read_and_change")).status_code == 200
+    teams.microsoft.also = (SEND,)
+    state, code = teams.microsoft.agreed(await teams.start("read"))
+    asks = (await teams.post("finish", {"state": state, "code": code})).json()
+
+    assert asks["moves"]["less"] == "read the names of its teams and channels"
+    assert (await teams.row()).gives == {*READ, SEND}, "nothing changed yet"
+    moved = await teams.post("move", {"state": state})
+    assert moved.json()["system"]["changes"] == []
+    row = await teams.row()
+    assert row.gives == set(READ)
+    assert row.state_words == f"{ONLY_READS} {STILL_CAN.format(SEND)}"
 
 
 async def test_an_answer_that_names_no_access_connects_nothing(teams: Teams):

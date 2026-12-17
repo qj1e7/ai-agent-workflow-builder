@@ -25,7 +25,6 @@ from platform_api.orchestration.live_check_lines import POSTS_IN_CHANNELS
 from platform_api.orchestration.sign_in_provider import (
     STAYS_SIGNED_IN,
     Found,
-    PersonSignIn,
     Provider,
     Read,
     Token,
@@ -48,6 +47,11 @@ NOT_LET_IN: Final = (
 NO_TEAM: Final = (
     "This account is in no team. Add it to the teams workflows post in, then sign in again."
 )
+STILL_CAN: Final = (
+    "The token itself can still do more, which no workflow may use: {more}. A Microsoft admin "
+    "withdraws that in the Entra admin center, under Enterprise apps, this app, Permissions."
+)
+"""https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions"""
 _OAUTH_S_OWN: Final = frozenset({STAYS_SIGNED_IN, "openid", "profile", "email"})
 _GRAPH: Final = "https://graph.microsoft.com/"
 _SCOPE: Final = re.compile(r"[A-Za-z][A-Za-z0-9._-]{0,79}")
@@ -82,19 +86,7 @@ class Microsoft(Provider):
 
     @override
     def changes_in(self, scopes: Iterable[str]) -> frozenset[str]:
-        return self.used(scopes) - self.reads
-
-    @override
-    def counted(self, who: Who | None, given: frozenset[str]) -> frozenset[str]:
-        """All Microsoft gave. Its token carries what the person agreed to before as well, and the
-        token n8n is lent can't be narrowed, so whether it only reads is never read from what the
-        Admin picked."""
-        return given
-
-    @override
-    def used(self, scopes: Iterable[str]) -> frozenset[str]:
-        """No workflow may count on access the platform never asks for."""
-        return frozenset(scopes) & self.asks(may_change=True)
+        return frozenset(scopes) - self.reads
 
     @override
     def can(self, scopes: Iterable[str]) -> str:
@@ -107,9 +99,9 @@ class Microsoft(Provider):
         self, read: Read, token: Token, address: str, who: Who | None
     ) -> Found | NotPassed | TryLater:
         """Whether the token reads who signed in and a team they are in. It posts nothing."""
-        scopes = token.scopes
-        if not scopes:
+        if not token.scopes:
             return self.untold(200, "the access it gave")
+        scopes = self.counted(who, token.scopes)
         if missing := sorted(self.reads - scopes):
             return NotPassed(self.person.access_missing.format(missing=listed(missing)))
         status, whose = await read("/v1.0/me")
@@ -125,16 +117,14 @@ class Microsoft(Provider):
             return self.untold(status, "the teams")
         if not joined:
             return NotPassed(NO_TEAM)
-        return Found(_account(whose), scopes, self._said(who, scopes))
+        return Found(_account(whose), scopes, self._said(scopes, token.answered))
 
-    def _said(self, who: Who | None, scopes: frozenset[str]) -> str:
-        asked = self.asks(may_change=isinstance(who, PersonSignIn) and who.may_change)
+    def _said(self, scopes: frozenset[str], answered: frozenset[str]) -> str:
+        """Microsoft's token carries what the person agreed to before as well, and the one n8n is
+        lent can't be narrowed, so what it can still do is named."""
         words = f"Can {self.can(scopes)}."
-        if more := sorted(scopes - asked):
-            return (
-                f"{words} {self.name} also gave it {listed(more)}, which the platform didn’t ask "
-                "for."
-            )
+        if more := sorted(answered - scopes):
+            return f"{words} {STILL_CAN.format(more=listed(more))}"
         return words if self.changes in scopes else f"{words} Can’t change anything."
 
 
