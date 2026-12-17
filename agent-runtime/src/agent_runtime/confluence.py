@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from agent_runtime.contract import TaskRequest
 from agent_runtime.jira import MAX_ANSWER_BYTES, REFUSED_STATUS, TIMEOUT_SECONDS, TOKEN_HEADER
+from agent_runtime.request_cause import OutsideClient
 
 PAGE_ANSWER_BYTES: Final = 2 * MAX_ANSWER_BYTES
 """A page of 1 MB comes back as its text, escaped as JSON."""
@@ -98,7 +99,7 @@ class PlatformConfluence:
 class PlatformConfluenceFor:
     def __init__(self, base_url: str, client: httpx.Client | None = None) -> None:
         self._base_url = base_url
-        self._client = client or httpx.Client(timeout=TIMEOUT_SECONDS, follow_redirects=False)
+        self._client = client or OutsideClient(timeout=TIMEOUT_SECONDS, follow_redirects=False)
 
     def __call__(self, request: TaskRequest, card: str) -> ConfluenceReader | None:
         return PlatformConfluence(

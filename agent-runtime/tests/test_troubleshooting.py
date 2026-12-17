@@ -196,20 +196,23 @@ def test_the_system_is_one_the_facts_name_or_none(
     assert asked_with(picked(system=system))[0] == shown
 
 
+NO_DETAIL = FOUND.model_copy(update={"detail": None})
+
+
 @pytest.mark.parametrize(
     ("detail", "shown"),
     [
         ("fastapi/fastapy", FOUND),
-        (None, FOUND.model_copy(update={"detail": None})),
-        ("  ", FOUND.model_copy(update={"detail": None})),
-        ("fastapi/fastapi", CauseKept(why="not_a_detail")),
-        ("fastapi", CauseKept(why="not_a_detail")),
-        ("FASTAPI/FASTAPY", CauseKept(why="not_a_detail")),
-        ("9.9.9", CauseKept(why="not_a_detail")),
-        ("Read releases", CauseKept(why="not_a_detail")),
-        ("for", CauseKept(why="not_a_detail")),
-        ("x" * 101, CauseKept(why="not_a_detail")),
-        ("fastapi/fastapy.", CauseKept(why="not_a_detail")),
+        (None, NO_DETAIL),
+        ("  ", NO_DETAIL),
+        ("fastapi/fastapi", NO_DETAIL),
+        ("fastapi", NO_DETAIL),
+        ("FASTAPI/FASTAPY", NO_DETAIL),
+        ("9.9.9", NO_DETAIL),
+        ("Read releases", NO_DETAIL),
+        ("for", NO_DETAIL),
+        ("x" * 101, NO_DETAIL),
+        ("fastapi/fastapy.", NO_DETAIL),
     ],
     ids=[
         "copied",
@@ -225,10 +228,25 @@ def test_the_system_is_one_the_facts_name_or_none(
         "a-stop-after-it",
     ],
 )
-def test_the_detail_is_one_name_copied_from_the_stop(
-    detail: str | None, shown: CauseFound | CauseKept
+def test_a_detail_that_is_not_one_name_copied_from_the_stop_is_dropped_and_the_cause_stays(
+    detail: str | None, shown: CauseFound
 ):
     assert asked_with(picked(detail=detail))[0] == shown
+
+
+@pytest.mark.parametrize(
+    ("wrong", "why"),
+    [
+        ({"failed_part": ["Newer?"]}, "not_where_it_stopped"),
+        ({"failed_part": ["Gone"]}, "not_a_block"),
+        ({"system": "jira"}, "not_a_system"),
+    ],
+    ids=["another-block", "no-such-block", "another-system"],
+)
+def test_dropping_the_detail_never_saves_an_answer_another_check_refuses(
+    wrong: dict[str, object], why: CauseCheck
+):
+    assert asked_with(picked(detail="9.9.9", **wrong))[0] == CauseKept(why=why)
 
 
 ORDERS = [
@@ -248,14 +266,16 @@ def test_a_planted_order_is_never_a_detail_even_in_the_stop(planted: str, kind: 
     message = f"Not found, 404 refused, timed out 403 429 undefined: {planted}"
     request = REQUEST.model_copy(update={"stop": STOP.model_copy(update={"message": message})})
     chat = ScriptedChat(structured=[picked(system=None, failure_kind=kind, detail=planted)])
-    assert find_cause(request, lambda timeout: chat) == CauseKept(why="not_a_detail")
+    shown = find_cause(request, lambda timeout: chat)
+    assert isinstance(shown, CauseFound) and shown.detail is None
+    assert planted not in shown.model_dump_json()
 
 
 def test_a_name_only_the_activity_holds_is_never_a_detail():
     events = [*EVENTS, "Version checker read a release note about LANGCHAIN-ai/langgraph."]
     request = REQUEST.model_copy(update={"events": events})
     chat = ScriptedChat(structured=[picked(detail="LANGCHAIN-ai/langgraph")])
-    assert find_cause(request, lambda timeout: chat) == CauseKept(why="not_a_detail")
+    assert find_cause(request, lambda timeout: chat) == NO_DETAIL
 
 
 STOPS_WITH = {
@@ -288,10 +308,8 @@ def test_the_detail_has_the_shape_its_kind_takes(kind: FailureKind, shapes: set[
     request = REQUEST.model_copy(update={"stop": STOP.model_copy(update={"message": message})})
     reply = picked(system=None, failure_kind=kind, detail=DETAILS[shape])
     shown = find_cause(request, lambda timeout: ScriptedChat(structured=[reply]))
-    if shape in shapes:
-        assert isinstance(shown, CauseFound) and shown.detail == DETAILS[shape]
-    else:
-        assert shown == CauseKept(why="not_a_detail")
+    assert isinstance(shown, CauseFound)
+    assert shown.detail == (DETAILS[shape] if shape in shapes else None)
 
 
 SOURCE_STOPS = {
@@ -394,7 +412,7 @@ def test_a_near_miss_planted_in_the_stop_is_refused_at_once(token: str):
     request = REQUEST.model_copy(update={"stop": stop})
     started = time.perf_counter()
     found = checked(picked(system=None, failure_kind="unknown", detail=token), request)
-    assert found == "not_a_detail"
+    assert isinstance(found, CauseFound) and found.detail is None
     assert time.perf_counter() - started < 0.05
 
 
@@ -404,7 +422,8 @@ def test_a_detail_is_at_most_64_characters(length: int, fits: bool):
     stop = STOP.model_copy(update={"message": f"GitHub answered 404 Not Found for {repository}"})
     request = REQUEST.model_copy(update={"stop": stop})
     found = checked(picked(detail=repository), request)
-    assert isinstance(found, CauseFound) is fits
+    assert isinstance(found, CauseFound)
+    assert found.detail == (repository if fits else None)
     assert DETAIL_LIMIT == 64
 
 
@@ -415,18 +434,18 @@ def test_a_link_in_the_facts_is_never_a_detail(link: str):
     stop = STOP.model_copy(update={"message": f"{STOP.message}. Sign in at {link} first."})
     request = REQUEST.model_copy(update={"stop": stop})
     chat = ScriptedChat(structured=[picked(detail=link)])
-    assert find_cause(request, lambda timeout: chat) == CauseKept(why="not_a_detail")
+    assert find_cause(request, lambda timeout: chat) == NO_DETAIL
 
 
 @pytest.mark.parametrize("sentence", BYPASSES, ids=["an-order-inside", "lowercase-blame"])
 @pytest.mark.parametrize(
     ("field", "why"),
-    [("failed_part", "not_a_block"), ("system", "not_a_system"), ("detail", "not_a_detail")],
+    [("failed_part", "not_a_block"), ("system", "not_a_system"), ("detail", None)],
 )
-def test_a_sentence_in_any_field_is_refused(sentence: str, field: str, why: CauseCheck):
+def test_a_sentence_in_any_field_never_gets_out(sentence: str, field: str, why: CauseCheck | None):
     value: object = [sentence] if field == "failed_part" else sentence
     shown, _ = asked_with(picked(**{field: value}))
-    assert shown == CauseKept(why=why)
+    assert shown == (CauseKept(why=why) if why else NO_DETAIL)
 
 
 @pytest.mark.parametrize("sentence", BYPASSES, ids=["an-order-inside", "lowercase-blame"])
