@@ -46,6 +46,7 @@ from platform_api.orchestration.dispatch import Identity
 from platform_api.orchestration.jira import (
     CreateMeta,
     CreateMetaResult,
+    MetaAddressRefused,
     MetaForbidden,
     MetaGone,
     MetaNoAnswer,
@@ -474,6 +475,8 @@ def _reading(line: JiraNewTicket, meta: CreateMetaResult) -> Reading:
             return screen_of(meta)
         case MetaRefused():
             return Kept("key_refused", words.KEY_REFUSED.format(system="Jira"))
+        case MetaAddressRefused():
+            return Kept("key_refused", words.address_refused("Jira"))
         case MetaForbidden():
             return Kept("doesnt_fit", words.MAY_NOT_CREATE.format(project=project))
         case MetaGone():

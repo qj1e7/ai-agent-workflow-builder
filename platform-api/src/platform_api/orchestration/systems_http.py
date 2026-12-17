@@ -139,7 +139,8 @@ class SystemFormOut(WireModel):
     system: SystemId
     name: str
     notes: list[str] = Field(
-        description="The same as the system's card says, shown first. Before them, what adding it pauses."
+        description="The same as the system's card says, shown first. What adding it pauses, if "
+        "anything, comes before them."
     )
     ours_only: bool = Field(
         description="The platform asks for these fields itself, not n8n, which never gets the key."

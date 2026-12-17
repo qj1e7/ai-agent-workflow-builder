@@ -39,7 +39,7 @@ from platform_api.orchestration.platform_addresses import (
     PlatformAddresses,
     VettedTransport,
 )
-from platform_api.orchestration.system_catalogue import CATALOGUE, OurForm
+from platform_api.orchestration.system_catalogue import CATALOGUE, OurForm, SystemId
 from platform_api.orchestration.system_keys import NOT_FOUND, OWN_ADDRESS
 from platform_api.orchestration.systems_history import PointsTo
 from platform_api.settings import ConfluencePage as ListedPage
@@ -122,6 +122,7 @@ async def test_the_token_never_goes_into_n8n_when_it_is_saved_checked_swept_or_r
     assert first not in said_to_n8n and second not in said_to_n8n
     assert WIKI not in said_to_n8n and "confluenceServerToken" not in said_to_n8n
     assert await sk.keys.made() == {}, "so no block in n8n is given it"
+    assert await sk.keys.ours() == {}, "and no live workflow in n8n may name it"
 
     await sk.put("zendesk", ZENDESK)
     assert ZENDESK["apiToken"] in "\n".join(sk.n8n.sent), "a key n8n does get is seen here"
@@ -358,7 +359,7 @@ async def test_the_form_says_what_adding_pauses_only_where_the_settings_name_a_c
         return form.json()["notes"]
 
     plain = await notes()
-    sk.systems._named_in_settings = frozenset({"confluence"})  # pyright: ignore[reportPrivateUsage]
+    sk.systems._named_in_settings = frozenset[SystemId]({"confluence"})  # pyright: ignore[reportPrivateUsage]
     assert await notes() == [
         "The platform’s settings name a Confluence already. Adding one here pauses the live "
         "workflows that read it, until they are deployed again.",

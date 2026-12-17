@@ -7,7 +7,8 @@ stop n8n would run past or before the platform's first call (`platform_stops`), 
 platform did not make or one no longer bound to its host, is taken off in n8n, and marked Needs a
 fix when a use case names it. In the platform's project n8n lets a workflow use every key there
 is, so no such version stays live there, whoever published it and however it got there. A risk
-note never takes a workflow off. Nothing is deleted.
+note never takes a workflow off, and neither does one of the platform's own keys that n8n is
+without for now, as while a save renews it. Nothing is deleted.
 
 Once a day it also plants a key of its own making that it does not record as its own, which the
 next sweep must delete within a minute, as the self-test of the whole guard.
@@ -57,7 +58,7 @@ STILL_ON = (
 class Keys(Protocol):
     async def sweep(self) -> list[KeyRemoved]: ...
 
-    async def made(self) -> dict[str, MadeKey]: ...
+    async def ours(self) -> dict[str, MadeKey]: ...
 
     async def plant(self) -> str | None: ...
 
@@ -121,10 +122,11 @@ class KeySweep:
         home = await self._n8n.platform_project()
         if home is None:
             return []
-        made = await self._keys.made()
         taken: list[str] = []
         stuck: list[str] = []
         listed_home = await self._n8n.workflows_in(home)
+        # After the list, so the key of a workflow that went live by then is among them.
+        ours = await self._keys.ours()
         for listed in listed_home:
             workflow = listed.workflow
             if workflow.active_version_id is None:
@@ -134,7 +136,7 @@ class KeySweep:
             except (N8nError, httpx.HTTPError) as error:
                 log.warning("n8n did not show the live version of %s: %s", workflow.id, error)
                 live = None
-            if live is not None and not platform_stops(live, made, self._addresses):
+            if live is not None and not platform_stops(live, ours, self._addresses):
                 continue
             try:
                 await self._n8n.go_off(workflow.id)

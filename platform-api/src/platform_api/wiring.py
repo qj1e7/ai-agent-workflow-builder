@@ -193,6 +193,7 @@ from platform_api.orchestration.since_it_worked import SinceItWorked
 from platform_api.orchestration.slack_channels import WAITS as SLACK_WAITS
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.stop_cards import StopCards
+from platform_api.orchestration.system_catalogue import SystemId
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.orchestration.system_keys import ApprovedChanges, SystemKeys
 from platform_api.orchestration.teams import TeamsStub
