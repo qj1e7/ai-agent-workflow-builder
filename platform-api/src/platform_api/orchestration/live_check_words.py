@@ -11,6 +11,8 @@ import re
 from collections.abc import Sequence
 from typing import Final
 
+from platform_api.orchestration.system_catalogue import N8N_CANT_REACH_CONFLUENCE
+
 FIELD_NAME_LIMIT: Final = 60
 """The most characters of a field's name from Jira that a line repeats (ADR 0067, ADR 0055)."""
 
@@ -50,6 +52,10 @@ OLD_JIRA: Final = (
     "Not checked. This Jira is older than 8.4, so it can’t say what a new ticket needs."
 )
 NO_CONFLUENCE: Final = "Not checked. Confluence isn’t connected to the platform."
+CONFLUENCE_NOT_ASKED: Final = {
+    "not_connected": NO_CONFLUENCE,
+    "n8n_cant_reach": f"Not checked. {N8N_CANT_REACH_CONFLUENCE}",
+}
 SPACE_BY_NUMBER: Final = "Not checked. Confluence can’t look up space {space} by its number."
 PARTS_NOT_CHECKED: Final = "Fits. Not checked: {parts}."
 PART_SET_WHILE_RUNNING: Final = "{part}, set while the run runs"

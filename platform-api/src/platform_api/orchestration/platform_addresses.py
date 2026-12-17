@@ -210,24 +210,37 @@ class VettedTransport(httpx.AsyncHTTPTransport):
     connects, within the connect timeout, refuses a name that resolves to nothing or to a
     platform address, and tries each address it checked in turn. TLS and the Host header still
     name the host, so its certificate is checked against the name. A client given this transport
-    uses no proxy from the environment, so a stack behind an egress proxy must vet at the proxy."""
+    uses no proxy from the environment, so a stack behind an egress proxy must vet at the proxy.
+
+    With `private_by_name`, it also refuses a private address unless PRIVATE_SYSTEM_HOSTS names the
+    host, as for a Confluence whose address a person typed (ADR 0078)."""
 
     def __init__(
-        self, addresses: PlatformAddresses, network: httpcore.AsyncNetworkBackend | None = None
+        self,
+        addresses: PlatformAddresses,
+        network: httpcore.AsyncNetworkBackend | None = None,
+        *,
+        private_by_name: bool = False,
     ) -> None:
         super().__init__()
         # httpcore types AnyIOBackend apart from AsyncNetworkBackend for when anyio is missing.
         anyio = cast(httpcore.AsyncNetworkBackend, httpcore.AnyIOBackend())
         self._pool = httpcore.AsyncConnectionPool(
             ssl_context=httpx.create_ssl_context(),
-            network_backend=_VettedNetwork(addresses, network or anyio),
+            network_backend=_VettedNetwork(addresses, network or anyio, private_by_name),
         )
 
 
 class _VettedNetwork(httpcore.AsyncNetworkBackend):
-    def __init__(self, addresses: PlatformAddresses, network: httpcore.AsyncNetworkBackend) -> None:
+    def __init__(
+        self,
+        addresses: PlatformAddresses,
+        network: httpcore.AsyncNetworkBackend,
+        private_by_name: bool,
+    ) -> None:
         self._addresses = addresses
         self._network = network
+        self._private_by_name = private_by_name
 
     async def connect_tcp(
         self,
@@ -245,6 +258,10 @@ class _VettedNetwork(httpcore.AsyncNetworkBackend):
         if not vetted:
             raise httpcore.ConnectError(
                 f"{host} is one of the platform’s own addresses, or resolves to none."
+            )
+        if self._private_by_name and self._addresses.private_unnamed(host, vetted):
+            raise httpcore.ConnectError(
+                f"{host} is on a private network, and PRIVATE_SYSTEM_HOSTS doesn’t name it."
             )
         refused: list[Exception] = []
         for address in sorted(vetted, key=lambda ip: (ip.version, int(ip))):

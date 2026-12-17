@@ -17,6 +17,9 @@ changed, moved, or deleted and made again by someone else, and is deleted and ma
 System key signs in yet, so no key n8n refreshes by itself is made (spike DG-S1, Q5): the
 sign-in systems need setup.
 
+A key of the platform's own (`stays_here`) is kept here too and never goes into n8n: our own
+blocks alone call its system, from platform-api (ADR 0078).
+
 The sweep lists every key in n8n as its owner every minute, and deletes each one the platform
 did not make: n8n loads every built-in block (ADR 0051), so a key of anyone else's could run with
 another operation, which no grade sees. The one kind it keeps is a member's key that n8n moved
@@ -32,7 +35,7 @@ import json
 import logging
 import secrets
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
 from urllib.parse import quote, quote_plus
@@ -42,6 +45,7 @@ import httpx
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.key_tests import (
+    NO_ANSWER,
     OWN_TESTS,
     NoTest,
     NotPassed,
@@ -59,6 +63,7 @@ from platform_api.orchestration.system_catalogue import (
     host_in,
     outside_ssrf,
     platform_fields,
+    stays_here,
 )
 from platform_api.orchestration.systems_history import LineKind, PointsTo, systems_line
 from platform_api.settings import KeySystem, N8nKey
@@ -208,9 +213,11 @@ class Putting:
     data: Mapping[str, Any]
     address: str
     account: str | None
+    """Who the form says the key signs in as. For a key of our own, its test says it instead."""
     by: str
     by_real: UserId | None = None
     """The person really signed in while they acted as by (ADR 0069, section 5)."""
+    account_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -220,7 +227,8 @@ class Put:
 
 _ROW = (
     "SELECT id, system, kind, fingerprint, n8n_created_at, n8n_updated_at, refused, checked_at,"
-    " source, sealed, address, account, tested_at, bound FROM orchestration.system_keys"
+    " source, sealed, address, account, account_name, tested_at, bound"
+    " FROM orchestration.system_keys"
 )
 
 
@@ -236,6 +244,7 @@ class PlatformKeys:
         home: Callable[[], Awaitable[str | None]] | None = None,
         *,
         outside: httpx.AsyncClient,
+        ours: httpx.AsyncClient | None = None,
     ) -> None:
         self._db = db
         self._api = api
@@ -252,9 +261,14 @@ class PlatformKeys:
         self._outside = outside
         """Where our own connection tests call a system from, so it must vet each address as it
         connects (`VettedTransport`)."""
+        self._ours = ours
+        """The same for a key that stays here (`stays_here`), at an address a person typed, so it
+        must refuse a private one no setting names too. None tests no such key."""
 
     async def close(self) -> None:
         await self._outside.aclose()
+        if self._ours is not None:
+            await self._ours.aclose()
 
     @property
     def keeps_keys(self) -> bool:
@@ -306,11 +320,14 @@ class PlatformKeys:
             tried = await self._try(putting, home)
             if isinstance(tried, NotPassed | TryLater):
                 return Put(tried)
+            if isinstance(tried, Passed) and (whose := tried.account) is not None:
+                putting = replace(putting, account=whose.id, account_name=whose.name)
             async with self._db.connection("orchestration") as conn:
                 row = await (
                     await conn.execute(_ROW + " WHERE system = %s", (putting.system,))
                 ).fetchone()
             key = key_id() if row is None else row["id"]
+            ours = stays_here(putting.system)
             sealed = self._vault.seal(json.dumps(dict(putting.data)))
             state, words = state_of(tried) or ("not_tested", None)
             print_ = fingerprint(putting.kind, putting.data, secrets.token_hex(8), self._mark)
@@ -319,15 +336,16 @@ class PlatformKeys:
                     "INSERT INTO orchestration.system_keys (id, system, kind, fingerprint,"
                     " n8n_created_at, n8n_updated_at, refused, checked_at, source, sealed,"
                     " address, account, added_by, connected_by, added_at, state, state_words,"
-                    " tested_at, bound)"
+                    " tested_at, bound, account_name)"
                     " VALUES (%s, %s, %s, %s, NULL, NULL, NULL, %s, 'operator', %s, %s, %s, %s, %s,"
-                    " %s, %s, %s, %s, %s)"
+                    " %s, %s, %s, %s, %s, %s)"
                     " ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, bound = EXCLUDED.bound,"
                     " fingerprint = EXCLUDED.fingerprint, n8n_created_at = EXCLUDED.n8n_created_at,"
                     " n8n_updated_at = EXCLUDED.n8n_updated_at, refused = NULL,"
                     " checked_at = EXCLUDED.checked_at, source = 'operator',"
                     " sealed = EXCLUDED.sealed, address = EXCLUDED.address,"
-                    " account = EXCLUDED.account, updated_by = EXCLUDED.added_by,"
+                    " account = EXCLUDED.account, account_name = EXCLUDED.account_name,"
+                    " updated_by = EXCLUDED.added_by,"
                     # A new place starts the list again. At the same one, whoever saves the key
                     # joins those before: the platform can't always see whose account a key is.
                     " connected_by = CASE WHEN (system_keys.address, system_keys.account)"
@@ -353,24 +371,28 @@ class PlatformKeys:
                         state,
                         words,
                         uow.now,
-                        self._bound(putting.name, putting.data),
+                        not ours and self._bound(putting.name, putting.data),
+                        putting.account_name,
                     ),
                 )
                 verb = "added" if row is None else "updated"
-                now = PointsTo(putting.address, putting.account).words
+                now = PointsTo(putting.address, putting.account, putting.account_name).words
                 line = (
                     systems_line(LineKind.KEY_ADDED, system=putting.name, now=now)
                     if row is None
                     else systems_line(
                         LineKind.KEY_RENEWED,
                         system=putting.name,
-                        was=PointsTo(row["address"], row["account"]).words,
+                        was=PointsTo(row["address"], row["account"], row["account_name"]).words,
                         now=now,
                     )
                 )
                 await _history.record_systems_change(
                     uow, UserId(putting.by), line, changed_by_real=putting.by_real
                 )
+            if ours:
+                log.info("an Admin %s %s's key, which stays in platform-api", verb, putting.name)
+                return Put(tried)
             # The record comes first, with n8n's stamps empty, so n8n never holds the new key
             # under the record of the old (the Fable review of DG9, minor 5). Until it is stamped,
             # no check counts the key as made, and a sweep makes it again from the record.
@@ -401,17 +423,15 @@ class PlatformKeys:
             return None
         async with self._lock:
             async with self._db.connection("orchestration") as conn:
-                row = await (
-                    await conn.execute(
-                        _ROW + " WHERE system = %s AND n8n_created_at IS NOT NULL", (system,)
-                    )
-                ).fetchone()
-            if row is None:
+                row = await (await conn.execute(_ROW + " WHERE system = %s", (system,))).fetchone()
+            if row is None or not (row["n8n_created_at"] is not None or stays_here(system)):
                 return None
             return await self._test_again(row)
 
     async def _try(self, putting: Putting, home: str) -> Tested:
         assert self._api is not None
+        if stays_here(putting.system):
+            return await self._tested("", putting.system, putting.address, putting.data)
         trial = f"{TRYING}{secrets.token_hex(5)}"
         try:
             await self._api.create_credential(trial, putting.name, putting.kind, putting.data, home)
@@ -445,7 +465,10 @@ class PlatformKeys:
         if (own := OWN_TESTS.get(cast(Any, system_id))) is not None:
             if address is None or data is None:
                 return TryLater(CANT_OPEN)
-            return await run_own_test(self._outside, own, name, address, data)
+            client = self._ours if stays_here(system_id) else self._outside
+            if client is None:
+                return TryLater(NO_ANSWER.format(name=name))
+            return await run_own_test(client, own, name, address, data)
         try:
             works, said = await self._api.test_credential(key)
         except N8nError as error:
@@ -474,6 +497,7 @@ class PlatformKeys:
         except (N8nError, httpx.HTTPError) as error:
             tested = TryLater(f"{CANT_TEST_NOW} ({answered(error)})")
         found = state_of(tested)
+        whose = tested.account if isinstance(tested, Passed) else None
         async with self._db.transaction("orchestration") as uow:
             if found is None:
                 await uow.conn.execute(
@@ -483,8 +507,14 @@ class PlatformKeys:
             else:
                 await uow.conn.execute(
                     "UPDATE orchestration.system_keys SET state = %s, state_words = %s,"
-                    " tested_at = %s WHERE id = %s",
-                    (*found, uow.now, row["id"]),
+                    " tested_at = %s, account = %s, account_name = %s WHERE id = %s",
+                    (
+                        *found,
+                        uow.now,
+                        row["account"] if whose is None else whose.id,
+                        row["account_name"] if whose is None else whose.name,
+                        row["id"],
+                    ),
                 )
         return tested
 
@@ -616,6 +646,9 @@ class PlatformKeys:
                 await self._forget(row["id"])
                 continue
             try:
+                if stays_here(row["system"]):
+                    await self._test_if_due(row)
+                    continue
                 data = await self._full_data(row)
                 if data is None:
                     log.warning("the platform can't open %s's key, so it is not made", row["id"])
@@ -626,10 +659,7 @@ class PlatformKeys:
                 same = compared == "same"
                 if same and present:
                     await self._tell_apart(row, data)
-                    now, last = self._db.clock(), row["tested_at"]
-                    due = last is None or now - last >= TEST_DAILY
-                    if due and now - row["checked_at"] >= TEST_AGAIN:
-                        await self._test_again(row)
+                    await self._test_if_due(row)
                     continue
                 if (
                     same
@@ -643,6 +673,12 @@ class PlatformKeys:
                 await self._make(row, data, home, noted)
             except (N8nError, httpx.HTTPError) as error:
                 log.warning("could not make %s's key in n8n: %s", row["system"], answered(error))
+
+    async def _test_if_due(self, row: Mapping[str, Any]) -> None:
+        now, last = self._db.clock(), row["tested_at"]
+        due = last is None or now - last >= TEST_DAILY
+        if due and now - row["checked_at"] >= TEST_AGAIN:
+            await self._test_again(row)
 
     async def _full_data(self, row: Mapping[str, Any]) -> dict[str, Any] | None:
         """What n8n is given for the key. A key from the settings gains what the platform sets in

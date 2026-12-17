@@ -26,7 +26,7 @@ from platform_api.orchestration.jira import JiraError
 from platform_api.orchestration.live_check_lines import line_of, lines_json, write_lines
 from platform_api.orchestration.live_checks import LiveChecks, outcome_of, said_before_deploy
 from platform_api.orchestration.slack_channels import SlackChannels
-from platform_api.orchestration.system_catalogue import CATALOGUE, NeedsSetup
+from platform_api.orchestration.system_catalogue import CATALOGUE, NeedsSetup, OurForm, System
 from platform_api.orchestration.system_github import (
     GitHubNotRead,
     SystemGitHub,
@@ -203,16 +203,22 @@ class KeyPlaces:
         each one the platform's settings hold a key for."""
         found: dict[str, SystemNow] = {
             system.said: SystemNow(
-                "not_added", None if isinstance(system.setup, NeedsSetup) else system.id
+                "not_added",
+                None if isinstance(system.setup, NeedsSetup) else system.id,
+                _n8n_cant(system),
             )
             for system in CATALOGUE.values()
         }
         rows = () if self.systems is None else (await self.systems.view()).added
         for row in rows:
             state = "not_working" if row.state == "not_working" else "working"
-            found[row.system.said] = SystemNow(state, row.system.id)
+            found[row.system.said] = SystemNow(state, row.system.id, _n8n_cant(row.system))
         added = {row.system.said for row in rows}
         for name, place in (await self.held()).items():
             if place.address is not None and name not in added:
                 found[name] = SystemNow("working", None)
         return found
+
+
+def _n8n_cant(system: System) -> str | None:
+    return system.setup.n8n_cant if isinstance(system.setup, OurForm) else None

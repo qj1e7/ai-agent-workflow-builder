@@ -25,7 +25,7 @@ from platform_api.orchestration.platform_addresses import (
     PlatformAddresses,
     VettedTransport,
 )
-from platform_api.orchestration.system_catalogue import CATALOGUE, Form, SystemId
+from platform_api.orchestration.system_catalogue import CATALOGUE, Form, OurForm, SystemId
 from tests.fake_n8n import FakeN8n
 from tests.test_platform_addresses import Network
 from tests.test_system_keys import ADDRESSES, Lab, platform_keys, resolve, sk
@@ -84,6 +84,10 @@ LINEAR_REFUSED: Final = (
     "Linear didn’t accept this key. Workflows need a personal API key, which a person makes under "
     "Security & access in Linear’s settings."
 )
+CONFLUENCE_REFUSED: Final = (
+    "Confluence didn’t accept this token. It is wrong, has expired or was turned off. Make a new "
+    "one in Confluence, in the account’s profile."
+)
 LINEAR_FORBIDDEN: Final = (
     "Linear didn’t let this key read whose it is, so this test can’t say if the key works, and "
     "nothing was changed. If the key’s permissions are limited in Linear, add a key that has Read."
@@ -95,6 +99,46 @@ def _linear_error(**extensions: object) -> dict[str, Any]:
 
 
 DOCUMENTED: Final[Mapping[SystemId, Documented]] = {
+    "confluence": Documented(
+        docs=(
+            "https://developer.atlassian.com/server/confluence/rest/v900/api-group-user/",
+            "https://confluence.atlassian.com/enterprise/using-personal-access-tokens-1026032365.html",
+        ),
+        fields=("accessToken",),
+        typed={"address": "https://wiki.codesparks.example"},
+        calls=(
+            Call(
+                "GET",
+                "https://wiki.codesparks.example/rest/api/user/current",
+                {"Authorization": "Bearer {accessToken}", "Accept": "application/json"},
+                {
+                    "type": "known",
+                    "username": "wf-reader",
+                    "userKey": "8a7f808a5c1d2e3f",
+                    "displayName": "Workflow reader",
+                },
+            ),
+        ),
+        worked="Confluence knows this token. Which pages it can read wasn’t checked.",
+        refused=(
+            Answer(1, 401, None, CONFLUENCE_REFUSED),
+            Answer(1, 200, {"type": "anonymous", "displayName": "Anonymous"}, CONFLUENCE_REFUSED),
+            Answer(
+                1,
+                200,
+                {"type": "known", "username": "wf-reader", "displayName": "Workflow reader"},
+                "Confluence took the token but didn’t give its user’s id, so it can’t be connected "
+                "here.",
+            ),
+            Answer(
+                1,
+                403,
+                {"statusCode": 403, "message": "No permission to use Confluence"},
+                "Confluence doesn’t let this token’s user in. Give the account access to "
+                "Confluence, then test again.",
+            ),
+        ),
+    ),
     "pagerduty": Documented(
         docs=(
             "https://docs.pagerduty.com/developer/api/reference/rest/abilities/list-abilities",
@@ -263,7 +307,13 @@ class Own:
     @property
     def didnt_say(self) -> str:
         address = self.documented.calls[0].url
-        for path in ("/abilities", "/auth.test", "/api/v1/validate", "/graphql"):
+        for path in (
+            "/abilities",
+            "/auth.test",
+            "/api/v1/validate",
+            "/graphql",
+            "/rest/api/user/current",
+        ):
             address = address.removesuffix(path)
         return (
             f"The answer from {address} didn’t say if the key works, so nothing was changed. Try "
@@ -328,7 +378,9 @@ def test_every_system_with_a_key_has_a_test_someone_read_n8n_s_or_ours():
     n8n's in its code and adds the system to N8N_TESTS_WELL. `_tested` is n8n 2.42.6's own
     description of each key type: whether it, or a block that takes it, names a test."""
     n8n_tests = {t["name"] for t in FakeN8n().credential_types if t["_tested"]}
-    connectable = {s.id: s.setup.kind for s in CATALOGUE.values() if isinstance(s.setup, Form)}
+    connectable = {
+        s.id: s.setup.kind for s in CATALOGUE.values() if isinstance(s.setup, Form | OurForm)
+    }
 
     assert set(connectable) == set(OWN_TESTS) | N8N_TESTS_WELL
     assert not set(OWN_TESTS) & N8N_TESTS_WELL, "each system has one test"

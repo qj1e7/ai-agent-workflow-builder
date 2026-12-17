@@ -51,6 +51,7 @@ CONFLUENCE_BASE_URL=
 CONFLUENCE_EMAIL=
 CONFLUENCE_API_TOKEN=
 CONFLUENCE_PAGES=
+PRIVATE_SYSTEM_HOSTS=
 N8N_KEY_JIRA_URL=
 N8N_KEY_JIRA_EMAIL=
 N8N_KEY_JIRA_TOKEN=
@@ -89,6 +90,7 @@ chmod 600 "$tmp"
 # Blank on purpose, each for a reason: FIRST_OPERATOR, FIRST_APPROVERS and FIRST_ADMINS name
 # people, and dev mode seeds its own;
 # TEAMS_*, TELL_*, CONFLUENCE_*, N8N_KEY_* and AGENT_MODEL_* are external accounts and keys;
+# PRIVATE_SYSTEM_HOSTS names the team's own servers on a private network;
 # TEAM_TIME_ZONE is never guessed; LANGFUSE_BASE_URL turns on a 2.6 GB profile; and
 # DRAFTER_KNOWLEDGE_URL needs the knowledge profile running. scripts/local-up.sh asks for them.
 # The one key with a local value, SANDBOX_EDITOR_URL (deploy/README.md, "The sandbox n8n's editor"),

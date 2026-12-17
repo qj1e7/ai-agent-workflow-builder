@@ -214,11 +214,11 @@ async def test_a_listed_page_is_named_by_its_id_or_its_title_and_any_page_by_its
 ):
     """The listed pages seed the names. Confluence's key decides what is read (DG13)."""
     pages = wiki.pages_allowed()
-    assert pages.find("123456") == INVENTORY.id
-    assert pages.find("  software   INVENTORY ") == INVENTORY.id
-    assert pages.find("999") == "999"
-    assert pages.find("Board salaries") is None
-    assert pages.find("..%2F..%2Fuser%2Fcurrent") is None
+    assert await pages.find("123456") == INVENTORY.id
+    assert await pages.find("  software   INVENTORY ") == INVENTORY.id
+    assert await pages.find("999") == "999"
+    assert await pages.find("Board salaries") is None
+    assert await pages.find("..%2F..%2Fuser%2Fcurrent") is None
 
 
 async def test_a_page_outside_the_list_is_read_by_its_id(wiki: FakeWiki):
@@ -271,7 +271,7 @@ async def test_a_confluence_that_is_down_is_tried_three_times(wiki: FakeWiki):
 
 async def test_not_connected_it_lists_no_page_and_reads_none():
     pages = ConfluencePages((INVENTORY,), None)
-    assert (pages.connected, pages.find("Software inventory")) == (False, None)
+    assert await pages.find("Software inventory") is None
     assert await pages.places(CONFLUENCE_PAGE) == []
     assert await pages.read(CONFLUENCE_PAGE, "123456", None) == ReadFailed(NOT_CONNECTED)
 
@@ -395,7 +395,7 @@ async def test_not_set_up_it_says_so_tries_nothing_and_home_does_not_raise_it(db
         None,
     )
     assert confluence.problem == "Confluence is not connected."
-    assert confluence.fix == "Ask whoever set up the platform to connect Confluence."
+    assert confluence.fix == ("An Admin can add one your company hosts under Settings, Systems.")
     checked = await made.check_now("confluence")
     assert checked is not None and checked.state == "not_set_up"
     await made.check_due()

@@ -53,6 +53,21 @@ class MockConfluenceTest(unittest.TestCase):
             )
             self.assertEqual(call(host, "/wiki/rest/api/user/current", auth="Basic eDp5")[0], 401)
 
+    def test_an_access_token_signs_in_as_the_reader_and_reads_pages(self) -> None:
+        bearer = f"Bearer {server.ACCESS_TOKEN}"
+        with running() as host:
+            status, user = call(host, "/wiki/rest/api/user/current", auth=bearer)
+            self.assertEqual((status, user), (200, server.READER))
+            self.assertEqual(call(host, INVENTORY, auth=bearer)[0], 200)
+            self.assertEqual(call(host, "/wiki/rest/api/user/current", auth="Bearer no")[0], 401)
+            self.assertEqual(call(host, INVENTORY, auth="Bearer no")[0], 401)
+
+    def test_a_search_lists_the_pages_and_reads_none(self) -> None:
+        with running() as host:
+            listed = call(host, "/wiki/rest/api/content/search?cql=type%3Dpage")[1]["results"]
+            self.assertEqual([p["id"] for p in listed], [server.INVENTORY, server.BOARD_SALARIES])
+            self.assertEqual(call(host, "/_admin/reads")[1], {"reads": []})
+
     def test_the_inventory_is_a_page_in_storage_format_with_its_version(self) -> None:
         with running() as host:
             status, page = call(host, INVENTORY)

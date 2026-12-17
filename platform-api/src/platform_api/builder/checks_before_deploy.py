@@ -37,7 +37,7 @@ from platform_api.builder.place_links import (
     Unreached,
 )
 from platform_api.builder.workflow_report import Touch, WorkflowReport
-from platform_api.orchestration import called_hosts
+from platform_api.orchestration import called_hosts, kept_from
 from platform_api.shared import JIRA_PROJECT_PATTERN
 from platform_api.wire import REPO_PATTERN
 
@@ -92,6 +92,9 @@ class SystemNow:
     state: SystemState
     system_id: str | None
     """The system Settings, Systems adds or fixes it as, or None when no Admin can there."""
+    n8n_cant: str | None = None
+    """What a version is told when one of n8n's own blocks calls the system and n8n never gets its
+    key (ADR 0078). None for a system n8n has a key for."""
 
 
 class SystemsNow(Protocol):
@@ -265,6 +268,14 @@ def n8n_systems(document: Mapping[str, Any], touches: Iterable[Touch]) -> list[s
     return [t.system for t in touches if t.system and t.block.text in theirs]
 
 
+def systems_kept_from(document: Mapping[str, Any]) -> list[str]:
+    """Each system n8n's own blocks call without ever getting its key (ADR 0078). The report names
+    no system for such a block, since the checker doesn't know what it does."""
+    nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    named = (kept_from(str(n.get("type", ""))) for n in nodes if not n.get("disabled"))
+    return [name for name in named if name is not None]
+
+
 def fix_first(failing: int) -> str:
     return f"Fix {failing} {'check' if failing == 1 else 'checks'} first"
 
@@ -310,6 +321,9 @@ def _other_repo(asked: str, now: str) -> bool:
 
 
 def system_check(name: str, system: SystemNow) -> Check:
+    """What one of n8n's own blocks gets from the system."""
+    if system.n8n_cant is not None and system.state != "not_added":
+        return Check("doesnt_fit", system.n8n_cant, name, None, None, says_the_change=True)
     match system.state:
         case "working":
             return Check("passed", f"{name} is added and working", name, None, None)
@@ -318,7 +332,8 @@ def system_check(name: str, system: SystemNow) -> Check:
             return Check("not_working", words, name, system.system_id, None)
         case "not_added":
             words = f"{name} isn’t added yet, so the workflow can’t reach it."
-            return Check("not_added", words, name, system.system_id, None)
+            fixes = None if system.n8n_cant is not None else system.system_id
+            return Check("not_added", words, name, fixes, None)
 
 
 def _fixes(system: SystemNow | None) -> str | None:
@@ -326,17 +341,23 @@ def _fixes(system: SystemNow | None) -> str | None:
 
 
 async def checks_for(
-    reach: Reach, systems: SystemsNow, places: Sequence[PlaceToCheck], used: Sequence[str]
+    reach: Reach,
+    systems: SystemsNow,
+    places: Sequence[PlaceToCheck],
+    used: Sequence[str],
+    kept: Sequence[str] = (),
 ) -> tuple[Check, ...]:
     """Every check, each place looked up at once. `used` is the systems n8n's own blocks call,
-    which a place's line already covers for its own system."""
+    which a place's line already covers for its own system. `kept` is the ones n8n never gets a
+    key for, where a place's line speaks only for our own block."""
     now = await systems.now()
     found = await asyncio.gather(*(_find(reach, place) for place in places))
     lines = [
         place_check(p, f, now.get(SYSTEM_OF[p.kind])) for p, f in zip(places, found, strict=True)
     ]
     placed = {SYSTEM_OF[p.kind] for p in places}
-    named = dict.fromkeys(n for n in used if n in now and n not in placed)
+    theirs = [n for n in used if n in now and n not in placed]
+    named = dict.fromkeys((*theirs, *(n for n in kept if n in now and now[n].n8n_cant is not None)))
     return (*lines, *(system_check(n, now[n]) for n in named))
 
 
@@ -356,12 +377,13 @@ async def version_checks(
         return ()
     named = places_of(settings) if settings is not None else places_named(report.touches)
     used = n8n_systems(document, report.touches)
+    kept = systems_kept_from(document)
     if isinstance(writes, AskNow):
         lines, writes = await asyncio.gather(
-            checks_for(places, places, named, used), read_writes(places, [document])
+            checks_for(places, places, named, used, kept), read_writes(places, [document])
         )
     else:
-        lines = await checks_for(places, places, named, used)
+        lines = await checks_for(places, places, named, used, kept)
     wrote = writes.of(places.write_lines(document))
     practice = practice_checks(called_hosts(document), await places.practice_hosts())
     return (*lines, *wrote, *practice)

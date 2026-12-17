@@ -71,6 +71,10 @@ NAMES: Mapping[str, str] = {
     "db.public.example": "93.184.216.34",
     "ghe.example.test": "203.0.113.16",
     "api.github.com": "140.82.112.5",
+    "wiki.codesparks.example": "140.82.112.19",
+    "wiki-b.codesparks.example": "140.82.112.20",
+    "wiki.devnet.example": "10.20.0.10",
+    "wiki.unnamed.example": "10.20.0.11",
 }
 """What each name resolves to. sneaky.example.test answers with the database's address."""
 GIVEN: dict[KeySystem, N8nKey] = {
@@ -95,9 +99,9 @@ async def resolve(host: str) -> frozenset[IpAddress]:
 ADDRESSES = PlatformAddresses(
     frozenset({"platform-api", "n8n", "postgres"}),
     resolve=resolve,
-    private_hosts=frozenset({"db.devnet.example"}),
+    private_hosts=frozenset({"db.devnet.example", "wiki.devnet.example"}),
 )
-"""The platform's own hosts, and the one private host the team named (PRIVATE_SYSTEM_HOSTS)."""
+"""The platform's own hosts, and the private hosts the team named (PRIVATE_SYSTEM_HOSTS)."""
 
 
 WORKS: Mapping[str, dict[str, Any]] = {
@@ -106,6 +110,12 @@ WORKS: Mapping[str, dict[str, Any]] = {
     "/api/v1/validate": {"valid": True},
     "/api/v2/validate_keys": {"status": "ok"},
     "/graphql": {"data": {"viewer": {"id": "made-up-id"}}},
+    "/rest/api/user/current": {
+        "type": "known",
+        "username": "wf-reader",
+        "userKey": "8a7f808a5c1d2e3f",
+        "displayName": "Workflow reader",
+    },
 }
 """What each read of our own connection tests answers for a key that works."""
 
@@ -179,7 +189,8 @@ def system_keys_lab(
         GIVEN,
         KeyBox("a-test-sealing-secret"),
         home,
-        outside=(outside or Outside()).client(),
+        outside=(outside := outside or Outside()).client(),
+        ours=outside.client(),
     )
     return SystemKeys(db, keys, api, ADDRESSES, people, pin), keys, n8n
 
@@ -460,7 +471,7 @@ async def test_sign_in_systems_need_setup_and_draw_no_form(sk: Lab):
     assert (form.status_code, form.json()["detail"]) == (409, why)
     assert (put.status_code, put.json()["detail"]) == (422, why)
     needs = {o["system"]: o["needs_setup"] for o in listed["offered"] if o["needs_setup"]}
-    assert set(needs) == {"teams", "outlook", "sheets", "salesforce", "confluence"}
+    assert set(needs) == {"teams", "outlook", "sheets", "salesforce"}
     assert [o["system"] for o in listed["offered"]] == list(CATALOGUE), "in the sketch's order"
 
 
@@ -780,6 +791,7 @@ def platform_keys(
         KeyBox("a-test-sealing-secret"),
         home,
         outside=outside or sk.outside.client(),
+        ours=outside or sk.outside.client(),
     )
 
 
@@ -865,16 +877,16 @@ async def test_jira_and_github_say_their_key_reads_for_anyone_who_builds_a_workf
         "Workflows read whatever this key can read, for anyone who builds them. Use a key that "
         "sees only what the team should read."
     )
-    assert {r["system"]: r["note"] for r in listed} == {
-        "jira": said,
-        "github": said,
-        "slack": None,
-        "zendesk": None,
+    assert {r["system"]: r["notes"] for r in listed} == {
+        "jira": [said],
+        "github": [said],
+        "slack": [],
+        "zendesk": [],
     }
-    assert {system: form["note"] for system, form in forms.items()} == {
-        "jira": said,
-        "github": said,
-        "zendesk": None,
+    assert {system: form["notes"] for system, form in forms.items()} == {
+        "jira": [said],
+        "github": [said],
+        "zendesk": [],
     }
     assert all("set_in_settings" not in r for r in listed)
 

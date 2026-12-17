@@ -94,6 +94,7 @@ infra/
 | `JIRA_API_TOKEN` | `.env`, empty | a Key Vault secret, `jira-api-token`, from `JIRA_API_TOKEN`, only when that secret is set |
 | `CONFLUENCE_BASE_URL`, `CONFLUENCE_EMAIL`, `CONFLUENCE_PAGES` | `.env`, unset by default, so Confluence is not connected | the `CONFLUENCE_BASE_URL`, `CONFLUENCE_EMAIL` and `CONFLUENCE_PAGES` variables, unset by default. The email names the account and is not secret. `CONFLUENCE_PAGES` lists the only pages platform-api reads, as `id=title` separated by `;` |
 | `CONFLUENCE_API_TOKEN` | `.env`, empty | a Key Vault secret, `confluence-api-token`, from `CONFLUENCE_API_TOKEN`, only when that secret is set. With none, platform-api signs in with Jira's token when Jira is on the same site |
+| `PRIVATE_SYSTEM_HOSTS` | `.env`, empty | not set. It names the team's servers on a private network, by host name, separated by commas. The platform connects to a database, or to a Confluence the company hosts, at a private address only when its host is named here |
 | `COSMOS_ENDPOINT` | `http://cosmos:8081`, the emulator | the account's endpoint |
 | `COSMOS_KEY` | the emulator's published key | a Key Vault secret, copied from the account |
 | `ACTIVITY_READER` | `cosmos` by default | always `cosmos` |

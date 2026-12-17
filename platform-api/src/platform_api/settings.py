@@ -445,14 +445,18 @@ environment gets its own host and a new one, production included, must never get
 settings alone. Adding a host is a change in code on purpose (ADR 0069, section 5)."""
 
 
+def is_test_environment(public_base_url: str) -> bool:
+    return urlsplit(public_base_url).hostname in ACT_AS_HOSTS
+
+
 def act_as_from_env(env: Mapping[str, str], public_base_url: str) -> bool:
     """Off unless ACT_AS is on, and on only on a test environment's host, never by its name."""
     match env.get("ACT_AS", "").strip().lower() or "off":
         case "off":
             return False
         case "on":
-            host = urlsplit(public_base_url).hostname
-            if host not in ACT_AS_HOSTS:
+            if not is_test_environment(public_base_url):
+                host = urlsplit(public_base_url).hostname
                 raise ConfigError(
                     "ACT_AS=on only works where the host of PUBLIC_BASE_URL is a test "
                     f"environment, one of {', '.join(sorted(ACT_AS_HOSTS))}, not {host!r}. Adding "

@@ -22,6 +22,7 @@ from platform_api.orchestration.platform_addresses import (
     VettedTransport,
 )
 from platform_api.orchestration.slack_channels import SlackChannels
+from platform_api.orchestration.system_catalogue import N8N_CANT_REACH_CONFLUENCE
 from platform_api.orchestration.system_github import (
     GitHubNotRead,
     GitHubRepositories,
@@ -157,7 +158,7 @@ async def test_each_system_is_added_and_working_or_names_the_form_that_adds_it()
     assert now["Jira"] == SystemNow("working", None)
     assert now["GitHub"] == SystemNow("working", None)
     assert now["Slack"] == SystemNow("not_added", "slack")
-    assert now["Confluence"] == SystemNow("not_added", None), "set up by the platform team"
+    assert now["Confluence"] == SystemNow("not_added", "confluence", N8N_CANT_REACH_CONFLUENCE)
 
 
 async def test_github_s_repositories_are_asked_once_in_half_a_minute_and_none_with_no_key():

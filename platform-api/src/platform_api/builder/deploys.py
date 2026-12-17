@@ -251,6 +251,13 @@ class SystemPlace:
     only."""
     first: FirstFlow | None = field(default=None, compare=False)
     """For a Tell's place that named no flow, the first flow connected after it."""
+    account_name: str | None = field(default=None, compare=False)
+    """What people call the account, where `account` is only its id in the system. A name can
+    change, so it is for words only (ADR 0078)."""
+
+    @property
+    def account_said(self) -> str | None:
+        return self.account_name or self.account
 
 
 @dataclass(frozen=True)
@@ -2326,7 +2333,14 @@ def _first(found: object) -> FirstFlow | None:
 
 def _places(rows: Sequence[Mapping[str, Any]]) -> tuple[SystemPlace, ...]:
     return tuple(
-        SystemPlace(s["system"], s["address"], s["account"], s.get("end"), _first(s.get("first")))
+        SystemPlace(
+            s["system"],
+            s["address"],
+            s["account"],
+            s.get("end"),
+            _first(s.get("first")),
+            s.get("account_name"),
+        )
         for s in rows
     )
 
@@ -2337,6 +2351,8 @@ def place_json(place: SystemPlace) -> dict[str, Any]:
         "address": place.address,
         "account": place.account,
     }
+    if place.account_name is not None:
+        kept["account_name"] = place.account_name
     if place.end is not None:
         kept["end"] = place.end
     if (first := place.first) is not None:

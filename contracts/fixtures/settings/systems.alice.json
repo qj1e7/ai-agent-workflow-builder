@@ -19,7 +19,10 @@
         "Reads Jira issues"
       ],
       "changes": [],
-      "note": "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read."
+      "notes": [
+        "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read."
+      ],
+      "ours_only": false
     },
     {
       "system": "slack",
@@ -40,7 +43,8 @@
       "changes": [
         "Posts a message in Slack"
       ],
-      "note": null
+      "notes": [],
+      "ours_only": false
     },
     {
       "system": "zendesk",
@@ -59,7 +63,8 @@
       "updated_at": null,
       "reads": [],
       "changes": [],
-      "note": null
+      "notes": [],
+      "ours_only": false
     },
     {
       "system": "pagerduty",
@@ -78,7 +83,8 @@
       "updated_at": null,
       "reads": [],
       "changes": [],
-      "note": null
+      "notes": [],
+      "ours_only": false
     }
   ],
   "offered": [
@@ -122,7 +128,7 @@
       "system": "confluence",
       "name": "Confluence",
       "added": false,
-      "needs_setup": "Signing in to Atlassian needs an app the platform doesn\u2019t have yet."
+      "needs_setup": null
     },
     {
       "system": "sheets",

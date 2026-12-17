@@ -414,7 +414,7 @@ from platform_api.orchestration.spec import (
     WatchedSoftware,
     WatchlistTask,
 )
-from platform_api.orchestration.system_catalogue import CATALOGUE
+from platform_api.orchestration.system_catalogue import CATALOGUE, kept_from
 from platform_api.orchestration.system_github import (
     GitHubNotRead,
     GitHubReleases,
@@ -661,6 +661,7 @@ __all__ = [
     "some_paths_skip",
     "unconnected",
     "skipped_in_tests",
+    "kept_from",
     "runs_here",
     "CANT_DESCRIBE",
     "HIDDEN",

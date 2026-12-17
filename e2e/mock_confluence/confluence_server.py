@@ -4,8 +4,9 @@ It holds two pages. Software inventory (424242) is a plain table in Confluence's
 with a paragraph in each cell as Confluence writes it. Board salaries (434343) is a page Confluence
 has that the platform's CONFLUENCE_PAGES doesn't list, so it is read only by its id.
 
-It takes the platform's bot as Atlassian Cloud does, by email and API token. Anyone else is the
-anonymous user, or refused with 401 on a page. GET /_admin/reads lists the pages read, and POST
+It takes the platform's bot as Atlassian Cloud does, by email and API token, and a reader as a
+Confluence a company hosts does, by a personal access token (ADR 0078). Anyone else is the anonymous
+user, or refused with 401 on a page. GET /_admin/reads lists the pages read, and POST
 /_admin/mode with {"mode": "unavailable"} makes every wiki call answer 503, {"mode": "ok"}
 restores it.
 """
@@ -20,6 +21,14 @@ from urllib.parse import urlparse
 
 EMAIL = "bot@codesparks.test"
 TOKEN = "mock-confluence-token"
+ACCESS_TOKEN = "mock-confluence-access-token"
+BOT: dict[str, Any] = {"type": "known", "accountId": "mock-bot"}
+READER: dict[str, Any] = {
+    "type": "known",
+    "username": "wf-reader",
+    "userKey": "8a7f808a5c1d2e3f",
+    "displayName": "Workflow reader",
+}
 INVENTORY = "424242"
 BOARD_SALARIES = "434343"
 MODES = ("ok", "unavailable")
@@ -58,12 +67,10 @@ def pages() -> dict[str, dict[str, Any]]:
     }
 
 
-def signed_in(header: str | None) -> bool | None:
-    """True for the platform's bot, False for a sign-in Confluence refuses, None for nobody."""
-    if header is None:
-        return None
-    wanted = base64.b64encode(f"{EMAIL}:{TOKEN}".encode()).decode()
-    return header == f"Basic {wanted}"
+def signed_in(header: str | None) -> dict[str, Any] | None:
+    """Who a sign-in is, or None for one Confluence refuses."""
+    basic = base64.b64encode(f"{EMAIL}:{TOKEN}".encode()).decode()
+    return {f"Basic {basic}": BOT, f"Bearer {ACCESS_TOKEN}": READER}.get(header or "")
 
 
 class State:
@@ -101,21 +108,26 @@ def make_handler(state: State) -> type[BaseHTTPRequestHandler]:
             if state.mode == "unavailable":
                 self.send_json(503, {"message": "Service Unavailable"})
                 return
-            who = signed_in(self.headers.get("Authorization"))
+            sent = self.headers.get("Authorization")
+            who = signed_in(sent)
             if path == "/wiki/rest/api/user/current":
-                if who is False:
-                    self.send_json(401, {"message": "Basic authentication failed"})
-                elif who:
-                    self.send_json(200, {"type": "known", "accountId": "mock-bot"})
-                else:
+                if who is not None:
+                    self.send_json(200, who)
+                elif sent is None:
                     self.send_json(200, {"type": "anonymous"})
+                else:
+                    self.send_json(401, {"message": "Authentication failed"})
                 return
             found = CONTENT_PATH.match(path)
             if found is None:
                 self.send_json(404, {"message": "Not Found"})
                 return
-            if not who:
+            if who is None:
                 self.send_json(401, {"message": "Unauthorized"})
+                return
+            if found.group(1) == "search":
+                listed = [{"id": key, "title": page["title"]} for key, page in pages().items()]
+                self.send_json(200, {"results": listed})
                 return
             with state.lock:
                 state.reads.append(found.group(1))

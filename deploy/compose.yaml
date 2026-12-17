@@ -386,6 +386,9 @@ services:
       # The services that share a network with n8n and that no setting here names, so the
       # platform's own addresses hold them too (DG-NET). scripts/n8n-guards.sh checks the list.
       PLATFORM_SERVICES: azurite,bootstrap,clickhouse,langfuse-db,langfuse-web,langfuse-worker,n8n-runners,portal,valkey
+      # Optional: the host names of the team's servers on a private network, separated by commas.
+      # The platform connects to a database, or a Confluence your company hosts, there only by one.
+      PRIVATE_SYSTEM_HOSTS: ${PRIVATE_SYSTEM_HOSTS:-}
       # Optional: without it the Portal's AI model settings are off (ADR 0022).
       SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
       # The Teams channel the approval card names. With TEAMS_WEBHOOK_URL set, the card goes to

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import confluence from '../../../../contracts/fixtures/settings/system.form.confluence.json'
 import pagerduty from '../../../../contracts/fixtures/settings/system.form.pagerduty.json'
 import postgres from '../../../../contracts/fixtures/settings/system.form.postgres.json'
 import zendesk from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
@@ -11,6 +12,7 @@ import { type FormPhase, SystemForm, SystemFormView } from './SystemForm'
 import { initialValues, type FieldValues } from './systems'
 
 const ZEN = zendesk as SystemFormOut
+const WIKI = confluence as SystemFormOut
 const PG = postgres as SystemFormOut
 const PD = pagerduty as SystemFormOut
 
@@ -35,10 +37,20 @@ const FILLED = { subdomain: 'codesparks', email: 'ops@codesparks.example', apiTo
 describe('the system form, step 1', () => {
   it('says what to know about the key before anything is filled in, and nothing when there is none', () => {
     const note = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.'
-    const withNote = text(draw({ ...ZEN, note }))
+    const withNote = text(draw({ ...ZEN, notes: [note] }))
     expect(withNote).toContain(note)
     expect(withNote.indexOf(note)).toBeLessThan(withNote.indexOf('Fill in what'))
     expect(text(draw(ZEN))).not.toContain('Workflows read whatever')
+  })
+
+  it('draws the platform’s own form for Confluence, with each line to know first and no word of n8n asking', () => {
+    const html = draw(WIKI)
+    expect(text(html)).toContain('Confluence needs 2 things.')
+    expect(text(html)).not.toContain('n8n says')
+    for (const note of WIKI.notes) expect(html).toContain(`<li>${note}</li>`)
+    expect(WIKI.notes).toHaveLength(4)
+    expect(html).toMatch(/<label[^>]*>Web address/)
+    expect(html.match(/type="password"/g)).toHaveLength(1)
   })
 
   it('says what n8n says the system needs, and draws one box for each', () => {
