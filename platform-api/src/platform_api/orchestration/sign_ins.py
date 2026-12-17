@@ -252,7 +252,7 @@ class SignIns:
             return NotPassed(ACCESS_MISSING.format(missing=_listed(missing)))
         site_id = str(reached[host].get("id"))
         if not _SITE_ID.fullmatch(site_id):
-            return _untold(status, "the site's id")
+            return _untold(status, "the id of the site")
         wiki = f"/ex/confluence/{site_id}/wiki"
         status, whose = await self._read(token, f"{wiki}/rest/api/user/current")
         if status not in (200, 401, 403, 404):
