@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from agent_runtime.catalogue import Catalogue
+from agent_runtime.request_cause import OutsideClient
 
 log = logging.getLogger(__name__)
 
@@ -148,7 +149,7 @@ class N8nMcp:
     def __init__(self, at: KnowledgeAt, client: httpx.Client | None = None) -> None:
         self._url = at.url
         self._token = at.token
-        self._client = client or httpx.Client(timeout=TIMEOUT_SECONDS, follow_redirects=False)
+        self._client = client or OutsideClient(timeout=TIMEOUT_SECONDS, follow_redirects=False)
         self._lock = threading.Lock()
         self._session: _Session | None = None
         self._ids = itertools.count(1)

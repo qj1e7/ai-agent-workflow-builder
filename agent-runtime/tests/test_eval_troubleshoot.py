@@ -73,8 +73,8 @@ def test_the_job_sends_exactly_what_the_product_sends():
 
 
 def test_the_rule_table_kept_misses_the_case():
-    assert scored(CASES["moved-field"], CauseKept(why="not_a_detail")) == {
-        "found": "kept: not_a_detail"
+    assert scored(CASES["moved-field"], CauseKept(why="not_a_system")) == {
+        "found": "kept: not_a_system"
     }
 
 
