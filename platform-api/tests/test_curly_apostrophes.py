@@ -75,8 +75,6 @@ STAYS_STRAIGHT: dict[str, str] = {
     "orchestration/workflow_check.py::_KEY": REGEX,
     "orchestration/workflow_check.py::_NAME": REGEX,
     "orchestration/workflow_check.py::_STRING": REGEX,
-    "orchestration/write_actions.py::_ticket_phrase": TYPED_TITLE,
-    "orchestration/write_actions.py::intents": TYPED_TITLE,
     "builder/explain.py::_negated": MATCHED,
     "builder/sweep.py::the platform's own record of it": LOGGED,
     "contracts/planner_stories.py::I'll approve it myself": STANDS_FOR_TYPED,
