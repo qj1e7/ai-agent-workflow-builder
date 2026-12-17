@@ -45,6 +45,7 @@ from pydantic import Field, JsonValue, ValidationError
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
 from platform_api.builder.changes import CHANGE_PREFIX, in_short_of
 from platform_api.builder.checks_before_deploy import ASK_NOW, Check, checks_wait
+from platform_api.builder.deploy_decision import FOR_A_STOPPED_RUN
 from platform_api.builder.deploys import AFTER_THE_MOVE, NEXT, Deploy, Deploys, Pressing, Stop
 from platform_api.builder.drafted_settings import (
     PLACEHOLDER,
@@ -304,7 +305,7 @@ UNSAFE: Final = "It doesn’t pass the safety check, so it wasn’t stored."
 NOT_READY: Final = "n8n isn’t ready, so nothing was stored. Try again."
 NOT_THE_STORED: Final = "The proposal isn’t the version stored for this fix."
 NO_QUESTION: Final = "There’s no question to answer for this fix."
-IN_SHORT: Final = "A fix for a run that stopped."
+IN_SHORT: Final = FOR_A_STOPPED_RUN
 """The Teams card's In short, shown whether or not the card still asks, so it asks nothing. The
 card's own asking line says nothing goes live until an Approver approves it."""
 IN_SHORT_OF_A_CHANGE: Final = "A fix for a change that didn’t pass its check."

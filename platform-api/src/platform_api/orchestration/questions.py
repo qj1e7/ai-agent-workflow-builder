@@ -6,7 +6,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Any, NewType
+from typing import Any, LiteralString, NewType
 
 from platform_api.db import UnitOfWork
 from platform_api.orchestration.approvals import ApprovalStatus, Open
@@ -43,6 +43,14 @@ def requester_of(spec: RunSpec, started_by: UserId) -> UserId:
     """Who answers questions on a request: whoever started the run, or the workflow's owner when
     its schedule did. They are always a party to the run, so they never decide it."""
     return spec.owner if spec.trigger == "schedule" else started_by
+
+
+def asked_by(run: LiteralString) -> LiteralString:
+    """`requester_of` in SQL, for a row of orchestration.runs."""
+    return (
+        f"(CASE WHEN {run}.spec ->> 'trigger' = 'schedule' THEN {run}.spec ->> 'owner'"
+        f" ELSE {run}.started_by END)"
+    )
 
 
 def answer_refusal(

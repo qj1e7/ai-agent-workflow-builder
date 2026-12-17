@@ -3,15 +3,17 @@ import { Link, useParams } from 'react-router'
 import { useErrorWords } from '../../api/context'
 import { useDecideDeploy, useDeployApproval } from '../../api/draftedQueries'
 import { useUseCase } from '../../api/queries'
+import { useNow } from '../../api/ticking'
 import { pressOnce, useLatch } from '../../api/latch'
 import type { AfterYesView, DeployApprovalView, DeployDeclineReason, DeployDecisionIn } from '../../api/types'
 import { ApiError } from '../../api/client'
+import { tourMark } from '../../tour/mark'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { useFromChat } from '../../ui/fromChat'
 import { IconAlert, IconCheck, IconChevronLeft, IconClock, IconFork, IconGate, IconInfo, IconPencil, type Icon } from '../../ui/icons'
 import { Checks, Flag, NamesAsText, Settings, Touches, Words } from '../explain/Report'
-import { approvalPill, YOUR_YES } from '../run/approvalWords'
+import { approvalPill, endsLine, YOUR_YES } from '../run/approvalWords'
 import { DraftPill } from '../home/Building'
 import { andList } from '../run/words'
 import { NotFoundPage } from '../../shell/NotFoundPage'
@@ -348,6 +350,8 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
   const notes = riskNotes(report.flags)
   const pill = deployApprovalPill(view)
   const waiting = view.approval.status === 'waiting'
+  const now = useNow(() => new Date())
+  const ends = waiting ? endsLine(view.approval.expires_at, 'deploy', now) : null
   const warning = notConnectedWords(report.touches)
   const risky = report.risky
   const high = highRiskWords(view.needs)
@@ -424,8 +428,9 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
                 ) : null}
               </section>
               {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'approval' : 'none'} decides={view.you_can_decide} line /> : null}
-              <div className={styles['foot']}>
+              <div className={styles['foot']} {...tourMark('decision')}>
                 {waiting ? view.you_can_decide ? <Decide view={view} /> : <p className={styles['stand']}>{view.why_not}</p> : <Outcome view={view} />}
+                {ends ? <p className={styles['note']}>{ends}</p> : null}
               </div>
             </section>
             {view.change ? (

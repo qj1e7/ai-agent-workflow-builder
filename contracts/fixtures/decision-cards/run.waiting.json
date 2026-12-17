@@ -1,0 +1,132 @@
+{
+  "title": [
+    {
+      "text": "Software watchlist",
+      "ours": false
+    },
+    {
+      "text": ": approve 1 change",
+      "ours": true
+    }
+  ],
+  "state": "waiting",
+  "tag": "Waiting for approval",
+  "rows": [
+    {
+      "about": "asked_by",
+      "label": "Asked by",
+      "lines": [
+        [
+          {
+            "text": "Alice",
+            "ours": false
+          },
+          {
+            "text": " started it on Monday 14 Dec at 10:00.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Alice",
+            "ours": false
+          },
+          {
+            "text": " set it up.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Alice",
+            "ours": false
+          },
+          {
+            "text": " can\u2019t decide, because it is their own work.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "Changes",
+      "lines": [
+        [
+          {
+            "text": "Create Jira ticket in MOCK on the practice Jira: Upgrade LangGraph from 1.2.14 to 1.2.16",
+            "ours": false
+          }
+        ]
+      ]
+    },
+    {
+      "about": "records",
+      "label": "Records",
+      "lines": [
+        [
+          {
+            "text": "1 record.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "not_checked",
+      "label": "Not checked",
+      "lines": [
+        [
+          {
+            "text": "The run couldn\u2019t check ",
+            "ours": true
+          },
+          {
+            "text": "FastAPI",
+            "ours": false
+          },
+          {
+            "text": ".",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "who_decides",
+      "label": "Who decides",
+      "lines": [
+        [
+          {
+            "text": "Nothing is written until an Approver approves it.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Any Approver who is not part of this run.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "until",
+      "label": "Until",
+      "lines": [
+        [
+          {
+            "text": "Wednesday 16 Dec at 10:00. If nobody answers by then, nothing is written.",
+            "ours": true
+          }
+        ]
+      ]
+    }
+  ],
+  "ai_summary": {
+    "label": "AI summary, to help you read",
+    "text": "LangGraph has a new release: 1.2.16."
+  },
+  "stands": [],
+  "late_press": null
+}

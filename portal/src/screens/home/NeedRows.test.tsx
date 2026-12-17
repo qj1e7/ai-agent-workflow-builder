@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import aliceHome from '../../../../contracts/fixtures/builder/home.alice.json'
 import liveCheckHome from '../../../../contracts/fixtures/builder/home.alice.live-check.json'
+import noAnswerHome from '../../../../contracts/fixtures/builder/home.alice.no-answer.json'
 import againReady from '../../../../contracts/fixtures/builder/deploy-again.ready.json'
 import { ApiProvider } from '../../api/context'
 import { deployAgainKey } from '../../api/draftedQueries'
@@ -36,6 +37,22 @@ const drawHome = (home: HomeOut, tiles: boolean, again?: DeployAgainView) => {
   )
 }
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+
+describe('a request nobody answered (ADR 0076)', () => {
+  const rowIn = (tiles: boolean): string => drawHome(noAnswerHome as unknown as HomeOut, tiles)
+
+  it.each([true, false])('says the next step and offers Put away beside the link, never inside it (tiles: %s)', (tiles) => {
+    const html = rowIn(tiles)
+    expect(text(html)).toBe('Nobody answered in time for Software watchlist Nothing was written. Run it again to ask again. Put away')
+    expect(html).toMatch(/<a\b[^>]*href="\/workflows\/uc_01JB7"[\s\S]*?<\/a>\s*<button\b/)
+    expect(html.match(/<button\b/g)).toHaveLength(1)
+  })
+
+  it('names the row it puts away to a screen reader', () => {
+    const [, labelledBy] = /<button\b[^>]*aria-describedby="([^"]+)"/.exec(rowIn(true)) ?? []
+    expect(rowIn(true)).toContain(`id="${labelledBy ?? 'none'}"`)
+  })
+})
 
 describe('Needs you’s two looks', () => {
   it('keeps the compact rows in the chat’s card and the side panel: one list, no group headings, a small dot, no tile mark', () => {

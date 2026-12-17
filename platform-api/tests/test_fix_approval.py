@@ -101,7 +101,7 @@ from platform_api.orchestration.recorded_samples import RecordedSamples, Sample,
 from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, RunId, SeedPerson, UserId
 from tests.conftest import PostgresUrls
 from tests.held_connections import tracked
-from tests.support import FIXTURES, LOCAL_ENV, approval_off
+from tests.support import FIXTURES, LOCAL_ENV, approval_off, card_lines, line_text
 from tests.test_block_errors import expression_stop, record_of, spike_cases, stop_of
 from tests.test_checks_before_deploy import REPO, UNFIT, FakePlaces, fitting, unfit
 from tests.test_deploy_approvals import Channel
@@ -842,6 +842,10 @@ async def test_a_fix_of_a_workflow_whose_write_waits_for_two_approvers_goes_live
         "Waits for two Approvers on each run, one after the other, who decide in the Portal."
         in str(page)
     )
+    said = card_lines(page, "changed")
+    assert said[0] == "A fix for a run that stopped."
+    assert set(page["fix"]["changes"]) <= set(said)
+    assert line_text(page["card"]["title"]).startswith("Deploy to live: a fix for ")
     assert (await fix_lab.decide(pressed.json()["approval_id"], "bob")).status_code == 201
 
 
@@ -1654,9 +1658,11 @@ async def test_an_answered_hand_back_shows_the_platform_s_own_cause_not_the_refu
     fix_lab.places.places[("repository", REPO)] = Named(REPO, REPO)
     pressed = await fix_lab.deploy(fix_id)
     assert pressed.status_code == 202, pressed.text
-    evidence = (await fix_lab.page(pressed.json()["approval_id"]))["fix"]
-    assert evidence["cause"] == explain_failure(stopped).likely_cause
-    assert evidence["failed_part"] == [READ]
+    page = await fix_lab.page(pressed.json()["approval_id"])
+    assert page["fix"]["cause"] == explain_failure(stopped).likely_cause
+    assert page["fix"]["failed_part"] == [READ]
+    answer = "Carol answered the question, and the platform made the change from the answer."
+    assert answer in card_lines(page, "asked_by")
 
 
 async def test_a_draft_is_kept_as_refused_only_while_nothing_was_stored(fix_lab: FixLab):
