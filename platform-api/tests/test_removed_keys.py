@@ -16,6 +16,7 @@ from platform_api.orchestration.confluence_rest import ConfluenceUnavailable
 from platform_api.orchestration.n8n import N8nError
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.system_catalogue import CATALOGUE, NeedsSetup, System, SystemId
+from platform_api.orchestration.system_github import SystemGitHub
 from platform_api.orchestration.system_jira import DATA_CENTER
 from platform_api.orchestration.system_keys import NotAnAdmin
 from platform_api.shared import Principal, Role, UserId
@@ -271,22 +272,60 @@ async def test_the_history_names_who_was_really_acting(sk: Lab):
     assert (line["changed_by"], line["changed_by_real"]) == ("alice", "bob")
 
 
+@pytest.mark.parametrize("tried", ["save", "remove"])
 async def test_a_failed_try_s_log_names_who_was_really_acting(
-    sk: Lab, caplog: pytest.LogCaptureFixture
+    sk: Lab, caplog: pytest.LogCaptureFixture, tried: str
 ):
+    method, path, body, status = {
+        "save": ("PUT", "", {"fields": {"accessToken": ""}}, 422),
+        "remove": ("POST", "/remove", {"yes": None}, 409),
+    }[tried]
     await sk.keys.adopt()
     sk.app.state.settings = replace(sk.app.state.settings, act_as=True)
     for headers, who in (
-        ({"X-Dev-User": "bob", "X-Act-As": "alice"}, "bob, acting as alice, tried to remove"),
-        ({"X-Dev-User": "alice"}, "alice tried to remove"),
+        ({"X-Dev-User": "bob", "X-Act-As": "alice"}, f"bob, acting as alice, tried to {tried}"),
+        ({"X-Dev-User": "alice"}, f"alice tried to {tried}"),
     ):
         caplog.clear()
-        answer = await sk.client.post(
-            "/api/v1/settings/systems/slack/remove", headers=headers, json={"yes": None}
+        answer = await sk.client.request(
+            method, f"/api/v1/settings/systems/slack{path}", headers=headers, json=body
         )
-        assert answer.status_code == 409, answer.text
-        [line] = [r.getMessage() for r in caplog.records if "tried to remove" in r.getMessage()]
+        assert answer.status_code == status, answer.text
+        [line] = [r.getMessage() for r in caplog.records if f"tried to {tried}" in r.getMessage()]
         assert line.startswith(f"{who} slack's key, and nothing changed: ")
+
+
+async def test_a_repository_the_removed_key_saw_is_looked_up_again_with_no_key(sk: Lab):
+    """A place found is kept for half a minute, and never as something another key saw."""
+    sk.keys._keys.clear()  # pyright: ignore[reportPrivateUsage]
+    fields = {"server": "https://api.github.com", "accessToken": "gh-" + "token-1234"}
+    assert (await sk.put("github", fields)).status_code == 200
+
+    def github(request: httpx.Request) -> httpx.Response:
+        seen = "Authorization" in request.headers
+        return httpx.Response(200 if seen else 404, json={"full_name": "codesparks/ops"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(github))
+    places = KeyPlaces(
+        cast(Any, Jira()),
+        cast(Any, NoConfluenceKey()),
+        SystemGitHub(sk.keys, client, client),
+        SlackChannels(sk.keys, Slack().client(), Slack().client()),
+        sk.systems,
+        SystemsHeld(sk.systems, deploy_systems(sk.app.state.settings, {})).held,
+        lambda: 0.0,
+    )
+    private = OURS["GitHub"]
+    [found] = await checks_for(places, places, [private], [])
+    assert (found.passed, found.words) == (True, "GitHub repository codesparks/ops found")
+
+    await removed(sk, "github")
+
+    [line] = await checks_for(places, places, [private], [])
+    assert (line.state, line.words) == (
+        "not_found",
+        "GitHub repository codesparks/ops not found, read with no key.",
+    )
 
 
 class NoConfluenceKey:
@@ -308,12 +347,11 @@ OURS = {
         PlaceToCheck(None, "channel", "#eng-housekeeping"),
     )
 }
-READ_WITH_NO_KEY = {
-    "Jira": ("Jira is added and working", "Jira project OPS found"),
-    "GitHub": ("GitHub is added and working", "GitHub repository codesparks/ops found"),
+STILL_READ = {
+    "Jira": "Jira project OPS found, read with the account that makes approved changes",
+    "GitHub": "GitHub repository codesparks/ops found, read with no key",
 }
-"""Our reads go on as the approved changes' account, or as anyone (DG13). A block of n8n's that
-needs the key is stopped apart from these, by the checker's no_platform_key."""
+"""What our own reads fall back to (DG13). n8n's own block of either has nothing to fall back to."""
 REMOVABLE = [s for s in CATALOGUE.values() if not isinstance(s.setup, NeedsSetup)]
 
 
@@ -351,8 +389,9 @@ async def test_the_checks_before_deploy_say_a_removed_system_isn_t_added(sk: Lab
 
     now = await said()
     assert now == never_added
-    if system.said in READ_WITH_NO_KEY:
-        assert tuple(words for words, _ in now) == READ_WITH_NO_KEY[system.said]
+    if system.said in STILL_READ:
+        theirs = f"{system.said} isn’t added yet, so n8n’s {system.said} block can’t reach it."
+        assert now == [(theirs, system.id), (STILL_READ[system.said], None)]
         return
     words = [f"{system.said} isn’t added yet, so the workflow can’t reach it."]
     if system.said in OURS:

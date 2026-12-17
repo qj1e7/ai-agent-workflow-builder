@@ -46,7 +46,7 @@ This ADR lets an Admin remove it. It changes nothing about who approves, and it 
 | **A live workflow** | It pauses, by the same rule as one whose system moved: the sweep turns it off within about a minute, and a run that starts before then stops at its first call. |
 | **A run already going** | It stops at its next call to the platform, or at its next step in n8n that needs the key. What it already did stays done. |
 | **A Deploy to live that waits or is on its way** | It ends at its next step, even with an Approver's yes, and says the key was removed. Someone presses Deploy to live again once a key is back. |
-| **A draft** | It stays. Its checks before deploy say what they say for a system nobody added: that it isn't added. Jira and GitHub can still be read without a key of their own (section 5), so their lines still pass, and a step in n8n that needs the key says it has no key yet. |
+| **A draft** | It stays. Its checks before deploy say what they say for a system nobody added: that it isn't added. Our own reads of Jira and GitHub go on (section 5), and the line for a place they find says with what. n8n's own block of either has nothing left, so its line says the system isn't added. |
 | **An earlier deploy record** | It isn't changed. |
 
 **Every workflow that used the key pauses, wherever the system points after.** Comparing addresses and accounts isn't enough. GitHub with no key is read at the same address with no account, and a key can be added again at the same place before the sweep looks. So each deploy record says how many times the key had been removed when it was made. A record with another number is no longer in place. An older record has no number, which counts as none.
@@ -61,7 +61,7 @@ This ADR lets an Admin remove it. It changes nothing about who approves, and it 
 
 - **A key from the settings file can't be removed here.** The next restart would bring it back. The card has no Remove button and says that the key is set in the platform's settings.
 - **When an Admin's key stands in front of one from the settings, the settings' key is used again at once.** Waiting for the next restart would bring it back when nobody expects it. The question says so before the yes. The live workflows pause all the same.
-- **Jira with no key is read with the account that makes approved changes,** as on a platform where nobody added Jira (ADR 0061, DG13). No live workflow does that until it is deployed again.
+- **Jira with no key is read with the account that makes approved changes,** as on a platform where nobody added Jira (ADR 0061, DG13). No live workflow does that until it is deployed again. GitHub with no key is read as anyone can read it, so a private repository isn't found.
 
 ### 6. What the record keeps
 

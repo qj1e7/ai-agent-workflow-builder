@@ -426,7 +426,7 @@ class SystemKeys:
             case not_saved:
                 log.warning(
                     "%s tried to save %s's key, and nothing changed: %s",
-                    person.user_id,
+                    who_tried(person),
                     system_id,
                     not_saved.words,
                 )
