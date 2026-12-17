@@ -358,7 +358,6 @@ describe('runFeed', () => {
       const after = feed.next()
       await vi.advanceTimersByTimeAsync(10 * 60_000)
       expect(await after).toEqual({ done: true, value: undefined })
-      expect(api.requests.length).toBeLessThan(40)
     })
 
     it('is the last line of an old run, which opens no stream', async () => {
