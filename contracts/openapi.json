@@ -3027,6 +3027,31 @@
         "title": "AskOut",
         "type": "object"
       },
+      "AskedApproverOut": {
+        "additionalProperties": false,
+        "properties": {
+          "backup": {
+            "description": "A backup: the reminder asks them by name when nobody else has answered. They may decide from the first minute, as any Approver may.",
+            "title": "Backup",
+            "type": "boolean"
+          },
+          "display": {
+            "title": "Display",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display",
+          "backup"
+        ],
+        "title": "AskedApproverOut",
+        "type": "object"
+      },
       "AwaitingApprovalView": {
         "additionalProperties": false,
         "properties": {
@@ -3135,6 +3160,20 @@
           "text"
         ],
         "title": "AwaitingConfirmationOut",
+        "type": "object"
+      },
+      "BackupIn": {
+        "additionalProperties": false,
+        "properties": {
+          "backup": {
+            "title": "Backup",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "backup"
+        ],
+        "title": "BackupIn",
         "type": "object"
       },
       "Because": {
@@ -12146,6 +12185,14 @@
             "title": "Repositories Moved",
             "type": "array"
           },
+          "settings_news": {
+            "description": "For an Admin, what another Admin changed about reminders and backup Approvers, the newest first. Part of Needs you. One leaves once they put it away.",
+            "items": {
+              "$ref": "#/components/schemas/SettingsNewsItem"
+            },
+            "title": "Settings News",
+            "type": "array"
+          },
           "stopped": {
             "description": "Stopped runs an Operator started, owns or retried, while each is the newest run of its workflow. The newest first. The first 10.",
             "items": {
@@ -12212,6 +12259,7 @@
           "needs_next",
           "deploy_approvals",
           "unanswered",
+          "settings_news",
           "drafts",
           "following_up",
           "following_up_total",
@@ -14057,6 +14105,36 @@
           "message"
         ],
         "title": "NoProjectKnown",
+        "type": "object"
+      },
+      "NobodyAnswersView": {
+        "additionalProperties": false,
+        "description": "What happens when nobody answers a request (ADR 0076, section 7).",
+        "properties": {
+          "approvers": {
+            "description": "Everyone who is an Approver now.",
+            "items": {
+              "$ref": "#/components/schemas/AskedApproverOut"
+            },
+            "title": "Approvers",
+            "type": "array"
+          },
+          "remind_after": {
+            "$ref": "#/components/schemas/RemindAfter",
+            "description": "How long a request waits with no answer before its first reminder, in working hours. A change counts from the next request."
+          },
+          "you_can_change": {
+            "description": "True for an Admin.",
+            "title": "You Can Change",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "remind_after",
+          "approvers",
+          "you_can_change"
+        ],
+        "title": "NobodyAnswersView",
         "type": "object"
       },
       "NodeState": {
@@ -17245,6 +17323,27 @@
           }
         ]
       },
+      "RemindAfter": {
+        "enum": [
+          "2_hours",
+          "4_hours",
+          "1_day"
+        ],
+        "type": "string"
+      },
+      "RemindAfterIn": {
+        "additionalProperties": false,
+        "properties": {
+          "remind_after": {
+            "$ref": "#/components/schemas/RemindAfter"
+          }
+        },
+        "required": [
+          "remind_after"
+        ],
+        "title": "RemindAfterIn",
+        "type": "object"
+      },
       "RemovalMatch": {
         "additionalProperties": false,
         "properties": {
@@ -19295,6 +19394,33 @@
           "changes"
         ],
         "title": "SettingsHistoryOut",
+        "type": "object"
+      },
+      "SettingsNewsItem": {
+        "additionalProperties": false,
+        "description": "A change another Admin made to what happens when nobody answers (ADR 0076).",
+        "properties": {
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "said": {
+            "description": "Who changed what, as the settings history keeps it.",
+            "title": "Said",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "said",
+          "changed_at"
+        ],
+        "title": "SettingsNewsItem",
         "type": "object"
       },
       "SetupCardReply": {
@@ -29199,6 +29325,93 @@
         ]
       }
     },
+    "/api/v1/home/settings-news/{change_id}/put-away": {
+      "post": {
+        "description": "Takes a change another Admin made off this Admin's Needs you. The settings history keeps it, and nothing else changes.",
+        "operationId": "put_settings_news_away_api_v1_home_settings_news__change_id__put_away_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "title": "Change Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such change that you were told of"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Put Settings News Away",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/home/unanswered/{approval_id}/put-away": {
       "post": {
         "description": "Takes a request nobody answered off this person's Needs you. Only whoever asked can, and only once it ended with no answer. It stays ended, and nothing else changes.",
@@ -33506,6 +33719,266 @@
           }
         ],
         "summary": "Put Teams Post",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/unanswered": {
+      "get": {
+        "description": "When nobody answers a request: how long before its first reminder, and which Approvers are backups (ADR 0076).",
+        "operationId": "get_nobody_answers_api_v1_settings_unanswered_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NobodyAnswersView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Get Nobody Answers",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/unanswered/backups/{person_id}": {
+      "put": {
+        "description": "An Admin marks an Approver as a backup, or takes the mark off. It counts from the next message of any request. It is in the settings history, the other Admins are told in Needs you, and a repeat changes nothing. It changes nothing about who may decide a request.",
+        "operationId": "set_backup_api_v1_settings_unanswered_backups__person_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NobodyAnswersView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such person on the list"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "They aren't an Approver"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Set Backup",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/unanswered/remind-after": {
+      "put": {
+        "description": "An Admin sets how long a request waits before its first reminder. It counts from the next request. It is in the settings history, the other Admins are told in Needs you, and a repeat changes nothing. It changes nothing about who may decide a request.",
+        "operationId": "set_remind_after_api_v1_settings_unanswered_remind_after_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemindAfterIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NobodyAnswersView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Set Remind After",
         "tags": [
           "settings"
         ]

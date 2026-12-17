@@ -87,7 +87,8 @@ An approval request says the same lines in the same order in the app, in the app
 | State | What the card says | Buttons |
 |---|---|---|
 | Waiting | "Waiting for approval", as its tag | As the list below says |
-| Reminder | Above the title: "Still waiting for an Approver." and "Bob or Dan can decide it." The last one adds "This ends tomorrow at 10:00." | Only "Open in AI Workflow Builder". The message that asked keeps its own |
+| Reminder | Above the title: "Still waiting for an Approver." and "Bob can decide it. So can Dan, the backup." The last one adds "This ends tomorrow at 10:00." | Only "Open in AI Workflow Builder". The message that asked keeps its own |
+| Only a backup | Above the title, on the card that asks: "Only Dan, the backup, can decide it." | Only "Open in AI Workflow Builder" |
 | Nobody can decide | Above the title, on the card that asks or on the next reminder: "Nobody else can approve this. Ask an Admin to add an Approver." and "The Admins are Alice and Bob." | Only "Open in AI Workflow Builder" |
 | One of two approved | "Dan approved it first, at 11:05. It needs a second Approver." | The same, for the second Approver |
 | Approved | Who approved, when, and what became of it | None |
@@ -102,14 +103,15 @@ Where to click: the first board under the app window. Press a button on one card
 
 ## When nobody answers, 17 Dec 2026 (ADR 0076)
 
-Status: **accepted. The two reminders are built. The settings and the backup aren't yet.**
+Status: **accepted and built.**
 
-- **A reminder is a new message,** in the Teams channel and in the practice drawer. It is the request's own card with two lines above the title, because Teams folds a long card: why it comes again, and who may decide.
-- **The run's log** says "Reminded Bob and Dan that the approval request still waits."
+- **A reminder is a new message,** in the Teams channel and in the practice drawer. It is the request's own card with its lines above the title, because Teams folds a long card: why it comes again, and who may decide.
+- **A backup is named as one.** "Bob can decide it. So can Dan, the backup." A backup who can't decide is said too: "Dan is the backup, but this is their own work."
+- **The run's log** says "Reminded Bob. Asked Dan, the backup." From then on it is "Reminded Bob and Dan that the approval request still waits." A deploy's page says the same under its end time, with when.
 
-Settings, People has "Remind after" and "Backup Approvers". An Admin changes them, and everyone else reads one sentence that says what is set. When one Admin marks a backup, the other Admins are told.
+In the app, "When nobody answers" sits on Settings, Approval, under the approval choices. The sketch has no Approval tab, so there it is on People. An Admin changes "Remind after" and "Backup Approvers", and everyone else reads one sentence that says what is set. When one Admin changes either, the other Admins get a row in Needs you, "The approval settings changed", that says who changed what. It opens the setting, and "Put away" takes it off.
 
-Where to click: open Settings, People as Alice and then as Bob.
+Where to click: open Settings, People as Alice and then as Bob. Then press "Erin changes the backup" beside "Approval" and look at Alice's Home.
 
 ## A button in Teams that acts, 17 Dec 2026 (proposed, ADR 0077)
 

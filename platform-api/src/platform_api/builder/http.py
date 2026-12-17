@@ -166,6 +166,7 @@ AFTER = Query(
 
 
 NOT_YOURS = "No such request of yours that nobody answered"
+NOT_TOLD = "No such change that you were told of"
 
 
 def _after(after: str | None, lists: tuple[str, ...]) -> dict[str, Place] | None:
@@ -204,6 +205,21 @@ async def put_unanswered_away(
 ) -> Response:
     if not await home.put_away(approval_id, principal):
         raise HTTPException(404, NOT_YOURS)
+    return Response(status_code=204)
+
+
+@router.post(
+    "/home/settings-news/{change_id}/put-away",
+    status_code=204,
+    responses={**SIGNED_IN, 404: error_response(NOT_TOLD)},
+    description="Takes a change another Admin made off this Admin's Needs you. The settings "
+    "history keeps it, and nothing else changes.",
+)
+async def put_settings_news_away(
+    change_id: int, principal: CurrentPrincipal, home: CurrentHome
+) -> Response:
+    if not await home.put_news_away(change_id, principal):
+        raise HTTPException(404, NOT_TOLD)
     return Response(status_code=204)
 
 

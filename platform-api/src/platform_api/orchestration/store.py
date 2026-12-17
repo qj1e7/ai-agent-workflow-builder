@@ -18,6 +18,7 @@ from platform_api.orchestration.approvals import (
 from platform_api.orchestration.dispatch import RETRY_POLICY, HeldWait, Identity, MessageRef
 from platform_api.orchestration.n8n_calls import Asked, GuardedStep
 from platform_api.orchestration.questions import asked_by
+from platform_api.orchestration.reminders import REMIND_AFTER_NOW, RemindAfter
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
@@ -485,8 +486,9 @@ class Store:
     ) -> None:
         await uow.conn.execute(
             "INSERT INTO orchestration.approval_requests (approval_id, run_id, proposal_id, "
-            "digest, policy, parties, created_at, expires_at, execution_id, resume_url) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "digest, policy, parties, created_at, expires_at, execution_id, resume_url, "
+            "remind_after) "
+            f"VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, {REMIND_AFTER_NOW})",
             (
                 request.id,
                 request.run_id,
@@ -586,12 +588,12 @@ class Store:
 
     async def waiting_requests(
         self, uow: UnitOfWork, now: datetime, only: ApprovalId | None = None
-    ) -> dict[ApprovalId, tuple[RunId, datetime]]:
-        """Each request a run waits at now, or only this one, with its run and when it was
-        asked."""
+    ) -> dict[ApprovalId, tuple[RunId, datetime, RemindAfter]]:
+        """Each request a run waits at now, or only this one, with its run, when it was asked and
+        how long it waits before its first reminder."""
         rows = await (
             await uow.conn.execute(
-                "SELECT a.approval_id, a.run_id, a.created_at "
+                "SELECT a.approval_id, a.run_id, a.created_at, a.remind_after "
                 "FROM orchestration.approval_requests a "
                 "JOIN orchestration.runs r ON r.run_id = a.run_id "
                 "WHERE a.ended IS NULL AND a.expires_at > %s AND r.state = 'AwaitingApproval' "
@@ -600,7 +602,11 @@ class Store:
             )
         ).fetchall()
         return {
-            ApprovalId(row["approval_id"]): (RunId(row["run_id"]), row["created_at"])
+            ApprovalId(row["approval_id"]): (
+                RunId(row["run_id"]),
+                row["created_at"],
+                row["remind_after"],
+            )
             for row in rows
         }
 

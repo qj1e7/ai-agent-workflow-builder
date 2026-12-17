@@ -35,6 +35,7 @@ from platform_api.orchestration import (
     ConnectionId,
     ConnectionState,
     DeclinedTest,
+    News,
     PersonRuns,
     QuestionForYou,
     SetUpState,
@@ -153,6 +154,14 @@ class UnansweredItem(WireModel):
     name: str = Field(description="The workflow, or the change or the fix to it.")
     use_case_id: str
     ended_at: datetime
+
+
+class SettingsNewsItem(WireModel):
+    """A change another Admin made to what happens when nobody answers (ADR 0076)."""
+
+    id: int
+    said: str = Field(description="Who changed what, as the settings history keeps it.")
+    changed_at: datetime
 
 
 class DeclinedItem(WireModel):
@@ -448,6 +457,10 @@ class HomeOut(WireModel):
         "schedule they own, and a Deploy to live they pressed. Part of Needs you. One leaves once "
         "they ask again or put it away."
     )
+    settings_news: list[SettingsNewsItem] = Field(
+        description="For an Admin, what another Admin changed about reminders and backup "
+        "Approvers, the newest first. Part of Needs you. One leaves once they put it away."
+    )
     drafts: list[DraftItem] = Field(description="An Operator's own drafts, the last saved first.")
     following_up: list[FollowingUpItem] = Field(
         description="This person's own requests to the team, Ask the team and Report to "
@@ -519,6 +532,12 @@ workflow (`Deploys.unanswered`)."""
 
 type Subjects = Callable[[Sequence[str]], Awaitable[Mapping[str, DeploySubject]]]
 """Whose draft each deploy approval asks about, by the id it is filed under."""
+
+
+class NewsForHome(Protocol):
+    async def news(self, viewer: Principal) -> list[News]: ...
+
+    async def put_away(self, change: int, viewer: Principal) -> bool: ...
 
 
 class ConnectionsForHome(Protocol):
@@ -792,6 +811,7 @@ class Home:
         addresses: AddressesForHome,
         setups: SetUpsForHome | None = None,
         unanswered: UnansweredForHome | None = None,
+        news: NewsForHome | None = None,
     ) -> None:
         self._builder = builder
         self._runs = runs
@@ -801,6 +821,7 @@ class Home:
         self._addresses = addresses
         self._setups = setups
         self._unanswered = unanswered
+        self._news = news
         self._sent: SentUnanswered | None = None
         self._drafted: Callable[[Principal], Awaitable[int]] | None = None
         self._subjects: Subjects | None = None
@@ -822,6 +843,10 @@ class Home:
         """Takes a request nobody answered off this person's Needs you. False when it isn't
         theirs, or it didn't end that way."""
         return self._unanswered is not None and await self._unanswered.put_away(approval_id, person)
+
+    async def put_news_away(self, change: int, person: Principal) -> bool:
+        """Takes an Admin's news off their own Needs you. False when it was never told to them."""
+        return self._news is not None and await self._news.put_away(change, person)
 
     async def _unanswered_deploys(self, viewer: Principal) -> list[UnansweredItem]:
         if self._sent is None or self._unanswered is None:
@@ -968,6 +993,10 @@ class Home:
             waiting_on_others_next=waiting.next,
             deploy_approvals=await self._deploy_approvals(viewer, names),
             unanswered=sorted(unanswered, key=lambda u: (u.ended_at, u.approval_id), reverse=True),
+            settings_news=[
+                SettingsNewsItem(id=n.id, said=n.said, changed_at=n.at)
+                for n in ([] if self._news is None else await self._news.news(viewer))
+            ],
             drafts=[_draft(d) for d in drafts],
             following_up=following.following_up,
             following_up_total=following.following_up_total,

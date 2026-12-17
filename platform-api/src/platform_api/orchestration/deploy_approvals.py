@@ -53,15 +53,18 @@ from platform_api.orchestration.dispatch import (
     without_addresses,
 )
 from platform_api.orchestration.reminders import (
+    USUAL,
     Due,
     Go,
     Later,
     Moment,
+    RemindAfter,
     Reminders,
     Wait,
     first_lines,
     names_of,
     next_try,
+    remind_after_now,
     reminded_words,
     team_now,
     told_words,
@@ -175,6 +178,8 @@ class SetUpRequest:
     ended: Ended | None
     asked_again_at: datetime | None = None
     """When it last came to ask one more Approver, with two working days again."""
+    remind_after: RemindAfter = USUAL
+    """The team's choice as it was sent, which a later change leaves alone."""
 
     @property
     def approvers(self) -> int:
@@ -296,6 +301,7 @@ class DeployApprovals:
             for waiting in requests:
                 if await _waits(uow, waiting):
                     await self._end(uow, waiting, Ended.CANCELLED)
+            remind_after = await remind_after_now(uow)
             request = SetUpRequest(
                 id=approval_id,
                 drafted_id=ask.drafted_id,
@@ -309,11 +315,12 @@ class DeployApprovals:
                 created_at=uow.now,
                 expires_at=after_working_time(uow.now, EXPIRES_AFTER, self._zone),
                 ended=None,
+                remind_after=remind_after,
             )
             await uow.conn.execute(
                 "INSERT INTO orchestration.setup_requests (approval_id, drafted_id, revision,"
-                " digest, name, in_short, policy, parties, sent_by, created_at, expires_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " digest, name, in_short, policy, parties, sent_by, created_at, expires_at,"
+                " remind_after) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     request.id,
                     request.drafted_id,
@@ -326,6 +333,7 @@ class DeployApprovals:
                     request.sent_by,
                     request.created_at,
                     request.expires_at,
+                    request.remind_after,
                 ),
             )
             await _queue(uow, request.id, "announce", uow.now)
@@ -619,7 +627,7 @@ class DeployApprovals:
         for request in map(_row_request, rows):
             decided = await _decisions(uow, request.id)
             asked_at = request.asked_again_at or request.created_at
-            wait = wait_of(request, decided, asked_at, team, now)
+            wait = wait_of(request, decided, asked_at, request.remind_after, team, now)
             if wait is not None:
                 waits.append(wait)
         return waits
@@ -646,7 +654,7 @@ class DeployApprovals:
             async with self._db.transaction("orchestration") as uow:
                 await self._reminders.came_of(uow, due, "sent", go.people, ref.channel)
                 await _settle(uow, due, tried, done_at=uow.now)
-            said = reminded_words(go.wait), told_words(go.wait)
+            said = reminded_words(go.wait, go.newly), told_words(go.wait)
             log.info("%s: %s", due.approval_id, " ".join(filter(None, said)))
         except Exception as error:
             said = str(error) if isinstance(error, DispatchFailure) else type(error).__name__
@@ -934,12 +942,13 @@ def _row_request(row: Mapping[str, Any]) -> SetUpRequest:
         expires_at=row["expires_at"],
         ended=None if row["ended"] is None else ENDED_AS[row["ended"]],
         asked_again_at=row["asked_again_at"],
+        remind_after=row["remind_after"],
     )
 
 
 COLUMNS: Final = (
     "approval_id, drafted_id, revision, digest, name, in_short, policy, parties, sent_by,"
-    " created_at, expires_at, ended, asked_again_at"
+    " created_at, expires_at, ended, asked_again_at, remind_after"
 )
 
 

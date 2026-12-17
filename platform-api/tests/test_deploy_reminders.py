@@ -13,6 +13,7 @@ from platform_api.db import Database
 from platform_api.orchestration.approvals import Approved, Closed, Ended, Open, Verdict
 from platform_api.orchestration.deploy_approvals import DeployApprovals, SetUpRequest
 from platform_api.orchestration.dispatch import CardNotice, MessageRef
+from platform_api.orchestration.nobody_answers import NobodyAnswers
 from platform_api.orchestration.people_store import People
 from platform_api.shared import TEAM_TIME_ZONE, Principal, SeedPerson
 from tests.conftest import PostgresUrls, truncate_all
@@ -340,6 +341,23 @@ async def test_a_request_nobody_may_decide_as_it_is_posted_tells_the_admins(lab:
     (asked,) = lab.teams.posted
     said = ["".join(piece.text for piece in one) for one in asked.first]
     assert (said, asked.reminder) == ([NOBODY_ELSE, THE_ADMINS], ())
+
+
+async def test_a_backup_is_asked_by_the_reminder_and_the_setting_is_kept_with_the_request(
+    lab: Lab,
+):
+    settings = NobodyAnswers(lab.db)
+    await settings.set_remind_after(ALICE, "2_hours")
+    await lab.approvals.send(ASK, PRESS)
+    await settings.set_remind_after(ALICE, "1_day")
+    await settings.set_backup(ALICE, DAN.user_id, True)
+    await lab.approvals.work_once()
+    assert lab.teams.posted[0].first == ()
+
+    await lab.go_to(at(3, 12))
+
+    assert lab.teams.reminders == [[WAITS, "Bob can decide it. So can Dan, the backup."]]
+    assert len(await lab.approvals.waiting_for(DAN)) == 1
 
 
 async def approver(lab: Lab, who: Principal, on: bool) -> None:

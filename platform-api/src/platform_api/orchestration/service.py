@@ -1801,9 +1801,9 @@ class Orchestrator:
             return {}
         team = await team_now(uow)
         waits: dict[ApprovalId, tuple[RunId, Wait]] = {}
-        for approval_id, (run_id, asked_at) in asked.items():
+        for approval_id, (run_id, asked_at, remind_after) in asked.items():
             decided = decisions.get(approval_id, ())
-            wait = wait_of(requests[approval_id], decided, asked_at, team, now)
+            wait = wait_of(requests[approval_id], decided, asked_at, remind_after, team, now)
             if wait is not None:
                 waits[approval_id] = (run_id, wait)
         return waits
@@ -2564,7 +2564,7 @@ def _reminded(go: Go, channel: str, link: str, on: Moment) -> list[PendingEvent]
         PendingEvent(
             PLATFORM,
             "approval_reminded",
-            reminded_words(wait),
+            reminded_words(wait, go.newly),
             ApprovalRemindedData(
                 approval_id=wait.approval_id,
                 step=wait.step,

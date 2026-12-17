@@ -9,7 +9,7 @@ outbox and the deploy jobs carry it from there. A reminder changes nothing about
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final, Literal
+from typing import Final, Literal, NamedTuple
 from zoneinfo import ZoneInfo
 
 from platform_api.db import UnitOfWork, json
@@ -31,8 +31,26 @@ from platform_api.orchestration.working_hours import (
 from platform_api.shared import ApprovalId, Principal, Role, UserId, listed
 from platform_api.wire import ApproverRef
 
-REMIND_AFTER: Final = timedelta(hours=4)
-"""Working hours with no answer before the first reminder. An Admin will set it (ADR 0076)."""
+type RemindAfter = Literal["2_hours", "4_hours", "1_day"]
+
+
+class Waits(NamedTuple):
+    after: timedelta
+    """In working hours. A working day has nine."""
+    words: str
+
+
+WAITS: Final[Mapping[RemindAfter, Waits]] = {
+    "2_hours": Waits(timedelta(hours=2), "2 working hours"),
+    "4_hours": Waits(timedelta(hours=4), "4 working hours"),
+    "1_day": Waits(timedelta(hours=9), "1 working day"),
+}
+"""How long a request waits with no answer before its first reminder. An Admin chooses one."""
+USUAL: Final[RemindAfter] = "4_hours"
+REMIND_AFTER_NOW: Final = (
+    f"COALESCE((SELECT remind_after FROM orchestration.nobody_answers), '{USUAL}')"
+)
+"""The team's choice, which a request keeps as it is sent."""
 BEFORE_THE_END: Final = timedelta(hours=4)
 """Working hours left when the last reminder goes."""
 APART: Final = timedelta(hours=1)
@@ -53,12 +71,12 @@ NOBODY_ELSE: Final = "Nobody else can approve this. Ask an Admin to add an Appro
 
 
 def reminder_times(
-    began: datetime, ends: datetime, zone: ZoneInfo, remind_after: timedelta = REMIND_AFTER
+    began: datetime, ends: datetime, zone: ZoneInfo, remind_after: RemindAfter = USUAL
 ) -> Iterator[tuple[Moment, datetime]]:
     """The reminders of one step of a request, from when it began to wait and when the request
     ends. Each goes in working hours, so one due as a working day ends goes the next morning."""
     began = next_working_moment(began, zone)
-    first = next_working_moment(after_working_time(began, remind_after, zone), zone)
+    first = next_working_moment(after_working_time(began, WAITS[remind_after].after, zone), zone)
     last = before_working_time(ends, BEFORE_THE_END, zone)
     if first < ends:
         yield "first", first
@@ -71,20 +89,28 @@ class Team:
     """Who holds the two roles a request asks, as the People list has them now."""
 
     approvers: Mapping[UserId, str]
+    backups: frozenset[UserId]
     admins: tuple[ApproverRef, ...]
 
 
 async def team_now(uow: UnitOfWork) -> Team:
     rows = await (
         await uow.conn.execute(
-            "SELECT id, display, is_approver, is_admin FROM orchestration.people"
+            "SELECT id, display, is_approver, is_backup, is_admin FROM orchestration.people"
             " WHERE removed_at IS NULL AND (is_approver OR is_admin) ORDER BY display, id"
         )
     ).fetchall()
     return Team(
         {UserId(row["id"]): str(row["display"]) for row in rows if row["is_approver"]},
+        frozenset(UserId(row["id"]) for row in rows if row["is_backup"]),
         tuple(_ref(UserId(row["id"]), str(row["display"])) for row in rows if row["is_admin"]),
     )
+
+
+async def remind_after_now(uow: UnitOfWork) -> RemindAfter:
+    row = await (await uow.conn.execute(f"SELECT {REMIND_AFTER_NOW} AS remind_after")).fetchone()
+    assert row is not None
+    return row["remind_after"]
 
 
 def _ref(user: UserId, name: str) -> ApproverRef:
@@ -104,6 +130,22 @@ class Wait:
     still_needs: int = 1
     """How many Approvers it needs yet, this step's included."""
     admins: tuple[ApproverRef, ...] = ()
+    remind_after: RemindAfter = USUAL
+    """The wait its request was sent with."""
+    backups: frozenset[UserId] = frozenset()
+    """The marks among those who may decide it."""
+    own_work: tuple[ApproverRef, ...] = ()
+    """The backups who can't decide it, because it is their own work."""
+
+    @property
+    def others(self) -> tuple[ApproverRef, ...]:
+        """Who may decide it and is no backup."""
+        return tuple(p for p in self.may_decide if p.id not in self.backups)
+
+    @property
+    def asked_last(self) -> tuple[ApproverRef, ...]:
+        """The backups who may decide it."""
+        return tuple(p for p in self.may_decide if p.id in self.backups)
 
     @property
     def told(self) -> tuple[ApproverRef, ...]:
@@ -116,6 +158,7 @@ def wait_of(
     request: Gated,
     decisions: Sequence[Decision],
     asked_at: datetime,
+    remind_after: RemindAfter,
     team: Team,
     now: datetime,
 ) -> Wait | None:
@@ -125,21 +168,56 @@ def wait_of(
     if not isinstance(status, Open) or request.expires_at is None or request.expires_at <= now:
         return None
     began = max((asked_at, *(d.at for d in decisions)))
+    named = sorted(team.approvers.items(), key=lambda one: (one[1], one[0]))
     people = tuple(
         _ref(user, name)
-        for user, name in sorted(team.approvers.items(), key=lambda one: (one[1], one[0]))
+        for user, name in named
         if why_not(request, decisions, Principal(user, frozenset({Role.APPROVER}), name)) is None
     )
     still_needs = len(request.policy.steps) - status.next_step
     return Wait(
-        request.id, status.next_step, began, request.expires_at, people, still_needs, team.admins
+        request.id,
+        status.next_step,
+        began,
+        request.expires_at,
+        people,
+        still_needs,
+        team.admins,
+        remind_after,
+        team.backups & {person.id for person in people},
+        tuple(_ref(u, n) for u, n in named if u in team.backups and u in request.parties),
     )
 
 
 def first_lines(wait: Wait | None) -> tuple[DecisionLine, ...]:
-    """What the card that asks says above its title, when too few may decide it. Empty for any
-    other request, whose card says who may decide in a row of its own."""
-    return () if wait is None else _too_few(wait)
+    """What the card that asks says above its title, when too few may decide it or only a backup
+    may. Empty for any other request, whose card says who may decide in a row of its own."""
+    if wait is None:
+        return ()
+    only = () if wait.others else _who_can(wait)
+    return *only, *_too_few(wait)
+
+
+def _who_can(wait: Wait) -> tuple[DecisionLine, ...]:
+    """Who may decide it, the backups after the others. Empty when nobody may."""
+    others = [person.display for person in wait.others]
+    backups = [person.display for person in wait.asked_last]
+    mark = "the backup" if len(backups) == 1 else "the backups"
+    if not backups:
+        return (line(*each(others, "or"), " can decide it."),) if others else ()
+    if not others:
+        return (line("Only ", *each(backups, "or"), f", {mark}, can decide it."),)
+    return (
+        line(*each(others, "or"), " can decide it. So can ", *each(backups, "and"), f", {mark}."),
+    )
+
+
+def _not_asked(wait: Wait) -> tuple[DecisionLine, ...]:
+    own = [person.display for person in wait.own_work]
+    if not own:
+        return ()
+    are = "is the backup" if len(own) == 1 else "are backups"
+    return (line(*each(own), f" {are}, but this is their own work."),)
 
 
 def _too_few(wait: Wait) -> tuple[DecisionLine, ...]:
@@ -165,9 +243,7 @@ def reminder_lines(
     why = f"{STILL_WAITING}."
     if moment == "last":
         why = f"{why} This ends {_day_and_time(wait.ends, now, zone)}."
-    people = each([p.display for p in wait.may_decide], "or")
-    can = [line(*people, " can decide it.")] if people else []
-    return line(why), *can, *_too_few(wait)
+    return line(why), *_who_can(wait), *_not_asked(wait), *_too_few(wait)
 
 
 def names_of(people: Sequence[ApproverRef]) -> str:
@@ -182,11 +258,16 @@ def told_words(wait: Wait) -> str:
     return f"{why}, so the Admins were told: {names_of(wait.told)}."
 
 
-def reminded_words(wait: Wait) -> str:
-    """The log's sentence about who a reminder asked. Empty when nobody may decide."""
-    if not wait.may_decide:
-        return ""
-    return f"Reminded {names_of(wait.may_decide)} that the approval request still waits."
+def reminded_words(wait: Wait, newly: Collection[UserId]) -> str:
+    """The log's sentence about who a reminder asked. Empty when nobody may decide. `newly` is the
+    backups no earlier reminder of the request named."""
+    asked = [p for p in wait.may_decide if p.id in newly]
+    reminded = [p for p in wait.may_decide if p.id not in newly]
+    if not asked:
+        who = names_of(reminded)
+        return f"Reminded {who} that the approval request still waits." if who else ""
+    before = f"Reminded {names_of(reminded)}. " if reminded else ""
+    return f"{before}Asked {names_of(asked)}, the backup{'s' if len(asked) > 1 else ''}."
 
 
 def _day_and_time(at: datetime, now: datetime, zone: ZoneInfo) -> str:
@@ -220,6 +301,8 @@ class Go:
 
     lines: tuple[DecisionLine, ...]
     wait: Wait
+    newly: frozenset[UserId]
+    """The backups no earlier reminder of the request named."""
     until: datetime
 
     @property
@@ -308,7 +391,9 @@ class Reminders:
         for wait in sorted(waits, key=lambda one: one.approval_id):
             if (wait.approval_id, wait.step, wait.ends) in seen:
                 continue
-            for moment, due_at in reminder_times(wait.began, wait.ends, self._zone):
+            for moment, due_at in reminder_times(
+                wait.began, wait.ends, self._zone, wait.remind_after
+            ):
                 await uow.conn.execute(
                     "INSERT INTO orchestration.reminders"
                     " (approval_id, step_index, ends_at, moment, due_at)"
@@ -330,9 +415,21 @@ class Reminders:
                 if opens < stands:
                     return Later(opens)
             else:
-                return Go(reminder_lines(due.moment, wait, now, self._zone), wait, stands)
+                lines = reminder_lines(due.moment, wait, now, self._zone)
+                newly = wait.backups - await self._named_before(uow, wait.approval_id)
+                return Go(lines, wait, newly, stands)
         await self.came_of(uow, due, "dropped")
         return None
+
+    async def _named_before(self, uow: UnitOfWork, approval_id: ApprovalId) -> set[UserId]:
+        rows = await (
+            await uow.conn.execute(
+                "SELECT named FROM orchestration.reminders"
+                " WHERE approval_id = %s AND came_of = 'sent' AND named IS NOT NULL",
+                (approval_id,),
+            )
+        ).fetchall()
+        return {UserId(user) for row in rows for user in row["named"]}
 
     async def _of(self, uow: UnitOfWork, due: Due, wait: Wait) -> datetime | None:
         """Until when this reminder of the wait may go. None when it was queued for an earlier end

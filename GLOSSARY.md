@@ -486,7 +486,7 @@ Asking a step's backup because the first Approver has not answered in time. It c
 _Avoid_: Reassignment, handover
 
 **Backup Approver**:
-An Approver whom an Admin marks to be asked only when nobody else has answered. They may decide from the start like any Approver, and are never asked about their own work (ADR 0076, not built yet).
+An Approver whom an Admin marks to be asked only when nobody else has answered. They may decide from the start like any Approver, and are never asked about their own work (ADR 0076).
 _Avoid_: Deputy, delegate, stand-in
 
 **Reminder**:

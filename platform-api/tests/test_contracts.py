@@ -126,6 +126,7 @@ from platform_api.orchestration.settings_http import (
     ConnectionOut,
     ConnectionsView,
     ModelSettingsView,
+    NobodyAnswersView,
     SaveOut,
 )
 from platform_api.orchestration.systems_http import SavedOut as SystemSavedOut
@@ -329,6 +330,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/home.alice.declined-test.json": TypeAdapter(HomeOut),
     "builder/home.alice.question.json": TypeAdapter(HomeOut),
     "builder/home.alice.no-answer.json": TypeAdapter(HomeOut),
+    "builder/home.alice.settings-news.json": TypeAdapter(HomeOut),
     "builder/home.alice.live-check.json": TypeAdapter(HomeOut),
     "builder/home.day-one.json": TypeAdapter(HomeOut),
     "internal/step-responses.json": TypeAdapter(list[StepResponseOut]),
@@ -375,6 +377,8 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/save.awaiting_confirmation.json": TypeAdapter(SaveOut),
     "settings/save.too_slow.json": TypeAdapter(SaveOut),
     "settings/approval.always.carol.json": TypeAdapter(ApprovalControlView),
+    "settings/unanswered.alice.json": TypeAdapter(NobodyAnswersView),
+    "settings/unanswered.carol.json": TypeAdapter(NobodyAnswersView),
     "settings/approval.by-risk.alice.json": TypeAdapter(ApprovalControlView),
     "settings/approval.waiting-by-risk.alice.json": TypeAdapter(ApprovalControlView),
     "settings/approval.off.bob.json": TypeAdapter(ApprovalControlView),

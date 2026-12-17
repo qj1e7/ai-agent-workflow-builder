@@ -18,6 +18,8 @@ from platform_api.monitoring.events import (
 )
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.dispatch import CardNotice, DispatchFailure, MessageRef
+from platform_api.orchestration.nobody_answers import NobodyAnswers
+from platform_api.orchestration.people import Person
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.reminders import Due, Reminders, Wait
 from platform_api.orchestration.runs import AwaitingApproval, Expired, Rejected
@@ -517,3 +519,99 @@ async def test_the_practice_copy_keeps_a_reminder_beside_the_card_that_asked(h: 
     assert asked_card.card is not None
     stands = asked_card.card.as_json()["body"][-1]
     assert "".join(r["text"] for r in stands["inlines"]).startswith("Declined by Bob at 14:14")
+
+
+async def backup(h: Harness, who: str, on: bool = True) -> None:
+    await NobodyAnswers(h.db).set_backup(ALICE, who, on)
+
+
+async def test_the_first_reminder_asks_the_backup_by_name(h: Harness, teams: Teams):
+    run_id, _ = await asked(h)
+    assert teams.announced[0].first == (), "a mark changes nothing on the first card"
+    await backup(h, "dan")
+
+    await run_until(h, ENDS)
+
+    both = "Bob can decide it. So can Dan, the backup."
+    assert [said[1] for said in teams.reminders] == [both, both]
+    events = [e for e in await h.log.read_after(run_id, 0) if isinstance(e, ApprovalReminded)]
+    assert [e.summary for e in events] == [
+        "Reminded Bob. Asked Dan, the backup.",
+        "Reminded Bob and Dan that the approval request still waits.",
+    ], "the backup is asked once"
+    assert [p.id for p in events[0].data.sent_to] == ["bob", "dan"]
+
+
+async def test_a_backup_whose_own_work_it_is_is_not_asked(h: Harness, teams: Teams):
+    await backup(h, "alice")
+    await asked(h)
+
+    await go_to(h, FIRST)
+
+    assert teams.reminders == [
+        [
+            "Still waiting for an Approver.",
+            "Bob or Dan can decide it.",
+            "Alice is the backup, but this is their own work.",
+        ]
+    ]
+
+
+async def test_a_backup_who_approved_first_is_left_out_of_the_second_step(h: Harness, teams: Teams):
+    await backup(h, "bob")
+    _, approval_id = await asked(h, two=True)
+    await answer(h, approval_id, BOB, Verdict.APPROVE)
+
+    await go_to(h, FIRST)
+
+    assert teams.reminders == [["Still waiting for an Approver.", "Dan can decide it."]]
+
+
+async def test_a_backup_who_lost_the_role_is_not_asked(h: Harness, teams: Teams):
+    await backup(h, "dan")
+    await asked(h)
+    assert isinstance(await People(h.db).remove(BOB, "dan"), Person)
+
+    await go_to(h, FIRST)
+
+    assert teams.reminders == [["Still waiting for an Approver.", "Bob can decide it."]]
+
+
+async def test_the_first_card_names_the_backup_when_only_a_backup_may_decide(
+    h: Harness, teams: Teams
+):
+    await backup(h, "dan")
+    await approver(h, "bob", False)
+    _, approval_id = await asked(h)
+
+    assert [said(one) for one in teams.announced[0].first] == [
+        "Only Dan, the backup, can decide it."
+    ]
+    home = (await h.orchestrator.runs_for(DAN)).asks
+    assert [ask.approval_id for ask in home] == [approval_id], "Needs you lists it all the same"
+    await go_to(h, FIRST)
+    assert teams.reminders[0][1] == "Only Dan, the backup, can decide it."
+
+
+async def test_a_backup_may_decide_before_anyone_reminded_them(h: Harness, teams: Teams):
+    await backup(h, "dan")
+    run_id, approval_id = await asked(h)
+    home = (await h.orchestrator.runs_for(DAN)).asks
+    assert [ask.approval_id for ask in home] == [approval_id]
+    await h.orchestrator.decide(
+        approval_id, DAN, 0, Verdict.APPROVE, await digest_of(h, approval_id)
+    )
+    assert not isinstance(await h.state(run_id), AwaitingApproval)
+
+
+async def test_remind_after_counts_from_the_next_request(h: Harness, teams: Teams):
+    settings = NobodyAnswers(h.db)
+    await settings.set_remind_after(ALICE, "1_day")
+    _, approval_id = await asked(h, two=True)
+    await settings.set_remind_after(ALICE, "2_hours")
+    await answer(h, approval_id, BOB, Verdict.APPROVE)
+
+    await go_to(h, at(4, 10))
+    assert teams.reminders == [], "its second step keeps the working day it was sent with"
+    await go_to(h, at(4, 10, 14))
+    assert len(teams.reminders) == 1

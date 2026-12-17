@@ -1234,7 +1234,7 @@ label.ap-opt { cursor: pointer; }
     <div class="ctl"><span class="lbl" id="prac-l">Practice copies</span><div class="seg" id="pracSeg" role="group" aria-labelledby="prac-l"><button type="button" data-prac="answer">Answer</button><button type="button" data-prac="silent">No answer</button><button type="button" data-prac="untried">A step not run</button></div></div>
     <div class="ctl"><span class="lbl" id="drift-l">Changed outside</span><div class="seg" id="driftSeg" role="group" aria-labelledby="drift-l"><button type="button" data-drift="off">No</button><button type="button" data-drift="on">Yes</button></div></div>
     <div class="ctl"><span class="lbl" id="env-l">Environment</span><div class="seg" id="envSeg" role="group" aria-labelledby="env-l"><button type="button" data-env="test">Test, Act as on</button><button type="button" data-env="prod">Production</button></div></div>
-    <div class="ctl"><span class="lbl" id="apv-l">Approval</span><div class="seg" id="apvSeg" role="group" aria-labelledby="apv-l"><button type="button" data-apv="always">Always ask</button><button type="button" data-apv="risk">Ask by risk</button><button type="button" data-apv="off">Off</button></div><button class="btn ghost sm" id="erinOk" type="button" disabled>Erin confirms</button></div>
+    <div class="ctl"><span class="lbl" id="apv-l">Approval</span><div class="seg" id="apvSeg" role="group" aria-labelledby="apv-l"><button type="button" data-apv="always">Always ask</button><button type="button" data-apv="risk">Ask by risk</button><button type="button" data-apv="off">Off</button></div><button class="btn ghost sm" id="erinOk" type="button" disabled>Erin confirms</button><button class="btn ghost sm" id="erinNb" type="button">Erin changes the backup</button></div>
     <div class="ctl"><span class="lbl" id="two-l">Two Approvers</span><div class="seg" id="twoSeg" role="group" aria-labelledby="two-l"><button type="button" data-two="bob">Bob first</button><button type="button" data-two="dan">Dan first</button><button type="button" data-two="few">Only Bob can</button></div><button class="btn ghost sm" id="danOk" type="button" disabled>Dan approves</button></div>
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="tph-l">Teams environment</span><div class="seg" id="tphSeg" role="group" aria-labelledby="tph-l"><button type="button" data-tph="on">Named</button><button type="button" data-tph="off">Not named</button></div></div>
@@ -1341,7 +1341,7 @@ label.ap-opt { cursor: pointer; }
     <p class="muted small">The same lines in the app, in the app’s practice Teams drawer and in the Teams channel. Press a button on a card, or pick a state. The drawer in the window above draws its cards the same way.</p>
     <div class="demo">
       <div class="ctl"><span class="lbl" id="dck-l">Asks about</span><div class="seg" id="dcKind" role="group" aria-labelledby="dck-l"><button type="button" data-dck="deploy">A deploy to live</button><button type="button" data-dck="run">A run’s approval step</button></div></div>
-      <div class="ctl"><span class="lbl" id="dcs-l">State</span><div class="seg" id="dcState" role="group" aria-labelledby="dcs-l"><button type="button" data-dcs="waiting">Waiting</button><button type="button" data-dcs="reminder">Reminder</button><button type="button" data-dcs="last">Last reminder</button><button type="button" data-dcs="nobody">Nobody can decide</button><button type="button" data-dcs="first">One of two approved</button><button type="button" data-dcs="approved">Approved</button><button type="button" data-dcs="refused">Refused</button><button type="button" data-dcs="expired">Expired</button><button type="button" data-dcs="old">Already answered</button></div></div>
+      <div class="ctl"><span class="lbl" id="dcs-l">State</span><div class="seg" id="dcState" role="group" aria-labelledby="dcs-l"><button type="button" data-dcs="waiting">Waiting</button><button type="button" data-dcs="reminder">Reminder</button><button type="button" data-dcs="last">Last reminder</button><button type="button" data-dcs="backup">Only a backup</button><button type="button" data-dcs="nobody">Nobody can decide</button><button type="button" data-dcs="first">One of two approved</button><button type="button" data-dcs="approved">Approved</button><button type="button" data-dcs="refused">Refused</button><button type="button" data-dcs="expired">Expired</button><button type="button" data-dcs="old">Already answered</button></div></div>
     </div>
     <div class="cols" id="dcCols"></div>
     <ul>
@@ -1369,10 +1369,12 @@ label.ap-opt { cursor: pointer; }
   </section>
 
   <section class="read" aria-labelledby="h-nb">
-    <h2 id="h-nb">When nobody answers, 17 Dec 2026 (ADR 0076, the reminders built, the settings not yet)</h2>
+    <h2 id="h-nb">When nobody answers, 17 Dec 2026 (ADR 0076, built)</h2>
     <ul>
       <li>Open Settings, People as Alice. “When nobody answers” sits under the approval choices. Pick when the first reminder goes, and tick who is a backup Approver.</li>
       <li>As Bob, who isn’t an Admin, it only says what is set.</li>
+      <li>Press “Erin changes the backup” beside “Approval” above. Alice, another Admin, gets a row in Needs you that says what changed. “Put away” takes it off.</li>
+      <li>“Only a backup” is a request nobody else may decide, so the card that asks names the backup. “In the app”, a deploy’s page keeps who was reminded and when.</li>
       <li>With “State” above on “Reminder” or “Last reminder”, the same card comes again as a new message. Its first lines say it still waits and who can decide it. A reminder only opens the request. The card that asked keeps its buttons. “Expired” is what it says when time runs out: nothing went live.</li>
     </ul>
   </section>
@@ -1393,7 +1395,7 @@ label.ap-opt { cursor: pointer; }
     <ul>
       <li>Open Settings, People as Alice. “Who approved what” sits under the approval choices, with a From date, a To date and Download. The last three months are picked already.</li>
       <li>Bob isn’t an Admin here, so he doesn’t see it.</li>
-      <li>After a download, “Downloads of who approved what” names who took the file and the days it covers. It is apart from “Changes to this setting”, so many downloads never hide a change.</li>
+      <li>After a download, “Downloads of who approved what” names who took the file and the days it covers. It is apart from “Changes to these settings”, so many downloads never hide a change.</li>
     </ul>
   </section>
 
@@ -1914,10 +1916,11 @@ function needs() {
   }
   if (RMOVED && !lcRow() && W.order.includes('react')) l.push({ g: 'set', t: '<b>React release check</b> reads a repository that moved', s: '<b>React check</b> repository moved', sub: nw(RMOVED_LINE), go: 'Open the workflow', open: 'wf:react', tone: 'wait' });
   if (!W.gone.langserve) l.push({ g: 'set', t: '<b>LangServe</b> can’t be found on GitHub', s: '<b>LangServe</b> not found', open: 'soft:langserve', tone: 'wait' });
+  if (NB.news) l.push({ g: 'set', t: 'The approval settings changed', s: '<b>The approval settings</b> changed', sub: nw(NB.news), go: 'See it in Settings', open: 'nobody', tone: 'wait', away: true });
   if (W.key) l.push({ g: 'set', t: '<b>Jira key</b> expires Friday', s: '<b>Jira key</b> expires Friday', open: 'key', tone: 'wait' });
   return l;
 }
-const needRow = (n) => `<div class="need" data-tone="${n.tone}"><span class="need-mark" aria-hidden="true">${n.tone === 'err' ? ICON.x : n.g === 'now' ? ICON.gate : ICON.alert}</span><div class="need-body"><p class="need-title">${n.t}</p>${n.sub ? `<p class="need-sub">${n.sub}</p>` : ''}</div>${n.go === '' ? '' : `<button class="btn sm" type="button" ${n.open === 'lcchange' ? 'data-lcchange' : `data-need="${n.open}"`} aria-label="${n.go || 'Open'}: ${n.t.replace(/<[^>]+>/g, '')}">${n.go === 'Open in n8n' ? nw('Open in n8n') : n.go || 'Open'}</button>`}</div>`;
+const needRow = (n) => `<div class="need" data-tone="${n.tone}"><span class="need-mark" aria-hidden="true">${n.tone === 'err' ? ICON.x : n.g === 'now' ? ICON.gate : ICON.alert}</span><div class="need-body"><p class="need-title">${n.t}</p>${n.sub ? `<p class="need-sub">${n.sub}</p>` : ''}</div>${n.go === '' ? '' : `<button class="btn sm" type="button" ${n.open === 'lcchange' ? 'data-lcchange' : `data-need="${n.open}"`} aria-label="${n.go || 'Open'}: ${n.t.replace(/<[^>]+>/g, '')}">${n.go === 'Open in n8n' ? nw('Open in n8n') : n.go || 'Open'}</button>`}${n.away ? '<button class="btn ghost sm" type="button" data-nbaway aria-label="Put away: The approval settings changed">Put away</button>' : ''}</div>`;
 function needsHTML(l) {
   if (!l.length) return '<p class="calm-line">Nothing needs you.</p>';
   return `<div class="ng-l">${l.map(needRow).join('')}</div>`;
@@ -3605,6 +3608,7 @@ async function needGo(spec, stack) {
   await fold();
   if (spec === 'run') return runFlow(stack);
   if (spec === 'appr') return apprFlow(stack);
+  if (spec === 'nobody') { W.stab = STABS().indexOf('People'); return railGo('settings'); }
   if (spec.startsWith('setup:')) return setupFlow(spec.slice(6), stack);
   return openView(spec, stack);
 }
@@ -4088,7 +4092,7 @@ const andList = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(
 /* A deploy card in Teams. The Approver's own chat has Approve and deploy, which isn't built and waits for the team lead (ADR 0077, proposed). The channel has Open in AI Workflow Builder only, so nobody decides in front of the team (ADR 0061). */
 /* One decision card (ADR 0075). Every place draws these lines in this order, and none writes a sentence of its own. `acts` are the buttons this person has in this place. */
 function dcHTML({ title, pill, by, lines, ai, now, ok, meta, again }, acts = '', attrs = '') {
-  return `<article class="dc" aria-label="${esc(title)}" ${attrs}>${meta ? `<p class="meta"><b>AI Workflow Builder</b> · ${meta}</p>` : ''}${again ? `<p class="dc-now" tabindex="-1">${again[0]}</p><p class="small dc-by">${again[1]}</p>` : ''}<div class="dc-h"><b>${title}</b><span class="pill" data-s="${pill[1]}">${pill[0]}</span></div><p class="small muted dc-by">${by}</p>
+  return `<article class="dc" aria-label="${esc(title)}" ${attrs}>${meta ? `<p class="meta"><b>AI Workflow Builder</b> · ${meta}</p>` : ''}${again ? `<p class="dc-now" tabindex="-1">${again[0]}</p>${again[1] ? `<p class="small dc-by">${again[1]}</p>` : ''}` : ''}<div class="dc-h"><b>${title}</b><span class="pill" data-s="${pill[1]}">${pill[0]}</span></div><p class="small muted dc-by">${by}</p>
   <dl class="dc-l">${lines.filter(([, v]) => v).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${ai ? `<div class="dc-ai"><b>AI summary, to help you read</b>${ai}</div>` : ''}${now ? `<p class="dc-now" tabindex="-1"${ok ? ' data-s="ok"' : ''}>${now}</p>` : ''}${acts ? `<div class="c-act">${acts}</div>` : ''}</article>`;
 }
 const DC_PILL = { wait: ['Waiting for approval', 'wait'], ok: ['Approved', 'ok'], no: ['Declined', 'err'], off: ['Ended', 'idle'] };
@@ -5445,7 +5449,7 @@ function apprSetHTML() {
   return `<div class="apset"><fieldset class="ap-ch"><legend class="sec-title">${nw('Approval before a workflow goes live')}</legend>${admin && !waits ? Object.keys(CHOICES).map(opt).join('') : still}</fieldset>${ask}${wait}
   <details class="d-fold" data-fold="aprules"${open}><summary>${nw('Rules for approval')}</summary><ul class="ap-notes small muted"><li>${nw('A workflow that deletes something or changes access needs two Approvers, unless approval is off.')}</li><li>${nw('Moving to Ask by risk or Off needs a second Admin.')}</li><li>${nw('A workflow’s own approval step still asks, whatever the choice.')}</li></ul></details>
   ${admin ? apGetHTML() : ''}
-  <section class="pv-sec"><h4>${nw('Changes to this setting')}</h4><ul class="rows">${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section>
+  <section class="pv-sec"><h4>${nw('Changes to these settings')}</h4><ul class="rows">${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section>
   <section class="pv-sec"><h4>${nw('Downloads of who approved what')}</h4>${APGET.took.length ? `<ul class="rows">${[...APGET.took].reverse().map((t) => row(t, 'By Alice, today 10:20.')).join('')}</ul>` : `<p class="small muted">${nw('No downloads yet.')}</p>`}</section></div>`;
 }
 /* Only an Admin gets the file, so nobody else sees a button that would refuse them. */
@@ -5648,7 +5652,7 @@ function defsHTML() {
 }
 /* When nobody answers (ADR 0076): when the first reminder goes, and which Approvers are asked only then. An Admin changes both. */
 const NB_AFTER = ['2 working hours', '4 working hours', '1 working day'];
-let NB = { after: NB_AFTER[1], backups: ['Dan'], said: '' };
+let NB = { after: NB_AFTER[1], backups: ['Dan'], said: '', news: '' };
 function nobodyHTML() {
   const admin = W.user !== 'bob';
   const who = NB.backups.length ? andList(NB.backups) : '';
@@ -6344,6 +6348,7 @@ app.addEventListener('click', (e) => {
   if (pick('[data-tpoffyes]')) { if (!canEdit()) return; const k = pick('[data-tpoffyes]').dataset.tpoffyes; TP.rows[k] = { st: 'off', ch: TP.rows[k].ch }; TP.off = ''; TP.msg = { tone: 'ok', k, text: 'Disconnected. Nothing paused.' }; refresh(); vis(`[data-tpsopen="${k}"]`)?.focus(); toast('Disconnected. Nothing paused.'); return; }
   if (pick('[data-apget]')) { apGet(); vis('[data-apget]')?.focus(); return; }
   if (pick('[data-apkeep]')) { APPR.pick = null; refresh(); vis(`[data-appick="${APPR.choice}"]`)?.focus(); return; }
+  if (pick('[data-nbaway]')) { NB = { ...NB, news: '' }; refresh(); return; }
   if (pick('[data-apgo]')) { W.stab = STABS().indexOf('People'); quiet(railGo('settings')); return; }
   if (pick('[data-defchg]')) { const id = pick('[data-defchg]').dataset.defchg; DEFED = DEFED === id ? null : id; refresh(); vis(`[data-defchg="${id}"]`)?.focus(); return; }
   if (pick('[data-defset]')) { const [id, v] = pick('[data-defset]').dataset.defset.split('|'); DEF[id] = v; DEFED = null; refresh(); vis(`[data-defchg="${id}"]`)?.focus(); return; }
@@ -6497,6 +6502,13 @@ press($('#pracSeg'), 'data-prac', PRAC);
 $('#driftSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDrift(b.dataset.drift === 'on'); });
 $('#apvSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.apv !== APPR.choice) setAppr(b.dataset.apv); });
 $('#erinOk').addEventListener('click', () => { if (APPR.wait) { const to = APPR.wait; setAppr(to); toast(to === 'off' ? 'Erin confirmed it. Approval is off.' : 'Erin confirmed it. Ask by risk is in use.'); } });
+/* Another Admin's change, as Alice hears of it: a row in Needs you that says who changed what, until she puts it away. */
+$('#erinNb').addEventListener('click', () => {
+  const has = NB.backups.includes('Bob');
+  NB = { ...NB, said: '', backups: has ? NB.backups.filter((n) => n !== 'Bob') : ['Bob', ...NB.backups], news: has ? 'Erin took Bob off the backup Approvers.' : 'Erin made Bob a backup Approver.' };
+  refresh();
+  toast(NB.news);
+});
 app.addEventListener('change', (e) => {
   const { nbafter, nbwho } = e.target.dataset || {};
   if (!nbafter && !nbwho) return;
@@ -6523,6 +6535,7 @@ const DC_NOW = {
   waiting: () => ['wait', ''],
   reminder: () => ['wait', ''],
   last: () => ['wait', ''],
+  backup: () => ['wait', ''],
   nobody: () => ['wait', ''],
   first: () => ['wait', 'Dan approved it first, at 11:05. It needs a second Approver.'],
   mine: () => ['wait', 'Bob approved it first, at 11:20. It needs a second Approver.'],
@@ -6532,17 +6545,19 @@ const DC_NOW = {
   old: () => ['ok', 'Dan approved this at 11:05, and Erin at 11:12. Your press changed nothing.'],
 };
 /* A reminder is a message of its own above the same card: why it comes again, and who may decide (ADR 0076). The app's page doesn't change. */
-const DC_WHO = 'Bob or Dan can decide it.';
+const DC_WHO = 'Bob can decide it. So can Dan, the backup.';
 const DC_AGAIN = {
   reminder: ['Still waiting for an Approver.', DC_WHO],
   last: ['Still waiting for an Approver. This ends tomorrow at 10:00.', DC_WHO],
+  /* On the card that asks too, as nobody else may decide it. */
+  backup: ['Only Dan, the backup, can decide it.', ''],
   /* Fewer people may decide it than it needs: on the card that asks, or on the next reminder. Only an Admin can add an Approver. */
   nobody: ['Nobody else can approve this. Ask an Admin to add an Approver.', 'The Admins are Alice and Bob.'],
 };
 function dcBoard() {
   const f = DC_FACTS[DCS.kind];
   const [tone, now] = DC_NOW[DCS.state](f);
-  const open = ['waiting', 'reminder', 'last', 'nobody', 'first'].includes(DCS.state);
+  const open = ['waiting', 'reminder', 'last', 'backup', 'nobody', 'first'].includes(DCS.state);
   const run = DCS.kind === 'run';
   const ended = !open && DCS.state !== 'mine';
   const card = { ...f, pill: DC_PILL[tone], ok: tone === 'ok', now, lines: [...f.lines, ['Approvers', `${DC_TWO} ${dcCant('Alice')}`], ['Ends', ended ? '' : `Wednesday at 10:00. If nobody answers, ${f.ends}`]] };
@@ -6552,9 +6567,12 @@ function dcBoard() {
   const no = open ? dcBtn('data-dcno', 'Decline', true) : '';
   const meta = { reminder: 'Monday 14:00', last: 'Tuesday 15:00' }[DCS.state] || 'Monday 10:00';
   const again = DC_AGAIN[DCS.state];
+  /* The deploy's page keeps who was reminded. A run keeps it in its log. */
+  const asked = { reminder: ['Monday 14:00: Reminded Bob. Asked Dan, the backup.'], last: ['Monday 14:00: Reminded Bob. Asked Dan, the backup.', 'Tuesday 15:00: Reminded Bob and Dan that the approval request still waits.'] }[DCS.state];
+  const inApp = asked && !run ? { ...card, lines: [...card.lines, ['Reminders', asked.join('<br>')]] } : card;
   const cols = (l) => l.map(([h, c]) => `<div class="col"><h3>${h}</h3>${c}</div>`).join('');
   $('#dcCols').innerHTML = cols([
-    ['In the app', dcHTML(card, `${yes}${no}`)],
+    ['In the app', dcHTML(inApp, `${yes}${no}`)],
     ['The app’s practice Teams drawer', dcHTML({ ...card, meta, again }, run && !again ? `${yes}${no}${link(open)}` : link(false))],
     ['The channel in Teams', dcHTML({ ...card, meta, again }, link(false))],
   ]);

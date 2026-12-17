@@ -5,7 +5,7 @@ import { useErrorWords } from '../../api/context'
 import { useDeployAgain } from '../../api/draftedQueries'
 import { useLatch } from '../../api/latch'
 import { newIdempotencyKey } from '../../api/idempotency'
-import { usePutAway } from '../../api/homeQueries'
+import { usePutAway, type PutAwayOf } from '../../api/homeQueries'
 import { RetriedFirst, useMe, useModelOff, useRetry, useStartRun, type RetryAfter } from '../../api/queries'
 import { useDisplayName } from '../../api/people'
 import { useWorkflowChange } from '../../api/changeQueries'
@@ -273,10 +273,14 @@ export function NeedItem({ need, card, quiet = false, connectAbove = false, now,
   )
 }
 
-/** Takes a request nobody answered off this person's list. The row leaves, so focus goes to the panel's heading or the page's. */
-function PutAway({ approvalId, describedBy }: { approvalId: string; describedBy: string }) {
+/** What of this row a person puts away: a request nobody answered, or a change another Admin made. Null for a row that leaves by itself. */
+const putAwayOf = (need: Need): PutAwayOf | null =>
+  need.kind === 'unanswered' ? { kind: 'unanswered', approvalId: need.item.approval_id } : need.kind === 'news' ? { kind: 'news', changeId: need.item.id } : null
+
+/** Takes a row off this person's list. The row leaves, so focus goes to the panel's heading or the page's. */
+function PutAway({ of, describedBy }: { of: PutAwayOf; describedBy: string }) {
   const backToTop = useAfterPanelAction()
-  const putAway = usePutAway(approvalId, backToTop ?? focusPageHeading)
+  const putAway = usePutAway(of, backToTop ?? focusPageHeading)
   const latch = useLatch()
   const words = useErrorWords()
   return (
@@ -296,13 +300,14 @@ function PutAway({ approvalId, describedBy }: { approvalId: string; describedBy:
 /**
  * One tile of Needs you as the sketch draws it: a mark in the tile’s tone, what it is about in bold, what happened, and a chevron. The
  * whole row opens the item, beside the chat when the chat drew it and as its page anywhere else. A request nobody answered also has its
- * next step and Put away in both looks, because nothing else takes its row off the list.
+ * next step, and a change another Admin made what changed, with Put away in both looks, because nothing else takes the row off the list.
  */
 export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; tile?: boolean }) {
   const { tone, subject, rest } = lineOf(need, now)
   const wordsId = useId()
   const item = panelItemOf(need)
   const to = openPathOf(need)
+  const away = putAwayOf(need)
   // A turned-off workflow's tile says the next step the platform gives, so the person reads what to do without opening it.
   const next = tile && need.kind === 'fix' ? wordsOf(need, now).why : null
   const words = (
@@ -325,13 +330,13 @@ export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; ti
           </span>
         ) : null}
         {tile && need.kind === 'live_check' ? <LiveCheckNext item={need.item} /> : null}
-        {need.kind === 'unanswered' ? <span className={styles['needNext']}>{wordsOf(need, now).note}</span> : null}
+        {away ? <span className={styles['needNext']}>{wordsOf(need, now).note}</span> : null}
       </span>
       <IconChevronRight size={16} aria-hidden="true" />
     </>
   )
   return (
-    <li className={need.kind === 'unanswered' ? styles['dismissible'] : undefined} data-home-item={need.key} data-kind={need.kind} data-tone={tone}>
+    <li className={away ? styles['dismissible'] : undefined} data-home-item={need.key} data-kind={need.kind} data-tone={tone}>
       {item ? (
         <OpenLink item={item} to={to} className={styles['need']}>
           {words}
@@ -341,7 +346,7 @@ export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; ti
           {words}
         </Link>
       )}
-      {need.kind === 'unanswered' ? <PutAway approvalId={need.item.approval_id} describedBy={wordsId} /> : null}
+      {away ? <PutAway of={away} describedBy={wordsId} /> : null}
     </li>
   )
 }
