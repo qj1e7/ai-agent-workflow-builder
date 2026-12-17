@@ -5,6 +5,7 @@
 export PORTAL_CONFIG_AUTH=""
 export PORTAL_CSP_AUTH=""
 export PORTAL_CONFIG_JIRA=""
+export PORTAL_METRICS=""
 
 portal_auth_refuse() {
   echo "portal: $1" >&2
@@ -54,4 +55,12 @@ if [ -n "${JIRA_BROWSE_URL:-}" ]; then
   printf '%s' "$JIRA_BROWSE_URL" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~:/%-]*\{key\}[A-Za-z0-9._~:/%-]*$' \
     || portal_auth_refuse "JIRA_BROWSE_URL must be an http(s) address with {key} in it, such as https://jira.example.com/browse/{key}, and no query or fragment"
   export PORTAL_CONFIG_JIRA=",\"jira_browse_url\":\"$JIRA_BROWSE_URL\""
+fi
+
+# With a key, nginx counts requests and shows the numbers on port 9464 (ADR 0073). Without one, it does neither.
+if [ -n "${WAB_METRICS_KEY:-}" ]; then
+  portal_auth_one_line WAB_METRICS_KEY "$WAB_METRICS_KEY"
+  printf '%s' "$WAB_METRICS_KEY" | grep -Eq '^[!-~]{32,}$' \
+    || portal_auth_refuse "WAB_METRICS_KEY needs at least 32 letters, digits or symbols, with no space"
+  export PORTAL_METRICS="include /etc/nginx/portal/metrics.conf;"
 fi

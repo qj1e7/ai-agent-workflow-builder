@@ -37,7 +37,7 @@ export function reportNote(found: string, extra: string, name: string): string {
   return `${fit(found, NOTE_LIMIT - label.length - own.length)}${label}${own}`
 }
 
-function fit(text: string, room: number): string {
+export function fit(text: string, room: number): string {
   return text.length > room ? `${text.slice(0, room - 1).trimEnd()}…` : text
 }
 

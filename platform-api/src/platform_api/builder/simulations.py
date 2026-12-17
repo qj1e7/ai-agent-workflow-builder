@@ -259,7 +259,7 @@ class Simulations:
         d39c9c2ae). Only Done and keeping a revision claim a try, so without this a version
         checked before stays never tried until someone keeps it again. `untried` tries one that
         has no try at all too, for a change, which offers Try again only for a try with no
-        result. Nothing else is tried again:
+        result, and for a draft stored with a key's old name (#560). Nothing else is tried again:
         a current try, one whose facts can't be read now, one that wasn't run, one past its
         limit, or a `draft`'s while its deploy keeps its result (`_kept_for`), read under the
         lock Deploy to live takes, as Test run does (ADR 0061). Two reads at once start it once:

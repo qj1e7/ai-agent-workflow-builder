@@ -37,7 +37,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, NewType, cast
 
-from platform_api.orchestration.key_shapes import HIDDEN, KEY_SHAPE
+from platform_api.key_shapes import HIDDEN, KEY_SHAPE
 from platform_api.orchestration.mock_setup import (
     KEPT_ON_A_BLOCK,
     KEPT_SETTINGS,

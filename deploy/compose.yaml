@@ -166,6 +166,10 @@ services:
       # 0056). Our image makes n8n read it for a GET, HEAD or OPTIONS only, and platform-api's stop
       # words say it (scripts/n8n-guards.sh).
       WAB_REQUEST_TIMEOUT_SECONDS: "30"
+      # With this key set, n8n also answers its metrics on port 9464, for Prometheus alone (ADR 0073).
+      # Empty, that port stays shut. It is never published to the host. It is n8n's own, because n8n
+      # runs people's blocks, so it opens no other service's page. Our image sets which numbers show.
+      WAB_N8N_METRICS_KEY: ${WAB_N8N_METRICS_KEY:-}
       # Our blocks call only this API, with this key, and check each start with the secret. It is
       # platform-api's door for n8n (DG-NET): platform-api reads the same address, and answers
       # there only what n8n calls, on that port and at its address on the blocks network.
@@ -584,6 +588,9 @@ services:
     environment:
       PORTAL_MODE: live
       API_UPSTREAM: http://platform-api:8000
+      # With this key set, the Portal also answers its metrics on port 9464, for Prometheus alone
+      # (ADR 0073). Empty, that port stays shut. It is never published to the host.
+      WAB_METRICS_KEY: ${WAB_METRICS_KEY:-}
     ports:
       - "${PORTAL_HOST_PORT:-8080}:8080"
 
@@ -591,7 +598,8 @@ networks:
   default: {}
   # n8n and its task runner only. It has no way out to the internet or the other services. The
   # runner reaches n8n's broker, and n8n's own port 5678 too, as any service on the default network
-  # does, which takes code that got out of the runner's sandbox.
+  # does, which takes code that got out of the runner's sandbox. The metrics port, 9464, opens only
+  # with its key, which the runner doesn't hold.
   runners:
     internal: true
   # n8n and platform-api only, with no way out. n8n's blocks reach platform-api here alone, by the

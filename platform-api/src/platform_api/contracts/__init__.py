@@ -19,6 +19,7 @@ from platform_api.contracts.settings_stories import settings_fixtures
 from platform_api.contracts.stories import fixtures
 from platform_api.contracts.watchlist_run import watchlist_run_fixtures
 from platform_api.contracts.watchlist_stories import watchlist_fixtures
+from platform_api.contracts.what_changed_stories import what_changed_fixtures
 from platform_api.monitoring.events import activity_event_adapter
 from platform_api.wire import WireModel
 
@@ -89,6 +90,7 @@ def write_all(root: Path) -> list[Path]:
         **explain_fixtures(),
         **drafted_fixtures(),
         **change_fixtures(),
+        **what_changed_fixtures(),
         **planner_fixtures(root),
     }.items():
         path = fixture_root / relative
