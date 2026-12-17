@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNobodyAnswers, useSetBackup, useSetRemindAfter } from '../../api/settingsQueries'
+import { useNobodyAnswers, usePeopleList, useSetBackup, useSetRemindAfter } from '../../api/settingsQueries'
 import type { NobodyAnswersView, RemindAfter } from '../../api/types'
 import { andList } from '../run/words'
 import { FieldError, useSettingsWords } from './SettingsParts'
@@ -15,7 +15,11 @@ export const WAITS: readonly { readonly id: RemindAfter; readonly name: string }
 export const NOBODY_TITLE = 'When nobody answers'
 export const REMIND_AFTER = 'Remind after'
 export const BACKUPS = 'Backup Approvers'
-export const SAVED = { wait: 'Saved. It counts from the next request.', backup: 'Saved. The other Admins are told.' } as const
+export const SAVED = { wait: 'Saved. It counts from the next request.', backup: 'Saved.', backupTold: 'Saved. The other Admins are told.' } as const
+
+/** The platform tells every Admin but the one who saves. */
+export const backupSaved = (people: readonly { readonly admin: boolean }[] | undefined): string =>
+  (people ?? []).filter((person) => person.admin).length > 1 ? SAVED.backupTold : SAVED.backup
 
 /** What is set, in one sentence an Admin and anyone else read alike. */
 export function nobodyWords(view: Pick<NobodyAnswersView, 'remind_after' | 'approvers'>): string {
@@ -78,6 +82,7 @@ export function NobodyAnswers() {
   const view = useNobodyAnswers()
   const wait = useSetRemindAfter()
   const backup = useSetBackup()
+  const people = usePeopleList()
   const words = useSettingsWords()
   const [said, setSaid] = useState('')
   const [problem, setProblem] = useState<string | undefined>()
@@ -96,7 +101,7 @@ export function NobodyAnswers() {
       said={said}
       problem={problem}
       onWait={(to) => wait.mutate(to, saving(SAVED.wait))}
-      onBackup={(personId, on) => backup.mutate({ personId, on }, saving(SAVED.backup))}
+      onBackup={(personId, on) => backup.mutate({ personId, on }, saving(backupSaved(people.data)))}
     />
   )
 }
