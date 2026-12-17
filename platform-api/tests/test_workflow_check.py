@@ -1099,6 +1099,12 @@ def test_a_block_n8n_loads_but_the_platform_has_not_classed_needs_a_fix_that_run
     ]
 
 
+NO_KEY_FOR_OLD = {
+    "“Old” does not use the platform’s key.",
+    "“Old” has no key: the platform has none for it.",
+}
+
+
 @pytest.mark.parametrize(
     ("block_type", "version"),
     [
@@ -1111,7 +1117,7 @@ def test_an_older_version_of_a_system_block_is_off_and_runs_anyway(
     block_type: str, version: float
 ) -> None:
     document = with_block(release_notice(), block_type, "Old", "Newer?", version)
-    off = [f for f in notice_findings(document) if "key" not in f[0]]
+    off = [f for f in notice_findings(document) if f[0] not in NO_KEY_FOR_OLD]
     assert off == [
         (
             f"“Old” uses version {version:g} of the {plain(block_type)} block, "
