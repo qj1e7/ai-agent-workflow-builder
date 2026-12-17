@@ -452,8 +452,7 @@ async def test_a_saved_key_n8n_is_slow_to_take_leaves_its_workflows_on(
 async def test_a_workflow_that_goes_live_with_a_new_key_as_the_sweep_looks_stays_on(
     k: Keyed, monkeypatch: pytest.MonkeyPatch
 ):
-    without = {system: key for system, key in GIVEN.items() if system != "slack"}
-    await k.given(without)
+    await k.given({system: key for system, key in GIVEN.items() if system != "slack"})
     await settled(k)
     _, workflow_id = await in_the_platforms_project(k.s)
     spaces = k.sweep._n8n  # pyright: ignore[reportPrivateUsage]
