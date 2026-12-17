@@ -4067,7 +4067,7 @@ function teamsHTML() {
     ? '<button class="btn approve" type="button" data-tclose-after>Approve</button><button class="btn ghost decline" type="button" data-tclose-after>Decline</button>'
     : W.appr === 'waiting' ? '<button class="btn" type="button" data-topen>Open in AI Workflow Builder</button>'
     : `<span class="okline">${W.appr === 'approved' ? 'Approved by Bob at 9:04.' : 'Declined by Bob at 9:04.'}</span>`;
-  return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
+  return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams. But Approve and Decline are real.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
   ${chat}
   <p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0"># Release checks · signed in as ${W.user === 'bob' ? 'Bob' : 'Alice'}</p>
   ${alerts}${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${alerts || waiting || deploys || W.ar ? '' : `<p class="tmsg muted">No messages yet. ${nw('When a run stops or needs an approval, its message shows here.')}</p>`}`;
@@ -5530,7 +5530,7 @@ const TOUR = [
   { id: 'describe', who: ['operator'], label: 'Say what you want done', looks: [['#composer', 'Type a task in this box, in your own words. Try “Tell me when langchain-ai/langgraph has a new release”.'], HOME_WAY], why: 'Nothing is sent until you press Enter or Send. You don’t need to send it.', type: true },
   { id: 'needs', who: ['operator', 'approver', 'admin'], label: 'See what needs you', looks: [['#board .needs, #strip', 'Needs you lists what waits for you. Open one. Opening it changes nothing.'], ['#board', 'Nothing needs you right now. When something does, it shows here, with a number beside Home.', 'none'], HOME_WAY], on: '[data-need]' },
   { id: 'read', who: ['approver'], label: 'Read before you approve', looks: [['#page .dbox.d-fold > summary', 'This page says what the workflow does and what looks risky. Press Details for the rest.'], ['#board [data-need^="setup:"]', 'Open the one that waits to go live.'], ['#board', 'Nothing waits to go live right now. When something does, its page says what it does and what looks risky.', 'none'], HOME_WAY], why: 'Nothing goes live because you opened it.' },
-  { id: 'teams', who: ['approver'], label: 'Look at Teams', looks: [['.rail [data-teams]', 'Press Teams. When a run stops or needs an approval, its message shows there.']], why: 'Practice copy. Nothing reaches the real Teams. But Approve and Decline there are real. Press Close to carry on.' },
+  { id: 'teams', who: ['approver'], label: 'Look at Teams', looks: [['.rail [data-teams]', 'Press Teams. When a run stops or needs an approval, its message shows there.']], why: 'Practice copy. Nothing reaches the real Teams. But Approve and Decline are real. Press Close to carry on.' },
   { id: 'workflow', who: ['operator', 'approver'], label: 'Open a workflow', looks: [[WF_ROW, 'Each row says a workflow’s state and its last run. Open one.'], ['#page [data-live="list-full"]', 'There is no workflow to open yet. Each one shows here once it is set up.', 'none'], WF_WAY] },
   { id: 'history', who: ['operator', 'approver'], label: 'See what it has done', looks: [['#page .d-fold[data-fold="hist"] > summary', 'Press History to see its runs.'], [WF_ROW, 'Open a workflow first.'], ['#page [data-live="list-full"]', 'There is no workflow to open yet, so there is no history to see.', 'none'], WF_WAY] },
   { id: 'settings', who: ['admin'], label: 'Open Settings', looks: [['[data-rail="settings"]', 'Press Settings in the menu.']], why: 'It opens on Connections: the systems workflows can use, and whether each one answers.' },
@@ -5586,6 +5586,8 @@ function drawTour() {
   if (goes('', r ? [...keep, r] : keep) || goes('', keep)) tourOpened = false;
   else if (tourOpened) { card.dataset.fold = 'opened'; card.dataset.at = ''; } else if (!goes('line', keep)) card.dataset.at = '';
   if (!el) return;
+  // An open menu lies over the ring.
+  if ($$('[role="menu"]', app).some((m) => { const b = m.getBoundingClientRect(); return b.width && !m.contains(el) && b.left < r.right + 6 && b.right > r.left - 6 && b.top < r.bottom + 6 && b.bottom > r.top - 6; })) return;
   const a = app.getBoundingClientRect();
   const L = Math.max(2, r.left - a.left - 6), T = Math.max(2, r.top - a.top - 6);
   Object.assign(ringEl.style, { left: `${L}px`, top: `${T}px`, width: `${Math.min(a.width - 2, r.right - a.left + 6) - L}px`, height: `${Math.min(a.height - 2, r.bottom - a.top + 6) - T}px` });
@@ -5603,6 +5605,12 @@ app.addEventListener('input', (e) => {
   const x = tourOf().open && tourNow();
   clearTimeout(tourTyped);
   if (x && x.type && e.target.closest(x.looks[0][0]) && e.target.value.trim()) tourTyped = setTimeout(() => tourMet(x), 800);
+});
+// Escape leaves the tour, unless a menu or a dialog took it first. Focus moves only when it was on the card.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || playing || !tourOf().open || $('dialog[open]', app)) return;
+  const on = document.activeElement;
+  if (on === document.body || $('#tour').contains(on)) tourDo('leave'); else { tourOf().open = false; drawTour(); }
 });
 const followTour = () => { if (tourOf().open) drawTour(); else if (!$('#tour').hidden) drawTour(); requestAnimationFrame(followTour); };
 
@@ -6394,7 +6402,7 @@ app.addEventListener('change', (e) => {
 app.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && CSET && e.target.matches && e.target.matches('[data-csf]')) { e.preventDefault(); if (csReady(CSET)) quiet(csTest()); return; }
   if (e.key === 'Enter' && CSET && e.target.matches && e.target.matches('[data-csq]')) { e.preventDefault(); const first = $('[data-cspick]', e.target.parentElement); if (first) first.click(); return; }
-  if (e.key === 'Escape' && $('.menu:not([hidden])')) { const m = $('.menu:not([hidden])'); closeMenus(); m.previousElementSibling.focus(); return; }
+  if (e.key === 'Escape' && $('.menu:not([hidden])')) { e.preventDefault(); const m = $('.menu:not([hidden])'); closeMenus(); m.previousElementSibling.focus(); return; }
   const g = e.target.closest && e.target.closest('.cv.edit [data-node]');
   if (g && !playing && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectNode(g.dataset.node); }
   const tab = e.target.closest && e.target.closest('[data-stab]');

@@ -161,13 +161,16 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
   // Only an Admin's menu reads the People list, and only while the menu is open.
   const people = usePeopleList({ staleTime: 30_000, enabled: open && canActAs && person.real_person == null })
 
+  // The People list goes above Help and tour, so until it is read the first entry isn't there yet.
+  const firstToCome = canActAs && person.real_person == null && !isOperator(person) && people.isPending
+
   useEffect(() => {
     if (!open) return
     const menu = root.current?.querySelector<HTMLElement>('[role="menu"]')
     // The list arriving later never pulls focus away from an item the person already reached.
-    if (menu?.contains(document.activeElement)) return
-    ;(menu?.querySelector<HTMLElement>('[role="menuitem"]') ?? menu)?.focus()
-  }, [open, people.data])
+    if (menu !== document.activeElement && menu?.contains(document.activeElement)) return
+    ;((firstToCome ? null : menu?.querySelector<HTMLElement>('[role="menuitem"]')) ?? menu)?.focus()
+  }, [open, firstToCome])
 
   useEffect(() => {
     if (!open) return
@@ -188,8 +191,10 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
     const items = [...(root.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
     if (items.length === 0) return
     event.preventDefault()
-    const at = Math.max(0, items.indexOf(document.activeElement as HTMLElement))
-    items[focusAfter(event.key as 'ArrowDown' | 'ArrowUp' | 'Home' | 'End', at, items.length)]?.focus()
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    const key = event.key as 'ArrowDown' | 'ArrowUp' | 'Home' | 'End'
+    // With focus still on the menu itself, up goes to the last entry, and down to the first.
+    items[focusAfter(at < 0 && key === 'ArrowUp' ? 'End' : key, at, items.length)]?.focus()
   }
 
   function signOut() {

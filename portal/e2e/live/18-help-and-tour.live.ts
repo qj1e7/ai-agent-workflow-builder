@@ -272,6 +272,8 @@ test('on day one, with nothing to point at, each step says so and can be skipped
   await expect(card(page), 'focus stays on the card when its button goes').toBeFocused()
 })
 
+const TEAMS_WORDS = 'Practice copy. Nothing reaches the real Teams. But Approve and Decline are real.'
+
 test('what the steps say about Enter, Teams and Act as is what the app does', async ({ page }) => {
   const api = await signIn(page, { ...CAROL, roles: ['operator', 'approver', 'admin'], can_act_as: true }, { '/home': homeOf('bob') })
   await page.goto('/')
@@ -291,10 +293,10 @@ test('what the steps say about Enter, Teams and Act as is what the app does', as
   await expect(heading).toHaveText('Read before you approve')
   await skip.click()
   await expect(heading).toHaveText('Look at Teams')
-  await expect(card(page)).toContainText('Practice copy. Nothing reaches the real Teams. But Approve and Decline there are real.')
+  await expect(card(page)).toContainText(TEAMS_WORDS)
   await page.getByRole('button', { name: /^Teams/ }).click()
   const drawer = page.getByRole('dialog')
-  await expect(drawer, 'the drawer says it in the same words').toContainText('Practice copy. Nothing reaches the real Teams.')
+  await expect(drawer, 'the drawer says it in the same words').toContainText(TEAMS_WORDS)
   const before = api.writes.length
   await drawer.getByRole('button', { name: 'Decline', exact: true }).click()
   await expect.poll(() => api.writes.slice(before), { message: 'Decline there decides the real request' }).toEqual(['POST /api/v1/approvals/apr_01JB8/decisions'])
@@ -510,4 +512,69 @@ test('Help and tour says so when its code can’t be loaded', async ({ page }) =
   await expect(page.getByRole('status').filter({ hasText: 'Help and tour didn’t load. Reload the page, then try again.' })).toBeAttached()
   await expect(card(page)).toHaveCount(0)
   await expect(personMenuButton(page), 'focus is not lost').toBeFocused()
+})
+
+test('the Teams drawer itself says that its Approve and Decline are real, with no tour going', async ({ page }) => {
+  await signIn(page, BOB, { '/home': homeOf('bob') })
+  for (const size of [{ width: 720, height: 450 }, { width: 512, height: 384 }]) {
+    await page.setViewportSize(size)
+    await page.goto('/')
+    await page.getByRole('button', { name: /^Teams/ }).click()
+    await expect(page.getByRole('dialog').getByText(TEAMS_WORDS)).toBeInViewport({ ratio: 1 })
+  }
+})
+
+test('Escape leaves the tour, after whatever lies above the page has taken its own', async ({ page }) => {
+  await signIn(page, CAROL, { '/home': homeOf('alice') })
+  await page.goto('/')
+  await openTour(page)
+
+  await personMenuButton(page).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(card(page), 'the menu took that Escape').toBeVisible()
+
+  await page.getByRole('button', { name: /^Teams/ }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(card(page), 'the drawer took that one').toBeVisible()
+
+  await page.locator('#planner-box').focus()
+  await page.keyboard.press('Escape')
+  await expect(card(page)).toHaveCount(0)
+  await expect(page.locator('#planner-box'), 'focus stays where the person was').toBeFocused()
+
+  await openTour(page)
+  await page.keyboard.press('Escape')
+  await expect(card(page)).toHaveCount(0)
+  await expect(personMenuButton(page), 'focus was on the card').toBeFocused()
+})
+
+test('the ring is not drawn across an open menu, and comes back when the menu closes', async ({ page }) => {
+  await signIn(page, { ...BOB, roles: ['operator', 'approver', 'admin'], can_act_as: true }, { '/home': homeOf('bob') })
+  await page.setViewportSize({ width: 640, height: 360 })
+  await page.goto('/')
+  await openTour(page)
+  await expect(ring(page)).toBeVisible()
+  await personMenuButton(page).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await expect(ring(page)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(ring(page)).toBeVisible()
+})
+
+test('an Admin’s person menu opens on its first entry, however late the People list comes', async ({ page }) => {
+  await signIn(page, ERIN, { '/home': homeOf('bob') })
+  await page.route('**/api/v1/people', async (route) => {
+    await new Promise((done) => setTimeout(done, 700))
+    await route.fallback()
+  })
+  await page.setViewportSize({ width: 640, height: 360 })
+  await page.goto('/')
+  await personMenuButton(page).click()
+  await expect(page.getByRole('menu')).toBeFocused()
+  await expect(page.getByRole('menuitem', { name: /^Alice/ })).toBeFocused()
+  await expect(page.getByRole('menuitem').first()).toBeFocused()
 })

@@ -73,7 +73,7 @@ export const STEPS: readonly TourStep[] = [
     roles: ['approver'],
     label: 'Look at Teams',
     looks: [{ place: 'teams', say: 'Press Teams. When a run stops or needs an approval, its message shows there.' }],
-    why: `${TEAMS_NOTE} But Approve and Decline there are real. Press Close to carry on.`,
+    why: `${TEAMS_NOTE} Press Close to carry on.`,
     done: 'press',
   },
   {

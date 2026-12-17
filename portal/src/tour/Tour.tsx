@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { useLocation } from 'react-router'
 import type { Me } from '../api/types'
 import { IconCheck } from '../ui/icons'
+import { escapeIsFree } from '../ui/escape'
 import { motionAllowed } from '../ui/motion'
 import { changeTour, useKeptTour, type TourProgress } from './kept'
 import { keepClear, placeOnPage, PLACES } from './places'
@@ -66,6 +67,24 @@ export function Tour({ person }: { person: Me }) {
     if (document.activeElement === document.body) card.current?.focus()
   }
 
+  const leave = useCallback(() => {
+    act({ type: 'leave' })
+    placeOnPage('person-menu')?.focus()
+  }, [act])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || !escapeIsFree(event, document.querySelector('dialog[open]') !== null)) return
+      event.preventDefault()
+      const on = document.activeElement
+      // Someone who was typing in the page stays there.
+      if (on === document.body || card.current?.contains(on)) leave()
+      else act({ type: 'leave' })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [act, leave])
+
   return (
     <>
       {box && !ticked ? <Ring box={box} /> : null}
@@ -83,10 +102,7 @@ export function Tour({ person }: { person: Me }) {
         }}
         onSkip={() => (step ? press({ type: 'pass', id: step.id, how: ticked ? 'done' : 'skipped' }) : undefined)}
         onAgain={() => press({ type: 'again' })}
-        onLeave={() => {
-          act({ type: 'leave' })
-          placeOnPage('person-menu')?.focus()
-        }}
+        onLeave={leave}
       />
     </>
   )
@@ -248,7 +264,7 @@ function useFoldAgain(card: RefObject<HTMLElement | null>, opened: RefObject<boo
 interface Seen {
   /** What the card says, or null until the page has settled. */
   readonly said: Said | null
-  /** Where the ring goes, or null when there is nothing to point at. */
+  /** Where the ring goes, or null when there is nothing to point at, or a menu lies over it. */
   readonly box: Box | null
   readonly corner: Corner
   readonly fold: Fold
@@ -275,6 +291,16 @@ function viewNow(): View {
     top: beside || rail === undefined ? 0 : Math.round(rail.bottom),
     foot: dockedBox ? Math.round(window.innerHeight - dockedBox.top) : 0,
   }
+}
+
+/** An open menu lies over the thing, so a ring there would be drawn across the menu. */
+function underMenu(element: Element, box: Box): boolean {
+  return [...document.querySelectorAll('[role="menu"]')].some((menu) => {
+    const over = menu.getBoundingClientRect()
+    const apart =
+      over.right <= box.left - RING_GAP || over.left >= box.left + box.width + RING_GAP || over.bottom <= box.top - RING_GAP || over.top >= box.top + box.height + RING_GAP
+    return !apart && !menu.contains(element)
+  })
 }
 
 function bringIntoView(element: Element, view: View): void {
@@ -333,7 +359,7 @@ function useFollow(step: TourStep | null, pathname: string, card: RefObject<HTML
       const box = element ? boxOf(element) : null
       const spot = spotNow(view, box)
       at.current = spot.corner
-      const next: Seen = { said, box, ...spot, view, covered: document.querySelector('dialog[open]') !== null }
+      const next: Seen = { said, box: element && box && !underMenu(element, box) ? box : null, ...spot, view, covered: document.querySelector('dialog[open]') !== null }
       const key = JSON.stringify(next)
       if (key !== last) {
         last = key
