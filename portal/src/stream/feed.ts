@@ -13,9 +13,9 @@ export type Connection =
   | { readonly is: 'connecting' }
   | { readonly is: 'live' }
   | { readonly is: 'reconnecting'; readonly attempt: number; readonly inMs: Ms }
-  /** The run stopped with run_failed and the server closed the stream. Nothing is wrong with the connection. The feed checks back in `inMs`, in case a retry started. */
+  /** The run stopped in a way that may go on (MAY_GO_ON) and the server closed the stream. Nothing is wrong with the connection. The feed checks back in `inMs`. */
   | { readonly is: 'idle'; readonly inMs: Ms }
-  /** run_succeeded or run_rejected was yielded. The feed made no further requests and has returned. */
+  /** An event that ends the run for good was yielded (SETTLING). The feed made no further requests and has returned. */
   | { readonly is: 'settled' }
   /** The server refused the run with a 4xx. Asking again would get the same answer, so the feed has returned. */
   | { readonly is: 'closed'; readonly status: number; readonly reason: ClosedReason }
@@ -54,10 +54,15 @@ export interface FeedOptions {
 export const BACKOFF = { firstMs: 500, factor: 2, capMs: 15_000, jitter: 0.5 } as const
 /** The server sends a keep-alive comment every 15 s, so this much silence means a dead connection. */
 export const SILENCE_MS: Ms = 45_000
-/** After run_failed the stream may close while a retry is still possible. Check back this often. */
+/** The stream may close after a stop that can still go on (MAY_GO_ON). Check back this often. */
 export const IDLE_RECHECK_MS: Ms = 30_000
 
-const SETTLING: ReadonlySet<RunEvent['kind']> = new Set(['run_succeeded', 'run_rejected'])
+const SETTLING: ReadonlySet<RunEvent['kind']> = new Set(['run_succeeded', 'run_rejected', 'run_skipped'])
+/**
+ * The run stopped, but more may come: a retry after run_failed, the workflow's Tell after run_expired, and the whole rest of the run
+ * after run_lost, when n8n took the approval after all.
+ */
+const MAY_GO_ON: ReadonlySet<RunEvent['kind']> = new Set(['run_failed', 'run_expired', 'run_lost'])
 const ABSURD_OFFSET_MS = 24 * 3_600_000
 
 /** The whole of the feed's memory between requests. */
@@ -249,7 +254,7 @@ export async function* runFeed(o: FeedOptions): AsyncGenerator<FeedItem> {
       }
       // A dead socket is not the server's failure, so its reconnect starts the ladder again.
       if (end === 'silent') state.attempt = 0
-      if (end === 'closed' && state.lastKind === 'run_failed') {
+      if (end === 'closed' && state.lastKind !== null && MAY_GO_ON.has(state.lastKind)) {
         yield connection({ is: 'idle', inMs: IDLE_RECHECK_MS })
         await sleep(o.clock, IDLE_RECHECK_MS, o.signal)
         continue
