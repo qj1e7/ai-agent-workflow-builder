@@ -20,6 +20,7 @@ from harness import (
     approval_requested,
     bob_decides,
     fail,
+    live_though_nobody_deployed_it,
     sent_to_slack,
 )
 from test_drafted_workflow import ANY_APPROVER, APPROVERS, SETTLED, WORDS, answer, drafted_now
@@ -82,16 +83,14 @@ def published_without_the_yes(workflow_id: str) -> None:
 
 
 def test_p1_only_a_deployed_version_runs_live(api: Api, mock_model: None):
-    created = set_up(api, "e2e invariants P1", on=True)
-    use_case_id, workflow_id = created["use_case_id"], created["n8n_workflow_id"]
-    published_without_the_yes(workflow_id)
-    api.poll(
-        "n8n to publish the version nobody deployed",
-        lambda: (
-            N8N_OWNER.call("GET", f"/workflows/{workflow_id}/publication-status")["status"]
-            == "published"
-        ),
+    created = live_though_nobody_deployed_it(
+        api,
+        "e2e invariants P1",
+        lambda name: set_up(api, name, on=True),
+        published_without_the_yes,
+        tidy,
     )
+    use_case_id, workflow_id = created["use_case_id"], created["n8n_workflow_id"]
     tickets = len(api.tickets())
 
     run_id, _ = api.start_run("carol", use_case_id)
