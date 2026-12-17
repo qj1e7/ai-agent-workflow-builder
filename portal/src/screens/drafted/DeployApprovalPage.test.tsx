@@ -158,11 +158,10 @@ describe('the deploy approval page an Approver reads', () => {
     expect(text(draw(inside, null))).not.toMatch(/platform-api|flow:aaaa/)
   })
 
-  it('shows the whole of a text the card cut', () => {
+  it('shows the whole of a text the card cut, though nothing else on the page holds it', () => {
     const why = `“Make the ticket” ${'asks for a lot, '.repeat(30)}and no more.`
-    const cut: DecisionCard = { ...view.card, rows: [{ about: 'risk', label: 'Risk', lines: [[{ text: `${why.slice(0, 299)}…`, ours: false }]] }] }
-    const flag = { rule: 'operation_off', block: null, what: why, why: 'Because.', clears: 'note', takes: '' } as const
-    const said = text(draw({ ...view, card: cut, report: { ...view.report, flags: [flag] } }, null))
+    const cut: DecisionCard = { ...view.card, rows: [{ about: 'risk', label: 'Risk', lines: [[{ text: `${why.slice(0, 299)}…`, ours: false, full: why }]] }] }
+    const said = text(draw({ ...view, card: cut }, null))
     expect(said).toContain(`In full Risk ${why}`)
   })
 

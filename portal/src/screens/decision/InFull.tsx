@@ -4,16 +4,16 @@ import { cutTexts } from './card'
 import styles from './DecisionCard.module.css'
 
 /** Each text the card cut short, whole, so the Approver can read all of it before they decide. Nothing when none was cut. */
-export function InFull({ card, from, heading: Heading }: { card: DecisionCard; from: unknown; heading: 'h2' | 'h3' }) {
+export function InFull({ card, heading: Heading }: { card: DecisionCard; heading: 'h2' | 'h3' }) {
   const title = useId()
-  const texts = cutTexts(card, from)
+  const texts = cutTexts(card)
   if (texts.length === 0) return null
   return (
     <section className={styles['full']} aria-labelledby={title} data-in-full>
       <Heading id={title}>In full</Heading>
       <dl>
-        {texts.map(({ label, text }) => (
-          <div key={text}>
+        {texts.map(({ label, text }, index) => (
+          <div key={index}>
             <dt>{label}</dt>
             <dd>
               <bdi>{text}</bdi>

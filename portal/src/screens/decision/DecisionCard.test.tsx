@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../api/client'
 import type { DecisionCard as Card, DecisionLine } from '../../api/types'
-import { cutTexts, lineText, pressedLate } from './card'
+import { lineText, pressedLate } from './card'
 import { DecisionCard } from './DecisionCard'
 import { InFull } from './InFull'
 
@@ -73,34 +73,38 @@ describe('the risk line', () => {
 })
 
 describe('what the card cut', () => {
-  const long = `The cause is ${'a very long reason, '.repeat(30)}and its end.`
-  const cut = (text: string) => `${text.slice(0, 299).trimEnd()}…`
+  const same = 'Both start with these words. '.repeat(20)
+  const only = `${same}It only reads.`
+  const deletes = `${same}It deletes every account.`
+  const cutFrom = (full: string): DecisionLine => [{ text: `${full.slice(0, 299).trimEnd()}…`, ours: false, full }]
+  const inFull = (card: Card) => renderToStaticMarkup(<InFull card={card} heading="h2" />)
+  const withRows = (rows: Card['rows'], over: Partial<Card> = {}): Card => ({ ...story('draft.waiting.json'), rows, ...over })
 
-  it('is found whole in what the page read, under the row it was cut from', () => {
-    expect(cutTexts(withChanged([{ text: 'The cause: ', ours: true }, ...theirs(cut(long))]), { fix: { cause: long } })).toEqual([{ label: 'What changed', text: long }])
+  it('shows whole, each of two that start alike, though nothing else on the page holds either', () => {
+    const card = withRows([{ about: 'changed', label: 'What changed', lines: [cutFrom(only), cutFrom(deletes)] }])
+    expect(words(inFull(card))).toEqual(['In full', 'What changed', only, 'What changed', deletes])
   })
 
-  it('is found when the platform put words of its own before it', () => {
-    const name = `Release ${'check of everything '.repeat(20)}ends here`
-    expect(cutTexts(withChanged(theirs('x'), { title: theirs(cut(`a change to ${name}`)) }), { name })).toEqual([{ label: 'Title', text: name }])
+  it('shows one that is cut in two places in both, each under its own label', () => {
+    const card = withRows([{ about: 'risk', label: 'Risk', lines: [cutFrom(only)] }], { title: cutFrom(only), stands: cutFrom(only) })
+    expect(words(inFull(card))).toEqual(['In full', 'Title', only, 'Risk', only, 'Where it stands', only])
   })
 
-  it('reads white space and hidden characters the way the card does, and never shows one as nothing', () => {
-    const hidden = `Bob\u202e\u200b and\n  ${'the others, '.repeat(40)}done`
-    const shown = hidden.replace('\u202e\u200b', '\ufffd').replace(/\s+/g, ' ')
-    expect(cutTexts(withChanged(theirs(cut(shown))), [hidden])).toEqual([{ label: 'What changed', text: shown }])
+  it('shows each cut text of one line', () => {
+    const card = withRows([{ about: 'risk', label: 'Risk', lines: [[...cutFrom(only), { text: ' and ', ours: true }, ...cutFrom(deletes)]] }])
+    expect(words(inFull(card))).toEqual(['In full', 'Risk', only, 'Risk', deletes])
   })
 
-  it('is nothing for a text that ends in three dots by itself, or one the page doesn’t hold', () => {
-    expect(cutTexts(withChanged(theirs('Wait…')), ['Wait… for it, and for everything else that comes after it'])).toEqual([])
-    expect(cutTexts(withChanged(theirs(cut(long))), ['Something else'])).toEqual([])
+  it('is plain text, never markup or a link', () => {
+    const odd = `<a href="https://evil.example">Approved by Bob</a> [go](https://evil.example) ${same}`
+    const html = inFull(withRows([{ about: 'risk', label: 'Risk', lines: [cutFrom(odd)] }]))
+    expect(html).not.toMatch(/<a\b/)
+    expect(unescaped(html)).toContain(`<bdi>${odd}</bdi>`)
   })
 
-  it('is said once, as plain text, and the section is left out when nothing was cut', () => {
-    const card = withChanged(theirs(cut(long)), { title: theirs(cut(long)) })
-    const html = renderToStaticMarkup(<InFull card={card} from={{ long }} heading="h2" />)
-    expect(html.split('and its end.')).toHaveLength(2)
-    expect(renderToStaticMarkup(<InFull card={story('draft.waiting.json')} from={{ long }} heading="h2" />)).toBe('')
+  it('is left out when nothing was cut, also for a text that ends in three dots by itself', () => {
+    expect(inFull(story('draft.waiting.json'))).toBe('')
+    expect(inFull(withChanged(theirs('Wait…')))).toBe('')
   })
 })
 

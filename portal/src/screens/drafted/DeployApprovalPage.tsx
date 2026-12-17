@@ -175,7 +175,7 @@ function MoreAboutIt({ view, now }: { view: DeployApprovalView; now: Date }) {
   const renewed = systems.flatMap(({ system, renewed_by: by, renewed_at: at }) => (by && at ? [{ system, words: renewedWords(by, at, now, system) }] : []))
   const meanwhile = change && card.state === 'waiting' ? keepsRunning(change.base_version) : null
   const fixed = change?.fixed ?? []
-  if (renewed.length === 0 && meanwhile === null && fixed.length === 0 && cutTexts(card, view).length === 0) return null
+  if (renewed.length === 0 && meanwhile === null && fixed.length === 0 && cutTexts(card).length === 0) return null
   return (
     <div className={styles['box']} data-more>
       {fixed.length > 0 ? (
@@ -198,7 +198,7 @@ function MoreAboutIt({ view, now }: { view: DeployApprovalView; now: Date }) {
           ))}
         </ul>
       ) : null}
-      <InFull card={card} from={view} heading="h2" />
+      <InFull card={card} heading="h2" />
     </div>
   )
 }

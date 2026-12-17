@@ -114,13 +114,15 @@ test('DECISION-CARD: someone who can’t decide reads the same card, with why in
 
 test('DECISION-CARD: text we didn’t write stays text, and one the card cut is whole below it', async ({ page }) => {
   const odd = '<img src=x onerror="document.title=\'owned\'"> **bold** [a link](https://evil.example)'
-  const long = `${odd} ${'and one more reason to read all of it, '.repeat(12)}and the end.`
+  const same = `${odd} ${'and one more reason to read all of it, '.repeat(12)}`
+  const [reads, deletes] = [`${same}and it only reads.`, `${same}and it deletes every account.`]
+  const cut = (full: string) => ({ text: `${full.slice(0, 299).trimEnd()}…`, ours: false, full })
   const base = cardOf('draft', 'waiting')
-  const card: Card = { ...base, rows: base.rows.map((row) => (row.about === 'changed' ? { ...row, lines: [[{ text: odd, ours: false }], [{ text: `${long.slice(0, 299).trimEnd()}…`, ours: false }]] } : row)) }
-  await mockPlatform(page, 'draft', { card, state: 'waiting' }, (view) => ({ ...view, report: { ...(view['report'] as object), summary: long } }))
+  const card: Card = { ...base, rows: base.rows.map((row) => (row.about === 'changed' ? { ...row, lines: [[{ text: odd, ours: false }], [cut(reads)], [cut(deletes)]] } : row)) }
+  await mockPlatform(page, 'draft', { card, state: 'waiting' })
   await opened(page, 'draft')
   await expectWholeCard(page, card)
   await expect(theCard(page).locator('img, a, strong, em')).toHaveCount(0)
-  await expect(page.locator('[data-in-full]')).toContainText(long)
+  await expect(page.locator('[data-in-full] dd'), 'two texts that start alike each show their own end').toHaveText([reads, deletes])
   await shot(page, 'draft.in-full.1440')
 })

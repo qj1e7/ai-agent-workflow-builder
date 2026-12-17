@@ -101,6 +101,12 @@ describe('the run page’s decision, for an Approver while it waits', () => {
     expect(words.split('AI summary')).toHaveLength(2)
   })
 
+  it('shows the whole of a text the card cut, though nothing else on the page holds it', () => {
+    const whole = `${'A name that goes on. '.repeat(20)}It ends here.`
+    const cut: ApprovalView = { ...BOB, card: { ...BOB.card, title: [{ text: `${whole.slice(0, 299)}…`, ours: false, full: whole }] } }
+    expect(text(draw(cut))).toContain(`In full Title ${whole}`)
+  })
+
   it('never says yes as a noun', () => {
     expect(text(html)).not.toMatch(/\byes\b/i)
   })

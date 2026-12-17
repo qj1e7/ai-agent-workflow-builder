@@ -23,6 +23,12 @@ class DecisionPiece(WireModel):
         description="True only when code wrote every word. False for a name, a ticket, a model's "
         "words or a sentence that holds one: draw it as plain text, never as markup or a link."
     )
+    full: str | None = Field(
+        default=None,
+        exclude_if=lambda full: full is None,
+        description="The whole text, only when `text` was cut short, and cleaned the same way. The "
+        "approval page must show it. It is as much not ours as `text` is.",
+    )
 
 
 type DecisionLine = list[DecisionPiece]
@@ -109,8 +115,8 @@ _DRAWN_AS_NOTHING: Final = frozenset(
 def theirs(text: str) -> DecisionPiece:
     """Text code didn't write, or a sentence that holds some, as one short line. White space is
     one space, as a screen draws it. Characters that draw as nothing or turn the line around show
-    as `UNSEEN`, and a long text ends in an ellipsis, so neither reads as another name. The
-    approval page must keep the whole text below the card.
+    as `UNSEEN`, and a long text ends in an ellipsis, so neither reads as another name. A text
+    cut short carries all of it in `full`, for the approval page to show below the card.
 
     Markdown stays as it was typed, because a card gives it no meaning. So the app must draw a
     piece as a text node, never as HTML or markdown. Teams reads basic markdown in its text
@@ -124,10 +130,10 @@ def theirs(text: str) -> DecisionPiece:
             continue  # It only asks for the colour drawing of the same symbol.
         elif said[-1:] != [UNSEEN]:
             said.append(UNSEEN)
-    shown = "".join(said) or (UNSEEN if text else "")
-    if len(shown) > THEIRS_LIMIT:
-        shown = shown[: THEIRS_LIMIT - 1].rstrip() + "…"
-    return DecisionPiece(text=shown, ours=False)
+    whole = "".join(said) or (UNSEEN if text else "")
+    if len(whole) <= THEIRS_LIMIT:
+        return DecisionPiece(text=whole, ours=False)
+    return DecisionPiece(text=whole[: THEIRS_LIMIT - 1].rstrip() + "…", ours=False, full=whole)
 
 
 def _unseen(c: str) -> bool:
@@ -154,10 +160,16 @@ def line(*parts: str | DecisionPiece) -> DecisionLine:
         if not piece.text:
             continue
         if said and said[-1].ours == piece.ours:
-            said[-1] = DecisionPiece(text=said[-1].text + piece.text, ours=piece.ours)
+            said[-1] = _joined(said[-1], piece)
         else:
             said.append(piece)
     return said
+
+
+def _joined(one: DecisionPiece, other: DecisionPiece) -> DecisionPiece:
+    cut = one.full is not None or other.full is not None
+    full = (one.full or one.text) + (other.full or other.text) if cut else None
+    return DecisionPiece(text=one.text + other.text, ours=one.ours, full=full)
 
 
 def each(names: Sequence[str], last: Literal["and", "or"] = "and") -> DecisionLine:

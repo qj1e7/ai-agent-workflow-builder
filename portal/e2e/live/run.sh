@@ -14,6 +14,7 @@ portal_container=$1
 shift
 
 portal_dir=$(cd "$(dirname "$0")/../.." && pwd)
+contracts_dir=$(cd "$portal_dir/../contracts" && pwd)
 
 runner=$("$portal_dir/e2e/runner-image.sh")
 
@@ -28,6 +29,6 @@ MSYS_NO_PATHCONV=1 docker run --rm --network "container:$portal_container" --ipc
   -e MOCK_GITHUB_URL="${MOCK_GITHUB_URL:-http://mock-github:8200}" \
   -e PLAIN_HTTP_URL="${PLAIN_HTTP_URL:-http://portal:8080}" \
   -v "$portal_dir/e2e:/work/e2e:ro" -v "$out:/work/e2e/out/live" \
-  -v "$portal_dir/../contracts:/contracts:ro" \
+  -v "$contracts_dir:/contracts:ro" \
   -w /work "$runner" \
   npx playwright test -c e2e/live/playwright.config.ts "$@"

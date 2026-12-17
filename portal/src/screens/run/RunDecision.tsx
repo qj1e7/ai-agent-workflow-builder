@@ -62,7 +62,6 @@ export function RunDecision({ approval, found, decision, reasons, requester, que
   const why = waiting && !canDecide ? whyNotYou(decision.recorded === null ? approval.why_not : 'decided_earlier_step', party) : null
   const notice = waiting ? noticeLine(decision.steps ?? approval.steps, now) : null
   const thread = useFocusAfter<HTMLHeadingElement>()
-  const shownBelow = { ...approval, actions: [], guards: [], read: [] }
 
   return (
     <div className={styles['decision']}>
@@ -87,7 +86,7 @@ export function RunDecision({ approval, found, decision, reasons, requester, que
       ))}
       {/* Approving passes the items on with a proposal too, so the Approver sees them either way. */}
       <AskDetails approval={approval} />
-      <InFull card={card} from={shownBelow} heading="h3" />
+      <InFull card={card} heading="h3" />
     </div>
   )
 }

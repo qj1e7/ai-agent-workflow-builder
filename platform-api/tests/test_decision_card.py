@@ -554,6 +554,57 @@ def test_text_from_outside_is_one_short_line_with_a_sign_where_it_was_cleaned(ra
     assert theirs(raw).text == shown
 
 
+def test_two_cut_texts_that_start_alike_each_carry_their_own_whole_text():
+    same = "Both start with these words. " * 20
+    ends = (f"{same}It only reads.", f"{same}It deletes every account.")
+    facts, asked = DEPLOYS["fix.waiting"]
+    assert facts.fix is not None
+    facts = facts.model_copy(update={"fix": facts.fix.model_copy(update={"changes": [*ends]})})
+    card = deploy_card(facts, asked)
+    cut = [p for row in card.rows for said in row.lines for p in said if p.full is not None]
+    assert [p.text for p in cut] == [theirs(ends[0]).text] * 2
+    assert [p.full for p in cut] == [*ends]
+
+
+def test_a_whole_text_is_cleaned_the_way_the_shown_part_is():
+    raw = f"Bob\u202e\u200b\n\n  **Approved** {'x' * 400}\u2066\x00 by Carol\u3164"
+    piece = theirs(raw)
+    assert piece.full == f"Bob\ufffd **Approved** {'x' * 400}\ufffd by Carol\ufffd"
+    assert (piece.full or "").startswith(piece.text.removesuffix("…"))
+    assert not piece.ours
+
+
+@pytest.mark.parametrize("raw", ["Bob", "a" * 300, "It waits…"])
+def test_a_text_that_was_not_cut_says_nothing_more(raw: str):
+    assert theirs(raw).full is None
+    assert theirs(raw).model_dump(mode="json") == {"text": raw, "ours": False}
+
+
+def test_pieces_that_become_one_keep_all_of_both():
+    a, b = "a" * 400, "b" * 400
+    (both,) = line(theirs(a), theirs(b))
+    assert both.full == a + b
+    (first,) = line(theirs(a), theirs("Bob"))
+    assert first.full == a + "Bob"
+    (last,) = line(theirs("Bob"), theirs(b))
+    assert last.full == "Bob" + b
+    (neither,) = line(theirs("Bob"), theirs("Carol"))
+    assert neither.full is None
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_a_late_press_cuts_nothing_the_card_does_not_carry_whole(state: str):
+    """The page shows the whole of a card's own lines, so a late press can't be the only place."""
+    facts, asked = DEPLOYS[f"draft.{state}"]
+    names = ["Bob " + "b" * 400, "Dan " + "d" * 400]
+    answers = tuple(
+        replace(a, by=n, reason="r" * 400) for a, n in zip(asked.answers, names, strict=False)
+    )
+    card = deploy_card(facts, replace(asked, answers=answers))
+    whole = {p.full for said in (card.title, card.stands) for p in said}
+    assert {p.full for p in card.late_press or []} <= whole | {None}
+
+
 def test_a_long_hostile_name_stays_one_short_line_in_every_place():
     name = f"Bob\n\u202e\u200b**Approved**{'x' * 3000}"
     facts, asked = DEPLOYS["draft.declined"]

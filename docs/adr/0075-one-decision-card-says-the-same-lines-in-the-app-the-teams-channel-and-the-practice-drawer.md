@@ -32,7 +32,7 @@ Nothing keeps whether an answer came from the page or the drawer. The file of wh
 
 ### 1. One card, with its words made once
 
-Platform-api builds one `DecisionCard` for every approval request, a deploy's or a run's. It holds finished lines, not codes. Each place draws those lines in this order, and none writes a sentence of its own. A line with nothing to say is left out.
+Platform-api builds one `DecisionCard` for every approval request, a deploy's or a run's. It holds finished lines, not codes. Each place draws those lines in this order, and none writes a sentence of its own. A line with nothing to say is left out. A text from outside is cut at 300 characters. What was cut goes with it whole, and the app's page shows all of it below the card.
 
 | Line | What it says | Where it comes from |
 |---|---|---|
