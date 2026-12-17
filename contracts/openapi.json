@@ -229,6 +229,8 @@
             "approval_announced": "#/components/schemas/ApprovalAnnounced",
             "approval_decided": "#/components/schemas/ApprovalDecided",
             "approval_outcome_not_posted": "#/components/schemas/ApprovalOutcomeNotPosted",
+            "approval_reminded": "#/components/schemas/ApprovalReminded",
+            "approval_reminder_failed": "#/components/schemas/ApprovalReminderFailed",
             "approval_requested": "#/components/schemas/ApprovalRequested",
             "execution_linked": "#/components/schemas/ExecutionLinked",
             "execution_resumed": "#/components/schemas/ExecutionResumed",
@@ -309,6 +311,12 @@
           },
           {
             "$ref": "#/components/schemas/ApprovalDecided"
+          },
+          {
+            "$ref": "#/components/schemas/ApprovalReminded"
+          },
+          {
+            "$ref": "#/components/schemas/ApprovalReminderFailed"
           },
           {
             "$ref": "#/components/schemas/ApprovalOutcomeNotPosted"
@@ -2358,6 +2366,163 @@
           "steps"
         ],
         "title": "ApprovalRef",
+        "type": "object"
+      },
+      "ApprovalReminded": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ApprovalRemindedData"
+          },
+          "kind": {
+            "const": "approval_reminded",
+            "default": "approval_reminded",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "ApprovalReminded",
+        "type": "object"
+      },
+      "ApprovalRemindedData": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "sent_to": {
+            "description": "Who it named: everyone who could decide the step as it went.",
+            "items": {
+              "$ref": "#/components/schemas/ApproverRef"
+            },
+            "title": "Sent To",
+            "type": "array"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_id",
+          "step",
+          "channel",
+          "link",
+          "sent_to"
+        ],
+        "title": "ApprovalRemindedData",
+        "type": "object"
+      },
+      "ApprovalReminderFailed": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ApprovalReminderFailedData"
+          },
+          "kind": {
+            "const": "approval_reminder_failed",
+            "default": "approval_reminder_failed",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "ApprovalReminderFailed",
+        "type": "object"
+      },
+      "ApprovalReminderFailedData": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_id",
+          "step",
+          "channel",
+          "message"
+        ],
+        "title": "ApprovalReminderFailedData",
         "type": "object"
       },
       "ApprovalRequested": {

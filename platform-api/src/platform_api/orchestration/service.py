@@ -3,7 +3,7 @@ import contextlib
 import logging
 import traceback
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo
@@ -20,6 +20,8 @@ from platform_api.monitoring import (
     ApprovalAnnounceFailedData,
     ApprovalDecidedData,
     ApprovalOutcomeNotPostedData,
+    ApprovalRemindedData,
+    ApprovalReminderFailedData,
     CannotRetry,
     CanRetry,
     DeniedReason,
@@ -125,6 +127,16 @@ from platform_api.orchestration.questions import (
     requester_of,
     save_answer,
 )
+from platform_api.orchestration.reminders import (
+    Due,
+    Go,
+    Later,
+    Reminders,
+    Wait,
+    names_of,
+    next_try,
+    wait_of,
+)
 from platform_api.orchestration.run_decision import RunAsked, run_card
 from platform_api.orchestration.run_gist import RunGist, gist_of
 from platform_api.orchestration.runs import (
@@ -173,6 +185,7 @@ from platform_api.orchestration.spec import (
 from platform_api.orchestration.stop_cards import StopCards
 from platform_api.orchestration.store import (
     ANNOUNCE,
+    REMIND,
     RETRY,
     SHOW_OUTCOME,
     START,
@@ -785,6 +798,7 @@ class Orchestrator:
         self._models = models
         self._people = people
         self._store = Store()
+        self._reminders = Reminders(time_zone)
         self._watch = WatchStore()
         self._activity = activity
         self._engine = engine
@@ -801,7 +815,8 @@ class Orchestrator:
         self._live: RunStartChecks | None = None
         self._wake = asyncio.Event()
         self._aside: set[asyncio.Task[None]] = set()
-        """The starts and stop cards being sent, each in a task of its own (`_send_aside`)."""
+        """The starts, stop cards and reminders being sent, each in a task of its own
+        (`_send_aside`)."""
 
     def serve_retries(self, checks: RetryChecks) -> None:
         """The node calls' side, bound once both are built."""
@@ -1755,7 +1770,7 @@ class Orchestrator:
             if held is None:
                 log.info("another tick took outbox row %s, so this one leaves it", row.id)
                 continue
-            if held.kind in (START, TELL_STOPPED):
+            if held.kind in (START, TELL_STOPPED, REMIND):
                 self._send_aside(held, now)
             else:
                 await self._send(held, now)
@@ -1767,13 +1782,40 @@ class Orchestrator:
             unanswered = await self._store.requests_past_expiry(uow, now)
         for run_id in unanswered:
             await self._expire_request(run_id, now)
+        await self._queue_reminders(now)
+
+    async def _waits(
+        self, uow: UnitOfWork, now: datetime, only: ApprovalId | None = None
+    ) -> dict[ApprovalId, tuple[RunId, Wait]]:
+        """What each waiting request waits for now, or only this one's, with its run."""
+        asked = await self._store.waiting_requests(uow, now, only)
+        requests = await self._store.load_approvals(uow, asked)
+        decisions = await self._store.load_decisions_for(uow, list(asked))
+        approvers = await self._store.approvers(uow) if asked else {}
+        waits: dict[ApprovalId, tuple[RunId, Wait]] = {}
+        for approval_id, (run_id, asked_at) in asked.items():
+            decided = decisions.get(approval_id, ())
+            wait = wait_of(requests[approval_id], decided, asked_at, approvers, now)
+            if wait is not None:
+                waits[approval_id] = (run_id, wait)
+        return waits
+
+    async def _queue_reminders(self, now: datetime) -> None:
+        """Queues each reminder that is due, once (ADR 0076). The next tick sends it."""
+        async with self._db.transaction("orchestration") as uow:
+            waits = await self._waits(uow, now)
+            for due in await self._reminders.due(uow, [wait for _, wait in waits.values()], now):
+                run_id, _ = waits[due.approval_id]
+                key = f"{REMIND}:{due.approval_id}:{due.step}:{due.moment}"
+                await self._store.enqueue(uow, run_id, REMIND, asdict(due), uow.now, once_as=key)
 
     def _send_aside(self, row: OutboxRow, now: datetime) -> None:
         """A start is checked live before it is posted to n8n, which waits up to 10 seconds on
         the real systems, so it is sent in a task of its own, and the rows behind it, such as a
         wake after an Approver's yes, are not held. Its lease covers it: the check, n8n's read
         and the post end well inside it, and no other tick takes the row meanwhile. A stop's card
-        reads n8n and posts to Teams, so it holds nothing up either."""
+        reads n8n and posts to Teams, and a reminder posts to Teams, so neither holds anything
+        up."""
         task = asyncio.create_task(self._send(row, now))
         self._aside.add(task)
         task.add_done_callback(self._aside.discard)
@@ -1820,6 +1862,8 @@ class Orchestrator:
                 await self._dispatch_retry(row)
             elif row.kind == TELL_STOPPED:
                 await self._dispatch_stopped(row)
+            elif row.kind == REMIND:
+                await self._dispatch_reminder(row, max(now, self._db.clock()))
             else:
                 raise DispatchFailure(f"unknown outbox kind {row.kind}")
         except DispatchFailure as error:
@@ -1982,6 +2026,85 @@ class Orchestrator:
                             sent_at=sent.at,
                         ),
                         dedupe_key=f"announced:{notice.approval_id}",
+                    )
+                ],
+            )
+
+    async def _dispatch_reminder(self, row: OutboxRow, now: datetime) -> None:
+        """Posts a reminder that still holds. Its request is read again once the card is ready,
+        and no lock is held while Teams answers, so an answer never waits for it."""
+        due = _reminder_in(row)
+        notice = await self._card_notice(due.approval_id)
+        async with self._db.transaction("orchestration") as uow:
+            waits = await self._waits(uow, now, due.approval_id)
+            _, wait = waits.get(due.approval_id, (None, None))
+            go = await self._reminders.standing(uow, due, wait, now)
+            match go:
+                case None:
+                    await self._store.outbox_sent(uow, row.id)
+                    return
+                case Later(when):
+                    await self._store.outbox_retry(uow, row.id, when, "it waits for working hours")
+                    return
+                case Go():
+                    pass
+        ref = await _through_channel(self._channel.announce(replace(notice, reminder=go.lines)))
+        async with self._db.transaction("orchestration") as uow:
+            await self._store.outbox_sent(uow, row.id)
+            await self._reminders.came_of(uow, due, "sent", go.people, ref.channel)
+            await self._activity.append(
+                uow,
+                row.run_id,
+                [
+                    PendingEvent(
+                        PLATFORM,
+                        "approval_reminded",
+                        f"Reminded {names_of(go.people)} that the approval request still waits.",
+                        ApprovalRemindedData(
+                            approval_id=due.approval_id,
+                            step=due.step,
+                            channel=ref.channel,
+                            link=notice.link,
+                            sent_to=list(go.people),
+                        ),
+                        dedupe_key=f"reminded:{due.approval_id}:{due.step}:{due.moment}",
+                    )
+                ],
+            )
+
+    async def _reminder_failed(self, row: OutboxRow, now: datetime, error: str) -> None:
+        """A reminder is tried until an hour before the next one, or until the request ends. It
+        never changes the request."""
+        due = _reminder_in(row)
+        channel = await self._channel.name_now()
+        async with self._db.transaction("orchestration") as uow:
+            waits = await self._waits(uow, now, due.approval_id)
+            _, wait = waits.get(due.approval_id, (None, None))
+            go = await self._reminders.standing(uow, due, wait, now)
+            again_at = go.at if isinstance(go, Later) else None
+            if isinstance(go, Go):
+                again_at = next_try(row.attempt + 1, now, go.until, self._time_zone)
+            if again_at is not None:
+                await self._store.outbox_retry(uow, row.id, again_at, error)
+                return
+            await self._store.outbox_give_up(uow, row.id, error)
+            if not isinstance(go, Go):
+                return
+            await self._reminders.came_of(uow, due, "gave_up", go.people, channel)
+            await self._activity.append(
+                uow,
+                row.run_id,
+                [
+                    PendingEvent(
+                        PLATFORM,
+                        "approval_reminder_failed",
+                        f"The reminder to {names_of(go.people)} could not be posted to Teams.",
+                        ApprovalReminderFailedData(
+                            approval_id=due.approval_id,
+                            step=due.step,
+                            channel=channel,
+                            message=error,
+                        ),
                     )
                 ],
             )
@@ -2176,6 +2299,9 @@ class Orchestrator:
             return
         if row.kind == TELL_STOPPED:
             await self._stop_card_failed(row, now, error)
+            return
+        if row.kind == REMIND:
+            await self._reminder_failed(row, max(now, self._db.clock()), error)
             return
         failures = row.attempt + 1
         if retryable and failures <= len(self._retry.delays):
@@ -2400,6 +2526,11 @@ class Orchestrator:
             {"workflow": record.spec.workflow, "leg": leg.value, "attempt": attempt},
             next_at,
         )
+
+
+def _reminder_in(row: OutboxRow) -> Due:
+    payload = row.payload
+    return Due(ApprovalId(payload["approval_id"]), int(payload["step"]), payload["moment"])
 
 
 def _pending_at(state: RunState, attempt: int) -> bool:

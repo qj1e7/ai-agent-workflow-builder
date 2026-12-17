@@ -87,7 +87,7 @@ An approval request says the same lines in the same order in the app, in the app
 | State | What the card says | Buttons |
 |---|---|---|
 | Waiting | "Waiting for approval", as its tag | As the list below says |
-| Reminder | "Still waiting for an Approver" | The same |
+| Reminder | Above the title: "Still waiting for an Approver." and "Bob or Dan can decide it." The last one adds "This ends tomorrow at 10:00." | Only "Open in AI Workflow Builder". The message that asked keeps its own |
 | One of two approved | "Dan approved it first, at 11:05. It needs a second Approver." | The same, for the second Approver |
 | Approved | Who approved, when, and what became of it | None |
 | Refused | Who declined, when, why, and that nothing went live | None |
@@ -101,7 +101,12 @@ Where to click: the first board under the app window. Press a button on one card
 
 ## When nobody answers, 17 Dec 2026 (ADR 0076)
 
-Status: **accepted, not built yet.** Settings, People has "Remind after" and "Backup Approvers". An Admin changes them, and everyone else reads one sentence that says what is set. When one Admin marks a backup, the other Admins are told.
+Status: **accepted. The two reminders are built. The settings and the backup aren't yet.**
+
+- **A reminder is a new message,** in the Teams channel and in the practice drawer. It is the request's own card with two lines above the title, because Teams folds a long card: why it comes again, and who may decide.
+- **The run's log** says "Reminded Bob and Dan that the approval request still waits."
+
+Settings, People has "Remind after" and "Backup Approvers". An Admin changes them, and everyone else reads one sentence that says what is set. When one Admin marks a backup, the other Admins are told.
 
 Where to click: open Settings, People as Alice and then as Bob.
 

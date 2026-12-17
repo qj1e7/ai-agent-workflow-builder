@@ -155,6 +155,8 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
   | { readonly kind: 'notAsked'; readonly line: string; readonly step: string }
   /** The live check at the run's start asked a system whether the writes still fit, or stopped the run, in the platform's own words (ADR 0067). */
   | { readonly kind: 'liveCheck'; readonly line: string; readonly bad: boolean }
+  /** The request was still waiting, so its Approvers were reminded, or Teams never took the reminder, in the platform's own words (ADR 0076). */
+  | { readonly kind: 'reminded'; readonly line: string; readonly bad: boolean }
   /** A step of a fix, in the sentence the platform wrote from its fields. The speaker is the agent, or nobody for who asked. */
   | { readonly kind: 'fix'; readonly speaker: AgentRef | null; readonly text: string; readonly tone: 'plain' | 'bad' | 'wait' }
 )
@@ -540,6 +542,9 @@ function apply(model: RunModel, event: RunEvent): RunModel {
       return amendLast(model, 'asked', (item) => ({ kind: 'asked', seq: item?.seq ?? event.seq, at: item?.at ?? event.at, channel: event.data.channel, posted: true, sentTo: event.data.sent_to ?? [] }))
     case 'approval_announce_failed':
       return amendLast(model, 'asked', (item) => ({ kind: 'asked', seq: item?.seq ?? event.seq, at: item?.at ?? event.at, channel: event.data.channel, posted: false, sentTo: [] }))
+    case 'approval_reminded':
+    case 'approval_reminder_failed':
+      return say(model, { kind: 'reminded', seq: event.seq, at: event.at, line: event.summary, bad: event.kind === 'approval_reminder_failed' })
     case 'approval_decided':
       return decided(model, event)
     case 'write_action_denied':
