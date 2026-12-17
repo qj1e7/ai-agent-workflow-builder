@@ -17,17 +17,18 @@ from platform_api.orchestration.key_tests import NotPassed, TryLater
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n import LentToken, N8nCredential
 from platform_api.orchestration.n8n_credentials import (
+    NOTHING_CHANGED,
     TEST_AGAIN,
     LockLost,
     PlatformKeys,
     Putting,
     SigningIn,
 )
-from platform_api.orchestration.sign_ins import ServiceAccount, SignIns, Token
+from platform_api.orchestration.sign_ins import CHANGES, ServiceAccount, SignIns, Token
 from platform_api.orchestration.system_catalogue import CATALOGUE, Form, SystemId
 from platform_api.settings import KeySystem, N8nKey
 from tests.conftest import PostgresUrls
-from tests.fake_atlassian import SIGN_IN, FakeAtlassian, a_site
+from tests.fake_atlassian import READ, SIGN_IN, FakeAtlassian, a_site
 from tests.test_confluence_cloud import SITE, atlassian, check, saved, stored
 from tests.test_key_lock import Copies
 from tests.test_n8n_access import PLATFORM_PROJECT
@@ -310,6 +311,38 @@ async def test_a_confluence_the_company_hosts_takes_the_lent_token_out_of_n8n_at
     sk.outside.answer = own_server
     await saved(sk, filled(a_token()))
     assert sk.n8n.credentials == {}
+
+
+@pytest.mark.parametrize("stops", ["delete_credential", "create_credential"])
+async def test_going_down_to_read_never_says_done_while_n8n_holds_the_token_that_changes(
+    sk: Lab, atlassian: FakeAtlassian, monkeypatch: pytest.MonkeyPatch, stops: str
+):
+    """The old token goes first. When n8n won't let it go, nothing is saved. When n8n takes it out
+    and not the new one, n8n holds none until the next sweep."""
+    atlassian.scopes = f"{READ} {CHANGES}"
+    await saved(sk, atlassian.fields)
+    old = lent(sk.n8n.credentials)
+    api = sk.keys._api  # pyright: ignore[reportPrivateUsage]
+    atlassian.scopes = READ
+    with monkeypatch.context() as outage:
+
+        async def down(*_: Any) -> N8nCredential:
+            raise httpx.ConnectError("down")
+
+        outage.setattr(api, stops, down)
+        fields = {"fields": atlassian.fields}
+        answer = await sk.call("alice", "PUT", "/api/v1/settings/systems/confluence", fields)
+
+    [row] = (await sk.systems.view()).added
+    assert row.gives is not None
+    if stops == "delete_credential":
+        assert (answer.status_code, answer.json()["detail"]) == (503, NOTHING_CHANGED)
+        assert CHANGES in row.gives and lent(sk.n8n.credentials) == old
+    else:
+        assert answer.status_code == 200, answer.text
+        assert CHANGES not in row.gives and sk.n8n.credentials == {}
+    await sk.keys.sweep()
+    assert (lent(sk.n8n.credentials) == old) == (stops == "delete_credential")
 
 
 async def test_an_n8n_that_is_down_as_it_is_saved_gets_the_token_at_the_next_sweep(

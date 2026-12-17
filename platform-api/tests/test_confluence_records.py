@@ -9,11 +9,13 @@ from typing import Any, cast
 
 import httpx
 import pytest
+from psycopg.types.json import Jsonb
 
 from platform_api.app import create_app
-from platform_api.builder.deploys import Deploy, still_in_place
+from platform_api.builder.deploys import Deploy, place_json, still_in_place
 from platform_api.builder.explain import view_of
 from platform_api.builder.live_check_rows import LiveCheckRows
+from platform_api.builder.live_uses import DeployUses
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.builder.risk_since import (
     KeySaves,
@@ -25,10 +27,11 @@ from platform_api.builder.risk_since import (
 )
 from platform_api.builder.sweep import moved_systems, moved_words
 from platform_api.orchestration import ADDS_AND_EDITS_PAGES, RanWith, WorkflowPlan, risks_of_blocks
+from platform_api.orchestration.live_check_lines import write_lines
 from platform_api.orchestration.live_check_run_start import RunStartChecks
 from platform_api.orchestration.n8n_calls import Publisher, RanVersion, Refused
 from platform_api.orchestration.people_store import People
-from platform_api.orchestration.platform_keys import systems_keyed
+from platform_api.orchestration.platform_keys import attach_keys, systems_keyed
 from platform_api.orchestration.since_it_worked import SinceItWorked
 from platform_api.shared import UserId
 from platform_api.wiring import SystemsHeld
@@ -37,6 +40,7 @@ from tests.fake_atlassian import READ, FakeAtlassian, a_site
 from tests.held_connections import tracked
 from tests.practice import PracticeKit
 from tests.support import LOCAL_ENV
+from tests.test_cloud_in_workflows import pages
 from tests.test_confluence_cloud import SITE, atlassian, saved
 from tests.test_drafted_layout import block, release_check, wire
 from tests.test_drafted_workflows import HELD, drafted, lab
@@ -203,6 +207,10 @@ async def test_going_down_to_read_pauses_only_a_workflow_that_changes_confluence
     ]
     assert sites == [SITE] * (1 + then_changes), "Deploy to live writes the one site in"
     assert await moved(sk, record) == [] and await runs(lab, sk, record)
+    assert lab.deploys is not None
+    said = view_of(await lab.deploys.report_of(lab.n8n.saved[0]), "uc", "Check").set_for_you
+    told = f"The platform set the Site in Read the page to {SITE}."
+    assert told in ["".join(part.text for part in line) for line in said]
 
     atlassian.scopes = READ
     await saved(sk, atlassian.fields)
@@ -215,25 +223,67 @@ async def test_going_down_to_read_pauses_only_a_workflow_that_changes_confluence
         assert await moved(sk, record) == [] and await runs(lab, sk, record)
 
 
-async def test_a_record_from_before_access_was_kept_needs_it_from_its_write_lines(
+async def test_a_record_from_before_access_was_kept_counts_as_changing_confluence(
     sk: Lab, atlassian: FakeAtlassian, lab: DraftLab
 ):
     atlassian.scopes = f"{READ} {ADDS_AND_EDITS_PAGES}"
     await saved(sk, atlassian.fields)
-    record = await deployed(lab, sk, then_changes=True)
+    record = await deployed(lab, sk)
     assert lab.deploys is not None
     async with lab.db.transaction("builder") as uow:
         await uow.conn.execute(
             "UPDATE builder.deploys SET systems = (SELECT jsonb_agg(s - 'needs')"
-            " FROM jsonb_array_elements(systems) s),"
-            """ live_lines = '[{"kind": "confluence_page", "system": "Confluence",'
-            ' "blocks": ["Change the page"], "page": "4821"}]'"""
+            " FROM jsonb_array_elements(systems) s)"
         )
     older = await lab.deploys.get(record.deploy_id)
     assert older is not None
+    assert await moved(sk, older) == [] and await runs(lab, sk, older)
     atlassian.scopes = READ
     await saved(sk, atlassian.fields)
     assert await moved(sk, older) == ["Confluence"] and not await runs(lab, sk, older)
+
+
+@pytest.mark.parametrize(
+    ("method", "pauses"),
+    [("GET", False), ("POST", True), ("={{ $json.method }}", True)],
+)
+async def test_a_call_with_the_sign_in_s_key_pauses_as_n8n_s_own_block_does(
+    sk: Lab, atlassian: FakeAtlassian, lab: DraftLab, method: str, pauses: bool
+):
+    """An HTTP Request gets the lent key, since n8n holds it to one host."""
+    atlassian.scopes = f"{READ} {ADDS_AND_EDITS_PAGES}"
+    await saved(sk, atlassian.fields)
+    record = await deployed(lab, sk)
+    assert lab.deploys is not None
+    calls = {
+        "name": "Call it",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "parameters": {"method": method, "nodeCredentialType": KIND},
+        "credentials": {KIND: {"id": "a-mock", "name": "Confluence"}},
+        "position": [0, 0],
+    }
+    document = lab.n8n.saved[0]
+    keyed = attach_keys({**document, "nodes": [*document["nodes"], calls]}, await sk.keys.made())
+    assert KIND in keyed["nodes"][-1]["credentials"], "the key goes to it"
+    described = await lab.deploys._describe(keyed)  # pyright: ignore[reportPrivateUsage]
+    async with lab.db.transaction("builder") as uow:
+        kept = [place_json(place) for place in described.systems]
+        await uow.conn.execute("UPDATE builder.deploys SET systems = %s", (Jsonb(kept),))
+        await uow.conn.execute("UPDATE builder.use_cases SET draft = false")
+    record = await lab.deploys.get(record.deploy_id)
+    assert record is not None
+
+    same = ("Confluence", SITE, "712020:made-up-account")
+    named = await DeployUses(lab.db).would_pause(*same, frozenset(READ.split()))
+    assert bool(named) == pauses
+    atlassian.scopes = READ
+    await saved(sk, atlassian.fields)
+    assert await moved(sk, record) == (["Confluence"] if pauses else [])
+    assert await runs(lab, sk, record) == (not pauses)
+    live = checks(lab.db, PracticeKit(lab.db), confluence=pages(sk))
+    stop = (await live.check(write_lines(keyed, "Task"))).stop
+    assert (stop is not None) == pauses
 
 
 async def confluence_s_risk(lab: DraftLab, sk: Lab, approved: Deploy) -> list[Was]:

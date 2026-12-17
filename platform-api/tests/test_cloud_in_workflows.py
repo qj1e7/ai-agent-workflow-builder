@@ -3,12 +3,15 @@ when the sign-in is over, and our own reads, n8n's block and the live check use 
 stand-in answers for Atlassian."""
 
 from datetime import timedelta
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import httpx
 import pytest
 
+from platform_api.builder.changes import ChangeRow, what_changes
 from platform_api.builder.live_check_rows import LiveCheckRows
+from platform_api.builder.versions import NO_CHANGE
 from platform_api.db import json
 from platform_api.orchestration import live_check_words as words
 from platform_api.orchestration.confluence_rest import (
@@ -37,6 +40,7 @@ from platform_api.orchestration.live_checks import DoesntFit, Fits, KeyRefused
 from platform_api.orchestration.n8n_calls import CONFLUENCE_PAGE, NodeOption, Refused
 from platform_api.orchestration.platform_keys import attach_keys, made_key
 from platform_api.orchestration.runs import FailureReason
+from platform_api.orchestration.signed_in_sites import sites_we_set
 from tests.fake_atlassian import API, CLOUD_ID, READ, SIGN_IN, FakeAtlassian
 from tests.held_connections import tracked
 from tests.practice import PracticeKit
@@ -354,10 +358,29 @@ def test_the_block_s_empty_site_becomes_the_one_on_the_card_and_a_picked_one_sta
         [node] = attach_keys({"nodes": [given]}, on_site)["nodes"]
         return node["parameters"].get("site")
 
-    written = {"__rl": True, "mode": "url", "value": SITE}
+    def ours(site: Any) -> list[tuple[str, str]]:
+        node = {**block, "name": "Read the page", "parameters": {"site": site}}
+        return sites_we_set({"nodes": [node]})
+
     another = {"mode": "url", "value": "https://another.atlassian.net"}
-    assert attached() == attached(site={"mode": "list", "value": ""}) == written
+    written = attached()
+    assert written == attached(site={"mode": "list", "value": ""})
+    assert (written["__rl"], written["mode"], written["value"]) == (True, "url", SITE)
     assert attached(site=another) == another
+    assert ours(written) == [("Read the page", SITE)], "and it is told as code's own change"
+    by_hand = {"__rl": True, "mode": "url", "value": SITE}
+    assert ours(by_hand) == ours(another) == ours(None) == []
+
+
+def test_a_change_names_the_site_the_platform_filled_in_and_says_so_once():
+    on_site = {"wab-s-1": made_key("confluence", KIND, bound=False, site=SITE)}
+    block = {"name": "Read the page", "type": "n8n-nodes-base.confluence", "typeVersion": 1}
+    live = {"name": "Check", "nodes": [], "connections": {}}
+    candidate = attach_keys({**live, "nodes": [{**block, "parameters": {}}]}, on_site)
+    row = cast(ChangeRow, SimpleNamespace(document=candidate, back_to=None))
+    told = f"The platform set the Site in “Read the page” to {SITE}."
+    assert what_changes(row, live) == ["Added “Read the page”.", told]
+    assert what_changes(row, candidate) == [NO_CHANGE]
 
 
 # The card

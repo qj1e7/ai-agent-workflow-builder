@@ -18,6 +18,7 @@ from platform_api.builder.drafted_views import (
     FixApproversView,
     FixOfAChangeView,
 )
+from platform_api.builder.explain import Segment
 from platform_api.builder.fixes import FIX_NAME, OF_A_CHANGE
 from platform_api.contracts.decision_card_stories import ANSWERED, DEPLOYS, RUNS, STATES, cards
 from platform_api.contracts.drafted_stories import READS_ONLY
@@ -820,3 +821,14 @@ def test_the_teams_names_of_a_change_and_a_fix_are_the_cards_titles():
         f"Deploy to live: {FIX_NAME.format(name='Release check')}"
     )
     assert text(cards()["again.waiting"].title) == "Deploy to live again: Release check"
+
+
+def test_the_approver_reads_what_the_platform_set_for_the_person():
+    """Code filled in Confluence's Site, so it is never only in the version's own values."""
+    facts, asked = DEPLOYS["draft.one-of-two"]
+    site = "https://codesparks.atlassian.net"
+    said = [("The platform set the Site in ", False), ("Read the page", True), (" to ", False)]
+    line = [Segment(text=text, quoted=quoted) for text, quoted in [*said, (site, True)]]
+    report = facts.report.model_copy(update={"set_for_you": [line]})
+    card = deploy_card(facts.model_copy(update={"report": report}), asked)
+    assert f"The platform set the Site in Read the page to {site}" in lines(card, "happens")

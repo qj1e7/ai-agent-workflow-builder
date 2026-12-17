@@ -273,6 +273,12 @@ def test_reading_confluence_is_ready_only_through_the_confluence_connection():
     assert BY_ID["confluence.change"].state == "planned"
 
 
+def test_changing_confluence_gives_a_reason_that_holds_once_confluence_is_connected():
+    why = BY_ID["confluence.change"].why or ""
+    assert "connected" not in why
+    assert why == "There’s no tool for that yet."
+
+
 def test_simulation_mode_is_planned_until_the_platform_says_it_is_set_up_here():
     """ADR 0054, PR 7. Simulation mode needs a simulation n8n, which most places don't have, so
     the registry says it is planned there. Only where platform-api says it is set up is it Ready.

@@ -553,6 +553,7 @@
         "said": "From your words"
       }
     ],
+    "set_for_you": [],
     "approval": "It goes live only through Deploy to live.",
     "needs_an_answer": 0
   },

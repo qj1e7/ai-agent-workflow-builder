@@ -2493,18 +2493,15 @@ def _first(found: object) -> FirstFlow | None:
     )
 
 
-def _needs_kept(place: Mapping[str, Any], lines: Sequence[LiveLine]) -> frozenset[str]:
-    """The access a record's place needs. A record from before it was kept says only through its
-    write lines that its version changes Confluence, the one system that signs in."""
+def _needs_kept(place: Mapping[str, Any]) -> frozenset[str]:
+    """The access a record's place needs. One from before it was kept may change Confluence, the one
+    system that signs in, as its write lines don't name every block that can."""
     if "needs" not in place and place["system"] == "Confluence":
-        changes = any(line.get("system") == "Confluence" for line in lines)
-        return frozenset({ADDS_AND_EDITS_PAGES}) if changes else frozenset()
+        return frozenset({ADDS_AND_EDITS_PAGES})
     return frozenset(place.get("needs", ()))
 
 
-def _places(
-    rows: Sequence[Mapping[str, Any]], lines: Sequence[LiveLine] = ()
-) -> tuple[SystemPlace, ...]:
+def _places(rows: Sequence[Mapping[str, Any]]) -> tuple[SystemPlace, ...]:
     return tuple(
         SystemPlace(
             s["system"],
@@ -2513,7 +2510,7 @@ def _places(
             s.get("end"),
             _first(s.get("first")),
             s.get("account_name"),
-            _needs_kept(s, lines),
+            _needs_kept(s),
         )
         for s in rows
     )
@@ -2527,7 +2524,7 @@ def place_json(place: SystemPlace) -> dict[str, Any]:
     }
     if place.account_name is not None:
         kept["account_name"] = place.account_name
-    if place.needs:
+    if place.needs or place.system == "Confluence":
         kept["needs"] = sorted(place.needs)
     if place.end is not None:
         kept["end"] = place.end
@@ -2601,7 +2598,7 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
     described = None
     if row["systems"] is not None and row["writes"] is not None:
         described = Described(
-            _places(row["systems"], row["live_lines"] or ()),
+            _places(row["systems"]),
             tuple(
                 AskedWrite(
                     w["block"],
