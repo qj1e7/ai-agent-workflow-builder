@@ -39,6 +39,7 @@ from platform_api.orchestration import (
     read_flow,
     risk_of,
     risks_of_blocks,
+    systems_keyed,
 )
 
 type Part = Literal["address", "account", "key", "flow"]
@@ -219,8 +220,12 @@ def read_version(
             systems.setdefault(t.block, set()).add(system)
     flow = read_flow(document)
     for name, block in flow.blocks.items():
-        if block.credentials:
-            systems.setdefault(name, {NO_NAME})
+        if block.credentials and name not in systems:
+            systems[name] = {
+                system
+                for kind, key in block.credentials.items()
+                for system in systems_keyed({"nodes": [{"credentials": {kind: key}}]}) or (NO_NAME,)
+            }
     return Read(flow, tuple(links_of(document)), systems)
 
 

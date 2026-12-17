@@ -258,6 +258,10 @@ def test_safety_a_system_a_step_before_it_reads_counts_too():
     assert said(since(now=elsewhere))[1] == f"{TOO}, but Jira’s address changed."
 
 
+def no_system_s_key(document: dict[str, Any]) -> None:
+    node(document, REMOVE)["credentials"] = {"httpHeaderAuth": {"id": "wab-s-1", "name": "GitLab"}}
+
+
 @pytest.mark.parametrize(
     ("how", "words"),
     [
@@ -270,11 +274,22 @@ def test_safety_a_system_a_step_before_it_reads_counts_too():
             "GitLab’s key and Jira’s key are",
         ),
         (dict(keys=None), "GitLab’s key and Jira’s key are"),
-        (dict(touches=TOUCHES[:1]), "its key is"),
+        (dict(touches=TOUCHES[:1], old=no_system_s_key, edit=no_system_s_key), "its key is"),
+        (
+            dict(touches=TOUCHES[:1], before=deployed(replace(THERE, systems=THERE.systems[1:]))),
+            "GitLab’s address and GitLab’s account are",
+        ),
     ],
 )
 def test_safety_what_the_records_miss_never_reads_as_unchanged(how: Any, words: str):
     assert said(since(**how))[1] == f"{TOO}. We can’t tell if {words} the same."
+
+
+def test_safety_a_step_the_report_names_no_system_for_is_compared_by_its_key_s_system():
+    only_jira = TOUCHES[:1]
+    assert said(since(touches=only_jira))[1] == f"{TOO}."
+    now = moved(account="somebody-else")
+    assert said(since(touches=only_jira, now=now))[1] == f"{TOO}, but GitLab’s account changed."
 
 
 def test_safety_an_old_record_that_names_no_place_says_so_of_each_system():
