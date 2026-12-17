@@ -2095,9 +2095,9 @@ def test_orchestration_migration_0058_counts_a_running_platform_from_its_last_lo
             kept = "SELECT loaded_at, first_loaded_at FROM orchestration.engine_status"
             assert conn.execute(kept).fetchall() == [(NOW, NOW)]
             downgrade("orchestration", postgres.owner, "0057")
-            assert conn.execute(
-                "SELECT loaded_at FROM orchestration.engine_status"
-            ).fetchall() == [(NOW,)]
+            assert conn.execute("SELECT loaded_at FROM orchestration.engine_status").fetchall() == [
+                (NOW,)
+            ]
         finally:
             upgrade("orchestration", postgres.owner)
             conn.execute("DELETE FROM orchestration.engine_status")
