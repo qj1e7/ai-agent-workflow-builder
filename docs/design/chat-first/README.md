@@ -988,7 +988,7 @@ An Admin reads how many AI calls each workflow made in a month, and about what t
 
 - **One table, one month picker.** Workflows come first, the dearest on top. Then the Planner's chat, the calls that check the Planner's answers, and any calls not tied to a workflow, such as drafting one, each on a line of its own, and the total.
 - **A cost is an estimate.** It is in US dollars, from list prices, and the line above the table says so. A call with no cost reads "Cost not known for 12 calls", never US$0.00. The line under the table names the model with no price.
-- **What isn't counted.** "Some AI calls aren't counted yet" opens a short list: AI blocks n8n runs itself, and prompt experiments the team runs inside Langfuse.
+- **What isn't counted.** "Some AI calls aren't counted yet" opens a short list: AI blocks n8n runs itself, prompt experiments the team runs inside Langfuse, and the calls that left no record before this page was added.
 - **No numbers.** When Langfuse doesn't answer, the section says so with Try again. The month picker stays, so another month can be picked. When the platform doesn't count AI calls, it says that, with no table and no zero.
 
 Where to click: as Alice, Settings, Advanced. Pick November 2026 for the call with no price and the day the numbers start. Set "AI calls" to No answer or Not counted here for the other two states.

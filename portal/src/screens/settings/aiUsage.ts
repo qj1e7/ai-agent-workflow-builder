@@ -11,7 +11,7 @@ export const LEFT_OUT_TITLE = 'Some AI calls aren’t counted yet'
 export const LEFT_OUT: readonly string[] = [
   'AI blocks n8n runs itself',
   'Prompt experiments the team runs inside Langfuse',
-  'Drafting, explaining, practising or fixing a workflow, and model tests, from before this page was added',
+  'Drafting, explaining, practising or fixing a workflow, the Software watchlist’s summaries, and model tests, from before this page was added',
 ]
 
 const monthName = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
