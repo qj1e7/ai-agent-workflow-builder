@@ -4,8 +4,10 @@
 from pydantic import Field
 
 from platform_api.db import Database, UnitOfWork
+from platform_api.monitoring import old_traces_line
 from platform_api.orchestration import self_test
 from platform_api.orchestration.n8n_credentials import key_test_line
+from platform_api.settings import LangfuseSettings
 from platform_api.wire import WireModel
 
 
@@ -26,11 +28,16 @@ class Readiness(WireModel):
 
 
 async def readiness_of(
-    db: Database, listening: bool, copying: bool | None = None, *, copy_behind: bool = False
+    db: Database,
+    listening: bool,
+    copying: bool | None = None,
+    *,
+    copy_behind: bool = False,
+    langfuse: LangfuseSettings | None = None,
 ) -> Readiness:
     checks = listening_checks(listening, copying, copy_behind=copy_behind)
     async with db.transaction("orchestration") as uow:
-        checks += await recorded_checks(uow)
+        checks += await recorded_checks(uow, langfuse=langfuse)
     return Readiness(ready=all(c.ok for c in checks if c.counts_for_ready), checks=checks)
 
 
@@ -55,8 +62,10 @@ def listening_checks(
     return checks
 
 
-async def recorded_checks(uow: UnitOfWork) -> list[ReadinessCheck]:
-    """The checks PostgreSQL holds the answer to."""
+async def recorded_checks(
+    uow: UnitOfWork, *, langfuse: LangfuseSettings | None
+) -> list[ReadinessCheck]:
+    """The checks PostgreSQL holds the answer to. Without Langfuse there are no traces to delete."""
     row = await (
         await uow.conn.execute(
             "SELECT ready, detail, loaded_at, workflows "
@@ -88,6 +97,11 @@ async def recorded_checks(uow: UnitOfWork) -> list[ReadinessCheck]:
     last = None if planted is None else (planted["planted_at"], planted["gone_at"])
     ok, detail = key_test_line(last, uow.now)
     checks.append(ReadinessCheck(name="key_sweep", ok=ok, detail=detail, counts_for_ready=False))
+    if langfuse is not None:
+        ok, detail = await old_traces_line(uow, langfuse.environment)
+        checks.append(
+            ReadinessCheck(name="old_traces", ok=ok, detail=detail, counts_for_ready=False)
+        )
     return checks
 
 
@@ -99,16 +113,24 @@ def _copy_detail(copying: bool, behind: bool) -> str:
     return "listening for events to copy to Cosmos DB"
 
 
-async def not_run_yet(uow: UnitOfWork) -> dict[str, bool]:
+async def not_run_yet(uow: UnitOfWork, *, langfuse: LangfuseSettings | None) -> dict[str, bool]:
     """The daily checks that have never run, while their first run isn't late. `recorded_checks`
     still says they don't pass, and only the Platform check failing alert waits on this."""
     row = await (
         await uow.conn.execute(
             "SELECT NOT EXISTS (SELECT FROM orchestration.self_tests) AS self_test, "
             "NOT EXISTS (SELECT FROM orchestration.n8n_key_tests) AS key_sweep, "
+            "NOT EXISTS (SELECT FROM monitoring.old_traces WHERE tried_at IS NOT NULL)"
+            " AS old_traces, "
             "EXISTS (SELECT FROM orchestration.engine_status WHERE first_loaded_at > %s) AS new",
             (uow.now - self_test.STALE_AFTER,),
         )
     ).fetchone()
     assert row is not None
-    return {name: row["new"] and row[name] for name in ("self_test", "key_sweep")}
+    waiting = {name: row["new"] and row[name] for name in ("self_test", "key_sweep")}
+    if langfuse is not None:
+        # Without an environment the work never runs, so there is no first run to wait for.
+        waiting["old_traces"] = (
+            row["new"] and row["old_traces"] and langfuse.environment is not None
+        )
+    return waiting

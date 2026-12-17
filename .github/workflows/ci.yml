@@ -144,6 +144,11 @@ jobs:
           fi
           uv run pytest tests/test_contracts.py
 
+      - name: The Azure readiness check reads platform-api's answer
+        if: matrix.project == 'platform-api'
+        working-directory: platform-api
+        run: uv run pytest tests/test_azure_ready_lane.py
+
       - name: Unit tests in the image
         if: matrix.project != 'e2e'
         env:

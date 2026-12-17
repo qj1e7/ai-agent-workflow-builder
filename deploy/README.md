@@ -210,7 +210,7 @@ docker compose -f deploy/compose.yaml --profile service-health up --build --wait
 - Open http://localhost:3001 and sign in as `admin` with `GRAFANA_ADMIN_PASSWORD` from `deploy/.env`. The folder Service health holds five dashboards: one for each service, and one for workflow runs.
 - To send the alerts to Teams, set `SERVICE_ALERTS_WEBHOOK_URL` to the address of a Teams flow that only posts to the channel of whoever runs the platform. Don't use the approval requests channel. While it is empty, alerts show in Grafana alone.
 - To keep an alert quiet during planned work, add a silence under Alerting in Grafana.
-- On a new platform, the daily self-test and the key sweep haven't run yet. Platform check failing waits 26 hours for their first run, then it fires.
+- On a new platform, the daily self-test and the key sweep haven't run yet. Platform check failing waits 26 hours for their first run, then it fires. Old AI traces stay waits for its first try in the same way.
 - The settings, rules and dashboards are files in `service-health/`. Grafana can't save over them. Change the file, then run the command above again.
 - `python3 -I -B scripts/service_health.py` checks all of it on a stack of its own. `--made-up` starts only Prometheus and Grafana and reads made-up pages. `--drill services` and `--drill prometheus` stop each part and time the posts.
 
@@ -221,6 +221,7 @@ docker compose -f deploy/compose.yaml --profile service-health up --build --wait
 | Errors | Warning | More than 5 in 100 of a service's requests failed by its own fault, and at least 5 did |
 | Slow | Warning | More than 5 in 100 requests took over 2 seconds on platform-api or 1 on the Portal, or n8n starts its work more than 1 second late |
 | Platform check failing | Warning | One of platform-api's own checks has failed for 10 minutes |
+| Old AI traces stay | Warning | Traces older than 60 days weren't deleted, often because Langfuse is stopped. Posted once, with no reminder |
 
 Each post says what is wrong and what to do next. A Jira that doesn't answer never causes one.
 
