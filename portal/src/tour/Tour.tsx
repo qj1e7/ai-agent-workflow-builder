@@ -303,6 +303,8 @@ function underMenu(element: Element, box: Box): boolean {
   })
 }
 
+const besideMenu = (element: Element | null): boolean => [...document.querySelectorAll('[role="menu"]')].some((menu) => !menu.contains(element))
+
 function bringIntoView(element: Element, view: View): void {
   const { top, bottom, height } = element.getBoundingClientRect()
   if (top >= view.top && bottom <= view.height - view.foot) return
@@ -352,7 +354,9 @@ function useFollow(step: TourStep | null, pathname: string, card: RefObject<HTML
       const said = found && (found.itself || (nearest && now - nearest.since >= SETTLED_MS)) ? found : null
       const view = viewNow()
       const element = said?.place ? placeOnPage(said.place) : null
-      if (element && element !== brought) {
+      // Opening a menu can scroll the thing away, so it is brought back once the menu closes.
+      if (besideMenu(element)) brought = null
+      else if (element && element !== brought) {
         brought = element
         bringIntoView(element, view)
       }

@@ -565,6 +565,23 @@ test('the ring is not drawn across an open menu, and comes back when the menu cl
   await expect(ring(page)).toBeVisible()
 })
 
+test('the ring comes back when opening a menu has scrolled the page away from its thing', async ({ page }) => {
+  await signIn(page, BOB, { '/home': homeOf('bob') })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 512, height: 384 })
+  await page.goto('/')
+  await openTour(page)
+  await expect(ring(page)).toBeInViewport()
+  const top = async () => (await ring(page).boundingBox())?.y ?? 0
+  const brought = await top()
+  await personMenuButton(page).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await expect.poll(top, 'the menu scrolled the page, and the ring went along').toBeGreaterThan(brought)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(ring(page)).toBeInViewport()
+})
+
 test('an Admin’s person menu opens on its first entry, however late the People list comes', async ({ page }) => {
   await signIn(page, ERIN, { '/home': homeOf('bob') })
   await page.route('**/api/v1/people', async (route) => {
