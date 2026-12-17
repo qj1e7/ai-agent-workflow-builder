@@ -18,6 +18,7 @@ from platform_api.orchestration.live_check_lines import (
     TEAMS,
     TEAMS_DEFAULTS,
     TEAMS_NEEDS,
+    TEAMS_TRIGGER,
     ConfluencePage,
     ConfluenceSpace,
     JiraNewTicket,
@@ -479,13 +480,34 @@ def test_the_teams_key_goes_on_its_block_with_no_site_and_on_no_other_system_s()
     other = {**block("Call", HTTP_REQUEST, 4.2, method="POST"), "credentials": named}
     laid = attach_keys(document(block("Post", TEAMS, 2), block("Page", CONFLUENCE), other), made)
     post, page, call = laid["nodes"]
+    assert "credentials" not in call, "nor on a block that calls any address"
     assert post["credentials"] == {
         TEAMS_ACCOUNT.kind: {"id": "wab-s-0123456789", "name": "Microsoft Teams"}
     }
     assert "site" not in post["parameters"]
     assert "credentials" not in page
-    assert call["credentials"] == post["credentials"]
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_a_call_that_names_the_teams_key_never_counts_as_only_reading(method: str):
+    key = {TEAMS_ACCOUNT.kind: {"id": "wab-s-0123456789", "name": "x"}}
+    call = {**block("Call", HTTP_REQUEST, 4.2, method=method), "credentials": key}
     assert access_needed({"nodes": [call]}) == {TEAMS_SAID: frozenset({POSTS_IN_CHANNELS})}
+
+
+@pytest.mark.parametrize(
+    ("event", "needs"),
+    [
+        ({"event": "newChannel"}, None),
+        ({}, "ChannelMessage.Read.All"),
+        ({"event": "newChatMessage"}, "Chat.Read"),
+        ({"event": "={{ $json.x }}"}, "ChannelMessage.Read.All"),
+    ],
+)
+def test_n8n_s_teams_trigger_needs_what_it_watches(event: dict[str, Any], needs: str | None):
+    watching = document(block("Watch", TEAMS_TRIGGER, 1, **event))
+    expected = {} if needs is None else {TEAMS_SAID: frozenset({needs})}
+    assert access_needed(watching) == expected
 
 
 def test_the_access_a_line_needs_is_kept_and_an_older_line_says_none():

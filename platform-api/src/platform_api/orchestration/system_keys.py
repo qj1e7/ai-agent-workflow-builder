@@ -623,7 +623,7 @@ def _row(row: Mapping[str, Any]) -> SystemRow:
         signs_in.notes if signs_in else hosted.notes if hosted else system.notes,
         stays_here(system.id, row["kind"]),
         None if row["token_ends"] is None else TokenEnd(row["token_ends"], row["token_ends_on"]),
-        gives=None if row["scopes"] is None else frozenset(row["scopes"]),
+        gives=None if row["scopes"] is None else signing_in_at(system.id).used(row["scopes"]),
         site=None
         if row["scopes"] is None or signs_in is None or signs_in.at is None
         else SignedInSite(row["address"], host_of(row["address"]) or "", row["site_id"]),

@@ -46,7 +46,7 @@ class PersonSignIn:
 
     refresh_token: str = field(repr=False)
     may_change: bool = False
-    """The Admin picked Read and change. Whatever else the provider gives counts for nothing."""
+    """The Admin picked Read and change."""
 
 
 type Who = ServiceAccount | PersonSignIn
@@ -162,6 +162,10 @@ class Provider(ABC):
         if not isinstance(who, PersonSignIn):
             return given
         return given & self.asks(may_change=who.may_change)
+
+    def used(self, scopes: Iterable[str]) -> frozenset[str]:
+        """The access a workflow's steps may count on, of what a sign-in was saved with."""
+        return frozenset(scopes)
 
     def may(self, scopes: frozenset[str], given: frozenset[str]) -> str:
         more = sorted(self.changes_in(given) - {self.changes}.intersection(scopes))

@@ -213,6 +213,10 @@ class SignInForm:
     """What they change with it, where its access lets them."""
     notes: tuple[str, ...]
     as_a_person: PersonForm
+    only_on: frozenset[str] = frozenset()
+    """The only n8n blocks the key may go on. Empty where it may also go on a block such as HTTP
+    Request, which n8n holds to `api`. That is too wide for a provider whose token may carry more
+    access than the platform asked for, since such a block could use all of it."""
     account: None = None
     """No field names the account. The sign-in's own test does (sign_ins)."""
 
@@ -317,6 +321,7 @@ TENANT: Final = FormField(
 )
 TEAMS_ACCOUNT: Final = SignInForm(
     "microsoftTeamsOAuth2Api",
+    only_on=frozenset(f"n8n-nodes-base.microsoftTeams{form}" for form in ("", "Tool", "Trigger")),
     api="graph.microsoft.com",
     at=None,
     label="By signing in",

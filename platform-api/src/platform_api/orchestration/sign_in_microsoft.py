@@ -82,7 +82,19 @@ class Microsoft(Provider):
 
     @override
     def changes_in(self, scopes: Iterable[str]) -> frozenset[str]:
-        return frozenset(scopes) - self.reads
+        return self.used(scopes) - self.reads
+
+    @override
+    def counted(self, who: Who | None, given: frozenset[str]) -> frozenset[str]:
+        """All Microsoft gave. Its token carries what the person agreed to before as well, and the
+        token n8n is lent can't be narrowed, so whether it only reads is never read from what the
+        Admin picked."""
+        return given
+
+    @override
+    def used(self, scopes: Iterable[str]) -> frozenset[str]:
+        """No workflow may count on access the platform never asks for."""
+        return frozenset(scopes) & self.asks(may_change=True)
 
     @override
     def can(self, scopes: Iterable[str]) -> str:
@@ -95,10 +107,9 @@ class Microsoft(Provider):
         self, read: Read, token: Token, address: str, who: Who | None
     ) -> Found | NotPassed | TryLater:
         """Whether the token reads who signed in and a team they are in. It posts nothing."""
-        # RFC 6749, section 5.1: an answer names the access only when it isn't what was asked.
-        may_change = isinstance(who, PersonSignIn) and who.may_change
-        given = token.scopes or self.asks(may_change=may_change)
-        scopes = self.counted(who, given)
+        scopes = token.scopes
+        if not scopes:
+            return self.untold(200, "the access it gave")
         if missing := sorted(self.reads - scopes):
             return NotPassed(self.person.access_missing.format(missing=listed(missing)))
         status, whose = await read("/v1.0/me")
@@ -114,7 +125,17 @@ class Microsoft(Provider):
             return self.untold(status, "the teams")
         if not joined:
             return NotPassed(NO_TEAM)
-        return Found(_account(whose), scopes, self.may(scopes, given))
+        return Found(_account(whose), scopes, self._said(who, scopes))
+
+    def _said(self, who: Who | None, scopes: frozenset[str]) -> str:
+        asked = self.asks(may_change=isinstance(who, PersonSignIn) and who.may_change)
+        words = f"Can {self.can(scopes)}."
+        if more := sorted(scopes - asked):
+            return (
+                f"{words} {self.name} also gave it {listed(more)}, which the platform didn’t ask "
+                "for."
+            )
+        return words if self.changes in scopes else f"{words} Can’t change anything."
 
 
 MICROSOFT: Final = Microsoft(

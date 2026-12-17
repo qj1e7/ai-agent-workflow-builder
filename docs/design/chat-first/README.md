@@ -100,6 +100,7 @@ Drawn under Confluence's sign-in, with a state picker for what differs.
 - **The app.** A person registers it at Microsoft, from the steps on the form. No step of ours makes or changes one.
 - **The app's secret ends.** The form asks for the day, and the card warns 14 days before. A new secret needs no new sign-in.
 - **Read, or Read and change.** Read can't post. A workflow that posts with n8n's Teams block then can't go live, and a live one stops before it starts.
+- **More than we asked for.** An account may have agreed to more before, and Microsoft's token carries it all. The test and the card then say "Microsoft also gave it Mail.Read, which the platform didn't ask for."
 - **The form says** it was tested against a stand-in, until a person has tried a real Microsoft.
 
 ## Who approved what, 17 Dec 2026 (ADR 0070, issue #515)

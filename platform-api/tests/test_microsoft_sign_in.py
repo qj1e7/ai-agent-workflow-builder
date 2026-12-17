@@ -204,20 +204,34 @@ async def test_access_the_person_did_not_agree_to_connects_nothing(teams: Teams)
     assert teams.sk.n8n.credentials == {}
 
 
-async def test_more_than_was_asked_for_counts_for_nothing_and_is_said(teams: Teams):
+async def test_more_than_was_asked_for_is_named_now_and_after_each_check(teams: Teams):
+    """An account may have agreed to more before. The lent token carries it all, so the form and
+    the card say so, and whether it only reads comes from Microsoft's answer."""
     teams.microsoft.also = ("Mail.Read", SEND)
-    answer = await teams.signs_in("read")
-    assert answer.json()["system"]["state_words"] == (
-        "Can read the names of its teams and channels. Microsoft also gave it ChannelMessage.Send "
-        "and Mail.Read, which no workflow may use."
+    words = (
+        "Can read the names of its teams and channels, and post in a channel. Microsoft also gave "
+        "it ChannelMessage.Send and Mail.Read, which the platform didn’t ask for."
     )
-    assert (await teams.row()).gives == set(READ)
+    system = (await teams.signs_in("read")).json()["system"]
+    assert (system["state_words"], system["changes"]) == (words, ["Post in a Teams channel"])
+    assert (await teams.row()).gives == {*READ, SEND}, "no workflow may count on reading mail"
+
+    checked = await teams.sk.call("alice", "POST", "/api/v1/settings/systems/teams/check")
+    assert checked.json()["state_words"] == words
 
 
-async def test_an_answer_that_names_no_access_gave_what_was_asked(teams: Teams):
+async def test_an_answer_that_names_no_access_connects_nothing(teams: Teams):
     teams.microsoft.says_scopes = False
+    assert (await teams.signs_in()).status_code == 503
+    assert teams.sk.n8n.credentials == {}
+
+
+async def test_a_refresh_that_names_no_access_leaves_it_as_it_was(teams: Teams):
     assert (await teams.signs_in()).status_code == 200
-    assert (await teams.row()).gives == {*READ, SEND}
+    teams.microsoft.says_scopes = False
+    await time_passes(teams.sk.db, timedelta(minutes=31))
+    await teams.sk.keys.sweep()
+    assert ((await teams.row()).state, (await teams.row()).gives) == ("working", {*READ, SEND})
 
 
 async def test_an_account_in_no_team_is_refused(teams: Teams):

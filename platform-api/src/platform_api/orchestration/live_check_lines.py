@@ -109,8 +109,10 @@ CONFLUENCE_NEEDS: Final[Mapping[tuple[str, str], str]] = {
 """The access Atlassian asks for each change n8n's Confluence block makes, by its docs and the
 scopes n8n's own sign-in asks for (n8n 2.42.6)."""
 TEAMS: Final = "n8n-nodes-base.microsoftTeams"
-TEAMS_BLOCKS: Final = frozenset({TEAMS, f"{TEAMS}Tool"})
-"""n8n's own Teams blocks, the one its agent uses as a tool included."""
+TEAMS_TRIGGER: Final = f"{TEAMS}Trigger"
+TEAMS_BLOCKS: Final = frozenset({TEAMS, f"{TEAMS}Tool", TEAMS_TRIGGER})
+"""n8n's own Teams blocks, the one its agent uses as a tool included. Its tool that waits for a
+person's yes is not one: an approval never goes through this key (ADR 0071)."""
 POSTS_IN_CHANNELS: Final = "ChannelMessage.Send"
 TEAMS_NEEDS: Final[Mapping[str, str | None]] = {
     "channel get": None,
@@ -157,6 +159,15 @@ TEAMS_DEFAULTS: Final[Mapping[str, str]] = {
     "chatMember": "getAll",
 }
 """n8n's Teams block's operation for a resource when it leaves it out, where it isn't `create`."""
+TEAMS_EVENTS: Final[Mapping[str, str | None]] = {
+    "newChannel": None,
+    "newChannelMessage": "ChannelMessage.Read.All",
+    "newChat": "Chat.ReadBasic",
+    "newChatMessage": "Chat.Read",
+    "newTeamMember": "TeamMember.Read.All",
+}
+"""The least permission Microsoft's docs ask to watch for each event n8n's Teams Trigger starts on,
+or None for the one every sign-in has."""
 PAGE_IN_LINK: Final = re.compile(r"/pages/(?:edit-v2/)?([0-9]{1,20})(?:[/?#]|$)")
 DIGITS: Final = re.compile(r"[0-9]{1,20}")
 SYSTEM_OF: Final[Mapping[str, str]] = {
@@ -447,9 +458,11 @@ def _needs(
     found: dict[str, frozenset[str]] = {}
     for said, signed_in in _SIGNED_IN.items():
         if node_type in signed_in.blocks:
-            access = signed_in.needs(parameters)
+            access = signed_in.needs(node_type, parameters)
         elif signed_in.kind not in credentials or (
-            node_type in HTTP_REQUESTS and _call_changes(version, parameters) is False
+            signed_in.elsewhere
+            and node_type in HTTP_REQUESTS
+            and _call_changes(version, parameters) is False
         ):
             continue
         else:
@@ -459,7 +472,7 @@ def _needs(
     return found
 
 
-def _confluence_needs(parameters: Mapping[str, Any]) -> str | None:
+def _confluence_needs(_: str, parameters: Mapping[str, Any]) -> str | None:
     resource = parameters.get("resource", "page")
     operation = parameters.get("operation", CONFLUENCE_DEFAULTS.get(str(resource)))
     if (resource, operation) in CONFLUENCE_READS:
@@ -467,7 +480,10 @@ def _confluence_needs(parameters: Mapping[str, Any]) -> str | None:
     return CONFLUENCE_NEEDS.get((str(resource), str(operation)), ADDS_AND_EDITS_PAGES)
 
 
-def _teams_needs(parameters: Mapping[str, Any]) -> str | None:
+def _teams_needs(node_type: str, parameters: Mapping[str, Any]) -> str | None:
+    if node_type == TEAMS_TRIGGER:
+        watched = str(parameters.get("event", "newChannelMessage"))
+        return TEAMS_EVENTS.get(watched, TEAMS_EVENTS["newChannelMessage"])
     resource = str(parameters.get("resource", "channel"))
     operation = parameters.get("operation", TEAMS_DEFAULTS.get(resource, "create"))
     return TEAMS_NEEDS.get(f"{resource} {operation}", POSTS_IN_CHANNELS)
@@ -481,12 +497,14 @@ class _SignedIn:
     """The credential type of the key n8n is lent."""
     blocks: frozenset[str]
     """n8n's own blocks for it."""
-    needs: Callable[[Mapping[str, Any]], str | None]
+    needs: Callable[[str, Mapping[str, Any]], str | None]
     """The access one of those blocks needs, or None for what every sign-in has."""
     changes: str
     """What Read and change adds, which any other block with the key may use."""
     carried: str
     """The words for a block whose access alone is checked."""
+    elsewhere: bool
+    """Its key may also go on another block, such as HTTP Request (`SignInForm.only_on`)."""
 
 
 def _said(system: SystemId) -> str:
@@ -502,9 +520,15 @@ _SIGNED_IN: Final[Mapping[str, _SignedIn]] = {
         _confluence_needs,
         ADDS_AND_EDITS_PAGES,
         words.MAY_CHANGE_CONFLUENCE,
+        elsewhere=not CONFLUENCE_CLOUD.only_on,
     ),
     TEAMS_SAID: _SignedIn(
-        TEAMS_ACCOUNT.kind, TEAMS_BLOCKS, _teams_needs, POSTS_IN_CHANNELS, words.USES_TEAMS
+        TEAMS_ACCOUNT.kind,
+        TEAMS_BLOCKS,
+        _teams_needs,
+        POSTS_IN_CHANNELS,
+        words.USES_TEAMS,
+        elsewhere=not TEAMS_ACCOUNT.only_on,
     ),
 }
 
@@ -517,7 +541,7 @@ def changes_there(block: Mapping[str, Any]) -> bool | None:
     if block.get("type") in HTTP_REQUESTS:
         return _call_changes(block.get("typeVersion"), parameters)
     if block.get("type") in TEAMS_BLOCKS:
-        return _teams_needs(parameters) == POSTS_IN_CHANNELS
+        return _teams_needs(TEAMS, parameters) == POSTS_IN_CHANNELS
     if block.get("type") not in CONFLUENCES:
         return None
     resource = parameters.get("resource", "page")
