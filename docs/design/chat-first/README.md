@@ -996,3 +996,16 @@ A stopped run's page says what changed since the workflow last worked, so a pers
 Where to click: open the page of the FastAPI release check's stopped run, then set What changed to each choice. "As the cause says" follows Why it stopped.
 
 New words: "What changed since it last worked", "More about this version", "What we couldn’t check", "It last worked on 18 Nov, 08:00.", "Nothing we record changed since it last worked on 18 Nov, 08:00. Check GitHub next.", "Jira’s address was changed in the platform’s settings. We have no record of when.", "GitHub’s key was renewed in the platform’s settings on 18 Nov, 17:30.", "GitHub’s key was removed from the platform’s settings on 19 Nov, 09:10, after this run stopped, so we can’t tell if it matters here.", "We can’t tell if GitHub’s key was renewed in the platform’s settings.", "We don’t record when Confluence’s key is renewed in the platform’s settings. Check Confluence next.", "We don’t record when the Teams flow’s address is renewed in the platform’s settings. Check Teams next.", "We found no change since it last worked on 18 Nov, 08:00, but we couldn’t check everything." and "This workflow hasn’t worked yet, so there’s no earlier run to compare."
+
+## Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078)
+
+Both get the key form the other systems have, on Settings, Connections and in the chat. ADR 0078 is accepted, and nothing here is built yet. Where an older section says any Operator adds a system, read Admin (ADR 0069).
+
+- **Confluence** asks for a web address and an access token. An address at `atlassian.net`, or one that starts with `http://`, is refused on the form, before anything is sent. The card says our Read block only reads, and that n8n's own Confluence block can't reach this server.
+- **Google Sheets** asks for a service account's email and its private key. There is no sign-in window any more. The card says to make an account for this alone, with no roles and no domain-wide delegation, and to share only the sheets workflows need with its email. This key can do more than a Slack token, so the card says so before anyone gives it.
+- **What to know before giving the key** shows on the form and on the card, in four or five short lines. The last one says we tested it against a stand-in. It goes once a real server or account has answered and the evidence is saved.
+- **ADR 0071 changes Confluence's form again.** Its drawing (PR #568) asks for the address first, and adds two ways to connect at `atlassian.net`. A Confluence the company hosts keeps these two fields and these four lines.
+
+Where to click: Settings, Connections, then "Fix Confluence", or "Add a system" and Google Sheets. Set "Test connection" to Fails to see a refused key.
+
+New words: "Access token", "Service account email", "Private key", "None. Our Read block only reads." and the lines about each key.
