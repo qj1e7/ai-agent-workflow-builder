@@ -6,11 +6,11 @@ status: accepted
 
 **Accepted on 17 Dec 2026, before it is built.** The choice to give these two a form came from the session the team lead delegated scope choices to. An independent review read this ADR the same day and found no key rule weaker. Its points are in the text.
 
-ADR 0061, section 4, says five systems show on Settings, Systems with no form until the platform can relay a sign-in: Microsoft Teams, Outlook, Google Sheets, Salesforce and Confluence. ADR 0071 (proposed) designs that sign-in.
+ADR 0061, section 4, says five systems show on Settings, Systems with no form until the platform can relay a sign-in: Microsoft Teams, Outlook, Google Sheets, Salesforce and Confluence. ADR 0071 designs that sign-in.
 
 Two of them don't need one. A Confluence the company hosts itself takes an access token. Google Sheets takes a service account's key. This ADR gives those two a form now.
 
-Everything else keeps waiting for ADR 0071: Confluence at `atlassian.net`, Teams, Outlook, Salesforce, and signing in to Google as a person. This ADR changes nothing about who approves, and it makes no key rule weaker. The table under "Every rule it touches" shows each one. The work is lane issue #514.
+Everything else comes with ADR 0071's own build steps: Confluence at `atlassian.net`, Teams, Outlook, Salesforce, and signing in to Google as a person. This ADR changes nothing about who approves, and it makes no key rule weaker. The table under "Every rule it touches" shows each one. The work is lane issue #514.
 
 ## What it amends
 
@@ -96,7 +96,7 @@ ADR 0070's risk labels don't change. Reading rows is a known read. n8n's other S
 
 | Option | Why not |
 |---|---|
-| **Wait for ADR 0071** | Neither system needs its lent tokens, and it waits for an answer from the team lead. |
+| **Wait for ADR 0071** | Neither system needs its lent tokens, and it waited for an answer from the team lead when we chose. |
 | **Read the company's Confluence with n8n's HTTP Request block** | The token would sit in n8n, and the block can also write. Our Read block can do neither harm. |
 | **Trust the allowed domain to hold Google's key to Sheets** | It only limits HTTP Request. n8n's Drive and BigQuery blocks ignore it, as the proof showed. |
 | **Keep Google's private key in platform-api and lend n8n a short token** | Safer, and possible once ADR 0071 has built lent tokens. Until then n8n holds the key itself, with the risk section 2, point 7, describes. We can move it later without changing the form. |
