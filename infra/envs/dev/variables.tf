@@ -257,7 +257,7 @@ variable "private_system_hosts" {
 }
 
 variable "company_certificates" {
-  description = "The text of the PEM file with the certificates of the company's own authority (COMPANY_CERTIFICATES, ADR 0071, section 9). platform-api and n8n trust them on top of the public ones, and don't start when one is broken or expired. Certificates only, never a key. Empty means the public ones alone."
+  description = "The text of the PEM file with the certificates of the company's own authority (COMPANY_CERTIFICATES, ADR 0071, section 9). platform-api and n8n trust them on top of the public ones, and don't start when the text can't be read. Certificates only, never a key. Empty means the public ones alone."
   type        = string
   default     = ""
 

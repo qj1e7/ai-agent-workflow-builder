@@ -26,6 +26,11 @@ class Authority:
         self._made = self._signed(self._name, self.key, starts, ends, None)
         self.pem = self._made.public_bytes(Encoding.PEM).decode()
 
+    def again(self, starts: timedelta, ends: timedelta) -> str:
+        """The authority's certificate for other days, as when a company renews it."""
+        made = self._signed(self._name, self.key, starts, ends, None)
+        return made.public_bytes(Encoding.PEM).decode()
+
     def _signed(
         self,
         subject: x509.Name,

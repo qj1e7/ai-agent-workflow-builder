@@ -663,6 +663,7 @@ async def system_keys_of(
         ),
         time_zone=settings.team_time_zone,
         uses=DeployUses(db),
+        company_certificates=settings.company_certificates,
     )
 
 

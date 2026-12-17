@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from platform_api.company_certificates import CompanyCertificate, end_warnings
 from platform_api.db import Connection, Database
 from platform_api.orchestration.asks_first import Asking, AsksFirst, LiveUses
 from platform_api.orchestration.connections import ends_soon, noon_of
@@ -163,6 +164,7 @@ class SystemsNow:
     added: tuple[SystemRow, ...]
     offered: tuple[Offered, ...]
     approved_changes: ApprovedChanges | None
+    certificate_warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -218,6 +220,7 @@ class SystemKeys:
         named_in_settings: frozenset[SystemId] = frozenset(),
         time_zone: ZoneInfo = TEAM_TIME_ZONE,
         uses: LiveUses | None = None,
+        company_certificates: tuple[CompanyCertificate, ...] = (),
     ) -> None:
         self._uses = uses
         self._time_zone = time_zone
@@ -235,6 +238,7 @@ class SystemKeys:
         self._addresses = addresses
         self._people = people
         self._pin = pin
+        self._company_certificates = company_certificates
         self._types: tuple[str | None, Mapping[str, Mapping[str, Any]]] | None = None
         """n8n's descriptions, and the n8n version they were read from."""
 
@@ -245,7 +249,8 @@ class SystemKeys:
             Offered(system, system.id in added, self._needs_setup(system))
             for system in CATALOGUE.values()
         )
-        return SystemsNow(tuple(rows), offered, self._approved_changes)
+        warnings = end_warnings(self._company_certificates, self._db.clock())
+        return SystemsNow(tuple(rows), offered, self._approved_changes, warnings)
 
     async def places(self) -> dict[str, tuple[str | None, str | None]]:
         """Each added system's address and account, by the name the workflow report gives it."""

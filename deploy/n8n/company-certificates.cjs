@@ -47,10 +47,14 @@ for (const one of found) {
   if (!one.ca) {
     stop(`holds ${name}, which is one server’s certificate. Give the certificate of the authority that signed it.`);
   }
+  // It vouches for nothing, so n8n starts. It stays in the copy, so that a call that needs it fails
+  // with CERT_HAS_EXPIRED, which platform-api reads.
   if (Date.parse(one.validTo) <= Date.now()) {
-    stop(`holds ${name}, which expired on ${day(one.validTo)}. Put the new one in its place.`);
+    console.error(
+      `The company certificate ${name} ended on ${day(one.validTo)}. Systems that still need it can’t be ` +
+        `reached. Replace it in ${SETTING}.`,
+    );
   }
-  if (Date.parse(one.validFrom) > Date.now()) stop(`holds ${name}, which starts on ${day(one.validFrom)}.`);
 }
 const checked = join(mkdtempSync(join(tmpdir(), 'company-')), 'certificates.pem');
 writeFileSync(checked, found.map(String).join(''));

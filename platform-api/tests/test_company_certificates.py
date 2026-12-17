@@ -8,6 +8,7 @@ import ssl
 import subprocess
 import threading
 from collections.abc import Callable, Iterable, Iterator
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 from pathlib import Path
@@ -19,7 +20,11 @@ import httpx
 import pytest
 
 from platform_api.auth import ConfigError
-from platform_api.company_certificates import trust_company_certificates
+from platform_api.company_certificates import (
+    CompanyCertificate,
+    end_warnings,
+    trust_company_certificates,
+)
 from platform_api.orchestration.jira import NewIssue
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter, JiraUnavailable
 from platform_api.orchestration.key_tests import OWN_TESTS, Passed, TryLater, run_own_test
@@ -180,7 +185,8 @@ async def test_a_certificate_that_does_not_fit_is_refused_before_anything_is_sen
         await jira(client).create_issue(NewIssue(project="OPS", title="Patch n8n", body=""))
 
     assert isinstance(tested, TryLater)
-    assert "certificate the platform doesn’t trust" in tested.words
+    ended = fault == "expired"
+    assert ("has ended" if ended else "certificate the platform doesn’t trust") in tested.words
     assert server.asked == []
 
 
@@ -211,6 +217,55 @@ def test_the_public_authorities_stay_trusted(monkeypatch: pytest.MonkeyPatch):
     assert (trusted.verify_mode, trusted.check_hostname) == (ssl.CERT_REQUIRED, True)
 
 
+async def test_an_expired_certificate_starts_is_logged_and_vouches_for_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, serve: Serve, caplog: pytest.LogCaptureFixture
+):
+    old = Authority("Old company", -3 * DAY, -DAY)
+    file = tmp_path / "company.pem"
+    file.write_text(Authority().pem + old.pem)
+    trust(monkeypatch, str(file))
+    server, client = serve(old.for_host(HOST))
+
+    tested = await run_own_test(
+        client, OWN_TESTS["confluence"], "Confluence", f"https://{HOST}", {"accessToken": "made-up"}
+    )
+
+    [said] = caplog.messages
+    assert "CN=Old company" in said and f"{datetime.now(UTC) - DAY:%d %b %Y}" in said
+    assert isinstance(tested, TryLater) and "has ended" in tested.words
+    assert server.asked == []
+
+
+async def test_an_expired_certificate_beside_its_renewal_is_no_trouble(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, serve: Serve
+):
+    company = Authority()
+    file = tmp_path / "company.pem"
+    file.write_text(company.again(-3 * DAY, -DAY) + company.pem + company.again(DAY, 9 * DAY))
+    trust(monkeypatch, str(file))
+    _, client = serve(company.for_host(HOST))
+
+    assert await jira(client).whoami() == "wab"
+
+
+def test_a_certificate_is_warned_of_from_14_days_before_it_ends():
+    now = datetime(2026, 12, 18, 12, tzinfo=UTC)
+
+    def words(days: int) -> tuple[str, ...]:
+        return end_warnings((CompanyCertificate("CN=NCS Root", now + days * DAY),), now)
+
+    assert words(15) == ()
+    assert words(14) == (
+        "The company certificate CN=NCS Root ends on 1 Jan 2027. Ask the team that runs the "
+        "platform to add the new one to COMPANY_CERTIFICATES before then.",
+    )
+    assert words(-2) == (
+        "The company certificate CN=NCS Root ended on 16 Dec 2026. Systems that still need it "
+        "can’t be reached. Ask the team that runs the platform to replace it in "
+        "COMPANY_CERTIFICATES.",
+    )
+
+
 def cases() -> dict[str, tuple[str, str]]:
     authority = Authority()
     broken = authority.pem.replace("\n", "\nAAAA", 2)
@@ -219,11 +274,6 @@ def cases() -> dict[str, tuple[str, str]]:
         "not PEM": ("not a certificate", "holds no certificate"),
         "broken": (broken, "holds no certificate, or one that can’t be read"),
         "one good, one broken": (authority.pem + broken, "or one that can’t be read"),
-        "expired": (
-            authority.pem + Authority("Old", -3 * DAY, -DAY).pem,
-            r"holds CN=Old, which expired on \d\d \w{3} \d{4}",
-        ),
-        "not started": (Authority("New", DAY, 2 * DAY).pem, "holds CN=New, which starts on"),
         "a server's": (
             authority.for_host(HOST).split("-----BEGIN PRIVATE")[0],
             "one server’s certificate",

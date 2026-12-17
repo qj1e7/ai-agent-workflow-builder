@@ -44,6 +44,11 @@ CERTIFICATE: Final = (
     "your company makes its own certificates, ask the team that runs the platform to add them to "
     "COMPANY_CERTIFICATES in the platform’s settings."
 )
+CERTIFICATE_ENDED: Final = (
+    "{name}’s certificate, or the company certificate behind it, has ended, so the key wasn’t "
+    "sent. Ask the team that runs {name} to renew it. If the company’s is the one that ended, ask "
+    "the team that runs the platform to replace it in COMPANY_CERTIFICATES."
+)
 PART_MISSING: Final = "The key kept for {name} lacks a part, so it can’t be tested. Add it again."
 ODD_CHARACTER: Final = (
     "{name}’s key holds a character no key has, such as a line break. Copy it again."
@@ -337,18 +342,23 @@ async def run_own_test(
                     return said
                 account = said.account or account
     except (TimeoutError, httpx.HTTPError, httpx.InvalidURL) as error:
-        words = CERTIFICATE if untrusted(error) else NO_ANSWER
+        words = untrusted(error) or NO_ANSWER
         return TryLater(words.format(name=name))
     return Passed(test.worked, account)
 
 
-def untrusted(error: BaseException | None) -> bool:
-    """The server's certificate is why nothing answered."""
+X509_HAS_EXPIRED: Final = 10
+"""OpenSSL's X509_V_ERR_CERT_HAS_EXPIRED."""
+
+
+def untrusted(error: BaseException | None) -> str | None:
+    """What to say when the server's certificate is why nothing answered, or None."""
     while error is not None:
         if isinstance(error, ssl.SSLCertVerificationError):
-            return True
+            ended = getattr(error, "verify_code", None) == X509_HAS_EXPIRED
+            return CERTIFICATE_ENDED if ended else CERTIFICATE
         error = error.__cause__ or error.__context__
-    return False
+    return None
 
 
 async def _asked(

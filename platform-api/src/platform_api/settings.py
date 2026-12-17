@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from platform_api.auth import AuthConfig, ConfigError, auth_config
+from platform_api.company_certificates import CompanyCertificate, company_certificates_from_env
 from platform_api.shared import ANSWERS_PER_MINUTE, JIRA_PROJECT_PATTERN, TEAM_TIME_ZONE
 
 type Context = Literal["builder", "orchestration", "monitoring"]
@@ -262,6 +263,9 @@ class Settings:
     """PRIVATE_SYSTEM_HOSTS, the host names of systems on a private network, such as DevNet, that
     workflows may reach. Settings, Systems lets one be added there, and the platform's own calls
     connect there. n8n gets the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
+    company_certificates: tuple[CompanyCertificate, ...] = ()
+    """COMPANY_CERTIFICATES, which serve.py trusts before anything connects. Here only each one's
+    name and end, so Settings, Systems can warn of it."""
     n8n_execution_age: timedelta = N8N_EXECUTION_AGE
     """EXECUTIONS_DATA_MAX_AGE, in hours, as n8n reads it: how long n8n keeps an execution, and
     so how long the platform keeps its copy of an ended test run's execution it deleted in n8n
@@ -767,6 +771,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         blocks_api=blocks_api_from_env(env),
         platform_services=platform_services_from_env(env),
         private_system_hosts=private_system_hosts_from_env(env),
+        company_certificates=company_certificates_from_env(env),
         n8n_execution_age=n8n_execution_age_from_env(env),
         act_as=act_as_from_env(env, public_base_url),
     )

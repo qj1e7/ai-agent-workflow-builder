@@ -34,7 +34,7 @@ Each answer settles one or more rows above. The sponsor can forward the question
 2. Which AI model service may DevNet call, and with which data? This settles the AI model.
 3. Are Jira, Confluence and GitLab the self-hosted editions? Can a service account get a token for each, and do they use company certificates? If they do, we need:
    - one PEM file with the authority's root certificate and every certificate between it and the servers, but no private key;
-   - the date each one ends, and who gives us the next one, because the platform doesn't start with an expired one;
+   - the date each one ends, and who gives us the next one. Settings, Systems warns an Admin from 14 days before one ends. An expired one doesn't stop the platform, but calls to each system that needs it fail until the file is replaced and both services restart;
    - whether each server sends the certificates in between, and whether the root says which key signed it and what it may sign, because platform-api refuses one that doesn't;
    - each system's whole host name, with its port.
 

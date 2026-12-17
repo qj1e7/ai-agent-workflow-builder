@@ -132,6 +132,10 @@ class SystemsView(WireModel):
         description="The account our Make the approved changes block writes with. It is set in "
         "the platform's settings, so nobody changes it here. Null when the platform has none."
     )
+    certificate_warnings: list[str] = Field(
+        description="Each company certificate that ends within 14 days, or has ended, in one plain "
+        "text. Empty for anyone who can't change systems."
+    )
 
 
 class ChoiceOut(WireModel):
@@ -387,6 +391,9 @@ async def get_systems(principal: CurrentPrincipal, keys: CurrentSystemKeys) -> S
         ],
         you_can_change=may_change_settings(principal.roles),
         approved_changes=approved_changes_out(now.approved_changes),
+        certificate_warnings=list(now.certificate_warnings)
+        if may_change_settings(principal.roles)
+        else [],
     )
 
 

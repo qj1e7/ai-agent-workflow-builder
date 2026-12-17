@@ -21493,6 +21493,14 @@
             ],
             "description": "The account our Make the approved changes block writes with. It is set in the platform's settings, so nobody changes it here. Null when the platform has none."
           },
+          "certificate_warnings": {
+            "description": "Each company certificate that ends within 14 days, or has ended, in one plain text. Empty for anyone who can't change systems.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Certificate Warnings",
+            "type": "array"
+          },
           "offered": {
             "description": "Every system, in the sketch's order.",
             "items": {
@@ -21511,7 +21519,8 @@
           "added",
           "offered",
           "you_can_change",
-          "approved_changes"
+          "approved_changes",
+          "certificate_warnings"
         ],
         "title": "SystemsView",
         "type": "object"

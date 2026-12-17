@@ -487,6 +487,7 @@ def systems_view(principal: Principal) -> SystemsView:
         ],
         you_can_change=may_change_settings(principal.roles),
         approved_changes=approved_changes_out(APPROVED_CHANGES),
+        certificate_warnings=[],
     )
 
 

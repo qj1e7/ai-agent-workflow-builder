@@ -153,7 +153,6 @@ def the_start(told: sheets.Told, stack: Stack) -> None:
         "gone.pem": "can’t be read",
         "empty.pem": "holds no certificate",
         "broken.pem": "can’t be read",
-        "expired.pem": "holds CN=Old company, which expired on",
         "server.pem": "one server’s certificate",
         "key.pem": "holds a private key",
     }.items():
@@ -172,6 +171,12 @@ def the_start(told: sheets.Told, stack: Stack) -> None:
             trusts == {"company": True, "public": True},
             trusts,
         )
+    _, said = stack.once(*swapped, "--env", "COMPANY_CERTIFICATES=/probe/expired.pem")
+    told(
+        "with an expired one in the file n8n starts, and its log names it",
+        "CN=Old company ended on" in said and '"public":true' in said,
+        said,
+    )
     _, said = stack.once(*swapped, "--env", "COMPANY_CERTIFICATES=")
     trusts = json.loads(said.splitlines()[-1])
     told(
@@ -234,7 +239,7 @@ async def prove(told: sheets.Told, stack: Stack) -> None:
             words = getattr(refused, "words", "")
             told(
                 f"the form refuses {fault}, and says why",
-                "certificate the platform doesn’t trust" in words,
+                ("has ended" if "expired" in fault else "the platform doesn’t trust") in words,
                 refused,
             )
             made = {

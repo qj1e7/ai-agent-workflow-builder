@@ -62,6 +62,7 @@ from platform_api.orchestration import sign_ins
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.key_tests import (
     CERTIFICATE,
+    CERTIFICATE_ENDED,
     OWN_TESTS,
     Account,
     NoTest,
@@ -138,11 +139,11 @@ TRYING = "wab-t-"
 TRY_AGAIN_SAID: Final = ("Expression timed out", "EAI_AGAIN")
 """What n8n says when it couldn't test a key now, which says nothing of the key (spike DG-S1,
 change 6): its 5-second limit to work out the key's address, and a lookup that failed for now."""
+ENDED_SAID: Final = "CERT_HAS_EXPIRED"
 NOT_TRUSTED_SAID: Final = (
     "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
     "UNABLE_TO_GET_ISSUER_CERT",
     "SELF_SIGNED_CERT",
-    "CERT_HAS_EXPIRED",
     "CERT_NOT_YET_VALID",
     "ERR_TLS_CERT_ALTNAME_INVALID",
 )
@@ -994,6 +995,8 @@ class PlatformKeys:
             return Passed()
         if any(trouble in said for trouble in TRY_AGAIN_SAID):
             return TryLater(CANT_TEST_NOW)
+        if ENDED_SAID in said:
+            return TryLater(CERTIFICATE_ENDED.format(name=name))
         if any(code in said for code in NOT_TRUSTED_SAID):
             return TryLater(CERTIFICATE.format(name=name))
         if "No testing function found" in said:
