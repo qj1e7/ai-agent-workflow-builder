@@ -1374,7 +1374,7 @@ label.ap-opt { cursor: pointer; }
       <li>Play “A run stops, in Teams”. Alice’s own chat has a card that says what happened, whether anything was written, and one button.</li>
       <li>“Why it stopped” picks the button. “No answer” gives Retry. “A field moved” gives Fix it for me. The other three give Pause, and the card says who can help, because a retry or a fix wouldn’t.</li>
       <li>Once she presses, the same card says what became of it, from the facts the run page reads.</li>
-      <li>The channel’s card has only “Open in AI Workflow Builder”, because Teams doesn’t tell the platform who pressed there. View as Bob to see it. He isn’t an Operator, so his own chat has no such card.</li>
+      <li>The channel’s card has only “Open in AI Workflow Builder”, because Teams doesn’t tell the platform who pressed there. View as Bob to see it. He isn’t an Operator, so he has no such card.</li>
       <li>The chat is in the app’s practice drawer only. In real Teams every card has one button, “Open in AI Workflow Builder” (ADR 0077, rejected on 17 Dec 2026).</li>
       <li>Set “Fix it for me” to Handed back, then play it with “A field moved”. The card says there is one question to answer, and its button opens the run.</li>
     </ul>
@@ -1480,7 +1480,7 @@ label.ap-opt { cursor: pointer; }
       <li>The checker’s findings are plain notes under “What looks risky”. None of them blocks anything.</li>
       <li>Play “Access review”. Alice’s words ask for 2 Approvers, so the draft has an approval step. She can remove it, or put it back.</li>
       <li>The block is called “Ask an Approver” everywhere. The set-up card has an “Approval step” row for each write, with “Remove the step” and “Put it back”.</li>
-      <li>In the Teams drawer, Bob’s own chat has “Approve and deploy”. The channel card has only “Open in AI Workflow Builder”. Type “turn approval off” in the chat to see where that is done.</li>
+      <li>In the Teams drawer, a deploy’s card has only “Open in AI Workflow Builder”. An Approver decides it on its page. Type “turn approval off” in the chat to see where that is done.</li>
     </ul>
   </section>
   <section class="read" aria-labelledby="h-dg15b">
@@ -4135,7 +4135,7 @@ function turnOn(c) {
 /* ---------- Teams practice drawer ---------- */
 /* A deploy approval in Teams leads with what the workflow reads and changes, and what looks risky, then the decision (ADR 0061, proposed). */
 const andList = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || 'nothing');
-/* A deploy card in Teams. In this practice drawer, the Approver's own chat has Approve and deploy, which the app doesn't have. Real Teams never gets it (ADR 0077, rejected). The channel has Open in AI Workflow Builder only, so nobody decides in front of the team (ADR 0061). */
+/* A deploy card in Teams, in the practice drawer and the channel alike, has one button: Open in AI Workflow Builder. The deploy is decided on its page (ADR 0075, ADR 0077). */
 /* One decision card (ADR 0075). Every place draws these lines in this order, and none writes a sentence of its own. `acts` are the buttons this person has in this place. */
 function dcHTML({ title, pill, by, lines, ai, now, ok, meta }, acts = '', attrs = '') {
   return `<article class="dc" aria-label="${esc(title)}" ${attrs}>${meta ? `<p class="meta"><b>AI Workflow Builder</b> · ${meta}</p>` : ''}<div class="dc-h"><b>${title}</b><span class="pill" data-s="${pill[1]}">${pill[0]}</span></div><p class="small muted dc-by">${by}</p>
@@ -4148,27 +4148,25 @@ const dcRisk = (high, notes) => [high ? `<span class="hi">High risk: ${high}.</s
 const DC_TWO = 'Two, one after the other.';
 const dcCant = (who) => `${who} can’t, because it is their own work.`;
 const DC_ENDS = 'After 2 working days. If nobody answers, nothing goes live.';
-function pDeployMsg(d, where) {
+function pDeployMsg(d) {
   const jira = d.then === 'jira';
-  const mine = where === 'chat' && W.user === 'bob' && d.status === 'sent';
   const card = {
     title: `Deploy to live: ${d.name}`, meta: d.sentAt, pill: d.status === 'sent' ? DC_PILL.wait : DC_PILL.ok, by: `Alice asked at ${d.sentAt}.`,
     lines: [['Reads', 'GitHub.'], ['Changes', jira ? 'Jira. It creates tickets.' : 'Nothing.'], ['What changed', 'New workflow.'], ['Risk', dcRisk('', jira && d.noStep ? [P_RISK] : [])], ['Approvers', `One. ${dcCant('Alice')}`], ['Ends', d.status === 'sent' ? DC_ENDS : '']],
     now: d.status === 'sent' ? '' : `Approved by ${d.appr} at ${d.at}. Deployed to live.`, ok: d.status !== 'sent',
   };
-  return dcHTML(card, d.status === 'sent' ? `${mine ? dcBtn(`data-tpappr="${d.key}"`, 'Approve and deploy') : ''}${dcBtn(`data-tpopen="${d.key}"`, DC_OPEN, mine)}` : '', `data-tcard="${where}"`);
+  return dcHTML(card, d.status === 'sent' ? dcBtn(`data-tpopen="${d.key}"`, DC_OPEN) : '');
 }
-function deployMsg(d, where = 'chat') {
+function deployMsg(d) {
   const F = dFacts(d, true);
   const sent = d.status === 'sent';
-  const may = canDecide(d) && where === 'chat';
   const now = { sent: d.first ? `${d.first} approved it first. It needs a second Approver.` : '', live: `Approved by ${d.appr} at ${d.at}. Deployed to live.`, declined: `Declined by Bob at 9:20: ${d.declWhy}. Nothing went live.`, failed: `Approved by ${d.appr} at ${d.at}. ${D_NOT_OPERATOR}`, ended: `Cancelled before an answer. ${D_NOT_OPERATOR}` }[d.status] ?? 'Withdrawn before an answer. Nothing went live.';
   const card = {
     title: `Deploy to live: ${F.name}`, meta: d.sentAt, pill: { sent: DC_PILL.wait, live: DC_PILL.ok, declined: DC_PILL.no }[d.status] || DC_PILL.off, by: `${d.sentBy || d.by} asked at ${d.sentAt}.`,
     lines: [...F.glance, ['What changed', 'New workflow.'], ['Risk', dcRisk(dHigh(d), dRisks(d).map((f) => f.what))], ['Approvers', `${dHigh(d) ? DC_TWO : 'One.'} ${dcCant('Alice')}`], ['Ends', sent ? DC_ENDS : '']],
     now, ok: d.status === 'live',
   };
-  return dcHTML(card, sent ? `${may ? dcBtn(`data-tdeploy="${d.key}"`, apprWord(d)) : ''}${dcBtn(`data-tsetup="${d.key}"`, DC_OPEN, may)}` : '', `data-tcard="${where}"`);
+  return dcHTML(card, sent ? dcBtn(`data-tsetup="${d.key}"`, DC_OPEN) : '');
 }
 /* A stopped run in Teams (issue #516). Its first words are the run page's own (ONE_ANSWER), and its one button is the one next step: Retry where a
    retry can work now, Fix it for me where the cause is inside the workflow, and Pause where neither helps, with who can help.
@@ -4211,10 +4209,9 @@ function teamsHTML() {
   const dws = Object.values(W.dw).filter((d) => d.sentAt && ['sent', 'live', 'declined', 'discarded', 'ended', 'failed'].includes(d.status));
   const pds = Object.values(W.drafts).filter((d) => d.sentAt && ['sent', 'testing', 'ready', 'on'].includes(d.status));
   const bob = W.user === 'bob';
-  const deploys = [...dws.map((d) => deployMsg(d, 'channel')), ...pds.map((d) => pDeployMsg(d, 'channel'))].join('');
-  const chatMsgs = bob ? [...dws.map((d) => deployMsg(d, 'chat')), ...pds.map((d) => pDeployMsg(d, 'chat'))].join('') : '';
-  const own = bob ? chatMsgs || '<p class="tmsg muted">No messages yet.</p>' : NOTIFY === 'email' ? '' : alertMsg('chat');
-  const chat = own ? `<p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0">${nw(`Chat · AI Workflow Builder · signed in as ${bob ? 'Bob' : 'Alice'}`)}</p>${own}` : '';
+  const deploys = [...dws.map(deployMsg), ...pds.map(pDeployMsg)].join('');
+  const own = bob || NOTIFY === 'email' ? '' : alertMsg('chat');
+  const chat = own ? `<p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0">${nw(`Chat · AI Workflow Builder · signed in as Alice`)}</p>${own}` : '';
   const alerts = alertMsg('channel');
   const waiting = W.appr === 'waiting' || W.appr === 'approved' || W.appr === 'declined';
   /* The drawer is our own app, so an Approver who may decide keeps Approve and Decline under a run's card (ADR 0036). The real channel's card only opens the app. */
@@ -6344,11 +6341,14 @@ Object.assign(TASKS, {
       await tap($('[data-teams]'));
       openTeams();
       await wait(1600);
-      const b = vis('[data-tpappr]');
-      await tap(b);
-      const k = b.dataset.tpappr;
+      const open = $('#teams [data-tpopen]');
+      await tap(open);
       closeTeams();
-      await pApprove(k);
+      const b = $(`[data-pappr="${open.dataset.tpopen}"]`);
+      b.scrollIntoView({ block: 'center' });
+      await wait(1200);
+      await tap(b);
+      await pApprove(b.dataset.pappr);
     },
   },
   access: {
@@ -6594,8 +6594,6 @@ app.addEventListener('click', (e) => {
   if (pick('[data-tclose]')) { closeTeams(); return; }
   if (pick('[data-talert]')) { quiet(alertGo(pick('[data-talert]').dataset.talert)); return; }
   if (pick('[data-tsetup]')) { const k = pick('[data-tsetup]').dataset.tsetup; closeTeams(); quiet(openView(`setup:${k}`)); return; }
-  if (pick('[data-tdeploy]')) { const k = pick('[data-tdeploy]').dataset.tdeploy; closeTeams(); sApprove(k); toast(W.dw[k].status === 'sent' ? 'Approved. It waits for a second Approver.' : `Approved. ${dT(W.dw[k]).name} is live.`); return; }
-  if (pick('[data-tpappr]')) { const k = pick('[data-tpappr]').dataset.tpappr; closeTeams(); quiet(pApprove(k)); toast('Approved. It is going live.'); return; }
   if (pick('[data-tpopen]')) { const k = pick('[data-tpopen]').dataset.tpopen; closeTeams(); $(`[data-parts="${k}"]`)?.scrollIntoView({ block: 'center' }); return; }
   if (pick('[data-pstep]')) { partsStep(pick('[data-pstep]')); return; }
   if (pick('[data-pchange]')) { pChange(pick('[data-parts]')); return; }
