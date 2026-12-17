@@ -981,7 +981,7 @@ async def _requests_of(uow: UnitOfWork, drafted_id: str, lock: bool = False) -> 
 async def _decisions(uow: UnitOfWork, approval_id: ApprovalId) -> list[Decision]:
     rows = await (
         await uow.conn.execute(
-            "SELECT approval_id, step_index, by, verdict, seen_digest, at, reason"
+            "SELECT approval_id, step_index, by, verdict, seen_digest, at, reason, answered_in"
             " FROM orchestration.setup_decisions WHERE approval_id = %s ORDER BY step_index",
             (approval_id,),
         )
@@ -995,6 +995,7 @@ async def _decisions(uow: UnitOfWork, approval_id: ApprovalId) -> list[Decision]
             Digest(row["seen_digest"]),
             row["at"],
             REASONS_NOW.get(row["reason"], row["reason"]),
+            row["answered_in"],
         )
         for row in rows
     ]

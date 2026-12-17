@@ -24,7 +24,7 @@ mkdir -p "$out"
 
 # Git Bash on Windows rewrites Linux paths such as /work before docker sees them. MSYS_NO_PATHCONV stops that, and does nothing elsewhere.
 MSYS_NO_PATHCONV=1 docker run --rm --network "container:$portal_container" --ipc=host \
-  -e CI="${CI:-}" -e BASE_URL=http://localhost:8080 -e E2E_AUTH="${E2E_AUTH:-dev}" \
+  -e CI="${CI:-}" -e E2E_SIMULATION="${E2E_SIMULATION:-}" -e BASE_URL=http://localhost:8080 -e E2E_AUTH="${E2E_AUTH:-dev}" \
   -e MOCK_OIDC_URL="${MOCK_OIDC_URL:-http://mock-oidc:8080/default}" \
   -e MOCK_GITHUB_URL="${MOCK_GITHUB_URL:-http://mock-github:8200}" \
   -e PLAIN_HTTP_URL="${PLAIN_HTTP_URL:-http://portal:8080}" \

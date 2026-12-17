@@ -192,6 +192,38 @@ def test_it_lists_each_block_that_can_name_a_key_many_products_share(made: Json)
         assert can_name_a_key("googleApi", [bare]) is False
 
 
+KEY = {"name": "aKey", "required": True}
+SIGNS_IN = {
+    "name": "authentication",
+    "type": "options",
+    "options": [choice("Token", "token"), choice("Sign-in", "oAuth2")],
+}
+
+
+def asked(**when: object) -> Json:
+    return {**KEY, "displayOptions": {"show": when}}
+
+
+@pytest.mark.parametrize(
+    ("credentials", "needs"),
+    [
+        ([KEY], True),
+        ([asked(authentication=["token"]), asked(authentication=["oAuth2"])], True),
+        ([asked(authentication=["token"])], False),
+        ([{**KEY, "required": False}], False),
+        ([asked(**{"@version": [2]})], False),
+        ([asked(resource=["private"], authentication=["token", "oAuth2"])], False),
+        ([], False),
+    ],
+)
+def test_it_lists_the_blocks_that_can_t_run_without_a_key(credentials: list[Json], needs: bool):
+    """However the block is set, in every version, and the tool n8n makes of one with it."""
+    block = {"name": "n8n-nodes-base.sells", "version": [1, 2], "properties": [SIGNS_IN]}
+    both = [{**block, "credentials": credentials}, {**block, "name": f"{block['name']}Tool"}]
+    listed = catalogue([*served(), *both], PIN, OWN)["needs_key"]
+    assert [n for n in listed if "sells" in n] == [str(b["name"]) for b in both if needs]
+
+
 def test_a_community_node_fails_rather_than_slipping_in():
     with pytest.raises(ValueError, match="n8n-nodes-community.thing, from n8n-nodes-community"):
         catalogue([{"name": "n8n-nodes-community.thing", "version": 1}], PIN, set())
@@ -317,7 +349,7 @@ def test_the_file_is_the_same_whatever_order_n8n_serves_in_with_one_block_a_line
     lines = forwards.splitlines()
     assert lines[0] == '{"blocks": {'
     assert lines[1].startswith('"CUSTOM.wabRead": {')
-    assert lines[-1] == f'}}, "image":"{PIN}","shared_keys":{{"googleApi":[]}}}}'
+    assert lines[-1] == f'}}, "image":"{PIN}","needs_key":[],"shared_keys":{{"googleApi":[]}}}}'
     assert len(lines) == 2 + 6
     assert json.loads(forwards) == catalogue(served(), PIN, OWN)
 

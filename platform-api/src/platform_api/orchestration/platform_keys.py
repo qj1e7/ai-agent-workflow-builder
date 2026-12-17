@@ -22,6 +22,7 @@ from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     CONFLUENCE_CLOUD,
     Form,
+    SystemId,
     kept_from,
     sign_in_of,
 )
@@ -128,7 +129,8 @@ KEY_FOR_TYPE: Mapping[str, KeySpec] = {spec.node_type: spec for spec in KEYS.val
 class Picks:
     """Which of n8n's credential types a block may take, and the parameter that picks one."""
 
-    parameter: str
+    parameter: str | None
+    """None for a block with one way to sign in, as n8n's Postgres."""
     default: str | None
     """n8n's default for it, or None when that differs between the block's versions."""
     by_kind: Mapping[str, str]
@@ -145,6 +147,32 @@ _BY_FORM: Final[Mapping[str, Picks]] = {
 }
 
 
+_AUTHENTICATION: Final[Mapping[SystemId, tuple[str, str | None]]] = {
+    "gitlab": ("accessToken", "accessToken"),
+    "servicenow": ("basicAuth", "oAuth2"),
+    "zendesk": ("apiToken", "apiToken"),
+    "notion": ("apiKey", "apiKey"),
+    "airtable": ("airtableTokenApi", None),
+    "pagerduty": ("apiToken", "apiToken"),
+    "hubspot": ("appToken", "apiKey"),
+    "linear": ("apiToken", "apiToken"),
+    "asana": ("accessToken", "accessToken"),
+    "trello": ("apiKey", "apiKey"),
+    "sentry": ("accessTokenServer", "accessToken"),
+}
+"""For each system whose key an Admin adds, what its block's `authentication` holds to take that
+key, then n8n's default, as n8n 2.42.6 describes the block. Without it a step got no key, since a
+drafter's plan has no place to name one, and then failed in its run."""
+_BY_SYSTEM: Final[Mapping[str, Picks]] = {
+    block: Picks("authentication", _AUTHENTICATION[id_][1], {form.kind: _AUTHENTICATION[id_][0]})
+    if id_ in _AUTHENTICATION
+    else Picks(None, None, {form.kind: ""})
+    for id_, system in CATALOGUE.items()
+    if isinstance(form := system.setup, Form)
+    for block in system.blocks
+}
+
+
 _BY_SIGN_IN: Final[Mapping[str, Picks]] = dict.fromkeys(
     ("n8n-nodes-base.confluence", "n8n-nodes-base.confluenceTool"),
     Picks("authentication", None, {CONFLUENCE_CLOUD.kind: "cloudOAuth2"}),
@@ -156,7 +184,7 @@ def picks_of(node_type: str) -> Picks | None:
     spec = KEY_FOR_TYPE.get(node_type)
     if spec is not None:
         return Picks(spec.picks, spec.picked, spec.by_kind)
-    return _BY_FORM.get(node_type) or _BY_SIGN_IN.get(node_type)
+    return _BY_FORM.get(node_type) or _BY_SIGN_IN.get(node_type) or _BY_SYSTEM.get(node_type)
 
 
 def signs_in_another_way(node: Mapping[str, Any]) -> str | None:
@@ -217,7 +245,7 @@ def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dic
             continue
         key_id, key = by_kind[kind]
         node["credentials"] = {kind: {"id": key_id, "name": key.name}}
-        if picks is None:
+        if picks is None or picks.parameter is None:
             continue
         # Safe to change without a finding: it picks only which credential type the block asks
         # for, such as Jira Cloud or Data Center, or a Google service account. What the block

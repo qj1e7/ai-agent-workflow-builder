@@ -832,3 +832,16 @@ def test_the_approver_reads_what_the_platform_set_for_the_person():
     report = facts.report.model_copy(update={"set_for_you": [line]})
     card = deploy_card(facts.model_copy(update={"report": report}), asked)
     assert f"The platform set the Site in Read the page to {site}" in lines(card, "happens")
+
+
+def test_the_approver_reads_which_step_s_key_the_platform_can_t_check():
+    """Beside the systems, and the risk the card shows stays as it was."""
+    facts, asked = DEPLOYS["draft.one-of-two"]
+    line = [
+        Segment(text="Find the charge", quoted=True),
+        Segment(text=" needs a key the platform can’t check.", quoted=False),
+    ]
+    report = facts.report.model_copy(update={"keys_not_checked": line})
+    card = deploy_card(facts.model_copy(update={"report": report}), asked)
+    assert "Find the charge needs a key the platform can’t check." in lines(card, "happens")
+    assert lines(card, "risk") == lines(deploy_card(facts, asked), "risk")
