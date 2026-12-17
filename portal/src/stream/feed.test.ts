@@ -346,6 +346,21 @@ describe('runFeed', () => {
       expect(seqs(await line.result)).toEqual([4])
     })
 
+    it('stops asking once the two minutes are over, also while the platform can’t be reached', async () => {
+      const recording = ended('run_succeeded')
+      const api = fakeApi(recording, 2)
+      const feed = start(api)
+      await take(feed, 3)
+      api.streams[0]?.push(raw(recording, 3))
+      await take(feed, 2)
+      api.failNext(1_000)
+      api.streams[0]?.close()
+      const after = feed.next()
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(await after).toEqual({ done: true, value: undefined })
+      expect(api.requests.length).toBeLessThan(40)
+    })
+
     it('is the last line of an old run, which opens no stream', async () => {
       const api = fakeApi(ended('run_succeeded'), 4)
       const feed = start(api)

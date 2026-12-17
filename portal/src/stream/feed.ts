@@ -304,5 +304,6 @@ export async function* runFeed(o: FeedOptions): AsyncGenerator<FeedItem> {
     if (o.signal.aborted) return
     if (state.listenUntil === null) yield connection({ is: 'reconnecting', ...wait })
     await sleep(o.clock, wait.inMs, o.signal)
+    if (state.listenUntil !== null && state.listenUntil <= o.clock.epochNow()) return
   }
 }
