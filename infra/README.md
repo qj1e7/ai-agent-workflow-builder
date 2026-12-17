@@ -292,7 +292,7 @@ The offline checks cannot show these. Langfuse has never been applied, so all ar
 
 Prometheus listens only inside its own app, so it has no address at all. Grafana takes Entra ID sign-in only, from our tenant, and only from a person with a role on Grafana's Entra app. It opens to the internet only for the addresses in `SERVICE_HEALTH_ALLOWED_IPS`. With no list, nobody outside can reach it, as with Langfuse, and alerts still go to Teams.
 
-Prometheus keeps 15 days or 500 MB of numbers, but only as long as Azure keeps the same copy of the app. A change to the app, or Azure moving it, empties them.
+Prometheus keeps 15 days or 500 MB of numbers, but only as long as Azure keeps the same copy of the app. A change to the app, or Azure moving it, empties them. It also drops any silence set by hand in Grafana, so a silenced alert can post again.
 
 ### Cost
 
