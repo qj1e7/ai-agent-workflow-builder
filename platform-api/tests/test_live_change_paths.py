@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal
 
+import pytest
+
 import platform_api
 
 ROOT: Final = Path(platform_api.__file__).parent
@@ -430,6 +432,55 @@ def test_the_drift_check_never_keeps_a_change_made_in_n8n_as_a_version():
         "self._n8n.platform_project",
         "self._n8n.workflows_in",
     }, "the sweep only reads n8n and turns workflows off"
+
+
+def test_one_method_of_the_n8n_client_changes_a_key_in_place():
+    """The scan above finds a write by its method's name and reads past the client, so a second way
+    to change a key in place would pass it. Only a key that holds a lent token may have one (ADR
+    0071), so the client has the one method, whatever another is called."""
+    source = (ROOT / "orchestration/n8n.py").read_text()
+    assert _in_place(source) == {"N8nApi.replace_lent_token"}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'await self._public("PATCH", f"/credentials/{key}", body)',
+        'await self._http.patch(f"/api/v1/credentials/{key}", json=body)',
+        'await self._rest("patch", path, body)',
+        'await self._public("PUT", f"/credentials/{key}", body)',
+        'await self._public(method, f"/credentials/{key}", body)',
+        'await self._public(json=body, path=f"/credentials/{key}", method="PUT")',
+    ],
+)
+def test_another_way_to_change_a_key_in_place_is_found_under_any_name(line: str):
+    source = f"class N8nApi:\n    async def tidy(self, key, body):\n        {line}\n"
+    assert _in_place(source) == {"N8nApi.tidy"}
+
+
+def _in_place(source: str) -> set[str]:
+    """Each function that sends a PATCH, or asks for a credential's address any way but by GET,
+    POST or DELETE written out."""
+    found: set[str] = set()
+
+    def look(node: ast.AST, within: tuple[str, ...]) -> None:
+        if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            within = (*within, node.name)
+        if isinstance(node, ast.Call):
+            given = [*node.args, *(k.value for k in node.keywords)]
+            consts = {a.value for a in given if isinstance(a, ast.Constant)}
+            called = _called_name(node)
+            patches = called == "patch" or any(str(c).lower() == "patch" for c in consts)
+            sends = called in {"_public", "_rest", "request"}
+            a_key = any("/credentials" in ast.unparse(a) for a in given)
+            written_out = consts & {"GET", "POST", "DELETE"}
+            if patches or (a_key and (called == "put" or (sends and not written_out))):
+                found.add(".".join(within))
+        for child in ast.iter_child_nodes(node):
+            look(child, within)
+
+    look(ast.parse(source), ())
+    return found
 
 
 def _nodes[T: ast.AST](kind: type[T]) -> list[tuple[str, T]]:
