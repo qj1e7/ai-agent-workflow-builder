@@ -59,9 +59,9 @@ Since #583 the agent runtime traces every model call it makes (ADR 0050, amended
 
 Langfuse also traces what a teammate tries inside Langfuse itself, such as a prompt experiment, in other environments of its own. Those calls aren't the platform's, so the page leaves them out and says so in the same list.
 
-The page lists both under the table, so nobody takes its total for the whole spend.
+The page lists both under the table, so nobody takes its total for the whole spend. It lists a third gap there. Drafting, explaining, practising and fixing a workflow, and model tests, left no trace before #583. So a month from before this page was added shows less than was spent.
 
-Two smaller gaps have no line on the page. The calls #583 began to trace count only from the day a platform runs it, so an earlier month shows less than was spent. And when a fix runs out of time with a model call still going, Langfuse misses that call.
+Two smaller gaps have no line on the page. When a fix runs out of time with a model call still going, Langfuse misses that call. And the agent runtime stops recording new calls while more than 1,024 traces are open, or when a trace won't start.
 
 ## How the page stays honest
 

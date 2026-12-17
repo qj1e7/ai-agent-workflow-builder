@@ -4,10 +4,14 @@ export const USAGE_LEAD = 'What AI calls cost each month, in US dollars. Costs a
 export const NOT_COUNTED_WORDS = 'AI calls aren’t counted on this platform. The team that runs the platform can turn this on.'
 export const NOT_READ_WORDS = 'The platform couldn’t read the AI calls just now, because Langfuse, which records them, didn’t answer.'
 export const LEFT_OUT_TITLE = 'Some AI calls aren’t counted yet'
-/** Model calls the agent runtime doesn't make, and those a person makes inside Langfuse itself (docs/design/ai-usage-page.md). */
+/**
+ * Model calls the agent runtime doesn't make, those a person makes inside Langfuse itself, and those it made before #583 recorded
+ * them, which reached every platform before this page or with it (docs/design/ai-usage-page.md).
+ */
 export const LEFT_OUT: readonly string[] = [
   'AI blocks n8n runs itself',
   'Prompt experiments the team runs inside Langfuse',
+  'Drafting, explaining, practising or fixing a workflow, and model tests, from before this page was added',
 ]
 
 const monthName = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })

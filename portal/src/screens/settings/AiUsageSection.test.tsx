@@ -102,7 +102,7 @@ describe('AI usage on Settings, Advanced', () => {
     expect(said).toContain('Some AI calls aren’t counted yet')
     expect(said).toContain('AI blocks n8n runs itself')
     expect(said).toContain('Prompt experiments the team runs inside Langfuse')
-    expect(said).not.toContain('Drafting')
+    expect(said, 'a month from before every call was recorded shows less than was spent').toContain('Drafting, explaining, practising or fixing a workflow, and model tests, from before this page was added')
   })
 
   it('says a month is still going, and which day the numbers start', () => {
