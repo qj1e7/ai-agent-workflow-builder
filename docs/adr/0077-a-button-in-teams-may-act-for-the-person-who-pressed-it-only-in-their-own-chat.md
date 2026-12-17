@@ -1,8 +1,12 @@
 ---
-status: proposed
+status: rejected
 ---
 
 # A button in Teams may act for the person who pressed it, only in their own chat
+
+**Rejected on 17 Dec 2026 by the team lead.** A card in real Teams keeps its one button, "Open in AI Workflow Builder". There is no custom Teams app, no Azure Bot and no approval from Teams. All three questions below are answered no. **Think again** if people tell us that opening the app slows approvals down, and NCS confirms that it allows a custom Teams app with a sign-in as strict as our app's.
+
+The rest is the proposal as it stood, kept as the record. Approve and deploy on a card in real Teams comes out of ADR 0061, section 3, and out of principle 6, as question a says. **The app's practice Teams drawer doesn't change.** It is part of our own app, and an Approver keeps Approve and Decline there on a run's card (ADR 0036, ADR 0075).
 
 Today every card in real Teams has one button, "Open in AI Workflow Builder". This ADR would let two cards act from a person's own chat. An Approver could approve a deploy there. An Operator could retry, fix or pause a workflow that stopped. The press would reach our API through a Teams app with a bot, which we don't have.
 

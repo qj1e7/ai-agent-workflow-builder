@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from platform_api.n8n_catalogue import PINS, catalogue, dump, main, pin_problems
+from platform_api.n8n_catalogue import PINS, can_name_a_key, catalogue, dump, main, pin_problems
 from platform_api.n8n_code_check import Scan, scan
 from platform_api.n8n_defaults_check import CONFIGS
 from platform_api.orchestration.n8n_blocks import CALLS, LISTENS, TYPES_FILE
@@ -175,6 +175,23 @@ def test_it_holds_what_the_image_ships_and_our_blocks_and_leaves_out_the_rest(ma
     ]
 
 
+def test_it_lists_each_block_that_can_name_a_key_many_products_share(made: Json):
+    """ADR 0078, section 2, point 3: the list is n8n's, so a block a new n8n adds is tried too."""
+    assert made["shared_keys"] == {"googleApi": []}
+    anything = {"name": "type", "type": "credentialsSelect"}
+    for name, adds in {
+        "n8n-nodes-base.lists": {"credentials": [{"name": "other"}, {"name": "googleApi"}]},
+        "n8n-nodes-base.picks": {"properties": [anything]},
+        "n8n-nodes-base.picksInside": {
+            "properties": [{"type": "fixedCollection", "options": [{"values": [anything]}]}]
+        },
+    }.items():
+        bare = {"name": name, "version": 2, "properties": [{"name": "a", "type": "string"}]}
+        with_it = catalogue([*served(), bare, {**bare, "version": 1, **adds}], PIN, OWN)
+        assert with_it["shared_keys"] == {"googleApi": [name]}, "in an older version alone"
+        assert can_name_a_key("googleApi", [bare]) is False
+
+
 def test_a_community_node_fails_rather_than_slipping_in():
     with pytest.raises(ValueError, match="n8n-nodes-community.thing, from n8n-nodes-community"):
         catalogue([{"name": "n8n-nodes-community.thing", "version": 1}], PIN, set())
@@ -300,7 +317,7 @@ def test_the_file_is_the_same_whatever_order_n8n_serves_in_with_one_block_a_line
     lines = forwards.splitlines()
     assert lines[0] == '{"blocks": {'
     assert lines[1].startswith('"CUSTOM.wabRead": {')
-    assert lines[-1] == f'}}, "image":"{PIN}"}}'
+    assert lines[-1] == f'}}, "image":"{PIN}","shared_keys":{{"googleApi":[]}}}}'
     assert len(lines) == 2 + 6
     assert json.loads(forwards) == catalogue(served(), PIN, OWN)
 

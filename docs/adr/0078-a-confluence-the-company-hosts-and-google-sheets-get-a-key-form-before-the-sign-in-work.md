@@ -6,11 +6,11 @@ status: accepted
 
 **Accepted on 17 Dec 2026, before it is built.** The choice to give these two a form came from the session the team lead delegated scope choices to. An independent review read this ADR the same day and found no key rule weaker. Its points are in the text.
 
-ADR 0061, section 4, says five systems show on Settings, Systems with no form until the platform can relay a sign-in: Microsoft Teams, Outlook, Google Sheets, Salesforce and Confluence. ADR 0071 (proposed) designs that sign-in.
+ADR 0061, section 4, says five systems show on Settings, Systems with no form until the platform can relay a sign-in: Microsoft Teams, Outlook, Google Sheets, Salesforce and Confluence. ADR 0071 designs that sign-in.
 
 Two of them don't need one. A Confluence the company hosts itself takes an access token. Google Sheets takes a service account's key. This ADR gives those two a form now.
 
-Everything else keeps waiting for ADR 0071: Confluence at `atlassian.net`, Teams, Outlook, Salesforce, and signing in to Google as a person. This ADR changes nothing about who approves, and it makes no key rule weaker. The table under "Every rule it touches" shows each one. The work is lane issue #514.
+Everything else comes with ADR 0071's own build steps: Confluence at `atlassian.net`, Teams, Outlook, Salesforce, and signing in to Google as a person. This ADR changes nothing about who approves, and it makes no key rule weaker. The table under "Every rule it touches" shows each one. The work is lane issue #514.
 
 ## What it amends
 
@@ -79,6 +79,7 @@ Confluence's form and card say "Tested against a stand-in, not yet a real Conflu
 | Same section, real keys stay in the platform | The platform makes a key in its own n8n for each system, never in the sandbox. | The same for Google Sheets. Confluence's token isn't in n8n at all. | Same for Sheets, stronger for Confluence |
 | Same section, every key reaches only its own system | A key held to its own host goes on any block that takes its type. | The Google key goes on the Google Sheets block only. Other keys don't change. | Stronger for Sheets, same for the rest |
 | Same section, a changed system pauses its live workflows | Address and account are in the deploy record. | The same. Confluence's account is its `userKey`, and Google's is the email. | Same |
+| Same section, which systems the deploy record names | Each system the workflow report says a step reads or changes. A step the class file doesn't know names none. | Those, and every system whose key a step carries, whatever the step does. So a changed account also pauses a workflow that only adds rows to a sheet. | Stronger, for every system |
 | Same section, an address of the platform's own is refused | Read as written and as it resolves, when the key is saved. | The same, and Confluence's is checked again at each connection. | Stronger for Confluence |
 | ADR 0061, answer 5, and its DG13 amendment | Our Read block reads what the key reaches, for anyone who builds. The card says so. | The same, with the same note on Confluence's card. | Same |
 | ADR 0045, amendment of 15 Nov, point 4, the sweep | A key whose changed time moved is deleted and made anew. | The same. In the proof, Google's key never moved it. | Same |
@@ -95,7 +96,7 @@ ADR 0070's risk labels don't change. Reading rows is a known read. n8n's other S
 
 | Option | Why not |
 |---|---|
-| **Wait for ADR 0071** | Neither system needs its lent tokens, and it waits for an answer from the team lead. |
+| **Wait for ADR 0071** | Neither system needs its lent tokens, and it waited for an answer from the team lead when we chose. |
 | **Read the company's Confluence with n8n's HTTP Request block** | The token would sit in n8n, and the block can also write. Our Read block can do neither harm. |
 | **Trust the allowed domain to hold Google's key to Sheets** | It only limits HTTP Request. n8n's Drive and BigQuery blocks ignore it, as the proof showed. |
 | **Keep Google's private key in platform-api and lend n8n a short token** | Safer, and possible once ADR 0071 has built lent tokens. Until then n8n holds the key itself, with the risk section 2, point 7, describes. We can move it later without changing the form. |

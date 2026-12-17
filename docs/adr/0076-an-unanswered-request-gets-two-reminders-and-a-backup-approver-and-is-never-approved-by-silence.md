@@ -38,7 +38,7 @@ Code facts are from `0da70918c`, read on 17 Dec 2026.
 So each step sends at most two reminders, and none goes out after the request has ended.
 
 - **Who may decide is worked out each time.** Each message names the people who are Approvers when it goes, without the parties and without whoever approved first. So someone who became an Approver since is asked, and someone who lost the role isn't.
-- **Where it goes.** To the approval requests channel. The card names who it is for, because a webhook can't mention a person (ADR 0036). ADR 0077 would add a person's own chat.
+- **Where it goes.** To the approval requests channel. The card names who it is for, because a webhook can't mention a person (ADR 0036). A person's own chat isn't planned (ADR 0077, rejected).
 - **How it goes.** The platform's regular check queues a reminder when it is due, and sends it as it sends a request's card (section 8). It holds no lock on the request while Teams answers, so an answer, an expiry or a withdrawal never waits for a reminder.
 - **It stops** when someone decides, or the request is withdrawn, replaced or ends. Just before a reminder goes, the platform reads the request again and drops the reminder if it no longer waits. An answer given in the moment after that can't call it back. The reminder is then out of date, and its button opens a page that says what happened.
 - **When the two would meet.** The last reminder is skipped when the first one goes at the same moment or later. A first reminder that would come at the end or after it isn't sent. The last one then still goes, if the step has begun by then. As built, a first reminder that would go within an hour of the last one isn't sent either, so the two never come close together.

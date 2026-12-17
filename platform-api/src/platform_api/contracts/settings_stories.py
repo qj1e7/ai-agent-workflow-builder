@@ -301,6 +301,20 @@ DESCRIBED: dict[str, dict[str, object]] = {
             | SECRET,
         ],
     },
+    "googleApi": {
+        "name": "googleApi",
+        "properties": [
+            {"displayName": "Region", "name": "region", "type": "options", "default": "global"},
+            {"displayName": "Service Account Email", "name": "email", "type": "string"},
+            {"displayName": "Private Key", "name": "privateKey", "type": "string"} | SECRET,
+            {
+                "displayName": "Impersonate a User",
+                "name": "inpersonate",
+                "type": "boolean",
+                "default": False,
+            },
+        ],
+    },
     "postgres": {
         "name": "postgres",
         "properties": [
@@ -344,7 +358,7 @@ DESCRIBED: dict[str, dict[str, object]] = {
         ],
     },
 }
-"""n8n 2.42.6's own descriptions of three types, as spike DG-S1 read them."""
+"""n8n 2.42.6's own descriptions of four types, in short."""
 
 
 def system_form(system: SystemId) -> SystemForm:
@@ -399,6 +413,11 @@ CONFLUENCE_ROW = system_row(
     "8a7f808a5c1d2e3f015c1d2e4a5b0001",
     account_name="Workflow reader",
     state_words=OWN_TESTS["confluence"].worked,
+)
+SHEETS_ROW = system_row(
+    "sheets",
+    "https://sheets.googleapis.com",
+    "workflows@codesparks-made-up.iam.gserviceaccount.com",
 )
 ADDED = (
     JIRA_ROW,
@@ -533,6 +552,7 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/system.form.zendesk.json": form_out(system_form("zendesk")),
         "settings/system.form.postgres.json": form_out(system_form("postgres")),
         "settings/system.form.confluence.json": form_out(system_form("confluence")),
+        "settings/system.form.sheets.json": form_out(system_form("sheets")),
         "settings/system.form.pagerduty.json": form_out(system_form("pagerduty")),
         "settings/system.in.json": SystemIn(
             fields={"subdomain": "codesparks", "email": "ops@codesparks.example", "apiToken": "…"}
@@ -540,6 +560,9 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/system.saved.json": SystemSavedOut(system=system_out(ZENDESK_ROW), test="passed"),
         "settings/system.saved.confluence.json": SystemSavedOut(
             system=system_out(CONFLUENCE_ROW), test="passed"
+        ),
+        "settings/system.saved.sheets.json": SystemSavedOut(
+            system=system_out(SHEETS_ROW), test="passed"
         ),
         "settings/system.saved.not_available.json": SystemSavedOut(
             system=system_out(

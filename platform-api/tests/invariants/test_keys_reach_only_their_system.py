@@ -3,8 +3,13 @@ n8n lets a generic block, such as HTTP Request, use any key of a type it names a
 host n8n reaches, unless the key's allowed domains hold it to its system's host. So a key goes to
 a block outside its own system's blocks only when the platform bound it to its host, and the
 checker counts a generic block that names an unbound key as a stop n8n would run anyway. Our own
-blocks call a system with the same key, so they reach only the place its row names (DG13)."""
+blocks call a system with the same key, so they reach only the place its row names (DG13).
 
+One Google key type serves many products, and n8n's Drive and BigQuery blocks ignore the key's
+allowed domains. So that key goes on the Google Sheets block alone (ADR 0078, section 2)."""
+
+import json
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -12,7 +17,7 @@ import httpx
 import pytest
 
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
-from platform_api.orchestration.platform_keys import MadeKey, attach_keys
+from platform_api.orchestration.platform_keys import MadeKey, attach_keys, made_key
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.orchestration.workflow_check import platform_stops
 from platform_api.wiring import SystemsHeld
@@ -93,6 +98,58 @@ def test_a_generic_block_that_names_an_unbound_key_is_a_stop_n8n_would_run_anywa
     assert "key_for_other_block" not in {
         f.rule for f in platform_stops({"nodes": [bound], "connections": {}}, MADE)
     }
+
+
+CATALOGUE = json.loads(
+    (Path(__file__).parents[3] / "contracts/n8n/catalogue.json").read_text(encoding="utf-8")
+)
+CAN_NAME_GOOGLE_S_KEY: list[str] = CATALOGUE["shared_keys"]["googleApi"]
+"""Every block type the pinned n8n serves that can name a googleApi key, which CI holds to what n8n
+serves (scripts/n8n-catalogue.sh). An n8n upgrade that adds one adds it here."""
+SHEETS = "n8n-nodes-base.googleSheets"
+GOOGLE = "wab-s-0000000003"
+GOOGLE_S_KEY = {GOOGLE: made_key("sheets", "googleApi", bound=True)}
+
+
+def naming_google_s_key(node_type: str) -> dict[str, Any]:
+    version = CATALOGUE["blocks"][node_type]["default_version"]
+    return {
+        "name": "Use it",
+        "type": node_type,
+        "typeVersion": version,
+        "position": [0, 0],
+        "parameters": {
+            "authentication": "serviceAccount",
+            "nodeCredentialType": "googleApi",
+        },
+        "credentials": {"googleApi": {"id": GOOGLE, "name": "Google Sheets"}},
+    }
+
+
+def test_the_list_holds_the_blocks_that_pick_any_key_and_google_s_own():
+    def picks_any(value: Any) -> bool:
+        if isinstance(value, dict):
+            return value.get("type") == "credentialsSelect" or picks_any(list(value.values()))
+        return isinstance(value, list) and any(picks_any(item) for item in value)
+
+    picks = {name for name, block in CATALOGUE["blocks"].items() if picks_any(block)}
+    assert "n8n-nodes-base.httpRequest" in picks
+    assert picks | {SHEETS, "n8n-nodes-base.googleDrive"} <= set(CAN_NAME_GOOGLE_S_KEY)
+
+
+@pytest.mark.parametrize("node_type", CAN_NAME_GOOGLE_S_KEY)
+def test_of_every_block_that_can_name_google_s_key_only_google_sheets_gets_it(node_type: str):
+    [block] = attach_keys({"nodes": [naming_google_s_key(node_type)]}, GOOGLE_S_KEY)["nodes"]
+
+    assert ("credentials" in block) == (node_type == SHEETS)
+
+
+@pytest.mark.parametrize("node_type", CAN_NAME_GOOGLE_S_KEY)
+def test_any_other_block_that_names_google_s_key_is_a_stop_n8n_would_run_anyway(node_type: str):
+    document = {"nodes": [naming_google_s_key(node_type)], "connections": {}}
+    stopped = {f.rule for f in platform_stops(document, GOOGLE_S_KEY)}
+
+    assert ("key_for_other_block" in stopped) == (node_type != SHEETS)
 
 
 @pytest.mark.anyio

@@ -11,8 +11,10 @@ own files it adds each operation's class, tag and `says` from the class file, wh
 platform's the type runs with (`KEY_FOR_TYPE`), the blocks n8n loads that can't run on this
 platform (`n8n_blocks.HELD`, which the safety checker reads too), and the choices our own blocks
 load from our API that are the same for every team (`PLATFORM_CHOICES`). It marks each block n8n
-starts runs at (`starts`). The workflow drafter reads it through `agent_runtime.catalogue`, and
-the safety checker reads the types it holds and those marks through `n8n_blocks.TYPES_FILE`.
+starts runs at (`starts`). For each key type that many products share, it lists every block that
+can name one (`shared_keys`), which the tests of ADR 0078's own-block rule try. The workflow
+drafter reads it through `agent_runtime.catalogue`, and the safety checker reads the types it
+holds and those marks through `n8n_blocks.TYPES_FILE`.
 
     python -m platform_api.n8n_catalogue <served nodes.json> <image> <sources>
 
@@ -57,6 +59,7 @@ from platform_api.orchestration.node_classes import (
     version_key,
 )
 from platform_api.orchestration.platform_keys import KEY_FOR_TYPE
+from platform_api.orchestration.system_catalogue import CATALOGUE, Form
 
 type Json = dict[str, Any]
 
@@ -139,7 +142,35 @@ def catalogue(
     for block in blocks.values():
         if (base := block.get("tool_of")) is not None:
             _share_parameters(block, blocks[base])
-    return {"image": image, "blocks": blocks}
+    shared = {
+        system.setup.kind: [
+            name for name in blocks if can_name_a_key(system.setup.kind, descriptions[name])
+        ]
+        for system in CATALOGUE.values()
+        if isinstance(system.setup, Form) and system.setup.shared
+    }
+    return {"image": image, "blocks": blocks, "shared_keys": shared}
+
+
+def can_name_a_key(kind: str, descriptions: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether n8n lets a block name a key of this type: it lists the type, or it lets a person
+    pick any type, as HTTP Request does."""
+    return any(
+        any(c.get("name") == kind for c in cast(list[Json], d.get("credentials") or []))
+        or _picks_any_key(d.get("properties"))
+        for d in descriptions
+    )
+
+
+def _picks_any_key(value: object) -> bool:
+    match value:
+        case dict():
+            held = cast(Json, value)
+            return held.get("type") == "credentialsSelect" or _picks_any_key(list(held.values()))
+        case list():
+            return any(_picks_any_key(item) for item in cast(list[object], value))
+        case _:
+            return False
 
 
 def dump(made: Json) -> str:
