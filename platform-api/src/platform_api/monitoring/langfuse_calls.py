@@ -12,6 +12,8 @@ from typing import Annotated, Final
 import httpx
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
+from platform_api.request_cause import OutsideClient
+
 READ_SECONDS: Final = 10.0
 MOST_ROWS: Final = 1000
 """The most rows Langfuse's metrics API returns for one question."""
@@ -138,7 +140,7 @@ class LangfuseCalls:
             else _where("environment", "=", environment),
         ]
         self._judges = [GENERATIONS, _where("environment", "=", JUDGE_ENVIRONMENT)]
-        self._client = client or httpx.AsyncClient(timeout=READ_SECONDS)
+        self._client = client or OutsideClient(timeout=READ_SECONDS)
 
     async def close(self) -> None:
         await self._client.aclose()
