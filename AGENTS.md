@@ -4,7 +4,7 @@ This file is the single source of team rules. Claude Code reads it through `CLAU
 
 ## The project
 
-Our sponsor is CODESparks, a team in NCS. Their support staff are not technical and repeat the same Jira and Confluence work. We are building a platform where they describe a task in plain English, a Planner agent decides which specialist agents to bring in, and a workflow goes live through one Deploy to live, which an Approver approves in the app or in Microsoft Teams.
+Our sponsor is CODESparks, a team in NCS. Their support staff are not technical and repeat the same Jira and Confluence work. We are building a platform where they describe a task in plain English, a Planner agent decides which specialist agents to bring in, and a workflow goes live through one Deploy to live, which an Approver approves in the app, from a link in Microsoft Teams.
 
 - The AI workflow builder is the main product.
 - The live activity view shows agents talking, hand-offs, and where a run failed. It is the demo layer for the professor.

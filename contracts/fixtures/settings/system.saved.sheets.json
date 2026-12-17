@@ -1,0 +1,31 @@
+{
+  "system": {
+    "system": "sheets",
+    "name": "Google Sheets",
+    "address": "https://sheets.googleapis.com",
+    "account": "workflows@codesparks-made-up.iam.gserviceaccount.com",
+    "from_settings": false,
+    "state": "working",
+    "state_words": null,
+    "tested_at": "2026-12-03T02:07:00Z",
+    "added_by": "alice",
+    "added_by_name": "Alice",
+    "added_at": "2026-12-03T02:02:00Z",
+    "updated_by": null,
+    "updated_by_name": null,
+    "updated_at": null,
+    "reads": [
+      "Reads rows in Google Sheets"
+    ],
+    "changes": [],
+    "notes": [
+      "Make a service account for this alone. Give it no roles and no domain-wide delegation. Its key has no end date, and can do all the account can.",
+      "Share only the sheets workflows need with its email. Viewer lets them read a sheet, and Editor lets them change it.",
+      "Workflows can use any sheet shared with this account, for anyone who builds them.",
+      "The test only signs in. It opens no sheet.",
+      "Tested against a stand-in, not yet real Google."
+    ],
+    "ours_only": false
+  },
+  "test": "passed"
+}

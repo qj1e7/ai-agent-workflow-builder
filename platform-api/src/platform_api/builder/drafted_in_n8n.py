@@ -60,6 +60,7 @@ from platform_api.orchestration import (
     SettingPlace,
     WorkflowPlan,
     parameters_as_n8n_runs,
+    signs_in_another_way,
     starts_runs,
     whole_numbers,
     zone_name,
@@ -296,6 +297,20 @@ def zone_not_kept(document: Mapping[str, Any], laid: Mapping[str, Any], team_zon
     laid_settings = cast(Mapping[str, Any], laid.get("settings") or {})
     return settings.get("timezone") is not None and zone_name(settings, team_zone) != zone_name(
         laid_settings, team_zone
+    )
+
+
+def sign_ins_not_kept(document: Mapping[str, Any], laid: Mapping[str, Any]) -> tuple[str, ...]:
+    """Each block the copy signs in another way and `laid` signs in with the platform's key, in
+    words (ADR 0078, section 2, point 4). Without a key `laid` keeps the copy's way, and the
+    checker says what it waits for."""
+    nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    laid_nodes = cast(list[Mapping[str, Any]], laid.get("nodes") or [])
+    ours = {n.get("name") for n in laid_nodes if signs_in_another_way(n) is None}
+    return tuple(
+        f"“{node.get('name')}” signs in with the key on Settings, Systems, not as a person. {then}"
+        for node in nodes
+        if node.get("name") in ours and (then := signs_in_another_way(node)) is not None
     )
 
 

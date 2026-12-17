@@ -1,5 +1,7 @@
 # A Google service account key in n8n, 17 Dec 2026
 
+> This page records the proof as it ran before Google Sheets had a form. Since then the form is built, with the new rule in it. The checks that need n8n moved to `scripts/google-sheets-key/check.py`, which CI runs on each change. The others are tests in platform-api. `output/checks.json` is what the first run showed.
+
 The evidence for ADR 0078. It answers two questions about n8n's Google service account key (`googleApi`), before Google Sheets gets a form:
 
 1. Does n8n change the key's "last changed" time when a run reads or writes? Our credential sweep deletes any key whose time moved.
@@ -9,10 +11,10 @@ The evidence for ADR 0078. It answers two questions about n8n's Google service a
 
 ## How it ran
 
-`prove.py` starts three throwaway containers on a Docker network with no way out, from images already on the machine: `n8nio/n8n:2.42.6`, `postgres:17` and `python:3.12-slim`. It builds and pulls nothing, and it calls nothing on the internet.
+The script starts three throwaway containers on a Docker network with no way out, from images already on the machine: `n8nio/n8n:2.42.6`, `postgres:17` and `python:3.12-slim`. It builds and pulls nothing, and it calls nothing on the internet.
 
-- **Google is a stand-in** (`google.py`). It answers for `oauth2`, `sheets`, `www` and `bigquery.googleapis.com`, and for one host that isn't Google's. It checks each signed request against the account's public key, gives a new token each time, and logs which account each call acts as.
-- **The platform's side is our real code**: `SystemKeys.save`, `PlatformKeys`, the sweep's rule `_vouched`, the form, and `attach_keys`. `as_the_adr_proposes()` adds the one catalogue entry ADR 0078 proposes.
+- **Google is a stand-in** (now `scripts/google-sheets-key/stand_in.py`). It answers for `oauth2`, `sheets`, `www` and `bigquery.googleapis.com`, and for one host that isn't Google's. It checks each signed request against the account's public key, gives a new token each time, and logs which account each call acts as.
+- **The platform's side is our real code**: `SystemKeys.save`, `PlatformKeys`, the sweep's rule `_vouched`, the form, and `attach_keys`. The script added the one catalogue entry ADR 0078 proposes.
 - The account, its email and its private key are made up at each run.
 
 ## What it showed
@@ -44,9 +46,11 @@ All 27 checks held. `output/checks.json` has what each one saw.
 
 ## Run it again
 
-It needs Docker, the three images and `openssl`. It takes a few minutes, and it removes its containers and network at the end, also when it fails or is stopped halfway.
+The check that CI runs needs Docker and `openssl`, and our n8n image, which `scripts/pack-smoke.sh` builds. It takes less than a minute. It removes its containers and network at the end, also when it fails or is stopped halfway.
 
 ```sh
 cd platform-api
-uv run python ../docs/evidence/2026-12-17-google-sheets-key/prove.py
+uv run python ../scripts/google-sheets-key/check.py
 ```
+
+The proof itself is in git, at the commit that added this folder.
