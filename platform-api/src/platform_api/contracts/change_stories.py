@@ -93,6 +93,8 @@ JIRA_MOVED = MovedSystemView(
     was_account=JIRA_ACCOUNT,
     address=JIRA_NOW,
     account=JIRA_ACCOUNT,
+    less_access=False,
+    key_removed=False,
 )
 """Deploy to live again's Jira, which moved since the version's record named it."""
 CHANGE_ID = "chg_01JCHANGERELEASE"

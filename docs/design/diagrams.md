@@ -1447,7 +1447,7 @@ flowchart TB
         subgraph fullrun["On a push to main or by hand: three jobs side by side, each with its own stack"]
             direction LR
             e2e["<b>job e2e</b><br/>1. scripts/e2e.sh: the API tests<br/>2. keep the logs<br/>3. move an old-engine database to the new engine<br/>4. keep the logs of the move<br/>5. load test: scripts/load.sh, k6<br/>6. keep the k6 summary"]
-            e2ebrowser["<b>job e2e-browser</b><br/>matrix: rest-1 to rest-3, fit-1, fit-2<br/>1. scripts/e2e.sh with LIVE_PART: one part<br/>of the browser suite, on an empty stack<br/>2. keep the logs<br/>3. keep the screenshots and video"]
+            e2ebrowser["<b>job e2e-browser</b><br/>matrix: rest-1 to rest-3, fit-1, fit-2, sandbox<br/>1. scripts/e2e.sh with LIVE_PART: one part<br/>of the browser suite, on an empty stack<br/>2. keep the logs<br/>3. keep the screenshots and video"]
             dast["<b>job dast</b><br/>1. DAST: scripts/dast.sh, OWASP ZAP<br/>2. keep the ZAP reports"]
             e2e ~~~ e2ebrowser ~~~ dast
         end

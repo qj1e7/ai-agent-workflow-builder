@@ -18,6 +18,7 @@ from platform_api.builder.drafted_views import (
     FixApproversView,
     FixOfAChangeView,
 )
+from platform_api.builder.explain import Segment
 from platform_api.builder.fixes import FIX_NAME, OF_A_CHANGE
 from platform_api.contracts.decision_card_stories import ANSWERED, DEPLOYS, RUNS, STATES, cards
 from platform_api.contracts.drafted_stories import READS_ONLY
@@ -344,6 +345,20 @@ def test_a_record_with_no_systems_says_they_are_not_recorded():
     report = facts.report.model_copy(update={"touches": []})
     none = deploy_card(bare.model_copy(update={"report": report}), asked)
     assert "No system is recorded for it." in lines(none, "happens")
+
+
+def test_a_system_whose_key_was_removed_says_so_and_where_it_is_now():
+    facts, asked = DEPLOYS["again.waiting"]
+    assert facts.again is not None
+    [moved] = facts.again.moved
+    gone = moved.model_copy(update={"key_removed": True, "address": None, "account": None})
+    back = moved.model_copy(update={"key_removed": True, "address": "https://a.test"})
+    again = facts.again.model_copy(update={"moved": [gone, back]})
+    card = deploy_card(facts.model_copy(update={"again": again}), replace(asked, since=None))
+    assert lines(card, "changed")[:2] == [
+        "Jira: its key was removed.",
+        f"Jira: its key was removed. It is https://a.test as {back.account} now.",
+    ]
 
 
 def test_a_moved_system_says_when_its_account_is_not_known():
@@ -820,3 +835,27 @@ def test_the_teams_names_of_a_change_and_a_fix_are_the_cards_titles():
         f"Deploy to live: {FIX_NAME.format(name='Release check')}"
     )
     assert text(cards()["again.waiting"].title) == "Deploy to live again: Release check"
+
+
+def test_the_approver_reads_what_the_platform_set_for_the_person():
+    """Code filled in Confluence's Site, so it is never only in the version's own values."""
+    facts, asked = DEPLOYS["draft.one-of-two"]
+    site = "https://codesparks.atlassian.net"
+    said = [("The platform set the Site in ", False), ("Read the page", True), (" to ", False)]
+    line = [Segment(text=text, quoted=quoted) for text, quoted in [*said, (site, True)]]
+    report = facts.report.model_copy(update={"set_for_you": [line]})
+    card = deploy_card(facts.model_copy(update={"report": report}), asked)
+    assert f"The platform set the Site in Read the page to {site}" in lines(card, "happens")
+
+
+def test_the_approver_reads_which_step_s_key_the_platform_can_t_check():
+    """Beside the systems, and the risk the card shows stays as it was."""
+    facts, asked = DEPLOYS["draft.one-of-two"]
+    line = [
+        Segment(text="Find the charge", quoted=True),
+        Segment(text=" needs a key the platform can’t check.", quoted=False),
+    ]
+    report = facts.report.model_copy(update={"keys_not_checked": line})
+    card = deploy_card(facts.model_copy(update={"report": report}), asked)
+    assert "Find the charge needs a key the platform can’t check." in lines(card, "happens")
+    assert lines(card, "risk") == lines(deploy_card(facts, asked), "risk")

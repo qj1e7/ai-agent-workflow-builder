@@ -680,13 +680,21 @@ class ChangeEvidenceView(WireModel):
 
 
 class MovedSystemView(WireModel):
-    """A system whose address or account changed since the version's deploy record named it."""
+    """A system whose address, account or access changed since the version's deploy record named
+    it."""
 
     system: str
     was_address: str | None = Field(description="Where the record named it.")
     was_account: str | None
     address: str | None = Field(description="Where the platform holds it now.")
     account: str | None
+    less_access: bool = Field(
+        description="It is where it was, and its sign-in can do less now than the version needs."
+    )
+    key_removed: bool = Field(
+        description="An Admin removed its key since. With an address, the system is connected "
+        "again, or is read with no key."
+    )
 
 
 class AgainEvidenceView(WireModel):

@@ -61,7 +61,10 @@ from platform_api.db import Connection, Database, UnitOfWork
 from platform_api.orchestration import sign_ins
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.key_tests import (
+    CERTIFICATE,
+    CERTIFICATE_ENDED,
     OWN_TESTS,
+    WHOSE_KEY,
     Account,
     NoTest,
     NotPassed,
@@ -91,6 +94,7 @@ from platform_api.orchestration.sign_ins import (
     Token,
     Way,
     can,
+    changes_in,
     way_of,
 )
 from platform_api.orchestration.system_catalogue import (
@@ -102,6 +106,7 @@ from platform_api.orchestration.system_catalogue import (
     stays_here,
 )
 from platform_api.orchestration.systems_history import (
+    SETTINGS_KEY_AGAIN,
     LineKind,
     PointsTo,
     signed_in_to,
@@ -136,6 +141,16 @@ TRYING = "wab-t-"
 TRY_AGAIN_SAID: Final = ("Expression timed out", "EAI_AGAIN")
 """What n8n says when it couldn't test a key now, which says nothing of the key (spike DG-S1,
 change 6): its 5-second limit to work out the key's address, and a lookup that failed for now."""
+ENDED_SAID: Final = "CERT_HAS_EXPIRED"
+NOT_TRUSTED_SAID: Final = (
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "UNABLE_TO_GET_ISSUER_CERT",
+    "SELF_SIGNED_CERT",
+    "CERT_NOT_YET_VALID",
+    "ERR_TLS_CERT_ALTNAME_INVALID",
+)
+"""Node's codes for a certificate it refuses, which n8n gives as what the system said. The key was
+never sent, so they say nothing of it (scripts/company-certificates/check.py)."""
 CANT_TEST_NOW: Final = "n8n couldn’t test it just now. Try again in a minute."
 CANT_OPEN: Final = "The platform can’t open the key it keeps, so it can’t test it. Add it again."
 COULDNT_TEST: Final = "n8n couldn’t test {name} with what was filled in, so check each field."
@@ -150,6 +165,8 @@ CANT_KEEP_SIGN_IN: Final = TryLater(
 NOTHING_CHANGED: Final = (
     "The platform couldn’t finish just now, so nothing changed. Try again in a minute."
 )
+AGREES: Final = 3
+"""How many moves one save asks about before it gives up, as another save keeps coming between."""
 SILENT_FOR = timedelta(minutes=1)
 """How long PostgreSQL leaves the key lock with a copy it hears nothing from, twice as long as n8n
 has to answer a call. A copy slower than that loses the lock and changes nothing more."""
@@ -294,25 +311,56 @@ class SigningIn:
 
 
 @dataclass(frozen=True)
-class Put:
-    tested: Tested
+class WasUsed:
+    """What a save takes the place of."""
 
-
-@dataclass(frozen=True)
-class Once:
-    """What a save of a person's sign-in also needs, in the one transaction that saves it."""
-
-    replaces: PointsTo | None
-    """Where the system pointed when the Admin said yes to moving it."""
-    use_up: Callable[[UnitOfWork], Awaitable[bool]]
-    """Ends the attempt it comes from. False when that attempt is gone already."""
+    points: PointsTo
+    changes: frozenset[str] = frozenset()
+    """What its sign-in could do beyond reading, in the provider's words."""
 
 
 @dataclass(frozen=True)
 class Moves:
-    """The save would move the system from `was`, and the Admin hasn't said yes to that."""
+    """A tested save that another place, another account or less access would come with. Nothing is
+    saved until someone says yes to it (`MayMove`)."""
 
-    was: PointsTo
+    was: WasUsed | None
+    """None when Settings, Systems had no key for the system."""
+    now: PointsTo
+    gives: frozenset[str] | None
+    """What the new sign-in may do. None for a key, whose access nobody tells the platform."""
+
+    @property
+    def less(self) -> bool:
+        """The system's sign-in could do something this one can't."""
+        had = frozenset[str]() if self.was is None else self.was.changes
+        return self.gives is not None and not had <= self.gives
+
+
+@dataclass(frozen=True)
+class Put:
+    tested: Tested
+    asks: Moves | None = None
+    """It passed, and nothing was saved, as nobody has said yes to this move."""
+
+
+@dataclass(frozen=True)
+class Removing:
+    """A key about to be removed (ADR 0080). Nothing goes until someone says yes to it."""
+
+    was: WasUsed
+    way: Way | None
+    """How its sign-in connects. None for a key."""
+    saved_at: datetime
+    """When the key in use was saved, so a yes never removes another one."""
+
+
+type MayRemove = Callable[[Removing], Awaitable[bool]]
+type MayMove = Callable[[Moves], Awaitable[bool]]
+"""Whether the save may go on: the Admin said yes to this very move, or it pauses nothing."""
+type UseUp = Callable[[UnitOfWork], Awaitable[bool]]
+"""Ends the attempt a person's sign-in comes from, in the transaction that saves it. False when the
+attempt is gone already."""
 
 
 @dataclass(frozen=True)
@@ -532,20 +580,23 @@ class PlatformKeys:
         await self._refresh_sign_ins()
         return removed
 
-    async def put(self, putting: Putting) -> Put:
+    async def put(self, putting: Putting, may_move: MayMove | None = None) -> Put:
         """An Operator's key for a system, tried first under a key of its own, which is deleted
         after. Only a key that passes, or one nothing can test, takes the system's place: the old
         key is deleted and the new one made with the system's fixed id, so every workflow that
-        names it keeps working. One that fails changes nothing."""
+        names it keeps working. One that fails changes nothing, and so does one that moves the
+        system to another place or account when `may_move` says no."""
         if self._api is None or self._vault is None:
             return Put(TryLater(CANT_TEST_NOW))
         try:
             async with self._holding() as held:
-                return await self._put(held, self._vault, putting)
+                return await self._put(held, self._vault, putting, may_move)
         except LockLost:
             return Put(TryLater(NOTHING_CHANGED))
 
-    async def _put(self, held: _Held, vault: Vault, putting: Putting) -> Put:
+    async def _put(
+        self, held: _Held, vault: Vault, putting: Putting, may_move: MayMove | None
+    ) -> Put:
         home = await self._home()
         if home is None:
             return Put(TryLater(CANT_TEST_NOW))
@@ -558,7 +609,14 @@ class PlatformKeys:
             row = await (
                 await conn.execute(_ROW + " WHERE system = %s", (putting.system,))
             ).fetchone()
-        key = key_id() if row is None else row["id"]
+            key = row["id"] if row is not None else await _id_before(conn, putting.system)
+        points = PointsTo(putting.address, putting.account, putting.account_name)
+        was = None if row is None else WasUsed(_points_to(row))
+        if may_move is not None and (was is None or was.points != points):
+            moves = Moves(was, points, None)
+            if not await may_move(moves):
+                return Put(tried, moves)
+            await held.still()
         stays = stays_here(putting.system, putting.kind)
         state, words = state_of(tried) or ("not_tested", None)
         print_ = fingerprint(putting.kind, putting.data, secrets.token_hex(8), self._mark)
@@ -632,7 +690,9 @@ class PlatformKeys:
         log.info("an Operator %s %s's key in n8n", verb, putting.name)
         return Put(tried)
 
-    async def sign_in(self, signing: SigningIn, who: ServiceAccount) -> Put:
+    async def sign_in(
+        self, signing: SigningIn, who: ServiceAccount, may_move: MayMove | None = None
+    ) -> Put:
         """A service account for a system that signs in, tested first, with nothing kept until it
         passes. Atlassian is asked before the key lock is taken, so a slow answer keeps no other
         key work waiting."""
@@ -643,27 +703,131 @@ class PlatformKeys:
             if isinstance(signed, NotPassed):
                 await self.sign_in_refused(signing, sign_ins.BY_SERVICE_ACCOUNT)
             return Put(signed)
-        kept = await self.keep_signed_in(signing, signed)
-        assert isinstance(kept, Passed | TryLater)
+        kept = await self.keep_signed_in(signing, signed, may_move)
+        assert kept is not None
+        if isinstance(kept, Moves):
+            return Put(Passed(signed.found.words, signed.found.account), kept)
         return Put(kept)
 
     async def keep_signed_in(
-        self, signing: SigningIn, signed: SignedIn, once: Once | None = None
-    ) -> Passed | NotPassed | TryLater | Moves | None:
-        """Puts a sign-in that passed its test in use, and lends n8n its token. None when the
-        attempt it comes from ended meanwhile."""
+        self,
+        signing: SigningIn,
+        signed: SignedIn,
+        may_move: MayMove | None = None,
+        use_up: UseUp | None = None,
+    ) -> Passed | TryLater | Moves | None:
+        """Puts a sign-in that passed its test in use, and lends n8n its token. `Moves` when
+        `may_move` says no to what that changes. None when the attempt it comes from ended
+        meanwhile."""
         if self._api is None or self._vault is None:
             return CANT_KEEP_SIGN_IN
+        agreed: Moves | None = None
+        taken_out: str | None = None
         try:
             async with self._holding() as held:
-                kept = await self._keep_sign_in(held, signing, signed, once)
+                # A test of the sign-in in use may tell its account meanwhile, without the key
+                # lock, so a yes holds only for what the save finds in place.
+                for _ in range(AGREES):
+                    kept = await self._keep_sign_in(held, signing, signed, agreed, use_up)
+                    if not isinstance(kept, Moves):
+                        break
+                    if may_move is not None and not await may_move(kept):
+                        break
+                    if kept.was is not None:
+                        taken_out = await self._take_out(held, signing.system)
+                    agreed = kept
+                else:
+                    kept = TryLater(NOTHING_CHANGED)
+                if (lends := kept if isinstance(kept, str) else taken_out) is not None:
+                    await self._lend_now(held, lends)
                 if not isinstance(kept, str):
                     return kept
-                await self._lend_now(held, kept)
         except LockLost:
+            return TryLater(NOTHING_CHANGED)
+        except (N8nError, httpx.HTTPError) as error:
+            log.warning("n8n kept %s's key from before: %s", signing.name, answered(error))
             return TryLater(NOTHING_CHANGED)
         log.info("an Admin connected %s %s", signing.name, way_of(signed.who).said)
         return Passed(signed.found.words, signed.found.account)
+
+    async def remove(
+        self,
+        system: str,
+        name: str,
+        by: UserId,
+        by_real: UserId | None,
+        may_remove: MayRemove,
+        *,
+        settings_too: bool,
+    ) -> Literal["removed", "asked", "from_settings"] | TryLater | None:
+        """Takes a system's key out of n8n, then out of our database, with all a sign-in holds
+        (ADR 0080). When either one fails the platform still holds it, and the next sweep puts it
+        back in n8n. With `settings_too`, the platform's settings connect the system as well, and
+        that connection is used again at once. None for a system with no key."""
+        if self._api is None:
+            return TryLater(NOTHING_CHANGED)
+        try:
+            async with self._holding() as held:
+                async with self._db.connection("orchestration") as conn:
+                    row = await (
+                        await conn.execute(
+                            "SELECT k.id, k.source, k.address, k.account, k.account_name,"
+                            " coalesce(k.updated_at, k.added_at) AS saved_at, s.scopes,"
+                            " s.sealed AS signs_in_with FROM orchestration.system_keys k"
+                            " LEFT JOIN orchestration.system_sign_ins s ON s.key_id = k.id"
+                            " WHERE k.system = %s",
+                            (system,),
+                        )
+                    ).fetchone()
+                if row is None:
+                    return None
+                if row["source"] == "settings":
+                    return "from_settings"
+                sealed = row["signs_in_with"]
+                was = WasUsed(_points_to(row), changes_in(row["scopes"] or ()))
+                way = None if sealed is None else self._sign_ins.way_kept(sealed)
+                if not await may_remove(Removing(was, way, row["saved_at"])):
+                    return "asked"
+                await self._take_out(held, system)
+                async with held.transaction() as uow:
+                    await uow.conn.execute(
+                        "DELETE FROM orchestration.system_keys WHERE id = %s", (row["id"],)
+                    )
+                    await uow.conn.execute(
+                        "INSERT INTO orchestration.system_keys_removed AS r"
+                        " (system, key_id, removals) VALUES (%s, %s, 1) ON CONFLICT (system)"
+                        " DO UPDATE SET key_id = EXCLUDED.key_id, removals = r.removals + 1",
+                        (system, row["id"]),
+                    )
+                    if system in self._keys:
+                        await self._seed(uow, system)
+                    line = systems_line(
+                        LineKind.KEY_REMOVED_BY_ADMIN,
+                        system=name,
+                        was=was.points.words,
+                        then=SETTINGS_KEY_AGAIN if settings_too else "",
+                    )
+                    await _history.record_systems_change(uow, by, line, changed_by_real=by_real)
+        except (LockLost, N8nError, httpx.HTTPError, psycopg.Error) as error:
+            log.warning("%s's key was not removed: %s", system, type(error).__name__)
+            return TryLater(NOTHING_CHANGED)
+        log.info("an Admin removed %s's key", system)
+        return "removed"
+
+    async def _take_out(self, held: _Held, system: str) -> str | None:
+        """Takes a key out of n8n before another place, account or less access is saved, so no save
+        says it is done while n8n can still use the old one. The next lend or sweep puts back what
+        the platform holds then."""
+        async with self._db.connection("orchestration") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT id FROM orchestration.system_keys WHERE system = %s", (system,)
+                )
+            ).fetchone()
+        if row is None:
+            return None
+        await held.delete_credential(row["id"])
+        return row["id"]
 
     async def _lend_now(self, held: _Held, key: str) -> None:
         """Lends a sign-in just saved its token, so n8n needn't wait for the next sweep."""
@@ -678,8 +842,13 @@ class PlatformKeys:
             log.warning("n8n is lent key %s at the next sweep: %s", key, answered(error))
 
     async def _keep_sign_in(
-        self, held: _Held, signing: SigningIn, signed: SignedIn, once: Once | None
-    ) -> str | NotPassed | Moves | None:
+        self,
+        held: _Held,
+        signing: SigningIn,
+        signed: SignedIn,
+        agreed: Moves | None,
+        use_up: UseUp | None,
+    ) -> str | Moves | None:
         async with held.transaction() as uow:
             row = await (
                 await uow.conn.execute(
@@ -691,30 +860,32 @@ class PlatformKeys:
                     (signing.system,),
                 )
             ).fetchone()
-            key = key_id() if row is None else row["id"]
+            key = row["id"] if row is not None else await _id_before(uow.conn, signing.system)
             client = signed.who.client_id if isinstance(signed.who, ServiceAccount) else None
             told = signed.found.account
             # A person's sign-in is never kept without its account (`SignIns.swap`).
             whose = told or Account(cast(str, client))
-            lent = False
-            if row is not None and row["source"] == "sign_in" and row["address"] == signing.address:
-                if self._sign_ins.client_of(row["signs_in_with"]) == client:
-                    whose = _same_account(row, client, told)
-                # Another account's token goes with its key, so n8n never holds it under this
-                # record.
-                lent = row["account"] == whose.id
-            if once is not None:
-                was = None if row is None else _points_to(row)
-                moved = was is not None and was != PointsTo(signing.address, whose.id)
-                if was is not None and moved and was != once.replaces:
-                    return Moves(was)
-                # Pausing the workflows that change pages is build step 11, so until then a
-                # sign-in that can do less never takes the place of one that can do more.
-                had = () if row is None or moved else row["scopes"] or ()
-                if CHANGES in had and CHANGES not in signed.found.scopes:
-                    return NotPassed(sign_ins.LESS_ACCESS)
-                if not await once.use_up(uow):
-                    return None
+            mine = row is not None and row["source"] == "sign_in"
+            if (
+                row is not None
+                and mine
+                and row["address"] == signing.address
+                and self._sign_ins.client_of(row["signs_in_with"]) == client
+            ):
+                whose = _same_account(row, client, told)
+            now = PointsTo(signing.address, whose.id, whose.name)
+            was = None
+            if row is not None:
+                was = WasUsed(_points_to(row), changes_in(row["scopes"] or ()))
+            moves = Moves(was, now, signed.found.scopes)
+            same = was is not None and was.points == now and not moves.less
+            # The token of another account, or of more access, goes with its key, so n8n never
+            # holds it under this record.
+            lent = mine and same
+            if not same and (agreed is None or agreed.was != was):
+                return moves
+            if use_up is not None and not await use_up(uow):
+                return None
             keeping = _Keeping(
                 "sign_in",
                 signing.kind,
@@ -734,11 +905,10 @@ class PlatformKeys:
             )
             await _keep(uow, key, signing.system, keeping)
             await self._sign_ins.keep(uow, key, signed)
-            now = PointsTo(signing.address, whose.id, whose.name).words
             access = signed_in_to(way_of(signed.who).said, can(signed.found.scopes))
             if row is None:
                 line = systems_line(
-                    LineKind.SIGN_IN_ADDED, system=signing.name, now=now, access=access
+                    LineKind.SIGN_IN_ADDED, system=signing.name, now=now.words, access=access
                 )
             else:
                 line = systems_line(
@@ -750,7 +920,7 @@ class PlatformKeys:
                     else signed_in_to(
                         self._sign_ins.way_kept(row["signs_in_with"]).said, can(row["scopes"])
                     ),
-                    now=now,
+                    now=now.words,
                     access=access,
                 )
             await _history.record_systems_change(
@@ -794,7 +964,7 @@ class PlatformKeys:
             return TryLater(NOTHING_CHANGED)
         found = (
             await self._sign_ins.test(
-                token, row["address"], self._sign_ins.way_kept(row["signs_in_with"])
+                token, row["address"], self._sign_ins.who_kept(row["signs_in_with"])
             )
             if isinstance(token, Token)
             else token
@@ -874,7 +1044,9 @@ class PlatformKeys:
     async def _try(self, held: _Held, putting: Putting, home: str) -> Tested:
         assert self._api is not None
         if stays_here(putting.system, putting.kind):
-            return await self._tested("", putting.system, putting.address, putting.data)
+            return await self._tested(
+                "", putting.system, putting.kind, putting.address, putting.data
+            )
         trial = f"{TRYING}{secrets.token_hex(5)}"
         try:
             await held.create_credential(trial, putting.name, putting.kind, putting.data, home)
@@ -889,7 +1061,9 @@ class PlatformKeys:
         except httpx.HTTPError:
             return TryLater(CANT_TEST_NOW)
         try:
-            tested = await self._tested(trial, putting.system, putting.address, putting.data)
+            tested = await self._tested(
+                trial, putting.system, putting.kind, putting.address, putting.data
+            )
             await held.still()
             return tested
         finally:
@@ -900,7 +1074,14 @@ class PlatformKeys:
                 log.warning("could not delete the key tried for %s: %s", putting.name, error)
 
     async def _tested(
-        self, key: str, system_id: str, address: str | None, data: Mapping[str, Any] | None
+        self,
+        key: str,
+        system_id: str,
+        kind: str,
+        address: str | None,
+        data: Mapping[str, Any] | None,
+        *,
+        from_settings: bool = False,
     ) -> Tested:
         """Our own connection test for a system that has one, and n8n's for any other. From
         n8n, a 500, its 5-second limit and a lookup that failed for now are its own trouble, not
@@ -912,6 +1093,21 @@ class PlatformKeys:
             if address is None or data is None:
                 return TryLater(CANT_OPEN)
             return await run_own_test(self._outside, own, name, address, data)
+        found = Passed()
+        # A key the settings give names no account, or every workflow that uses it would pause.
+        # The platform's own address, the practice Jira's, is one our guarded client never calls.
+        if (
+            not from_settings
+            and address is not None
+            and (whose := WHOSE_KEY.get(kind)) is not None
+            and not self._addresses.named(address)
+        ):
+            if data is None:
+                return TryLater(CANT_OPEN)
+            said_whose = await run_own_test(self._outside, whose, name, address, data)
+            if not isinstance(said_whose, Passed):
+                return said_whose
+            found = said_whose
         try:
             works, said = await self._api.test_credential(key)
         except N8nError as error:
@@ -922,9 +1118,13 @@ class PlatformKeys:
         except httpx.HTTPError:
             return TryLater(CANT_TEST_NOW)
         if works:
-            return Passed()
+            return found
         if any(trouble in said for trouble in TRY_AGAIN_SAID):
             return TryLater(CANT_TEST_NOW)
+        if ENDED_SAID in said:
+            return TryLater(CERTIFICATE_ENDED.format(name=name))
+        if any(code in said for code in NOT_TRUSTED_SAID):
+            return TryLater(CERTIFICATE.format(name=name))
         if "No testing function found" in said:
             return NoTest()
         if outside_ssrf(system_id):
@@ -935,7 +1135,12 @@ class PlatformKeys:
     async def _test_again(self, held: _Held, row: Mapping[str, Any]) -> Tested:
         try:
             tested = await self._refused_now(row) or await self._tested(
-                row["id"], row["system"], row["address"], self._data_of(row)
+                row["id"],
+                row["system"],
+                row["kind"],
+                row["address"],
+                self._data_of(row),
+                from_settings=row["source"] == "settings",
             )
         except (N8nError, httpx.HTTPError) as error:
             tested = TryLater(f"{CANT_TEST_NOW} ({answered(error)})")
@@ -1047,7 +1252,7 @@ class PlatformKeys:
                     row["address"],
                     row["account"],
                     from_settings=False,
-                    signs_in=SignedInAt(api, may_change=CHANGES in token.scopes),
+                    signs_in=SignedInAt(api, token.scopes),
                 )
             case NotPassed():
                 return KeyUnusable(system, "refused")
@@ -1117,7 +1322,7 @@ class PlatformKeys:
             " refused = nullif(system_keys.refused, %s)"
             " WHERE system_keys.source = 'settings'",
             (
-                SETTINGS_IDS[system],
+                await _id_before(uow.conn, system, SETTINGS_IDS[system]),
                 system,
                 self._keys[system].kind,
                 uow.now,
@@ -1511,6 +1716,17 @@ async def _keep(uow: UnitOfWork, key: str, system: str, keeping: _Keeping) -> No
     )
 
 
+async def _id_before(conn: Connection, system: str, otherwise: str | None = None) -> str:
+    """The id a removed key had in n8n, so the versions that name it work once they are deployed
+    again (ADR 0080), or a new one."""
+    row = await (
+        await conn.execute(
+            "SELECT key_id FROM orchestration.system_keys_removed WHERE system = %s", (system,)
+        )
+    ).fetchone()
+    return otherwise or key_id() if row is None else row["key_id"]
+
+
 def _points_to(row: Mapping[str, Any]) -> PointsTo:
     return PointsTo(row["address"], row["account"], row["account_name"])
 
@@ -1571,7 +1787,15 @@ def _in_n8n(record: Mapping[str, Any]) -> bool:
 
 
 def _by_id(records: Iterable[Mapping[str, Any]]) -> dict[str, MadeKey]:
-    return {r["id"]: made_key(r["system"], r["kind"], r["bound"]) for r in records}
+    return {
+        r["id"]: made_key(
+            r["system"],
+            r["kind"],
+            r["bound"],
+            r["address"] if r["source"] == "sign_in" else None,
+        )
+        for r in records
+    }
 
 
 def _vouched(record: Mapping[str, Any], credential: N8nCredential, home: str) -> bool:

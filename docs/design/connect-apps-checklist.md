@@ -14,6 +14,7 @@ This is the list for a person. It says what to set up at Atlassian, Microsoft, G
 | Confluence at atlassian.net | 1. Service account | 2. Sign-in app |
 | Confluence your company hosts | 3. Access token | |
 | Google Sheets | 4. Service account | 5. Sign-in app |
+| Jira your company hosts | 9. Personal access token | |
 | Microsoft Teams | Nothing. Notices and approvals already use Teams posts. | 6. Sign-in app, for n8n's own Teams block |
 | Outlook | 7. Mailbox app | 6. Sign-in app |
 | Salesforce | 8. App with a certificate | |
@@ -128,6 +129,21 @@ This is the list for a person. It says what to set up at Atlassian, Microsoft, G
 
 **Put in Settings, Systems, Salesforce:** the My Domain address, then "With a signed key", the client ID, the integration user's name, the private key from `salesforce.key`, and the date the certificate ends. Then delete both files.
 
+## 9. Jira your company hosts
+
+**Who:** whoever has the service user in that Jira. It needs Jira 8.14 or later. ADR 0079 says why.
+
+1. Ask the Jira admin for a user made for the platform. Let it see only the projects the team's workflows need, and change only what they change.
+2. Sign in as that user. Open the profile, then Personal Access Tokens, and make one named "AI Workflow Builder".
+3. Pick an end date. The form asks for it, and the platform warns an Admin before that day.
+4. Copy the token.
+
+**Put in Settings, Systems, Jira:** the address, the token and the day it ends.
+
+**Use another user for approved changes.** That one's token goes in the platform's settings, as `JIRA_API_TOKEN`. The form refuses it.
+
+**Ask NCS:** which version of Jira it is, whether tokens are allowed, and who can make the user.
+
 ## For NCS's network team
 
 platform-api and n8n call out to these addresses over https. No provider calls in to us.
@@ -138,6 +154,7 @@ platform-api and n8n call out to these addresses over https. No provider calls i
 | Microsoft | `login.microsoftonline.com`, `graph.microsoft.com` | `graph.microsoft.com` |
 | Google Sheets | `oauth2.googleapis.com`, `sheets.googleapis.com` | `oauth2.googleapis.com`, `sheets.googleapis.com` |
 | Salesforce | The company's My Domain address | The same |
+| Jira your company hosts | Its own address | The same |
 
 To sign in as a person, the Admin's browser must also reach the provider's sign-in page: `auth.atlassian.com`, `login.microsoftonline.com` or `accounts.google.com`.
 
@@ -149,6 +166,6 @@ CODESparks registers its own service accounts and apps the same way, under an ac
 
 ## Not checked yet
 
-We wrote the menu names from the providers' documents and have not walked through them with a real account. If a name differs, the provider's page is right. Fix this file. Only Confluence's form is drawn so far, so the words quoted from our forms for the other systems may change when each one is built.
+We wrote the menu names from the providers' documents and have not walked through them with a real account. If a name differs, the provider's page is right. Fix this file. Only Confluence's and Jira's forms are drawn so far, so the words quoted from our forms for the other systems may change when each one is built.
 
 Check first whether Atlassian takes `http://localhost:8080` as a redirect address. Salesforce matters less, because its first choice never uses one. Its own words ask for https or an app's own scheme.

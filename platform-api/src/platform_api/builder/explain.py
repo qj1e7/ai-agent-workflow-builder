@@ -159,6 +159,15 @@ class WorkflowExplained(WireModel):
     passed: list[ExplainCleared] = Field(description="Every other rule no block breaks.")
     approves: list[ExplainWrite] = Field(description="Who decides each write.")
     settings: list[ExplainSetting]
+    set_for_you: list[list[Segment]] = Field(
+        description="What the platform set on a block where nobody had, such as Confluence's "
+        "Site, a sentence each. The person sees it before Deploy to live, and the Approver "
+        "before deciding."
+    )
+    keys_not_checked: list[Segment] = Field(
+        description="One sentence naming each step that needs a key the platform can't check, or "
+        "empty. It only informs, and stops nothing."
+    )
     approval: str = Field(description="Whether its set-up needed an approval, in words to show.")
     needs_an_answer: int = Field(description="The questions left to answer.")
 
@@ -210,6 +219,8 @@ def view_of(
             )
             for s in report.settings
         ],
+        set_for_you=[segments(said) for said in report.set_for_you],
+        keys_not_checked=segments(report.keys_not_checked),
         approval=report.approval,
         needs_an_answer=report.needs_an_answer,
     )

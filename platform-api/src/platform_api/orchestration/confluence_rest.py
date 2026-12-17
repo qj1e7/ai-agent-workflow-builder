@@ -103,11 +103,6 @@ class SpaceFound:
 
 
 @dataclass(frozen=True)
-class SpaceReadOnly:
-    """The key's access lets it change nothing, so no space is asked about."""
-
-
-@dataclass(frozen=True)
 class SpaceNotAsked:
     """A Data Center space named by a number, which its REST API can't look up."""
 
@@ -158,7 +153,6 @@ type PageAccess = (
 )
 type SpaceAccess = (
     SpaceFound
-    | SpaceReadOnly
     | ConfluenceNotAsked
     | SpaceNotAsked
     | ConfluenceGone
@@ -346,6 +340,9 @@ class ConfluenceRest:
             and PAGE_ID.fullmatch(page_id)
             and isinstance(title := page.get("title"), str)
         ]
+
+    async def gives(self) -> None:
+        """A key's access isn't told anywhere, so only the system's answers say it."""
 
     async def page_access(self, page_id: str, *, timeout: float = CHECK_SECONDS) -> PageAccess:
         """Whether the page exists for the key, and whether the key may update it."""
@@ -548,22 +545,24 @@ class ConfluencePages:
         """For the live check, which asks as the account that makes a write. Nothing writes with a
         key that stays in platform-api."""
         match await self._written():
-            case ConfluenceRest() as rest, may_change:
-                answer = await rest.page_access(page_id, timeout=timeout)
-                if isinstance(answer, PageFound):
-                    return PageFound(answer.may_update and may_change)
-                return self._on_settings(answer, rest)
+            case ConfluenceRest() as rest:
+                return self._on_settings(await rest.page_access(page_id, timeout=timeout), rest)
             case not_asked:
                 return not_asked
 
     async def space_access(self, space: str, *, timeout: float = CHECK_SECONDS) -> SpaceAccess:
         match await self._written():
-            case ConfluenceRest(), False:
-                return SpaceReadOnly()
-            case ConfluenceRest() as rest, _:
+            case ConfluenceRest() as rest:
                 return self._on_settings(await rest.space_access(space, timeout=timeout), rest)
             case not_asked:
                 return not_asked
+
+    async def gives(self) -> frozenset[str] | None:
+        """What the sign-in n8n's own block writes with may do, in Atlassian's words. None when no
+        sign-in says."""
+        key = await self.key_now()
+        at = key.signs_in if isinstance(key, KeyInUse) else None
+        return None if at is None else at.gives
 
     def _on_settings[T](self, answer: T, rest: ConfluenceRest) -> T | ConfluenceKeyRefused:
         if isinstance(answer, ConfluenceKeyRefused):
@@ -572,17 +571,15 @@ class ConfluencePages:
 
     async def _written(
         self,
-    ) -> (
-        tuple[ConfluenceRest, bool] | ConfluenceNotAsked | ConfluenceKeyRefused | ConfluenceNoAnswer
-    ):
-        """The Confluence n8n's own block writes to, with whether its key may change anything."""
+    ) -> ConfluenceRest | ConfluenceNotAsked | ConfluenceKeyRefused | ConfluenceNoAnswer:
+        """The Confluence n8n's own block writes to."""
         match await self.key_now():
             case None:
                 if self._rest is None:
                     return ConfluenceNotAsked("not_connected")
-                return self._rest, True
-            case KeyInUse(signs_in=SignedInAt() as at) as key if self._vetted is not None:
-                return _rest_of(key, self._vetted), at.may_change
+                return self._rest
+            case KeyInUse(signs_in=SignedInAt()) as key if self._vetted is not None:
+                return _rest_of(key, self._vetted)
             case KeyUnusable(why="refused"):
                 return ConfluenceKeyRefused(on_settings=True)
             case KeyUnusable(why="no_answer"):

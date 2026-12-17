@@ -312,6 +312,7 @@ async def test_another_account_or_address_pauses_what_uses_it_and_a_new_token_or
         "address": WIKI,
         "account": USER["userKey"],
         "account_name": "Workflow reader",
+        "needs": [],
     }
     deployed = Described((place,), ())
 
@@ -587,7 +588,8 @@ async def test_a_certificate_the_platform_doesn_t_trust_is_said_as_such(sk: Lab)
     assert (tried.status_code, tried.json()["detail"]) == (
         503,
         "Confluence answered with a certificate the platform doesn’t trust, so the key wasn’t "
-        "sent. A certificate your company made itself can’t be used yet.",
+        "sent. If your company makes its own certificates, ask the team that runs the platform to "
+        "add them to COMPANY_CERTIFICATES in the platform’s settings.",
     )
 
 

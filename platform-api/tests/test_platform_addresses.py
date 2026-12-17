@@ -679,3 +679,11 @@ def test_private_system_hosts_names_each_host_by_name():
     assert platform_addresses(settings).private_hosts == {"db.devnet.example", "git.ncs"}
     with pytest.raises(ConfigError, match="PRIVATE_SYSTEM_HOSTS"):
         settings_from_env({**LOCAL_ENV, "PRIVATE_SYSTEM_HOSTS": "10.0.0.0/8"})
+
+
+@pytest.mark.parametrize("ours", ["n8n", "localhost"])
+def test_private_system_hosts_never_names_one_of_the_platforms_own_services(ours: str):
+    settings = settings_from_env({**LOCAL_ENV, "PRIVATE_SYSTEM_HOSTS": f"git.ncs,{ours}"})
+
+    with pytest.raises(ConfigError, match=f"names {ours}, one of the platform’s own services"):
+        platform_addresses(settings)

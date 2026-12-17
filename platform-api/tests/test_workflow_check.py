@@ -427,7 +427,7 @@ def test_our_step_turned_off_is_no_step_before_n8n_s_blocks() -> None:
         ("n8n-nodes-base.httpRequest", "can_run"),
         ("n8n-nodes-base.code", "can_run"),
         ("n8n-nodes-base.webhook", "can_run"),
-        ("n8n-nodes-base.jira", "can_run"),
+        ("n8n-nodes-base.jira", "cant_run"),
         ("wab.read", "cant_run"),
         ("", "cant_run"),
     ],
@@ -435,7 +435,8 @@ def test_our_step_turned_off_is_no_step_before_n8n_s_blocks() -> None:
 def test_a_block_the_checker_can_t_describe_runs_and_one_n8n_never_loads_stops(
     block_type: str, graded_as: str
 ) -> None:
-    """ADR 0061, section 5: every block n8n loads works, HTTP Request and Code included."""
+    """ADR 0061, section 5: every block n8n loads works, HTTP Request and Code included, and one
+    for a system nobody added stops."""
     assert graded(with_block(release_check(), block_type)) == graded_as
 
 
@@ -1098,6 +1099,12 @@ def test_a_block_n8n_loads_but_the_platform_has_not_classed_needs_a_fix_that_run
     ]
 
 
+NO_KEY_FOR_OLD = {
+    "“Old” does not use the platform’s key.",
+    "“Old” has no key: the platform has none for it.",
+}
+
+
 @pytest.mark.parametrize(
     ("block_type", "version"),
     [
@@ -1110,7 +1117,8 @@ def test_an_older_version_of_a_system_block_is_off_and_runs_anyway(
     block_type: str, version: float
 ) -> None:
     document = with_block(release_notice(), block_type, "Old", "Newer?", version)
-    assert notice_findings(document) == [
+    off = [f for f in notice_findings(document) if f[0] not in NO_KEY_FOR_OLD]
+    assert off == [
         (
             f"“Old” uses version {version:g} of the {plain(block_type)} block, "
             "which nobody here has checked.",
@@ -1308,7 +1316,8 @@ def test_every_host_n8n_lets_past_its_ssrf_protection_by_name_is_one_no_block_ma
         host.strip()
         for line in compose.splitlines()
         if "N8N_SSRF_ALLOWED_HOSTNAMES:" in line
-        for host in line.split(":", 1)[1].split(",")
+        # The list PRIVATE_SYSTEM_HOSTS adds names the team's systems, which blocks do call.
+        for host in line.split(":", 1)[1].split("${PRIVATE_SYSTEM_HOSTS")[0].split(",")
     }
     assert allowed, "compose names the hosts n8n lets through"
     for host in allowed:

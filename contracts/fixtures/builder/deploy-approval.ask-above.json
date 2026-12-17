@@ -3,7 +3,7 @@
   "drafted_id": "dw_01JDRAFTRELEASE",
   "revision": 2,
   "name": "Resolve old incidents",
-  "digest": "e8eef2af71e36436b1f5958fa280c3d0e45c7f8222a40942b55231144bb602b1",
+  "digest": "b2a1e1e64f5c4823655241c11979a81cd26cabbe976f5c425af1837153a27100",
   "approval": {
     "approval_id": "apr_01JDRAFTRELEASE",
     "link": "/deploy-approvals/apr_01JDRAFTRELEASE",
@@ -423,6 +423,8 @@
         "said": "From your words"
       }
     ],
+    "set_for_you": [],
+    "keys_not_checked": [],
     "approval": "It goes live only through Deploy to live.",
     "needs_an_answer": 0
   },

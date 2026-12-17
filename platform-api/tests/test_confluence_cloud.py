@@ -323,8 +323,7 @@ async def test_a_site_id_that_is_no_id_never_goes_into_an_address(
         ("write:page:confluence", "Can read pages and spaces, and add or edit a page."),
         (
             "delete:page:confluence",
-            "Can read pages and spaces. Atlassian also gave it delete:page:confluence, which no "
-            "workflow needs.",
+            "Can read pages and spaces. Atlassian also gave it delete:page:confluence.",
         ),
     ],
 )

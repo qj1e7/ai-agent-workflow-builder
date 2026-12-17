@@ -61,6 +61,18 @@ function renderOpenCard(system: SystemOut, form: SystemFormOut): string {
 
 const cardOf = (html: string, id: string) => new RegExp(`<article[^>]*data-system="${id}"[\\s\\S]*?</article>`).exec(html)?.[0] ?? ''
 describe('the Systems tab', () => {
+  it('puts Remove key last on a card for an Admin, and on no card for anyone else', () => {
+    const card = cardOf(render({ systems: withSystem('jira', { from_settings: false }) }), 'jira')
+    expect(buttonsIn(card).at(-1)).toBe('Remove key for Jira')
+    expect(render({ me: CAROL, systems: CAROL_SYSTEMS })).not.toContain('Remove key')
+  })
+
+  it('says why a key from the platform’s settings can’t be removed, with no button', () => {
+    const card = cardOf(render({ systems: withSystem('jira', { from_settings: true }) }), 'jira')
+    expect(card).not.toContain('Remove key')
+    expect(text(card)).toContain('Its key is set in the platform’s settings, so it can’t be removed here.')
+  })
+
   it('says on Confluence’s card what only our Read block can do with it, and each line to know about its token', () => {
     const wiki = confluenceSaved.system as SystemOut
     const card = text(cardOf(render({ systems: { ...ALICE_SYSTEMS, added: [wiki] } }), 'confluence'))
@@ -82,6 +94,12 @@ describe('the Systems tab', () => {
     const card = cardOf(render({ systems: { ...ALICE_SYSTEMS, added: [wiki] } }), 'confluence')
     expect(text(card)).toContain(words)
     expect(card.includes('callout')).toBe(key_ends_soon)
+  })
+
+  it('warns of each company certificate that ends, and shows nothing while none does', () => {
+    const warning = 'The company certificate CN=NCS Root ends on 1 Jan 2027.'
+    expect(text(render({ systems: { ...ALICE_SYSTEMS, certificate_warnings: [warning] } }))).toContain(warning)
+    expect(text(render({ systems: ALICE_SYSTEMS }))).not.toContain('company certificate')
   })
 
   it('says on Google Sheets’ card which account it signs in as, and each line to know about its key', () => {
@@ -149,7 +167,7 @@ describe('the Systems tab', () => {
     const card = cardOf(broken, 'zendesk')
     expect(text(card)).toContain('Zendesk didn’t accept it. n8n said: Couldn’t connect with these settings')
     expect(card).toMatch(/data-tone="bad"/)
-    expect(buttonsIn(card)).toEqual(['Check now for Zendesk', 'Fix Zendesk'])
+    expect(buttonsIn(card)).toEqual(['Check now for Zendesk', 'Fix Zendesk', 'Remove key for Zendesk'])
     expect(text(html)).not.toContain('Fix Zendesk')
   })
 
@@ -180,20 +198,20 @@ describe('the Systems tab', () => {
     expect(text(card)).toContain('Working')
     expect(text(card)).toContain('The check only reads, so it can’t say if this key may also make changes.')
     expect(card).not.toMatch(/callout/)
-    expect(buttonsIn(card)).toEqual(['Check now for PagerDuty', 'Update PagerDuty'])
+    expect(buttonsIn(card)).toEqual(['Check now for PagerDuty', 'Update PagerDuty', 'Remove key for PagerDuty'])
   })
 
   it('offers an Admin Add a system, Check now and Update on each card, and says who can change what', () => {
     expect(buttonsIn(html)).toContain('Add a system')
     expect(buttonsIn(html).filter((b) => b.startsWith('Check now'))).toEqual(['Check now for Jira', 'Check now for Slack', 'Check now for Zendesk', 'Check now for PagerDuty'])
     expect(buttonsIn(html).filter((b) => b.startsWith('Update'))).toEqual(['Update Jira', 'Update Slack', 'Update Zendesk', 'Update PagerDuty'])
-    expect(text(html)).toContain('Any Admin can add, update or fix a system. Nobody sees a key after it is saved.')
+    expect(text(html)).toContain('Any Admin can add, update, fix or remove a system. Nobody sees a key after it is saved.')
   })
 
   it('is read only for an Operator who is not an Admin, with no Check now, since a check calls out to the system', () => {
     const forCarol = render({ me: CAROL, systems: CAROL_SYSTEMS })
     expect(buttonsIn(forCarol)).toEqual([])
-    expect(text(forCarol)).toContain('Everyone can see if a system works. Admins add, update and fix them.')
+    expect(text(forCarol)).toContain('Everyone can see if a system works. Admins add, update, fix and remove them.')
     expect(forCarol).not.toMatch(/disabled=""|aria-disabled="true"/)
     expect(forCarol).not.toContain('<input')
   })

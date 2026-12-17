@@ -653,8 +653,8 @@ class Store:
         try:
             await uow.conn.execute(
                 "INSERT INTO orchestration.approval_decisions (approval_id, step_index, "
-                "decided_by, verdict, seen_digest, decided_at, reason) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                "decided_by, verdict, seen_digest, decided_at, reason, answered_in) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     decision.approval_id,
                     decision.step_index,
@@ -663,6 +663,7 @@ class Store:
                     decision.seen_digest,
                     decision.at,
                     decision.reason,
+                    decision.answered_in,
                 ),
             )
         except psycopg.errors.UniqueViolation as error:
@@ -682,7 +683,8 @@ class Store:
         rows = await (
             await uow.conn.execute(
                 "SELECT approval_id, step_index, decided_by, verdict, seen_digest, decided_at, "
-                "reason FROM orchestration.approval_decisions WHERE approval_id = ANY(%s) "
+                "reason, answered_in FROM orchestration.approval_decisions "
+                "WHERE approval_id = ANY(%s) "
                 "ORDER BY approval_id, step_index",
                 (list(approval_ids),),
             )
@@ -697,6 +699,7 @@ class Store:
                 Digest(row["seen_digest"]),
                 row["decided_at"],
                 row["reason"],
+                row["answered_in"],
             )
             decisions[decision.approval_id] = (*decisions.get(decision.approval_id, ()), decision)
         return decisions
@@ -709,7 +712,7 @@ class Store:
         rows = await (
             await uow.conn.execute(
                 "SELECT d.approval_id, d.step_index, d.decided_by, d.verdict, d.seen_digest, "
-                "d.decided_at, d.reason, a.run_id, count(*) OVER () AS total "
+                "d.decided_at, d.reason, d.answered_in, a.run_id, count(*) OVER () AS total "
                 "FROM orchestration.approval_decisions d "
                 "JOIN orchestration.approval_requests a ON a.approval_id = d.approval_id "
                 "WHERE d.decided_by = %s AND (%s::text IS NULL OR d.verdict = %s) "
@@ -728,6 +731,7 @@ class Store:
                     Digest(row["seen_digest"]),
                     row["decided_at"],
                     row["reason"],
+                    row["answered_in"],
                 ),
             )
             for row in rows

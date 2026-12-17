@@ -17,10 +17,12 @@ from dataclasses import dataclass
 from typing import Any, Final, cast
 
 from platform_api.orchestration.node_classes import On
+from platform_api.orchestration.signed_in_sites import site_by_us, site_set
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     CONFLUENCE_CLOUD,
     Form,
+    SystemId,
     kept_from,
     sign_in_of,
 )
@@ -43,6 +45,8 @@ class MadeKey:
     shared: bool = False
     """Many products share its type (`Form.shared`). Their blocks in n8n ignore the allowed
     domains, so `bound` doesn't hold it to its own system (ADR 0078, section 2, point 3)."""
+    site: str | None = None
+    """The one site a sign-in's key is for, as Settings, Systems names it (ADR 0071, section 5)."""
 
     def goes_to(self, node_type: str) -> bool:
         """A key goes to a block outside its own system's only when it is bound (the Fable review
@@ -57,11 +61,11 @@ def name_in_n8n(system: str) -> str:
     return system if found is None else found.name
 
 
-def made_key(system: str, kind: str, bound: bool) -> MadeKey:
+def made_key(system: str, kind: str, bound: bool, site: str | None = None) -> MadeKey:
     found = CATALOGUE.get(cast(Any, system))
     blocks = frozenset(() if found is None else found.blocks)
     shared = found is not None and isinstance(found.setup, Form) and found.setup.shared
-    return MadeKey(kind, name_in_n8n(system), blocks, bound, shared)
+    return MadeKey(kind, name_in_n8n(system), blocks, bound, shared, site)
 
 
 @dataclass(frozen=True)
@@ -125,7 +129,8 @@ KEY_FOR_TYPE: Mapping[str, KeySpec] = {spec.node_type: spec for spec in KEYS.val
 class Picks:
     """Which of n8n's credential types a block may take, and the parameter that picks one."""
 
-    parameter: str
+    parameter: str | None
+    """None for a block with one way to sign in, as n8n's Postgres."""
     default: str | None
     """n8n's default for it, or None when that differs between the block's versions."""
     by_kind: Mapping[str, str]
@@ -142,6 +147,32 @@ _BY_FORM: Final[Mapping[str, Picks]] = {
 }
 
 
+_AUTHENTICATION: Final[Mapping[SystemId, tuple[str, str | None]]] = {
+    "gitlab": ("accessToken", "accessToken"),
+    "servicenow": ("basicAuth", "oAuth2"),
+    "zendesk": ("apiToken", "apiToken"),
+    "notion": ("apiKey", "apiKey"),
+    "airtable": ("airtableTokenApi", None),
+    "pagerduty": ("apiToken", "apiToken"),
+    "hubspot": ("appToken", "apiKey"),
+    "linear": ("apiToken", "apiToken"),
+    "asana": ("accessToken", "accessToken"),
+    "trello": ("apiKey", "apiKey"),
+    "sentry": ("accessTokenServer", "accessToken"),
+}
+"""For each system whose key an Admin adds, what its block's `authentication` holds to take that
+key, then n8n's default, as n8n 2.42.6 describes the block. Without it a step got no key, since a
+drafter's plan has no place to name one, and then failed in its run."""
+_BY_SYSTEM: Final[Mapping[str, Picks]] = {
+    block: Picks("authentication", _AUTHENTICATION[id_][1], {form.kind: _AUTHENTICATION[id_][0]})
+    if id_ in _AUTHENTICATION
+    else Picks(None, None, {form.kind: ""})
+    for id_, system in CATALOGUE.items()
+    if isinstance(form := system.setup, Form)
+    for block in system.blocks
+}
+
+
 _BY_SIGN_IN: Final[Mapping[str, Picks]] = dict.fromkeys(
     ("n8n-nodes-base.confluence", "n8n-nodes-base.confluenceTool"),
     Picks("authentication", None, {CONFLUENCE_CLOUD.kind: "cloudOAuth2"}),
@@ -149,11 +180,16 @@ _BY_SIGN_IN: Final[Mapping[str, Picks]] = dict.fromkeys(
 """n8n's own blocks that use the key a sign-in lends their system (ADR 0071)."""
 
 
+_JIRA_TOO: Final = frozenset({"n8n-nodes-base.jiraTool", "n8n-nodes-base.jiraTrigger"})
+"""n8n's other Jira blocks, which take the same two keys (ADR 0079, section 3). Only `attach_keys`
+reads it: what the safety checker asks of these blocks is as it was."""
+
+
 def picks_of(node_type: str) -> Picks | None:
     spec = KEY_FOR_TYPE.get(node_type)
     if spec is not None:
         return Picks(spec.picks, spec.picked, spec.by_kind)
-    return _BY_FORM.get(node_type) or _BY_SIGN_IN.get(node_type)
+    return _BY_FORM.get(node_type) or _BY_SIGN_IN.get(node_type) or _BY_SYSTEM.get(node_type)
 
 
 def signs_in_another_way(node: Mapping[str, Any]) -> str | None:
@@ -205,7 +241,7 @@ def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dic
     attached: dict[str, Any] = deepcopy(dict(document))
     for node in cast(list[dict[str, Any]], attached.get("nodes") or []):
         node_type = str(node.get("type"))
-        picks = picks_of(node_type)
+        picks = picks_of(KEYS["jira"].node_type if node_type in _JIRA_TOO else node_type)
         named = cast(Mapping[str, Any], node.get("credentials") or {})
         takes = list(picks.by_kind) if picks is not None else list(named)
         kind = next((k for k in takes if k in by_kind and by_kind[k][1].goes_to(node_type)), None)
@@ -214,7 +250,7 @@ def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dic
             continue
         key_id, key = by_kind[kind]
         node["credentials"] = {kind: {"id": key_id, "name": key.name}}
-        if picks is None:
+        if picks is None or picks.parameter is None:
             continue
         # Safe to change without a finding: it picks only which credential type the block asks
         # for, such as Jira Cloud or Data Center, or a Google service account. What the block
@@ -222,6 +258,10 @@ def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dic
         parameters = node.setdefault("parameters", {})
         if parameters.get(picks.parameter, picks.default) != picks.by_kind[kind]:
             parameters[picks.parameter] = picks.by_kind[kind]
+        if key.site is not None and site_set(parameters) is None:
+            # n8n takes a block with no Site to the one site its key reaches, and stops when there
+            # are more. Written out, it is the site on the card (`signed_in_sites`).
+            parameters["site"] = site_by_us(key.site)
     return attached
 
 

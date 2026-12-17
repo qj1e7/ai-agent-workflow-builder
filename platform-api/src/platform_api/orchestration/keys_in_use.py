@@ -51,8 +51,8 @@ class KeyRefusals(Protocol):
 class SignedInAt:
     api: str
     """Where the system is called with the token. Its address only names the site (ADR 0071)."""
-    may_change: bool
-    """The access the provider gave lets it change something."""
+    gives: frozenset[str]
+    """The access the provider gave, in its own words."""
 
 
 @dataclass(frozen=True)

@@ -319,6 +319,12 @@ jobs:
         working-directory: platform-api
         run: uv run python ../scripts/google-sheets-key/check.py
 
+      # ADR 0071, section 9, on the same image. n8n's GitLab and Jira blocks run against stand-ins
+      # whose certificates come from an authority made up at the start.
+      - name: n8n trusts a company's own certificates on top of the public ones, and checks every one
+        working-directory: platform-api
+        run: uv run python ../scripts/company-certificates/check.py
+
       # The drafter's knowledge tools (ADR 0060) describe the blocks and versions in the catalogue
       # above, so a mismatch fails here, not in a draft.
       - name: n8n-mcp's database holds the blocks and versions of our n8n
@@ -562,7 +568,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.live_grep != '' && '["grep"]' || '["rest-1", "rest-2", "rest-3", "fit-1", "fit-2"]') }}
+        part: ${{ fromJSON(inputs.live_grep != '' && '["grep"]' || '["rest-1", "rest-2", "rest-3", "fit-1", "fit-2", "sandbox"]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -576,6 +582,8 @@ jobs:
           LIVE_GREP: ${{ inputs.live_grep }}
           LIVE_PART: ${{ matrix.part != 'grep' && matrix.part || '' }}
           E2E_SUITES: ui
+          # The tests of Open in n8n need a sandbox n8n, which LIVE_PART=sandbox starts by itself.
+          E2E_SIMULATION: ${{ contains(inputs.live_grep, 'n8n') && 'on' || '' }}
         run: scripts/e2e.sh
 
       - name: Keep the stack and test logs

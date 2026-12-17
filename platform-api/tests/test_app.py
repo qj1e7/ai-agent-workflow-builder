@@ -189,6 +189,7 @@ ROUTES = {
     ("GET", "/api/v1/settings/systems/{system}/form"),
     ("PUT", "/api/v1/settings/systems/{system}"),
     ("POST", "/api/v1/settings/systems/{system}/check"),
+    ("POST", "/api/v1/settings/systems/{system}/remove"),
     ("GET", "/api/v1/people"),
     ("POST", "/api/v1/people"),
     ("PUT", "/api/v1/people/{person_id}/operator"),

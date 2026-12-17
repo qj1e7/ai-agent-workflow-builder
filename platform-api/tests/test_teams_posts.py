@@ -611,7 +611,7 @@ async def test_the_upgrade_puts_the_flow_in_use_beside_each_record_once_and_paus
     assert row is not None
     [kept] = row["systems"]
     assert (kept["address"], kept["first"]["mark"]) == (HOST, mark_of(flow(A)).mark)
-    assert await DeployTellRecords(db).would_pause(mark_of(flow(A))) == 0
+    assert await DeployTellRecords(db).would_pause(mark_of(flow(A))) == []
 
 
 async def _w_names_no_flow(postgres: PostgresUrls, pressed: datetime) -> None:
@@ -629,12 +629,14 @@ async def _save_z_pauses_w_by(p: Posts, db: Database, before: str) -> None:
             "UPDATE orchestration.teams_test_posts SET at = at - interval '61 seconds'"
         )
     asked = await p.setup.save("tell", z, ALICE)
-    assert asked == AskFirst("This pauses 1 live workflow until each is deployed again.")
+    assert asked == AskFirst("This pauses uc_w until it is deployed again.")
     saved = await p.setup.save("tell", replace(z, confirm=True), ALICE)
     assert isinstance(saved, Saved) and saved.paused == 1
     [w] = await _places(db, "uc_w")
     assert (w["address"], w["first"]["mark"]) == (TELL_NONE, mark_of(flow(before)).mark)
-    assert await DeployTellRecords(db).would_pause(mark_of(flow(C))) == 1, "the sweep pauses W"
+    assert await DeployTellRecords(db).would_pause(mark_of(flow(C))) == ["uc_w"], (
+        "the sweep pauses W"
+    )
 
 
 async def test_a_flow_the_deploy_set_after_the_upgrade_is_kept_so_a_saved_one_pauses(

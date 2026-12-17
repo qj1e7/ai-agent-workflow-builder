@@ -5,8 +5,9 @@ import { useLatch } from '../../api/latch'
 import type { MoveOut, SignsInOut, SystemOut } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { openPendingTab } from '../../ui/newTab'
+import { AsksFirst } from './AsksFirst'
 import { AlertMark } from './marks'
-import { movesWords, pausesWords, saidNoWords, signIn, TOO_LATE_WORDS } from './signIn'
+import { type Access, saidNoWords, signIn, TOO_LATE_WORDS } from './signIn'
 import { askingWords, saveFailWords, sketchWhen, VAULT_WORDS } from './systems'
 import styles from './Settings.module.css'
 import own from './SystemForm.module.css'
@@ -24,6 +25,8 @@ interface ViewProps {
   readonly step: SignInStep
   readonly problem: string | null
   readonly now: Date
+  readonly access: Access
+  readonly onAccess: (access: Access) => void
   readonly onSaveApp: (clientId: string, clientSecret: string) => void
   readonly onChangeApp: () => void
   readonly onStart: () => void
@@ -66,7 +69,29 @@ function AppForm({ way, busy, onSave }: { way: SignsInOut; busy: boolean; onSave
   )
 }
 
-export function SigningInView({ way, systemName, step, problem, now, onSaveApp, onChangeApp, onStart, onStop, onKeep, onMove }: ViewProps) {
+const ACCESS: readonly { readonly access: Access; readonly label: string; readonly about: string }[] = [
+  { access: 'read', label: 'Read', about: 'Read pages and spaces.' },
+  { access: 'read_and_change', label: 'Read and change', about: 'Also add and edit pages.' },
+]
+
+function AccessChoice({ access, onAccess }: Pick<ViewProps, 'access' | 'onAccess'>) {
+  const base = useId()
+  return (
+    <fieldset className={`${own['fields']} ${own['ways']}`}>
+      <legend>What workflows may do</legend>
+      {ACCESS.map((one) => (
+        <label key={one.access} className={own['check']}>
+          <input type="radio" name={base} checked={one.access === access} onChange={() => onAccess(one.access)} />
+          <span>
+            {one.label} <span className={styles['small']}>{one.about}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
+export function SigningInView({ way, systemName, step, problem, now, access, onAccess, onSaveApp, onChangeApp, onStart, onStop, onKeep, onMove }: ViewProps) {
   const said = problem ? (
     <p className={own['callout']} role="alert">
       <AlertMark />
@@ -85,6 +110,7 @@ export function SigningInView({ way, systemName, step, problem, now, onSaveApp, 
       return (
         <>
           {said}
+          <AccessChoice access={access} onAccess={onAccess} />
           <div className={styles['buttons']}>
             <Button small variant="primary" onClick={onStart}>
               Sign in with {way.name}
@@ -118,23 +144,10 @@ export function SigningInView({ way, systemName, step, problem, now, onSaveApp, 
       return <span className={own['running']}>{askingWords(systemName)}</span>
     case 'asks':
       return (
-        <div role="group" aria-label={`Change who ${systemName} signs in as`} className={own['body']}>
+        <>
           {said}
-          <p className={own['callout']}>
-            <AlertMark />
-            <span>
-              {movesWords(step.moves)} {pausesWords(step.moves.pauses)}
-            </span>
-          </p>
-          <div className={styles['buttons']}>
-            <Button small onClick={onKeep}>
-              Keep the old one
-            </Button>
-            <Button small variant="primary" loading={step.busy} onClick={onMove}>
-              Use {step.moves.account}
-            </Button>
-          </div>
-        </div>
+          <AsksFirst systemName={systemName} moves={step.moves} busy={step.busy} onKeep={onKeep} onYes={onMove} />
+        </>
       )
   }
 }
@@ -153,6 +166,7 @@ export function SigningIn({ way, systemName, address, onSaved }: Props) {
   const latch = useLatch()
   const [step, setStep] = useState<SignInStep>(way.app_set_by ? { at: 'ready' } : { at: 'app', busy: false })
   const [problem, setProblem] = useState<string | null>(null)
+  const [access, setAccess] = useState<Access>(way.may_change ? 'read_and_change' : 'read')
   const ending = useRef<() => void>(() => undefined)
   useEffect(() => () => ending.current(), [])
 
@@ -194,6 +208,7 @@ export function SigningIn({ way, systemName, address, onSaved }: Props) {
         calls,
         provider: way.provider,
         address,
+        access,
         tab: openPendingTab(),
         stop: stop.signal,
         onWaiting: (page) => setStep({ at: 'waiting', page }),
@@ -225,6 +240,8 @@ export function SigningIn({ way, systemName, address, onSaved }: Props) {
       step={step}
       problem={problem}
       now={new Date()}
+      access={access}
+      onAccess={setAccess}
       onSaveApp={saveApp}
       onChangeApp={() => setStep({ at: 'app', busy: false })}
       onStart={start}

@@ -40,6 +40,7 @@ from platform_api.builder.fixes import STALE, Fixes, FixSettings
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.key_sweep import KeySweep
 from platform_api.builder.live_check_rows import LiveCheckRows
+from platform_api.builder.live_uses import DeployUses
 from platform_api.builder.models import UseCaseView
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.n8n_view import InN8nViews
@@ -59,7 +60,7 @@ from platform_api.builder.service import (
 from platform_api.builder.simulations import Simulations
 from platform_api.builder.stopped_reads import StoppedReads
 from platform_api.builder.team_defaults import TeamDefaults
-from platform_api.builder.tell_records import DeployTellRecords, would_pause_at
+from platform_api.builder.tell_records import DeployTellRecords
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
 from platform_api.builder.what_changed_reads import WhatChangedSince
@@ -665,16 +666,15 @@ async def system_keys_of(
             () if settings.confluence.base_url is None else ("confluence",)
         ),
         time_zone=settings.team_time_zone,
+        uses=DeployUses(db),
+        company_certificates=settings.company_certificates,
     )
 
 
 def sign_in_attempts_for(
     settings: Settings, db: Database, keys: PlatformKeys, box: KeyBox | None, people: People
 ) -> SignInAttempts:
-    async def would_pause(said: str, address: str, account: str) -> int:
-        return await would_pause_at(db, SystemPlace(said, address, account))
-
-    return SignInAttempts(db, keys, box, people, settings.auth.public_base_url, would_pause)
+    return SignInAttempts(db, keys, box, people, settings.auth.public_base_url, DeployUses(db))
 
 
 @dataclass(frozen=True)
@@ -689,9 +689,13 @@ class SystemsHeld:
 
     async def held(self) -> Mapping[str, SystemPlace]:
         held = dict(self.settings_hold)
-        names = await self.keys.account_names()
+        names, access = await self.keys.account_names(), await self.keys.access()
         for said, (address, account) in (await self.keys.places()).items():
-            held[said] = SystemPlace(said, address, account, account_name=names.get(said))
+            held[said] = SystemPlace(
+                said, address, account, account_name=names.get(said), gives=access.get(said)
+            )
+        for said, removals in (await self.keys.removals()).items():
+            held[said] = replace(held.get(said, SystemPlace(said, None, None)), removals=removals)
         return held
 
     async def renewals(self) -> Mapping[str, Renewal]:

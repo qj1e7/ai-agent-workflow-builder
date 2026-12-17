@@ -27,5 +27,7 @@
     ],
     "ours_only": false
   },
-  "test": "passed"
+  "test": "passed",
+  "moves": null,
+  "yes": null
 }

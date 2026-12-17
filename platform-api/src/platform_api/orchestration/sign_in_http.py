@@ -2,17 +2,17 @@
 while signing in isn't offered each route answers as if it weren't there."""
 
 from datetime import datetime
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import Field
 
 from platform_api.auth import SETTINGS_EDITORS_ONLY, SettingsEditor
+from platform_api.orchestration.asks_first import AsksFirst
 from platform_api.orchestration.key_tests import NotPassed, TryLater
 from platform_api.orchestration.sign_in_attempts import (
     PROVIDERS,
     AppNow,
-    AsksToMove,
     CantUse,
     Connected,
     Provider,
@@ -23,7 +23,9 @@ from platform_api.orchestration.system_catalogue import Refused
 from platform_api.orchestration.system_keys import CantKeep, NotAnAdmin
 from platform_api.orchestration.systems_http import (
     CurrentSystemKeys,
+    MoveOut,
     SystemOut,
+    move_out,
     offered_attempts,
     system_out,
 )
@@ -71,6 +73,10 @@ class SignInAppOut(WireModel):
 
 class StartIn(WireIn):
     address: str = Field(max_length=2000, description="The site to use, as the Admin typed it.")
+    access: Literal["read", "read_and_change"] = Field(
+        default="read",
+        description="What the Admin picked for workflows to do. The provider is asked for no more.",
+    )
 
 
 class StartedOut(WireModel):
@@ -88,21 +94,11 @@ class AttemptIn(WireIn):
     state: State
 
 
-class MoveOut(WireModel):
-    address: str
-    account: str
-    was_address: str | None
-    was_account: str | None
-    pauses: int = Field(
-        description="How many live workflows pause until deployed again, if the Admin agrees."
-    )
-
-
 class FinishedOut(WireModel):
     system: SystemOut | None = Field(description="The system, once the sign-in is in use.")
     moves: MoveOut | None = Field(
         description="Asked first, with nothing changed yet: the sign-in is for another address or "
-        "account than the system has now."
+        "account than the system has now, or it may do less."
     )
 
 
@@ -135,7 +131,9 @@ async def start(
     attempts: CurrentAttempts,
     provider: CurrentProvider,
 ) -> StartedOut:
-    match await attempts.start(provider, body.address, principal):
+    match await attempts.start(
+        provider, body.address, principal, may_change=body.access == "read_and_change"
+    ):
         case Started(address):
             return StartedOut(address=address)
         case refusal:
@@ -185,24 +183,15 @@ type _Refusal = Refused | NotAnAdmin | CantKeep | CantUse | NotPassed | TryLater
 
 
 async def _finished(
-    found: Connected | AsksToMove | _Refusal, keys: CurrentSystemKeys
+    found: Connected | AsksFirst | _Refusal, keys: CurrentSystemKeys
 ) -> FinishedOut:
     match found:
         case Connected(system):
             row = await keys.row(system)
             assert row is not None
             return FinishedOut(system=system_out(row), moves=None)
-        case AsksToMove():
-            return FinishedOut(
-                system=None,
-                moves=MoveOut(
-                    address=found.address,
-                    account=found.account,
-                    was_address=found.was_address,
-                    was_account=found.was_account,
-                    pauses=found.pauses,
-                ),
-            )
+        case AsksFirst() as asks:
+            return FinishedOut(system=None, moves=move_out(asks))
         case refusal:
             raise _refused(refusal)
 

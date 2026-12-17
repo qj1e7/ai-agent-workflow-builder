@@ -58,6 +58,7 @@ from platform_api.orchestration.settings_http import (
 )
 from platform_api.orchestration.sign_in_attempts import PROVIDERS, AppNow
 from platform_api.orchestration.sign_in_http import FinishedOut, MoveOut
+from platform_api.orchestration.sign_ins import READS, can
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     CONFLUENCE_CLOUD,
@@ -359,6 +360,34 @@ DESCRIBED: dict[str, dict[str, object]] = {
             {"displayName": "SSH Tunnel", "name": "sshTunnel", "type": "boolean", "default": False},
         ],
     },
+    "jiraSoftwareCloudApi": {
+        "name": "jiraSoftwareCloudApi",
+        "properties": [
+            {"displayName": "Email", "name": "email", "type": "string", "default": ""},
+            {"displayName": "API Token", "name": "apiToken", "type": "string", "default": ""}
+            | SECRET,
+            {
+                "displayName": "Domain",
+                "name": "domain",
+                "type": "string",
+                "default": "",
+                "placeholder": "https://example.atlassian.net",
+            },
+        ],
+    },
+    "jiraSoftwareServerPatApi": {
+        "name": "jiraSoftwareServerPatApi",
+        "properties": [
+            {
+                "displayName": "Personal Access Token",
+                "name": "personalAccessToken",
+                "type": "string",
+                "default": "",
+            }
+            | SECRET,
+            {"displayName": "Domain", "name": "domain", "type": "string", "default": ""},
+        ],
+    },
     "pagerDutyApi": {
         "name": "pagerDutyApi",
         "properties": [
@@ -367,7 +396,7 @@ DESCRIBED: dict[str, dict[str, object]] = {
         ],
     },
 }
-"""n8n 2.42.6's own descriptions of four types, in short."""
+"""n8n 2.42.6's own descriptions of six types, in short."""
 
 
 def system_form(system: SystemId) -> SystemForm:
@@ -435,6 +464,15 @@ SIGNING_IN_FORM = with_signing_in(
     PROVIDERS["atlassian"],
     "http://localhost:8080/connect/atlassian",
     AppNow("Alice", TURNED_ON),
+    may_change=False,
+)
+MOVES_CONFLUENCE = MoveOut(
+    address="https://codesparks.atlassian.net",
+    account="Support bot",
+    was_address="https://codesparks.atlassian.net",
+    was_account="Workflow builder",
+    less=None,
+    pauses=["Release notes page", "Weekly support summary"],
 )
 CONFLUENCE_CLOUD_ROW = system_row(
     "confluence",
@@ -477,6 +515,7 @@ def systems_view(principal: Principal) -> SystemsView:
         ],
         you_can_change=may_change_settings(principal.roles),
         approved_changes=approved_changes_out(APPROVED_CHANGES),
+        certificate_warnings=[],
     )
 
 
@@ -579,40 +618,64 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/team-default.number.in.json": TeamDefaultIn(value="25"),
         "settings/systems.alice.json": systems_view(ALICE),
         "settings/systems.carol.json": systems_view(CAROL),
-        "settings/system.form.zendesk.json": form_out(system_form("zendesk")),
+        "settings/system.form.zendesk.json": form_out(
+            system_form("zendesk"), ["Ticket summary", "Weekly support summary"]
+        ),
         "settings/system.form.postgres.json": form_out(system_form("postgres")),
         "settings/system.form.confluence.json": form_out(system_form("confluence")),
         "settings/system.form.confluence-signing-in.json": SIGNING_IN_FORM,
+        "settings/system.form.jira.json": form_out(system_form("jira")),
         "settings/sign-in.moves.json": FinishedOut(
             system=None,
-            moves=MoveOut(
-                address="https://codesparks.atlassian.net",
-                account="Support bot",
-                was_address="https://codesparks.atlassian.net",
-                was_account="Workflow builder",
-                pauses=2,
+            moves=MOVES_CONFLUENCE,
+        ),
+        "settings/sign-in.less.json": FinishedOut(
+            system=None,
+            moves=MOVES_CONFLUENCE.model_copy(
+                update={
+                    "was_account": "Support bot",
+                    "less": can(READS),
+                    "pauses": ["Weekly support summary"],
+                }
             ),
+        ),
+        "settings/system.saved.asks.json": SystemSavedOut(
+            system=None,
+            test=None,
+            moves=MoveOut(
+                address="https://jira.codesparks.example",
+                account="svc-workflows",
+                was_address="https://jira.codesparks.example",
+                was_account="ops",
+                less=None,
+                pauses=["React release check"],
+            ),
+            yes="a-made-up-mark",
         ),
         "settings/system.form.sheets.json": form_out(system_form("sheets")),
         "settings/system.form.pagerduty.json": form_out(system_form("pagerduty")),
         "settings/system.in.json": SystemIn(
             fields={"subdomain": "codesparks", "email": "ops@codesparks.example", "apiToken": "…"}
         ),
-        "settings/system.saved.json": SystemSavedOut(system=system_out(ZENDESK_ROW), test="passed"),
+        "settings/system.saved.json": SystemSavedOut(
+            system=system_out(ZENDESK_ROW), test="passed", moves=None, yes=None
+        ),
         "settings/system.saved.confluence.json": SystemSavedOut(
-            system=system_out(CONFLUENCE_ROW), test="passed"
+            system=system_out(CONFLUENCE_ROW), test="passed", moves=None, yes=None
         ),
         "settings/system.saved.confluence-cloud.json": SystemSavedOut(
-            system=system_out(CONFLUENCE_CLOUD_ROW), test="passed"
+            system=system_out(CONFLUENCE_CLOUD_ROW), test="passed", moves=None, yes=None
         ),
         "settings/system.saved.sheets.json": SystemSavedOut(
-            system=system_out(SHEETS_ROW), test="passed"
+            system=system_out(SHEETS_ROW), test="passed", moves=None, yes=None
         ),
         "settings/system.saved.not_available.json": SystemSavedOut(
             system=system_out(
                 system_row("airtable", "https://api.airtable.com", state="not_tested")
             ),
             test="not_available",
+            moves=None,
+            yes=None,
         ),
         "settings/system.not_working.json": system_out(
             system_row(

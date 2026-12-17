@@ -97,6 +97,10 @@ jobs:
       # TELL_EMAIL_DOMAINS names the domains the Tell list may hold.
       TF_VAR_teams_flow_hosts: ${{ vars.TEAMS_FLOW_HOSTS }}
       TF_VAR_tell_email_domains: ${{ vars.TELL_EMAIL_DOMAINS }}
+      # Optional, for systems inside the company's network (ADR 0071, section 9). Their host names,
+      # and the text of the PEM file with the company's own certificates, never a key.
+      TF_VAR_private_system_hosts: ${{ vars.PRIVATE_SYSTEM_HOSTS }}
+      TF_VAR_company_certificates: ${{ vars.COMPANY_CERTIFICATES }}
       # Optional (ADR 0045, ENGINE-PLAN E16). The keys the platform makes in n8n for n8n's own Jira,
       # GitHub and Slack blocks, each kept in Key Vault. Unset makes none.
       TF_VAR_n8n_key_jira_token: ${{ secrets.N8N_KEY_JIRA_TOKEN }}

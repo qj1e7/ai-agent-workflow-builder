@@ -42,6 +42,7 @@ from platform_api.orchestration.live_check_lines import (
     write_lines,
 )
 from platform_api.orchestration.live_checks import (
+    ConfluenceAccess,
     DoesntFit,
     Fits,
     JiraAccount,
@@ -119,7 +120,7 @@ def checks(
     kit: PracticeKit,
     *,
     key: JiraAccount | None = None,
-    confluence: ConfluenceRest | None = None,
+    confluence: ConfluenceAccess | None = None,
     limits: Limits = FAST,
     sleep: Callable[[float], Any] = no_wait,
 ) -> LiveChecks:

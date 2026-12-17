@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import type { SignInCalls } from '../screens/settings/signIn'
 import { unwrap } from './client'
 import { useApiClient, useCacheScope } from './context'
-import type { ConnectionId, SystemId } from './types'
+import type { ConnectionId, SystemId, SystemIn } from './types'
 
 export const capabilitiesKey = (user: string) => ['capabilities', user] as const
 export const systemsKey = (user: string) => ['systems', user] as const
@@ -67,9 +67,21 @@ export function useSaveSystem(system: SystemId) {
   const client = useApiClient()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (fields: Record<string, string | number | boolean>) =>
-      unwrap(await client.PUT('/api/v1/settings/systems/{system}', { params: { path: { system } }, body: { fields } })),
+    mutationFn: async (body: SystemIn) => unwrap(await client.PUT('/api/v1/settings/systems/{system}', { params: { path: { system } }, body })),
     onSettled: settle(queryClient),
+  })
+}
+
+/** Removes the system's key (ADR 0080). It asks first: nothing is removed until it is called again with the yes of that answer. */
+export function useRemoveSystem(system: SystemId) {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (yes: string | null) => unwrap(await client.POST('/api/v1/settings/systems/{system}/remove', { params: { path: { system } }, body: { yes } })),
+    // Not waited for, so the card that asked says it is removed before the new list takes the card away.
+    onSuccess: ({ removed }) => {
+      if (removed) void settle(queryClient)()
+    },
   })
 }
 
@@ -86,7 +98,7 @@ export function useSignInCalls(provider: string): SignInCalls {
         await queryClient.invalidateQueries({ queryKey: ['system-form'] })
         return set
       },
-      start: async (address) => unwrap(await client.POST('/api/v1/settings/sign-in/{provider}/start', { params, body: { address } })).address,
+      start: async (address, access) => unwrap(await client.POST('/api/v1/settings/sign-in/{provider}/start', { params, body: { address, access } })).address,
       finish: (state, code) => settled(client.POST('/api/v1/settings/sign-in/{provider}/finish', { params, body: { state, code } }).then(unwrap)),
       move: (state) => settled(client.POST('/api/v1/settings/sign-in/{provider}/move', { params, body: { state } }).then(unwrap)),
       cancel: async (state) => {

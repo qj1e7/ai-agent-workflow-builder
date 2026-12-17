@@ -217,6 +217,7 @@ from platform_api.orchestration import (
     GITHUB_RELEASES,
     KEY_SHAPE,
     NOT_RECORDED,
+    OPEN_AND_DONE,
     SANDBOX_NOT_MADE,
     TYPE_OF,
     Approved,
@@ -445,7 +446,21 @@ def stop_words(stops: Sequence[Flag], failing: int) -> str | None:
     if not said:
         return None
     first = said[0]
-    return cant_run(first.what, [s.block.text for s in said if s.rule == first.rule and s.block])
+    blocks = [s.block.text for s in said if s.rule == first.rule and s.block]
+    if first.rule == "not_platform_key":
+        next_ = first.clears.where if isinstance(first.clears, NeedsASetting) else OPEN_AND_DONE
+    elif first.rule == "no_platform_key" and isinstance(first.clears, NeedsASetting):
+        next_ = first.clears.where
+    else:
+        return cant_run(first.what, blocks)
+    return f"{needs_its_key(blocks)} {next_}"
+
+
+def needs_its_key(blocks: Sequence[str]) -> str:
+    """Words for a stop a person can clear, where "can't run on this platform" sounds final."""
+    names = list(dict.fromkeys(blocks))
+    said = listed([f"“{b}”" for b in names])
+    return f"{said} has no key yet." if len(names) == 1 else f"{said} have no key yet."
 
 
 @dataclass(frozen=True)
@@ -2992,7 +3007,16 @@ class DraftedWorkflows:
         )
         wanted = any(asks_for_approval(r.words) for r in kept.revisions if r.made_by != "answer")
         failing = sum(not c.passed for c in checks)
-        stopped = stop_words(stops, failing)
+        # A step that waits for a write key, which nobody can give yet, isn't sent to Settings.
+        later = {setting.block for setting, _ in waiting if setting.kind == "key"}
+        stopped = stop_words(
+            [
+                s
+                for s in stops
+                if s.rule != "no_platform_key" or not s.block or s.block.text not in later
+            ],
+            failing,
+        )
         why = (
             answer_first(answerable)
             if answerable

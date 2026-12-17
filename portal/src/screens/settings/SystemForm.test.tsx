@@ -3,18 +3,21 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import confluence from '../../../../contracts/fixtures/settings/system.form.confluence.json'
 import confluenceCloud from '../../../../contracts/fixtures/settings/system.saved.confluence-cloud.json'
+import jira from '../../../../contracts/fixtures/settings/system.form.jira.json'
 import pagerduty from '../../../../contracts/fixtures/settings/system.form.pagerduty.json'
 import postgres from '../../../../contracts/fixtures/settings/system.form.postgres.json'
+import asks from '../../../../contracts/fixtures/settings/system.saved.asks.json'
 import sheets from '../../../../contracts/fixtures/settings/system.form.sheets.json'
 import zendesk from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
-import type { SystemFormOut, SystemId } from '../../api/types'
+import type { MoveOut, SystemFormOut, SystemId } from '../../api/types'
 import { type FormPhase, SystemForm, SystemFormView } from './SystemForm'
-import { initialValues, type FieldValues } from './systems'
+import { initialValues, startOf, type FieldValues } from './systems'
 
 const ZEN = zendesk as SystemFormOut
 const WAYS = confluence as SystemFormOut
+const JIRA = jira as SystemFormOut
 const SHEETS = sheets as SystemFormOut
 const PG = postgres as SystemFormOut
 const PD = pagerduty as SystemFormOut
@@ -28,10 +31,10 @@ const text = (html: string) =>
     .trim()
 const buttonsIn = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) => text(match[1] ?? ''))
 
-function draw(form: SystemFormOut, { values, phase = 'edit', problem = null, checked = null, found = null, onBack }: { values?: FieldValues; phase?: FormPhase; problem?: string | null; checked?: string | null; found?: { address: string | null; account: string | null } | null; onBack?: () => void } = {}): string {
+function draw(form: SystemFormOut, { values, phase = 'edit', problem = null, checked = null, found = null, moves = null, onBack }: { moves?: MoveOut | null; values?: FieldValues; phase?: FormPhase; problem?: string | null; checked?: string | null; found?: { address: string | null; account: string | null } | null; onBack?: () => void } = {}): string {
   const noop = () => undefined
   return renderToStaticMarkup(
-    <SystemFormView form={form} values={values ?? initialValues(form.fields)} phase={phase} problem={problem} checked={checked} found={found} onChange={noop} onTest={noop} onDone={noop} onCancel={noop} onBack={onBack} firstField={null} />,
+    <SystemFormView form={form} values={values ?? initialValues(form.fields)} phase={phase} problem={problem} checked={checked} found={found} moves={moves} onChange={noop} onTest={noop} onDone={noop} onCancel={noop} onBack={onBack} firstField={null} />,
   )
 }
 
@@ -83,6 +86,26 @@ describe('a system whose address decides how it connects', () => {
     expect(passed).toContain('Site: https://codesparks.atlassian.net')
     expect(passed).toContain('Account: Workflow builder')
     expect(passed).toContain('Can read pages and spaces. Can’t change anything.')
+  })
+})
+
+describe('Jira, at Atlassian or where the company hosts it', () => {
+  it('asks for the address first, which picks an email and an API token or a personal access token', () => {
+    expect(text(draw(JIRA))).toContain('Where is your Jira?')
+    const cloud = draw(JIRA, { values: { domain: 'codesparks.atlassian.net' } })
+    expect(cloud).toMatch(/<label[^>]*>API Token/)
+    expect(cloud).not.toMatch(/<label[^>]*>Personal Access Token/)
+    expect(text(cloud)).toContain('Fill in Email first')
+
+    const own = draw(JIRA, { values: { domain: 'https://jira.codesparks.example' } })
+    expect(own).toMatch(/<label[^>]*>Personal Access Token/)
+    expect(own).not.toMatch(/<label[^>]*>(Email|API Token)/)
+    for (const said of ['It needs Jira 8.14 or later. For Jira Cloud, use its atlassian.net address.', 'Tested against a stand-in, not yet a real Jira your company hosts.', 'Token end date']) expect(text(own)).toContain(said)
+  })
+
+  it('starts an update from the account it has, and never from a secret', () => {
+    const ways = JIRA.ways.map((way) => ({ ...way, fields: way.fields.map((f) => (f.name === 'email' ? { ...f, default: 'ops@codesparks.example' } : f)) }))
+    expect(startOf({ ...JIRA, ways })).toMatchObject({ email: 'ops@codesparks.example', apiToken: '', personalAccessToken: '' })
   })
 })
 
@@ -146,6 +169,24 @@ describe('the system form, step 1', () => {
   it('shows a way back to the list only when it was picked from one', () => {
     expect(buttonsIn(draw(ZEN))).not.toContain('Pick another system')
     expect(buttonsIn(draw(ZEN, { onBack: () => undefined }))).toContain('Pick another system')
+  })
+})
+
+describe('the live workflows a change touches', () => {
+  it('are named before anything is filled in, and nothing shows when there are none', () => {
+    const html = text(draw(ZEN))
+    expect(html).toContain('Live workflows that use Zendesk Ticket summary Weekly support summary With the same address and account, they use the new key.')
+    expect(html.indexOf('Ticket summary')).toBeLessThan(html.indexOf('Fill in what'))
+    expect(text(draw({ ...ZEN, used_by: ['Ticket summary'] }))).toContain('A live workflow uses Zendesk Ticket summary With the same address and account, it uses the new key.')
+    expect(text(draw({ ...ZEN, used_by: [] }))).not.toContain('live workflow')
+  })
+
+  it('are named again when a tested key would pause them, with nothing saved until a yes', () => {
+    const html = draw(ZEN, { values: FILLED, phase: 'asks', moves: asks.moves })
+    expect(text(html)).toContain('Use svc-workflows at https://jira.codesparks.example instead of ops? This pauses a live workflow until it is deployed again: React release check')
+    expect(buttonsIn(html)).toEqual(['Keep the old one', 'Use svc-workflows', 'Cancel'])
+    expect(text(html)).not.toContain('It is Working')
+    expect(html).toContain('disabled')
   })
 })
 

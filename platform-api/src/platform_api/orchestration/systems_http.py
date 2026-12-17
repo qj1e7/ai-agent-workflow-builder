@@ -2,6 +2,7 @@
 Any Admin (ADR 0069) adds, renews or fixes one, with no approval. A key is sent once and never
 sent back."""
 
+from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Annotated, Final, Literal
 
@@ -9,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 
 from platform_api.auth import SETTINGS_EDITORS_ONLY, SIGNED_IN, CurrentPrincipal, SettingsEditor
+from platform_api.orchestration.asks_first import AsksFirst
 from platform_api.orchestration.connections import CONNECTION_IDS, Connections
 from platform_api.orchestration.key_tests import NotPassed, TryLater
 from platform_api.orchestration.n8n_calls import NODE_WRITES
@@ -19,6 +21,7 @@ from platform_api.orchestration.sign_in_attempts import (
     SignInAttempts,
     provider_of,
 )
+from platform_api.orchestration.sign_ins import can
 from platform_api.orchestration.system_catalogue import (
     FieldKind,
     FormField,
@@ -31,9 +34,11 @@ from platform_api.orchestration.system_catalogue import (
 )
 from platform_api.orchestration.system_keys import (
     ApprovedChanges,
+    AsksAboutRemoving,
     CantKeep,
     CantRead,
     NotAnAdmin,
+    Removed,
     Saved,
     SystemKeys,
     SystemRow,
@@ -129,6 +134,10 @@ class SystemsView(WireModel):
         description="The account our Make the approved changes block writes with. It is set in "
         "the platform's settings, so nobody changes it here. Null when the platform has none."
     )
+    certificate_warnings: list[str] = Field(
+        description="Each company certificate that ends within 14 days, or has ended, in one plain "
+        "text. Empty for anyone who can't change systems."
+    )
 
 
 class ChoiceOut(WireModel):
@@ -162,6 +171,10 @@ class SignsInOut(WireModel):
     )
     app_set_by: str | None = Field(description="Who set up the app here, or null before anyone.")
     app_set_at: datetime | None
+    may_change: bool = Field(
+        description="The sign-in in use may change pages, so the form starts at Read and change. "
+        "It starts at Read otherwise."
+    )
 
 
 class WayOut(WireModel):
@@ -192,19 +205,89 @@ class SystemFormOut(WireModel):
         description="The ways to connect it, for a system whose address decides what its form "
         "asks next. The fields above are then only the address. Empty for any other system."
     )
+    used_by: list[str] = Field(
+        description="The live workflows that use the system now, from their deploy records. With "
+        "the same address and account they use the new key, and with another they pause until each "
+        "is deployed again."
+    )
 
 
 class SystemIn(WireIn):
     fields: dict[str, str | int | float | bool] = Field(
         description="Each field's value by its name. Sent once: a secret is never sent back."
     )
+    yes: str | None = Field(
+        default=None,
+        max_length=100,
+        description="What the last save gave back with its question, sent when the Admin agrees. "
+        "It answers no other question.",
+    )
+
+
+class MoveOut(WireModel):
+    """Asked first, with nothing changed yet."""
+
+    address: str | None
+    account: str | None
+    was_address: str | None
+    was_account: str | None
+    less: str | None = Field(
+        description="What the new sign-in can do, when the one in use can do more."
+    )
+    pauses: list[str] = Field(
+        description="The live workflows that pause until deployed again, if the Admin agrees."
+    )
 
 
 class SavedOut(WireModel):
-    system: SystemOut
-    test: Literal["passed", "not_available"] = Field(
+    system: SystemOut | None = Field(description="The system, once the key is in use.")
+    test: Literal["passed", "not_available"] | None = Field(
         description="The connection test passed, or nothing could test it, as when an upgrade of "
-        "n8n drops its test for the system."
+        "n8n drops its test for the system. Null when nothing was saved."
+    )
+    moves: MoveOut | None = Field(
+        description="Asked first, with nothing saved: live workflows would pause."
+    )
+    yes: str | None = Field(description="What to send with the same fields to say yes to that.")
+
+
+class RemoveIn(WireIn):
+    yes: str | None = Field(
+        default=None,
+        max_length=100,
+        description="What the last press asked the Admin to confirm, as that answer gave it. "
+        "It answers no other question.",
+    )
+
+
+class RemoveAsksOut(WireModel):
+    """Asked first, with nothing removed yet."""
+
+    pauses: list[str] = Field(
+        description="The live workflows this pauses until each is deployed again: every one that "
+        "uses the system."
+    )
+    notes: list[str] = Field(
+        description="What to know before saying yes, one plain line each, such as where to end the "
+        "key at the system itself."
+    )
+    yes: str = Field(description="What to send to say yes to this.")
+
+
+class RemovedOut(WireModel):
+    removed: bool = Field(description="Neither the platform nor n8n holds the key any more.")
+    asks: RemoveAsksOut | None = Field(description="Null once the key is removed.")
+
+
+def move_out(asks: AsksFirst) -> MoveOut:
+    now, was = asks.moves.now, asks.moves.was
+    return MoveOut(
+        address=now.address,
+        account=now.account_name or now.account,
+        was_address=None if was is None else was.points.address,
+        was_account=None if was is None else was.points.account_name or was.points.account,
+        less=can(asks.moves.gives or ()) if asks.moves.less else None,
+        pauses=list(asks.pauses),
     )
 
 
@@ -249,7 +332,7 @@ def system_out(row: SystemRow) -> SystemOut:
     )
 
 
-def form_out(drawn: SystemForm) -> SystemFormOut:
+def form_out(drawn: SystemForm, used_by: Sequence[str] = ()) -> SystemFormOut:
     ways = ways_of(drawn)
     asked_by_a_way = {f.name for way in ways for f in way.fields}
     return SystemFormOut(
@@ -269,11 +352,18 @@ def form_out(drawn: SystemForm) -> SystemFormOut:
             )
             for way in ways
         ],
+        used_by=list(used_by),
     )
 
 
 def with_signing_in(
-    form: SystemFormOut, at: str, provider: Provider, returns_to: str, app: AppNow | None
+    form: SystemFormOut,
+    at: str,
+    provider: Provider,
+    returns_to: str,
+    app: AppNow | None,
+    *,
+    may_change: bool,
 ) -> SystemFormOut:
     """The form with signing in as a person after the service account at the same addresses, as
     the simpler way comes first (ADR 0071, section 2)."""
@@ -290,6 +380,7 @@ def with_signing_in(
             returns_to=returns_to,
             app_set_by=None if app is None else app.set_by,
             app_set_at=None if app is None else app.set_at,
+            may_change=may_change,
         ),
     )
     ways = [*form.ways[: by + 1], signing_in, *form.ways[by + 1 :]]
@@ -330,6 +421,9 @@ async def get_systems(principal: CurrentPrincipal, keys: CurrentSystemKeys) -> S
         ],
         you_can_change=may_change_settings(principal.roles),
         approved_changes=approved_changes_out(now.approved_changes),
+        certificate_warnings=list(now.certificate_warnings)
+        if may_change_settings(principal.roles)
+        else [],
     )
 
 
@@ -368,13 +462,16 @@ async def get_system_form(
         case CantRead(words):
             raise HTTPException(status_code=503, detail=words)
         case drawn:
-            form = form_out(drawn)
+            form = form_out(drawn, await keys.used_by(drawn.system))
     attempts, provider = offered_attempts(request), provider_of(system)
     cloud = sign_in_of(drawn.system)
     if attempts is None or provider is None or cloud is None:
         return form
     app = await attempts.app_now(provider)
-    return with_signing_in(form, cloud.at, provider, attempts.returns_to(provider), app)
+    row = await keys.row(drawn.system.id)
+    may_change = row is not None and provider.changes in (row.gives or ())
+    returns_to = attempts.returns_to(provider)
+    return with_signing_in(form, cloud.at, provider, returns_to, app, may_change=may_change)
 
 
 @router.put(
@@ -384,7 +481,9 @@ async def get_system_form(
         "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for "
         "a system n8n can't test well enough, by the platform with calls that only read. Nothing "
         "changes unless the test passes, or nothing can test it. An address of the platform's own "
-        "is refused before anything is asked. Any Operator may, with no approval."
+        "is refused before anything is asked. When live workflows would pause, it names them first "
+        "and saves nothing until the same call comes with that yes. Any Operator may, with no "
+        "approval."
     ),
     responses={
         **SETTINGS_EDITORS_ONLY,
@@ -399,7 +498,7 @@ async def get_system_form(
 async def put_system(
     system: str, body: SystemIn, principal: SettingsEditor, keys: CurrentSystemKeys
 ) -> SavedOut:
-    match await keys.save(system, body.fields, principal):
+    match await keys.save(system, body.fields, principal, body.yes):
         case None:
             raise HTTPException(status_code=404, detail=NO_SUCH_SYSTEM)
         case NotAnAdmin(words):
@@ -409,7 +508,44 @@ async def put_system(
         case TryLater(words) | CantRead(words) | CantKeep(words):
             raise HTTPException(status_code=503, detail=words)
         case Saved(row, tested):
-            return SavedOut(system=system_out(row), test=tested)
+            return SavedOut(system=system_out(row), test=tested, moves=None, yes=None)
+        case AsksFirst() as asks:
+            return SavedOut(system=None, test=None, moves=move_out(asks), yes=asks.yes)
+
+
+@router.post(
+    "/api/v1/settings/systems/{system}/remove",
+    tags=["settings"],
+    description=(
+        "Removes a system's key, with everything a sign-in holds: from n8n first, then from the "
+        "platform. It always asks first, naming the live workflows that use the system, and "
+        "removes nothing until the same call comes with that yes. Those workflows pause until each "
+        "is deployed again. Any Admin may, with no approval."
+    ),
+    responses={
+        **SETTINGS_EDITORS_ONLY,
+        404: error_response(NOT_ADDED),
+        409: error_response("Its key is set in the platform's settings"),
+        503: error_response("It couldn't be removed now, so nothing changed"),
+    },
+)
+async def remove_system(
+    system: str, body: RemoveIn, principal: SettingsEditor, keys: CurrentSystemKeys
+) -> RemovedOut:
+    match await keys.remove(system, principal, body.yes):
+        case None:
+            raise HTTPException(status_code=404, detail=NOT_ADDED)
+        case NotAnAdmin(words):
+            raise HTTPException(status_code=403, detail=words)
+        case Refused(words):
+            raise HTTPException(status_code=409, detail=words)
+        case TryLater(words):
+            raise HTTPException(status_code=503, detail=words)
+        case Removed():
+            return RemovedOut(removed=True, asks=None)
+        case AsksAboutRemoving(asks, notes):
+            out = RemoveAsksOut(pauses=list(asks.pauses), notes=list(notes), yes=asks.yes)
+            return RemovedOut(removed=False, asks=out)
 
 
 @router.post(

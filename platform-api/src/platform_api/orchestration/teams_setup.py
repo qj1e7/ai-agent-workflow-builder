@@ -204,7 +204,7 @@ class TellFlowConnected:
 class TellRecords(Protocol):
     """The builder's deploy records, as a Tell save needs them."""
 
-    async def would_pause(self, flow: FlowMark) -> int:
+    async def would_pause(self, flow: FlowMark) -> list[str]:
         """How many live workflows that tell go by a flow other than `flow`."""
         ...
 
@@ -268,9 +268,11 @@ class Disconnected:
     pass
 
 
-def pauses_words(count: int) -> str:
-    workflows = "1 live workflow" if count == 1 else f"{count} live workflows"
-    return f"This pauses {workflows} until each is deployed again."
+def pauses_words(names: Sequence[str]) -> str:
+    if len(names) == 1:
+        return f"This pauses {names[0]} until it is deployed again."
+    listed = f"{', '.join(names[:-1])} and {names[-1]}"
+    return f"This pauses {len(names)} live workflows until each is deployed again: {listed}."
 
 
 def waiting_words(count: int) -> str:
@@ -643,14 +645,14 @@ class TeamsSetup:
         return frozenset(row["domain"] for row in rows if row["domain"])
 
     async def _ask_first(self, kind: PostsKind, flow: FlowMark) -> AskFirst | None:
-        if kind == "tell" and (count := await self._would_pause(flow)):
-            return AskFirst(pauses_words(count))
+        if kind == "tell" and (names := await self._would_pause(flow)):
+            return AskFirst(pauses_words(names))
         if kind == "approvals" and (count := await self.approvals_waiting()):
             return AskFirst(waiting_words(count))
         return None
 
-    async def _would_pause(self, flow: FlowMark) -> int:
-        return 0 if self._records is None else await self._records.would_pause(flow)
+    async def _would_pause(self, flow: FlowMark) -> Sequence[str]:
+        return () if self._records is None else await self._records.would_pause(flow)
 
     async def approvals_waiting(self) -> int:
         """Run approvals and deploy approvals still waiting for a decision."""
@@ -702,7 +704,7 @@ class TeamsSetup:
             paused = 0
             if kind == "tell" and not same:
                 await self.settle()
-                paused = await self._would_pause(flow)
+                paused = len(await self._would_pause(flow))
             waiting = 0 if same or kind != "approvals" else await self.approvals_waiting()
             kept = same and row is not None
             renewed = same and isinstance(was, Connected) and was.url != address.url

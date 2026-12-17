@@ -43,6 +43,7 @@ from platform_api.builder.workflow_report import (
 )
 from platform_api.db import Connection, Database, UnitOfWork, json
 from platform_api.orchestration import (
+    ADDS_AND_EDITS_PAGES,
     NOBODY_ELSE,
     NOT_RECORDED,
     RETRY_POLICY,
@@ -69,6 +70,7 @@ from platform_api.orchestration import (
     RolesNow,
     SettingsCheck,
     TryAgain,
+    access_needed,
     asked_before_writes,
     choice_of,
     fed_by,
@@ -192,6 +194,9 @@ NOT_THE_MOVED_VERSION: Final = (
     "A newer version was saved meanwhile, so it never went live. The workflow stays as it "
     "was. Press Deploy to live again."
 )
+KEY_REMOVED_SINCE: Final = (
+    "{system}’s key was removed after this was pressed. Press Deploy to live again."
+)
 CONNECTED_IT_SINCE: Final = (
     "{who} connected its Teams flow after approving it, so that approval doesn’t count and it "
     "never went live. The workflow stays as it was. Press Deploy to live again."
@@ -258,6 +263,15 @@ class SystemPlace:
     account_name: str | None = field(default=None, compare=False)
     """What people call the account, where `account` is only its id in the system. A name can
     change, so it is for words only (ADR 0078)."""
+    needs: frozenset[str] = field(default=frozenset(), compare=False)
+    """In a deploy record: the access at the provider the version's changes there need, beyond
+    reading, for a system that signs in (ADR 0071, section 7)."""
+    gives: frozenset[str] | None = field(default=None, compare=False)
+    """As the platform holds it now: what the system's sign-in may do. None for a key, whose access
+    nobody tells the platform."""
+    removals: int = field(default=0, compare=False)
+    """How many times an Admin had removed the system's key (ADR 0080). 0 in a record from before
+    that was kept."""
 
     @property
     def account_said(self) -> str | None:
@@ -566,6 +580,8 @@ class Reached:
     state: DeployState
     fields: Mapping[str, object]
     by: UserId | None = None
+    logged: str | None = None
+    """What the log says in place of words that name a person."""
 
 
 @dataclass(frozen=True)
@@ -946,6 +962,8 @@ class Deploys:
         presser = await self._presser(deploy)
         if presser is None:
             return Reached("failed", {"words": NO_LONGER_AN_OPERATOR})
+        if (system := await self._key_removed(deploy)) is not None:
+            return Reached("failed", {"words": KEY_REMOVED_SINCE.format(system=system)})
         match deploy.state:
             case "approved" | "approval_off" | "approval_not_needed":
                 return await self._move(deploy, presser)
@@ -953,6 +971,15 @@ class Deploys:
                 return await self._test(deploy, presser)
             case _:
                 return await self._turn_on(deploy, presser)
+
+    async def _key_removed(self, deploy: Deploy) -> str | None:
+        """A system whose key an Admin removed since the press, so the version would pause as soon
+        as it went live (ADR 0080)."""
+        if deploy.described is None:
+            return None
+        held = await self._systems.held()
+        places = deploy.described.systems
+        return next((p.system for p in places if key_removed(p, held.get(p.system))), None)
 
     async def _needs_more(self, deploy: Deploy) -> Step | None:
         """Whether the version needs more Approvers than said yes to it, worked out again right
@@ -995,7 +1022,11 @@ class Deploys:
         if who is None:
             return None
         names = await self._approvals.names([who])
-        return Reached("failed", {"words": CONNECTED_IT_SINCE.format(who=names[who])})
+        return Reached(
+            "failed",
+            {"words": CONNECTED_IT_SINCE.format(who=names[who])},
+            logged=CONNECTED_IT_SINCE.format(who="An Approver"),
+        )
 
     async def _move(self, deploy: Deploy, presser: Principal) -> Step:
         if (party := await self._a_party_now(deploy)) is not None:
@@ -1083,7 +1114,8 @@ class Deploys:
         if done:
             log.info("deploy %s: %s, then %s", deploy.deploy_id, deploy.state, reached.state)
             if reached.state in {"failed", "test_failed"}:
-                log.warning("deploy %s ended: %r", deploy.deploy_id, reached.fields.get("words"))
+                words = reached.logged or reached.fields.get("words")
+                log.warning("deploy %s ended: %r", deploy.deploy_id, words)
             if due:
                 self.nudge()
 
@@ -1307,8 +1339,13 @@ class Deploys:
             # _ONE_JIRA reads a write of ours from the same writes, so it never clears this again.
             systems.setdefault(APPROVED_JIRA)
         held = await self._systems.held()
+        needed = access_needed(document)
+        places = (held.get(name, SystemPlace(name, None, None)) for name in systems)
         return Described(
-            tuple(held.get(name, SystemPlace(name, None, None)) for name in systems),
+            tuple(
+                replace(place, needs=needed.get(place.system, frozenset()), gives=None)
+                for place in places
+            ),
             writes,
             ask_steps(document),
             tuple(repositories),
@@ -2151,24 +2188,37 @@ def tell_said(place: SystemPlace, zone: ZoneInfo) -> str | None:
     return said
 
 
-def _moved(place: SystemPlace, now: SystemPlace | None) -> bool:
+def lacks_access(place: SystemPlace, now: SystemPlace | None) -> bool:
+    """The system's sign-in can't make a change there that the record's version makes."""
+    return now is not None and now.gives is not None and bool(place.needs - now.gives)
+
+
+def key_removed(place: SystemPlace, now: SystemPlace | None) -> bool:
+    """An Admin removed the system's key since the record was made, also when the same key is back
+    at the same place, or the system is read there with none (ADR 0080)."""
+    return now is not None and now.removals > place.removals
+
+
+def place_moved(place: SystemPlace, now: SystemPlace | None) -> bool:
     if place.system in TELL_SYSTEMS:
         return tell_moved(place, now)
-    return now != place
+    return now != place or lacks_access(place, now) or key_removed(place, now)
 
 
 def moved_places(
     described: Described | None, held: Mapping[str, SystemPlace]
 ) -> list[tuple[SystemPlace, SystemPlace]]:
     """Each system a record names whose address or account the platform holds otherwise now
-    (ADR 0061, section 4), or, for a Tell's place, whose flow differs (`tell_moved`), as the record
-    names it and as it is held now. A record not yet described names none."""
+    (ADR 0061, section 4), or whose sign-in has lost access the version needs (ADR 0071, section 7),
+    or whose key was removed (ADR 0080),
+    or, for a Tell's place, whose flow differs (`tell_moved`), as the record names it and as it is
+    held now. A record not yet described names none."""
     if described is None:
         return []
     return [
         (place, held.get(place.system, SystemPlace(place.system, None, None)))
         for place in described.systems
-        if _moved(place, held.get(place.system))
+        if place_moved(place, held.get(place.system))
     ]
 
 
@@ -2178,7 +2228,7 @@ def still_in_place(described: Described | None, held: Mapping[str, SystemPlace])
     with no address is never in place, since nothing says where it pointed, and nor is a record
     not yet described. DG7 asks this at a run's first call."""
     return described is not None and all(
-        place.address is not None and not _moved(place, held.get(place.system))
+        place.address is not None and not place_moved(place, held.get(place.system))
         for place in described.systems
     )
 
@@ -2474,6 +2524,14 @@ def _first(found: object) -> FirstFlow | None:
     )
 
 
+def _needs_kept(place: Mapping[str, Any]) -> frozenset[str]:
+    """The access a record's place needs. One from before it was kept may change Confluence, the one
+    system that signs in, as its write lines don't name every block that can."""
+    if "needs" not in place and place["system"] == "Confluence":
+        return frozenset({ADDS_AND_EDITS_PAGES})
+    return frozenset(place.get("needs", ()))
+
+
 def _places(rows: Sequence[Mapping[str, Any]]) -> tuple[SystemPlace, ...]:
     return tuple(
         SystemPlace(
@@ -2483,6 +2541,8 @@ def _places(rows: Sequence[Mapping[str, Any]]) -> tuple[SystemPlace, ...]:
             s.get("end"),
             _first(s.get("first")),
             s.get("account_name"),
+            _needs_kept(s),
+            removals=s.get("removals", 0),
         )
         for s in rows
     )
@@ -2496,6 +2556,10 @@ def place_json(place: SystemPlace) -> dict[str, Any]:
     }
     if place.account_name is not None:
         kept["account_name"] = place.account_name
+    if place.needs or place.system == "Confluence":
+        kept["needs"] = sorted(place.needs)
+    if place.removals:
+        kept["removals"] = place.removals
     if place.end is not None:
         kept["end"] = place.end
     if (first := place.first) is not None:

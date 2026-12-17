@@ -191,6 +191,7 @@ from platform_api.orchestration.deploy_approvals import (
 from platform_api.orchestration.deploy_approvals import Decided as SetUpDecided
 from platform_api.orchestration.deploy_approvals import DecisionRefused as SetUpRefused
 from platform_api.orchestration.dispatch import RETRY_POLICY, RetryPolicy
+from platform_api.orchestration.hosted_jira import cant_there
 from platform_api.orchestration.inputs_compared import (
     AgentsRead,
     Emptied,
@@ -215,6 +216,7 @@ from platform_api.orchestration.live_check_daily import (
     live_check_json,
     live_check_state,
 )
+from platform_api.orchestration.live_check_lines import ADDS_AND_EDITS_PAGES, access_needed
 from platform_api.orchestration.n8n import (
     ChangedInN8n,
     Expected,
@@ -373,6 +375,12 @@ from platform_api.orchestration.schedule_store import (
     held_words,
 )
 from platform_api.orchestration.service import RolesNow, RunDetail
+from platform_api.orchestration.signed_in_sites import (
+    SignedInSite,
+    other_sites,
+    picks_a_site,
+    sites_we_set,
+)
 from platform_api.orchestration.simulation_driver import (
     DIDNT_ANSWER,
     DONT_FIT,
@@ -423,7 +431,7 @@ from platform_api.orchestration.spec import (
     WatchedSoftware,
     WatchlistTask,
 )
-from platform_api.orchestration.system_catalogue import CATALOGUE, kept_from
+from platform_api.orchestration.system_catalogue import CATALOGUE, kept_from, system_called
 from platform_api.orchestration.system_github import (
     GitHubNotRead,
     GitHubReleases,
@@ -479,6 +487,7 @@ from platform_api.orchestration.workflow_check import (
     KNOWN_WRITES_RULE,
     NODE_TYPES,
     NOTHING_TO_CHANGE_BLOCK,
+    OPEN_AND_DONE,
     PLATFORM_SHAPES,
     TYPE_OF,
     Block,
@@ -511,6 +520,7 @@ from platform_api.orchestration.workflow_check import (
     free_name,
     grade,
     holds_a_key,
+    keys_not_checked,
     known_options,
     never_proposes,
     pin_for_tests,
@@ -530,6 +540,7 @@ from platform_api.orchestration.write_actions import Binding
 from platform_api.shared import listed
 
 __all__ = [
+    "keys_not_checked",
     "CARD_SUMMARY_LIMIT",
     "NOT_RECORDED",
     "ApprovalWasOff",
@@ -698,6 +709,7 @@ __all__ = [
     "NODE_CLASSES",
     "OURS",
     "NeedsAnAnswer",
+    "OPEN_AND_DONE",
     "NeedsASetting",
     "RuleId",
     "Runs",
@@ -714,7 +726,15 @@ __all__ = [
     "KeySpec",
     "attach_keys",
     "signs_in_another_way",
+    "system_called",
     "systems_keyed",
+    "ADDS_AND_EDITS_PAGES",
+    "SignedInSite",
+    "access_needed",
+    "cant_there",
+    "other_sites",
+    "picks_a_site",
+    "sites_we_set",
     "MadeKey",
     "made_key",
     "name_in_n8n",

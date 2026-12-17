@@ -156,6 +156,19 @@ class Form:
     """Many products share n8n's type for this key, so it goes on the system's own blocks alone,
     whatever n8n allows (ADR 0078, section 2, point 3)."""
     signs_in_by: SignsInBy | None = None
+    hosted: HostedForm | None = None
+    """How the same system connects where the company hosts it."""
+
+
+@dataclass(frozen=True)
+class HostedForm:
+    """The key of a system the company hosts itself, at any address but its provider's own
+    (ADR 0079). n8n holds it under another credential type."""
+
+    form: Form
+    cloud: tuple[str, ...]
+    """The provider's own domains, whose addresses take the system's other key."""
+    notes: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -272,6 +285,18 @@ CONFLUENCE_CLOUD: Final = SignInForm(
     ),
 )
 
+HOSTED_JIRA: Final = HostedForm(
+    Form("jiraSoftwareServerPatApi", UrlField("domain", "Web address"), None),
+    cloud=("atlassian.net", "jira.com", "api.atlassian.com"),
+    notes=(
+        READS_FOR_ANYONE,
+        "The token can do all its owner can. Use a shared account that can do only what workflows "
+        "need.",
+        "It needs Jira 8.14 or later. For Jira Cloud, use its atlassian.net address.",
+        "Tested against a stand-in, not yet a real Jira your company hosts.",
+    ),
+)
+
 N8N_CANT_REACH_CONFLUENCE: Final = (
     "n8n’s Confluence block can’t reach this server. Use our Read block."
 )
@@ -301,7 +326,12 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
             "jira",
             "Jira",
             ["jira"],
-            Form("jiraSoftwareCloudApi", UrlField("domain"), "email"),
+            Form(
+                "jiraSoftwareCloudApi",
+                UrlField("domain", "Web address"),
+                "email",
+                hosted=HOSTED_JIRA,
+            ),
             notes=(READS_FOR_ANYONE,),
         ),
         _system("gitlab", "GitLab", ["gitlab"], Form("gitlabApi", UrlField("server"), None)),
@@ -490,6 +520,19 @@ def kept_from(block_type: str) -> str | None:
     )
 
 
+def system_called(block_type: str) -> str | None:
+    """The system one of n8n's own blocks needs a key for in n8n, by the name the workflow report
+    gives it, or None. Confluence, whose key n8n may never get, is `kept_from`'s."""
+    return next(
+        (
+            s.said
+            for s in CATALOGUE.values()
+            if block_type in s.blocks and not isinstance(s.setup, OurForm)
+        ),
+        None,
+    )
+
+
 def outside_ssrf(system_id: str) -> bool:
     """n8n reaches the system by no web address, outside its SSRF protection, as a database."""
     system = CATALOGUE.get(cast(SystemId, system_id))
@@ -524,6 +567,8 @@ class SystemForm:
     fields: tuple[FormField, ...]
     first: tuple[str, ...] = ()
     """What a person should know before the system's own notes."""
+    hosted: SystemForm | None = None
+    """The form for an address the company hosts the system at (`Form.hosted`)."""
 
 
 @dataclass(frozen=True)
@@ -549,8 +594,22 @@ def signs_in_with(system: System, kind: str) -> SignInForm | None:
     return signs_in if signs_in is not None and signs_in.kind == kind else None
 
 
+def hosted_with(system: System, kind: str) -> HostedForm | None:
+    """The form a key of this kind came from, when it is for a system the company hosts."""
+    hosted = system.setup.hosted if isinstance(system.setup, Form) else None
+    return hosted if hosted is not None and hosted.form.kind == kind else None
+
+
 def ways_of(drawn: SystemForm) -> tuple[Way, ...]:
     """The ways the form's address picks from, or none for a form that always asks the same."""
+    if drawn.hosted is not None and isinstance(hosted := drawn.hosted.form, Form):
+        theirs = hosted_with(drawn.system, hosted.kind)
+        assert theirs is not None
+        asks = _besides_address(drawn)
+        return (
+            *(Way(at, None, None, asks, drawn.system.notes) for at in theirs.cloud),
+            Way(None, None, None, _besides_address(drawn.hosted), theirs.notes),
+        )
     signs_in = sign_in_of(drawn.system)
     if signs_in is None:
         return ()
@@ -561,8 +620,22 @@ def ways_of(drawn: SystemForm) -> tuple[Way, ...]:
     )
 
 
+def _besides_address(drawn: SystemForm) -> tuple[FormField, ...]:
+    address = drawn.form.address
+    return tuple(
+        f for f in drawn.fields if not isinstance(address, UrlField) or f.name != address.name
+    )
+
+
 def at_its_address(drawn: SystemForm, given: Mapping[str, object]) -> SystemForm:
-    """The form for the address a person typed: the sign-in's own at its provider's addresses."""
+    """The form for the address a person typed: the sign-in's own at its provider's addresses,
+    and the hosted one at any address that isn't its provider's."""
+    if drawn.hosted is not None and isinstance(drawn.form.address, UrlField):
+        theirs = hosted_with(drawn.system, drawn.hosted.form.kind)
+        host = host_of(_with_scheme(str(given.get(drawn.form.address.name) or "").strip()))
+        # With no address yet, either form asks for it first.
+        cloud = theirs is None or host is None or any(_under(host, at) for at in theirs.cloud)
+        return drawn if cloud else drawn.hosted
     signs_in = sign_in_of(drawn.system)
     if signs_in is None:
         return drawn
@@ -603,7 +676,26 @@ def form_of(system: System, types: Mapping[str, Mapping[str, Any]]) -> SystemFor
     form = system.setup
     if isinstance(form, OurForm):
         return SystemForm(system, form, form.fields)
-    if not isinstance(form, Form) or form.kind not in types:
+    if not isinstance(form, Form):
+        return None
+    drawn = _drawn(system, form, types)
+    if drawn is None or form.hosted is None:
+        return drawn
+    hosted = _drawn(system, form.hosted.form, types)
+    if hosted is None:
+        return None
+    # The address comes first, as it picks the rest, and nobody can ask a token for its end.
+    ordered = replace(hosted, fields=(*_address_first(hosted), *TOKEN_END))
+    return replace(drawn, fields=_address_first(drawn), hosted=ordered)
+
+
+def _address_first(drawn: SystemForm) -> tuple[FormField, ...]:
+    rest = _besides_address(drawn)
+    return (*(f for f in drawn.fields if f not in rest), *rest)
+
+
+def _drawn(system: System, form: Form, types: Mapping[str, Mapping[str, Any]]) -> SystemForm | None:
+    if form.kind not in types:
         return None
     props = merged_properties(form.kind, types)
     if form.asks:

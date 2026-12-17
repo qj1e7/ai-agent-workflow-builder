@@ -51,6 +51,7 @@ from platform_api.orchestration.agents import (
 )
 from platform_api.orchestration.approvals import (
     AlreadyRecorded,
+    AnsweredIn,
     ApprovalRequest,
     ApprovalStatus,
     Approved,
@@ -1277,6 +1278,7 @@ class Orchestrator:
         verdict: Verdict,
         seen_digest: Digest,
         decline_reason: str | None = None,
+        answered_in: AnsweredIn = "app",
     ) -> DecisionResult:
         """The gate's rules decide alone. A reason only rides along on a decline it recorded.
 
@@ -1298,6 +1300,7 @@ class Orchestrator:
                     verdict,
                     seen_digest,
                     decline_reason,
+                    answered_in,
                     checked,
                 )
             if not isinstance(result, _CheckTheYes):
@@ -1322,6 +1325,7 @@ class Orchestrator:
         verdict: Verdict,
         seen_digest: Digest,
         decline_reason: str | None,
+        answered_in: AnsweredIn,
         checked: str | None,
     ) -> DecisionResult | _CheckTheYes:
         """One go at the decision, in one transaction with the run locked. `checked` is the
@@ -1345,7 +1349,7 @@ class Orchestrator:
             return DecisionRefused(outcome.reason)
         if isinstance(outcome, AlreadyRecorded):
             return Decided(approval_status(request, decisions), outcome.decision, True)
-        decision = outcome.decision
+        decision = replace(outcome.decision, answered_in=answered_in)
         if verdict is Verdict.APPROVE and isinstance(record.state, AwaitingApproval):
             unchecked = await self._yes_to_check(uow, record, request.id, checked)
             if unchecked is not None:

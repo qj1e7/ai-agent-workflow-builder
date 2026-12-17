@@ -26,11 +26,23 @@ An Admin connects Confluence on Settings, Systems, without opening n8n. ADR 0071
 - **No Atlassian app yet.** The form says so and asks for the two things Atlassian gives, beside the redirect address to copy. An Admin does this once.
 - **Refused.** A cancelled sign-in and an account that can't open the site each say what happened, and that nothing changed. The same button tries again.
 - **Ended.** The card says Not working and "Confluence does not accept the key.", as it does for any refused key, with Fix Confluence. The same account again, for the same access or more, pauses nothing. Another account pauses the live workflows that use it, and the form says how many before anything is saved.
+- **The Site is set for you.** A Confluence block with no Site gets the one on the card. The draft's card, a change's list and the Approver's card under Systems each say "The platform set the Site in “Read the page” to https://codesparks.atlassian.net." Built, not drawn here, as no draft in the sketch uses Confluence.
+- **Less access that n8n can't take in.** The old key leaves n8n before the save. When n8n doesn't answer, the form says "The platform couldn’t finish just now, so nothing changed. Try again in a minute." Not drawn.
 - **Not drawn.** The page Atlassian sends the other tab back to. It closes by itself. If the browser keeps it open, it says "You can close this tab. The platform carries on in the other one." If no tab of ours answers it, it says "Nothing is waiting for this sign-in. Start again on Settings, Systems." Also not drawn: the date an access token or a Microsoft app secret ends, and the notice 14 days before. The form doesn't yet show going from Read and change down to Read, where it names each live workflow that changes Confluence, because saving pauses those. Teams, Outlook, Google Sheets and Salesforce keep the older drawing until their own step.
 
 Where to click: play "Connect Confluence" and "Confluence’s sign-in ended". "Atlassian app" and "At Atlassian" in the bar pick the other states. To see the access token, press "Fix Confluence" and type `wiki.codesparks.example` in the address.
 
 New words: "Where is your Confluence?", "How it connects", "With a service account", "By signing in", "What workflows may do", "Read", "Read and change", "Sign in with Atlassian", "Finish at Atlassian, in the other tab.", "Open it again", "The platform has no Atlassian app yet", "Save the app", "Change the Atlassian app", "This is another account.", "Nothing paused." and "None. This sign-in only reads."
+
+## A Jira the company hosts, 18 Dec 2026 (ADR 0079)
+
+Jira's form now asks for the web address first, as Confluence's does. At `atlassian.net` it asks for an email and an API token. Any other address is a Jira the company hosts, so it asks for a personal access token and the day it ends.
+
+Where to click: on Settings, Connections, press "Update Jira" and type `jira.codesparks.example` in the address. An address that starts with `http` is refused before anything is sent.
+
+New words: "Where is your Jira?", "Personal Access Token", "The token can do all its owner can. Use a shared account that can do only what workflows need.", "It needs Jira 8.14 or later. For Jira Cloud, use its atlassian.net address.", "Tested against a stand-in, not yet a real Jira your company hosts." and "Jira knows this token. Which projects it can use wasn’t checked."
+
+Beside Deploy to live, for a step n8n can't do on such a Jira: "“Create ticket” sets labels, and n8n leaves them out on a Jira your company hosts. Take the labels out." The sketch doesn't draw that line.
 
 ## A stopped run in Teams, 16 Dec 2026 (issue #516)
 
@@ -1091,6 +1103,22 @@ Both get the key form the other systems have, on Settings, Connections and in th
 Where to click: Settings, Connections, then "Fix Confluence" and the address `wiki.codesparks.example`, or "Add a system" and Google Sheets. Set "Test connection" to Fails to see a refused key.
 
 New words: "Access token", "Service account email", "Private key", "None. Our Read block only reads.", "Token end date", "Pick a day", "It has none", "I don’t know", "Day it ends", "The token ends on Mon 14 Dec. Add a new one before then.", "The token has no end date.", "Nobody said when the token ends, so no warning comes first.", "n8n has no Confluence key here. Our Read block reads Confluence.", "The platform’s settings name a Confluence already. Adding one here pauses the live workflows that read it, until they are deployed again.", "That isn’t a service account’s email. Paste client_email from Google’s key file. It ends in gserviceaccount.com.", "That’s more of Google’s key file than its key. Paste only the value of private_key, from BEGIN PRIVATE KEY to END PRIVATE KEY, with the dashes at both ends.", "That isn’t a whole private key. Copy the value of private_key from Google’s key file again, from BEGIN PRIVATE KEY to END PRIVATE KEY, with the dashes at both ends.", "Open it in n8n and press Done, and the platform sets it to sign in with the key on Settings, Systems. Share the sheet with the service account’s email.", "“Read the sheet” signs in with the key on Settings, Systems, not as a person. Share the sheet with the service account’s email." and the lines about each key.
+
+## Read or Read and change, and the live workflows a key touches, 18 Dec 2026 (ADR 0071, #514)
+
+- **What workflows may do.** Signing in to Confluence offers Read, and Read and change. Read is picked at first, or what the sign-in in use may do. A service account has no such choice, since Atlassian fixes its access. The test says what it may do.
+- **Which live workflows it touches.** Changing any system's key first lists the live workflows that use it. No list shows when there are none.
+- **It asks before it pauses any.** When the test finds another account, another address, or a sign-in that may do less, the form names the live workflows that would pause. Nothing is saved until the Admin says yes.
+
+## An Admin removes a system's key, 18 Dec 2026 (ADR 0080, #514)
+
+- **Remove key** is last on each card on Settings, Connections, and only an Admin sees it. It isn't in the chat.
+- **It always asks first.** The question takes the place of the card's buttons. It names every live workflow that uses the system, and says where to end the key at the system itself.
+- **In the app only:** a key from the platform's settings has no Remove button, and the card says why. If another workflow went live meanwhile, the question comes back with the new list.
+
+Where to click: Settings, Connections, then "Remove key" on any card.
+
+New words: "Remove key", "Remove Jira’s key?", "Keep the key", "Remove Jira’s key", "Jira’s key is removed.", "No live workflow pauses.", "The key still works at Jira until someone revokes it there.", "Atlassian still lists our app. The person who signed in as Support bot removes it under Connected apps in their Atlassian account.", "The service account’s credential still works at Atlassian. An Atlassian admin revokes it under Service accounts.", "The platform’s settings give Jira a key too. It is used again once this one is removed.", "Jira’s key is set in the platform’s settings, so it can’t be removed here.", "Confluence’s key was removed after this was pressed. Press Deploy to live again.", "Confluence: its key was removed" and "Any Admin can add, update, fix or remove a system."
 
 ## A change is read against the last approved version, 17 Dec 2026 (ADR 0074)
 

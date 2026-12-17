@@ -82,8 +82,8 @@ export const iconOf = (system: SystemId): SystemIcon => ICON[system]
 export const SYSTEMS_PATH = '/settings?tab=systems'
 export const ADD_SYSTEM_PATH = `${SYSTEMS_PATH}&add=1`
 
-export const OPERATORS_WORDS = 'Any Admin can add, update or fix a system. Nobody sees a key after it is saved.'
-export const READ_ONLY_WORDS = 'Everyone can see if a system works. Admins add, update and fix them.'
+export const OPERATORS_WORDS = 'Any Admin can add, update, fix or remove a system. Nobody sees a key after it is saved.'
+export const READ_ONLY_WORDS = 'Everyone can see if a system works. Admins add, update, fix and remove them.'
 export const CHECK_READS_WORDS = 'A check only reads, so it never changes anything.'
 export const VAULT_WORDS = 'It goes straight to the platform’s vault. Nobody sees it again, not even you.'
 export const STOP_ANYTIME_WORDS = 'You can stop at any step. Nothing changes until the test passes.'
@@ -172,6 +172,9 @@ export function initialValues(fields: readonly FieldOut[]): FieldValues {
   )
 }
 
+/** What the form starts with, for every way its address may pick. */
+export const startOf = (form: SystemFormOut): FieldValues => initialValues([...form.fields, ...form.ways.flatMap((way) => way.fields)])
+
 /** A field shows while each field it names holds one of its values. */
 export function shownFields(fields: readonly FieldOut[], values: FieldValues): readonly FieldOut[] {
   return fields.filter((field) => field.shown_when.every((rule) => rule.values.some((value) => String(value) === String(values[rule.field] ?? ''))))
@@ -237,6 +240,11 @@ export function payloadOf(fields: readonly FieldOut[], values: FieldValues): Rec
   }
   return sent
 }
+
+export const removeAskWords = (name: string): string => `Remove ${name}’s key?`
+export const removeYesWords = (name: string): string => `Remove ${name}’s key`
+export const removedWords = (name: string): string => `${name}’s key is removed.`
+export const KEY_IN_SETTINGS_WORDS = 'Its key is set in the platform’s settings, so it can’t be removed here.'
 
 export const askingWords = (name: string): string => `Asking ${name}…`
 export const answeredWords = (name: string): string => `${name} answered. It is Working.`

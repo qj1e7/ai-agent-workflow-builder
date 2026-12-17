@@ -360,6 +360,16 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
       ) : null}
       {view.refinement ? <Refinement view={view} refinement={view.refinement} fixIsButton={send.fixIsButton} /> : null}
       {added ? <p className={styles['note']}>{added}</p> : null}
+      {(report?.set_for_you ?? []).map((said, index) => (
+        <p key={index} className={styles['note']} data-set-for-you>
+          <Words segments={said} />
+        </p>
+      ))}
+      {report && report.keys_not_checked.length > 0 ? (
+        <p className={styles['note']} data-keys-not-checked>
+          <Words segments={report.keys_not_checked} />
+        </p>
+      ) : null}
       <ApprovalSteps view={view} onProblem={setProblem} />
       <RiskNotes view={view} />
       <WayOut view={view} />

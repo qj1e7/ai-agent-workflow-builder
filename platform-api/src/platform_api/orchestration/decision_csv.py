@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Final
 
+from platform_api.orchestration.approvals import AnsweredIn
 from platform_api.orchestration.decision_records import (
     NOT_RECORDED,
     Answered,
@@ -30,9 +31,11 @@ LEVELS: Final[Mapping[RiskLevel, str]] = {
     "high": "High risk",
 }
 NOBODY: Final = "Nobody"
-IN_THE_APP: Final = "In the app"
-"""Where every answer so far was given: a Teams card's one button opens the app (ADR 0069, section
-5), and no release took an answer any other way."""
+ANSWERED_IN: Final[Mapping[AnsweredIn, str]] = {
+    "app": "In the app",
+    "practice_drawer": "In the Teams practice copy",
+}
+"""Real Teams is no place here, as nobody decides there (ADR 0077)."""
 EMPTY_MEANS: Final = (
     f"An empty cell means the column doesn’t apply. “{NOT_RECORDED.value}” means the platform "
     "didn’t keep it."
@@ -109,7 +112,7 @@ class _Words:
             "Reason or comment": self.reason,
             "Records": lambda r: r.records,
             "How it was answered": lambda r: (
-                IN_THE_APP if isinstance(r.outcome, Answered) else None
+                ANSWERED_IN[r.outcome.answered_in] if isinstance(r.outcome, Answered) else None
             ),
             "Request id": lambda r: r.request_id,
         }

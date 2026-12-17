@@ -2,8 +2,9 @@ import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 're
 import { useSaveSystem, useSystemForm } from '../../api/capabilityQueries'
 import { useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
-import type { FieldOut, SystemFormOut, SystemId, SystemOut } from '../../api/types'
+import type { FieldOut, MoveOut, SystemFormOut, SystemId, SystemOut, SystemSavedOut } from '../../api/types'
 import { Button } from '../../ui/Button'
+import { AsksFirst, UsedBy } from './AsksFirst'
 import { AlertMark, CheckMark } from './marks'
 import { SigningIn } from './SigningIn'
 import {
@@ -11,12 +12,12 @@ import {
   askedFields,
   askingWords,
   fillInWords,
-  initialValues,
   needsWords,
   nextMissing,
   payloadOf,
   saveFailWords,
   shownFields,
+  startOf,
   STOP_ANYTIME_WORDS,
   VAULT_WORDS,
   waysOf,
@@ -27,7 +28,8 @@ import {
 import styles from './Settings.module.css'
 import own from './SystemForm.module.css'
 
-export type FormPhase = 'edit' | 'testing' | 'pass'
+export type FormPhase = 'edit' | 'testing' | 'asks' | 'pass'
+type Asked = Pick<SystemSavedOut, 'moves' | 'yes'>
 
 export interface SavedSystem {
   readonly system: SystemOut
@@ -114,6 +116,10 @@ interface ViewProps {
   readonly checked: string | null
   /** The site and the account it found, for a system whose address decides how it connects. */
   readonly found?: Pick<SystemOut, 'address' | 'account'> | null
+  /** What a save would pause, which it asks about first. */
+  readonly moves?: MoveOut | null
+  readonly onKeep?: () => void
+  readonly onYes?: () => void
   readonly onChange: (name: string, value: FieldValue) => void
   readonly onTest: () => void
   readonly onDone: () => void
@@ -150,7 +156,7 @@ function Step({ n, label, done, body, live = false, children }: StepProps) {
 }
 
 /** The steps, drawn from what the platform says the system needs. Nothing in it is written for one system. */
-export function SystemFormView({ form, values, phase, problem, checked, found = null, onChange, onTest, onDone, onCancel, onBack, firstField, signsIn = false, onSignsIn, onSignedIn }: ViewProps) {
+export function SystemFormView({ form, values, phase, problem, checked, found = null, moves = null, onKeep, onYes, onChange, onTest, onDone, onCancel, onBack, firstField, signsIn = false, onSignsIn, onSignedIn }: ViewProps) {
   const base = useId()
   const missing = nextMissing(form, values)
   const name = form.name
@@ -175,6 +181,8 @@ export function SystemFormView({ form, values, phase, problem, checked, found = 
   const test =
     phase === 'testing' ? (
       <span className={own['running']}>{askingWords(name)}</span>
+    ) : phase === 'asks' && moves ? (
+      <AsksFirst systemName={name} moves={moves} busy={false} onKeep={() => onKeep?.()} onYes={() => onYes?.()} />
     ) : phase === 'pass' ? (
       <>
         <span className={own['ok']}>
@@ -218,6 +226,7 @@ export function SystemFormView({ form, values, phase, problem, checked, found = 
   return (
     <div className={own['form']} role="group" aria-label={`Add or fix ${name}`}>
       <Notes lines={form.notes} />
+      <UsedBy systemName={name} names={form.used_by} />
       <ol className={own['steps']}>
         {hasWays ? (
           <>
@@ -285,10 +294,11 @@ interface LoadedProps {
 }
 
 function Loaded({ form, onDone, onCancel, onBack }: LoadedProps) {
-  const [values, setValues] = useState<FieldValues>(() => initialValues(form.fields))
+  const [values, setValues] = useState<FieldValues>(() => startOf(form))
   const [phase, setPhase] = useState<FormPhase>('edit')
   const [problem, setProblem] = useState<string | null>(null)
   const [saved, setSaved] = useState<SavedSystem | null>(null)
+  const [asks, setAsks] = useState<Asked>({ moves: null, yes: null })
   const [signsIn, setSignsIn] = useState(false)
   const save = useSaveSystem(form.system)
   const latch = useLatch()
@@ -298,14 +308,20 @@ function Loaded({ form, onDone, onCancel, onBack }: LoadedProps) {
     top.current?.querySelector<HTMLElement>('input, select')?.focus()
   }, [])
 
-  const test = () => {
+  const test = (yes: string | null = null) => {
     const asked = askedFields(form, values)
     setProblem(null)
     setPhase('testing')
     latch.run((settled) =>
-      save.mutate(payloadOf(asked, values), {
-        onSuccess: (result) => {
-          if (result.test === 'not_available') {
+      save.mutate({ fields: payloadOf(asked, values), yes }, {
+        onSuccess: ({ system, test, ...asksFirst }) => {
+          if (system === null || test === null) {
+            setAsks(asksFirst)
+            setPhase('asks')
+            return
+          }
+          const result = { system, test }
+          if (test === 'not_available') {
             onDone(result)
             return
           }
@@ -331,7 +347,10 @@ function Loaded({ form, onDone, onCancel, onBack }: LoadedProps) {
       checked={saved?.system.state_words ?? null}
       found={form.ways.length > 0 ? (saved?.system ?? null) : null}
       onChange={(name, value) => setValues((held) => ({ ...held, [name]: value }))}
-      onTest={test}
+      moves={asks.moves}
+      onKeep={() => setPhase('edit')}
+      onYes={() => test(asks.yes)}
+      onTest={() => test()}
       onDone={() => {
         if (saved) onDone(saved)
       }}

@@ -12,6 +12,8 @@ becomes the system's key (`PlatformKeys.put`). For a system n8n has no test for,
 one, our API tests it instead (orchestration/key_tests.py). The key is never shown back. A
 Confluence the company hosts has a form of our own, and its token never goes into n8n (ADR 0078).
 One at atlassian.net signs in with a service account that only platform-api holds (ADR 0071).
+Jira's address picks its form too: a Jira the company hosts takes a personal access token, which
+n8n holds, and our API asks whose it is (ADR 0079).
 
 `places` is each system's address and account as its key holds them, which deploy records keep.
 A change to either pauses the live workflows that use the system (builder/sweep.py), and their
@@ -29,7 +31,15 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from platform_api.company_certificates import CompanyCertificate, end_warnings
 from platform_api.db import Connection, Database
+from platform_api.orchestration.asks_first import (
+    Asking,
+    AskingToRemove,
+    AsksFirst,
+    AsksToRemove,
+    LiveUses,
+)
 from platform_api.orchestration.connections import ends_soon, noon_of
 from platform_api.orchestration.key_tests import NoTest, NotPassed, Passed, TryLater
 from platform_api.orchestration.keys_in_use import TokenEnd
@@ -39,11 +49,13 @@ from platform_api.orchestration.n8n_credentials import (
     PlatformKeys,
     Put,
     Putting,
+    Removing,
     SigningIn,
 )
-from platform_api.orchestration.platform_addresses import PlatformAddresses
+from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.service import RolesNow
 from platform_api.orchestration.sign_ins import CHANGES, ServiceAccount
+from platform_api.orchestration.signed_in_sites import SignedInSite
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     TOKEN_ENDS,
@@ -63,6 +75,7 @@ from platform_api.orchestration.system_catalogue import (
     day_of,
     form_of,
     host_in,
+    hosted_with,
     place_of,
     platform_fields,
     signs_in_with,
@@ -89,6 +102,13 @@ NOT_FOUND: Final = (
 PAUSES_WHAT_READS_IT: Final = (
     "The platform’s settings name a {name} already. Adding one here pauses the live workflows "
     "that read it, until they are deployed again."
+)
+SET_IN_SETTINGS: Final = (
+    "{name}’s key is set in the platform’s settings, so it can’t be removed here."
+)
+KEY_STILL_WORKS: Final = "The key still works at {name} until someone revokes it there."
+SETTINGS_TOO: Final = (
+    "The platform’s settings give {name} a key too. It is used again once this one is removed."
 )
 DAY_PASSED: Final = "That day has passed. Give the day this token ends."
 ONLY_ADMINS: Final = "Only an Admin can change Settings."
@@ -132,6 +152,12 @@ class SystemRow:
     ends: TokenEnd | None = None
     """When an Admin said its token ends. None where the form doesn't ask, or didn't yet."""
     ends_soon: bool = False
+    gives: frozenset[str] | None = None
+    """What its sign-in may do, in the provider's words. None for a key."""
+    site: SignedInSite | None = None
+    """The one site its sign-in is for."""
+    hosted: bool = False
+    """The company hosts it, so its key is of another type than its provider's (ADR 0079)."""
 
 
 @dataclass(frozen=True)
@@ -157,12 +183,25 @@ class SystemsNow:
     added: tuple[SystemRow, ...]
     offered: tuple[Offered, ...]
     approved_changes: ApprovedChanges | None
+    certificate_warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Saved:
     row: SystemRow
     tested: Literal["passed", "not_available"]
+
+
+@dataclass(frozen=True)
+class Removed:
+    """Neither the platform nor n8n holds the key any more."""
+
+
+@dataclass(frozen=True)
+class AsksAboutRemoving:
+    asks: AsksToRemove
+    notes: tuple[str, ...]
+    """What to know before saying yes, one plain line each."""
 
 
 @dataclass(frozen=True)
@@ -180,19 +219,27 @@ class CantKeep:
     words: str = CANT_KEEP
 
 
-type Saving = Saved | Refused | NotPassed | TryLater | NotAnAdmin | CantRead | CantKeep | None
+type Saving = (
+    Saved | AsksFirst | Refused | NotPassed | TryLater | NotAnAdmin | CantRead | CantKeep | None
+)
 
 
 _ROWS = """
     SELECT k.system, k.kind, k.address, k.account, k.account_name, k.source, k.state, k.state_words,
         k.tested_at, k.added_by, a.display AS added_by_name, k.added_at, k.updated_by,
-        u.display AS updated_by_name, k.updated_at, s.scopes,
+        u.display AS updated_by_name, k.updated_at, s.scopes, s.site_id,
         k.token_ends, k.token_ends_on
     FROM orchestration.system_keys k
     LEFT JOIN orchestration.system_sign_ins s ON s.key_id = k.id
     LEFT JOIN orchestration.people a ON a.id = k.added_by
     LEFT JOIN orchestration.people u ON u.id = k.updated_by
 """
+
+
+def who_tried(person: Principal) -> str:
+    """Who a log says made a try, with who was really acting (ADR 0069)."""
+    real = real_of(person)
+    return person.user_id if real is None else f"{real}, acting as {person.user_id},"
 
 
 class SystemKeys:
@@ -209,7 +256,10 @@ class SystemKeys:
         *,
         named_in_settings: frozenset[SystemId] = frozenset(),
         time_zone: ZoneInfo = TEAM_TIME_ZONE,
+        uses: LiveUses | None = None,
+        company_certificates: tuple[CompanyCertificate, ...] = (),
     ) -> None:
+        self._uses = uses
         self._time_zone = time_zone
         self._db = db
         self._approved_changes = approved_changes
@@ -225,6 +275,7 @@ class SystemKeys:
         self._addresses = addresses
         self._people = people
         self._pin = pin
+        self._company_certificates = company_certificates
         self._types: tuple[str | None, Mapping[str, Mapping[str, Any]]] | None = None
         """n8n's descriptions, and the n8n version they were read from."""
 
@@ -235,7 +286,8 @@ class SystemKeys:
             Offered(system, system.id in added, self._needs_setup(system))
             for system in CATALOGUE.values()
         )
-        return SystemsNow(tuple(rows), offered, self._approved_changes)
+        warnings = end_warnings(self._company_certificates, self._db.clock(), self._time_zone)
+        return SystemsNow(tuple(rows), offered, self._approved_changes, warnings)
 
     async def places(self) -> dict[str, tuple[str | None, str | None]]:
         """Each added system's address and account, by the name the workflow report gives it."""
@@ -248,6 +300,23 @@ class SystemKeys:
             for row in rows
             if row["system"] in CATALOGUE
         }
+
+    async def removals(self) -> dict[str, int]:
+        """How many times an Admin removed each system's key, by the name the workflow report gives
+        the system. One never removed isn't named."""
+        async with self._db.connection("orchestration") as conn:
+            rows = await (
+                await conn.execute("SELECT system, removals FROM orchestration.system_keys_removed")
+            ).fetchall()
+        return {
+            CATALOGUE[row["system"]].said: row["removals"]
+            for row in rows
+            if row["system"] in CATALOGUE
+        }
+
+    async def access(self) -> dict[str, frozenset[str]]:
+        """What each system's sign-in may do, by the name the workflow report gives the system."""
+        return {row.system.said: row.gives for row in await self._rows() if row.gives is not None}
 
     async def account_names(self) -> dict[str, str]:
         """What people call the account of each system that names it by an id, by the name the
@@ -329,27 +398,97 @@ class SystemKeys:
         now: dict[str, str] = {}
         if isinstance(drawn.form.address, UrlField) and row.address:
             now[drawn.form.address.name] = row.address
-        if drawn.form.account is not None and row.account:
-            now[drawn.form.account] = row.account
+        names_it = at_its_address(drawn, now).form.account
+        if names_it is not None and row.account:
+            now[names_it] = row.account
         fields = tuple(replace(f, default=now.get(f.name, f.default)) for f in drawn.fields)
         return replace(drawn, fields=fields)
 
-    async def save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
+    async def used_by(self, system: System) -> list[str]:
+        """The live workflows that use the system."""
+        return [] if self._uses is None else await self._uses.using(system.said)
+
+    async def save(
+        self,
+        system_id: str,
+        given: Mapping[str, object],
+        person: Principal,
+        yes: str | None = None,
+    ) -> Saving:
         """The key a person filled in becomes the system's, once its test passes. A person
         who is no Operator now, by the People list, is refused (ADR 0029). Each try that changes
-        nothing is logged with who made it."""
-        saving = await self._save(system_id, given, person)
+        nothing is logged with who made it. One that would pause live workflows asks first, with
+        nothing changed, and `yes` is the answer to that question."""
+        saving = await self._save(system_id, given, person, yes)
         match saving:
-            case Saved() | None:
+            case Saved() | AsksFirst() | None:
                 pass
             case not_saved:
                 log.warning(
                     "%s tried to save %s's key, and nothing changed: %s",
-                    person.user_id,
+                    who_tried(person),
                     system_id,
                     not_saved.words,
                 )
         return saving
+
+    async def remove(
+        self, system_id: str, person: Principal, yes: str | None = None
+    ) -> Removed | AsksAboutRemoving | Refused | TryLater | NotAnAdmin | None:
+        """An Admin removes a system's key (ADR 0080). It always asks first, with the live
+        workflows that pause, and `yes` is the answer to that question. None for a system with no
+        key. Each try that changes nothing is logged with who made it."""
+        removing = await self._remove(system_id, person, yes)
+        if isinstance(removing, Refused | TryLater | NotAnAdmin):
+            log.warning(
+                "%s tried to remove %s's key, and nothing changed: %s",
+                who_tried(person),
+                system_id,
+                removing.words,
+            )
+        return removing
+
+    async def _remove(
+        self, system_id: str, person: Principal, yes: str | None
+    ) -> Removed | AsksAboutRemoving | Refused | TryLater | NotAnAdmin | None:
+        if not await self._is_admin(person):
+            return NotAnAdmin()
+        system = CATALOGUE.get(cast(SystemId, system_id))
+        if system is None:
+            return None
+        asking = AskingToRemove(self._uses, system, yes)
+        settings_too = (
+            self._keys.given(system.id) is not None or system.id in self._named_in_settings
+        )
+        notes: tuple[str, ...] = ()
+
+        async def may_remove(removing: Removing) -> bool:
+            nonlocal notes
+            notes = _before_removing(system, removing, settings_too=settings_too)
+            return await asking.may_remove(removing)
+
+        match await self._keys.remove(
+            system.id,
+            system.name,
+            person.user_id,
+            real_of(person),
+            may_remove,
+            settings_too=settings_too,
+        ):
+            case "removed":
+                return Removed()
+            case "asked":
+                assert asking.asks is not None
+                return AsksAboutRemoving(asking.asks, notes)
+            case "from_settings":
+                return Refused(SET_IN_SETTINGS.format(name=system.name))
+            case not_removed:
+                return not_removed
+
+    async def _is_admin(self, person: Principal) -> bool:
+        async with self._db.transaction("orchestration") as uow:
+            roles = await self._people.roles_now(uow, person.user_id)
+        return roles is not None and may_change_settings(roles)
 
     def _holds_the_writer_s_token(self, values: Iterable[object]) -> bool:
         writer = self._jira_writer_token
@@ -358,10 +497,10 @@ class SystemKeys:
             for value in values
         )
 
-    async def _save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
-        async with self._db.transaction("orchestration") as uow:
-            roles = await self._people.roles_now(uow, person.user_id)
-        if roles is None or not may_change_settings(roles):
+    async def _save(
+        self, system_id: str, given: Mapping[str, object], person: Principal, yes: str | None
+    ) -> Saving:
+        if not await self._is_admin(person):
             return NotAnAdmin()
         if not self._keys.keeps_keys:
             return CantKeep()
@@ -378,7 +517,7 @@ class SystemKeys:
         if isinstance(place, Refused):
             return place
         if isinstance(drawn.form, SignInForm):
-            return await self._signs_in(drawn, drawn.form, place, values, person)
+            return await self._signs_in(drawn, drawn.form, place, values, person, yes)
         ours = isinstance(drawn.form, OurForm)
         ends = token_end_of(values)
         if ends is not None and ends.on is not None and ends.on < self._today():
@@ -410,6 +549,7 @@ class SystemKeys:
             except N8nError, httpx.HTTPError:
                 return CantRead()
             data |= platform_fields(drawn.form, reached_at, sendable)
+        asking = Asking(self._uses, drawn.system, yes)
         put = await self._keys.put(
             Putting(
                 system_id,
@@ -421,9 +561,10 @@ class SystemKeys:
                 person.user_id,
                 real_of(person),
                 ends=ends,
-            )
+            ),
+            asking.may_move,
         )
-        return await self._saved(system_id, put)
+        return asking.asks or await self._saved(system_id, put)
 
     def _today(self) -> date:
         return self._db.clock().astimezone(self._time_zone).date()
@@ -435,6 +576,7 @@ class SystemKeys:
         place: Place,
         values: Mapping[str, Value],
         person: Principal,
+        yes: str | None,
     ) -> Saving:
         site = site_of(drawn, place)
         if isinstance(site, Refused):
@@ -448,7 +590,9 @@ class SystemKeys:
             real_of(person),
         )
         who = ServiceAccount(str(values["clientId"]), str(values["clientSecret"]))
-        return await self._saved(drawn.system.id, await self._keys.sign_in(signing, who))
+        asking = Asking(self._uses, drawn.system, yes)
+        put = await self._keys.sign_in(signing, who, asking.may_move)
+        return asking.asks or await self._saved(drawn.system.id, put)
 
     async def _saved(self, system_id: str, put: Put) -> Saving:
         match put.tested:
@@ -530,6 +674,16 @@ def token_end_of(values: Mapping[str, Value]) -> TokenEnd | None:
             return None
 
 
+def _before_removing(system: System, removing: Removing, *, settings_too: bool) -> tuple[str, ...]:
+    points = removing.was.points
+    still = (
+        KEY_STILL_WORKS.format(name=system.name)
+        if removing.way is None
+        else removing.way.ends_there.format(account=points.account_name or points.account)
+    )
+    return (still, SETTINGS_TOO.format(name=system.name)) if settings_too else (still,)
+
+
 async def renewals_in(conn: Connection) -> dict[str, tuple[str, datetime]]:
     """A renewal is an Operator's save to a system that already had a key, which pauses nothing
     (ADR 0061, section 4), so the deploy card, the workflow and the run log say it instead."""
@@ -550,6 +704,7 @@ async def renewals_in(conn: Connection) -> dict[str, tuple[str, datetime]]:
 def _row(row: Mapping[str, Any]) -> SystemRow:
     system = CATALOGUE[row["system"]]
     signs_in = signs_in_with(system, row["kind"])
+    hosted = hosted_with(system, row["kind"])
     added = SystemRow(
         system,
         row["address"],
@@ -568,9 +723,14 @@ def _row(row: Mapping[str, Any]) -> SystemRow:
         uses_of(system)
         if signs_in is None
         else Uses(signs_in.reads, signs_in.changes if CHANGES in row["scopes"] else ()),
-        system.notes if signs_in is None else signs_in.notes,
+        signs_in.notes if signs_in else hosted.notes if hosted else system.notes,
         stays_here(system.id, row["kind"]),
         None if row["token_ends"] is None else TokenEnd(row["token_ends"], row["token_ends_on"]),
+        gives=None if row["scopes"] is None else frozenset(row["scopes"]),
+        site=None
+        if row["scopes"] is None
+        else SignedInSite(row["address"], host_of(row["address"]) or "", row["site_id"]),
+        hosted=hosted is not None,
     )
     return replace(
         added,

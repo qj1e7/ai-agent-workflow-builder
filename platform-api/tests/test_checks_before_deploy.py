@@ -34,10 +34,12 @@ from platform_api.builder.place_links import Found, LinkKind, Named, NotAdded, P
 from platform_api.builder.redeploys import as_it_is
 from platform_api.builder.team_defaults import TeamDefaults
 from platform_api.builder.workflow_report import Flag, Quoted, Touch
+from platform_api.contracts.drafted_stories import PAGERDUTY_KEY, resolve_old_incidents
 from platform_api.db import Database
 from platform_api.orchestration import CantRun, NeedsAnAnswer, NeedsASetting
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
+from platform_api.orchestration.signed_in_sites import SignedInSite
 from platform_api.orchestration.system_github import FOLLOWS_FOR
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
@@ -53,6 +55,7 @@ from tests.test_drafted_workflows import (
     N8n,
     Sandbox,
     deploys_for,
+    drafted,
 )
 from tests.test_workflow_report import fastapi, react, report_of
 
@@ -423,6 +426,24 @@ def test_a_system_n8n_s_own_block_uses_is_checked_by_its_state():
     assert not system_check("GitLab", SystemNow("not_working", "gitlab")).passed
 
 
+async def test_a_place_our_own_read_found_never_covers_n8n_s_block_with_no_key():
+    """ADR 0080. Our reads go on as another account once Jira's key is gone. n8n's block can't."""
+    places = FakePlaces()
+    places.systems["Jira"] = SystemNow("not_added", "jira", reads_with="another account")
+    ops = PlaceToCheck("jira_project", "jira_project", "OPS")
+
+    ours = await checks_for(places, places, [ops], [])
+    with_n8n_s = await checks_for(places, places, [ops], ["Jira"])
+
+    assert [(c.passed, c.words) for c in ours] == [
+        (True, "Jira project OPS found, read with another account")
+    ]
+    assert with_n8n_s[0] == ours[0]
+    assert [(c.state, c.words, c.system_id) for c in with_n8n_s[1:]] == [
+        ("not_added", "Jira isn’t added yet, so n8n’s Jira block can’t reach it.", "jira")
+    ]
+
+
 async def test_each_place_and_each_other_system_gets_one_line():
     places = FakePlaces()
     places.systems["GitLab"] = SystemNow("not_added", "gitlab")
@@ -508,8 +529,7 @@ def test_a_stop_an_operator_clears_by_adding_a_system_leaves_the_words_to_its_ch
 
     assert stop_words([no_slack], failing=1) is None
     assert stop_words([no_slack], failing=0) == (
-        "Can’t run on this platform as it is: uses a system the platform has no key for "
-        "(“Post to Slack”)."
+        "“Post to Slack” has no key yet. An Admin adds Slack on Settings, Systems."
     )
     assert stop_words([no_slack, no_teams], failing=1) == stop_words([no_teams], failing=1)
 
@@ -688,3 +708,112 @@ async def test_a_version_with_n8n_s_confluence_block_waits_and_names_the_block_t
     checks = await version_checks(places, document, report_of(document), writes=ASK_NOW)
 
     assert cant in (refusal(checks) or "")
+
+
+def of_pagerduty(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return [n for n in document["nodes"] if n["type"] == "n8n-nodes-base.pagerDuty"]
+
+
+async def test_a_step_whose_system_has_no_key_holds_the_deploy_until_an_admin_adds_it(
+    places_lab: PlacesLab,
+):
+    """K19: the class file doesn't know n8n's PagerDuty block, so nobody said it had no key. It
+    went live with none, and n8n failed at it in each run."""
+    lab, places = places_lab.lab, places_lab.places
+    places.systems["PagerDuty"] = SystemNow("not_added", "pagerduty")
+    lab.drafter.answers = [drafted(resolve_old_incidents())]
+    view = await ready(lab)
+
+    assert [(c["words"], c["system_id"]) for c in view["checks"]] == [
+        ("PagerDuty isn’t added yet, so the workflow can’t reach it.", "pagerduty")
+    ]
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, "Fix 1 check first")
+    refused = await lab.deploy(view["drafted_id"], view["revision"])
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+
+    places.systems["PagerDuty"] = SystemNow("working", "pagerduty")
+    lab.facts.keys.update(PAGERDUTY_KEY)
+    view = await lab.read(view["drafted_id"])
+    assert (view["can_deploy"], view["why_not_deploy"]) == (
+        False,
+        "“Find old incidents” and “Resolve incidents” have no key yet. Open it in n8n and press "
+        "Done, and the platform sets it to sign in with the key on Settings, Systems.",
+    )
+
+
+async def test_a_step_gets_its_system_s_key_though_the_draft_names_none(places_lab: PlacesLab):
+    """A drafter's plan has no place for a key, and the sandbox has no real one to pick."""
+    lab, places = places_lab.lab, places_lab.places
+    places.systems["PagerDuty"] = SystemNow("working", "pagerduty")
+    lab.facts.keys.update(PAGERDUTY_KEY)
+    lab.drafter.answers = [drafted(resolve_old_incidents())]
+    view = await ready(lab)
+
+    assert [c["words"] for c in view["checks"]] == ["PagerDuty is added and working"]
+    sent = await lab.deploy(view["drafted_id"], view["revision"])
+    assert sent.status_code == 200, sent.text
+    await lab.approve(sent.json()["approval"]["approval_id"])
+    await lab.work()
+    assert [n.get("credentials") for n in of_pagerduty(lab.n8n.sent[-1])] == [
+        {"pagerDutyApi": {"id": "wab-pagerduty", "name": "PagerDuty"}}
+    ] * 2
+
+
+async def test_a_step_with_no_key_whose_change_needs_more_access_says_both():
+    """The key from the checker and the system's line, the access from the live check."""
+    document = proposing("SUP")
+    change = {"resource": "page", "operation": "delete"}
+    kind = {"type": "n8n-nodes-base.confluence", "typeVersion": 1}
+    document["nodes"].append({"name": "Their change", **kind, "parameters": change})
+    lacks = "The workflow needs access to delete pages, which Confluence’s sign-in doesn’t have."
+    places = reaching(frozenset())
+    places.writes = FakeWrites({"SUP": WriteReading("doesnt_fit", lacks, "Confluence")})
+    places.systems["Confluence"] = SystemNow("not_added", "confluence")
+    report = report_of(document)
+
+    checks = await version_checks(places, document, report, writes=ASK_NOW)
+
+    assert [c.words for c in checks if c.system == "Confluence"] == [
+        "Confluence isn’t added yet, so the workflow can’t reach it.",
+        lacks,
+    ]
+    assert "no_platform_key" in {
+        f.rule for f in report.stops if f.block is not None and f.block.text == "Their change"
+    }
+
+
+async def test_deploy_to_live_waits_for_a_confluence_block_on_another_site():
+    """Through version_checks, as each way to live asks (ADR 0071, section 5)."""
+    places = FakePlaces()
+    site = SignedInSite("https://codesparks.atlassian.net", "codesparks.atlassian.net", "site-1")
+    places.systems["Confluence"] = SystemNow("working", "confluence", site=site)
+
+    async def refused_at(address: str) -> str | None:
+        document = react()
+        at = {"__rl": True, "mode": "url", "value": address}
+        parameters = {"resource": "page", "operation": "get", "site": at}
+        kind = {"type": "n8n-nodes-base.confluence", "typeVersion": 1}
+        document["nodes"].append({"name": "Their read", **kind, "parameters": parameters})
+        return refusal(await version_checks(places, document, report_of(document), writes=ASK_NOW))
+
+    said = "“Their read” uses another Confluence site."
+    assert said in (await refused_at("https://another.atlassian.net") or "")
+    assert said not in (await refused_at(site.address) or "")
+
+
+async def test_deploy_to_live_waits_for_a_step_n8n_cant_do_on_a_hosted_jira():
+    """Through version_checks, as each way to live asks (ADR 0079, section 3)."""
+    places = FakePlaces()
+    document = react()
+    kind = {"type": "n8n-nodes-base.jira", "typeVersion": 1}
+    sets = {"operation": "create", "additionalFields": {"labels": ["late"]}}
+    document["nodes"].append({"name": "Their ticket", **kind, "parameters": sets})
+
+    async def refused() -> str:
+        checks = await version_checks(places, document, report_of(document), writes=ASK_NOW)
+        return refusal(checks) or ""
+
+    said = "“Their ticket” sets labels, and n8n leaves them out on a Jira your company hosts."
+    assert said not in await refused()
+    places.systems["Jira"] = SystemNow("working", "jira", hosted=True)
+    assert said in await refused()

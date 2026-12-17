@@ -23,21 +23,23 @@ import hashlib
 import json
 import logging
 import secrets
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, cast
 from urllib.parse import urlencode
 
 from platform_api.db import Database, UnitOfWork
+from platform_api.orchestration.asks_first import Asking, AsksFirst, LiveUses
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.key_tests import Account, NotPassed, Passed, TryLater
-from platform_api.orchestration.n8n_credentials import Moves, Once, PlatformKeys, SigningIn
+from platform_api.orchestration.n8n_credentials import PlatformKeys, SigningIn
 from platform_api.orchestration.service import RolesNow
 from platform_api.orchestration.sign_ins import (
     APP_REFUSED,
     ATLASSIAN,
     BY_PERSON,
+    CHANGES,
     READS,
     STAYS_SIGNED_IN,
     Found,
@@ -62,7 +64,7 @@ from platform_api.orchestration.system_catalogue import (
     site_of,
 )
 from platform_api.orchestration.system_keys import CantKeep, NotAnAdmin
-from platform_api.orchestration.systems_history import LineKind, PointsTo, systems_line
+from platform_api.orchestration.systems_history import LineKind, systems_line
 from platform_api.shared import Principal, may_change_settings, real_of
 
 log = logging.getLogger(__name__)
@@ -92,6 +94,9 @@ class Provider:
     asks: Mapping[str, str]
     """What the provider wants there besides OAuth's own fields."""
     scopes: tuple[str, ...]
+    """What Read asks for."""
+    changes: str
+    """What Read and change asks for besides."""
     returns_to: str
     """The page of ours it sends people back to. Each provider has its own, so the answer of one
     can't be used as another's."""
@@ -105,6 +110,7 @@ PROVIDERS: Final[Mapping[str, Provider]] = {
         "https://auth.atlassian.com/authorize",
         {"audience": "api.atlassian.com", "prompt": "consent"},
         (*sorted(READS), STAYS_SIGNED_IN),
+        CHANGES,
         "/connect/atlassian",
     )
 }
@@ -132,18 +138,6 @@ class Connected:
 
 
 @dataclass(frozen=True)
-class AsksToMove:
-    """Signed in, and saving would move the system to another place or account."""
-
-    address: str
-    account: str
-    was_address: str | None
-    was_account: str | None
-    pauses: int
-    """How many live workflows that pauses until they are deployed again."""
-
-
-@dataclass(frozen=True)
 class CantUse:
     words: str = CANT_USE
 
@@ -154,12 +148,9 @@ class _Taken:
     state_hash: str
     system: SystemId
     address: str
+    may_change: bool
     held: str = field(repr=False)
 
-
-type WouldPause = Callable[[str, str, str], Awaitable[int]]
-"""How many live workflows pause once the system, by its name in the workflow report, points to
-this address as this account."""
 
 _TAKE: Final = """
     UPDATE orchestration.sign_in_attempts t SET state = 'finishing', sealed = NULL
@@ -171,7 +162,7 @@ _TAKE: Final = """
         FOR UPDATE
     ) was
     WHERE t.state_hash = was.state_hash
-    RETURNING t.system, t.address, was.sealed
+    RETURNING t.system, t.address, t.may_change, was.sealed
 """
 
 
@@ -183,7 +174,7 @@ class SignInAttempts:
         vault: Vault | None,
         people: RolesNow,
         public_base_url: str,
-        would_pause: WouldPause,
+        uses: LiveUses,
         *,
         offered: bool = OFFERED,
     ) -> None:
@@ -192,7 +183,7 @@ class SignInAttempts:
         self._vault = vault
         self._people = people
         self._base = public_base_url.rstrip("/")
-        self._would_pause = would_pause
+        self._uses = uses
         self.offered = offered
 
     def returns_to(self, provider: Provider) -> str:
@@ -254,8 +245,10 @@ class SignInAttempts:
         return AppNow(person.display, now)
 
     async def start(
-        self, provider: Provider, address: str, person: Principal
+        self, provider: Provider, address: str, person: Principal, *, may_change: bool = False
     ) -> Started | Refused | NotAnAdmin | CantKeep:
+        """`may_change` is the Admin's choice of Read and change over Read, and the provider is
+        asked for no more than that (ADR 0071, section 6)."""
         if self._vault is None:
             return CantKeep()
         site = _site(provider, address)
@@ -270,17 +263,19 @@ class SignInAttempts:
                 return Refused(NO_APP.format(provider=provider.name))
             await uow.conn.execute(
                 "INSERT INTO orchestration.sign_in_attempts (state_hash, provider, system,"
-                " address, started_by, started_by_real, state, sealed, ends_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, 'open', %s, %s)"
+                " address, may_change, started_by, started_by_real, state, sealed, ends_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, 'open', %s, %s)"
                 " ON CONFLICT (system, started_by) DO UPDATE SET"
                 " state_hash = EXCLUDED.state_hash, provider = EXCLUDED.provider,"
-                " address = EXCLUDED.address, started_by_real = EXCLUDED.started_by_real,"
+                " address = EXCLUDED.address, may_change = EXCLUDED.may_change,"
+                " started_by_real = EXCLUDED.started_by_real,"
                 " state = EXCLUDED.state, sealed = EXCLUDED.sealed, ends_at = EXCLUDED.ends_at",
                 (
                     _hash(state),
                     provider.id,
                     provider.system,
                     site.address,
+                    may_change,
                     person.user_id,
                     real_of(person),
                     self._vault.seal(verifier),
@@ -291,7 +286,7 @@ class SignInAttempts:
         asks = {
             **provider.asks,
             "client_id": app.client_id,
-            "scope": " ".join(provider.scopes),
+            "scope": " ".join((*provider.scopes, *((provider.changes,) if may_change else ()))),
             "redirect_uri": self.returns_to(provider),
             "state": state,
             "response_type": "code",
@@ -302,7 +297,7 @@ class SignInAttempts:
 
     async def finish(
         self, provider: Provider, state: str, code: str, person: Principal
-    ) -> Connected | AsksToMove | CantUse | NotPassed | TryLater | NotAnAdmin:
+    ) -> Connected | AsksFirst | CantUse | NotPassed | TryLater | NotAnAdmin:
         async with self._db.transaction("orchestration") as uow:
             if not await self._is_admin(uow, person):
                 return NotAnAdmin()
@@ -311,7 +306,7 @@ class SignInAttempts:
         verifier = None if taken is None else self._opened(taken.held)
         if taken is None or app is None or verifier is None:
             return CantUse()
-        returned = Returned(code, verifier, self.returns_to(provider))
+        returned = Returned(code, verifier, self.returns_to(provider), taken.may_change)
         signed = await self._keys.sign_ins.swap(app, returned, taken.address)
         if isinstance(signed, NotPassed):
             await self._keys.sign_in_refused(_signing(taken, person), BY_PERSON)
@@ -322,9 +317,9 @@ class SignInAttempts:
 
     async def move(
         self, provider: Provider, state: str, person: Principal
-    ) -> Connected | AsksToMove | CantUse | NotPassed | TryLater | NotAnAdmin:
-        """The Admin's yes to the question `finish` asked. A system someone moved meanwhile is
-        asked about again."""
+    ) -> Connected | AsksFirst | CantUse | NotPassed | TryLater | NotAnAdmin:
+        """The Admin's yes to the question `finish` asked. It is asked again when its answer changed
+        meanwhile: someone moved the system, or other live workflows would pause."""
         async with self._db.transaction("orchestration") as uow:
             if not await self._is_admin(uow, person):
                 return NotAnAdmin()
@@ -332,8 +327,8 @@ class SignInAttempts:
         held = None if taken is None else self._opened(taken.held)
         if taken is None or held is None:
             return CantUse()
-        signed, was = _read_back(held)
-        return await self._save(taken, signed, was, person)
+        signed, yes = _read_back(held)
+        return await self._save(taken, signed, yes, person)
 
     async def cancel(self, provider: Provider, state: str, person: Principal) -> None:
         async with self._db.transaction("orchestration") as uow:
@@ -367,8 +362,8 @@ class SignInAttempts:
                 await asyncio.wait_for(stop.wait(), every.total_seconds())
 
     async def _save(
-        self, taken: _Taken, signed: SignedIn, replaces: PointsTo | None, person: Principal
-    ) -> Connected | AsksToMove | CantUse | NotPassed | TryLater:
+        self, taken: _Taken, signed: SignedIn, yes: str | None, person: Principal
+    ) -> Connected | AsksFirst | CantUse | NotPassed | TryLater:
         async def use_up(uow: UnitOfWork) -> bool:
             ended = await uow.conn.execute(
                 "DELETE FROM orchestration.sign_in_attempts"
@@ -377,41 +372,31 @@ class SignInAttempts:
             )
             return ended.rowcount == 1
 
+        asking = Asking(self._uses, CATALOGUE[taken.system], yes, any_move=True)
         kept = await self._keys.keep_signed_in(
-            _signing(taken, person), signed, Once(replaces, use_up)
+            _signing(taken, person), signed, asking.may_move, use_up
         )
+        if asking.asks is not None:
+            return await self._ask(taken, signed, asking.asks)
         match kept:
             case Passed():
                 return Connected(taken.system)
-            case Moves(was):
-                return await self._ask(taken, signed, was)
-            case NotPassed() | TryLater():
+            case TryLater():
                 await self._end(taken)
                 return kept
-            case None:
+            case _:
                 log.warning("%s's sign-in ended before it was saved", _named(person))
                 return CantUse()
 
-    async def _ask(self, taken: _Taken, signed: SignedIn, was: PointsTo) -> AsksToMove | CantUse:
+    async def _ask(self, taken: _Taken, signed: SignedIn, asks: AsksFirst) -> AsksFirst | CantUse:
         assert self._vault is not None
-        account = signed.found.account
-        assert account is not None
         async with self._db.transaction("orchestration") as uow:
             held = await uow.conn.execute(
                 "UPDATE orchestration.sign_in_attempts SET state = 'asking', sealed = %s"
                 " WHERE state_hash = %s AND state = 'finishing' AND ends_at > %s",
-                (self._vault.seal(_written(signed, was)), taken.state_hash, uow.now),
+                (self._vault.seal(_written(signed, asks.yes)), taken.state_hash, uow.now),
             )
-        if held.rowcount == 0:
-            return CantUse()
-        said = CATALOGUE[taken.system].said
-        return AsksToMove(
-            taken.address,
-            account.name or account.id,
-            was.address,
-            was.account_name or was.account,
-            await self._would_pause(said, taken.address, account.id),
-        )
+        return CantUse() if held.rowcount == 0 else asks
 
     async def _take(
         self,
@@ -434,7 +419,14 @@ class SignInAttempts:
             why = await self._why_not(uow, asked)
             log.warning("%s can't use a sign-in at %s: %s", _named(person), provider.name, why)
             return None
-        return _Taken(provider, _hash(state), row["system"], row["address"], row["sealed"])
+        return _Taken(
+            provider,
+            _hash(state),
+            row["system"],
+            row["address"],
+            row["may_change"],
+            row["sealed"],
+        )
 
     async def _why_not(self, uow: UnitOfWork, asked: Mapping[str, Any]) -> str:
         row = await (
@@ -513,11 +505,12 @@ def _said(by: str, by_real: str | None) -> str:
     return by if by_real is None else f"{by_real}, acting as {by}"
 
 
-def _written(signed: SignedIn, was: PointsTo) -> str:
+def _written(signed: SignedIn, yes: str) -> str:
     assert isinstance(signed.who, PersonSignIn) and signed.found.account is not None
     return json.dumps(
         {
             "refresh": signed.who.refresh_token,
+            "mayChange": signed.who.may_change,
             "access": signed.token.access,
             "tokenScopes": sorted(signed.token.scopes),
             "gotAt": signed.token.got_at.isoformat(),
@@ -526,12 +519,12 @@ def _written(signed: SignedIn, was: PointsTo) -> str:
             "scopes": sorted(signed.found.scopes),
             "words": signed.found.words,
             "siteId": signed.found.site_id,
-            "was": [was.address, was.account],
+            "yes": yes,
         }
     )
 
 
-def _read_back(opened: str) -> tuple[SignedIn, PointsTo]:
+def _read_back(opened: str) -> tuple[SignedIn, str]:
     held = cast(dict[str, Any], json.loads(opened))
     token = Token(
         held["access"],
@@ -542,4 +535,6 @@ def _read_back(opened: str) -> tuple[SignedIn, PointsTo]:
     found = Found(
         Account(*held["account"]), frozenset(held["scopes"]), held["words"], held["siteId"]
     )
-    return SignedIn(PersonSignIn(held["refresh"]), token, found), PointsTo(*held["was"])
+    # A question from before this code is asked again, as `was` answers none of its questions.
+    who = PersonSignIn(held["refresh"], held.get("mayChange", False))
+    return SignedIn(who, token, found), held.get("yes", "")

@@ -1426,11 +1426,12 @@ label.ap-opt { cursor: pointer; }
     <h2 id="h-si">Sign in to Confluence, 18 Dec 2026 (ADR 0071, build steps 8 and 9)</h2>
     <p class="muted small">At atlassian.net, the form offers a second way after the service account. Pick a state. The other tab is the small page Atlassian sends the person back to.</p>
     <div class="demo">
-      <div class="ctl"><span class="lbl" id="sis-l">State</span><div class="seg" id="siState" role="group" aria-labelledby="sis-l"><button type="button" data-si="app">No app yet</button><button type="button" data-si="ready">Ready</button><button type="button" data-si="waiting">Waiting</button><button type="button" data-si="asks">Another account</button><button type="button" data-si="done">Connected</button><button type="button" data-si="bad">Refused</button><button type="button" data-si="ended">Ended later</button></div></div>
+      <div class="ctl"><span class="lbl" id="sis-l">State</span><div class="seg" id="siState" role="group" aria-labelledby="sis-l"><button type="button" data-si="app">No app yet</button><button type="button" data-si="ready">Ready</button><button type="button" data-si="waiting">Waiting</button><button type="button" data-si="asks">Another account</button><button type="button" data-si="less">Only Read now</button><button type="button" data-si="done">Connected</button><button type="button" data-si="bad">Refused</button><button type="button" data-si="ended">Ended later</button></div></div>
     </div>
     <div class="cols" id="siCols"></div>
     <ul>
-      <li>Nothing changes until the sign-in passes the same test as a key. Another account than before asks first, and says how many live workflows it pauses.</li>
+      <li>Nothing changes until the sign-in passes the same test as a key. Another account than before asks first, and names the live workflows it pauses.</li>
+      <li>The Admin picks Read or Read and change, and the platform asks Atlassian for no more. Read is picked at first, or what the sign-in in use may do. Going down to Read asks first and names the live workflows that change Confluence.</li>
       <li>The other tab closes by itself. If the browser keeps it open, or nothing waits for it, it says so in one line.</li>
       <li>A sign-in nobody finishes ends after 10 minutes.</li>
       <li>It renews itself each half hour. Only Atlassian’s clear refusal ends it. Then each run that uses it stops before it starts, and an Admin signs in again. Nothing pauses when the account is the same.</li>
@@ -1534,7 +1535,7 @@ label.ap-opt { cursor: pointer; }
   <section class="read" aria-labelledby="h-conn">
     <h2 id="h-conn">Systems, defaults, picks and checks, 3 Dec 2026 (designed, not built)</h2>
     <ul>
-      <li>One page sets up any system n8n can connect to. In Settings, Connections, press “Add a system”, find one in the list, fill in what n8n says it needs, then Test connection. Try Jira (address, email, API token), GitLab (server address, access token) and Microsoft Teams (a sign-in, no fields).</li>
+      <li>One page sets up any system n8n can connect to. In Settings, Connections, press “Add a system”, find one in the list, fill in what n8n says it needs, then Test connection. Try Jira (its web address first, which picks what comes next), GitLab (server address, access token) and Microsoft Teams (a sign-in, no fields).</li>
       <li>The same form opens as a card in the chat when a draft needs a system that isn’t added: draft “Close stale GitLab issues” and press “Add Slack”.</li>
       <li>Any Operator adds, updates or fixes a system. Each row says who added it and when. Bob, Approver, only reads.</li>
       <li>Each row says what workflows can read and change with it.</li>
@@ -5339,7 +5340,7 @@ const ONE = (l, opts) => [l, 'choice', '', opts];
 const ON_DAY = (l, when, is) => [l, 'date', '', null, (v) => v[when] === is];
 /* What n8n says each system needs (fields, or a sign-in) and what workflows can do with it. r: reads. p, c and n: what it changes, shown together as Changes (posts, changes to data, and what else n8n offers). */
 const CAT = {
-  jira: { name: 'Jira', ic: 'write', practice: true, fields: [TX('Address', 'codesparks.atlassian.net'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read Jira tickets', 'Read Jira projects'], p: [], c: ['Create a Jira ticket', 'Change a ticket’s status'], n: ['Delete a project'] },
+  jira: { name: 'Jira', ic: 'write', practice: true, ways: true, fields: [TX('Web address', 'codesparks.atlassian.net')], r: ['Read Jira tickets', 'Read Jira projects'], p: [], c: ['Create a Jira ticket', 'Change a ticket’s status'], n: ['Delete a project'] },
   gitlab: { name: 'GitLab', ic: 'code', fields: [TX('Server address', 'gitlab.codesparks.example'), KEY('Access token')], r: ['Read GitLab projects and issues'], p: [], c: ['Close a GitLab issue', 'Remove a person from a project'], n: ['Delete a project'] },
   teams: { name: 'Microsoft Teams', ic: 'msg', practice: true, signin: 'Microsoft', fields: [], r: ['Read channel names'], p: ['Post in a Teams channel', 'Ask an Approver in Teams'], c: [], n: ['Create a channel'] },
   slack: { name: 'Slack', ic: 'msg', fields: [KEY('Bot token')], r: ['Read channel names'], p: ['Post a list in a Slack channel'], c: [], n: ['Invite a person to a channel'] },
@@ -5414,7 +5415,7 @@ function connAct(id) {
 
 /* ----- The one form: drawn from what n8n says the system needs. Test connection, then done. The key is never shown back. ----- */
 const csFields = (c) => (CAT[c.id].ways ? cfFields(c) : CAT[c.id].fields);
-/* Confluence's address decides what the form asks. At atlassian.net it takes a service account or a sign-in. Anywhere else the company hosts it, and it takes an access token. While the address could still become atlassian.net, the form asks nothing more. */
+/* The address of a Confluence or a Jira decides what the form asks. At atlassian.net Confluence takes a service account or a sign-in, and Jira an email and an API token. Anywhere else the company hosts it, and it takes an access token (ADR 0078, ADR 0079). While the address could still become atlassian.net, the form asks nothing more. */
 function cfKind(c) {
   if (csRefused(c)) return '';
   const host = (c.vals['Web address'] || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -5423,10 +5424,11 @@ function cfKind(c) {
   const end = host.slice(i + 1);
   return end === 'atlassian.net' ? 'cloud' : 'atlassian.net'.startsWith(end) ? '' : 'self';
 }
-const cfSigns = (c) => cfKind(c) === 'cloud' && c.way === 'me';
+const cfSigns = (c) => c.id === 'confluence' && cfKind(c) === 'cloud' && c.way === 'me';
 const cfHost = (c) => (c.vals['Web address'] || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 function cfFields(c) {
-  const more = { cloud: c.way === 'me' ? [] : [TX('Client ID', 'Paste it here'), KEY('Client secret')], self: [KEY('Access token'), ONE('Token end date', ['Pick a day', 'It has none', 'I don’t know']), ON_DAY('Day it ends', 'Token end date', 'Pick a day')] };
+  const jira = c.id === 'jira';
+  const more = { cloud: jira ? [TX('Email', 'you@codesparks.example'), KEY('API Token')] : c.way === 'me' ? [] : [TX('Client ID', 'Paste it here'), KEY('Client secret')], self: [KEY(jira ? 'Personal Access Token' : 'Access token'), ONE('Token end date', ['Pick a day', 'It has none', 'I don’t know']), ON_DAY('Day it ends', 'Token end date', 'Pick a day')] };
   return [...CAT[c.id].fields, ...(more[cfKind(c)] || [])].filter((f) => !f[4] || f[4](c.vals));
 }
 const CF_APP = ['App client ID', 'App secret'];
@@ -5456,6 +5458,7 @@ const csPick = (c, f, i) => `<select id="csf${i}" data-csf="${esc(f[0])}">${['',
 const csField = (c, f, i) => `<label class="cs-f" for="csf${i}">${nw(f[0])}${f[1] === 'choice' ? csPick(c, f, i) : `<input id="csf${i}" data-csf="${esc(f[0])}" type="${f[1] === 'secret' ? 'password' : f[1] === 'date' ? 'date' : 'text'}" autocomplete="${f[1] === 'secret' ? 'new-password' : 'off'}" spellcheck="false" placeholder="${esc(f[2])}" value="${c.phase === 'pass' && f[1] === 'secret' ? '' : esc(c.vals[f[0]] || '')}">`}</label>${f[1] === 'secret' ? `<span class="s">${nw('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}</span>` : ''}`;
 /* What the test found, in the provider's own answers: the site, the account, and what it may do. */
 function cfFound(c) {
+  if (c.id === 'jira') return `<ul class="cf-found" aria-label="What the test found"><li>${nw(`Site: ${esc(cfHost(c))}`)}</li><li>${nw(`Account: ${cfKind(c) === 'self' ? 'Workflow reader' : esc(c.vals.Email)}`)}</li>${cfKind(c) === 'self' ? `<li>${nw('Jira knows this token. Which projects it can use wasn’t checked.')}</li>` : ''}</ul>`;
   const acct = cfSigns(c) ? c.acct : cfKind(c) === 'self' ? 'svc-workflows' : 'Workflow builder, a service account';
   const may = cfSigns(c) && c.access === 'change' ? 'Can read pages and spaces, and add or edit a page.' : 'Can read pages and spaces. Can’t change anything.';
   return `<ul class="cf-found" aria-label="What the test found"><li>${nw(`Site: ${esc(cfHost(c))}`)}</li><li>${nw(`Account: ${acct}`)}</li><li>${nw(may)}</li></ul>`;
@@ -5465,6 +5468,18 @@ const cfAppHTML = (c) => `<div class="cf-app" role="group" aria-labelledby="cfAp
     <div class="cs-f"><label for="cfRedir">${nw('Redirect address')}</label><span class="cf-copy"><input id="cfRedir" type="text" readonly value="https://workflows.codesparks.example/connect/atlassian"><button class="btn ghost sm" type="button" data-cfcopy>${nw('Copy')}</button></span></div>
     ${csField(c, TX(CF_APP[0], 'Paste it here'), 8)}${csField(c, KEY(CF_APP[1]), 9)}
     <div class="cs-test" data-cfappbox aria-live="polite">${cfAppBtn(c)}</div></div>`;
+/* The live workflows a change to a system's key touches, from their deploy records (#514, 18 Dec 2026). Nothing shows when there are none. */
+const USED_BY = { confluence: ['Release notes page', 'Weekly support summary'], jira: ['React release check'], gitlab: ['Quarterly access review'] };
+const liveList = (names) => `<ul class="small muted">${names.map((n) => `<li>${nw(n)}</li>`).join('')}</ul>`;
+const usedBy = (id) => (CONN[id] && USED_BY[id] ? `<div class="cf-app" role="group" aria-label="Live workflows that use ${CAT[id].name}"><p><b>${nw(`Live workflows that use ${CAT[id].name}`)}</b><span class="s">${nw('With the same address and account, they use the new key. With another, they pause until each is deployed again.')}</span></p>${liveList(USED_BY[id])}</div>` : '');
+/* Removing a key always asks first, last on its card, and names every live workflow that uses the system (ADR 0080, 18 Dec 2026). */
+let RMV = '';
+const stillWorks = (id) => (id === 'confluence' && !cfHosted(id, CONN[id]) ? `Atlassian still lists our app. The person who signed in as ${CONN[id].acct} removes it under Connected apps in their Atlassian account.` : `The key still works at ${CAT[id].name} until someone revokes it there.`);
+function removeAsk(id) {
+  const names = USED_BY[id] || [];
+  const pauses = names.length === 0 ? 'No live workflow pauses.' : names.length === 1 ? 'This pauses a live workflow until it is deployed again:' : 'This pauses these live workflows until each is deployed again:';
+  return `<div class="ap-ask" role="group" aria-labelledby="rmvH"><p><b id="rmvH">${nw(`Remove ${CAT[id].name}’s key?`)}</b> ${nw(pauses)}</p>${names.length ? liveList(names) : ''}<p class="small muted">${nw(stillWorks(id))}</p><div class="c-act"><button class="btn ghost sm" type="button" data-rmkeep="${id}">${nw('Keep the key')}</button><button class="btn danger sm" type="button" data-rmgo="${id}">${nw(`Remove ${CAT[id].name}’s key`)}</button></div></div>`;
+}
 /* Signing in happens in a new tab at Atlassian. This tab waits, and tests by itself once the person has agreed. */
 function cfSignHTML(c) {
   if (!ATAPP || c.app) return cfAppHTML(c);
@@ -5473,7 +5488,7 @@ function cfSignHTML(c) {
   const changeApp = `<button class="linkbtn" type="button" data-cfchange>${nw('Change the Atlassian app')}</button>`;
   if (c.sign === 'waiting') return `<span class="cs-run" role="status">${fw('safety', 20, 'working')}<span>${nw('Finish at Atlassian, in the other tab.')}</span></span><button class="btn ghost sm" type="button" data-cfsign>${nw('Open it again')}</button>`;
   if (c.sign === 'done') return `<span class="okline">${ICON.check}${nw(`Signed in as ${c.acct}.`)}</span>`;
-  if (c.sign === 'other') return `<div class="ap-ask" role="group" aria-labelledby="cfOther"><p><b id="cfOther">${nw(`This is another account.`)}</b> ${nw(`Confluence was connected as ${CONN[c.id].acct}, and you signed in as ${c.acct}. Using it pauses 2 live workflows until each is deployed again.`)}</p><div class="c-act"><button class="btn ghost sm" type="button" data-cfsign>${nw('Sign in again')}</button><button class="btn sm" type="button" data-cfuse>${nw(`Use ${c.acct}`)}</button></div></div>`;
+  if (c.sign === 'other') return `<div class="ap-ask" role="group" aria-labelledby="cfOther"><p><b id="cfOther">${nw(`This is another account.`)}</b> ${nw(`Confluence was connected as ${CONN[c.id].acct}, and you signed in as ${c.acct}. Using it pauses these live workflows until each is deployed again:`)}</p>${liveList(USED_BY.confluence)}<div class="c-act"><button class="btn ghost sm" type="button" data-cfsign>${nw('Sign in again')}</button><button class="btn sm" type="button" data-cfuse>${nw(`Use ${c.acct}`)}</button></div></div>`;
   const bad = { cancelled: 'The sign-in was cancelled at Atlassian, so nothing changed.', wrong: `That account can’t open ${esc(cfHost(c))}, so nothing changed. Sign in with another account.` }[c.sign];
   return `${may}${bad ? `<p class="callout" role="alert">${ICON.alert}<span>${nw(bad)}</span></p>` : ''}<span class="cs-test">${go}${changeApp}</span><span class="s">${nw('A new tab opens at Atlassian. The test runs by itself once you have signed in.')}</span>`;
 }
@@ -5481,12 +5496,13 @@ function cfWaysHTML(c) {
   const kind = cfKind(c);
   if (!kind) return `<span class="waiting dwait">${nw('Fill in Web address first')}</span>`;
   const rest = cfFields(c).slice(1).map((f, i) => csField(c, f, i + 1)).join('');
+  if (c.id === 'jira') return `${keyNotes(kind === 'self' ? JIRA_HOSTED : { name: 'Jira', notes: [JIRA_READS] })}${rest}`;
   if (kind === 'self') return `<span class="s">${nw('Your company hosts this one, so it takes an access token.')}</span>${c.fix && c.where === 'settings' && cfHosted(c.id, CONN[c.id]) ? '' : keyNotes(CF_HOSTED)}${rest}`;
   const opt = (k, t, sub) => `<label class="ap-opt"><input type="radio" name="cfway" value="${k}" data-cfway="${k}"${c.way === k ? ' checked' : ''}><span><b>${nw(t)}</b><span class="s">${nw(sub)}</span></span>${k === 'svc' ? `<span class="pill" data-s="ok">${nw('Recommended')}</span>` : ''}</label>`;
   return `<fieldset class="ap-ch"><legend class="vh">How it connects</legend>${opt('svc', 'With a service account', 'An Atlassian admin makes one for the platform. It keeps working when a person leaves.')}${opt('me', 'By signing in', 'Use a shared account, such as a support bot, not your own.')}</fieldset>${c.way === 'me' ? cfSignHTML(c) : rest}`;
 }
-const cfHTML = (c) => `<div class="cset" aria-label="${verb(c.id)} Confluence"><ol class="cs-steps">
-    <li class="cs-step"${cfKind(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw('Where is your Confluence?')}</span>${csField(c, CAT[c.id].fields[0], 0)}${!c.fix && c.where === 'settings' ? `<button class="linkbtn" type="button" data-csback>${nw('Pick another system')}</button>` : ''}</div></li>
+const cfHTML = (c) => `<div class="cset" aria-label="${verb(c.id)} ${CAT[c.id].name}">${usedBy(c.id)}<ol class="cs-steps">
+    <li class="cs-step"${cfKind(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw(`Where is your ${CAT[c.id].name}?`)}</span>${csField(c, CAT[c.id].fields[0], 0)}${!c.fix && c.where === 'settings' ? `<button class="linkbtn" type="button" data-csback>${nw('Pick another system')}</button>` : ''}</div></li>
     <li class="cs-step" data-cs1${csReady(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('How it connects')}</span>${cfWaysHTML(c)}</div></li>
     <li class="cs-step"${c.phase === 'pass' ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">3</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
   </ol></div>`;
@@ -5526,7 +5542,7 @@ function csHTML(c) {
     : S.fields.map((f, i) => csField(c, f, i)).join('');
   const lead = S.signin ? `${n} signs in, so there is nothing to fill in.` : `n8n says ${n} needs ${S.fields.length === 1 ? 'one thing' : S.fields.length + ' things'}.`;
   const done = c.phase === 'pass';
-  return `<div class="cset" aria-label="${v(c.id)} ${n}">${c.fix && c.where === 'settings' ? '' : keyNotes(S)}<ol class="cs-steps">
+  return `<div class="cset" aria-label="${v(c.id)} ${n}">${c.fix && c.where === 'settings' ? '' : keyNotes(S)}${usedBy(c.id)}<ol class="cs-steps">
     <li class="cs-step" data-cs1${csReady(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw(S.signin ? `Sign in to ${n}` : `Fill in what ${n} needs`)}</span><span class="s">${nw(lead)}</span>${fields}${!c.fix && c.where === 'settings' ? `<button class="linkbtn" type="button" data-csback>${nw('Pick another system')}</button>` : ''}</div></li>
     <li class="cs-step"${done ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
   </ol></div>`;
@@ -5588,7 +5604,7 @@ function csDone() {
   if (!c || c.phase !== 'pass') return;
   const old = CONN[c.id];
   const moved = !!old && !!old.acct && !!c.acct && old.acct !== c.acct;
-  const at = CAT[c.id].ways ? { place: cfHost(c), acct: cfSigns(c) ? c.acct : cfKind(c) === 'self' ? 'svc-workflows' : 'Workflow builder, a service account', way: c.way, access: cfSigns(c) ? c.access : 'read', end: cfKind(c) === 'self' ? c.vals['Day it ends'] || c.vals['Token end date'] : '' } : {};
+  const at = CAT[c.id].ways ? { place: cfHost(c), acct: cfSigns(c) ? c.acct : c.id === 'jira' ? (cfKind(c) === 'self' ? 'Workflow reader' : c.vals.Email) : cfKind(c) === 'self' ? 'svc-workflows' : 'Workflow builder, a service account', way: c.way, access: cfSigns(c) ? c.access : c.id === 'jira' ? '' : 'read', end: cfKind(c) === 'self' ? c.vals['Day it ends'] || c.vals['Token end date'] : '' } : {};
   CONN[c.id] = old ? { ...old, ...at, st: 'ok', fixed: `${ME}, today 10:07` } : { ...at, st: 'ok', by: ME, when: 'today 10:07' };
   if (c.id === 'jira') W.key = false;
   CSET = null;
@@ -5674,12 +5690,14 @@ function canDo(S, changesElsewhere = '') {
 const JIRA_READS = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.';
 /* What a person should know before giving these two keys (ADR 0078), on the form and on the card. A Confluence the company hosts never has its key in n8n, and only our own block uses it. */
 const CF_HOSTED = { ...CAT.confluence, r: ['Read Confluence pages'], c: [], ours: true, notes: ['Only our own Read block reads it. n8n’s Confluence block can’t reach this server.', JIRA_READS, 'The token can do all its owner can. Use a shared account with read access only.', 'Tested against a stand-in, not yet a real Confluence server.'] };
+/* A Jira the company hosts takes a personal access token (ADR 0079). Unlike Confluence's, n8n holds it, so n8n's own Jira block uses it. */
+const JIRA_HOSTED = { name: 'Jira', notes: [JIRA_READS, 'The token can do all its owner can. Use a shared account that can do only what workflows need.', 'It needs Jira 8.14 or later. For Jira Cloud, use its atlassian.net address.', 'Tested against a stand-in, not yet a real Jira your company hosts.'] };
 const cfHosted = (id, c) => id === 'confluence' && !!c?.place && !/\.atlassian\.net$/i.test(c.place);
 CAT.sheets.notes = ['Make a service account for this alone. Give it no roles and no domain-wide delegation. Its key has no end date, and can do all the account can.', 'Share only the sheets workflows need with its email. Viewer lets them read a sheet, and Editor lets them change it.', 'Workflows can use any sheet shared with this account, for anyone who builds them.', 'The test only signs in. It opens no sheet.', 'Tested against a stand-in, not yet real Google.'];
 const keyNotes = (S) => (S.notes ? `<ul class="ap-notes small muted" aria-label="About the ${S.name} key">${S.notes.map((t) => `<li>${nw(t)}</li>`).join('')}</ul>` : '');
-/* Why this form refuses Confluence's address before anything is sent: plain http shows the token to the network. */
+/* Why this form refuses an address before anything is sent: plain http shows the token to the network. */
 function csRefused(c) {
-  const a = c.id === 'confluence' ? (c.vals['Web address'] || '').trim() : '';
+  const a = CAT[c.id]?.ways ? (c.vals['Web address'] || '').trim() : '';
   if (/^http:\/\//i.test(a)) return 'Use an address that starts with https. Without it, others on the network could read the token.';
   return '';
 }
@@ -5796,9 +5814,10 @@ function connCard(id) {
   const can = canEdit();
   const urgent = c.st === 'bad' || (jira && W.key);
   const fixBtn = can && !open ? `<button class="btn${urgent ? '' : ' ghost'} sm" type="button" data-csopen="${id}|settings">${nw(urgent ? `${verb(id)} ${n}` : `Update ${n}`)}</button>` : '';
-  const foot = `${c.st === 'ok' ? check : ''}${fixBtn}`;
+  const rmBtn = can && !open ? `<button class="btn danger sm" type="button" data-rmask="${id}">${nw('Remove key')}<span class="vh"> for ${n}</span></button>` : '';
+  const foot = can && !open && RMV === id ? removeAsk(id) : `${c.st === 'ok' ? check : ''}${fixBtn}${rmBtn}`;
   return `<article class="conn${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4>${c.place ? `<p class="conn-when">${nw(`${esc(c.place)} · ${c.acct}`)}</p>` : ''}<p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
-    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S, jira ? 'None with this key. See Jira, for approved changes.' : c.access === 'read' && !hosted ? 'None. This sign-in only reads.' : '')}${jira ? `<p class="small muted">${nw(JIRA_READS)}</p>` : ''}${note}${c.st === 'ok' ? endLine(c) : ''}
+    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S, jira ? 'None with this key. See Jira, for approved changes.' : c.access === 'read' && !hosted ? 'None. This sign-in only reads.' : '')}${jira ? (c.place && !/\.atlassian\.net$/i.test(c.place) ? keyNotes(JIRA_HOSTED) : `<p class="small muted">${nw(JIRA_READS)}</p>`) : ''}${note}${c.st === 'ok' ? endLine(c) : ''}
     ${open ? `<div data-live="cset" data-id="${id}" data-where="settings"></div>` : ''}
     ${foot ? `<div class="conn-foot">${foot}</div>` : ''}</article>`;
 }
@@ -5808,7 +5827,7 @@ function connHTML() {
   const adding = CSET && CSET.where === 'settings' && !CSET.fix;
   const can = canEdit();
   return `<p class="health"><span class="hdots" aria-hidden="true">${ids.map((i) => `<i class="${CONN[i].st === 'bad' ? 'bad' : ''}"></i>`).join('')}</span><span><b>${nw(`${ok} of ${ids.length} working.`)}</b> ${nw('A check only reads, so it never changes anything.')}</span>${can && !adding ? `<button class="btn sm" type="button" data-csopen="|settings" style="margin-inline-start:auto">${nw('Add a system')}</button>` : ''}</p>
-  <p class="small muted">${nw(can ? 'Any Admin can add, update or fix a system. Nobody sees a key after it is saved.' : 'Everyone can see if a system works. Admins add, update and fix them.')}</p>
+  <p class="small muted">${nw(can ? 'Any Admin can add, update, fix or remove a system. Nobody sees a key after it is saved.' : 'Everyone can see if a system works. Admins add, update, fix and remove them.')}</p>
   ${adding ? '<div data-live="cset" data-id="" data-where="settings"></div>' : ''}
   <div class="conn-grid">${ids.map((i) => connCard(i) + (i === 'jira' ? jiraWriteCard() : '')).join('')}</div>
   ${tpCard()}`;
@@ -6721,6 +6740,9 @@ app.addEventListener('click', (e) => {
   if (pick('[data-dq]')) { dAnswer(pick('[data-dq]')); return; }
   if (pick('[data-dpaste]')) { const [k, id] = pick('[data-dpaste]').dataset.dpaste.split('|'); const d = W.dw[k]; d.pasting = d.pasting === id ? null : id; d.pasteMiss = ''; refresh(); if (d.pasting) vis(`[data-dlf="${k}|${id}"] input`)?.focus(); return; }
   if (pick('[data-csopen]')) { const [id, where] = pick('[data-csopen]').dataset.csopen.split('|'); quiet(id ? csStart(id, where) : csStart('', where)); return; }
+  if (pick('[data-rmask]')) { RMV = pick('[data-rmask]').dataset.rmask; refresh(); vis('[data-rmkeep]')?.focus(); return; }
+  if (pick('[data-rmkeep]')) { const id = pick('[data-rmkeep]').dataset.rmkeep; RMV = ''; refresh(); vis(`[data-rmask="${id}"]`)?.focus(); return; }
+  if (pick('[data-rmgo]')) { const id = pick('[data-rmgo]').dataset.rmgo; RMV = ''; delete CONN[id]; refresh(); toast(`${CAT[id].name}’s key is removed.`); vis('[data-csopen="|settings"]')?.focus(); return; }
   if (pick('[data-cspick]')) { CSET.id = pick('[data-cspick]').dataset.cspick; refresh(); vis('[data-csf], [data-cssign]')?.focus(); return; }
   if (pick('[data-csback]')) { Object.assign(CSET, CF_START, { id: '', vals: {}, signed: false, phase: 'edit' }); refresh(); vis('#csQ')?.focus(); return; }
   if (pick('[data-cssign]')) { CSET.signed = true; refresh(); vis('[data-cstest]')?.focus(); return; }
@@ -7000,18 +7022,21 @@ function siBoard() {
   press($('#siState'), 'data-si', SI);
   const btn = (t, ghost = false) => `<button class="btn${ghost ? ' ghost' : ''} sm" type="button">${nw(t)}</button>`;
   const line = (t) => `<span class="s">${nw(t)}</span>`;
-  const start = `${btn('Sign in with Atlassian')}${line('A new tab opens. The app was set up by Alice, today 10:02.')}<button class="linkbtn" type="button">${nw('Change the app')}</button>`;
+  const may = `<span class="cs-l" id="siMay">${nw('What workflows may do')}</span><span class="pick" role="group" aria-labelledby="siMay"><button type="button" aria-pressed="true">${nw('Read')}</button><button type="button" aria-pressed="false">${nw('Read and change')}</button></span>${line('Read pages and spaces.')}`;
+  const pauses = (lead) => `<p>${lead} ${nw('This pauses these live workflows until each is deployed again:')}</p>${liveList(SI === 'less' ? ['Weekly support summary'] : USED_BY.confluence)}`;
+  const start = `${may}${btn('Sign in with Atlassian')}${line('A new tab opens. The app was set up by Alice, today 10:02.')}<button class="linkbtn" type="button">${nw('Change the app')}</button>`;
   const step3 = {
     app: `${line('Make an app at Atlassian once, give it this address, then copy its client ID and secret here.')}<code>https://workflows.codesparks.example/connect/atlassian</code><label class="cs-f" for="siId">${nw('Client ID')}<input id="siId" type="text" autocomplete="off"></label><label class="cs-f" for="siSecret">${nw('Client secret')}<input id="siSecret" type="password" autocomplete="new-password"></label>${line('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}${btn('Save the app')}`,
     ready: start,
     waiting: `${line('Waiting for you to sign in, in the other tab.')}<button class="linkbtn" type="button">${nw('Open the sign-in page again')}</button>${btn('Stop waiting', true)}`,
-    asks: `<div class="ap-ask" role="group" aria-labelledby="siAskH"><p><b id="siAskH">${nw('Use Support bot at https://codesparks.atlassian.net instead of Workflow builder?')}</b> ${nw('This pauses 2 live workflows until each is deployed again.')}</p><div class="c-act">${btn('Keep the old one', true)}${btn('Use Support bot')}</div></div>`,
+    asks: `<div class="ap-ask" role="group" aria-labelledby="siAskH">${pauses(`<b id="siAskH">${nw('Use Support bot at https://codesparks.atlassian.net instead of Workflow builder?')}</b>`)}<div class="c-act">${btn('Keep the old one', true)}${btn('Use Support bot')}</div></div>`,
+    less: `<div class="ap-ask" role="group" aria-labelledby="siAskH">${pauses(`<b id="siAskH">${nw('Use a sign-in that can do less?')}</b> ${nw('It can only read pages and spaces.')}`)}<div class="c-act">${btn('Keep the old one', true)}${btn('Use Support bot')}</div></div>`,
     done: `<span class="okline">${ICON.check}${nw('Confluence answered. It is Working.')}</span><ul class="small muted"><li>Site: https://codesparks.atlassian.net</li><li>Account: Support bot</li><li>Can read pages and spaces. Can’t change anything.</li></ul>${btn('Done')}`,
     bad: `<p class="callout">${ICON.alert}<span>${nw('This sign-in can’t be used. Start again.')}</span></p>${start}`,
   }[SI];
   const ended = `<div class="col"><h3>The card on Settings, Systems</h3><p><b>Confluence</b>, not working</p><p>${nw('The sign-in has ended. Sign in again.')}</p>${btn('Fix Confluence')}</div>`;
   if (SI === 'ended') { $('#siCols').innerHTML = ended; return; }
-  const tab = { waiting: 'Atlassian’s own page. The platform never sees a password.', asks: 'You can close this tab. The platform carries on in the other one.', done: 'You can close this tab. The platform carries on in the other one.', bad: 'Nothing is waiting for this sign-in. Start again on Settings, Systems.' }[SI] || 'Not open yet.';
+  const tab = { waiting: 'Atlassian’s own page. The platform never sees a password.', asks: 'You can close this tab. The platform carries on in the other one.', less: 'You can close this tab. The platform carries on in the other one.', done: 'You can close this tab. The platform carries on in the other one.', bad: 'Nothing is waiting for this sign-in. Start again on Settings, Systems.' }[SI] || 'Not open yet.';
   $('#siCols').innerHTML = `<div class="col"><h3>Settings, Systems</h3><div class="cset"><ol class="cs-steps">
     <li class="cs-step" data-done><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw('Where is your Confluence?')}</span><span>codesparks.atlassian.net</span></div></li>
     <li class="cs-step" data-done><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('How it connects')}</span><label><input type="radio" name="siway" style="width:auto;min-height:0"> ${nw('With a service account')}</label><label><input type="radio" name="siway" checked style="width:auto;min-height:0"> ${nw('By signing in')}</label>${line('Use an account the team shares, such as a support bot, and never your own.')}${line('Tested against a stand-in, not yet a real Atlassian site.')}</div></li>

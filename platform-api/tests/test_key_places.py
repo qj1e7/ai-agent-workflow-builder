@@ -45,6 +45,10 @@ HELD = {
 class Jira:
     down: bool = False
     asked: int = 0
+    key: KeyInUse | KeyUnusable | None = None
+
+    async def key_now(self) -> KeyInUse | KeyUnusable | None:
+        return self.key
 
     async def projects(self) -> list[JiraProject]:
         self.asked += 1
@@ -157,12 +161,18 @@ async def test_slack_with_no_key_is_not_added_and_one_it_can_t_use_isn_t_answeri
 
 
 async def test_each_system_is_added_and_working_or_names_the_form_that_adds_it():
-    now = await Lab().places().now()
+    lab = Lab()
+    now = await lab.places().now()
 
-    assert now["Jira"] == SystemNow("working", None)
-    assert now["GitHub"] == SystemNow("working", None)
+    account = "the account that makes approved changes"
+    assert now["Jira"] == SystemNow("not_added", "jira", reads_with=account)
+    assert now["GitHub"] == SystemNow("not_added", "github", reads_with="no key")
     assert now["Slack"] == SystemNow("not_added", "slack")
     assert now["Confluence"] == SystemNow("not_added", "confluence")
+
+    lab.jira.key, lab.github.key = KeyUnusable("jira"), KeyUnusable("github")
+    with_keys = await lab.places().now()
+    assert [with_keys[name] for name in ("Jira", "GitHub")] == [SystemNow("working", None)] * 2
 
 
 async def test_github_s_repositories_are_asked_once_in_half_a_minute_and_none_with_no_key():
@@ -249,7 +259,7 @@ async def checked(github: SystemGitHub) -> Check:
     lab.github = cast(Any, github)
     places = lab.places()
     react = PlaceToCheck(None, "repository", "facebook/react")
-    [line] = await checks_for(places, places, [react], ["GitHub"])
+    [line] = await checks_for(places, places, [react], [])
     return line
 
 

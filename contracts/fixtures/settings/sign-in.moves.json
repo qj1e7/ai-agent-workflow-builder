@@ -5,6 +5,10 @@
     "account": "Support bot",
     "was_address": "https://codesparks.atlassian.net",
     "was_account": "Workflow builder",
-    "pauses": 2
+    "less": null,
+    "pauses": [
+      "Release notes page",
+      "Weekly support summary"
+    ]
   }
 }
