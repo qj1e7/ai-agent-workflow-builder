@@ -566,6 +566,8 @@ class Reached:
     state: DeployState
     fields: Mapping[str, object]
     by: UserId | None = None
+    logged: str | None = None
+    """What the log says in place of words that name a person."""
 
 
 @dataclass(frozen=True)
@@ -995,7 +997,11 @@ class Deploys:
         if who is None:
             return None
         names = await self._approvals.names([who])
-        return Reached("failed", {"words": CONNECTED_IT_SINCE.format(who=names[who])})
+        return Reached(
+            "failed",
+            {"words": CONNECTED_IT_SINCE.format(who=names[who])},
+            logged=CONNECTED_IT_SINCE.format(who="An Approver"),
+        )
 
     async def _move(self, deploy: Deploy, presser: Principal) -> Step:
         if (party := await self._a_party_now(deploy)) is not None:
@@ -1083,7 +1089,8 @@ class Deploys:
         if done:
             log.info("deploy %s: %s, then %s", deploy.deploy_id, deploy.state, reached.state)
             if reached.state in {"failed", "test_failed"}:
-                log.warning("deploy %s ended: %r", deploy.deploy_id, reached.fields.get("words"))
+                words = reached.logged or reached.fields.get("words")
+                log.warning("deploy %s ended: %r", deploy.deploy_id, words)
             if due:
                 self.nudge()
 
