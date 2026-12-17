@@ -221,6 +221,7 @@ def test_the_longest_text_stays_under_the_teams_limit_and_keeps_each_row(word: s
     ]
     assert sum("more. Open the request to see them all." in one for one in said) == len(card.rows)
     assert any(one.endswith("…") for one in said), "a cut line says so"
+    assert not any("……" in one for one in said), "and says it once"
 
 
 def test_a_long_proposal_lists_ten_changes_whole_and_says_how_many_more():

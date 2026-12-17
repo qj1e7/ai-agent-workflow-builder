@@ -203,7 +203,8 @@ def _drawn(
     runs: list[TextRun] = []
     for piece in said:
         if room < 1:
-            runs.append(TextRun(text="…", weight=weight))
+            if not runs[-1].text.endswith("…"):
+                runs.append(TextRun(text="…", weight=weight))
             break
         text = piece.text if piece.ours else inert(piece.text)
         limit = room if piece.ours else min(room, LINE_LIMIT)
