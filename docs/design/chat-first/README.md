@@ -95,18 +95,21 @@ Where to click: play "Alice moves to Ask by risk", then press "Erin confirms".
 
 ## One decision card, 17 Dec 2026 (ADR 0075)
 
-Status: **accepted, not built yet.** Today the app's approval page and the Teams card are written apart.
+Status: **built.** The app's approval page, the run's approval, the Teams channel and the practice drawer all draw it.
 
 An approval request says the same lines in the same order in the app, in the app's practice Teams drawer and in the Teams channel: what will happen, what changed, the risk and why, how many records, who approves, and when it ends. Code writes them. The AI summary has its own box under them.
 
 | State | What the card says | Buttons |
 |---|---|---|
 | Waiting | "Waiting for approval", as its tag | As the list below says |
-| Reminder | Above the title: "Still waiting for an Approver." and "Bob or Dan can decide it." The last one adds "This ends tomorrow at 10:00." | Only "Open in AI Workflow Builder". The message that asked keeps its own |
+| Reminder | Above the title: "Still waiting for an Approver." and "Bob can decide it. So can Dan, the backup." The last one adds "This ends tomorrow at 10:00." | Only "Open in AI Workflow Builder". The message that asked keeps its own |
+| Only a backup | Above the title, on the card that asks: "Only Dan, the backup, can decide it." | Only "Open in AI Workflow Builder" |
+| Nobody can decide | Above the title, on the card that asks or on the next reminder: "Nobody else can approve this. Ask an Admin to add an Approver." and "The Admins are Alice and Bob." | Only "Open in AI Workflow Builder" |
 | One of two approved | "Dan approved it first, at 11:05. It needs a second Approver." | The same, for the second Approver |
 | Approved | Who approved, when, and what became of it | None |
 | Refused | Who declined, when, why, and that nothing went live | None |
 | Expired | "Nobody answered in time. Nothing went live." | None |
+| Can't be approved | "It can't be approved.", why, and who to ask | None |
 | Already answered | Who answered, and "Your press changed nothing." | None |
 
 - **The buttons stay where they are today.** The app's page has Approve and Decline. The practice drawer is part of our own app, so a run's card there keeps Approve and Decline for an Approver who may decide (ADR 0036). When a run brings items to read, the drawer sends the Approver to the page instead. The channel's card only opens the app.
@@ -116,14 +119,15 @@ Where to click: the first board under the app window. Press a button on one card
 
 ## When nobody answers, 17 Dec 2026 (ADR 0076)
 
-Status: **accepted. The two reminders are built. The settings and the backup aren't yet.**
+Status: **accepted and built.**
 
-- **A reminder is a new message,** in the Teams channel and in the practice drawer. It is the request's own card with two lines above the title, because Teams folds a long card: why it comes again, and who may decide.
-- **The run's log** says "Reminded Bob and Dan that the approval request still waits."
+- **A reminder is a new message,** in the Teams channel and in the practice drawer. It is the request's own card with its lines above the title, because Teams folds a long card: why it comes again, and who may decide.
+- **A backup is named as one.** "Bob can decide it. So can Dan, the backup." A backup who can't decide is said too: "Dan is the backup, but this is their own work."
+- **The run's log** says "Reminded Bob. Asked Dan, the backup." From then on it is "Reminded Bob and Dan that the approval request still waits." A deploy's page says the same under its end time, with when.
 
-Settings, People has "Remind after" and "Backup Approvers". An Admin changes them, and everyone else reads one sentence that says what is set. When one Admin marks a backup, the other Admins are told.
+"When nobody answers" sits on Settings, People, under the approval choices. An Admin changes "Remind after" and "Backup Approvers", and everyone else reads one sentence that says what is set. When one Admin changes either, the other Admins get a row in Needs you, "The approval settings changed", that says who changed what. It opens the setting, and "Put away" takes it off.
 
-Where to click: open Settings, People as Alice and then as Bob.
+Where to click: open Settings, People as Alice and then as Bob. Then press "Erin changes the backup" beside "Approval" and look at Alice's Home.
 
 ## A button in Teams that acts: not planned, 17 Dec 2026 (ADR 0077, rejected)
 

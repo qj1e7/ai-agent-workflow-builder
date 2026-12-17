@@ -1,5 +1,6 @@
 import { expect, request, type APIRequestContext } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
+import { connectMockModel } from './settings'
 
 export const MOCK_GITHUB_URL = process.env['MOCK_GITHUB_URL'] ?? 'http://mock-github:8200'
 /** platform-api waits this long before it re-runs a failed leg (operator_retry_delay in orchestration/dispatch.py). */
@@ -63,8 +64,11 @@ export class Backend {
   private readonly http: APIRequestContext
   private readonly proofs = new Map<string, Proof>()
 
-  private constructor(http: APIRequestContext) {
+  private readonly baseURL: string
+
+  private constructor(http: APIRequestContext, baseURL: string) {
     this.http = http
+    this.baseURL = baseURL
   }
 
   proofOf(user: string): Proof {
@@ -76,7 +80,7 @@ export class Backend {
   }
 
   static async connect(baseURL: string): Promise<Backend> {
-    return new Backend(await request.newContext({ baseURL }))
+    return new Backend(await request.newContext({ baseURL }), baseURL)
   }
 
   async dispose(): Promise<void> {
@@ -103,9 +107,10 @@ export class Backend {
 
   /**
    * A Planner layout set up and deployed to live (ADR 0061): pressed by `user`, approved by Bob when an Approver is asked, then
-   * followed until the deploy turns it on.
+   * followed until the deploy turns it on. The deploy's test run asks the model, so one is connected first when none is.
    */
   async setUpLive(user: string, body: Json): Promise<string> {
+    await connectMockModel(this.baseURL)
     const made = await this.post<{ use_case_id: string }>(user, '/api/v1/agent-use-cases', body, undefined, [201])
     const path = `/api/v1/use-cases/${made.use_case_id}/deploy`
     const pressed = await this.post<{ approval_link: string | null }>(user, path)

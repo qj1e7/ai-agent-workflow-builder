@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import type { ApprovalView, GuardedStepView, ReadFieldView, ReadItemView, ReadRowView } from '../../api/types'
 import { Pill } from '../../ui/Pill'
-import { count } from './words'
 import styles from './RunDecision.module.css'
 
 /** What a guard says besides its words: its system, unless the words already name it. */
@@ -12,7 +11,7 @@ export function NextSteps({ guards }: { guards: readonly GuardedStepView[] }) {
   if (guards.length === 0) return null
   return (
     <section className={styles['ask']} aria-labelledby="ask-next-steps">
-      <h4 id="ask-next-steps">Next steps</h4>
+      <h3 id="ask-next-steps">Next steps</h3>
       <ul className={styles['guards']}>
         {guards.map((guard, index) => (
           <li key={index}>
@@ -151,6 +150,8 @@ function Item({ item, number, names }: { item: ReadItemView; number: number; nam
   )
 }
 
+export const WHAT_IT_READ_ID = 'ask-what-read'
+
 /**
  * What the run read, in full, with the line that says approving passes it on unchanged. Show field names puts each field's own
  * name under its plain label, a press away for the keyboard and touch as well as the mouse (the Fable review of the rows, minor 5).
@@ -160,19 +161,17 @@ export function WhatItRead({ items, namesShown = false }: { items: readonly Read
   const [names, setNames] = useState(namesShown)
   if (items.length === 0) return null
   return (
-    <section className={styles['ask']} aria-labelledby="ask-what-read">
-      <h4 id="ask-what-read">What the run read</h4>
-      <p>
-        {count(items.length, 'item')}. Approving passes these on to the next steps.
-        {anyOwnName(items) ? (
-          <>
-            {' '}
-            <button type="button" className={styles['names']} onClick={() => setNames((shown) => !shown)}>
-              {names ? 'Hide field names' : 'Show field names'}
-            </button>
-          </>
-        ) : null}
-      </p>
+    <section className={styles['ask']} aria-labelledby={WHAT_IT_READ_ID}>
+      <h3 id={WHAT_IT_READ_ID} tabIndex={-1}>
+        What the run read
+      </h3>
+      {anyOwnName(items) ? (
+        <p>
+          <button type="button" className={styles['names']} onClick={() => setNames((shown) => !shown)}>
+            {names ? 'Hide field names' : 'Show field names'}
+          </button>
+        </p>
+      ) : null}
       <ol className={styles['items']}>
         {items.map((item, index) => (
           <Item key={index} item={item} number={index + 1} names={names} />

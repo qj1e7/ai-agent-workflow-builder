@@ -1,0 +1,26 @@
+# What Prometheus reads (ADR 0073). The names and the port are the same in Compose and on Azure.
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+
+rule_files: [/etc/prometheus/rules.yml]
+
+scrape_configs:
+  - job_name: ours
+    authorization:
+      credentials_file: /tmp/keys/WAB_METRICS_KEY
+    static_configs:
+      - targets: ["platform-api:9464", "agent-runtime:9464", "portal:9464"]
+    relabel_configs: &service
+      - source_labels: [__address__]
+        regex: (.+):9464
+        target_label: service
+
+  # n8n runs people's blocks, so its key opens no other page.
+  - job_name: n8n
+    authorization:
+      credentials_file: /tmp/keys/WAB_N8N_METRICS_KEY
+    static_configs:
+      - targets: ["n8n:9464"]
+    relabel_configs: *service

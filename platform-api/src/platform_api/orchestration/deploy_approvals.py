@@ -53,18 +53,25 @@ from platform_api.orchestration.dispatch import (
     without_addresses,
 )
 from platform_api.orchestration.reminders import (
+    USUAL,
     Due,
     Go,
     Later,
     Moment,
+    RemindAfter,
+    Reminded,
     Reminders,
     Wait,
+    first_lines,
     names_of,
     next_try,
+    remind_after_now,
+    reminders_sent,
+    team_now,
+    told_words,
     wait_of,
 )
 from platform_api.orchestration.service import RolesNow
-from platform_api.orchestration.store import Store
 from platform_api.orchestration.working_hours import EXPIRES_AFTER, after_working_time
 from platform_api.shared import ApprovalId, Digest, Principal, Role, UserId
 
@@ -172,6 +179,8 @@ class SetUpRequest:
     ended: Ended | None
     asked_again_at: datetime | None = None
     """When it last came to ask one more Approver, with two working days again."""
+    remind_after: RemindAfter = USUAL
+    """The team's choice as it was sent, which a later change leaves alone."""
 
     @property
     def approvers(self) -> int:
@@ -191,6 +200,7 @@ class SetUpState:
     post: Literal["waiting", "sent", "failed"]
     set_up: Literal["waiting", "done", "failed"] | None
     """None until it is approved."""
+    reminded: tuple[Reminded, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -293,6 +303,7 @@ class DeployApprovals:
             for waiting in requests:
                 if await _waits(uow, waiting):
                     await self._end(uow, waiting, Ended.CANCELLED)
+            remind_after = await remind_after_now(uow)
             request = SetUpRequest(
                 id=approval_id,
                 drafted_id=ask.drafted_id,
@@ -306,11 +317,12 @@ class DeployApprovals:
                 created_at=uow.now,
                 expires_at=after_working_time(uow.now, EXPIRES_AFTER, self._zone),
                 ended=None,
+                remind_after=remind_after,
             )
             await uow.conn.execute(
                 "INSERT INTO orchestration.setup_requests (approval_id, drafted_id, revision,"
-                " digest, name, in_short, policy, parties, sent_by, created_at, expires_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " digest, name, in_short, policy, parties, sent_by, created_at, expires_at,"
+                " remind_after) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     request.id,
                     request.drafted_id,
@@ -323,6 +335,7 @@ class DeployApprovals:
                     request.sent_by,
                     request.created_at,
                     request.expires_at,
+                    request.remind_after,
                 ),
             )
             await _queue(uow, request.id, "announce", uow.now)
@@ -609,12 +622,14 @@ class DeployApprovals:
                 (now, only),
             )
         ).fetchall()
-        approvers = await Store().approvers(uow) if rows else {}
+        if not rows:
+            return []
+        team = await team_now(uow)
         waits: list[Wait] = []
         for request in map(_row_request, rows):
             decided = await _decisions(uow, request.id)
             asked_at = request.asked_again_at or request.created_at
-            wait = wait_of(request, decided, asked_at, approvers, now)
+            wait = wait_of(request, decided, asked_at, request.remind_after, team, now)
             if wait is not None:
                 waits.append(wait)
         return waits
@@ -639,9 +654,9 @@ class DeployApprovals:
                 return
             ref = await self._channel.announce(replace(notice, reminder=go.lines))
             async with self._db.transaction("orchestration") as uow:
-                await self._reminders.came_of(uow, due, "sent", go.people, ref.channel)
+                await self._reminders.came_of(uow, due, "sent", go.people, ref.channel, go.said)
                 await _settle(uow, due, tried, done_at=uow.now)
-            log.info("%s: reminded %s in %s", due.approval_id, names_of(go.people), ref.channel)
+            log.info("%s: %s", due.approval_id, go.said)
         except Exception as error:
             said = str(error) if isinstance(error, DispatchFailure) else type(error).__name__
             await self._remind_failed(due, tried, without_addresses(said), now)
@@ -685,7 +700,12 @@ class DeployApprovals:
             state = await self._state(uow, request)
         match kind:
             case "announce":
-                ref = await self._channel.announce(await self._card(request.id))
+                notice = await self._card(request.id)
+                async with self._db.transaction("orchestration") as uow:
+                    wait = next(iter(await self._waits(uow, uow.now, request.id)), None)
+                ref = await self._channel.announce(replace(notice, first=first_lines(wait)))
+                if wait is not None and wait.told:
+                    log.info("%s: %s", approval_id, told_words(wait))
                 async with self._db.transaction("orchestration") as uow:
                     await uow.conn.execute(
                         "UPDATE orchestration.setup_requests SET message = %s"
@@ -808,6 +828,7 @@ class DeployApprovals:
             names,
             "sent" if posted == "done" else posted,
             set_up if isinstance(status, Approved) else None,
+            await reminders_sent(uow, request.id),
         )
 
     async def _message(self, approval_id: ApprovalId) -> MessageRef | None:
@@ -923,12 +944,13 @@ def _row_request(row: Mapping[str, Any]) -> SetUpRequest:
         expires_at=row["expires_at"],
         ended=None if row["ended"] is None else ENDED_AS[row["ended"]],
         asked_again_at=row["asked_again_at"],
+        remind_after=row["remind_after"],
     )
 
 
 COLUMNS: Final = (
     "approval_id, drafted_id, revision, digest, name, in_short, policy, parties, sent_by,"
-    " created_at, expires_at, ended, asked_again_at"
+    " created_at, expires_at, ended, asked_again_at, remind_after"
 )
 
 

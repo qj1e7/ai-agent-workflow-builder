@@ -2,6 +2,7 @@
 order, short enough for Teams, and with text we didn't write kept harmless."""
 
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import fields, replace
 from datetime import datetime, timedelta
@@ -274,6 +275,36 @@ def test_a_long_piece_never_hides_the_next_one():
     assert said[said.index("Systems") + 1].endswith("y… as ops.")
 
 
+LOOKS_SAFE = f"api.github.com.{'safe-looking-prefix.' * 11}attacker.example"
+
+
+def changed_in(*said: str) -> DecisionCard:
+    facts, asked = DEPLOYS["change.waiting"]
+    assert facts.change is not None
+    change = facts.change.model_copy(update={"changes": [*said]})
+    return deploy_card(facts.model_copy(update={"change": change}), asked)
+
+
+@pytest.mark.parametrize("more", [0, 40], ids=["alone", "in a card too long for Teams"])
+def test_a_cut_change_never_shows_a_part_of_a_host(more: int):
+    moved = f"the address changed from https://{LOOKS_SAFE} to https://x{LOOKS_SAFE}"
+    others = [f"Changed “{'\U0001f600' * 280} {n}”: {moved}." for n in range(more)]
+    drawn = decision_message(notice(changed_in(f"Changed “Read”: {moved}.", *others)))
+    assert posted_size(drawn) < TEAMS_MESSAGE_LIMIT
+    said = " ".join(one for one in shown(drawn) if one.startswith("Changed"))
+    for host in re.findall(r"https://(\S*)", said):
+        assert host.rstrip(".").endswith(LOOKS_SAFE), host
+    if more == 0:
+        assert said.endswith(f"{moved}.")
+
+
+def test_a_card_with_a_cut_line_says_where_the_whole_is_and_one_without_says_nothing():
+    cut_short = "Part of this is cut short. Open the request to read it whole."
+    long = changed_in(f"Changed “{'Read ' * 100}”: place changed.")
+    for card, times in ((long, 1), (changed_in("Added “Read”."), 0)):
+        assert shown(decision_message(notice(card))).count(cut_short) == times
+
+
 # Text we didn't write stays data
 
 
@@ -333,8 +364,9 @@ def test_the_ai_summary_has_a_box_of_its_own_under_the_rows():
 
 def test_no_field_of_the_notice_or_the_card_can_carry_a_secret_into_a_card():
     # A card is posted where many people read it. The notice holds only the card, the request's
-    # ids, its page and a reminder's two lines (why it comes again and who may decide), and the
-    # card only what it shows, so a token, a key or the webhook address cannot reach it.
+    # ids, its page and the lines of who it needs or why it comes again, and the card only what it
+    # shows, so a token, a key or the webhook address cannot reach it. `full`, the whole of a cut
+    # text, is for the app's page alone: the next test proves that no message holds it.
     assert {f.name for f in fields(CardNotice)} == {
         "approval_id",
         "link",
@@ -342,6 +374,7 @@ def test_no_field_of_the_notice_or_the_card_can_carry_a_secret_into_a_card():
         "card",
         "run_id",
         "reminder",
+        "first",
     }
     assert {
         model.__name__: set(model.model_fields)
@@ -349,11 +382,49 @@ def test_no_field_of_the_notice_or_the_card_can_carry_a_secret_into_a_card():
     } == {
         "DecisionCard": {"title", "state", "tag", "rows", "ai_summary", "stands", "late_press"},
         "DecisionRow": {"about", "label", "lines"},
-        "DecisionPiece": {"text", "ours"},
+        "DecisionPiece": {"text", "ours", "full"},
         "AiSummary": {"label", "text"},
     }
     said = json.dumps([wire(card) for card in every_card().values()]).lower()
     assert not any(word in said for word in ("token", "secret", "sig=", "password", "key="))
+
+
+def without_full(card: DecisionCard) -> DecisionCard:
+    def bare(said: DecisionLine) -> DecisionLine:
+        return [piece.model_copy(update={"full": None}) for piece in said]
+
+    return card.model_copy(
+        update={
+            "title": bare(card.title),
+            "rows": [
+                row.model_copy(update={"lines": [bare(one) for one in row.lines]})
+                for row in card.rows
+            ],
+            "stands": bare(card.stands),
+            "late_press": card.late_press and bare(card.late_press),
+        }
+    )
+
+
+def test_the_whole_of_a_cut_text_never_reaches_teams():
+    tail = "only the page says this"
+    long = f"{'word ' * 80}{tail}"
+    run = RUNS["run.declined"]
+    declined = run_card(
+        replace(
+            run,
+            name=long,
+            whose=long,
+            changes=(long,),
+            answers=tuple(replace(a, by=long, reason=long) for a in run.answers),
+        )
+    )
+    for card in (outside(long), declined):
+        assert tail in card.model_dump_json(), "the card itself carries the whole text"
+        for drawn in (decision_message, outcome_card):
+            said = wire(drawn(notice(card)))
+            assert tail not in json.dumps(said)
+            assert said == wire(drawn(notice(without_full(card))))
 
 
 # A card that Teams keeps says nothing that soon stops being true
@@ -425,6 +496,8 @@ def test_the_one_time_check_card_carries_every_kind_of_markup_made_harmless():
         ("mail\ufeffto:a@b.example", "mailto[:]a@b.example"),
         ("[x](https://evil.example)", "[x] (https[:]//evil[.]example)"),
         ("www.a.example/https://b.example", "www[.]a[.]example/https[:]//b[.]example"),
+        ("https://a.example,https://3232235777/x", "https[:]//a[.]example,https[:]//3232235777/x"),
+        ("www.a.example,https://3232235777/x", "www[.]a[.]example,https[:]//3232235777/x"),
         ("Upgrade LangGraph to 1.2.16.", "Upgrade LangGraph to 1.2.16."),
         *(
             (f"https:{mark}//evil.example", "https[:]//evil[.]example")

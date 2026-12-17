@@ -43,7 +43,7 @@ from platform_api.orchestration.dispatch import (
     StopNotice,
 )
 from platform_api.orchestration.write_actions import one_line
-from platform_api.shared import ApprovalId, RunId, new_id
+from platform_api.shared import ApprovalId, RunId, new_id, shortened, shortened_apart
 from platform_api.wire import WireModel
 
 CARD_VERSION = "1.4"
@@ -53,6 +53,7 @@ OPEN_IN = "Open in AI Workflow Builder"
 FALLBACK = "An approval request is waiting in AI Workflow Builder."
 REMINDER_FALLBACK = "An approval request still waits for an answer in AI Workflow Builder."
 SEE_ALL: Final = "Open the request to see them all."
+CUT_SHORT: Final = "Part of this is cut short. Open the request to read it whole."
 OUTCOME_FALLBACK = "An approval request was answered or ended. Open AI Workflow Builder to see it."
 STOP_FALLBACK = "A workflow stopped. Open AI Workflow Builder to see why."
 TEAMS_MESSAGE_LIMIT = 28 * 1024
@@ -174,7 +175,8 @@ def inert(text: str) -> str:
     Any case counts. Teams says every card text field takes basic markdown, and nothing says
     whether it links a bare address in a TextRun, so text we did not write never holds a link."""
     text = _visible(text)
-    text = _AFTER_SCHEME.sub(lambda m: "[:]//" + m.group(1).replace(".", "[.]"), text)
+    text = _AFTER_SCHEME.sub(lambda m: "://" + m.group(1).replace(".", "[.]"), text)
+    text = text.replace("://", "[:]//")
     text = _WWW_HOST.sub(lambda m: m.group(1) + "[.]" + m.group(2).replace(".", "[.]"), text)
     text = re.sub(r"(?i)mailto:", lambda m: m.group(0)[:6] + "[:]", text)
     return text.replace("](", "] (")
@@ -200,17 +202,17 @@ def _drawn(
     said: DecisionLine, room: int, *, weight: Weight | None = None, spacing: Spacing | None = None
 ) -> RichTextBlock:
     """One line of the decision card, cut to `room` characters. A piece we did not write is cut
-    alone first, so a long one never hides the next."""
+    alone first, and so is each address in it, so a long one never hides the next."""
     runs: list[TextRun] = []
     for piece in said:
         if room < 1:
             if not runs[-1].text.endswith("…"):
                 runs.append(TextRun(text="…", weight=weight))
             break
-        text = piece.text if piece.ours else inert(piece.text)
-        limit = room if piece.ours else min(room, LINE_LIMIT)
-        if len(text) > limit:
-            text = text[: limit - 1].rstrip() + "…"
+        if piece.ours:
+            text = shortened(piece.text, room)
+        else:
+            text = shortened_apart(inert(piece.text), LINE_LIMIT, room)
         runs.append(TextRun(text=text, weight=weight))
         room -= len(text)
     return RichTextBlock(spacing=spacing, inlines=runs)
@@ -230,34 +232,42 @@ def _card(notice: CardNotice, lines: int, room: int) -> AdaptiveCard:
     found = card.ai_summary
     again = [
         _drawn(one, room, weight=None if at else "bolder", spacing="none" if at else None)
-        for at, one in enumerate(notice.reminder)
+        for at, one in enumerate(notice.reminder or notice.first)
     ]
+    head: list[CardElement] = [
+        *again,
+        _drawn(card.title, room, weight="bolder"),
+        RichTextBlock(
+            spacing="none",
+            inlines=[TextRun(text=card.tag, weight="bolder", color=TONES[card.state])],
+        ),
+    ]
+    rows = [(row.about, _row(row, lines, room)) for row in card.rows]
+    tail: list[CardElement] = [*([_drawn(card.stands, room)] if card.stands else [])]
+    if found is not None:
+        summary = _drawn([theirs(found.text)], room, spacing="none")
+        tail.insert(0, Container(items=[TextBlock(text=found.label, weight="bolder"), summary]))
+    # What the run read says on its own row that the page shows each item in full.
+    others = [part for about, drawn in rows if about != "read" for part in drawn]
+    if any(map(_is_cut, [*head, *others, *tail])):
+        tail.append(_drawn(line(CUT_SHORT), room))
     return AdaptiveCard(
-        fallbackText=REMINDER_FALLBACK if again else FALLBACK,
-        body=[
-            *again,
-            _drawn(card.title, room, weight="bolder"),
-            RichTextBlock(
-                spacing="none",
-                inlines=[TextRun(text=card.tag, weight="bolder", color=TONES[card.state])],
-            ),
-            *(element for row in card.rows for element in _row(row, lines, room)),
-            *(
-                [
-                    Container(
-                        items=[
-                            TextBlock(text=found.label, weight="bolder"),
-                            _drawn([theirs(found.text)], room, spacing="none"),
-                        ]
-                    )
-                ]
-                if found is not None
-                else []
-            ),
-            *([_drawn(card.stands, room)] if card.stands else []),
-        ],
+        fallbackText=REMINDER_FALLBACK if notice.reminder else FALLBACK,
+        body=[*head, *(part for _, drawn in rows for part in drawn), *tail],
         actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
     )
+
+
+def _is_cut(part: CardElement) -> bool:
+    """Whether a line of it shows an ellipsis, which a cut text does. One typed with an ellipsis
+    reads as cut too, which only sends the reader to the page."""
+    match part:
+        case Container(items=items):
+            return any(_is_cut(item) for item in items)
+        case RichTextBlock(inlines=inlines):
+            return any("…" in run.text for run in inlines)
+        case TextBlock():
+            return False
 
 
 def decision_message(notice: CardNotice) -> AdaptiveCard:
@@ -369,7 +379,7 @@ def practice_text(notice: CardNotice) -> str:
     """The card's lines in plain words, kept beside the card in the practice copy. The agents'
     words stay out, as no line here labels them as theirs."""
     lines = [
-        *notice.reminder,
+        *(notice.reminder or notice.first),
         notice.card.title,
         *(one for row in notice.card.rows for one in row.lines),
     ]

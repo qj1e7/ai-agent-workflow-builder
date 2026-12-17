@@ -14,7 +14,7 @@ import { motionAllowed } from '../../ui/motion'
 import { nextRunOf, workflowPath } from '../workflows/workflow'
 import { DECISION_ID, DecisionArea } from './Chat'
 import { FixSection, useFixLeads } from './FixPanel'
-import { foundLine, plannerTookPart, ranWords, runByWords, statusOf, tenseOf, workingLine } from './happened'
+import { foundLine, holdsARequest, plannerTookPart, ranWords, runByWords, statusOf, workingLine } from './happened'
 import { Ran } from './Ran'
 import { History } from './History'
 import { useMayOpenInN8n } from '../home/HomeItem'
@@ -241,8 +241,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const failure = shown.phase.state === 'failed' ? shown.phase : null
   const safeId = `${run.run_id}-safe`
   const troubleFace = troubleFaceOf(facts.state, shown.fix, now)
-  const tense = tenseOf(shown.phase.state)
-  const requested = story.approvalId !== null && tense !== undefined
+  const requested = story.approvalId !== null && holdsARequest(shown.phase.state)
   /** A stop puts the AI troubleshooter's card under the stage, in the stage's column, as the sketch does. Without a drawn stage it stays in the side column. */
   const at = stoppedAt(stations)
   const stoppedBelow = failure !== null && at !== null
@@ -276,16 +275,13 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
         <RunDecision
           approval={approval}
           found={found}
-          tense={tense}
           decision={decision}
-          facts={facts}
           reasons={story.quick}
           requester={nameOf(approval.requester)}
           questions={questions}
           me={me?.id}
           party={partyOf(approval, me?.id)}
           nameOf={nameOf}
-          next={null}
           now={new Date()}
         />
       ) : (

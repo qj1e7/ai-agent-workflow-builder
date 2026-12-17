@@ -29,7 +29,12 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from platform_api.n8n_door import N8nDoor, OnlyN8nRoutes
 from platform_api.orchestration.run_numbers import RunNumbers, run_numbers
-from platform_api.readiness import ReadinessCheck, listening_checks, recorded_checks
+from platform_api.readiness import (
+    ReadinessCheck,
+    listening_checks,
+    not_run_yet,
+    recorded_checks,
+)
 from platform_api.request_cause import Cause, recording
 from platform_api.settings import METRICS_PORT
 
@@ -125,6 +130,7 @@ class Recorded:
     """What PostgreSQL answered."""
 
     checks: list[ReadinessCheck]
+    not_run_yet: Mapping[str, bool]
     runs: RunNumbers
 
 
@@ -155,7 +161,9 @@ class PlatformNumbers:
             "write_gateway": self._state.node_calls.can_write,
             "start": sweep is None or sweep.looked_at_all,
         }
-        return [_checks(checks), *(() if recorded is None else _runs(recorded.runs))]
+        if recorded is None:
+            return [_checks(checks)]
+        return [_checks(checks), _not_run_yet(recorded.not_run_yet), *_runs(recorded.runs)]
 
     async def recorded(self) -> Recorded | None:
         """None while PostgreSQL doesn't answer. One question at a time: a PostgreSQL that hangs
@@ -170,6 +178,7 @@ class PlatformNumbers:
             async with self._state.db.transaction("orchestration") as uow:
                 return Recorded(
                     await recorded_checks(uow, langfuse=self._state.settings.langfuse),
+                    await not_run_yet(uow, langfuse=self._state.settings.langfuse),
                     await run_numbers(uow),
                 )
         except psycopg.Error as error:
@@ -183,6 +192,17 @@ def _checks(ok: Mapping[str, bool]) -> Metric:
     )
     for name, passes in ok.items():
         family.add_metric([name], float(passes))
+    return family
+
+
+def _not_run_yet(waiting: Mapping[str, bool]) -> Metric:
+    family = GaugeMetricFamily(
+        "wab_check_not_run_yet",
+        "1 while a daily check has never run and its first run is not late.",
+        labels=["check"],
+    )
+    for name, waits in waiting.items():
+        family.add_metric([name], float(waits))
     return family
 
 

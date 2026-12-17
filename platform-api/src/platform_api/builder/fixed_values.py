@@ -14,17 +14,15 @@ from typing import Final, cast
 from pydantic import JsonValue, TypeAdapter
 
 from platform_api.builder.versions import (
-    PATH_SHOWN,
-    SETTINGS_SHOWN,
     TELL_TYPE,
     TELL_WHAT,
-    cut,
     host_of,
     leaves,
     may_show,
     shown_value,
 )
 from platform_api.orchestration import WorkflowPlan, shaped_like_a_key
+from platform_api.shared import shortened
 from platform_api.wire import WireModel
 
 
@@ -158,7 +156,7 @@ def _name(value: FixedValue) -> str:
     if words is not None:
         return words
     top = re.split(r"[.\[]", value.path, maxsplit=1)[0]
-    return "a setting" if not top or shaped_like_a_key(top) else cut(top, PATH_SHOWN)
+    return "a setting" if not top or shaped_like_a_key(top) else top
 
 
 def _shown(value: FixedValue) -> str | None:
@@ -198,17 +196,18 @@ def fixed_lines(values: Sequence[FixedValue]) -> list[str]:
     lines: list[str] = []
     for block, settings in blocks.items():
         parts = [_part(name, set_values) for name, set_values in settings.items()]
-        extra = len(parts) - SETTINGS_SHOWN
-        parts = parts[:SETTINGS_SHOWN]
-        if extra > 0:
-            parts.append(f"and {extra} more {'setting' if extra == 1 else 'settings'}")
         lines.append(f"Fix it for me changed “{block}”: {', '.join(parts)}.")
     return lines
 
 
+PATH_LOGGED: Final = 50
+
+
 def logged(values: Sequence[FixedValue]) -> str:
     """What the fix set, for the log line: each block and setting path, never a value."""
-    return "; ".join(
-        f"“{v.block}” {cut(v.path, PATH_SHOWN) if not shaped_like_a_key(v.path) else 'a setting'}"
-        for v in values
-    )
+
+    def path(value: FixedValue) -> str:
+        hidden = shaped_like_a_key(value.path)
+        return "a setting" if hidden else shortened(value.path, PATH_LOGGED)
+
+    return "; ".join(f"“{v.block}” {path(v)}" for v in values)

@@ -15,7 +15,6 @@ from platform_api.builder.asked_steps import ask_steps
 from platform_api.builder.checks_before_deploy import fix_first
 from platform_api.builder.deploy_decision import DeployAsked, with_card
 from platform_api.builder.deploys import (
-    NOBODY_ELSE,
     TEST_FAILED,
     AskedWrite,
     never_live,
@@ -88,6 +87,7 @@ from platform_api.builder.workflow_report import (
 from platform_api.decision_card import GateAnswer
 from platform_api.orchestration import (
     DECLINE_REASONS,
+    NOBODY_ELSE,
     DrafterFacts,
     KnownOptions,
     Refusal,
@@ -589,6 +589,7 @@ def _approval(
             "decided_at": SENT + timedelta(minutes=9) if decided else None,
             "reason": "Not needed" if status == "declined" else None,
             "posted": posted,
+            "reminded": [],
         }
     )
 

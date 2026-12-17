@@ -341,7 +341,11 @@ DAVE = UserId("dave")
             ONE_STEP, (decision(0, BOB),), approver(CAROL), Refusal.NOT_OPEN, id="decided"
         ),
         pytest.param(
-            ONE_STEP, (STALE,), approver(CAROL), Refusal.NOT_OPEN, id="inconsistent records"
+            ONE_STEP,
+            (STALE,),
+            approver(CAROL),
+            Refusal.INVALID_DECISIONS,
+            id="inconsistent records",
         ),
         pytest.param(
             TWO_STEPS,

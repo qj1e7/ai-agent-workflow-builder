@@ -192,6 +192,8 @@ class CardNotice:
     """None for a deploy's request, which has no run."""
     reminder: tuple[DecisionLine, ...] = ()
     """On a reminder only (ADR 0076): why the card comes again and who it is for."""
+    first: tuple[DecisionLine, ...] = ()
+    """On the card that asks, when too few people may decide it: so it says, with the Admins."""
 
 
 @dataclass(frozen=True)

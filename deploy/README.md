@@ -47,6 +47,7 @@ To sign in for real against a mock identity provider instead of the dev user swi
 | Portal HTTPS                          | `PORTAL_HTTPS_HOST_PORT`, default 8081 when local certificates are present |
 | n8n                                   | `N8N_HOST_PORT`, default 5678                                              |
 | Langfuse, with the `langfuse` profile | `LANGFUSE_HOST_PORT`, default 3000, on localhost only                      |
+| Grafana, with the `service-health` profile | `GRAFANA_HOST_PORT`, default 3001, on localhost only                  |
 
 n8n runs our own image, `deploy/n8n/Dockerfile`: the pinned n8n with our node pack, `n8n-node-pack/`, built in. `scripts/pack-smoke.sh` checks that n8n loads it. The n8n editor is at http://localhost:5678. Sign in with `N8N_OWNER_EMAIL` and `N8N_OWNER_PASSWORD` from `deploy/.env`, once `bootstrap` has created the owner.
 
@@ -196,6 +197,33 @@ docker compose -f deploy/compose.yaml --profile langfuse up --build --wait
 - ClickHouse is capped at 1.5 GiB and uses `langfuse/clickhouse.xml`. The Azure VM uses the same cap and file, and `infra/scripts/check-langfuse-images.sh` fails when the VM's images or this file differ from here.
 - Telemetry to Langfuse is off. Langfuse's update check, a GitHub badge and onboarding videos still reach the internet.
 - `docker compose -f deploy/compose.yaml --profile langfuse down -v` deletes the traces with the rest.
+
+## Service health
+
+Prometheus asks platform-api, agent-runtime, n8n and the Portal for their numbers every 30 seconds. Grafana draws them and tells Teams when a service is down, failing or slow ([ADR 0073](../docs/adr/0073-prometheus-and-grafana-show-when-a-service-is-down-failing-or-slow-and-teams-is-told.md)). Both are off by default, behind the `service-health` profile. Their images take about 1.7 GB of Docker's disk, so check `docker system df` first. The two may use up to 768 MiB of memory.
+
+```sh
+deploy/make-env.sh    # once: adds the two metrics keys and Grafana's password to an old .env
+docker compose -f deploy/compose.yaml --profile service-health up --build --wait
+```
+
+- Open http://localhost:3001 and sign in as `admin` with `GRAFANA_ADMIN_PASSWORD` from `deploy/.env`. The folder Service health holds five dashboards: one for each service, and one for workflow runs.
+- To send the alerts to Teams, set `SERVICE_ALERTS_WEBHOOK_URL` to the address of a Teams flow that only posts to the channel of whoever runs the platform. Don't use the approval requests channel. While it is empty, alerts show in Grafana alone.
+- To keep an alert quiet during planned work, add a silence under Alerting in Grafana.
+- On a new platform, the daily self-test and the key sweep haven't run yet. Platform check failing waits 26 hours for their first run, then it fires. Old AI traces stay waits for its first try in the same way.
+- The settings, rules and dashboards are files in `service-health/`. Grafana can't save over them. Change the file, then run the command above again.
+- `python3 -I -B scripts/service_health.py` checks all of it on a stack of its own. `--made-up` starts only Prometheus and Grafana and reads made-up pages. `--drill services` and `--drill prometheus` stop each part and time the posts.
+
+| Alert | Level | What it means |
+| --- | --- | --- |
+| Service down | Critical | A service didn't answer for 2 minutes |
+| Prometheus down | Critical | Grafana can't read Prometheus, or Prometheus has stopped asking |
+| Errors | Warning | More than 5 in 100 of a service's requests failed by its own fault, and at least 5 did |
+| Slow | Warning | More than 5 in 100 requests took over 2 seconds on platform-api or 1 on the Portal, or n8n starts its work more than 1 second late |
+| Platform check failing | Warning | One of platform-api's own checks has failed for 10 minutes |
+| Old AI traces stay | Warning | Traces older than 60 days weren't deleted, often because Langfuse is stopped. Posted once, with no reminder |
+
+Each post says what is wrong and what to do next. A Jira that doesn't answer never causes one.
 
 ## n8n-mcp for the workflow drafter
 

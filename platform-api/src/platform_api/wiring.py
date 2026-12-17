@@ -85,6 +85,7 @@ from platform_api.monitoring import (
 from platform_api.orchestration import (
     KEYS,
     GitHubRepositoryIds,
+    NobodyAnswers,
     RunStarted,
     SystemGitHub,
     TryAgain,
@@ -264,6 +265,7 @@ class Services:
     ai_usage: AiUsage
     old_traces: OldTraces | None
     approval_control: ApprovalControl
+    nobody_answers: NobodyAnswers
     decision_records: DecisionRecords
     deploys: Deploys
     planner_deploys: PlannerDeploys
@@ -443,6 +445,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.connections = services.connections
     app.state.people = services.people
     app.state.approval_control = services.approval_control
+    app.state.nobody_answers = services.nobody_answers
     app.state.decision_records = services.decision_records
     app.state.system_keys = services.system_keys
     app.state.team_defaults = services.team_defaults
@@ -1303,6 +1306,7 @@ async def build(settings: Settings) -> Services:
         db, teams_channel, people, settings.public_base_url, settings.team_time_zone
     )
     teams_setup.counts_deploys(deploy_approvals.waiting)
+    nobody_answers = NobodyAnswers(db)
     home = Home(
         builder,
         orchestrator,
@@ -1312,6 +1316,7 @@ async def build(settings: Settings) -> Services:
         watchlist,
         deploy_approvals,
         Unanswered(db),
+        nobody_answers,
     )
     trace_scores = trace_scores_for(settings)
     # One fact for the card, the capabilities and the Planner's prompts (ADR 0054, PR 7).
@@ -1546,6 +1551,7 @@ async def build(settings: Settings) -> Services:
         ),
         old_traces=old_traces_for(settings, db, orchestrator),
         approval_control=approval_control,
+        nobody_answers=nobody_answers,
         decision_records=DecisionRecords(
             db, activity, DeployDecisions(db), settings.team_time_zone
         ),

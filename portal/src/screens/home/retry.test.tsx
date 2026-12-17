@@ -25,7 +25,7 @@ const N8N: Actor = { kind: 'workflow', id: 'n8n', display: 'n8n' }
 const CAROL_AFTER_THE_STOP = [event(1, 'run_created', ALICE), event(2, 'run_failed', PLATFORM), event(3, 'run_retried', ALICE), event(4, 'run_failed', PLATFORM), event(5, 'run_retried', CAROL), event(6, 'leg_dispatched', PLATFORM)]
 /** Alice retried an earlier stop, the run stopped again, and then a retry started in n8n joined it, which writes no run_retried. */
 const N8N_AFTER_THE_STOP = [event(1, 'run_created', ALICE), event(2, 'run_failed', PLATFORM), event(3, 'run_retried', ALICE), event(4, 'run_failed', PLATFORM), event(5, 'execution_linked', N8N)]
-const STILL_STOPPED = 'This stop can’t be retried. Ask a maintainer to fix it, then start a new run.'
+const STILL_STOPPED = 'This stop can’t be retried. Ask an Admin to fix it, then start a new run.'
 
 function within(node: ReactNode, platform: (request: Request) => Response, queryClient = new QueryClient()): string {
   const session = createDevSession(null)
