@@ -11,6 +11,8 @@ from platform_api.builder.deploys import SystemPlace
 from platform_api.orchestration import n8n_credentials
 from platform_api.orchestration.n8n import N8nError
 from platform_api.orchestration.system_catalogue import SystemId
+from platform_api.orchestration.system_keys import NotAnAdmin
+from platform_api.shared import Principal, Role, UserId
 from platform_api.wiring import SystemsHeld
 from tests.fake_atlassian import FakeAtlassian
 from tests.test_confluence_cloud import atlassian, saved
@@ -101,6 +103,9 @@ async def test_only_an_admin_removes_a_key(sk: Lab):
     assert (await sk.put("zendesk", ZENDESK)).status_code == 200
     yes = (await asked(sk, "zendesk"))["yes"]
     assert (await press(sk, "zendesk", yes, "carol")).status_code == 403
+    was_admin = Principal(UserId("carol"), frozenset({Role.ADMIN}), "Carol")
+    by_the_list = await sk.systems.remove("zendesk", was_admin, yes)
+    assert isinstance(by_the_list, NotAnAdmin), "the People list says who is an Admin now"
     assert await sk.row("zendesk") is not None
 
 

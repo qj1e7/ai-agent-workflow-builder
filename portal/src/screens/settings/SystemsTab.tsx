@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useCheckSystem, useSystems } from '../../api/capabilityQueries'
 import { useErrorWords } from '../../api/context'
@@ -255,6 +255,13 @@ export function SystemsTab({ now }: { now: Date }) {
   const [fixing, setFixing] = useState<SystemId | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [teamsFormOpen, setTeamsFormOpen] = useState(false)
+  const said = useRef<HTMLParagraphElement>(null)
+  const cardGone = useRef(false)
+  useEffect(() => {
+    if (!cardGone.current) return
+    cardGone.current = false
+    said.current?.focus()
+  }, [notice])
   if (systems.isPending) {
     return (
       <p className="muted" role="status">
@@ -306,7 +313,7 @@ export function SystemsTab({ now }: { now: Date }) {
       </div>
       <p className={styles['small']}>{canChange ? OPERATORS_WORDS : READ_ONLY_WORDS}</p>
       {notice ? (
-        <p className={styles['found']} role="status">
+        <p className={styles['found']} role="status" ref={said} tabIndex={-1}>
           {notice}
         </p>
       ) : null}
@@ -329,7 +336,10 @@ export function SystemsTab({ now }: { now: Date }) {
                 }}
                 onClose={() => setFixing(null)}
                 onDone={finished(system)}
-                onRemoved={() => setNotice(removedWords(system.name))}
+                onRemoved={() => {
+                  cardGone.current = true
+                  setNotice(removedWords(system.name))
+                }}
               />
               {beside ? <ApprovedChangesCard approved={beside} /> : null}
             </Fragment>

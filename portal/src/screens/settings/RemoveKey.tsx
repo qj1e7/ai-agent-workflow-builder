@@ -62,6 +62,14 @@ export function WithRemoveKey({ system, onRemoved, children }: Props) {
   const latch = useLatch()
   const words = useErrorWords()
   const [asks, setAsks] = useState<RemoveAsksOut | null>(null)
+  const row = useRef<HTMLDivElement>(null)
+  const kept = useRef(false)
+  useEffect(() => {
+    if (asks !== null || !kept.current) return
+    kept.current = false
+    const removeButton = row.current?.lastElementChild
+    if (removeButton instanceof HTMLElement) removeButton.focus()
+  }, [asks])
   const press = (yes: string | null) =>
     latch.run((settled) =>
       remove.mutate(yes, {
@@ -87,6 +95,7 @@ export function WithRemoveKey({ system, onRemoved, children }: Props) {
           busy={remove.isPending}
           onKeep={() => {
             remove.reset()
+            kept.current = true
             setAsks(null)
           }}
           onYes={() => press(asks.yes)}
@@ -97,7 +106,7 @@ export function WithRemoveKey({ system, onRemoved, children }: Props) {
   }
   return (
     <>
-      <div className={styles['buttons']}>
+      <div className={styles['buttons']} ref={row}>
         {children}
         {system.from_settings ? null : (
           <Button small variant="danger-outline" loading={remove.isPending} onClick={() => press(null)}>

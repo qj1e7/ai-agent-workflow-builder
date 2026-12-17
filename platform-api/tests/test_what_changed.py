@@ -301,7 +301,7 @@ def test_a_key_an_admin_removed_names_who_and_when_and_leaves_nothing_unknown():
     assert said(facts) == [
         ("connection", "Slack’s key was removed on 15 Dec, 10:20, by Carol.", [])
     ]
-    assert shown(facts).state == "changed"
+    assert (shown(facts).state, shown(facts).not_checked) == ("changed", [])
 
 
 @pytest.mark.parametrize("put_right", [TUESDAY, THURSDAY])

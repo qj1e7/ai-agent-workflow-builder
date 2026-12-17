@@ -354,7 +354,7 @@ def test_a_system_whose_key_was_removed_says_so_and_where_it_is_now():
     gone = moved.model_copy(update={"key_removed": True, "address": None, "account": None})
     back = moved.model_copy(update={"key_removed": True, "address": "https://a.test"})
     again = facts.again.model_copy(update={"moved": [gone, back]})
-    card = deploy_card(facts.model_copy(update={"again": again}), asked)
+    card = deploy_card(facts.model_copy(update={"again": again}), replace(asked, since=None))
     assert lines(card, "changed")[:2] == [
         "Jira: its key was removed.",
         f"Jira: its key was removed. It is https://a.test as {back.account} now.",
