@@ -712,6 +712,23 @@ def test_a_host_goes_on_past_a_mark_that_more_of_it_follows():
         assert {shortened(text, room).split("/…")[0] for room in range(1, len(host) + 8)} == {"…"}
 
 
+@pytest.mark.parametrize("mark", [";", ",", ")", "”"])
+@pytest.mark.parametrize(
+    "more", ["x.evil.example://p", "evil.example:8443//p", "ftp://evil.example"]
+)
+@pytest.mark.parametrize("drawn", [str, inert], ids=["card", "Teams"])
+def test_safety_a_trusted_host_never_shows_alone_when_the_real_one_goes_on(
+    mark: str, more: str, drawn: Callable[[str], str]
+):
+    """Only http and https start another address. Any other name:// after a mark is more host."""
+    text = drawn(f"Calls https://api.github.com{mark}{more} {'n' * 40}")
+    trusted, goes_on = drawn("https://api.github.com"), drawn(f"https://api.github.com{mark}{more}")
+    host = goes_on.rpartition("//")[0]
+    for room in range(1, len(text)):
+        for said in (shortened(text, room), shortened_apart(text, 300, room)):
+            assert trusted not in said or host in said, said
+
+
 def test_a_host_in_look_alike_letters_shows_as_typed_and_one_with_unseen_marks_shows_them():
     assert theirs("https://аррӏе.example/x").text == "https://аррӏе.example/x"
     assert theirs("https://jira\u200b.example/x").text == "https://jira\ufffd.example/x"

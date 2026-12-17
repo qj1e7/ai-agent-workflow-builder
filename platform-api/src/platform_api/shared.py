@@ -80,15 +80,17 @@ def sentence(text: str) -> str:
 
 
 _SCHEME = r"[a-z][a-z0-9+.-]{0,20}(?::|\[:\])//"
+_NEXT = r"https?(?::|\[:\])//"
 _MARK = r"""[,;()<>"'“”‘’]"""
 _ADDRESS = re.compile(
     rf"(?P<scheme>{_SCHEME})(?P<user>[^\s/\\?#]*@)?"
-    rf"(?P<host>(?:(?!{_MARK})[^\s/\\?#@]|{_MARK}+(?!{_MARK}|{_SCHEME}|[\s/\\?#@]|$))*)",
+    rf"(?P<host>(?:(?!{_MARK})[^\s/\\?#@]|{_MARK}+(?!{_MARK}|{_NEXT}|[\s/\\?#@]|$))*)",
     re.IGNORECASE,
 )
 """An address up to the end of its host, also as a Teams card breaks it (`teams.inert`). What comes
-before the last @ is a user, never the host. A mark such as a comma ends the host, unless more of a
-host follows it: n8n would call api.github.com;attacker.example as one host."""
+before the last @ is a user, never the host. A mark such as a comma ends the host only before white
+space, the end or another http address: n8n would call api.github.com;attacker.example as one host,
+and any other name:// after the mark is part of it too."""
 
 
 def shortened(text: str, limit: int) -> str:
