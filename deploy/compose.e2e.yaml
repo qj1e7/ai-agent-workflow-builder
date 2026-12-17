@@ -107,6 +107,8 @@ services:
       CONFLUENCE_EMAIL: bot@codesparks.test
       CONFLUENCE_API_TOKEN: mock-confluence-token
       CONFLUENCE_PAGES: 424242=Software inventory
+      # The stand-ins sit on the stack's private network, where a typed address must be named.
+      PRIVATE_SYSTEM_HOSTS: mock-confluence
     depends_on:
       mock-confluence:
         condition: service_healthy

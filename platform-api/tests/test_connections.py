@@ -325,6 +325,11 @@ async def test_jira_answers_map_to_states_in_plain_words():
     assert await probe("working")() == Reading("working", key_ends_in="x7")
     refused = await probe("token_refused")()
     assert (refused.state, refused.problem) == ("needs_attention", "Jira does not accept the key.")
+    unsafe = await probe("address_refused")()
+    assert (unsafe.state, unsafe.problem) == (
+        "needs_attention",
+        "Jira’s key on Settings, Systems can’t be read with now. Add it again there.",
+    )
     down = await probe("not_answering")()
     assert (down.state, down.problem) == ("not_answering", "Jira is not answering.")
 

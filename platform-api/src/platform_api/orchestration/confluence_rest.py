@@ -2,11 +2,12 @@
 DG13), and lists the pages the key can see for a pick list, by id and title (DG15). It never
 writes.
 
-The address and the key come from the settings, never from a request. A request names any page by
-its id, the number in its address, or a listed page (CONFLUENCE_PAGES) by its title, and the key
-decides what Confluence lets it read. Only digits go into the address of a page that isn't
-listed. Confluence's REST API is the same on Atlassian Cloud and Data Center under the wiki's own
-address.
+The address and the key are Confluence's System key's, read at each call, or the settings' while it
+has none (ADR 0078), never a request's. A System key is called only through the vetted transport. A
+request names any page by its id, the number in its address, or a listed page (CONFLUENCE_PAGES) by
+its title, and the key decides what Confluence lets it read. Only digits go into the address of a
+page that isn't listed. Confluence's REST API is the same on Atlassian Cloud and Data Center under
+the wiki's own address.
 
 For the live check (ADR 0067), it also asks whether a page a block updates still exists and the
 key may update it, and whether a space a block adds pages to still exists. Atlassian Cloud answers
@@ -29,6 +30,7 @@ import httpx
 
 from platform_api.jira_format import json_list, json_object
 from platform_api.orchestration.dispatch import Identity, identity_of
+from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, KeyUnusable
 from platform_api.orchestration.n8n_calls import (
     CONFLUENCE_PAGE,
     NodeOption,
@@ -38,12 +40,14 @@ from platform_api.orchestration.n8n_calls import (
     not_read,
     refuses,
 )
+from platform_api.orchestration.platform_addresses import AddressRefused
+from platform_api.request_cause import OutsideClient
 from platform_api.settings import ConfluencePage, ConfluenceSettings
 
 log = logging.getLogger(__name__)
 
 type Sleep = Callable[[float], Awaitable[None]]
-type ConfluenceReach = Literal["working", "token_refused", "not_answering"]
+type ConfluenceReach = Literal["working", "token_refused", "address_refused", "not_answering"]
 
 TIMEOUT_SECONDS: Final = 10.0
 ATTEMPTS: Final = 3
@@ -56,7 +60,16 @@ _RETRY_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
 TOKEN_REFUSED: Final = (
     "Confluence refused the token. Replace the Confluence token (CONFLUENCE_API_TOKEN), then retry."
 )
-NOT_CONNECTED: Final = "Confluence is not connected. Ask whoever set up the platform to connect it."
+SYSTEM_TOKEN_REFUSED: Final = (
+    "Confluence refused the token. An Admin can add a new one on Settings, Systems, then retry."
+)
+ADDRESS_REFUSED: Final = "Confluence’s address on Settings, Systems can’t be used. {why}"
+CANT_READ: Final = (
+    "Confluence’s token on Settings, Systems can’t be read with now. Add it again there."
+)
+NOT_CONNECTED: Final = (
+    "Confluence is not connected. An Admin can add one your company hosts on Settings, Systems."
+)
 NAME_IT_BY_ID: Final = (
     "Only a listed Confluence page can be named by its title. Name the page by its id, the "
     "number in its address."
@@ -106,6 +119,14 @@ class ConfluenceForbidden:
 
 
 @dataclass(frozen=True)
+class ConfluenceNotAsked:
+    """Nothing is asked: there is no Confluence, or n8n's Confluence block, whose write it would
+    be, can't reach the one there is (ADR 0078)."""
+
+    why: Literal["not_connected", "n8n_cant_reach"]
+
+
+@dataclass(frozen=True)
 class ConfluenceNoAnswer:
     """No answer that can be read in time: a timeout, no connection, a 429, a 5xx, or an answer
     that isn't the page or the space."""
@@ -114,10 +135,16 @@ class ConfluenceNoAnswer:
 
 
 type PageAccess = (
-    PageFound | ConfluenceGone | ConfluenceKeyRefused | ConfluenceForbidden | ConfluenceNoAnswer
+    PageFound
+    | ConfluenceNotAsked
+    | ConfluenceGone
+    | ConfluenceKeyRefused
+    | ConfluenceForbidden
+    | ConfluenceNoAnswer
 )
 type SpaceAccess = (
     SpaceFound
+    | ConfluenceNotAsked
     | SpaceNotAsked
     | ConfluenceGone
     | ConfluenceKeyRefused
@@ -199,10 +226,10 @@ def confluence_identity(settings: ConfluenceSettings) -> Identity:
     )
 
 
-def _status_failure(status: int, doing: str) -> ConfluenceError:
+def _status_failure(status: int, doing: str, token_refused: str) -> ConfluenceError:
     """A 403 on a page is the page, which the key may not read, not the key itself."""
     if status == 401:
-        return ConfluenceRefused(TOKEN_REFUSED, status)
+        return ConfluenceRefused(token_refused, status)
     if 400 <= status < 500 and status != 429:
         return ConfluenceRefused(f"Confluence refused to {doing}.", status)
     return ConfluenceUnavailable(f"Confluence could not {doing}.", status)
@@ -219,8 +246,11 @@ class ConfluenceRest:
         sleep: Sleep = asyncio.sleep,
         *,
         cloud: bool = False,
+        token_refused: str = TOKEN_REFUSED,
     ) -> None:
-        self._base = base_url.rstrip("/")
+        self.base_url = base_url.rstrip("/")
+        self._token_refused = token_refused
+        """What a person is told to do about a token Confluence refuses."""
         self._headers = {"Authorization": auth, "Accept": "application/json"}
         self._client = client
         self._sleep = sleep
@@ -231,10 +261,12 @@ class ConfluenceRest:
         """Asks Confluence who the key is, once and with no retry. It reads no page."""
         try:
             response = await self._client.get(
-                f"{self._base}/rest/api/user/current",
+                f"{self.base_url}/rest/api/user/current",
                 headers=self._headers,
                 follow_redirects=False,
             )
+        except AddressRefused:
+            return "address_refused"
         except httpx.HTTPError, httpx.InvalidURL:
             return "not_answering"
         if response.status_code in {401, 403}:
@@ -242,13 +274,11 @@ class ConfluenceRest:
         if response.status_code != 200:
             return "not_answering"
         # Confluence answers a key it does not take as the anonymous user.
-        match _body(response).get("type"):
-            case "known":
-                return "working"
-            case "anonymous":
-                return "token_refused"
-            case _:
-                return "not_answering"
+        body = _body(response)
+        if body.get("type") == "anonymous":
+            return "token_refused"
+        known = body.get("type") == "known" or isinstance(body.get("userKey"), str)
+        return "working" if known else "not_answering"
 
     async def read_page(self, page_id: str) -> PageRead | None:
         """The page with its body and version, or None when Confluence has no such page."""
@@ -258,7 +288,7 @@ class ConfluenceRest:
         if response.status_code == 404:
             return None
         if response.status_code != 200:
-            raise _status_failure(response.status_code, "read the page")
+            raise _status_failure(response.status_code, "read the page", self._token_refused)
         body = _body(response)
         version = json_object(body.get("version")).get("number")
         storage = json_object(json_object(body.get("body")).get("storage")).get("value")
@@ -267,7 +297,7 @@ class ConfluenceRest:
             raise ConfluenceUnavailable("Confluence gave a page that could not be read.")
         if len(storage) > PAGE_LIMIT:
             raise ConfluenceRefused("The page is larger than 1 MB, so it was not read.")
-        url = f"{self._base}/pages/viewpage.action?pageId={quote(page_id, safe='')}"
+        url = f"{self.base_url}/pages/viewpage.action?pageId={quote(page_id, safe='')}"
         return PageRead(page_id, title, version, url, storage)
 
     async def pages(self) -> list[NodeOption]:
@@ -277,7 +307,7 @@ class ConfluenceRest:
             "/rest/api/content/search", {"cql": LIST_QUERY, "limit": str(LISTED)}
         )
         if response.status_code != 200:
-            raise _status_failure(response.status_code, "list the pages")
+            raise _status_failure(response.status_code, "list the pages", self._token_refused)
         found = [json_object(r) for r in json_list(_body(response).get("results"))]
         return [
             NodeOption(page_id, title)
@@ -332,7 +362,7 @@ class ConfluenceRest:
         try:
             async with asyncio.timeout(timeout):
                 response = await self._client.get(
-                    f"{self._base}{path}",
+                    f"{self.base_url}{path}",
                     params=params,
                     headers=self._headers,
                     follow_redirects=False,
@@ -361,11 +391,13 @@ class ConfluenceRest:
         for attempt in range(1, ATTEMPTS + 1):
             try:
                 response = await self._client.get(
-                    f"{self._base}{path}",
+                    f"{self.base_url}{path}",
                     params=params,
                     headers=self._headers,
                     follow_redirects=False,
                 )
+            except AddressRefused as refused:
+                raise ConfluenceRefused(ADDRESS_REFUSED.format(why=refused)) from refused
             except httpx.HTTPError as error:
                 if attempt == ATTEMPTS:
                     raise ConfluenceUnreached(
@@ -390,65 +422,122 @@ def _named(text: str) -> str:
 
 
 class ConfluencePages:
-    """The listed pages, and the one way to read a page. While Confluence is not connected it
-    lists no page and reads none.
+    """The one way to read a Confluence page, with the key Confluence has at each call: its System
+    key on Settings, Systems, or the settings' own while it has none. While Confluence is not
+    connected it lists no page and reads none.
 
-    It is also where a Read block reads a Confluence page. The editor offers the listed pages,
-    and a run reads any page its block names by id (DG13)."""
+    It is also where a Read block reads a Confluence page. A run reads any page its block names by
+    id (DG13). The editor offers the settings' listed pages with the settings' key, and with a
+    System key the pages that key can see, since the settings name pages of another Confluence."""
 
     def __init__(
         self,
         listed: Sequence[ConfluencePage],
         rest: ConfluenceRest | None,
         client: httpx.AsyncClient | None = None,
+        *,
+        keys: KeysNow | None = None,
+        vetted: httpx.AsyncClient | None = None,
     ) -> None:
         self._listed = tuple(listed) if rest is not None else ()
         self._rest = rest
+        """The settings' Confluence, called with a plain client, since whoever runs the platform
+        chose its address."""
         self._client = client
+        self._keys = keys
+        self._vetted = vetted
+        """For a System key (platform_addresses.VettedTransport)."""
 
-    @property
-    def connected(self) -> bool:
-        return self._rest is not None
+    async def key_now(self) -> KeyInUse | KeyUnusable | None:
+        return None if self._keys is None else await self._keys.key_now("confluence")
 
-    @property
-    def rest(self) -> ConfluenceRest | None:
-        """The adapter while Confluence is set up, for the live check's reads."""
-        return self._rest
+    async def _now(self) -> ConfluenceRest:
+        """The adapter for Confluence's key now. A System key that can't be used reads nothing,
+        since records name its place: never the settings' Confluence instead."""
+        match await self.key_now():
+            case None if self._rest is not None:
+                return self._rest
+            case KeyInUse() as key if self._vetted is not None:
+                return ConfluenceRest(
+                    key.address,
+                    f"Bearer {access_token(key)}",
+                    self._vetted,
+                    token_refused=SYSTEM_TOKEN_REFUSED,
+                )
+            case None:
+                raise ConfluenceRefused(NOT_CONNECTED)
+            case _:
+                raise ConfluenceRefused(CANT_READ)
 
-    def find(self, named: str) -> str | None:
+    async def find(self, named: str) -> str | None:
         """The id of the page named: a listed page by its id or its title, in any case and
         spacing, or any page by its id. None for a title nobody listed."""
+        if PAGE_ID.fullmatch(named):
+            return named
+        key = await self.key_now()
+        if key is not None and not self._at_the_settings_place(key):
+            return None
         wanted = _named(named)
-        listed = next((page for page in self._listed if page.id == named), None) or next(
-            (page for page in self._listed if _named(page.title) == wanted), None
+        return next((page.id for page in self._listed if _named(page.title) == wanted), None)
+
+    def _at_the_settings_place(self, key: KeyInUse | KeyUnusable) -> bool:
+        """The settings' listed pages are of the server this key reads."""
+        return (
+            self._rest is not None
+            and isinstance(key, KeyInUse)
+            and key.address == self._rest.base_url
         )
-        if listed is not None:
-            return listed.id
-        return named if PAGE_ID.fullmatch(named) else None
 
     async def check(self) -> ConfluenceReach:
-        return "not_answering" if self._rest is None else await self._rest.check()
+        try:
+            return await (await self._now()).check()
+        except ConfluenceRefused:
+            return "not_answering"
 
     async def read_page(self, page_id: str) -> PageRead | None:
-        if self._rest is None:
-            raise ConfluenceRefused(NOT_CONNECTED)
-        return await self._rest.read_page(page_id)
+        return await (await self._now()).read_page(page_id)
 
     async def reached(self) -> list[NodeOption]:
         """Every page Confluence's key can see, for a pick list."""
-        if self._rest is None:
-            raise ConfluenceRefused(NOT_CONNECTED)
-        return await self._rest.pages()
+        return await (await self._now()).pages()
 
     async def places(self, source: str) -> Sequence[NodeOption]:
+        """With a System key, none while Confluence can't list them, so the editor offers nothing
+        to pick rather than a guess."""
         if source != CONFLUENCE_PAGE:
             return []
-        return [NodeOption(page.id, page.title) for page in self._listed]
+        if await self.key_now() is None:
+            return [NodeOption(page.id, page.title) for page in self._listed]
+        try:
+            async with asyncio.timeout(CHECK_SECONDS):
+                return await self.reached()
+        except (ConfluenceError, TimeoutError) as error:
+            log.warning("Confluence could not list its pages for the editor: %s", error)
+            return []
+
+    async def page_access(self, page_id: str, *, timeout: float = CHECK_SECONDS) -> PageAccess:
+        """For the live check, which asks as the account that makes a write. Nothing writes with a
+        System key."""
+        rest = await self._written()
+        if isinstance(rest, ConfluenceNotAsked):
+            return rest
+        return await rest.page_access(page_id, timeout=timeout)
+
+    async def space_access(self, space: str, *, timeout: float = CHECK_SECONDS) -> SpaceAccess:
+        rest = await self._written()
+        if isinstance(rest, ConfluenceNotAsked):
+            return rest
+        return await rest.space_access(space, timeout=timeout)
+
+    async def _written(self) -> ConfluenceRest | ConfluenceNotAsked:
+        if await self.key_now() is not None:
+            return ConfluenceNotAsked("n8n_cant_reach")
+        return self._rest or ConfluenceNotAsked("not_connected")
 
     async def read(
         self, source: str, place: str, query: str | None
     ) -> ReadItems | ReadFailed | ReadRefused:
-        page_id = self.find(place) if source == CONFLUENCE_PAGE else None
+        page_id = await self.find(place) if source == CONFLUENCE_PAGE else None
         if page_id is None:
             return ReadRefused(NAME_IT_BY_ID)
         try:
@@ -473,15 +562,24 @@ class ConfluencePages:
         ]
 
     async def close(self) -> None:
-        if self._client is not None:
-            await self._client.aclose()
+        for client in (self._client, self._vetted):
+            if client is not None:
+                await client.aclose()
 
 
-def confluence_pages(settings: ConfluenceSettings) -> ConfluencePages:
-    """The pages, with an adapter of their own while Confluence is set up."""
+def access_token(key: KeyInUse) -> str:
+    return str(key.data.get("accessToken") or "")
+
+
+def confluence_pages(
+    settings: ConfluenceSettings,
+    keys: KeysNow | None = None,
+    vetted: httpx.AsyncClient | None = None,
+) -> ConfluencePages:
+    """Confluence's System key, read at each call, over the Confluence the settings name."""
     if settings.base_url is None:
-        return ConfluencePages((), None)
-    client = httpx.AsyncClient(timeout=TIMEOUT_SECONDS, follow_redirects=False)
+        return ConfluencePages((), None, keys=keys, vetted=vetted)
+    client = OutsideClient(timeout=TIMEOUT_SECONDS, follow_redirects=False)
     cloud = settings.email is not None
     rest = ConfluenceRest(settings.base_url, auth_header(settings), client, cloud=cloud)
-    return ConfluencePages(settings.pages, rest, client)
+    return ConfluencePages(settings.pages, rest, client, keys=keys, vetted=vetted)

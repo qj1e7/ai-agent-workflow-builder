@@ -306,6 +306,9 @@ class VersionsSweep:
         self._last: dict[str | None, datetime] = {}
         """When each workflow, or all of them as None, was last looked at."""
         self._settle: Callable[[], Awaitable[None]] | None = None
+        self.looked_at_all = False
+        """Whether a look at every workflow has finished since platform-api started. Until then a
+        version may still carry an older release's grade, so the start isn't finished."""
 
     def settles_with(self, settle: Callable[[], Awaitable[None]]) -> None:
         """What each look does first: the Tell setup keeps the first flow beside each record
@@ -343,6 +346,7 @@ class VersionsSweep:
         found = await self._each(use_case_id)
         if use_case_id is None:
             await self._strangers_off()
+            self.looked_at_all = True
         return found
 
     async def _strangers_off(self) -> None:

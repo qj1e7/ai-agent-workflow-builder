@@ -14,8 +14,8 @@ from platform_api.db import Database
 from platform_api.orchestration import CardRun, CardsTask
 from platform_api.orchestration.agents import CardBlock, CardInput, CardSpec
 from platform_api.orchestration.cards import card_bindings
-from platform_api.orchestration.confluence_reads_http import NOT_CONNECTED, ONLY_ITS_PAGES
-from platform_api.orchestration.confluence_rest import ConfluencePages
+from platform_api.orchestration.confluence_reads_http import ONLY_ITS_PAGES
+from platform_api.orchestration.confluence_rest import NOT_CONNECTED, ConfluencePages
 from platform_api.orchestration.runs import Pending
 from platform_api.orchestration.spec import RunSpec
 from platform_api.orchestration.store import RunRecord, Store

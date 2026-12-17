@@ -130,6 +130,41 @@ test('an Operator adds Zendesk from the picker, and a wrong key shows the platfo
   expect(await everythingOnThePage(page)).not.toContain('not-a-real-token')
 })
 
+test('an Admin connects a Confluence the company hosts: a refused token saves nothing, and the card shows no token', async ({ page }, info) => {
+  await openSettings(page, 'systems')
+  const card = page.locator('[data-system="confluence"]')
+  // A retry on the same stack finds it added, since no system is ever removed.
+  if ((await card.count()) > 0) await card.getByRole('button', { name: /Confluence$/ }).last().click()
+  else {
+    await page.getByRole('button', { name: 'Add a system' }).click()
+    await page.getByRole('searchbox', { name: 'Find a system' }).fill('conf')
+    await page.getByRole('button', { name: 'Confluence' }).click()
+    await expect(page.getByText('Use a shared account with read access only.')).toBeVisible()
+  }
+  await expect(page.getByText('Confluence needs 2 things.')).toBeVisible()
+  const address = page.getByLabel(/^Web address/)
+  const token = page.getByLabel(/^Access token/)
+
+  await address.fill('https://codesparks.atlassian.net/wiki')
+  await token.fill('not-a-real-token')
+  await page.getByRole('button', { name: 'Test connection' }).click()
+  await expect(page.getByRole('alert')).toContainText('Confluence at atlassian.net can’t be connected here yet.')
+  await address.fill('http://mock-confluence:8400/wiki')
+  await page.getByRole('button', { name: 'Test connection' }).click()
+  await expect(page.getByRole('alert')).toContainText('Confluence didn’t accept this token.')
+  await shot(page, info, 'k3-01-refused-token')
+
+  await token.fill('mock-confluence-access-token')
+  await page.getByRole('button', { name: 'Test connection' }).click()
+  await expect(page.getByLabel('Add or fix Confluence').getByText('Confluence knows this token. Which pages it can read wasn’t checked.')).toBeVisible()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(card).toContainText('http://mock-confluence:8400/wiki')
+  await expect(card).toContainText('Workflow reader')
+  await expect(card).toContainText('None. Our Read block only reads.')
+  await shot(page, info, 'k3-02-card')
+  expect(await everythingOnThePage(page)).not.toContain('mock-confluence-access-token')
+})
+
 test('Team defaults lists the five defaults for an Admin, and gives an Operator who is no Admin no button to change them', async ({ page, browser }) => {
   await openSettings(page, 'defaults')
   await expect(settingsTab(page, 'Advanced')).toHaveAttribute('aria-pressed', 'true')
@@ -247,7 +282,7 @@ test('an Admin downloads who approved what, the history names them, and nobody e
     expect(download.suggestedFilename()).toBe(name)
     await expect(form.getByRole('status')).toHaveText(`Downloaded ${name}.`)
     const lines = (await readFile(await download.path(), 'utf8')).trimEnd().split('\r\n')
-    expect(lines[0]).toContain('What kind,Workflow or setting,Version,Risk level,Asked by')
+    expect(lines[0]).toContain('"What kind","Workflow or setting","Version","Risk level","Asked by"')
     expect(lines.at(-1)).toMatch(/^"End of file\. \d+ rows?, .*Downloaded by Alice \(alice@example\.test\)/)
     const history = page.getByRole('group').filter({ hasText: 'Downloads of who approved what' })
     await history.getByText(/^Downloads of who approved what/).click()

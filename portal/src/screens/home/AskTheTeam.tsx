@@ -6,6 +6,7 @@ import { newIdempotencyKey } from '../../api/idempotency'
 import { useLatch } from '../../api/latch'
 import { useAskTheTeam } from '../../api/supportQueries'
 import { Button } from '../../ui/Button'
+import { hasMovedOn } from '../../ui/focus'
 import { IconCheck } from '../../ui/icons'
 import { deliveryWords, FOLLOWING_UP_WORDS, NOTE_LIMIT } from '../run/support'
 import { requestPath } from '../workflows/requests'
@@ -39,6 +40,7 @@ export function AskTheTeam({ capability, starter, label = 'Ask the team', second
   const opener = useRef<HTMLButtonElement>(null)
   const sentNote = useRef<HTMLDivElement>(null)
   const moved = useRef<'open' | 'close' | 'sent' | null>(null)
+  const pressedFrom = useRef<Element | null>(null)
   const latch = useLatch()
   const words = useErrorWords()
   const sent = ask.data
@@ -49,7 +51,7 @@ export function AskTheTeam({ capability, starter, label = 'Ask the team', second
     moved.current = null
     if (to === 'open') field.current?.focus()
     if (to === 'close') opener.current?.focus()
-    if (to === 'sent') sentNote.current?.focus()
+    if (to === 'sent' && !hasMovedOn(pressedFrom.current)) sentNote.current?.focus()
   })
   if (sent) {
     return (
@@ -81,6 +83,7 @@ export function AskTheTeam({ capability, starter, label = 'Ask the team', second
   }
   const press = () => {
     moved.current = 'sent'
+    pressedFrom.current = document.activeElement
     latch.run((settled) =>
       ask.mutate({ capability: capability.trim().slice(0, CAPABILITY_ROOM) || 'something new', note: note.trim().slice(0, NOTE_LIMIT), idempotencyKey: key }, { onSettled: settled }),
     )

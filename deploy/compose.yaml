@@ -386,9 +386,16 @@ services:
       # must be platform-api's own address on the blocks network, or platform-api doesn't start.
       WAB_API_URL: http://blocks-api:8001
       WAB_API_OWN_NETWORK: "true"
+      # With this key set, platform-api also answers its metrics on port 9464, for Prometheus alone
+      # (ADR 0073). Empty, that port stays shut. It is never published to the host.
+      WAB_METRICS_KEY: ${WAB_METRICS_KEY:-}
       # The services that share a network with n8n and that no setting here names, so the
       # platform's own addresses hold them too (DG-NET). scripts/n8n-guards.sh checks the list.
       PLATFORM_SERVICES: azurite,bootstrap,clickhouse,langfuse-db,langfuse-web,langfuse-worker,n8n-runners,portal,valkey
+      # Systems on a private network that workflows may reach, by host name, separated by commas.
+      # Settings, Systems and platform-api's own calls refuse any other private address. A system
+      # n8n calls needs its name in n8n's N8N_SSRF_ALLOWED_HOSTNAMES too.
+      PRIVATE_SYSTEM_HOSTS: ${PRIVATE_SYSTEM_HOSTS:-}
       # Optional: without it the Portal's AI model settings are off (ADR 0022).
       SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
       # The Teams channel the approval card names. With TEAMS_WEBHOOK_URL set, the card goes to

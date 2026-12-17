@@ -131,6 +131,11 @@ class MetaRefused:
 
 
 @dataclass(frozen=True)
+class MetaAddressRefused:
+    """The platform sends no key to Jira's address now, so Jira was never asked."""
+
+
+@dataclass(frozen=True)
 class MetaForbidden:
     """Jira answered 403: the account may not ask, or may not create tickets there."""
 
@@ -163,7 +168,13 @@ class MetaNotOffered:
 
 
 type CreateMetaResult = (
-    CreateMeta | MetaRefused | MetaForbidden | MetaGone | MetaNoAnswer | MetaNotOffered
+    CreateMeta
+    | MetaRefused
+    | MetaAddressRefused
+    | MetaForbidden
+    | MetaGone
+    | MetaNoAnswer
+    | MetaNotOffered
 )
 
 

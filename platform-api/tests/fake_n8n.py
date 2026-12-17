@@ -61,6 +61,8 @@ class FakeN8n:
     minted: int = 0
     deleted_keys: int = 0
     calls: list[str] = field(default_factory=list[str])
+    sent: list[str] = field(default_factory=list[str])
+    """Each request's whole address and body, so a test can look for what n8n must never get."""
     after_put: Hook | None = None
     after_checksum_read: Hook | None = None
     keeps: Callable[[dict[str, Any]], dict[str, Any]] = lambda document: document
@@ -277,6 +279,7 @@ class FakeN8n:
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         self.calls.append(f"{request.method} {path}")
+        self.sent.append(f"{request.url} {request.content.decode(errors='replace')}")
         body: Any = json.loads(request.content) if request.content else None
         if path == "/rest/login":
             return self._login(body)

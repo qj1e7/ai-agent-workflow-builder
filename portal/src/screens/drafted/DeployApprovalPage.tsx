@@ -7,6 +7,7 @@ import { useNow } from '../../api/ticking'
 import { pressOnce, useLatch } from '../../api/latch'
 import type { DeployApprovalView, DeployDeclineReason, DeployDecisionIn } from '../../api/types'
 import { ApiError } from '../../api/client'
+import { tourMark } from '../../tour/mark'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { cx } from '../../ui/cx'
@@ -235,7 +236,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
       <div className={styles['page']}>
         <Back />
         <div className={cx(styles['layout'], evidence !== null && styles['withEvidence'])}>
-          <div className={styles['lead']}>
+          <div className={styles['lead']} {...tourMark('decision')}>
             <DecisionCard card={card} heading="h1" highRisk={view.needs?.level === 'high'} standsRef={stands}>
               {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'approval' : 'none'} decides={view.you_can_decide} line /> : null}
               {decide.error ? (

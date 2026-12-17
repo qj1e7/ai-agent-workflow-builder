@@ -16,7 +16,8 @@
     "updated_at": null,
     "reads": [],
     "changes": [],
-    "note": null
+    "notes": [],
+    "ours_only": false
   },
   "test": "passed"
 }
