@@ -196,7 +196,7 @@ def _checks(ok: Mapping[str, bool]) -> Metric:
 def _not_run_yet(waiting: Mapping[str, bool]) -> Metric:
     family = GaugeMetricFamily(
         "wab_check_not_run_yet",
-        "1 while a daily check has never run and its first run isn't late.",
+        "1 while a daily check has never run and its first run is not late.",
         labels=["check"],
     )
     for name, waits in waiting.items():
