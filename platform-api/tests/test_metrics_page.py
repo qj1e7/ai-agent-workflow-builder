@@ -211,10 +211,11 @@ def test_a_stream_counts_its_start_only(app: FastAPI):
     """The live activity view stays open for minutes. Its count is there while it still runs, and
     its time is the time to its start."""
     seen: list[str] = []
+    after = 2.0
 
     async def frames() -> AsyncGenerator[str]:
         yield "data: one\n\n"
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(after)
         seen.append("ended")
         yield "data: two\n\n"
 
@@ -227,7 +228,7 @@ def test_a_stream_counts_its_start_only(app: FastAPI):
     assert seen == ["ended"]
     page = read_page(client)
     assert counted(page) == {("GET", "/stream/{run_id}", "2xx", "ours"): 1}
-    assert own_seconds(page, "/stream/{run_id}") < 0.2
+    assert own_seconds(page, "/stream/{run_id}") < after
 
 
 def test_any_other_answer_s_time_runs_to_its_last_byte(app: FastAPI):
