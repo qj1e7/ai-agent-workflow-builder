@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from datetime import time as clock_time
 from enum import Enum
-from typing import Literal, NewType
+from typing import Final, Literal, NewType
 from zoneinfo import ZoneInfo
 
 RunId = NewType("RunId", str)
@@ -79,46 +79,61 @@ def sentence(text: str) -> str:
     return text if text.endswith((".", "!", "?", "…")) else f"{text}."
 
 
-_SCHEME = r"[a-z][a-z0-9+.-]{0,20}(?::|\[:\])//"
-_NEXT = r"https?(?::|\[:\])//"
-_MARK = r"""[,;()<>"'“”‘’]"""
-_ADDRESS = re.compile(
-    rf"(?P<scheme>{_SCHEME})(?P<user>[^\s/\\?#]*@)?"
-    rf"(?P<host>(?:(?!{_MARK})[^\s/\\?#@]|{_MARK}+(?!{_MARK}|{_NEXT}|[\s/\\?#@]|$))*)",
-    re.IGNORECASE,
+_ADDRESS = re.compile(r"[a-z0-9+.-]{0,20}(?::|\[:\])//", re.IGNORECASE | re.ASCII)
+"""Where an address starts, also as a Teams card breaks it (`teams.inert`)."""
+_USER = re.compile(r"[^\s/\\?#]*@")
+"""What comes before the last @ is a user, never the host."""
+_HOST = re.compile(
+    r"(?:(?:[a-z0-9-]|\.|\[\.\])+|\[(?:[0-9a-f:]|\.|\[\.\]){2,}\])(?::[0-9]{1,5})?(?=[/?#\s]|$)",
+    re.IGNORECASE | re.ASCII,
 )
-"""An address up to the end of its host, also as a Teams card breaks it (`teams.inert`). What comes
-before the last @ is a user, never the host. A mark such as a comma ends the host only before white
-space, the end or another http address: n8n would call api.github.com;attacker.example as one host,
-and any other name:// after the mark is part of it too."""
+"""A host whose end is certain. After any other character it goes on, or names no one place: n8n
+would call api.github.com;attacker.example as one host."""
+_TOKEN = re.compile(r"\S*")
+LEFT_OUT: Final = "(address left out)…"
+
+
+def _host_end(text: str, start: int) -> int:
+    """Where the host ends of the address whose scheme ends at `start`. An address no reader can be
+    sure of ends at the next white space."""
+    user = _USER.match(text, start)
+    found = _HOST.match(text, user.end() if user else start) or _TOKEN.match(text, start)
+    assert found is not None
+    return found.end()
 
 
 def shortened(text: str, limit: int) -> str:
-    """text in at most `limit` characters, ending in "…" when it was cut. An address in it keeps its
-    whole host or is left out, since the start of a host names another place: only the end of
-    api.github.com.attacker.example says whose it is. A user before an @ is left out first."""
+    """text in at most `limit` characters, ending in "…" when it was cut. A cut never ends inside a
+    host or just after one, since the start of a host names another place: only the end of
+    api.github.com.attacker.example says whose it is. Such an address is left out, and the text
+    says so. A long user before an @ is left out first, to keep the host."""
     if len(text) <= limit:
         return text
-    kept = limit - 1
+    kept = len(text[: limit - 1].rstrip())
+    hosts: list[tuple[int, int]] = []
     for address in _ADDRESS.finditer(text):
-        if address.start() >= kept:
+        start, after = address.span()
+        if start >= kept:
             break
-        if address.end() < kept:
-            continue
-        rest = "/…" if address.end() < len(text) else ""
-        real = f"{text[: address.start()]}{address['scheme']}…@{address['host']}{rest}"
-        if address["user"] and len(real) <= limit:
-            return real
-        kept = address.start()
-        break
-    stem = text[:kept].rstrip()
-    if stem.endswith("…"):
-        return stem
-    # A space keeps a whole host from reading as one that was cut. The mark after it makes room.
-    said = re.sub(rf"{_MARK}+$", "", stem)
-    if any(address.end() == len(said) for address in _ADDRESS.finditer(stem)):
-        return f"{said} …"
-    return f"{stem}…"
+        end = _host_end(text, after)
+        hosts.append((start, end))
+        user = _USER.match(text, after)
+        host = _HOST.match(text, user.end()) if user else None
+        if end >= kept and host is not None and not any(start < past for _, past in hosts[:-1]):
+            rest = f"{text[end]}…" if end < len(text) else ""
+            real = f"{text[:start]}{address[0]}…@{host[0]}{rest}"
+            if len(real) <= limit and not rest[:1].isspace():
+                return real
+    stem = text[:kept]
+    for start, end in reversed(hosts):
+        if start < len(stem) <= end:
+            stem = text[:start].rstrip()
+    if len(stem) == kept:
+        return stem if stem.endswith("…") else f"{stem}…"
+    if not stem:
+        return LEFT_OUT if len(LEFT_OUT) <= limit else "…"
+    room = limit - len(LEFT_OUT) - 1
+    return f"{shortened(stem, room)} {LEFT_OUT}" if room > 0 else f"{stem}…"
 
 
 def shortened_apart(text: str, each: int, room: int | None = None) -> str:
@@ -126,13 +141,18 @@ def shortened_apart(text: str, each: int, room: int | None = None) -> str:
     long name never hides the address after it. The whole is then cut at `room`, if there is one.
     An address gets twice as much, as breaking its dots for Teams makes it longer."""
     said, at = "", 0
-    for address in [*_ADDRESS.finditer(text), None]:
-        start, end = (len(text), len(text)) if address is None else address.span()
+    for address in _ADDRESS.finditer(text):
+        start = address.start()
+        if start < at:
+            continue  # It is inside the one before it.
+        token = _TOKEN.match(text, start)
+        assert token is not None
         between = shortened(text[at:start], each)
-        if address is not None and between.endswith("…") and text[at:start] != between:
+        if between != text[at:start]:
             between += " "
-        said += between + shortened(text[start:end], 2 * each)
-        at = end
+        said += between + shortened(token[0], 2 * each)
+        at = token.end()
+    said += shortened(text[at:], each)
     return said if room is None else shortened(said, room)
 
 

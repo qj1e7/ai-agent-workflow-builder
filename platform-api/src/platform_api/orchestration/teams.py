@@ -174,7 +174,8 @@ def inert(text: str) -> str:
     Any case counts. Teams says every card text field takes basic markdown, and nothing says
     whether it links a bare address in a TextRun, so text we did not write never holds a link."""
     text = _visible(text)
-    text = _AFTER_SCHEME.sub(lambda m: "[:]//" + m.group(1).replace(".", "[.]"), text)
+    text = _AFTER_SCHEME.sub(lambda m: "://" + m.group(1).replace(".", "[.]"), text)
+    text = text.replace("://", "[:]//")
     text = _WWW_HOST.sub(lambda m: m.group(1) + "[.]" + m.group(2).replace(".", "[.]"), text)
     text = re.sub(r"(?i)mailto:", lambda m: m.group(0)[:6] + "[:]", text)
     return text.replace("](", "] (")

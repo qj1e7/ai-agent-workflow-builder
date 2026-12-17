@@ -37,7 +37,7 @@ Platform-api builds one `DecisionCard` for every approval request, a deploy's or
 Added 17 Dec 2026, for what is cut:
 
 - **A changed setting is never cut where it is worked out.** Every changed setting is named, and a value that may be shown is whole. Only the card cuts, for the screen.
-- **A cut address never shows part of its host.** The host is whole, or the address is left out.
+- **A cut address never shows part of its host.** The host is whole, or the address is left out and the text says so, for example “(address left out)…”. An address with anything but letters, digits, dots and hyphens in its host is left out too.
 - **A line above Approve and Decline says when the card shows only part of something,** and links to the rest on the page. It asks for no click. A Teams card with a cut line says to open the request.
 
 | Line | What it says | Where it comes from |

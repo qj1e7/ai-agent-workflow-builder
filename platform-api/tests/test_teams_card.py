@@ -465,6 +465,8 @@ def test_the_one_time_check_card_carries_every_kind_of_markup_made_harmless():
         ("mail\ufeffto:a@b.example", "mailto[:]a@b.example"),
         ("[x](https://evil.example)", "[x] (https[:]//evil[.]example)"),
         ("www.a.example/https://b.example", "www[.]a[.]example/https[:]//b[.]example"),
+        ("https://a.example,https://3232235777/x", "https[:]//a[.]example,https[:]//3232235777/x"),
+        ("www.a.example,https://3232235777/x", "www[.]a[.]example,https[:]//3232235777/x"),
         ("Upgrade LangGraph to 1.2.16.", "Upgrade LangGraph to 1.2.16."),
         *(
             (f"https:{mark}//evil.example", "https[:]//evil[.]example")

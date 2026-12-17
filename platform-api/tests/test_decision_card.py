@@ -1,7 +1,9 @@
 """What an approval request says, worked out once (ADR 0075). Each story is a kind of request in
 one state, built by the code that fills a real one."""
 
+import random
 import re
+import string
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
@@ -657,15 +659,31 @@ def test_a_change_that_fits_carries_nothing_more():
         (f"https://{HOST}/{'p' * 400}", f"https://{HOST}/{'p' * (290 - len(HOST))}…"),
         (f"https://jira.example:{'u' * 400}@attacker.example/x", "https://…@attacker.example/…"),
         (f"https://{'u' * 400}@attacker.example", "https://…@attacker.example"),
-        (f"{'n' * 280} https://jira.example.attacker.example/x", f"{'n' * 280}…"),
+        (
+            f"{'n' * 280} https://jira.example.attacker.example/x",
+            f"{'n' * 280} (address left out)…",
+        ),
         (
             f"{'n' * 270} https://jira.example {'n' * 40}",
             f"{'n' * 270} https://jira.example {'n' * 7}…",
         ),
-        (f"{'n' * 277} https://jira.example {'n' * 40}", f"{'n' * 277} https://jira.example …"),
-        (f"https://{'h' * 400}/x", "…"),
+        (f"{'n' * 277} https://jira.example {'n' * 40}", f"{'n' * 277} (address left out)…"),
+        (f"https://{'h' * 400}/x", "(address left out)…"),
+        (f"https://api.github.com.;{'h' * 400}", "(address left out)…"),
+        (f"https://api.github.com\\{'h' * 400}", "(address left out)…"),
     ],
-    ids=["path", "long host", "user", "user, no path", "late", "early", "just fits", "no host"],
+    ids=[
+        "path",
+        "long host",
+        "user",
+        "user, no path",
+        "late",
+        "early",
+        "just before",
+        "host too long",
+        "no host",
+        "slash",
+    ],
 )
 def test_a_cut_text_never_shows_a_part_of_a_host(raw: str, shown: str):
     piece = theirs(raw)
@@ -688,45 +706,59 @@ def test_a_line_cut_to_any_room_shows_each_host_whole_or_not_at_all():
             assert not re.search(r"example,?…", said), "a whole host never reads as cut"
 
 
-@pytest.mark.parametrize("joined", [",", ";", "”", ")", "”,“", ", "])
+JOINERS = [*string.punctuation, *"“”‘’…。．｡，；：／｜–—·•›»、\u00a0\ufffd", " ", ", ", "”,“", ""]
+ENDS_HOST = re.compile(r"(?:(?:[A-Za-z0-9-]|\.|\[\.\])+|\[::1\])(?::\d{1,5})?[/?#]")
+
+
+def misread(said: str, text: str) -> str | None:
+    """The first address in `said`, a cut `text`, that shows less than its host and what ends it."""
+    shown = [said[at.end() :] for at in re.finditer(r"(?::|\[:\])//", said)]
+    real = [text[at.end() :] for at in re.finditer(r"(?::|\[:\])//", text)]
+    for mine, its in zip(shown, real, strict=False):
+        token = re.match(r"\S*", its)
+        assert token is not None
+        cut_after = re.match(r"\s?…$", mine[len(token[0]) :]) and not its.startswith(mine)
+        whole = mine.startswith(token[0]) and not cut_after
+        # A user before the last @ may be cut. It isn't the host.
+        user = re.compile(r"[^\s/\\?#]*@")
+        host = ENDS_HOST.match(user.sub("", its, count=1))
+        if not whole and not (host and user.sub("", mine, count=1).startswith(host[0])):
+            return mine
+    return None
+
+
 @pytest.mark.parametrize("drawn", [str, inert], ids=["card", "Teams"])
-def test_an_address_joined_to_another_keeps_both_hosts_whole(
+@pytest.mark.parametrize("joined", JOINERS)
+def test_safety_a_cut_at_any_room_never_shows_an_address_short_of_its_host(
     joined: str, drawn: Callable[[str], str]
 ):
-    first, second = "https://a.example", "https://api.github.com.attacker.example"
-    text = drawn(f"{first}{joined}{second}/x {'n' * 40}")
-    address = r"http\S*?//[^\s/…,;”“)]*"
-    whole = {*re.findall(address, text)}
-    assert len(whole) == 2
-    for room in range(1, len(text)):
-        said = shortened(text, room)
-        hosts = re.findall(address, said)
-        assert len(said) <= room and {*hosts} <= whole, said
+    """A host has only letters, digits, dots and hyphens. An address that goes on with any other
+    mark goes somewhere else, or nowhere, so it shows whole or not at all."""
+    for more in ("x.evil.example/p", "https://api.github.com.evil.example/p", "http://2130706433"):
+        text = drawn(f"Calls https://api.github.com{joined}{more} {'n' * 40}")
+        for room in range(1, len(text)):
+            for said in (shortened(text, room), shortened_apart(text, 300, room)):
+                assert len(said) <= room and said.endswith("…")
+                assert misread(said, text) is None, said
 
 
-def test_a_host_goes_on_past_a_mark_that_more_of_it_follows():
-    """A browser and n8n take ; and , as part of a host, and 。 as its dot."""
-    for mark in (";", ",", ")", "。"):
-        host = f"api.github.com{mark}attacker.example"
-        text = f"https://{host}/{'p' * 40}"
-        assert {shortened(text, room).split("/…")[0] for room in range(1, len(host) + 8)} == {"…"}
+def test_safety_a_cut_of_any_mix_never_shows_an_address_short_of_its_host():
+    chance = random.Random(593)
+    parts = ["api.github.com", "evil.example", "://", "https://", "8443", "[::1]", *JOINERS]
+    for _ in range(3000):
+        mix = "".join(chance.choice(parts) for _ in range(chance.randint(1, 6)))
+        text = f"Calls https://api.github.com{mix} {'n' * 25}"
+        for room in range(1, len(text)):
+            said = shortened(text, room)
+            assert len(said) <= room
+            assert misread(said, text) is None, (said, text)
 
 
-@pytest.mark.parametrize("mark", [";", ",", ")", "”"])
-@pytest.mark.parametrize(
-    "more", ["x.evil.example://p", "evil.example:8443//p", "ftp://evil.example"]
-)
-@pytest.mark.parametrize("drawn", [str, inert], ids=["card", "Teams"])
-def test_safety_a_trusted_host_never_shows_alone_when_the_real_one_goes_on(
-    mark: str, more: str, drawn: Callable[[str], str]
-):
-    """Only http and https start another address. Any other name:// after a mark is more host."""
-    text = drawn(f"Calls https://api.github.com{mark}{more} {'n' * 40}")
-    trusted, goes_on = drawn("https://api.github.com"), drawn(f"https://api.github.com{mark}{more}")
-    host = goes_on.rpartition("//")[0]
-    for room in range(1, len(text)):
-        for said in (shortened(text, room), shortened_apart(text, 300, room)):
-            assert trusted not in said or host in said, said
+def test_a_cut_that_drops_an_address_says_so_where_there_is_room():
+    text = f"Calls https://api.github.com;evil.example {'n' * 40}"
+    assert shortened(text, 40) == "Calls (address left out)…"
+    assert shortened(text, 23) == "Ca… (address left out)…"
+    assert shortened(text, 12) == "Calls…"
 
 
 def test_a_host_in_look_alike_letters_shows_as_typed_and_one_with_unseen_marks_shows_them():
