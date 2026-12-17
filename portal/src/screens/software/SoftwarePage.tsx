@@ -164,7 +164,9 @@ function Loaded({ view, operator, now, rowId, turnedOff = false }: LoadedProps) 
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (escapeDismisses(event, feedback)) dismiss()
+      if (!escapeDismisses(event, feedback)) return
+      event.preventDefault()
+      dismiss()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)

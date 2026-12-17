@@ -38,6 +38,7 @@ from platform_api.orchestration.n8n_calls import (
     not_read,
     refuses,
 )
+from platform_api.request_cause import OutsideClient
 from platform_api.settings import ConfluencePage, ConfluenceSettings
 
 log = logging.getLogger(__name__)
@@ -481,7 +482,7 @@ def confluence_pages(settings: ConfluenceSettings) -> ConfluencePages:
     """The pages, with an adapter of their own while Confluence is set up."""
     if settings.base_url is None:
         return ConfluencePages((), None)
-    client = httpx.AsyncClient(timeout=TIMEOUT_SECONDS, follow_redirects=False)
+    client = OutsideClient(timeout=TIMEOUT_SECONDS, follow_redirects=False)
     cloud = settings.email is not None
     rest = ConfluenceRest(settings.base_url, auth_header(settings), client, cloud=cloud)
     return ConfluencePages(settings.pages, rest, client)

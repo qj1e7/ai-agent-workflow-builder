@@ -42,6 +42,8 @@ export function Button({ variant = 'secondary', loading = false, small = false, 
       type="button"
       {...rest}
       disabled={false}
+      // Help and tour keeps its card clear of every button that isn't a plain one, and of the buttons beside it.
+      data-acts={variant === 'secondary' ? undefined : ''}
       className={cx(buttonClassName(variant), small && styles['small'])}
       aria-disabled={inactive || undefined}
       aria-busy={loading || undefined}
