@@ -1,4 +1,4 @@
-import ast
+import json
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -6,7 +6,7 @@ import pytest
 
 from agent_runtime.addresses import BLOCKED, AddressPolicy, AddressRefused
 
-REPO = Path(__file__).resolve().parents[2]
+CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
 
 
 def resolving_to(*addresses: str):
@@ -76,18 +76,10 @@ def test_an_address_inside_a_private_network_is_refused(resolved: str):
 
 
 def test_the_runtime_refuses_every_range_platform_api_refuses_for_a_typed_address():
-    """The services share no code, so this holds the runtime's list to platform-api's."""
-    source = REPO / "platform-api/src/platform_api/orchestration/platform_addresses.py"
-    said = {
-        node.target.id: ast.literal_eval(node.value)
-        for node in ast.parse(source.read_text()).body
-        if isinstance(node, ast.AnnAssign)
-        and isinstance(node.target, ast.Name)
-        and node.target.id in {"N8N_BLOCKED", "N8N_DEFAULT", "OURS_TOO"}
-        and node.value is not None
-    }
-    theirs = {*said["N8N_BLOCKED"].split(","), *said["N8N_DEFAULT"], *said["OURS_TOO"]}
-    assert {str(network) for network in BLOCKED} == theirs - {"default"}
+    """platform-api writes its list to contracts/, and its CI fails while that file is out of
+    date. CI mounts contracts/ into the test image, where it is /contracts."""
+    theirs = json.loads((CONTRACTS / "blocked-address-ranges.json").read_text())
+    assert sorted(str(network) for network in BLOCKED) == theirs
 
 
 def test_one_private_answer_among_public_ones_is_enough_to_refuse():

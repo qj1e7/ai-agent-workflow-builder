@@ -40,7 +40,8 @@ BLOCKED: Final = tuple(
 )
 """The ranges platform-api refuses for an address a person types (its platform_addresses.BLOCKED).
 Python calls some of them global, such as Azure's platform address and the IPv6 ranges that carry
-a private IPv4 address. tests/test_addresses.py holds this list to platform-api's."""
+a private IPv4 address. tests/test_addresses.py holds this list to platform-api's, as
+contracts/blocked-address-ranges.json has it."""
 
 
 def resolve(host: str) -> list[str]:
