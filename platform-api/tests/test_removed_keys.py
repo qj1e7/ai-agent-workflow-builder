@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from platform_api.builder.checks_before_deploy import PlaceToCheck, checks_for
-from platform_api.builder.deploys import SystemPlace
+from platform_api.builder.deploys import Described, SystemPlace, still_in_place
 from platform_api.builder.place_links import SYSTEM_OF
 from platform_api.key_places import KeyPlaces
 from platform_api.orchestration import n8n_credentials
@@ -16,12 +16,14 @@ from platform_api.orchestration.confluence_rest import ConfluenceUnavailable
 from platform_api.orchestration.n8n import N8nError
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.system_catalogue import CATALOGUE, NeedsSetup, System, SystemId
+from platform_api.orchestration.system_jira import DATA_CENTER
 from platform_api.orchestration.system_keys import NotAnAdmin
 from platform_api.shared import Principal, Role, UserId
 from platform_api.wiring import SystemsHeld, deploy_systems
 from tests.fake_atlassian import FakeAtlassian
 from tests.test_confluence_cloud import atlassian, saved
 from tests.test_drafted_workflows import HELD
+from tests.test_hosted_jira import JIRA, a_token, add
 from tests.test_key_places import GitHub, Jira
 from tests.test_signing_in import Signing, si
 from tests.test_slack_channels import Slack
@@ -216,6 +218,43 @@ async def test_a_service_account_s_note_names_an_atlassian_admin(sk: Lab, atlass
         "The service account’s credential still works at Atlassian. An Atlassian admin revokes it "
         "under Service accounts."
     )
+
+
+async def test_a_hosted_jira_s_token_goes_and_its_workflows_stay_out_also_once_it_is_back(
+    sk: Lab, caplog: pytest.LogCaptureFixture
+):
+    """ADR 0079. n8n holds this token, as the Jira's own user, and reaches it as Data Center."""
+    sk.keys._keys.pop("jira", None)  # pyright: ignore[reportPrivateUsage]
+    held = SystemsHeld(sk.systems, deploy_systems(sk.app.state.settings, {}))
+    token = a_token()
+    assert (await add(sk, token)).status_code == 200
+    [(key_id, key)] = sk.n8n.credentials.items()
+    place = (await held.held())["Jira"]
+    assert (place.address, key["type"]) == (JIRA, DATA_CENTER)
+    record = Described((place,), ())
+    assert still_in_place(record, await held.held())
+    assert (await sk.systems.view()).added[0].hosted
+
+    asks = await asked(sk, "jira")
+    assert asks["notes"] == ["The key still works at Jira until someone revokes it there."]
+    assert (await press(sk, "jira", asks["yes"])).json()["removed"] is True
+
+    assert sk.n8n.credentials == {} and await rows(sk, "system_keys") == []
+    await sk.keys.sweep()
+    assert sk.n8n.credentials == {}
+    assert (await sk.history())[-1] == (
+        "alice",
+        f"Jira’s key was removed. It was at {JIRA}, as Workflow reader (user key JIRAUSER10100).",
+    )
+    assert token not in f"{await rows(sk, 'settings_changes')} {caplog.text}"
+    assert not still_in_place(record, await held.held())
+    assert (await sk.systems.view()).added == (), "so no line says what a hosted Jira can’t do"
+
+    assert (await add(sk, token)).status_code == 200
+    assert list(sk.n8n.credentials) == [key_id]
+    back = (await held.held())["Jira"]
+    assert (back.address, back.account) == (place.address, place.account)
+    assert not still_in_place(record, await held.held())
 
 
 async def test_the_history_names_who_was_really_acting(sk: Lab):
