@@ -129,10 +129,12 @@ describe('with a key', () => {
   }
 
   test('the public port shows no metric, even with the key', async () => {
-    for (const path of ['/metrics', '/api/metrics', '/assets/metrics']) {
-      const answer = await ask(nginx.port, path, { headers: { ...bearer(key), ...WORKING } })
-      assert.doesNotMatch(answer.text, /wab_/)
-    }
+    await adds({ 'GET page 2xx ours': 1, 'GET api 2xx outside': 1, 'GET asset 4xx ours': 1 }, async () => {
+      for (const path of ['/metrics', '/api/metrics', '/assets/metrics']) {
+        const answer = await ask(nginx.port, path, { headers: { ...bearer(key), ...WORKING } })
+        assert.doesNotMatch(answer.text, /wab_/)
+      }
+    })
   })
 
   test('each request counts once, by method, route, status and cause, whichever worker answers', async () => {
