@@ -8,7 +8,7 @@ import asyncio
 import contextlib
 import copy
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
@@ -20,11 +20,15 @@ from platform_api.builder import Builder, key_sweep
 from platform_api.builder.key_sweep import OFF_IN_N8N, STILL_ON, TAKEN_OFF, KeySweep
 from platform_api.builder.service import NOT_SHOWN, STOPPED_TEST
 from platform_api.orchestration import KEYS, N8nError, PlatformKeys, attach_keys
+from platform_api.orchestration.key_tests import Passed
+from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n import same_as_sent
 from platform_api.orchestration.n8n_credentials import (
     GONE_WITHIN,
     PLANT_FAILED,
     PLANTED_KIND,
+    TRYING,
+    Putting,
     key_test_line,
 )
 from platform_api.orchestration.workflow_check import NO_ADDRESSES
@@ -354,6 +358,139 @@ async def test_the_sweep_takes_off_every_live_version_at_home_n8n_would_run_unch
     assert await finding(k, use_case_id) == ("cant_run", TAKEN_OFF)
     view = (await k.s.call("alice", "GET", f"/api/v1/use-cases/{clean}")).json()
     assert (view["grade"], view["findings"]) == ("can_run", [])
+
+
+RENEWED = Putting(
+    "slack",
+    "Slack",
+    "slackApi",
+    {"accessToken": "renewed-for-tests"},
+    "http://slack/api",
+    None,
+    "bob",
+)
+
+
+def keeps_what_operators_add(k: Keyed, secret: str = "a-test-sealing-secret") -> None:
+    k.keys._vault = KeyBox(secret)  # pyright: ignore[reportPrivateUsage]
+
+
+def on_create(
+    k: Keyed, first: Callable[[], Awaitable[None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Runs `first` as the platform asks n8n to make a key it keeps, before n8n does."""
+    api = k.keys._api  # pyright: ignore[reportPrivateUsage]
+    assert api is not None
+    create = api.create_credential
+
+    async def made(*args: Any) -> Any:
+        if not args[0].startswith((TRYING, "wab-test-")):
+            await first()
+        return await create(*args)
+
+    monkeypatch.setattr(api, "create_credential", made)
+
+
+async def test_a_sweep_that_looks_while_a_key_is_saved_leaves_its_workflows_on(
+    k: Keyed, monkeypatch: pytest.MonkeyPatch
+):
+    """The save has deleted the old key in n8n and not made the new one yet."""
+    keeps_what_operators_add(k)
+    await settled(k)
+    use_case_id, workflow_id = await in_the_platforms_project(k.s)
+    with_slack(k, workflow_id)
+    spaces = k.sweep._n8n  # pyright: ignore[reportPrivateUsage]
+    project, at_the_workflows, saving = spaces.platform_project, asyncio.Event(), asyncio.Event()
+
+    async def once_the_save_is_halfway() -> str | None:
+        at_the_workflows.set()
+        await saving.wait()
+        return await project()
+
+    monkeypatch.setattr(spaces, "platform_project", once_the_save_is_halfway)
+    sweeping = asyncio.create_task(k.sweep.sweep())
+    await asyncio.wait_for(at_the_workflows.wait(), 5)
+    taken_off: list[tuple[str, ...]] = []
+
+    async def the_sweep_goes_on() -> None:
+        assert SLACK not in k.n8n.credentials
+        saving.set()
+        taken_off.append((await asyncio.wait_for(sweeping, 5)).taken_off)
+
+    on_create(k, the_sweep_goes_on, monkeypatch)
+
+    assert isinstance((await k.keys.put(RENEWED)).tested, Passed)
+    assert taken_off == [()]
+    assert k.n8n.workflows[workflow_id]["activeVersionId"] is not None
+    view = (await k.s.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    assert (view["grade"], view["findings"]) == ("can_run", [])
+
+
+async def test_a_saved_key_n8n_is_slow_to_take_leaves_its_workflows_on(
+    k: Keyed, monkeypatch: pytest.MonkeyPatch
+):
+    """The save put the key on record and n8n did not make it, nor at the next sweep, as when the
+    platform or n8n restarts then."""
+    keeps_what_operators_add(k)
+    await settled(k)
+    _, workflow_id = await in_the_platforms_project(k.s)
+    with_slack(k, workflow_id)
+
+    async def not_now() -> None:
+        raise N8nError("n8n is starting", 503)
+
+    with monkeypatch.context() as down:
+        on_create(k, not_now, down)
+        assert isinstance((await k.keys.put(RENEWED)).tested, Passed)
+        assert (await k.sweep.sweep()).taken_off == ()
+        assert SLACK not in k.n8n.credentials
+    assert (await k.sweep.sweep()).taken_off == ()
+    assert k.n8n.credentials[SLACK]["data"]["accessToken"] == "renewed-for-tests"
+    assert k.n8n.workflows[workflow_id]["activeVersionId"] is not None
+
+
+async def test_a_workflow_that_goes_live_with_a_new_key_as_the_sweep_looks_stays_on(
+    k: Keyed, monkeypatch: pytest.MonkeyPatch
+):
+    await k.given({system: key for system, key in GIVEN.items() if system != "slack"})
+    await settled(k)
+    _, workflow_id = await in_the_platforms_project(k.s)
+    spaces = k.sweep._n8n  # pyright: ignore[reportPrivateUsage]
+    workflows_in = spaces.workflows_in
+
+    async def just_after_a_deploy(project_id: str) -> Any:
+        if SLACK not in k.n8n.credentials:
+            await k.given(GIVEN)
+            await k.keys.sweep()
+            with_slack(k, workflow_id)
+        return await workflows_in(project_id)
+
+    monkeypatch.setattr(spaces, "workflows_in", just_after_a_deploy)
+    assert (await k.sweep.sweep()).taken_off == ()
+
+
+@pytest.mark.parametrize("why", ["n8n refuses it", "the platform can't open it"])
+async def test_a_key_the_platform_can_t_put_back_takes_its_workflows_off(
+    k: Keyed, monkeypatch: pytest.MonkeyPatch, why: str
+):
+    keeps_what_operators_add(k)
+    await settled(k)
+    assert isinstance((await k.keys.put(RENEWED)).tested, Passed)
+    use_case_id, workflow_id = await in_the_platforms_project(k.s)
+    with_slack(k, workflow_id)
+    assert (await k.sweep.sweep()).taken_off == ()
+    k.n8n.edit_credential(SLACK, accessToken="someone-elses")
+    if why == "n8n refuses it":
+
+        async def refuses() -> None:
+            raise N8nError("not this one", 400)
+
+        on_create(k, refuses, monkeypatch)
+    else:
+        keeps_what_operators_add(k, "another-test-sealing-secret")
+
+    assert (await k.sweep.sweep()).taken_off == (workflow_id,)
+    assert await finding(k, use_case_id) == ("cant_run", TAKEN_OFF)
 
 
 async def runs(k: Keyed, use_case_id: str) -> httpx.Response:

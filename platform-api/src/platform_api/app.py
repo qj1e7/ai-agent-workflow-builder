@@ -8,7 +8,6 @@ from typing import Literal
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import Field
 
 from platform_api import auth, wiring
 from platform_api.body_guard import RefuseDeepJson, refuse_invalid_request
@@ -30,8 +29,15 @@ from platform_api.builder import (
 )
 from platform_api.builder import http as builder_http
 from platform_api.builder.answer_limit import AnswerLimit
-from platform_api.db import Database
 from platform_api.dev_live_check import dev_router as live_check_dev_router
+from platform_api.metrics import (
+    CountRequests,
+    MetricsPage,
+    MetricsPort,
+    PlatformNumbers,
+    RequestTimes,
+    page_registry,
+)
 from platform_api.monitoring import Copier, ai_usage_http
 from platform_api.monitoring import http as monitoring_http
 from platform_api.n8n_door import OnlyN8nRoutes, door_for
@@ -44,15 +50,14 @@ from platform_api.orchestration import (
     jira_reads_http,
     n8n_calls_http,
     people_http,
-    self_test,
     settings_http,
     systems_http,
     teams_http,
 )
 from platform_api.orchestration import http as orchestration_http
-from platform_api.orchestration.n8n_credentials import key_test_line
 from platform_api.practice_jira import dev_router as practice_jira_dev_router
 from platform_api.practice_jira import router as practice_jira_router
+from platform_api.readiness import Readiness, readiness_of
 from platform_api.security_headers import SecurityHeaders
 from platform_api.settings import Settings, sandbox_editor_off_warning, settings_from_env
 from platform_api.wire import WireModel
@@ -60,22 +65,6 @@ from platform_api.wire import WireModel
 
 class Health(WireModel):
     status: Literal["ok"] = "ok"
-
-
-class ReadinessCheck(WireModel):
-    name: str
-    ok: bool
-    detail: str
-    counts_for_ready: bool = Field(
-        default=True,
-        description="False for a check that only warns. Ready does not wait for it, so a probe "
-        "never takes the platform out of traffic over it.",
-    )
-
-
-class Readiness(WireModel):
-    ready: bool
-    checks: list[ReadinessCheck]
 
 
 @asynccontextmanager
@@ -139,10 +128,15 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.add_middleware(RefuseDeepJson, max_bytes=settings.max_body_bytes)
     app.add_exception_handler(RequestValidationError, refuse_invalid_request)
     app.state.people = auth.people_for(settings.auth)
-    if settings.blocks_api is not None:
-        door = door_for(settings.blocks_api)
+    door = None if settings.blocks_api is None else door_for(settings.blocks_api)
+    if door is not None:
         logging.getLogger("platform_api").info("%s", door)
         app.add_middleware(OnlyN8nRoutes, door=door)
+    if settings.metrics_key is not None:
+        registry = page_registry()
+        page = MetricsPage(settings.metrics_key, registry, PlatformNumbers(app.state))
+        app.add_middleware(CountRequests, times=RequestTimes(registry))
+        app.add_middleware(MetricsPort, page=page, door=door)
     app.add_middleware(SecurityHeaders)
     app.include_router(builder_http.router)
     app.include_router(lifecycle_http.router)
@@ -212,62 +206,3 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
         case auth.OidcAuth():
             pass
     return app
-
-
-async def readiness_of(
-    db: Database, listening: bool, copying: bool | None = None, *, copy_behind: bool = False
-) -> Readiness:
-    checks = [
-        ReadinessCheck(
-            name="activity_log",
-            ok=listening,
-            detail="listening for run events" if listening else "not listening for run events",
-        )
-    ]
-    if copying is not None:
-        checks.append(
-            ReadinessCheck(
-                name="activity_copy", ok=copying, detail=_copy_detail(copying, copy_behind)
-            )
-        )
-    async with db.transaction("orchestration") as uow:
-        row = await (
-            await uow.conn.execute(
-                "SELECT ready, detail, loaded_at, workflows "
-                "FROM orchestration.engine_status WHERE id = 1"
-            )
-        ).fetchone()
-        seen = await self_test.SelfTests().seen(uow)
-        planted = await (
-            await uow.conn.execute(
-                "SELECT planted_at, gone_at FROM orchestration.n8n_key_tests"
-                " ORDER BY planted_at DESC LIMIT 1"
-            )
-        ).fetchone()
-        now = uow.now
-    if row is None:
-        checks.append(
-            ReadinessCheck(name="workflows", ok=False, detail="bootstrap has not run yet")
-        )
-    else:
-        loaded = ", ".join(
-            f"{w['name']} {'active' if w['active'] else 'inactive'}" for w in row["workflows"]
-        )
-        detail = f"{row['detail']} (bootstrap at {row['loaded_at'].isoformat()})"
-        if loaded:
-            detail += f"; loaded: {loaded}"
-        checks.append(ReadinessCheck(name="workflows", ok=bool(row["ready"]), detail=detail))
-    ok, detail = self_test.ready_line(seen, now)
-    checks.append(ReadinessCheck(name="self_test", ok=ok, detail=detail, counts_for_ready=False))
-    last = None if planted is None else (planted["planted_at"], planted["gone_at"])
-    ok, detail = key_test_line(last, now)
-    checks.append(ReadinessCheck(name="key_sweep", ok=ok, detail=detail, counts_for_ready=False))
-    return Readiness(ready=all(c.ok for c in checks if c.counts_for_ready), checks=checks)
-
-
-def _copy_detail(copying: bool, behind: bool) -> str:
-    if not copying:
-        return "not listening for events to copy to Cosmos DB"
-    if behind:
-        return "listening for events to copy to Cosmos DB, but the copy is behind and retrying"
-    return "listening for events to copy to Cosmos DB"

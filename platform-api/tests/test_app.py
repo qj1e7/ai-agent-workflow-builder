@@ -7,11 +7,12 @@ import weakref
 
 import pytest
 
-from platform_api.app import create_app, readiness_of
+from platform_api.app import create_app
 from platform_api.bootstrap import record_status
 from platform_api.db import Database
 from platform_api.orchestration.approvals import Refusal
 from platform_api.orchestration.service import DecisionRefused, RetryLater
+from platform_api.readiness import readiness_of
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV as LOCAL
 from tests.support import TestClient
