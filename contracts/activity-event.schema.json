@@ -781,6 +781,163 @@
       "title": "ApprovalOutcomeNotPostedData",
       "type": "object"
     },
+    "ApprovalReminded": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "data": {
+          "$ref": "#/$defs/ApprovalRemindedData"
+        },
+        "kind": {
+          "const": "approval_reminded",
+          "default": "approval_reminded",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "actor",
+        "summary",
+        "data"
+      ],
+      "title": "ApprovalReminded",
+      "type": "object"
+    },
+    "ApprovalRemindedData": {
+      "additionalProperties": false,
+      "properties": {
+        "approval_id": {
+          "title": "Approval Id",
+          "type": "string"
+        },
+        "channel": {
+          "title": "Channel",
+          "type": "string"
+        },
+        "link": {
+          "title": "Link",
+          "type": "string"
+        },
+        "sent_to": {
+          "description": "Who it named: everyone who could decide the step as it went.",
+          "items": {
+            "$ref": "#/$defs/ApproverRef"
+          },
+          "title": "Sent To",
+          "type": "array"
+        },
+        "step": {
+          "title": "Step",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "approval_id",
+        "step",
+        "channel",
+        "link",
+        "sent_to"
+      ],
+      "title": "ApprovalRemindedData",
+      "type": "object"
+    },
+    "ApprovalReminderFailed": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "data": {
+          "$ref": "#/$defs/ApprovalReminderFailedData"
+        },
+        "kind": {
+          "const": "approval_reminder_failed",
+          "default": "approval_reminder_failed",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "actor",
+        "summary",
+        "data"
+      ],
+      "title": "ApprovalReminderFailed",
+      "type": "object"
+    },
+    "ApprovalReminderFailedData": {
+      "additionalProperties": false,
+      "properties": {
+        "approval_id": {
+          "title": "Approval Id",
+          "type": "string"
+        },
+        "channel": {
+          "title": "Channel",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "step": {
+          "title": "Step",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "approval_id",
+        "step",
+        "channel",
+        "message"
+      ],
+      "title": "ApprovalReminderFailedData",
+      "type": "object"
+    },
     "ApprovalRequested": {
       "additionalProperties": false,
       "properties": {
@@ -3649,6 +3806,8 @@
       "approval_announced": "#/$defs/ApprovalAnnounced",
       "approval_decided": "#/$defs/ApprovalDecided",
       "approval_outcome_not_posted": "#/$defs/ApprovalOutcomeNotPosted",
+      "approval_reminded": "#/$defs/ApprovalReminded",
+      "approval_reminder_failed": "#/$defs/ApprovalReminderFailed",
       "approval_requested": "#/$defs/ApprovalRequested",
       "execution_linked": "#/$defs/ExecutionLinked",
       "execution_resumed": "#/$defs/ExecutionResumed",
@@ -3729,6 +3888,12 @@
     },
     {
       "$ref": "#/$defs/ApprovalDecided"
+    },
+    {
+      "$ref": "#/$defs/ApprovalReminded"
+    },
+    {
+      "$ref": "#/$defs/ApprovalReminderFailed"
     },
     {
       "$ref": "#/$defs/ApprovalOutcomeNotPosted"

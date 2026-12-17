@@ -158,6 +158,8 @@ so cancelling a run's outbox leaves these rows."""
 TELL_STOPPED = "tell_stopped"
 """The card that tells the team a live run stopped. The stop cancels the run's other rows, not
 this one, and the post itself leaves out a run that goes on again."""
+REMIND = "remind"
+"""A reminder of a request nobody answered (ADR 0076). It is read again just before it goes."""
 WAKE = "wake"
 """Tells the n8n execution that waits for a request what the records decided. One per request."""
 START = "start"
@@ -589,6 +591,26 @@ class Store:
             )
         ).fetchall()
         return [RunId(row["run_id"]) for row in rows]
+
+    async def waiting_requests(
+        self, uow: UnitOfWork, now: datetime, only: ApprovalId | None = None
+    ) -> dict[ApprovalId, tuple[RunId, datetime]]:
+        """Each request a run waits at now, or only this one, with its run and when it was
+        asked."""
+        rows = await (
+            await uow.conn.execute(
+                "SELECT a.approval_id, a.run_id, a.created_at "
+                "FROM orchestration.approval_requests a "
+                "JOIN orchestration.runs r ON r.run_id = a.run_id "
+                "WHERE a.ended IS NULL AND a.expires_at > %s AND r.state = 'AwaitingApproval' "
+                "AND a.approval_id = COALESCE(%s, a.approval_id)",
+                (now, only),
+            )
+        ).fetchall()
+        return {
+            ApprovalId(row["approval_id"]): (RunId(row["run_id"]), row["created_at"])
+            for row in rows
+        }
 
     async def load_approval(
         self, uow: UnitOfWork, approval_id: ApprovalId
