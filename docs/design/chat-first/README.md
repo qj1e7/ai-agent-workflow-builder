@@ -80,7 +80,7 @@ Where to click: play "Alice moves to Ask by risk", then press "Erin confirms".
 
 ## One decision card, 17 Dec 2026 (ADR 0075)
 
-Status: **accepted, not built yet.** Today the app's approval page and the Teams card are written apart.
+Status: **built.** The app's approval page, the run's approval, the Teams channel and the practice drawer all draw it.
 
 An approval request says the same lines in the same order in the app, in the app's practice Teams drawer and in the Teams channel: what will happen, what changed, the risk and why, how many records, who approves, and when it ends. Code writes them. The AI summary has its own box under them.
 
@@ -94,6 +94,7 @@ An approval request says the same lines in the same order in the app, in the app
 | Approved | Who approved, when, and what became of it | None |
 | Refused | Who declined, when, why, and that nothing went live | None |
 | Expired | "Nobody answered in time. Nothing went live." | None |
+| Can't be approved | "It can't be approved.", why, and who to ask | None |
 | Already answered | Who answered, and "Your press changed nothing." | None |
 
 - **The buttons stay where they are today.** The app's page has Approve and Decline. The practice drawer is part of our own app, so a run's card there keeps Approve and Decline for an Approver who may decide (ADR 0036). When a run brings items to read, the drawer sends the Approver to the page instead. The channel's card only opens the app.

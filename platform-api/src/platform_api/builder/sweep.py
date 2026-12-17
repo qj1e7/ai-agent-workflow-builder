@@ -79,7 +79,7 @@ from platform_api.orchestration import (
     check_platform,
     grade,
 )
-from platform_api.shared import UseCaseId
+from platform_api.shared import UseCaseId, shortened
 
 log = logging.getLogger(__name__)
 
@@ -262,6 +262,10 @@ def _what_moved(names: Sequence[str]) -> str:
         closing = "," if "," in names[0] else ""
         return f"The address or account of {names[0]}{closing} changed."
     return f"The address or account of {', '.join(names[:-1])} and {names[-1]} changed."
+
+
+LOGGED: Final = 1000
+"""The most characters of what changed that the log line holds. The workflow's mark keeps it all."""
 
 
 def what_changed(approved: Mapping[str, Any], running: Mapping[str, Any]) -> tuple[str, ...]:
@@ -559,7 +563,7 @@ class VersionsSweep:
         log.warning(
             "%s was changed in n8n outside the platform, so it was turned off: %s",
             use_case_id,
-            " ".join(changes),
+            shortened(" ".join(changes), LOGGED),
         )
         return Drifted(use_case_id, changes)
 

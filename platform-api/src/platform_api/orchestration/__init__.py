@@ -303,6 +303,7 @@ from platform_api.orchestration.planning import (
     WorkflowDrafting,
 )
 from platform_api.orchestration.platform_addresses import PlatformAddresses
+from platform_api.orchestration.platform_addresses import host_of as address_host
 from platform_api.orchestration.platform_keys import (
     KEY_FOR_TYPE,
     KEYS,
@@ -542,6 +543,7 @@ __all__ = [
     "LiveCheckFound",
     "LiveCheckRow",
     "LiveCheckState",
+    "address_host",
     "after_reading",
     "live_check_json",
     "live_check_state",

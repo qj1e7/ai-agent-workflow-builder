@@ -1,33 +1,10 @@
 import type { ChangeEvidenceView } from '../../api/types'
 import styles from './Drafted.module.css'
 
-export const WHAT_CHANGED = 'What changed'
+/** What Fix it for me set in the change, one line for each block: help for the reader, never the check (I27). */
+export const FIX_IT_SET = 'What Fix it for me set'
 export const WHAT_THE_PLATFORM_CHECKED = 'What the platform checked'
 export const keepsRunning = (version: number): string => `Version ${version} keeps running until an Approver says yes.`
-export { deployOfAChange } from './drafted'
-
-/**
- * What an Approver reads first on a change to a live workflow (ADR 0058, decision 5): what differs from the live version in plain
- * words. The checks and the practice run follow the decision, in the sketch's order. All of it is the platform's own words. The live
- * version keeps running only while the yes is awaited: after it, the page says where the change stands. When Fix it for me made the
- * candidate, a line for each block it changed follows the platform's own lines (I27): help for the reader, never the check.
- */
-export function ChangeWhat({ change, waiting }: { change: ChangeEvidenceView; waiting: boolean }) {
-  const lines = [...change.changes, ...change.fixed]
-  return (
-    <section className={styles['more']} aria-label={WHAT_CHANGED} data-change-evidence>
-      <h2 className={styles['section']}>{WHAT_CHANGED}</h2>
-      {lines.length > 0 ? (
-        <ul className={styles['rows']}>
-          {lines.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      ) : null}
-      {waiting ? <p className={styles['note']}>{keepsRunning(change.base_version)}</p> : null}
-    </section>
-  )
-}
 
 /**
  * What the platform checked. The practice run sits above the buttons and says itself in every state, in the words and with the tick

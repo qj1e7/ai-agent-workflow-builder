@@ -5968,6 +5968,18 @@
       "DecisionPiece": {
         "additionalProperties": false,
         "properties": {
+          "full": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole text, only when `text` was cut short, and cleaned the same way. The approval page must show it. It is as much not ours as `text` is.",
+            "title": "Full"
+          },
           "ours": {
             "description": "True only when code wrote every word. False for a name, a ticket, a model's words or a sentence that holds one: draw it as plain text, never as markup or a link.",
             "title": "Ours",

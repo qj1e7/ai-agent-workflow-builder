@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import Field, model_validator
 
-from platform_api.shared import ASK_WHO_RUNS_IT, sentence
+from platform_api.shared import ASK_WHO_RUNS_IT, sentence, shortened, shortened_apart
 from platform_api.wire import WireModel
 
 
@@ -22,6 +22,12 @@ class DecisionPiece(WireModel):
     ours: bool = Field(
         description="True only when code wrote every word. False for a name, a ticket, a model's "
         "words or a sentence that holds one: draw it as plain text, never as markup or a link."
+    )
+    full: str | None = Field(
+        default=None,
+        exclude_if=lambda full: full is None,
+        description="The whole text, only when `text` was cut short, and cleaned the same way. The "
+        "approval page must show it. It is as much not ours as `text` is.",
     )
 
 
@@ -109,13 +115,30 @@ _DRAWN_AS_NOTHING: Final = frozenset(
 def theirs(text: str) -> DecisionPiece:
     """Text code didn't write, or a sentence that holds some, as one short line. White space is
     one space, as a screen draws it. Characters that draw as nothing or turn the line around show
-    as `UNSEEN`, and a long text ends in an ellipsis, so neither reads as another name. The
-    approval page must keep the whole text below the card.
+    as `UNSEEN`, and a long text ends in an ellipsis, so neither reads as another name. Any other
+    look-alike letter stays as it was typed. A text cut short keeps the host of an address whole
+    (`shortened`) and carries all of it in `full`, for the approval page to show below the card.
 
     Markdown stays as it was typed, because a card gives it no meaning. So the app must draw a
     piece as a text node, never as HTML or markdown. Teams reads basic markdown in its text
     fields, so there a piece that isn't ours may go only in a `TextRun`, with its links broken by
     `inert` (ADR 0036)."""
+    whole = _cleaned(text)
+    return _cut_from(whole, shortened(whole, THEIRS_LIMIT))
+
+
+def a_change(text: str) -> DecisionPiece:
+    """A line code wrote around a workflow's own names and values: `theirs`, with each address cut
+    on its own, so neither a long name nor the old address can push the new one off the card."""
+    whole = _cleaned(text)
+    return _cut_from(whole, shortened_apart(whole, THEIRS_LIMIT))
+
+
+def _cut_from(whole: str, shown: str) -> DecisionPiece:
+    return DecisionPiece(text=shown, ours=False, full=None if shown == whole else whole)
+
+
+def _cleaned(text: str) -> str:
     said: list[str] = []
     for c in " ".join(text.split()):
         if not _unseen(c):
@@ -124,10 +147,7 @@ def theirs(text: str) -> DecisionPiece:
             continue  # It only asks for the colour drawing of the same symbol.
         elif said[-1:] != [UNSEEN]:
             said.append(UNSEEN)
-    shown = "".join(said) or (UNSEEN if text else "")
-    if len(shown) > THEIRS_LIMIT:
-        shown = shown[: THEIRS_LIMIT - 1].rstrip() + "…"
-    return DecisionPiece(text=shown, ours=False)
+    return "".join(said) or (UNSEEN if text else "")
 
 
 def _unseen(c: str) -> bool:
@@ -154,10 +174,16 @@ def line(*parts: str | DecisionPiece) -> DecisionLine:
         if not piece.text:
             continue
         if said and said[-1].ours == piece.ours:
-            said[-1] = DecisionPiece(text=said[-1].text + piece.text, ours=piece.ours)
+            said[-1] = _joined(said[-1], piece)
         else:
             said.append(piece)
     return said
+
+
+def _joined(one: DecisionPiece, other: DecisionPiece) -> DecisionPiece:
+    cut = one.full is not None or other.full is not None
+    full = (one.full or one.text) + (other.full or other.text) if cut else None
+    return DecisionPiece(text=one.text + other.text, ours=one.ours, full=full)
 
 
 def each(names: Sequence[str], last: Literal["and", "or"] = "and") -> DecisionLine:
