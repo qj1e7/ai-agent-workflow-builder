@@ -7,6 +7,7 @@ import { useNow } from '../../api/ticking'
 import { pressOnce, useLatch } from '../../api/latch'
 import type { AfterYesView, DeployApprovalView, DeployDeclineReason, DeployDecisionIn } from '../../api/types'
 import { ApiError } from '../../api/client'
+import { tourMark } from '../../tour/mark'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { useFromChat } from '../../ui/fromChat'
@@ -428,7 +429,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
                 ) : null}
               </section>
               {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'approval' : 'none'} decides={view.you_can_decide} line /> : null}
-              <div className={styles['foot']}>
+              <div className={styles['foot']} {...tourMark('decision')}>
                 {waiting ? view.you_can_decide ? <Decide view={view} /> : <p className={styles['stand']}>{view.why_not}</p> : <Outcome view={view} />}
                 {ends ? <p className={styles['note']}>{ends}</p> : null}
                 {view.approval.reminded.map((one) => (

@@ -257,6 +257,7 @@ from platform_api.orchestration import (
     workflow_digest,
     zone_name,
 )
+from platform_api.request_cause import apart
 from platform_api.shared import ApprovalId, Digest, Principal, Role, UserId, new_id
 
 log = logging.getLogger(__name__)
@@ -1379,7 +1380,7 @@ class DraftedWorkflows:
         if asked is not None and now - asked < ASK_AGAIN_AFTER:
             return
         self._open_asked[kept.drafted_id] = now
-        task = asyncio.create_task(self._lost_in_n8n(kept.drafted_id, held))
+        task = asyncio.create_task(self._lost_in_n8n(kept.drafted_id, held), context=apart())
         self._running.add(task)
         task.add_done_callback(self._running.discard)
 
@@ -2458,7 +2459,7 @@ class DraftedWorkflows:
                 await _finish(self._db, drafted_id, number, said=said)
 
     def _draft_in_the_background(self, drafted_id: str, number: int) -> None:
-        task = asyncio.create_task(self._draft_safely(drafted_id, number))
+        task = asyncio.create_task(self._draft_safely(drafted_id, number), context=apart())
         self._running.add(task)
         task.add_done_callback(self._running.discard)
 

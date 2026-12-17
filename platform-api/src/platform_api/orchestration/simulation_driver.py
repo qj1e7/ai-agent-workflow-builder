@@ -46,6 +46,7 @@ from platform_api.orchestration.simulation_gateway import (
     SimulationOut,
     control_signature,
 )
+from platform_api.request_cause import OutsideClient
 
 log = logging.getLogger(__name__)
 
@@ -147,7 +148,7 @@ class SimulationClient:
         self._base_url = base_url.rstrip("/")
         self._secret = start_secret
         self._sandbox_secret = sandbox_secret
-        self._client = client or httpx.AsyncClient(timeout=timeout)
+        self._client = client or OutsideClient(timeout=timeout)
         self._clock = clock
         self._practice: frozenset[str] | None = None
 
