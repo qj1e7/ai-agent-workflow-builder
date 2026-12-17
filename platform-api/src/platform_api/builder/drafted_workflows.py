@@ -2071,8 +2071,8 @@ class DraftedWorkflows:
                 changes, count = [SAME_VERSION], 0
             else:
                 held = await version_document(conn, use_case_id, in_use)
-                changes = differs(in_use, held, document)
                 found = edits_between(held, document)
+                changes = differs(in_use, found)
                 count = None if found is None else len(found)
             no_approver = await never_approved(
                 conn, use_case_id, 0 if since is None else since.version, in_use

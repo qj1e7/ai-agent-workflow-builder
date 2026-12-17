@@ -36,7 +36,6 @@ from platform_api.orchestration import (
     TYPE_OF,
     Block,
     Day,
-    Edge,
     Flow,
     Grade,
     Schedule,
@@ -664,7 +663,7 @@ def changes_between(
         old = None if before is None else read_flow(before)
     except Unreadable:
         return ["Changed in a way our platform can’t read."]
-    if old is None:
+    if before is None or old is None:
         return ["Published in n8n."]
     lines: list[str] = []
     when_before, when_after = when_of(before), when_of(after)
@@ -700,8 +699,7 @@ def changes_between(
             lines.append(f"Changed the key on “{name}”.")
         if (options := _options_changed(was, block)) is not None:
             lines.append(f"Changed {options} on “{name}”.")
-    same_blocks = len(paired) == len(old.blocks) == len(new.blocks)
-    if same_blocks and _edges_now(old, paired) != set(new.edges):
+    if _rewired(before, after, paired):
         lines.append("Changed how the blocks connect.")
     if (settings := settings_changed(old.settings, new.settings)) is not None:
         lines.append(f"Changed its settings: {settings}.")
@@ -971,10 +969,59 @@ def _paired(old: Flow, new: Flow) -> dict[str, str]:
     return paired
 
 
-def _edges_now(old: Flow, paired: Mapping[str, str]) -> set[Edge]:
-    """`old`'s edges, under the names its blocks have now."""
-    now = {was: name for name, was in paired.items()}
-    return {Edge(now.get(e.source, e.source), e.exit, now[e.target]) for e in old.edges}
+type _Link = tuple[str, str, int, str, str, int]
+"""From a block's exit to another's input: the block, the kind of link, the exit, then the block it
+leads to, the kind of input and which one."""
+
+
+def _links(document: Mapping[str, Any]) -> list[_Link]:
+    """Every link n8n holds between two blocks, the ai_ links of an agent's tools, model and memory
+    included."""
+    return [
+        (source, kind, at, target["node"], target.get("type", "main"), target.get("index", 0))
+        for source, kinds in _object(document.get("connections")).items()
+        for kind, exits in _object(kinds).items()
+        for at, targets in enumerate(cast(list[object], exits or []))
+        for target in _objects(targets)
+    ]
+
+
+def _rewired(
+    before: Mapping[str, Any], after: Mapping[str, Any], paired: Mapping[str, str]
+) -> bool:
+    """Whether two blocks both versions have are linked in one of them and not in the other, not
+    even through a block only the other has. A link lost or won with such a block is that block's
+    own line, which says it was added or deleted."""
+    then = {was: name for name, was in paired.items()}
+    now = {name: name for name in paired}
+    direct_then, all_then = _links_between(before, then)
+    direct_now, all_now = _links_between(after, now)
+    return not (direct_then <= all_now and direct_now <= all_then)
+
+
+def _links_between(
+    document: Mapping[str, Any], names: Mapping[str, str]
+) -> tuple[set[_Link], set[_Link]]:
+    """The links straight from one block in `names` to another, and those with the ones that go
+    there through any other blocks, under the names in `names`."""
+    links = _links(document)
+    direct: set[_Link] = set()
+    through: set[_Link] = set()
+    for link in links:
+        source, kind, at = link[:3]
+        if source not in names:
+            continue
+        left = [link]
+        passed = set[str]()
+        while left:
+            leads, _, _, target, into, index = left.pop()
+            if target in names:
+                found = (names[source], kind, at, names[target], into, index)
+                (direct if leads == source else through).add(found)
+            elif target not in passed:
+                passed.add(target)
+                left += [then for then in links if then[0] == target]
+    return direct, direct | through
 
 
 def _options_changed(was: Block, block: Block) -> str | None:

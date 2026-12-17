@@ -14,13 +14,12 @@ from platform_api.builder.drafted_views import ComparedView
 from platform_api.builder.versions import NO_CHANGE, as_n8n_runs, changes_between
 from platform_api.db import Connection
 from platform_api.decision_card import each
-from platform_api.orchestration import Flow, Unreadable, read_flow
+from platform_api.orchestration import Unreadable, read_flow
 
 SAME_VERSION: Final = "The workflow itself didn’t change."
 NEVER_APPROVED: Final = "No version of this workflow was approved before, so read all of it."
 CANT_COMPARE: Final = "We can’t compare this with version {version}, so read all of it."
 GOES_BACK: Final = "Goes back to version {version}, as it was."
-REWIRED: Final = "Changed how the blocks connect."
 NO_PAGE: Final = "Its approval page wasn’t kept."
 
 
@@ -60,12 +59,12 @@ class Since:
     back_to: BackTo | None = None
 
 
-def flow_as_run(document: Mapping[str, Any]) -> Flow | None:
-    """The version as n8n runs it, or None when code can't read it."""
+def readable(document: Mapping[str, Any]) -> bool:
     try:
-        return read_flow(as_n8n_runs(document))
+        read_flow(as_n8n_runs(document))
     except Unreadable:
-        return None
+        return False
+    return True
 
 
 def edits_between(
@@ -74,14 +73,9 @@ def edits_between(
     """What differs from `before`, with a word where a new value isn't shown. None when the
     platform holds no document for it, or can't read one of the two, which is never read as
     unchanged."""
-    old = None if before is None else flow_as_run(before)
-    new = flow_as_run(after)
-    if before is None or old is None or new is None:
+    if before is None or not readable(before) or not readable(after):
         return None
-    edits = [e for e in changes_between(before, after, say_hidden=True) if e != NO_CHANGE]
-    if not edits and set(old.run_by) != set(new.run_by):
-        return (REWIRED,)
-    return tuple(edits)
+    return tuple(e for e in changes_between(before, after, say_hidden=True) if e != NO_CHANGE)
 
 
 async def version_document(
@@ -97,12 +91,12 @@ async def version_document(
     return None if row is None else row["document"]
 
 
-def differs(in_use: int, held: Mapping[str, Any] | None, new: Mapping[str, Any]) -> list[str]:
-    """What differs from the version in use, `held`. A version the platform holds no document
-    for is said, never read as unchanged."""
-    if held is None:
+def differs(in_use: int, edits: tuple[str, ...] | None) -> list[str]:
+    """The page's lines of what differs from the version in use: the edits the card counts
+    (`edits_between`), or the one line that says there are none or that code can't compare."""
+    if edits is None:
         return [CANT_COMPARE.format(version=in_use)]
-    return changes_between(held, new)
+    return list(edits) or [NO_CHANGE]
 
 
 def compared_view(

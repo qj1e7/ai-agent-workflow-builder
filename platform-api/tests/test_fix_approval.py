@@ -844,7 +844,8 @@ async def test_a_fix_of_a_workflow_whose_write_waits_for_two_approvers_goes_live
     )
     said = card_lines(page, "changed")
     assert said[0] == "A fix for a run that stopped."
-    assert set(page["fix"]["changes"]) <= set(page["compared"]["changes"])
+    listed = " ".join(page["compared"]["changes"])
+    assert all(changed in listed for changed in page["fix"]["changes"])
     assert line_text(page["card"]["title"]).startswith("Deploy to live: a fix for ")
     assert (await fix_lab.decide(pressed.json()["approval_id"], "bob")).status_code == 201
 

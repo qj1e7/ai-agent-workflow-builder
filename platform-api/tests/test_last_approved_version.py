@@ -9,7 +9,12 @@ import psycopg
 import pytest
 from psycopg import sql
 
-from platform_api.builder.deploy_compared import NEVER_APPROVED, compared_view, differs
+from platform_api.builder.deploy_compared import (
+    NEVER_APPROVED,
+    compared_view,
+    differs,
+    edits_between,
+)
 from platform_api.builder.deploys import Deploy, Passed, SystemPlace, last_approved
 from platform_api.orchestration import NOT_RECORDED
 from tests.conftest import PostgresUrls
@@ -259,7 +264,7 @@ async def test_a_request_from_before_it_was_kept_draws_as_it_did(
 
 
 def test_a_record_that_is_missing_is_said_and_never_read_as_unchanged():
-    assert differs(3, None, {"nodes": []}) == [
+    assert differs(3, edits_between(None, {"nodes": []})) == [
         "We can’t compare this with version 3, so read all of it."
     ]
     assert compared_view(3, [], None, [], None, ZoneInfo(TEAM_ZONE)).last_approved == NEVER_APPROVED

@@ -7,7 +7,13 @@ from typing import Any
 
 import pytest
 
-from platform_api.builder.deploy_compared import ApprovedVersion, BackTo, Since, edits_between
+from platform_api.builder.deploy_compared import (
+    ApprovedVersion,
+    BackTo,
+    Since,
+    differs,
+    edits_between,
+)
 from platform_api.builder.deploy_decision import deploy_card
 from platform_api.contracts.decision_card_stories import DEPLOYS
 from tests.test_decision_card import lines
@@ -172,14 +178,81 @@ def test_a_version_the_platform_has_no_document_for_or_cant_read_is_not_compared
     assert edits_between(good, broken) is None
 
 
-def test_a_tool_moved_to_another_agent_is_not_the_same_workflow():
-    agents = [
-        {"id": n, "name": n, "type": "@n8n/n8n-nodes-langchain.agent"} for n in ("One", "Two")
-    ]
-    tool = {"id": "t", "name": "Tool", "type": "@n8n/n8n-nodes-langchain.toolHttpRequest"}
+REWIRED = "Changed how the blocks connect."
 
-    def serves(agent: str) -> dict[str, Any]:
-        link = {"node": agent, "type": "ai_tool", "index": 0}
-        return flow(*agents, tool, Tool={"ai_tool": [[link]]})
 
-    assert edits_between(serves("One"), serves("Two")) == ("Changed how the blocks connect.",)
+def step(name: str, kind: str = "n8n-nodes-base.noOp") -> dict[str, Any]:
+    return {"id": name, "name": name, "type": kind}
+
+
+def to(*names: str, kind: str = "main", at: int = 0) -> dict[str, Any]:
+    return {kind: [[{"node": name, "type": kind, "index": at} for name in names]]}
+
+
+def served_by(agent: str, tool: str = "Tool", *more: dict[str, Any]) -> dict[str, Any]:
+    agents = [step(n, "@n8n/n8n-nodes-langchain.agent") for n in ("One", "Two")]
+    held = {**step("t", "@n8n/n8n-nodes-langchain.toolHttpRequest"), "name": tool}
+    return flow(*agents, held, *more, **{tool: to(agent, kind="ai_tool")})
+
+
+def test_a_tool_moved_to_another_agent_is_said_beside_any_other_edit():
+    before = served_by("One")
+    assert edits_between(before, served_by("Two")) == (REWIRED,)
+    assert edits_between(before, served_by("Two", "Search")) == (
+        "Renamed “Tool” to “Search”.",
+        REWIRED,
+    )
+    assert edits_between(before, served_by("Two", "Tool", step("New"))) == (
+        "Added “New”.",
+        REWIRED,
+    )
+
+
+def test_a_rename_alone_never_says_the_blocks_connect_another_way():
+    assert edits_between(served_by("One"), served_by("One", "Search")) == (
+        "Renamed “Tool” to “Search”.",
+    )
+
+
+def test_a_step_wired_past_another_is_said_beside_an_added_one():
+    steps = [step("Read"), step("Only leavers"), step("Remove")]
+    before = flow(*steps, **{"Read": to("Only leavers"), "Only leavers": to("Remove")})
+    past = flow(*steps, step("New"), **{"Read": to("Only leavers", "Remove")})
+    assert edits_between(before, past) == ("Added “New”.", REWIRED)
+
+
+def test_a_step_put_between_two_or_taken_from_between_them_is_only_added_or_deleted():
+    ends = [step("Read"), step("Remove")]
+    short = flow(*ends, **{"Read": to("Remove")})
+    long = flow(*ends, step("Check"), **{"Read": to("Check"), "Check": to("Remove")})
+    assert edits_between(short, long) == ("Added “Check”.",)
+    assert edits_between(long, short) == ("Deleted “Check”.",)
+
+
+def test_a_step_moved_to_another_input_is_not_the_same_workflow():
+    ends = [step("Read"), step("Join", "n8n-nodes-base.merge")]
+    assert edits_between(flow(*ends, Read=to("Join")), flow(*ends, Read=to("Join", at=1))) == (
+        REWIRED,
+    )
+
+
+@pytest.mark.parametrize(
+    ("before", "count", "page"),
+    [
+        (flow(http("https://b.example")), 1, 1),
+        (flow(http("https://a.example")), 0, ["No change to its blocks."]),
+        (None, None, ["We can’t compare this with version 6, so read all of it."]),
+        (
+            flow(http("https://a.example"), http("https://b.example")),
+            None,
+            ["We can’t compare this with version 6, so read all of it."],
+        ),
+    ],
+)
+def test_the_page_lists_as_many_differences_as_the_card_counts(
+    before: dict[str, Any] | None, count: int | None, page: int | list[str]
+):
+    edits = edits_between(before, flow(http("https://a.example")))
+    assert (None if edits is None else len(edits)) == count
+    listed = differs(6, edits)
+    assert len(listed) == page if isinstance(page, int) else listed == page
