@@ -757,7 +757,11 @@ async def test_the_teams_card_leads_with_what_changed_as_the_approval_page_does(
     await c.approvals.work_once()
 
     assert page["change"]["changes"] == ["Now runs every day at 7:30."]
-    assert card_lines(page, "changed") == ["Now runs every day at 7:30."]
+    assert page["compared"]["changes"] == ["Now runs every day at 7:30."]
+    assert card_lines(page, "changed") == [
+        "No version of this workflow was approved before, so read all of it.",
+        "Version 1 went live without an Approver. 1 difference from version 1 is on the page.",
+    ]
     assert c.channel.posted[-1].card.model_dump(mode="json") == page["card"]
     assert card_lines(page, "asked_by")[1] == "Alice made the change in n8n."
 

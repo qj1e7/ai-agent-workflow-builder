@@ -170,8 +170,14 @@
       "lines": [
         [
           {
-            "text": "Now runs every Monday at 17:00.",
-            "ours": false
+            "text": "No version of this workflow was approved before, so read all of it.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Version 1 went live without an Approver. 1 difference from version 1 is on the page.",
+            "ours": true
           }
         ]
       ]

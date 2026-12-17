@@ -5059,6 +5059,50 @@
         "title": "ComingUp",
         "type": "object"
       },
+      "ComparedView": {
+        "additionalProperties": false,
+        "description": "What the version is compared with, in a part of its own on the approval page (ADR 0074).\nAll of it is code's, from the stored versions and the deploy records.",
+        "properties": {
+          "changes": {
+            "description": "What differs from it, in plain words. One line says so when nothing does, or when the two can't be compared.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "in_use": {
+            "description": "The version in use when somebody pressed Deploy to live.",
+            "title": "In Use",
+            "type": "integer"
+          },
+          "last_approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That version's own approval, whose page it links to. Null when there is none.",
+            "title": "Last Approval Id"
+          },
+          "last_approved": {
+            "description": "Which version an Approver approved last, who did and when, as the request kept it, or that none was approved before.",
+            "title": "Last Approved",
+            "type": "string"
+          }
+        },
+        "required": [
+          "in_use",
+          "changes",
+          "last_approved",
+          "last_approval_id"
+        ],
+        "title": "ComparedView",
+        "type": "object"
+      },
       "ConfirmationDecidedOut": {
         "additionalProperties": false,
         "properties": {
@@ -6712,6 +6756,17 @@
               }
             ],
             "description": "For a change to a live workflow made in n8n (ADR 0058): what differs from the live version, then code's checks and scenarios. Null otherwise."
+          },
+          "compared": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparedView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a workflow with a version in use: what differs from it, and the last approved version. Null for a new workflow, and for a request from before the platform kept the last approved version."
           },
           "decline_reasons": {
             "items": {

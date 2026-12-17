@@ -53,6 +53,7 @@ from platform_api.builder.checks_before_deploy import (
     read_writes,
     version_checks,
 )
+from platform_api.builder.deploy_compared import GOES_BACK
 from platform_api.builder.deploys import TWO, Deploy, Deploys, Pressing, Stop, counted
 from platform_api.builder.drafted_in_n8n import unheld_on_ours
 from platform_api.builder.drafted_sandbox import BackInSpace, Copying, back_in_space, findings_of
@@ -189,7 +190,6 @@ STALE: Final = (
     "The workflow changed since, so this change was dropped. Open it in n8n again to change it."
 )
 GOING_BACK: Final = "Going back to version {version}."
-GOES_BACK: Final = "Goes back to version {version}, as it was."
 """Leads what changed, for the Operator, the Approver and the Teams card."""
 BACK_STALE: Final = (
     "The workflow changed since, so going back was dropped. Press Roll back again if you still "
@@ -1360,6 +1360,8 @@ class Changes:
             after_yes=after_yes(row, await self._life_now(row, change_state(row, False))),
             change=await self._evidence(row, report),
             document=row.document,
+            in_use=row.base_version,
+            back_to=row.back_to,
         )
 
     async def held_now(self, state: SetUpState) -> str | None:

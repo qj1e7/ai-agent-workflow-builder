@@ -37,8 +37,8 @@ describe.each(names)('the card of %s', (name) => {
   })
 })
 
-it('has stories for each kind in each state', () => {
-  expect(names).toHaveLength(30)
+it('has stories for each kind in each state, and one for a change after an approval', () => {
+  expect(names).toHaveLength(31)
 })
 
 const theirs = (text: string): DecisionLine => [{ text, ours: false }]

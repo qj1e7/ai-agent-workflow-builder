@@ -352,7 +352,10 @@ def test_a_moved_system_says_when_its_account_is_not_known():
     [moved] = facts.again.moved
     unknown = moved.model_copy(update={"was_address": None, "was_account": None, "account": None})
     again = facts.again.model_copy(update={"moved": [unknown]})
-    said = lines(deploy_card(facts.model_copy(update={"again": again}), asked), "changed")
+    said = lines(
+        deploy_card(facts.model_copy(update={"again": again}), replace(asked, since=None)),
+        "changed",
+    )
     assert said[0] == (
         "Jira: was address and account not recorded, now https://acme-new.atlassian.net,"
         " account not known."
@@ -373,9 +376,10 @@ def test_a_fix_made_from_a_persons_answer_says_who_answered(who: str | None):
 
 
 def test_what_changed_is_each_difference_the_fix_or_the_system_that_moved():
-    facts, _ = DEPLOYS["change.waiting"]
+    facts, asked = DEPLOYS["change.waiting"]
     assert facts.change is not None and facts.change.changes
-    assert lines(cards()["change.waiting"], "changed") == facts.change.changes
+    old = deploy_card(facts, replace(asked, since=None))
+    assert lines(old, "changed") == facts.change.changes
 
     facts, _ = DEPLOYS["fix.waiting"]
     assert facts.fix is not None and facts.fix.cause is not None
@@ -386,6 +390,7 @@ def test_what_changed_is_each_difference_the_fix_or_the_system_that_moved():
     ]
 
     assert lines(cards()["again.waiting"], "changed") == [
+        "Since version 1, approved by Bob on 12 Oct:",
         "Jira: was https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net"
         " as ops@acme.test.",
         "The workflow itself didn’t change.",
@@ -628,7 +633,7 @@ def changed_to(said: str) -> DecisionCard:
     facts, asked = DEPLOYS["change.waiting"]
     assert facts.change is not None
     change = facts.change.model_copy(update={"changes": [said]})
-    return deploy_card(facts.model_copy(update={"change": change}), asked)
+    return deploy_card(facts.model_copy(update={"change": change}), replace(asked, since=None))
 
 
 @pytest.mark.parametrize("name", ["Read", "Read " + "every release " * 60])

@@ -530,6 +530,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/deploy-approval.ask-above.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.change.bob.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.again.bob.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.since-approved.json": TypeAdapter(DeployApprovalView),
     "builder/workflow-change.json": TypeAdapter(WorkflowChangeOut),
     "builder/workflow-change.unavailable.json": TypeAdapter(WorkflowChangeOut),
     **{

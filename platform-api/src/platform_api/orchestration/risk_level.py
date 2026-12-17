@@ -70,6 +70,13 @@ def high_risk(document: Mapping[str, Any]) -> tuple[Reason, ...]:
     return tuple(Reason(r, b.name) for b in blocks if (r := _high(b)) is not None)
 
 
+def risks_of_blocks(document: Mapping[str, Any]) -> frozenset[Reason]:
+    """Why each block isn't a read by today's labels, whatever the version's level, so one version's
+    blocks can be held against another's. Raises Unreadable as `risk_of` does."""
+    blocks = read_flow(document).blocks.values()
+    return frozenset(Reason(r, b.name) for b in blocks if (r := _high(b) or _not_a_read(b)))
+
+
 def _high(block: Block) -> HighRisk | None:
     label = NODE_RISKS.label(block.type, block.version, block.parameters)
     return label if label in ("delete", "access") else None

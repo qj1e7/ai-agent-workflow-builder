@@ -505,6 +505,7 @@
   "fix": null,
   "change": null,
   "again": null,
+  "compared": null,
   "simulation": null,
   "approvers": null,
   "asks_on_each_run": true,

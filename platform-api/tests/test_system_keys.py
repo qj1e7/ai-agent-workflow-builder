@@ -312,6 +312,13 @@ async def test_the_systems_port_names_who_last_saved_each_key(sk: Lab):
     assert await held.key_savers() == {"Zendesk": "bob"}
 
 
+async def test_the_systems_port_says_github_has_no_key_only_while_none_is_added(sk: Lab):
+    held = SystemsHeld(sk.systems, {})
+    assert await held.without_key() == {"GitHub"}
+    await sk.put("github", {"server": "https://api.github.com", "accessToken": "gh" + "-made-up"})
+    assert await held.without_key() == frozenset(), "its key may name no account"
+
+
 async def test_the_systems_port_names_each_key_only_the_platform_s_settings_hold(sk: Lab):
     """Nothing notes a new one of those. A System key is noted, the settings' own by the sweep and
     an Operator's by the save. GitHub with no key is read with none."""

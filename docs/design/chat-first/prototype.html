@@ -1425,7 +1425,7 @@ label.ap-opt { cursor: pointer; }
     <h2 id="h-dc">One decision card, 17 Dec 2026 (ADR 0075)</h2>
     <p class="muted small">The same lines in the app, in the app’s practice Teams drawer and in the Teams channel. Press a button on a card, or pick a state. The drawer in the window above draws its cards the same way.</p>
     <div class="demo">
-      <div class="ctl"><span class="lbl" id="dck-l">Asks about</span><div class="seg" id="dcKind" role="group" aria-labelledby="dck-l"><button type="button" data-dck="deploy">A deploy to live</button><button type="button" data-dck="run">A run’s approval step</button></div></div>
+      <div class="ctl"><span class="lbl" id="dck-l">Asks about</span><div class="seg" id="dcKind" role="group" aria-labelledby="dck-l"><button type="button" data-dck="deploy">A deploy to live</button><button type="button" data-dck="change">A change</button><button type="button" data-dck="unapproved">Never approved before</button><button type="button" data-dck="run">A run’s approval step</button></div></div>
       <div class="ctl"><span class="lbl" id="dcs-l">State</span><div class="seg" id="dcState" role="group" aria-labelledby="dcs-l"><button type="button" data-dcs="waiting">Waiting</button><button type="button" data-dcs="reminder">Reminder</button><button type="button" data-dcs="last">Last reminder</button><button type="button" data-dcs="backup">Only a backup</button><button type="button" data-dcs="nobody">Nobody can decide</button><button type="button" data-dcs="first">One of two approved</button><button type="button" data-dcs="approved">Approved</button><button type="button" data-dcs="refused">Refused</button><button type="button" data-dcs="expired">Expired</button><button type="button" data-dcs="old">Already answered</button></div></div>
     </div>
     <div class="cols" id="dcCols"></div>
@@ -1434,6 +1434,7 @@ label.ap-opt { cursor: pointer; }
       <li>When a run brings items to read, the drawer has no Approve or Decline. It sends the Approver to the page, where each item shows in full.</li>
       <li>“Already answered” is what a page or a drawer left open says when someone presses it late. Nothing changes.</li>
       <li>The AI summary has its own box under the lines that code writes. It is help, never the check.</li>
+      <li>“A change” and “Never approved before” are decided in ADR 0074. What differs from the version in use, under the app’s card, is built. So is the card’s own list, which starts from the last version an Approver approved, and not from the version in use. What is new in the Risk row isn’t built yet. The risk and the approval still cover the whole version.</li>
     </ul>
   </section>
 
@@ -6898,6 +6899,19 @@ const DC_FACTS = {
     ai: 'Kubernetes 1.35.0 is out, and the team runs 1.34.2.',
   },
 };
+/* ADR 0074: a change is read against the last version an Approver approved. Every risk stays, and says whether it is new. */
+const DC_ACCESS = '“Remove from GitLab” changes who has access';
+DC_FACTS.change = {
+  ...DC_FACTS.deploy, title: 'Deploy to live: a change to Access review',
+  lines: DC_FACTS.deploy.lines.map(([k, v]) => [k, {
+    'What changed': ['Since version 4, approved by Bob and Dan on 3 Nov:', 'GitLab: was git.old.example as gitlab-admin, now gitlab.codesparks.example as gitlab-admin.', 'Changed “Only leavers”: conditions changed. The new value isn’t shown, because it may hold a secret.', 'Added “Post in Slack”.', 'Versions 5 and 6 went live without an Approver. 2 differences from version 6 are on the page.'].join('<br>'),
+    Risk: ['<span class="hi">High risk.</span>', 'New: “Post in Slack” posts names from what the run read.', `${DC_ACCESS}. It was in version 4 too, but GitLab’s address and a step before it changed.`].join('<br>'),
+  }[k] || v]),
+};
+/* ADR 0074, build step 2: under the app's card, one press away. */
+DC_FACTS.change.compared = { version: 6, changes: ['Changed “Only leavers”: conditions changed.', 'Added “Post in Slack”.'], last: 'The last version an Approver approved is version 4. Bob and Dan approved it on 3 Nov 2026. <a href="#h-dc">Open that approval</a>' };
+const dcCompared = (c) => (c ? `<details class="dc"><summary><b>What differs from version ${c.version}</b></summary><p class="small muted">Version ${c.version} was in use when this was sent.</p><ul>${c.changes.map((l) => `<li>${l}</li>`).join('')}</ul><p>${c.last}</p></details>` : '');
+DC_FACTS.unapproved = { ...DC_FACTS.change, compared: { version: 2, changes: ['Added “Post in Slack”.'], last: 'No version of this workflow was approved before, so read all of it.' }, lines: DC_FACTS.deploy.lines.map(([k, v]) => [k, k === 'What changed' ? 'No version of this workflow was approved before, so read all of it.<br>Versions 1 and 2 went live without an Approver.' : v]) };
 const DC_NOW = {
   waiting: () => ['wait', ''],
   reminder: () => ['wait', ''],
@@ -6939,7 +6953,7 @@ function dcBoard() {
   const inApp = asked && !run ? { ...card, lines: [...card.lines, ['Reminders', asked.join('<br>')]] } : card;
   const cols = (l) => l.map(([h, c]) => `<div class="col"><h3>${h}</h3>${c}</div>`).join('');
   $('#dcCols').innerHTML = cols([
-    ['In the app', dcHTML(inApp, `${yes}${no}`)],
+    ['In the app', `${dcHTML(inApp, `${yes}${no}`)}${dcCompared(f.compared)}`],
     ['The app’s practice Teams drawer', dcHTML({ ...card, meta, again }, run && !again ? `${yes}${no}${link(open)}` : link(false))],
     ['The channel in Teams', dcHTML({ ...card, meta, again }, link(false))],
   ]);

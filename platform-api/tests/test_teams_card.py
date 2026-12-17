@@ -11,8 +11,10 @@ from typing import Any
 import pytest
 from jsonschema import Draft6Validator
 
+from platform_api.builder.deploy_compared import ApprovedVersion
 from platform_api.builder.deploy_decision import deploy_card
-from platform_api.contracts.decision_card_stories import DEPLOYS, RUNS, cards
+from platform_api.builder.versions import NOT_SHOWN
+from platform_api.contracts.decision_card_stories import DEPLOYS, RUNS, cards, since_approved
 from platform_api.decision_card import (
     AiSummary,
     DecisionCard,
@@ -100,6 +102,7 @@ def reminder(card: DecisionCard, *names: str) -> CardNotice:
 def every_card() -> dict[str, AdaptiveCard]:
     return {
         **{story: decision_message(notice(card)) for story, card in cards().items()},
+        "change.since-approved": decision_message(notice(since_approved())),
         **{f"{story}, outcome": outcome_card(notice(card)) for story, card in cards().items()},
         "many and hostile": decision_message(notice(outside(HOSTILE))),
         "long": decision_message(notice(filled("word " * 60))),
@@ -199,9 +202,9 @@ def lines_of(card: DecisionCard) -> list[str]:
     return [text(card.title), card.tag, *rows, *summary, *filter(None, [text(card.stands)])]
 
 
-@pytest.mark.parametrize("story", sorted(cards()))
+@pytest.mark.parametrize("story", sorted({**cards(), "change.since-approved": None}))
 def test_the_teams_card_says_the_decision_cards_lines_in_order(story: str):
-    card = cards()[story]
+    card = {**cards(), "change.since-approved": since_approved()}[story]
     assert shown(decision_message(notice(card))) == lines_of(card)
 
 
@@ -280,9 +283,11 @@ LOOKS_SAFE = f"api.github.com.{'safe-looking-prefix.' * 11}attacker.example"
 
 def changed_in(*said: str) -> DecisionCard:
     facts, asked = DEPLOYS["change.waiting"]
-    assert facts.change is not None
-    change = facts.change.model_copy(update={"changes": [*said]})
-    return deploy_card(facts.model_copy(update={"change": change}), asked)
+    assert asked.since is not None
+    approved = ApprovedVersion(1, ("Bob",), None)
+    return deploy_card(
+        facts, replace(asked, since=replace(asked.since, approved=approved, edits=said))
+    )
 
 
 @pytest.mark.parametrize("more", [0, 40], ids=["alone", "in a card too long for Teams"])
@@ -385,7 +390,8 @@ def test_no_field_of_the_notice_or_the_card_can_carry_a_secret_into_a_card():
         "DecisionPiece": {"text", "ours", "full"},
         "AiSummary": {"label", "text"},
     }
-    said = json.dumps([wire(card) for card in every_card().values()]).lower()
+    said = json.dumps([wire(card) for card in every_card().values()], ensure_ascii=False)
+    said = said.replace(NOT_SHOWN, "").lower()
     assert not any(word in said for word in ("token", "secret", "sig=", "password", "key="))
 
 

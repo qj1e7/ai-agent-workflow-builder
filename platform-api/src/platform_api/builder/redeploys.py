@@ -26,7 +26,7 @@ from platform_api.builder.checks_before_deploy import (
     refusal,
     version_checks,
 )
-from platform_api.builder.deploy_decision import SAME_VERSION
+from platform_api.builder.deploy_compared import SAME_VERSION
 from platform_api.builder.deploys import (
     AGAIN,
     GONE,
@@ -567,6 +567,7 @@ class AgainApprovals:
             after_yes=None,
             again=await self._redeploys.evidence(use_case_id, state),
             document=in_use.document,
+            in_use=state.request.revision,
         )
 
     async def held_now(self, state: SetUpState) -> str | None:

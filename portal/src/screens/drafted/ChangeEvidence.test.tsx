@@ -37,7 +37,7 @@ describe('the approval page for a change to a live workflow', () => {
 
   it('leads with what changed, then the checks, then what it reads and changes', () => {
     const words = text(draw(CHANGE))
-    expect(words).toContain('What changed Now runs every Monday at 17:00.')
+    expect(words).toContain('What changed No version of this workflow was approved before, so read all of it. Version 1 went live without an Approver.')
     expect(words).toContain('Version 1 keeps running until an Approver says yes.')
     const order = ['What changed', 'What the platform checked', 'What it reads and changes'].map((h) => words.indexOf(h))
     expect(order.every((at) => at >= 0)).toBe(true)

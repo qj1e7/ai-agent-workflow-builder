@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expectAccessible } from '../support/axe'
 import { expect, test } from '../support/test'
-import { cardOf, KINDS, mockPlatform, pathOf, said, STATES, type Card, type Kind, type State } from './support/decisionCards'
+import { cardOf, KINDS, mockPlatform, pathOf, said, sinceApproved, STATES, type Card, type Kind, type State } from './support/decisionCards'
 import { OUT } from './support/ui'
 
 /**
@@ -158,6 +158,27 @@ test('DECISION-CARD: a change the card cut says so above the buttons, and its li
   await expectAccessible(page, path.join(OUT, 'axe'), 'decision-card-change-cut')
 })
 
+test('DECISION-CARD: a change after an approval names what moved since, and says which risks are new', async ({ page }) => {
+  const whole = sinceApproved()
+  const { card } = whole
+  await mockPlatform(page, 'change', { card, state: 'one-of-two' }, (view) => ({ ...view, ...whole, approval: view.approval }))
+  for (const width of [700, ...WIDTHS]) {
+    await page.setViewportSize({ width, height: 900 })
+    await opened(page, 'change')
+    await expectWholeCard(page, card)
+    await expect(theCard(page)).toContainText('2 differences from version 6 are on the page.')
+    await expect(page.getByText('What differs from version 6')).toBeVisible()
+    await expect(page.getByText('Version 6 keeps running until an Approver says yes.')).toBeVisible()
+    await expect(theCard(page)).toContainText('GitLab: was https://git.old.example as gitlab-admin')
+    await expect(theCard(page)).toContainText('It was in version 4 too, but GitLab’s address and a step before it changed.')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `nothing scrolls sideways at ${width}`).toBe(0)
+    await shot(page, `change.since-approved.${width}`)
+  }
+  await approveButton(page).focus()
+  await expect(approveButton(page)).toBeFocused()
+  await expectAccessible(page, path.join(OUT, 'axe'), 'decision-card-since-approved')
+})
+
 test('DECISION-CARD: a run that read more than its card lists says so above the buttons, and one that shows it all says nothing', async ({ page }) => {
   const card = cardOf('run', 'one-of-two')
   await mockPlatform(page, 'run', { card, state: 'one-of-two' })
@@ -190,4 +211,43 @@ test('DECISION-CARD: text we didn’t write stays text, and one the card cut is 
   await expect(theCard(page).locator('dl').locator('img, a, strong, em')).toHaveCount(0)
   await expect(page.locator('[data-in-full] dd'), 'two texts that start alike each show their own end').toHaveText([reads, deletes])
   await shot(page, 'draft.in-full.1440')
+})
+
+test('DECISION-CARD: what differs from the version in use is one press away by keyboard, with a way to the earlier approval', async ({ page }) => {
+  const EARLIER = 'apr_01JFIRSTYES'
+  const compared = {
+    in_use: 6,
+    changes: [`Changed “${NAME}”: ${MOVED}.`, 'Added “Post in Slack”.'],
+    last_approved: 'The last version an Approver approved is version 4. Bob and Dan approved it on 3 Nov 2026.',
+    last_approval_id: EARLIER,
+  }
+  const card = cardOf('change', 'waiting')
+  await mockPlatform(page, 'change', { card, state: 'waiting' }, (view) => ({ ...view, compared }))
+  for (const width of [700, ...WIDTHS]) {
+    await page.setViewportSize({ width, height: 900 })
+    await opened(page, 'change')
+    await expectWholeCard(page, card)
+    const part = page.locator('[data-compared]')
+    const list = part.getByRole('list', { name: 'What differs from version 6' })
+    await expect(list, 'folded until asked for').toBeHidden()
+    await part.locator('summary').press('Enter')
+    await expect(list.getByRole('listitem')).toHaveText(compared.changes)
+    await expect(list, 'each line has its bullet').toHaveCSS('list-style-type', 'disc')
+    await expect(part).toContainText('Version 6 was in use when this was sent.')
+    await expect(part).toContainText(compared.last_approved)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `nothing scrolls sideways at ${width}`).toBe(0)
+    await shot(page, `change.compared.${width}`)
+  }
+  await expectAccessible(page, path.join(OUT, 'axe'), 'decision-card-change-compared')
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: 'Open that approval' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`/deploy-approvals/${EARLIER}$`))
+})
+
+test('DECISION-CARD: a request from before the platform kept the last approved version draws without that part', async ({ page }) => {
+  await mockPlatform(page, 'change', { card: cardOf('change', 'waiting'), state: 'waiting' }, (view) => ({ ...view, compared: null }))
+  await opened(page, 'change')
+  await expect(approveButton(page)).toBeVisible()
+  await expect(page.locator('[data-compared]')).toHaveCount(0)
 })
