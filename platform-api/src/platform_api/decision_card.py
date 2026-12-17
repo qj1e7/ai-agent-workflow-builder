@@ -93,7 +93,7 @@ class DecisionCard(WireModel):
     def _rows_in_order(self) -> Self:
         places = [ROW_ORDER.index(row.about) for row in self.rows]
         if places != sorted(places):
-            raise ValueError("The rows of a decision card keep the ADR's order.")
+            raise ValueError("The rows of a decision card keep the order in ADR 0075.")
         return self
 
 
