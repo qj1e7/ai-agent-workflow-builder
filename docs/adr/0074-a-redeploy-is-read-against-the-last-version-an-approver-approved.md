@@ -26,7 +26,7 @@ Four things are missing:
 
 ### 1. Compare with the last approved version
 
-The **last approved version** is the newest version of the workflow that went live on a deploy an Approver approved. Code finds it in the deploy records, never from the newest draft or the version number.
+The **last approved version** is the version with the latest yes: of the workflow's deploys that an Approver approved and that went live, the one whose last yes came latest. Code finds it in the deploy records, never from the newest draft or the highest version number. So after an approved roll back to version 2, what version 2 holds is the start, and not the later version it replaced.
 
 | A version that | Counts? |
 |---|---|
@@ -46,7 +46,7 @@ What each case does:
 - **A declined request.** It moves nothing. The next request is compared with the same version as the declined one, so a declined edit that is sent again shows again.
 - **A deleted workflow that was restored.** Restore keeps the workflow with its versions and records, so the last approved version stays. A workflow built again from nothing is new and has none.
 - **A moved address or account.** Each system is compared with the place in the last approved version's deploy record. A moved system leads the list, before any edit, on every kind of request. A system the last approved version didn't use says that it is new. When the old record names no place, the line says "not recorded". The Tell flow follows the same rule, in the words of ADR 0063, with no address shown.
-- **A risk label that changed.** Code reads both versions with today's labels. When the old version's level comes out higher than the level its record kept, the card says "The risk rules changed since version 4 was approved. It counts as high risk now."
+- **A risk label that changed.** Code reads both versions with today's labels. When the old version's level comes out higher than the level its record kept, the card says "The risk rules changed since version 4 was approved. It counts as high risk now." An old record may keep no level. That counts as unknown, never as the same level or a lower one. The card then says "Version 4’s risk level wasn’t recorded. By today’s rules it is high risk.", with whichever level today's rules give.
 - **The approval control.** Changing it makes no version approved. What went live while it was off shows as a change once it is back on.
 
 ### 2. The whole version's risk still counts
@@ -54,10 +54,12 @@ What each case does:
 - The level and the number of Approvers come from the whole version, as ADR 0070 says. A version that deletes or changes access needs two different Approvers, also when the edit only renames a block.
 - The yes still covers the whole version. The digest, the parties and the gate stay as they are. Only the place where an Approver starts reading moves.
 - The Risk row keeps every reason and every note. It puts the new ones first, and says about each of the others:
-  - "It was in version 4 too." when the block is the same and nothing before it changed
-  - "It was in version 4 too, and a step before it changed." when a changed block or connection leads to it.
+  - "It was in version 4 too." only when all of this is the same: the block, every step and connection that leads to it, and the address, the account and the key of its system
+  - "It was in version 4 too, but GitLab’s address changed." when one of those three moved. It names each one that did
+  - "It was in version 4 too, but a step before it changed." when a changed block or connection leads to it. Both can be true, and then it says both
+  - "It was in version 4 too. We can’t tell if GitLab’s account is the same." when a record is missing one of them. It is never called unchanged.
 
-  The second line matters most. A filter that now lets everyone through makes an old delete far riskier, and the delete block itself hasn't changed. When code can't tell, it says the second line.
+  The address and the account are in the deploy record and not in the workflow, so comparing the workflow alone isn't enough. An old delete aimed at another GitLab is a new risk, though its block is the same. So is one behind a filter that now lets everyone through.
 
 ### 3. What the card leads with
 
@@ -69,7 +71,7 @@ The order of ADR 0075's rows stays, with What will happen first. The What change
 4. what code can't compare or won't show, named
 5. the versions that went live without an Approver since.
 
-One press away on the page: the whole version (what it reads and changes, its settings, its checks), the differences from the version in use, and the last approved version's own approval page. A card that is cut still says so (ADR 0075).
+One press away on the page: the whole version (what it reads and changes, its settings, its checks), the differences from the version in use (the card says how many), and the last approved version's own approval page. A card that is cut still says so (ADR 0075).
 
 For item 4, there are two cases:
 
@@ -84,7 +86,7 @@ Code works out the comparison, the risk and each line from the stored versions a
 
 Issue #515 asks for a fast path for small edits. Two exist. Save schedule needs no Approver, and neither does a version that only reads and reports under Ask by risk. This ADR adds no third, since each one would ask fewer people than today.
 
-**A question for the team lead, not decided here.** May a small edit to a high-risk workflow need one Approver in place of two, when two people approved the version before it, and neither the risky block nor anything that leads to it changed? We suggest no for now. Build this first, then see how often two people wait on a small edit. A yes needs its own change to ADR 0070.
+**Two Approvers stay.** A small edit to a version that deletes or changes access still needs two different Approvers, whatever the edit touches.
 
 ## Considered options
 
@@ -105,13 +107,14 @@ Issue #515 asks for a fast path for small edits. Two exist. Save schedule needs 
 ## Risks
 
 - **An Approver reads only the list.** Many small edits can add up. The Risk row and what the workflow reads and changes always describe the whole version, above the buttons.
-- **A key the platform made again looks like an edit.** A new key has a new id, so an old version names another one. Step 2 tests this. The line must say that the platform made the key again only when the records show it, and "Changed the key" otherwise.
+- **A key the platform made again looks like an edit.** A new key has a new id, so an old version names another one. Steps 3 and 5 test this. The line must say that the platform made the key again only when the records show it, and "Changed the key" otherwise.
 
 ## Build order
 
-Each step is one pull request.
+Each step is one pull request. The order keeps every line an Approver can read today: the page gets the list against the version in use before the card stops leading with it.
 
-1. **Find and keep the last approved version.** One function over the deploy records, and a field on the deploy record set at the press. Nothing on screen changes. *Check:* a test for each row of the table in section 1, for a roll back and for a restore. A request from before the field draws as it does today.
-2. **The card compares with it.** For a change, a fix, a roll back and Deploy to live again: what it is compared with, moved and new systems, what isn't shown, and the versions with no Approver. The short words sent to Teams say the same. *Needs step 1.* *Check:* a story for each, and one where version 5 added a delete while approval was off and the request for version 6 lists it.
-3. **Risk says what is new.** *Needs step 1.* *Check:* a changed filter before an old delete says that a step before it changed. The level and the number of Approvers are the same as before for every story.
-4. **The rest of the page.** The differences from the version in use, and the link to the earlier approval. *Needs step 2.* *Check:* browser tests at a narrow and a wide window, by keyboard, and as an Approver.
+1. **Find and keep the last approved version.** One function over the deploy records, and a field on the deploy record set at the press. Nothing on screen changes. *Check:* a test for each row of the table in section 1, for a roll back, for a version approved twice and for a restore. A request from before the field draws as it does today.
+2. **The page lists what differs from the version in use,** in a part of its own, with the link to the earlier approval. The card stays as it is. *Needs step 1.* *Check:* browser tests at a narrow and a wide window, by keyboard, and as an Approver.
+3. **The card's edits start from the last approved version,** for a change, a fix and a roll back. It says what it is compared with, what isn't shown and which versions had no Approver, and it points to step 2's list. The short words sent to Teams say the same. *Needs step 2.* *Check:* a story where version 5 added a delete while approval was off and the request for version 6 lists it, and one where version 6 takes that delete out and the card still points to the difference.
+4. **The card lists moved and new systems** on every kind of request, Deploy to live again included. *Needs step 1.* *Check:* a change after GitLab's address moved names the old and the new one. An old record with no place says "not recorded".
+5. **Risk says what is new.** *Needs steps 1 and 4.* *Check:* an old delete says what moved when its address, its account or its key did, and that a step before it changed when a filter did. Missing records never read as unchanged. The level and the number of Approvers are the same as before for every story.

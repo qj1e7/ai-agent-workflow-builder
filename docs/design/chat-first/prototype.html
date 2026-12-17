@@ -6525,8 +6525,8 @@ const DC_ACCESS = '“Remove from GitLab” changes who has access';
 DC_FACTS.change = {
   ...DC_FACTS.deploy, title: 'Deploy to live: a change to Access review',
   lines: DC_FACTS.deploy.lines.map(([k, v]) => [k, {
-    'What changed': ['Since version 4, approved by Bob and Dan on 3 Nov:', 'GitLab: was git.old.example as gitlab-admin, now gitlab.codesparks.example as gitlab-admin.', 'Changed “Only leavers”: conditions changed. The new value isn’t shown, because it may hold a secret.', 'Added “Post in Slack”.', 'Versions 5 and 6 went live without an Approver.'].join('<br>'),
-    Risk: ['New: “Post in Slack” posts names from what the run read.', `<span class="hi">High risk: ${DC_ACCESS}.</span> It was in version 4 too, and a step before it changed.`].join('<br>'),
+    'What changed': ['Since version 4, approved by Bob and Dan on 3 Nov:', 'GitLab: was git.old.example as gitlab-admin, now gitlab.codesparks.example as gitlab-admin.', 'Changed “Only leavers”: conditions changed. The new value isn’t shown, because it may hold a secret.', 'Added “Post in Slack”.', 'Versions 5 and 6 went live without an Approver. 2 differences from version 6 are on the page.'].join('<br>'),
+    Risk: ['New: “Post in Slack” posts names from what the run read.', `<span class="hi">High risk: ${DC_ACCESS}.</span> It was in version 4 too, but GitLab’s address and a step before it changed.`].join('<br>'),
   }[k] || v]),
 };
 DC_FACTS.unapproved = { ...DC_FACTS.change, lines: DC_FACTS.deploy.lines.map(([k, v]) => [k, k === 'What changed' ? 'No version of this workflow was approved before, so read all of it.<br>Versions 1 and 2 went live without an Approver.' : v]) };
