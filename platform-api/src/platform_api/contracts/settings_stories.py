@@ -63,7 +63,6 @@ from platform_api.orchestration.system_catalogue import (
     SystemId,
     Uses,
     form_of,
-    stays_here,
     uses_of,
 )
 from platform_api.orchestration.system_keys import ApprovedChanges, SystemRow
@@ -387,7 +386,7 @@ def system_row(
         updated_at=None if updated is None else SYSTEM_UPDATED,
         uses=uses_of(CATALOGUE[system]) if signs_in is None else Uses((), ()),
         notes=CATALOGUE[system].notes if signs_in is None else signs_in.notes,
-        ours_only=signs_in is None and stays_here(system),
+        ours_only=signs_in is None and isinstance(CATALOGUE[system].setup, OurForm),
     )
 
 

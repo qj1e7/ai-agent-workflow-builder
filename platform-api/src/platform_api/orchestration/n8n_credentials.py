@@ -13,13 +13,17 @@ platform's project (ADR 0045, as amended).
 A key is the platform's while n8n holds it exactly as the platform made it: with the id, the type
 and the made and changed times n8n gave the platform's own create, in the platform's project. The
 record is never moved on from what n8n says later. A key that differs in any of these was
-changed, moved, or deleted and made again by someone else, and is deleted and made anew. No
-System key signs in yet, so no key n8n refreshes by itself is made (spike DG-S1, Q5): the
-sign-in systems need setup.
+changed, moved, or deleted and made again by someone else, and is deleted and made anew. No key
+n8n refreshes by itself is made (spike DG-S1, Q5).
+
+A system that signs in (`sign_ins`, ADR 0071) has a key in n8n too, which holds only a lent token
+that ends within the hour. That key alone is ever changed in place (`_Held.replace_lent_token`), so
+no run finds it missing as a token is swapped. The sweep lends each new token under the key lock
+and records what n8n answers, and it judges the key as strictly as any other. What the platform
+signs in with is sealed in a row of its own and never goes into n8n.
 
 A key of the platform's own (`stays_here`) is kept here too and never goes into n8n: our own
-blocks alone call its system, from platform-api (ADR 0078). So is a sign-in's row, which holds no
-secret: what it signs in with is sealed in a row of its own (`sign_ins`, ADR 0071).
+blocks alone call its system, from platform-api (ADR 0078).
 
 The sweep lists every key in n8n as its owner every minute, and deletes each one the platform
 did not make: n8n loads every built-in block (ADR 0051), so a key of anyone else's could run with
@@ -58,7 +62,7 @@ from platform_api.orchestration.key_tests import (
     run_own_test,
 )
 from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
-from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
+from platform_api.orchestration.n8n import LentToken, N8nCredential, N8nError, platform_project
 from platform_api.orchestration.people import DEPLOY
 from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.platform_keys import MadeKey, made_key, name_in_n8n
@@ -75,6 +79,7 @@ from platform_api.orchestration.system_catalogue import (
     host_in,
     outside_ssrf,
     platform_fields,
+    signs_in_with,
     stays_here,
 )
 from platform_api.orchestration.systems_history import (
@@ -227,6 +232,8 @@ class KeyApi(Protocol):
         self, credential_id: str, name: str, kind: str, data: Mapping[str, Any], project_id: str
     ) -> N8nCredential: ...
 
+    async def replace_lent_token(self, credential_id: str, lent: LentToken) -> N8nCredential: ...
+
     async def test_credential(self, credential_id: str) -> tuple[bool, str]: ...
 
     async def delete_credential(self, credential_id: str) -> None: ...
@@ -275,7 +282,7 @@ class _Keeping:
 
     source: Literal["operator", "sign_in"]
     kind: str
-    fingerprint: str
+    fingerprint: str | None
     sealed: str | None
     address: str
     account: str | None
@@ -285,12 +292,20 @@ class _Keeping:
     by_real: UserId | None
     state: KeyState
     state_words: str | None
+    stamps: tuple[datetime | None, datetime | None] = (None, None)
+    """When n8n made and last changed the key this row names, while n8n still holds it."""
 
 
 _ROW = (
     "SELECT id, system, kind, fingerprint, n8n_created_at, n8n_updated_at, refused, checked_at,"
     " source, sealed, address, account, account_name, tested_at, bound, state, state_words"
     " FROM orchestration.system_keys"
+)
+_SIGN_INS = (
+    "SELECT k.id, k.system, k.address, k.account, k.account_name, k.state, k.state_words,"
+    " k.checked_at, k.tested_at, s.sealed AS signs_in_with"
+    " FROM orchestration.system_keys k"
+    " JOIN orchestration.system_sign_ins s ON s.key_id = k.id"
 )
 
 
@@ -321,6 +336,14 @@ class _Held:
     ) -> N8nCredential:
         await self.still()
         return await self._api.create_credential(key, name, kind, data, home)
+
+    async def replace_lent_token(self, row: Mapping[str, Any], lent: LentToken) -> N8nCredential:
+        """The one change of a key in place (ADR 0071, the team lead's answer). Every key but a
+        sign-in's is deleted and made again."""
+        if row["source"] != "sign_in":
+            raise ValueError("only a key that holds a lent token is changed in place")
+        await self.still()
+        return await self._api.replace_lent_token(row["id"], lent)
 
     async def delete_credential(self, key: str) -> None:
         await self.still()
@@ -429,10 +452,18 @@ class PlatformKeys:
         refused, or whose data the platform can't open, is not on its way, and neither is one n8n
         never gets (`stays_here`)."""
         return _by_id(
-            row
-            for row in await self._not_refused()
-            if not stays_here(row["system"]) and (_in_n8n(row) or self._data_of(row) is not None)
+            [
+                row
+                for row in await self._not_refused()
+                if not stays_here(row["system"], row["kind"])
+                and (_in_n8n(row) or await self._can_make(row))
+            ]
         )
+
+    async def _can_make(self, row: Mapping[str, Any]) -> bool:
+        if row["source"] == "sign_in":
+            return await self._sign_ins.kept(row["id"]) is not None
+        return self._data_of(row) is not None
 
     async def _not_refused(self) -> list[dict[str, Any]]:
         async with self._db.connection("orchestration") as conn:
@@ -454,7 +485,7 @@ class PlatformKeys:
             removed = await self._remove_foreign(held, listed, home)
             gone = {r.id for r in removed}
             await self._ensure(held, home, [c for c in listed if c.id not in gone])
-        await self._test_sign_ins_if_due()
+        await self._refresh_sign_ins()
         return removed
 
     async def put(self, putting: Putting) -> Put:
@@ -484,7 +515,7 @@ class PlatformKeys:
                 await conn.execute(_ROW + " WHERE system = %s", (putting.system,))
             ).fetchone()
         key = key_id() if row is None else row["id"]
-        stays = stays_here(putting.system)
+        stays = stays_here(putting.system, putting.kind)
         state, words = state_of(tried) or ("not_tested", None)
         print_ = fingerprint(putting.kind, putting.data, secrets.token_hex(8), self._mark)
         keeping = _Keeping(
@@ -523,6 +554,15 @@ class PlatformKeys:
             )
         if stays:
             log.info("an Admin %s %s's key, which stays in platform-api", verb, putting.name)
+            if row is not None and _in_n8n(row):
+                try:
+                    await held.delete_credential(key)
+                except (N8nError, httpx.HTTPError, LockLost) as error:
+                    log.warning(
+                        "%s's lent token is still in n8n, so the next sweep deletes it: %s",
+                        putting.name,
+                        answered(error),
+                    )
             return Put(tried)
         # The record comes first, with n8n's stamps empty, so n8n never holds the new key
         # under the record of the old (the Fable review of DG9, minor 5). Until it is stamped,
@@ -560,19 +600,31 @@ class PlatformKeys:
             return Put(signed)
         try:
             async with self._holding() as held:
-                await self._keep_sign_in(held, signing, signed)
+                key = await self._keep_sign_in(held, signing, signed)
+                await self._lend_now(held, key)
         except LockLost:
             return Put(TryLater(NOTHING_CHANGED))
         log.info("an Admin connected %s with a service account", signing.name)
         return Put(Passed(signed.found.words, signed.found.account))
 
-    async def _keep_sign_in(self, held: _Held, signing: SigningIn, signed: SignedIn) -> None:
-        # An account Atlassian gives no id for goes by its client ID (ADR 0071, section 5).
-        whose = signed.found.account or Account(signed.who.client_id)
+    async def _lend_now(self, held: _Held, key: str) -> None:
+        """Lends a sign-in just saved its token, so n8n needn't wait for the next sweep."""
+        assert self._api is not None
+        try:
+            if (home := await self._home()) is None:
+                return
+            listed = [c for c in await self._api.credentials() if c.id == key]
+            gone = {r.id for r in await self._remove_foreign(held, listed, home)}
+            await self._ensure(held, home, [c for c in listed if c.id not in gone], only=key)
+        except (N8nError, httpx.HTTPError, LockLost) as error:
+            log.warning("the next sweep lends key %s its token: %s", key, answered(error))
+
+    async def _keep_sign_in(self, held: _Held, signing: SigningIn, signed: SignedIn) -> str:
         async with held.transaction() as uow:
             row = await (
                 await uow.conn.execute(
-                    "SELECT k.id, k.address, k.account, k.account_name, s.scopes"
+                    "SELECT k.id, k.source, k.address, k.account, k.account_name, k.fingerprint,"
+                    " k.n8n_created_at, k.n8n_updated_at, s.scopes, s.sealed AS signs_in_with"
                     " FROM orchestration.system_keys k"
                     " LEFT JOIN orchestration.system_sign_ins s ON s.key_id = k.id"
                     " WHERE k.system = %s",
@@ -580,11 +632,20 @@ class PlatformKeys:
                 )
             ).fetchone()
             key = key_id() if row is None else row["id"]
-            data = {"clientId": signed.who.client_id, "clientSecret": signed.who.client_secret}
+            client = signed.who.client_id
+            told = signed.found.account
+            whose = told or Account(client)
+            lent = False
+            if row is not None and row["source"] == "sign_in" and row["address"] == signing.address:
+                if self._sign_ins.client_of(row["signs_in_with"]) == client:
+                    whose = _same_account(row, client, told)
+                # Another account's token goes with its key, so n8n never holds it under this
+                # record.
+                lent = row["account"] == whose.id
             keeping = _Keeping(
                 "sign_in",
                 signing.kind,
-                fingerprint(signing.kind, data, secrets.token_hex(8), self._mark),
+                row["fingerprint"] if row is not None and lent else None,
                 None,
                 signing.address,
                 whose.id,
@@ -594,6 +655,9 @@ class PlatformKeys:
                 signing.by_real,
                 "working",
                 signed.found.words,
+                (row["n8n_created_at"], row["n8n_updated_at"])
+                if row is not None and lent
+                else (None, None),
             )
             await _keep(uow, key, signing.system, keeping)
             await self._sign_ins.keep(uow, key, signed)
@@ -615,6 +679,7 @@ class PlatformKeys:
             await _history.record_systems_change(
                 uow, UserId(signing.by), line, changed_by_real=signing.by_real
             )
+        return key
 
     async def _sign_in_refused(self, signing: SigningIn) -> None:
         """The line names no client ID, as a secret may have been pasted there by mistake."""
@@ -624,12 +689,20 @@ class PlatformKeys:
                 uow, UserId(signing.by), line, changed_by_real=signing.by_real
             )
 
-    async def _test_sign_ins_if_due(self) -> None:
+    async def _refresh_sign_ins(self) -> None:
+        """Keeps a token with at least half its time left for each sign-in, whether or not a
+        workflow runs, so a sign-in that is over shows within the hour. It holds no key lock: the
+        next sweep lends n8n what it finds here."""
         async with self._db.connection("orchestration") as conn:
-            rows = await (await conn.execute(_ROW + " WHERE source = 'sign_in'")).fetchall()
+            rows = await (await conn.execute(_SIGN_INS)).fetchall()
         for row in rows:
-            if self._due(row):
+            again = self._db.clock() - row["checked_at"] >= TEST_AGAIN
+            if self._due(row) or (row["state"] == "not_working" and again):
                 await self._test_sign_in(row)
+                continue
+            token = await self._sign_ins.token(row["id"])
+            if isinstance(token, NotPassed) and row["state"] != "not_working":
+                await self._found(row, token)
 
     async def _test_sign_in(self, row: Mapping[str, Any]) -> Tested:
         """Signs in anew and reads once more, and keeps what it found, unless an Admin saved
@@ -640,27 +713,40 @@ class PlatformKeys:
         found = (
             await self._sign_ins.test(token, row["address"]) if isinstance(token, Token) else token
         )
-        tested = Passed(found.words, found.account) if isinstance(found, Found) else found
+        return await self._found(
+            row, Passed(found.words, found.account) if isinstance(found, Found) else found
+        )
+
+    async def _found(self, row: Mapping[str, Any], tested: Tested) -> Tested:
         state = state_of(tested)
-        whose = found.account if isinstance(found, Found) else None
+        told = tested.account if isinstance(tested, Passed) else None
+        whose = _same_account(row, self._sign_ins.client_of(row["signs_in_with"]), told)
         async with self._db.transaction("orchestration") as uow:
+            # Two copies may find the same at once, and the history says an ended sign-in once.
+            was = await (
+                await uow.conn.execute(
+                    "SELECT state FROM orchestration.system_keys WHERE id = %s FOR UPDATE",
+                    (row["id"],),
+                )
+            ).fetchone()
             kept = await uow.conn.execute(
                 "UPDATE orchestration.system_keys SET checked_at = %s, state = %s,"
                 " state_words = %s, tested_at = %s, account = %s, account_name = %s"
-                " WHERE id = %s AND fingerprint = %s",
+                " WHERE id = %s AND EXISTS (SELECT 1 FROM orchestration.system_sign_ins"
+                " WHERE key_id = system_keys.id AND sealed = %s)",
                 (
                     uow.now,
                     *(state or (row["state"], row["state_words"])),
                     row["tested_at"] if state is None else uow.now,
-                    row["account"] if whose is None else whose.id,
-                    row["account_name"] if whose is None else whose.name,
+                    whose.id,
+                    whose.name,
                     row["id"],
-                    row["fingerprint"],
+                    row["signs_in_with"],
                 ),
             )
-            if kept.rowcount == 0:
+            if was is None or kept.rowcount == 0:
                 return TryLater(NOTHING_CHANGED)
-            if isinstance(tested, NotPassed) and row["state"] == "working":
+            if isinstance(tested, NotPassed) and was["state"] == "working":
                 now = PointsTo(row["address"], row["account"], row["account_name"]).words
                 line = systems_line(
                     LineKind.SIGN_IN_ENDED, system=name_in_n8n(row["system"]), now=now
@@ -674,7 +760,7 @@ class PlatformKeys:
             return None
         async with self._db.connection("orchestration") as conn:
             signs_in = await (
-                await conn.execute(_ROW + " WHERE system = %s AND source = 'sign_in'", (system,))
+                await conn.execute(_SIGN_INS + " WHERE k.system = %s", (system,))
             ).fetchone()
         if signs_in is not None:
             return await self._test_sign_in(signs_in)
@@ -684,7 +770,7 @@ class PlatformKeys:
                     row = await (
                         await conn.execute(_ROW + " WHERE system = %s", (system,))
                     ).fetchone()
-                if row is None or not (row["n8n_created_at"] is not None or stays_here(system)):
+                if row is None or not (_in_n8n(row) or stays_here(system, row["kind"])):
                     return None
                 return await self._test_again(held, row)
         except LockLost:
@@ -692,7 +778,7 @@ class PlatformKeys:
 
     async def _try(self, held: _Held, putting: Putting, home: str) -> Tested:
         assert self._api is not None
-        if stays_here(putting.system):
+        if stays_here(putting.system, putting.kind):
             return await self._tested("", putting.system, putting.address, putting.data)
         trial = f"{TRYING}{secrets.token_hex(5)}"
         try:
@@ -909,22 +995,28 @@ class PlatformKeys:
                 )
         return removed
 
-    async def _ensure(self, held: _Held, home: str, listed: Sequence[N8nCredential]) -> None:
+    async def _ensure(
+        self, held: _Held, home: str, listed: Sequence[N8nCredential], *, only: str | None = None
+    ) -> None:
         """Makes each System key n8n does not hold, and makes anew one with new data or another
-        name. A key Key Vault no longer gives through the settings is deleted, with its record."""
+        name. A key Key Vault no longer gives through the settings is deleted, with its record.
+        `only` looks at one key."""
         there = {c.id: c.name for c in listed}
         async with self._db.connection("orchestration") as conn:
             rows = await (await conn.execute(_ROW + " ORDER BY system")).fetchall()
         for row in rows:
+            if only not in (None, row["id"]):
+                continue
             if row["source"] == "settings" and row["system"] not in self._keys:
                 if row["id"] in there:
                     await held.delete_credential(row["id"])
                 await self._forget(held, row["id"])
                 continue
-            if row["source"] == "sign_in":
-                continue
             try:
-                if stays_here(row["system"]):
+                if row["source"] == "sign_in":
+                    await self._lend(held, row, home, there)
+                    continue
+                if stays_here(row["system"], row["kind"]):
                     await self._test_if_due(held, row)
                     continue
                 data = await self._full_data(row)
@@ -951,6 +1043,36 @@ class PlatformKeys:
                 await self._make(held, row, data, home, noted)
             except (N8nError, httpx.HTTPError) as error:
                 log.warning("could not make %s's key in n8n: %s", row["system"], answered(error))
+
+    async def _lend(
+        self, held: _Held, row: Mapping[str, Any], home: str, there: Mapping[str, str]
+    ) -> None:
+        """Lends n8n the newest token the platform keeps, unless n8n holds it already. The token
+        is read under the key lock, so a copy never puts an older one back."""
+        form = signs_in_with(CATALOGUE[row["system"]], row["kind"])
+        token = await self._sign_ins.kept(row["id"])
+        if form is None or token is None:
+            log.warning("the platform can't open %s's sign-in, so n8n is lent nothing", row["id"])
+            return
+        lent, name = LentToken(token.access, token.ends_at, form.api), name_in_n8n(row["system"])
+        present = there.get(row["id"]) == name and _in_n8n(row)
+        if present and _compared(row["kind"], lent.data, row["fingerprint"], self._mark) == "same":
+            return
+        if present:
+            now = await held.replace_lent_token(row, lent)
+        else:
+            if row["id"] in there:
+                await held.delete_credential(row["id"])
+            now = await held.create_credential(row["id"], name, row["kind"], lent.data, home)
+        print_ = fingerprint(row["kind"], lent.data, secrets.token_hex(8), self._mark)
+        async with held.transaction() as uow:
+            await uow.conn.execute(
+                "UPDATE orchestration.system_keys SET fingerprint = %s, n8n_created_at = %s,"
+                " n8n_updated_at = %s, refused = NULL, bound = true, lent_ends_at = %s"
+                " WHERE id = %s",
+                (print_, now.created_at, now.updated_at, token.ends_at, row["id"]),
+            )
+        log.info("lent n8n a token for %s that ends at %s", name, token.ends_at.isoformat())
 
     async def _test_if_due(self, held: _Held, row: Mapping[str, Any]) -> None:
         if self._due(row):
@@ -1168,7 +1290,7 @@ async def _keep(uow: UnitOfWork, key: str, system: str, keeping: _Keeping) -> No
         " n8n_created_at, n8n_updated_at, refused, checked_at, source, sealed,"
         " address, account, added_by, connected_by, added_at, state, state_words,"
         " tested_at, bound, account_name)"
-        " VALUES (%s, %s, %s, %s, NULL, NULL, NULL, %s, %s, %s, %s, %s, %s, %s,"
+        " VALUES (%s, %s, %s, %s, %s, %s, NULL, %s, %s, %s, %s, %s, %s, %s,"
         " %s, %s, %s, %s, %s, %s)"
         " ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, bound = EXCLUDED.bound,"
         " fingerprint = EXCLUDED.fingerprint, n8n_created_at = EXCLUDED.n8n_created_at,"
@@ -1192,6 +1314,7 @@ async def _keep(uow: UnitOfWork, key: str, system: str, keeping: _Keeping) -> No
             system,
             keeping.kind,
             keeping.fingerprint,
+            *keeping.stamps,
             uow.now,
             keeping.source,
             keeping.sealed,
@@ -1207,6 +1330,15 @@ async def _keep(uow: UnitOfWork, key: str, system: str, keeping: _Keeping) -> No
             keeping.account_name,
         ),
     )
+
+
+def _same_account(row: Mapping[str, Any], client: str | None, told: Account | None) -> Account:
+    """The account of a sign-in the platform knows already, as its test told it now. One saved
+    under its client ID, since Atlassian gave no id then, keeps that: an id told later is the
+    same account's, and a moved place would pause its workflows."""
+    if told is None:
+        return Account(row["account"], row["account_name"])
+    return Account(client, told.name) if row["account"] == client and client else told
 
 
 _history = ConfirmationStore()
@@ -1262,8 +1394,8 @@ def _by_id(records: Iterable[Mapping[str, Any]]) -> dict[str, MadeKey]:
 def _vouched(record: Mapping[str, Any], credential: N8nCredential, home: str) -> bool:
     """n8n holds the key as the platform made it: made then, changed by nothing since, and in
     the platform's project, which it never leaves. Any change moves n8n's changed time, the
-    allowed domains included. No System key signs in yet, so none moves it by itself (spike
-    DG-S1, Q5): the rule for a key n8n refreshes comes with the sign-in systems."""
+    allowed domains included. A key with a lent token is held to the same: using one never moves
+    that time, and the platform records the time of each token it lends (ADR 0071)."""
     return (
         record["refused"] is None
         and record["n8n_created_at"] == credential.created_at

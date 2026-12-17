@@ -42,6 +42,7 @@ WRITES: Final = frozenset(
         "retry",
         "run_by_hand",
         "create_credential",
+        "replace_lent_token",
     }
 )
 NOT_N8N: Final[dict[str, str]] = {
@@ -184,6 +185,19 @@ PATHS: Final[dict[tuple[str, str, str], Entry]] = {
         "self._api.create_credential",
     ): (entry("exempt", "none")),
     ("orchestration/n8n_credentials.py", "PlatformKeys._make", "held.create_credential"): (
+        entry("exempt", "none")
+    ),
+    # The one change of a key in place, of a key that holds only a lent token (ADR 0071). It moves
+    # no version, address or account.
+    (
+        "orchestration/n8n_credentials.py",
+        "_Held.replace_lent_token",
+        "self._api.replace_lent_token",
+    ): (entry("exempt", "none")),
+    ("orchestration/n8n_credentials.py", "PlatformKeys._lend", "held.replace_lent_token"): (
+        entry("exempt", "none")
+    ),
+    ("orchestration/n8n_credentials.py", "PlatformKeys._lend", "held.create_credential"): (
         entry("exempt", "none")
     ),
     # A System key, and no version (DG9). An Operator's key is tried under an id of its own, then

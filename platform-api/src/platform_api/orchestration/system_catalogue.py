@@ -128,7 +128,9 @@ class SignInForm:
     secret stays in platform-api, and its form is ours."""
 
     kind: str
-    """No n8n credential type, so an n8n refuses a key of this kind."""
+    """The n8n credential type of the key that holds the lent token."""
+    api: str
+    """The one host a lent token may be sent to."""
     at: str
     """The domain whose sites sign in this way."""
     state: Literal["ready", "planned"]
@@ -192,7 +194,8 @@ review of DG13)."""
 
 
 CONFLUENCE_CLOUD: Final = SignInForm(
-    "atlassianServiceAccount",
+    "confluenceCloudOAuth2Api",
+    api="api.atlassian.com",
     at="atlassian.net",
     state="planned",
     label="With a service account",
@@ -369,10 +372,15 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
 SYSTEM_IDS: Final = tuple(CATALOGUE)
 
 
-def stays_here(system_id: str) -> bool:
-    """The system's key stays in platform-api, and no n8n ever gets it (ADR 0078)."""
+def stays_here(system_id: str, kind: str) -> bool:
+    """The system's key stays in platform-api, and no n8n ever gets it (ADR 0078). A sign-in is
+    no such key: n8n is lent its token (ADR 0071)."""
     system = CATALOGUE.get(cast(SystemId, system_id))
-    return system is not None and isinstance(system.setup, OurForm)
+    return (
+        system is not None
+        and isinstance(system.setup, OurForm)
+        and signs_in_with(system, kind) is None
+    )
 
 
 def kept_from(block_type: str) -> str | None:
@@ -380,7 +388,8 @@ def kept_from(block_type: str) -> str | None:
     workflow report gives it, or None. The block's tool form calls the same system."""
     plain = block_type.removesuffix("Tool")
     return next(
-        (s.said for s in CATALOGUE.values() if plain in s.blocks and stays_here(s.id)), None
+        (s.said for s in CATALOGUE.values() if plain in s.blocks and isinstance(s.setup, OurForm)),
+        None,
     )
 
 

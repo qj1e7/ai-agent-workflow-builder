@@ -180,7 +180,7 @@ async def test_the_secret_goes_only_to_the_token_address_and_the_token_only_to_t
             assert not any(t in str(request.url) for t in atlassian.tokens)
 
 
-async def test_neither_is_in_n8n_an_answer_a_log_or_the_database_in_the_clear(
+async def test_n8n_gets_only_the_token_and_nothing_else_tells_the_secret_or_a_token(
     sk: Lab, atlassian: FakeAtlassian, caplog: pytest.LogCaptureFixture
 ):
     caplog.set_level(logging.DEBUG)
@@ -195,10 +195,11 @@ async def test_neither_is_in_n8n_an_answer_a_log_or_the_database_in_the_clear(
     answers.append(await sk.call("bob", "GET", "/api/v1/settings/history"))
     tables = [await stored(sk, t) for t in ("system_keys", "system_sign_ins", "settings_changes")]
 
-    assert sk.n8n.credentials == {}
-    assert await sk.keys.made() == {} and await sk.keys.ours() == {}
+    in_n8n = "\n".join(sk.n8n.sent)
+    assert atlassian.tokens[0] in in_n8n
+    for never in (atlassian.client_secret, other, atlassian.client_id):
+        assert never not in in_n8n
     places = {
-        "n8n": "\n".join(sk.n8n.sent),
         "an answer": "\n".join(a.text for a in answers),
         "a log": caplog.text,
         "the database": str(tables),
@@ -510,6 +511,43 @@ async def test_one_confluence_is_connected_at_a_time_either_way(sk: Lab, atlassi
     row = await saved(sk, atlassian.fields)
     [key] = await stored(sk, "system_keys")
     assert (row["address"], key["sealed"]) == (SITE, None), "and so is the old token"
+
+
+async def test_a_check_that_first_learns_the_account_s_id_keeps_the_one_saved(
+    sk: Lab, atlassian: FakeAtlassian
+):
+    whose = f"{WIKI_API}/rest/api/user/current"
+    atlassian.instead[whose] = httpx.Response(403, json={})
+    await saved(sk, atlassian.fields)
+    deployed = Described(((await SystemsHeld(sk.systems, {}).held())["Confluence"],), ())
+    del atlassian.instead[whose]
+    assert (await check(sk)).json()["account"] == "Workflow builder"
+    atlassian.client_secret = a_token()
+    await saved(sk, atlassian.fields)
+
+    [row] = await stored(sk, "system_keys")
+    assert row["account"] == atlassian.client_id
+    assert moved_places(deployed, await SystemsHeld(sk.systems, {}).held()) == []
+
+
+async def test_a_renewal_atlassian_gives_no_id_at_keeps_the_account_there_was(
+    sk: Lab, atlassian: FakeAtlassian
+):
+    await saved(sk, atlassian.fields)
+    atlassian.instead[f"{WIKI_API}/rest/api/user/current"] = httpx.Response(403, json={})
+    atlassian.client_secret = a_token()
+    await saved(sk, atlassian.fields)
+    [row] = await stored(sk, "system_keys")
+    assert row["account"] == ACCOUNT["accountId"]
+
+
+async def test_a_secret_sent_as_a_list_is_refused_and_never_sent_back(sk: Lab, offered: None):
+    secret = a_token()
+    answer = await sk.put(
+        "confluence", {"address": SITE, "clientId": "a", "clientSecret": [secret]}
+    )
+    assert answer.status_code == 422
+    assert secret not in answer.text
 
 
 async def test_our_read_block_sends_nothing_with_it_before_step_7(

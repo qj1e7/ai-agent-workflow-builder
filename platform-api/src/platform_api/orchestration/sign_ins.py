@@ -1,5 +1,6 @@
 """The sign-ins platform-api keeps for systems that give no plain key (ADR 0071). Today that is
-Confluence Cloud with an Atlassian service account (build step 2).
+Confluence Cloud with an Atlassian service account (build step 2). n8n is lent the newest token and
+gets nothing else of a sign-in (`PlatformKeys`, build step 3).
 
 platform-api holds what it signs in with, sealed, and is the only one that gets an access token
 with it. `SignIns.token` is the one way to a token, and it keeps the newest. Only Atlassian's own
@@ -19,7 +20,7 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Final, Protocol, cast
+from typing import Any, Final, Protocol, cast
 
 import httpx
 
@@ -167,7 +168,8 @@ class SignIns:
             " VALUES (%s, %s, %s, %s, %s, %s)"
             " ON CONFLICT (key_id) DO UPDATE SET sealed = EXCLUDED.sealed,"
             " scopes = EXCLUDED.scopes, token_sealed = EXCLUDED.token_sealed,"
-            " token_got_at = EXCLUDED.token_got_at, token_ends_at = EXCLUDED.token_ends_at",
+            " token_got_at = EXCLUDED.token_got_at, token_ends_at = EXCLUDED.token_ends_at,"
+            " refused = NULL",
             (
                 key,
                 self._vault.seal(json.dumps(who)),
@@ -181,6 +183,10 @@ class SignIns:
     async def token(self, key: str, *, anew: bool = False) -> Token | NotPassed | TryLater | None:
         """The sign-in's access token, a new one once half its time has passed, or always with
         `anew`, which finds out if the sign-in still works. None when there is no such sign-in.
+
+        While Atlassian doesn't answer, the kept token serves until it ends. Once Atlassian has
+        refused the sign-in, only an answer to `anew` gives a token again: someone may have
+        withdrawn the sign-in on purpose (ADR 0071, section 7).
 
         The sign-in's own row is locked while Atlassian is asked, so the copies of platform-api
         never ask at once, and the one that waited finds the token the other got. Never call this
@@ -203,26 +209,56 @@ class SignIns:
             sealed, access = self._vault.open(row["sealed"]), self._vault.open(row["token_sealed"])
             if sealed is None or access is None:
                 return CANT_OPEN
-            kept = Token(
-                access, frozenset(row["scopes"]), row["token_got_at"], row["token_ends_at"]
-            )
+            kept = _token(access, row)
+            if not anew and row["refused"] is not None:
+                return NotPassed(row["refused"])
             if not anew and kept.lasts(self._db.clock()):
                 return kept
             who = json.loads(sealed)
             got = await self._signed_in(ServiceAccount(who["clientId"], who["clientSecret"]))
-            if isinstance(got, Token):
-                await uow.conn.execute(
-                    "UPDATE orchestration.system_sign_ins SET token_sealed = %s,"
-                    " token_got_at = %s, token_ends_at = %s, scopes = %s WHERE key_id = %s",
-                    (
-                        self._vault.seal(got.access),
-                        got.got_at,
-                        got.ends_at,
-                        sorted(got.scopes or kept.scopes),
-                        key,
-                    ),
-                )
+            match got:
+                case Token():
+                    await uow.conn.execute(
+                        "UPDATE orchestration.system_sign_ins SET token_sealed = %s,"
+                        " token_got_at = %s, token_ends_at = %s, scopes = %s, refused = NULL"
+                        " WHERE key_id = %s",
+                        (
+                            self._vault.seal(got.access),
+                            got.got_at,
+                            got.ends_at,
+                            sorted(got.scopes or kept.scopes),
+                            key,
+                        ),
+                    )
+                case NotPassed(words=words):
+                    await uow.conn.execute(
+                        "UPDATE orchestration.system_sign_ins SET refused = %s WHERE key_id = %s",
+                        (words, key),
+                    )
+                case TryLater():
+                    if not anew and kept.ends_at > self._db.clock():
+                        return kept
             return got
+
+    def client_of(self, sealed: str) -> str | None:
+        """The client ID in what the platform signs in with, or None when it can't be opened."""
+        opened = None if self._vault is None else self._vault.open(sealed)
+        return None if opened is None else json.loads(opened)["clientId"]
+
+    async def kept(self, key: str) -> Token | None:
+        """The newest token the platform keeps, whether or not it still works, or None when there
+        is none it can open. It asks nobody and waits for no lock, so it may be read under the
+        key lock."""
+        async with self._db.connection("orchestration") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM orchestration.system_sign_ins WHERE key_id = %s", (key,)
+                )
+            ).fetchone()
+        if row is None or self._vault is None:
+            return None
+        access = self._vault.open(row["token_sealed"])
+        return None if access is None else _token(access, row)
 
     async def test(self, token: Token, address: str) -> Found | NotPassed | TryLater:
         """Whether the token reads Confluence at the one site `address` names."""
@@ -311,6 +347,10 @@ class SignIns:
             return answer.status_code, await json_of(answer)
         finally:
             await answer.aclose()
+
+
+def _token(access: str, row: Mapping[str, Any]) -> Token:
+    return Token(access, frozenset(row["scopes"]), row["token_got_at"], row["token_ends_at"])
 
 
 _PLAIN: Final[Mapping[str, str]] = {"Accept": "application/json", "Accept-Encoding": "identity"}

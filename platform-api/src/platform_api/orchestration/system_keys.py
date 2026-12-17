@@ -530,7 +530,7 @@ def _row(row: Mapping[str, Any]) -> SystemRow:
         # No workflow can use a sign-in until n8n is lent its token (ADR 0071, build step 3).
         uses_of(system) if signs_in is None else Uses((), ()),
         system.notes if signs_in is None else signs_in.notes,
-        signs_in is None and stays_here(system.id),
+        stays_here(system.id, row["kind"]),
     )
     return replace(
         added,
