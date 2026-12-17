@@ -45,7 +45,7 @@ This ADR lets an Admin remove it. It changes nothing about who approves, and it 
 |---|---|
 | **A live workflow** | It pauses, by the same rule as one whose system moved: the sweep turns it off within about a minute, and a run that starts before then stops at its first call. |
 | **A run already going** | It stops at its next call to the platform, or at its next step in n8n that needs the key. What it already did stays done. |
-| **A Deploy to live that waits or is on its way** | It ends before anything moves to n8n, even with an Approver's yes, and says the key was removed. Someone presses Deploy to live again once a key is back. |
+| **A Deploy to live that waits or is on its way** | It ends at its next step, even with an Approver's yes, and says the key was removed. Someone presses Deploy to live again once a key is back. |
 | **A draft** | It stays. Its check before deploy says the system isn't added, as for any system with no key. |
 | **An earlier deploy record** | It isn't changed. |
 
