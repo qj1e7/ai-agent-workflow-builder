@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from platform_api.db import Connection, Database
+from platform_api.orchestration.asks_first import Asking, AsksFirst, LiveUses
 from platform_api.orchestration.connections import ends_soon, noon_of
 from platform_api.orchestration.key_tests import NoTest, NotPassed, Passed, TryLater
 from platform_api.orchestration.keys_in_use import TokenEnd
@@ -41,9 +42,10 @@ from platform_api.orchestration.n8n_credentials import (
     Putting,
     SigningIn,
 )
-from platform_api.orchestration.platform_addresses import PlatformAddresses
+from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.service import RolesNow
 from platform_api.orchestration.sign_ins import CHANGES, ServiceAccount
+from platform_api.orchestration.signed_in_sites import SignedInSite
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     TOKEN_ENDS,
@@ -132,6 +134,10 @@ class SystemRow:
     ends: TokenEnd | None = None
     """When an Admin said its token ends. None where the form doesn't ask, or didn't yet."""
     ends_soon: bool = False
+    gives: frozenset[str] | None = None
+    """What its sign-in may do, in the provider's words. None for a key."""
+    site: SignedInSite | None = None
+    """The one site its sign-in is for."""
 
 
 @dataclass(frozen=True)
@@ -180,13 +186,15 @@ class CantKeep:
     words: str = CANT_KEEP
 
 
-type Saving = Saved | Refused | NotPassed | TryLater | NotAnAdmin | CantRead | CantKeep | None
+type Saving = (
+    Saved | AsksFirst | Refused | NotPassed | TryLater | NotAnAdmin | CantRead | CantKeep | None
+)
 
 
 _ROWS = """
     SELECT k.system, k.kind, k.address, k.account, k.account_name, k.source, k.state, k.state_words,
         k.tested_at, k.added_by, a.display AS added_by_name, k.added_at, k.updated_by,
-        u.display AS updated_by_name, k.updated_at, s.scopes,
+        u.display AS updated_by_name, k.updated_at, s.scopes, s.site_id,
         k.token_ends, k.token_ends_on
     FROM orchestration.system_keys k
     LEFT JOIN orchestration.system_sign_ins s ON s.key_id = k.id
@@ -209,7 +217,9 @@ class SystemKeys:
         *,
         named_in_settings: frozenset[SystemId] = frozenset(),
         time_zone: ZoneInfo = TEAM_TIME_ZONE,
+        uses: LiveUses | None = None,
     ) -> None:
+        self._uses = uses
         self._time_zone = time_zone
         self._db = db
         self._approved_changes = approved_changes
@@ -248,6 +258,10 @@ class SystemKeys:
             for row in rows
             if row["system"] in CATALOGUE
         }
+
+    async def access(self) -> dict[str, frozenset[str]]:
+        """What each system's sign-in may do, by the name the workflow report gives the system."""
+        return {row.system.said: row.gives for row in await self._rows() if row.gives is not None}
 
     async def account_names(self) -> dict[str, str]:
         """What people call the account of each system that names it by an id, by the name the
@@ -334,13 +348,24 @@ class SystemKeys:
         fields = tuple(replace(f, default=now.get(f.name, f.default)) for f in drawn.fields)
         return replace(drawn, fields=fields)
 
-    async def save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
+    async def used_by(self, system: System) -> list[str]:
+        """The live workflows that use the system."""
+        return [] if self._uses is None else await self._uses.using(system.said)
+
+    async def save(
+        self,
+        system_id: str,
+        given: Mapping[str, object],
+        person: Principal,
+        yes: str | None = None,
+    ) -> Saving:
         """The key a person filled in becomes the system's, once its test passes. A person
         who is no Operator now, by the People list, is refused (ADR 0029). Each try that changes
-        nothing is logged with who made it."""
-        saving = await self._save(system_id, given, person)
+        nothing is logged with who made it. One that would pause live workflows asks first, with
+        nothing changed, and `yes` is the answer to that question."""
+        saving = await self._save(system_id, given, person, yes)
         match saving:
-            case Saved() | None:
+            case Saved() | AsksFirst() | None:
                 pass
             case not_saved:
                 log.warning(
@@ -358,7 +383,9 @@ class SystemKeys:
             for value in values
         )
 
-    async def _save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
+    async def _save(
+        self, system_id: str, given: Mapping[str, object], person: Principal, yes: str | None
+    ) -> Saving:
         async with self._db.transaction("orchestration") as uow:
             roles = await self._people.roles_now(uow, person.user_id)
         if roles is None or not may_change_settings(roles):
@@ -378,7 +405,7 @@ class SystemKeys:
         if isinstance(place, Refused):
             return place
         if isinstance(drawn.form, SignInForm):
-            return await self._signs_in(drawn, drawn.form, place, values, person)
+            return await self._signs_in(drawn, drawn.form, place, values, person, yes)
         ours = isinstance(drawn.form, OurForm)
         ends = token_end_of(values)
         if ends is not None and ends.on is not None and ends.on < self._today():
@@ -410,6 +437,7 @@ class SystemKeys:
             except N8nError, httpx.HTTPError:
                 return CantRead()
             data |= platform_fields(drawn.form, reached_at, sendable)
+        asking = Asking(self._uses, drawn.system, yes)
         put = await self._keys.put(
             Putting(
                 system_id,
@@ -421,9 +449,10 @@ class SystemKeys:
                 person.user_id,
                 real_of(person),
                 ends=ends,
-            )
+            ),
+            asking.may_move,
         )
-        return await self._saved(system_id, put)
+        return asking.asks or await self._saved(system_id, put)
 
     def _today(self) -> date:
         return self._db.clock().astimezone(self._time_zone).date()
@@ -435,6 +464,7 @@ class SystemKeys:
         place: Place,
         values: Mapping[str, Value],
         person: Principal,
+        yes: str | None,
     ) -> Saving:
         site = site_of(drawn, place)
         if isinstance(site, Refused):
@@ -448,7 +478,9 @@ class SystemKeys:
             real_of(person),
         )
         who = ServiceAccount(str(values["clientId"]), str(values["clientSecret"]))
-        return await self._saved(drawn.system.id, await self._keys.sign_in(signing, who))
+        asking = Asking(self._uses, drawn.system, yes)
+        put = await self._keys.sign_in(signing, who, asking.may_move)
+        return asking.asks or await self._saved(drawn.system.id, put)
 
     async def _saved(self, system_id: str, put: Put) -> Saving:
         match put.tested:
@@ -571,6 +603,10 @@ def _row(row: Mapping[str, Any]) -> SystemRow:
         system.notes if signs_in is None else signs_in.notes,
         stays_here(system.id, row["kind"]),
         None if row["token_ends"] is None else TokenEnd(row["token_ends"], row["token_ends_on"]),
+        gives=None if row["scopes"] is None else frozenset(row["scopes"]),
+        site=None
+        if row["scopes"] is None
+        else SignedInSite(row["address"], host_of(row["address"]) or "", row["site_id"]),
     )
     return replace(
         added,

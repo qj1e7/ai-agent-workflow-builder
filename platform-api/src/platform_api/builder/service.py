@@ -143,8 +143,8 @@ from platform_api.builder.sweep import (
     VersionsSweep,
     grading_mark,
     moved_systems,
+    moved_words,
     said_now,
-    what_moved,
 )
 from platform_api.builder.templates import (
     AGENT_CARDS,
@@ -1784,7 +1784,7 @@ class Builder:
         if record is None:
             return NotApproved()
         if self._systems is not None and (
-            moved := moved_systems(record.described, await self._systems.held())
+            moved := moved_words(record.described, await self._systems.held())
         ):
             # Put back writes the same version, whose record names the old address or account,
             # so its runs would stop at their first call. Only Deploy to live records the new.
@@ -1825,13 +1825,13 @@ class Builder:
         await _record(uow, use_case_id, Recorded("put_back", by, via))
         return None
 
-    async def _after_moved(self, use_case_id: str, moved: Sequence[str], writes: WritesRead) -> str:
+    async def _after_moved(self, use_case_id: str, moved: str, writes: WritesRead) -> str:
         """Why Put back can't, for a workflow off for a system that moved: what moved, then the
         step Deploy to live again's answer leaves (`WayBack`), so Put back never names a step
         that answer refuses, as Deploy to live again itself while a check refuses it."""
         way_back = self._way_back
         step = None if way_back is None else await way_back.way_back(use_case_id, writes)
-        return what_moved(moved) if step is None else f"{what_moved(moved)} {step}"
+        return moved if step is None else f"{moved} {step}"
 
     async def _write_approved(
         self, workflow_id: str, kept: Held, live: bool

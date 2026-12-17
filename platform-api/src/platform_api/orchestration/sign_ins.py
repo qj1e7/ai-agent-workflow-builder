@@ -20,7 +20,7 @@ import logging
 import re
 import secrets
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
 
@@ -38,6 +38,7 @@ from platform_api.orchestration.key_tests import (
     json_of,
     untrusted,
 )
+from platform_api.orchestration.live_check_lines import ADDS_AND_EDITS_PAGES
 from platform_api.orchestration.platform_addresses import host_of
 
 log = logging.getLogger(__name__)
@@ -51,7 +52,8 @@ READS: Final = frozenset(
     {"read:page:confluence", "read:space:confluence", "read:content-details:confluence"}
 )
 """The access every sign-in needs (ADR 0071, section 6)."""
-CHANGES: Final = "write:page:confluence"
+CHANGES: Final = ADDS_AND_EDITS_PAGES
+"""What Read and change adds. A person's sign-in asks for no other."""
 
 NO_ANSWER: Final = "Atlassian didn’t answer just now. Try again in a minute."
 UNCLEAR: Final = (
@@ -72,10 +74,6 @@ NOT_A_SERVICE_ACCOUNT: Final = (
 NO_ACCESS_GIVEN: Final = (
     "Atlassian gave these credentials none of the access they ask for. Make new ones for the "
     "service account, with the access workflows need."
-)
-LESS_ACCESS: Final = (
-    "This sign-in can only read, and the one in use can also change pages, so nothing was "
-    "changed. To only read from now on, sign in with another account."
 )
 SIGN_IN_AGAIN: Final = "The sign-in has ended. Sign in again."
 WHOSE: Final = (
@@ -163,6 +161,12 @@ class PersonSignIn:
     """A person signed in, as a shared account should (ADR 0071, section 2)."""
 
     refresh_token: str = field(repr=False)
+    may_change: bool = False
+    """The Admin picked Read and change. Whatever else the provider gives counts for nothing."""
+
+    @property
+    def asks(self) -> frozenset[str]:
+        return READS | {CHANGES} if self.may_change else READS
 
 
 type Who = ServiceAccount | PersonSignIn
@@ -183,6 +187,8 @@ class Returned:
     code: str = field(repr=False)
     verifier: str = field(repr=False)
     returns_to: str
+    may_change: bool = False
+    """The Admin picked Read and change for this sign-in."""
 
 
 @dataclass(frozen=True)
@@ -277,14 +283,18 @@ class SignIns:
         token, refresh = _token_told(told, asked_at), told.get("refresh_token")
         if token is None or not _sendable(refresh):
             return _untold(200, "the tokens")
-        return await self._passing(PersonSignIn(cast(str, refresh)), token, address)
+        who = PersonSignIn(cast(str, refresh), returned.may_change)
+        return await self._passing(who, token, address)
 
     async def _passing(
         self, who: Who, token: Token, address: str
     ) -> SignedIn | NotPassed | TryLater:
-        found = await self.test(token, address, way_of(who))
-        if isinstance(found, Found) and found.account is None and isinstance(who, PersonSignIn):
-            return TryLater(WHOSE)
+        found = await self.test(token, address, who)
+        if isinstance(found, Found) and isinstance(who, PersonSignIn):
+            if found.account is None:
+                return TryLater(WHOSE)
+            if missing := sorted(who.asks - found.scopes):
+                return NotPassed(way_of(who).access_missing.format(missing=_listed(missing)))
         return SignedIn(who, token, found) if isinstance(found, Found) else found
 
     async def keep(self, uow: UnitOfWork, key: str, signed: SignedIn) -> None:
@@ -356,7 +366,8 @@ class SignIns:
                 got = await self._anew(uow, who)
                 match got:
                     case Renewed(token=Token() as token, who=who):
-                        await self._renewed(uow, key, token, who, kept)
+                        token = replace(token, scopes=_counted(who, token.scopes or kept.scopes))
+                        await self._renewed(uow, key, token, who)
                         return token
                     case NotPassed(words=words):
                         await uow.conn.execute(
@@ -425,11 +436,9 @@ class SignIns:
         # The old refresh token is used up even when the access token beside the new one can't be
         # used, so the new one is kept all the same.
         usable = token or _untold(200, "the new token")
-        return Renewed(usable, PersonSignIn(cast(str, refresh)))
+        return Renewed(usable, replace(who, refresh_token=cast(str, refresh)))
 
-    async def _renewed(
-        self, uow: UnitOfWork, key: str, token: Token, who: Who, kept: Token
-    ) -> None:
+    async def _renewed(self, uow: UnitOfWork, key: str, token: Token, who: Who) -> None:
         assert self._vault is not None
         await uow.conn.execute(
             "UPDATE orchestration.system_sign_ins SET sealed = %s, token_sealed = %s,"
@@ -440,7 +449,7 @@ class SignIns:
                 self._vault.seal(token.access),
                 token.got_at,
                 token.ends_at,
-                sorted(token.scopes or kept.scopes),
+                sorted(token.scopes),
                 key,
             ),
         )
@@ -458,13 +467,13 @@ class SignIns:
     def client_of(self, sealed: str) -> str | None:
         """The client ID in what the platform signs in with, or None when a person signed in or it
         can't be opened."""
-        who = self._who(sealed)
+        who = self.who_kept(sealed)
         return who.client_id if isinstance(who, ServiceAccount) else None
 
     def way_kept(self, sealed: str) -> Way:
-        return way_of(self._who(sealed))
+        return way_of(self.who_kept(sealed))
 
-    def _who(self, sealed: str) -> Who | None:
+    def who_kept(self, sealed: str) -> Who | None:
         opened = None if self._vault is None else self._vault.open(sealed)
         return None if opened is None else _read_back(opened)
 
@@ -483,16 +492,21 @@ class SignIns:
         access = self._vault.open(row["token_sealed"])
         return None if access is None else _token(access, row)
 
-    async def test(self, token: Token, address: str, way: Way) -> Found | NotPassed | TryLater:
+    async def test(
+        self, token: Token, address: str, who: Who | None
+    ) -> Found | NotPassed | TryLater:
         """Whether the token reads Confluence at the one site `address` names."""
         host = host_of(address) or ""
         try:
             async with asyncio.timeout(WAITS_SECONDS):
-                return await self._tested(token, host, way)
+                return await self._tested(token, host, who)
         except (TimeoutError, httpx.HTTPError) as error:
             return _no_answer(error)
 
-    async def _tested(self, token: Token, host: str, way: Way) -> Found | NotPassed | TryLater:
+    async def _tested(
+        self, token: Token, host: str, who: Who | None
+    ) -> Found | NotPassed | TryLater:
+        way = way_of(who)
         status, said = await self._read(token, "/oauth/token/accessible-resources")
         if status != 200 or not isinstance(said, list):
             return _untold(status, "the sites")
@@ -504,9 +518,10 @@ class SignIns:
             return NotPassed(way.no_such_site.format(host=host, others=also))
         # Atlassian may list a site once for each product, with that product's access.
         here = [site for site in sites if host_of(str(site.get("url"))) == host]
-        scopes = token.scopes or _scopes(
+        given = token.scopes or _scopes(
             name for site in here for name in json_list(site.get("scopes"))
         )
+        scopes = _counted(who, given)
         if missing := sorted(READS - scopes):
             return NotPassed(way.access_missing.format(missing=_listed(missing)))
         site_id = str(reached[host].get("id"))
@@ -528,7 +543,7 @@ class SignIns:
         if not listed:
             return NotPassed(way.no_space.format(host=host))
         also = f" It also reaches {_listed(others)}." if others else ""
-        return Found(account, scopes, _may(scopes) + also, site_id)
+        return Found(account, scopes, _may(scopes, given) + also, site_id)
 
     async def _signed_in(self, who: ServiceAccount) -> Token | NotPassed | TryLater:
         asked_at = self._db.clock()
@@ -573,18 +588,29 @@ def way_of(who: Who | None) -> Way:
     return BY_PERSON if isinstance(who, PersonSignIn) else BY_SERVICE_ACCOUNT
 
 
+def _counted(who: Who | None, given: frozenset[str]) -> frozenset[str]:
+    """The access of a sign-in the platform counts on: for a person's, only what the Admin picked,
+    and for a service account, all its provider gave."""
+    return given & who.asks if isinstance(who, PersonSignIn) else given
+
+
+def changes_in(scopes: Iterable[str]) -> frozenset[str]:
+    """The access that does more than read."""
+    return frozenset(s for s in scopes if not s.startswith("read:"))
+
+
 def _written(who: Who) -> str:
     match who:
         case ServiceAccount(client_id, client_secret):
             return json.dumps({"clientId": client_id, "clientSecret": client_secret})
-        case PersonSignIn(refresh_token):
-            return json.dumps({"refreshToken": refresh_token})
+        case PersonSignIn(refresh_token, may_change):
+            return json.dumps({"refreshToken": refresh_token, "mayChange": may_change})
 
 
 def _read_back(opened: str) -> Who:
     held = json.loads(opened)
     if "refreshToken" in held:
-        return PersonSignIn(held["refreshToken"])
+        return PersonSignIn(held["refreshToken"], held.get("mayChange", False))
     return ServiceAccount(held["clientId"], held["clientSecret"])
 
 
@@ -624,11 +650,12 @@ def can(scopes: Iterable[str]) -> str:
     return "read pages and spaces" + (", and add or edit a page" if CHANGES in scopes else "")
 
 
-def _may(scopes: frozenset[str]) -> str:
-    more = sorted(s for s in scopes - READS - {CHANGES} if not s.startswith("read:"))
+def _may(scopes: frozenset[str], given: frozenset[str]) -> str:
+    more = sorted(changes_in(given) - {CHANGES}.intersection(scopes))
     words = f"Can {can(scopes)}."
     if more:
-        return f"{words} Atlassian also gave it {_listed(more)}, which no workflow needs."
+        unused = "" if changes_in(given) <= scopes else ", which no workflow may use"
+        return f"{words} Atlassian also gave it {_listed(more)}{unused}."
     return words if CHANGES in scopes else f"{words} Can’t change anything."
 
 

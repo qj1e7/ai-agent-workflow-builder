@@ -247,6 +247,16 @@ TELL_MOVED: Final = "Teams posts go through another flow now."
 """A Tell's place moved: a different Tell flow is connected (ADR 0063, section 5)."""
 
 
+def moved_words(described: Described | None, held: Mapping[str, SystemPlace]) -> str | None:
+    """What changed about the systems a deploy record names, or None when nothing did. The system
+    of a sign-in that only lost access is still where it was (ADR 0071, section 7)."""
+    moved = moved_places(described, held)
+    less = [was.system for was, now in moved if was == now]
+    names = [was.system for was, now in moved if was != now]
+    said = [LESS_ACCESS.format(system=system) for system in less]
+    return " ".join([*([what_moved(names)] if names else ()), *said]) or None
+
+
 def what_moved(names: Sequence[str]) -> str:
     others = [name for name in names if name not in TELL_SYSTEMS]
     if len(others) < len(names):
@@ -264,6 +274,7 @@ def _what_moved(names: Sequence[str]) -> str:
     return f"The address or account of {', '.join(names[:-1])} and {names[-1]} changed."
 
 
+LESS_ACCESS: Final = "{system}’s sign-in can do less now than this workflow needs."
 LOGGED: Final = 1000
 """The most characters of what changed that the log line holds. The workflow's mark keeps it all."""
 
@@ -478,8 +489,8 @@ class VersionsSweep:
             and not await deploying_again(uow.conn, use_case_id)
         ):
             record = await counted(uow.conn, use_case_id, row["digest"])
-            if names := moved_systems(None if record is None else record.described, held):
-                return await self._systems_off(uow, row, names)
+            if words := moved_words(None if record is None else record.described, held):
+                return await self._systems_off(uow, row, words)
         return await _graded_again(uow, row, error_workflow, self._zone, known, mark)
 
     async def _first_digest(
@@ -568,16 +579,15 @@ class VersionsSweep:
         return Drifted(use_case_id, changes)
 
     async def _systems_off(
-        self, uow: UnitOfWork, row: Mapping[str, Any], names: Sequence[str]
+        self, uow: UnitOfWork, row: Mapping[str, Any], words: str
     ) -> Drifted | None:
-        """A system the deployed version uses has another address or account now, so the version
-        is no longer deployed: its runs stop at their first call, and the workflow goes off with
-        why, as one changed outside does. Resume and Pause change nothing then. A paused one
-        keeps its pause for when it goes live again (ADR 0061, section 4). It keeps what moved
-        and no step, as the way back may change while it is off: Deploy to live again's answer
-        names it (DG9)."""
+        """A system the deployed version uses has another address or account now, or can do less,
+        so the version is no longer deployed: its runs stop at their first call, and the workflow
+        goes off with why, as one changed outside does. Resume and Pause change nothing then. A
+        paused one keeps its pause for when it goes live again (ADR 0061, section 4). It keeps
+        what moved and no step, as the way back may change while it is off: Deploy to live again's
+        answer names it (DG9)."""
         use_case_id = row["use_case_id"]
-        words = what_moved(names)
         state = changed_outside(lifecycle_of(row), uow.now, (words,))
         if not isinstance(state, ChangedOutside):
             return None

@@ -20,14 +20,20 @@ from platform_api.orchestration.confluence_rest import (
     ConfluenceUnavailable,
     PageFound,
     SpaceFound,
-    SpaceReadOnly,
 )
 from platform_api.orchestration.connections import confluence_probe, system_identity
 from platform_api.orchestration.dispatch import Identity
 from platform_api.orchestration.keys_in_use import SignInOver
-from platform_api.orchestration.live_check_lines import ConfluencePage, ConfluenceSpace, lines_json
+from platform_api.orchestration.live_check_lines import (
+    ADDS_AND_EDITS_PAGES,
+    ConfluencePage,
+    ConfluenceSpace,
+    NotCheckedLine,
+    WriteLine,
+    lines_json,
+)
 from platform_api.orchestration.live_check_run_start import RunStartChecks, Stopping
-from platform_api.orchestration.live_checks import Fits, KeyRefused
+from platform_api.orchestration.live_checks import DoesntFit, Fits, KeyRefused
 from platform_api.orchestration.n8n_calls import CONFLUENCE_PAGE, NodeOption, Refused
 from platform_api.orchestration.platform_keys import attach_keys, made_key
 from platform_api.orchestration.runs import FailureReason
@@ -255,12 +261,15 @@ async def test_the_live_check_asks_as_the_sign_in_and_says_when_it_may_only_read
     atlassian.pages = {"4821": a_page()}
     await saved(sk, atlassian.fields)
     reads = pages(sk)
-    assert await reads.page_access("4821") == PageFound(may_update=False)
-    assert await reads.space_access("SUP") == SpaceReadOnly()
+    assert await reads.page_access("4821") == PageFound(may_update=True)
+    gives = await reads.gives()
+    assert gives is not None and ADDS_AND_EDITS_PAGES not in gives
 
     atlassian.scopes = f"{READ} write:page:confluence"
     await saved(sk, atlassian.fields)
     assert await reads.page_access("4821") == PageFound(may_update=True)
+    gives = await reads.gives()
+    assert gives is not None and ADDS_AND_EDITS_PAGES in gives
     assert await reads.page_access("9") == ConfluenceGone(404)
     assert await reads.space_access("SUP") == SpaceFound()
 
@@ -280,14 +289,38 @@ async def test_a_write_line_is_judged_with_the_sign_in_s_answer(sk: Lab, atlassi
     assert result == KeyRefused(REFUSED)
 
 
-async def test_a_sign_in_that_only_reads_stops_a_new_page_in_plain_words(
-    sk: Lab, atlassian: FakeAtlassian
+@pytest.mark.parametrize(
+    "line",
+    [
+        ConfluencePage(("Change it",), "4821"),
+        ConfluenceSpace(("Change it",), "SUP"),
+        NotCheckedLine(("Change it",), "Confluence", "Not checked.", (ADDS_AND_EDITS_PAGES,)),
+    ],
+)
+async def test_a_sign_in_that_only_reads_stops_every_change_with_what_to_do(
+    sk: Lab, atlassian: FakeAtlassian, line: WriteLine
 ):
+    atlassian.pages = {"4821": a_page()}
     await saved(sk, atlassian.fields)
     live = checks(sk.db, PracticeKit(sk.db), confluence=pages(sk))  # type: ignore[arg-type]
-    checked = await live.check([ConfluenceSpace(("Add the page",), "SUP")])
-    assert checked.stop is not None
-    assert checked.stop.words == "The Confluence account may not add a page in space SUP now."
+    stop = (await live.check([line])).stop
+    assert isinstance(stop, DoesntFit)
+    assert stop.words == (
+        "Confluence can only be read with this sign-in. An Admin can give it more access on "
+        "Settings, Systems."
+    )
+    atlassian.scopes = f"{READ} write:page:confluence"
+    await saved(sk, atlassian.fields)
+    assert (await live.check([line], fresh=True)).stop is None
+
+
+async def test_a_change_that_needs_other_access_names_it(sk: Lab, atlassian: FakeAtlassian):
+    atlassian.scopes = f"{READ} write:page:confluence"
+    await saved(sk, atlassian.fields)
+    live = checks(sk.db, PracticeKit(sk.db), confluence=pages(sk))  # type: ignore[arg-type]
+    line = NotCheckedLine(("Tidy up",), "Confluence", "Not checked.", ("delete:page:confluence",))
+    stop = (await live.check([line])).stop
+    assert stop is not None and "delete:page:confluence at Atlassian" in stop.words
 
 
 # n8n's own block
@@ -310,6 +343,21 @@ def test_n8n_s_confluence_block_gets_the_lent_key_with_nobody_opening_n8n(
 
     [without] = attach_keys({"nodes": [block]}, {})["nodes"]
     assert "credentials" not in without, "a Confluence the company hosts is never in n8n"
+
+
+def test_the_block_s_empty_site_becomes_the_one_on_the_card_and_a_picked_one_stays():
+    on_site = {"wab-s-1": made_key("confluence", KIND, bound=False, site=SITE)}
+    block = {"type": "n8n-nodes-base.confluence", "parameters": {"operation": "get"}}
+
+    def attached(**more: Any) -> Any:
+        given = {**block, "parameters": {**block["parameters"], **more}}
+        [node] = attach_keys({"nodes": [given]}, on_site)["nodes"]
+        return node["parameters"].get("site")
+
+    written = {"__rl": True, "mode": "url", "value": SITE}
+    another = {"mode": "url", "value": "https://another.atlassian.net"}
+    assert attached() == attached(site={"mode": "list", "value": ""}) == written
+    assert attached(site=another) == another
 
 
 # The card

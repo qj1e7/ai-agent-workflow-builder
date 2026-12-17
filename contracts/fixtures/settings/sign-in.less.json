@@ -1,0 +1,13 @@
+{
+  "system": null,
+  "moves": {
+    "address": "https://codesparks.atlassian.net",
+    "account": "Support bot",
+    "was_address": "https://codesparks.atlassian.net",
+    "was_account": "Support bot",
+    "less": "read pages and spaces",
+    "pauses": [
+      "Weekly support summary"
+    ]
+  }
+}

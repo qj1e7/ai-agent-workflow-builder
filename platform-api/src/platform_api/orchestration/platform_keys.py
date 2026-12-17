@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Final, cast
 
 from platform_api.orchestration.node_classes import On
+from platform_api.orchestration.signed_in_sites import site_set
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     CONFLUENCE_CLOUD,
@@ -43,6 +44,8 @@ class MadeKey:
     shared: bool = False
     """Many products share its type (`Form.shared`). Their blocks in n8n ignore the allowed
     domains, so `bound` doesn't hold it to its own system (ADR 0078, section 2, point 3)."""
+    site: str | None = None
+    """The one site a sign-in's key is for, as Settings, Systems names it (ADR 0071, section 5)."""
 
     def goes_to(self, node_type: str) -> bool:
         """A key goes to a block outside its own system's only when it is bound (the Fable review
@@ -57,11 +60,11 @@ def name_in_n8n(system: str) -> str:
     return system if found is None else found.name
 
 
-def made_key(system: str, kind: str, bound: bool) -> MadeKey:
+def made_key(system: str, kind: str, bound: bool, site: str | None = None) -> MadeKey:
     found = CATALOGUE.get(cast(Any, system))
     blocks = frozenset(() if found is None else found.blocks)
     shared = found is not None and isinstance(found.setup, Form) and found.setup.shared
-    return MadeKey(kind, name_in_n8n(system), blocks, bound, shared)
+    return MadeKey(kind, name_in_n8n(system), blocks, bound, shared, site)
 
 
 @dataclass(frozen=True)
@@ -222,6 +225,10 @@ def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dic
         parameters = node.setdefault("parameters", {})
         if parameters.get(picks.parameter, picks.default) != picks.by_kind[kind]:
             parameters[picks.parameter] = picks.by_kind[kind]
+        if key.site is not None and site_set(parameters) is None:
+            # n8n takes a block with no Site to the one site its key reaches, and stops when there
+            # are more. Written out, it is the site on the card (`signed_in_sites`).
+            parameters["site"] = {"__rl": True, "mode": "url", "value": key.site}
     return attached
 
 

@@ -168,6 +168,10 @@ test('an Admin connects a Confluence the company hosts: a refused token saves no
 
   await token.fill('mock-confluence-access-token')
   await page.getByRole('button', { name: 'Test connection' }).click()
+  // A live workflow from an earlier test may read the Confluence the settings gave, so the form asks first.
+  const use = page.getByRole('button', { name: /^Use / })
+  await expect(use.or(page.getByRole('button', { name: 'Done' }))).toBeVisible()
+  if (await use.isVisible()) await use.click()
   await expect(page.getByLabel('Add or fix Confluence').getByText('Confluence knows this token. Which pages it can read wasn’t checked.')).toBeVisible()
   await page.getByRole('button', { name: 'Done' }).click()
   await expect(card).toContainText('http://mock-confluence:8400/wiki')

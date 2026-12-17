@@ -9931,7 +9931,7 @@
                 "type": "null"
               }
             ],
-            "description": "Asked first, with nothing changed yet: the sign-in is for another address or account than the system has now."
+            "description": "Asked first, with nothing changed yet: the sign-in is for another address or account than the system has now, or it may do less."
           },
           "system": {
             "anyOf": [
@@ -13797,19 +13797,49 @@
       },
       "MoveOut": {
         "additionalProperties": false,
+        "description": "Asked first, with nothing changed yet.",
         "properties": {
           "account": {
-            "title": "Account",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
           },
           "address": {
-            "title": "Address",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "less": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the new sign-in can do, when the one in use can do more.",
+            "title": "Less"
           },
           "pauses": {
-            "description": "How many live workflows a yes pauses until they are deployed again.",
+            "description": "The live workflows a yes pauses until each is deployed again.",
+            "items": {
+              "type": "string"
+            },
             "title": "Pauses",
-            "type": "integer"
+            "type": "array"
           },
           "was_account": {
             "anyOf": [
@@ -13839,6 +13869,7 @@
           "account",
           "was_address",
           "was_account",
+          "less",
           "pauses"
         ],
         "title": "MoveOut",
@@ -13846,7 +13877,7 @@
       },
       "MovedSystemView": {
         "additionalProperties": false,
-        "description": "A system whose address or account changed since the version's deploy record named it.",
+        "description": "A system whose address, account or access changed since the version's deploy record named\nit.",
         "properties": {
           "account": {
             "anyOf": [
@@ -13870,6 +13901,11 @@
             ],
             "description": "Where the platform holds it now.",
             "title": "Address"
+          },
+          "less_access": {
+            "description": "It is where it was, and its sign-in can do less now than the version needs.",
+            "title": "Less Access",
+            "type": "boolean"
           },
           "system": {
             "title": "System",
@@ -13904,7 +13940,8 @@
           "was_address",
           "was_account",
           "address",
-          "account"
+          "account",
+          "less_access"
         ],
         "title": "MovedSystemView",
         "type": "object"
@@ -20006,6 +20043,11 @@
             "description": "Who set up the app here, or null before anyone.",
             "title": "App Set By"
           },
+          "may_change": {
+            "description": "The sign-in in use may change pages, so the form starts at Read and change. It starts at Read otherwise.",
+            "title": "May Change",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -20025,7 +20067,8 @@
           "name",
           "returns_to",
           "app_set_by",
-          "app_set_at"
+          "app_set_at",
+          "may_change"
         ],
         "title": "SignsInOut",
         "type": "object"
@@ -20337,6 +20380,16 @@
       "StartIn": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "default": "read",
+            "description": "What the Admin picked for workflows to do. The provider is asked for no more.",
+            "enum": [
+              "read",
+              "read_and_change"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
           "address": {
             "description": "The site to use, as the Admin typed it.",
             "maxLength": 2000,
@@ -21102,6 +21155,14 @@
           "system": {
             "$ref": "#/components/schemas/SystemId"
           },
+          "used_by": {
+            "description": "The live workflows that use the system now, from their deploy records. With the same address and account they use the new key, and with another they pause until each is deployed again.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Used By",
+            "type": "array"
+          },
           "ways": {
             "description": "The ways to connect it, for a system whose address decides what its form asks next. The fields above are then only the address. Empty for any other system.",
             "items": {
@@ -21117,7 +21178,8 @@
           "notes",
           "ours_only",
           "fields",
-          "ways"
+          "ways",
+          "used_by"
         ],
         "title": "SystemFormOut",
         "type": "object"
@@ -21171,6 +21233,19 @@
             "description": "Each field's value by its name. Sent once: a secret is never sent back.",
             "title": "Fields",
             "type": "object"
+          },
+          "yes": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Admin's yes to the question the last save asked, as that answer gave it. It answers no other question.",
+            "title": "Yes"
           }
         },
         "required": [
@@ -25362,22 +25437,62 @@
       "platform_api__orchestration__systems_http__SavedOut": {
         "additionalProperties": false,
         "properties": {
+          "moves": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoveOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Asked first, with nothing saved: live workflows would pause."
+          },
           "system": {
-            "$ref": "#/components/schemas/SystemOut"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SystemOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The system, once the key is in use."
           },
           "test": {
-            "description": "The connection test passed, or nothing could test it, as when an upgrade of n8n drops its test for the system.",
-            "enum": [
-              "passed",
-              "not_available"
+            "anyOf": [
+              {
+                "enum": [
+                  "passed",
+                  "not_available"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Test",
-            "type": "string"
+            "description": "The connection test passed, or nothing could test it, as when an upgrade of n8n drops its test for the system. Null when nothing was saved.",
+            "title": "Test"
+          },
+          "yes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to send with the same fields to say yes to that.",
+            "title": "Yes"
           }
         },
         "required": [
           "system",
-          "test"
+          "test",
+          "moves",
+          "yes"
         ],
         "title": "SavedOut",
         "type": "object"
@@ -34289,7 +34404,7 @@
     },
     "/api/v1/settings/systems/{system}": {
       "put": {
-        "description": "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for a system n8n can't test well enough, by the platform with calls that only read. Nothing changes unless the test passes, or nothing can test it. An address of the platform's own is refused before anything is asked. Any Operator may, with no approval.",
+        "description": "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for a system n8n can't test well enough, by the platform with calls that only read. Nothing changes unless the test passes, or nothing can test it. An address of the platform's own is refused before anything is asked. When live workflows would pause, it names them first and saves nothing until the same call comes with that yes. Any Operator may, with no approval.",
         "operationId": "put_system_api_v1_settings_systems__system__put",
         "parameters": [
           {

@@ -43,6 +43,7 @@ from platform_api.builder.workflow_report import (
 )
 from platform_api.db import Connection, Database, UnitOfWork, json
 from platform_api.orchestration import (
+    ADDS_AND_EDITS_PAGES,
     NOBODY_ELSE,
     NOT_RECORDED,
     RETRY_POLICY,
@@ -69,6 +70,7 @@ from platform_api.orchestration import (
     RolesNow,
     SettingsCheck,
     TryAgain,
+    access_needed,
     asked_before_writes,
     choice_of,
     fed_by,
@@ -258,6 +260,12 @@ class SystemPlace:
     account_name: str | None = field(default=None, compare=False)
     """What people call the account, where `account` is only its id in the system. A name can
     change, so it is for words only (ADR 0078)."""
+    needs: frozenset[str] = field(default=frozenset(), compare=False)
+    """In a deploy record: the access at the provider the version's changes there need, beyond
+    reading, for a system that signs in (ADR 0071, section 7)."""
+    gives: frozenset[str] | None = field(default=None, compare=False)
+    """As the platform holds it now: what the system's sign-in may do. None for a key, whose access
+    nobody tells the platform."""
 
     @property
     def account_said(self) -> str | None:
@@ -1307,8 +1315,13 @@ class Deploys:
             # _ONE_JIRA reads a write of ours from the same writes, so it never clears this again.
             systems.setdefault(APPROVED_JIRA)
         held = await self._systems.held()
+        needed = access_needed(document)
+        places = (held.get(name, SystemPlace(name, None, None)) for name in systems)
         return Described(
-            tuple(held.get(name, SystemPlace(name, None, None)) for name in systems),
+            tuple(
+                replace(place, needs=needed.get(place.system, frozenset()), gives=None)
+                for place in places
+            ),
             writes,
             ask_steps(document),
             tuple(repositories),
@@ -2151,24 +2164,30 @@ def tell_said(place: SystemPlace, zone: ZoneInfo) -> str | None:
     return said
 
 
-def _moved(place: SystemPlace, now: SystemPlace | None) -> bool:
+def lacks_access(place: SystemPlace, now: SystemPlace | None) -> bool:
+    """The system's sign-in can't make a change there that the record's version makes."""
+    return now is not None and now.gives is not None and bool(place.needs - now.gives)
+
+
+def place_moved(place: SystemPlace, now: SystemPlace | None) -> bool:
     if place.system in TELL_SYSTEMS:
         return tell_moved(place, now)
-    return now != place
+    return now != place or lacks_access(place, now)
 
 
 def moved_places(
     described: Described | None, held: Mapping[str, SystemPlace]
 ) -> list[tuple[SystemPlace, SystemPlace]]:
     """Each system a record names whose address or account the platform holds otherwise now
-    (ADR 0061, section 4), or, for a Tell's place, whose flow differs (`tell_moved`), as the record
-    names it and as it is held now. A record not yet described names none."""
+    (ADR 0061, section 4), or whose sign-in has lost access the version needs (ADR 0071, section 7),
+    or, for a Tell's place, whose flow differs (`tell_moved`), as the record names it and as it is
+    held now. A record not yet described names none."""
     if described is None:
         return []
     return [
         (place, held.get(place.system, SystemPlace(place.system, None, None)))
         for place in described.systems
-        if _moved(place, held.get(place.system))
+        if place_moved(place, held.get(place.system))
     ]
 
 
@@ -2178,7 +2197,7 @@ def still_in_place(described: Described | None, held: Mapping[str, SystemPlace])
     with no address is never in place, since nothing says where it pointed, and nor is a record
     not yet described. DG7 asks this at a run's first call."""
     return described is not None and all(
-        place.address is not None and not _moved(place, held.get(place.system))
+        place.address is not None and not place_moved(place, held.get(place.system))
         for place in described.systems
     )
 
@@ -2474,7 +2493,18 @@ def _first(found: object) -> FirstFlow | None:
     )
 
 
-def _places(rows: Sequence[Mapping[str, Any]]) -> tuple[SystemPlace, ...]:
+def _needs_kept(place: Mapping[str, Any], lines: Sequence[LiveLine]) -> frozenset[str]:
+    """The access a record's place needs. A record from before it was kept says only through its
+    write lines that its version changes Confluence, the one system that signs in."""
+    if "needs" not in place and place["system"] == "Confluence":
+        changes = any(line.get("system") == "Confluence" for line in lines)
+        return frozenset({ADDS_AND_EDITS_PAGES}) if changes else frozenset()
+    return frozenset(place.get("needs", ()))
+
+
+def _places(
+    rows: Sequence[Mapping[str, Any]], lines: Sequence[LiveLine] = ()
+) -> tuple[SystemPlace, ...]:
     return tuple(
         SystemPlace(
             s["system"],
@@ -2483,6 +2513,7 @@ def _places(rows: Sequence[Mapping[str, Any]]) -> tuple[SystemPlace, ...]:
             s.get("end"),
             _first(s.get("first")),
             s.get("account_name"),
+            _needs_kept(s, lines),
         )
         for s in rows
     )
@@ -2496,6 +2527,8 @@ def place_json(place: SystemPlace) -> dict[str, Any]:
     }
     if place.account_name is not None:
         kept["account_name"] = place.account_name
+    if place.needs:
+        kept["needs"] = sorted(place.needs)
     if place.end is not None:
         kept["end"] = place.end
     if (first := place.first) is not None:
@@ -2568,7 +2601,7 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
     described = None
     if row["systems"] is not None and row["writes"] is not None:
         described = Described(
-            _places(row["systems"]),
+            _places(row["systems"], row["live_lines"] or ()),
             tuple(
                 AskedWrite(
                     w["block"],

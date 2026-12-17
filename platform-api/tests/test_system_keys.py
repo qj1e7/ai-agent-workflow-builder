@@ -273,6 +273,58 @@ async def test_the_history_says_where_each_key_pointed_before_a_renewal_and_wher
     ]
 
 
+class LiveUse:
+    """One live workflow uses Zendesk, deployed at this address and account."""
+
+    def __init__(self, address: str, account: str) -> None:
+        self.at = (address, account)
+        self.names = ["Ticket summary"]
+
+    async def using(self, said: str) -> list[str]:
+        return self.names if said == "Zendesk" else []
+
+    async def would_pause(
+        self, said: str, address: str | None, account: str | None, gives: frozenset[str] | None
+    ) -> list[str]:
+        return [] if said != "Zendesk" or (address, account) == self.at else self.names
+
+
+async def test_a_key_that_would_pause_a_live_workflow_is_saved_only_after_a_yes_to_that(sk: Lab):
+    path = "/api/v1/settings/systems/zendesk"
+    uses = LiveUse("https://acme.zendesk.com", "ops@example.test")
+    sk.systems._uses = uses  # pyright: ignore[reportPrivateUsage]
+
+    async def put(email: str, yes: str | None = None) -> dict[str, Any]:
+        fields = {**ZENDESK, "email": email}
+        answer = await sk.call("alice", "PUT", path, {"fields": fields, "yes": yes})
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+    form = (await sk.call("alice", "GET", f"{path}/form")).json()
+    assert form["used_by"] == ["Ticket summary"]
+    slack = (await sk.call("alice", "GET", "/api/v1/settings/systems/slack/form")).json()
+    assert slack["used_by"] == []
+
+    assert (await put("ops@example.test"))["moves"] is None, "the same place pauses nothing"
+    assert (await put("ops@example.test"))["moves"] is None, "nor does a new key for it"
+    was, held, history = await sk.row("zendesk"), dict(sk.n8n.credentials), await sk.history()
+
+    asks = await put("new@example.test")
+    assert (asks["system"], asks["test"]) == (None, None)
+    assert asks["moves"]["pauses"] == ["Ticket summary"]
+    assert asks["moves"]["account"] == "new@example.test"
+    assert asks["moves"]["was_account"] == "ops@example.test"
+    again = await put("another@example.test", asks["yes"])
+    assert again["moves"] is not None, "a yes to one account is no yes to another"
+    uses.names = ["Ticket summary", "Went live meanwhile"]
+    assert (await put("new@example.test", asks["yes"]))["moves"]["pauses"] == uses.names
+    uses.names = ["Ticket summary"]
+    assert await sk.row("zendesk") == was
+    assert sk.n8n.credentials == held and await sk.history() == history
+
+    assert (await put("new@example.test", asks["yes"]))["system"]["account"] == "new@example.test"
+
+
 async def test_the_systems_port_names_each_renewed_key_with_who_renewed_it_last_and_when(
     sk: Lab,
 ):

@@ -16,8 +16,10 @@ from platform_api.orchestration.live_check_lines import (
     ConfluenceSpace,
     JiraNewTicket,
     NotCheckedLine,
+    access_needed,
     line_of,
     lines_json,
+    needed_by,
     write_lines,
 )
 
@@ -308,6 +310,44 @@ def test_confluence_pages_that_cant_be_named_and_other_changes_are_not_checked()
             "change in Confluence.",
         ),
     ]
+
+
+@pytest.mark.parametrize("kind", [CONFLUENCE, f"{CONFLUENCE}Tool"])
+@pytest.mark.parametrize(
+    ("resource", "operation", "needs"),
+    [
+        ("page", "create", "write:page"),
+        ("page", "update", "write:page"),
+        ("page", "append", "write:page"),
+        ("page", "delete", "delete:page"),
+        ("page", "addComment", "write:comment"),
+        ("page", "deleteComment", "delete:comment"),
+        ("page", "addLabels", "write:label"),
+        ("page", "removeLabel", "write:label"),
+        ("attachment", "upload", "write:attachment"),
+        ("attachment", "delete", "delete:attachment"),
+        ("page", "={{ $json.do }}", "write:page"),
+        ("={{ $json.on }}", "get", "write:page"),
+        ("page", "oneN8nAddedSince", "write:page"),
+        ("page", "get", None),
+    ],
+)
+def test_each_change_in_confluence_says_the_access_it_needs(
+    kind: str, resource: str, operation: str, needs: str | None
+):
+    changing = document(block("Do", kind, resource=resource, operation=operation))
+    expected = frozenset() if needs is None else frozenset({f"{needs}:confluence"})
+    assert access_needed(changing).get("Confluence", frozenset()) == expected
+    said = [needed_by(line) for line in write_lines(changing, "Task")]
+    assert said == ([] if needs is None else [expected]), "the live check has a line to stop"
+
+
+def test_the_access_a_line_needs_is_kept_and_an_older_line_says_none():
+    line = NotCheckedLine(("Tidy",), "Confluence", "Not checked.", ("delete:page:confluence",))
+    [kept] = lines_json([line])
+    assert line_of(kept) == line
+    older = {k: v for k, v in kept.items() if k != "needs"}
+    assert line_of(older) == NotCheckedLine(("Tidy",), "Confluence", "Not checked.")
 
 
 def test_every_other_system_says_not_checked():

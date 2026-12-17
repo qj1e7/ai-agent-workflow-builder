@@ -38,6 +38,7 @@ from platform_api.db import Database
 from platform_api.orchestration import CantRun, NeedsAnAnswer, NeedsASetting
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
+from platform_api.orchestration.signed_in_sites import SignedInSite
 from platform_api.orchestration.system_github import FOLLOWS_FOR
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
@@ -688,3 +689,22 @@ async def test_a_version_with_n8n_s_confluence_block_waits_and_names_the_block_t
     checks = await version_checks(places, document, report_of(document), writes=ASK_NOW)
 
     assert cant in (refusal(checks) or "")
+
+
+async def test_deploy_to_live_waits_for_a_confluence_block_on_another_site():
+    """Through version_checks, as each way to live asks (ADR 0071, section 5)."""
+    places = FakePlaces()
+    site = SignedInSite("https://codesparks.atlassian.net", "codesparks.atlassian.net", "site-1")
+    places.systems["Confluence"] = SystemNow("working", "confluence", site=site)
+
+    async def refused_at(address: str) -> str | None:
+        document = react()
+        at = {"__rl": True, "mode": "url", "value": address}
+        parameters = {"resource": "page", "operation": "get", "site": at}
+        kind = {"type": "n8n-nodes-base.confluence", "typeVersion": 1}
+        document["nodes"].append({"name": "Their read", **kind, "parameters": parameters})
+        return refusal(await version_checks(places, document, report_of(document), writes=ASK_NOW))
+
+    said = "“Their read” uses another Confluence site."
+    assert said in (await refused_at("https://another.atlassian.net") or "")
+    assert said not in (await refused_at(site.address) or "")

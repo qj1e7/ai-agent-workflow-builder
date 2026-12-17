@@ -215,6 +215,7 @@ from platform_api.orchestration.live_check_daily import (
     live_check_json,
     live_check_state,
 )
+from platform_api.orchestration.live_check_lines import ADDS_AND_EDITS_PAGES, access_needed
 from platform_api.orchestration.n8n import (
     ChangedInN8n,
     Expected,
@@ -373,6 +374,7 @@ from platform_api.orchestration.schedule_store import (
     held_words,
 )
 from platform_api.orchestration.service import RolesNow, RunDetail
+from platform_api.orchestration.signed_in_sites import SignedInSite, other_sites, picks_a_site
 from platform_api.orchestration.simulation_driver import (
     DIDNT_ANSWER,
     DONT_FIT,
@@ -715,6 +717,11 @@ __all__ = [
     "attach_keys",
     "signs_in_another_way",
     "systems_keyed",
+    "ADDS_AND_EDITS_PAGES",
+    "SignedInSite",
+    "access_needed",
+    "other_sites",
+    "picks_a_site",
     "MadeKey",
     "made_key",
     "name_in_n8n",

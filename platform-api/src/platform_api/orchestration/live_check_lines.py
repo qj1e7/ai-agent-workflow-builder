@@ -27,7 +27,7 @@ Pure."""
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, cast, get_args
 
 from platform_api.jira_format import json_list, json_object
@@ -43,6 +43,8 @@ PROJECT_INPUT: Final = "Jira project"
 MAKE: Final = "CUSTOM.wabMakeApprovedChanges"
 JIRA: Final = "n8n-nodes-base.jira"
 CONFLUENCE: Final = "n8n-nodes-base.confluence"
+CONFLUENCES: Final = frozenset({CONFLUENCE, f"{CONFLUENCE}Tool"})
+"""n8n's own Confluence blocks, the one its agent uses as a tool included."""
 HTTP_REQUEST: Final = "n8n-nodes-base.httpRequest"
 NEW_TICKET: Final = "jira.create_ticket"
 ANY_CUSTOM_FIELD: Final = "customfield_*"
@@ -82,6 +84,21 @@ CONFLUENCE_READS: Final = frozenset(
         ("space", "getMany"),
     }
 )
+ADDS_AND_EDITS_PAGES: Final = "write:page:confluence"
+CONFLUENCE_NEEDS: Final[Mapping[tuple[str, str], str]] = {
+    ("page", "create"): ADDS_AND_EDITS_PAGES,
+    ("page", "update"): ADDS_AND_EDITS_PAGES,
+    ("page", "append"): ADDS_AND_EDITS_PAGES,
+    ("page", "delete"): "delete:page:confluence",
+    ("page", "addComment"): "write:comment:confluence",
+    ("page", "deleteComment"): "delete:comment:confluence",
+    ("page", "addLabels"): "write:label:confluence",
+    ("page", "removeLabel"): "write:label:confluence",
+    ("attachment", "upload"): "write:attachment:confluence",
+    ("attachment", "delete"): "delete:attachment:confluence",
+}
+"""The access Atlassian asks for each change n8n's Confluence block makes, by its docs and the
+scopes n8n's own sign-in asks for (n8n 2.42.6)."""
 PAGE_IN_LINK: Final = re.compile(r"/pages/(?:edit-v2/)?([0-9]{1,20})(?:[/?#]|$)")
 DIGITS: Final = re.compile(r"[0-9]{1,20}")
 SYSTEM_OF: Final[Mapping[str, str]] = {
@@ -135,6 +152,8 @@ class NotCheckedLine:
     blocks: tuple[str, ...]
     system: str
     words: str
+    needs: tuple[str, ...] = ()
+    """The access at the system's provider the change needs, for a system that signs in."""
 
 
 type WriteLine = JiraNewTicket | ConfluencePage | ConfluenceSpace | NotCheckedLine
@@ -173,7 +192,7 @@ def _named(line: WriteLine, blocks: tuple[str, ...]) -> WriteLine:
         case ConfluenceSpace():
             return ConfluenceSpace(blocks, line.space)
         case NotCheckedLine():
-            return NotCheckedLine(blocks, line.system, line.words)
+            return replace(line, blocks=blocks)
 
 
 def _line(block: Block, issue_type: str, made: bool) -> WriteLine | None:
@@ -183,8 +202,11 @@ def _line(block: Block, issue_type: str, made: bool) -> WriteLine | None:
         return _agent(block, issue_type) if made else None
     if block.type == JIRA:
         return _n8n_jira(block)
-    if block.type == CONFLUENCE:
-        return _confluence(block)
+    if block.type in CONFLUENCES:
+        line = _confluence(block)
+        if isinstance(line, NotCheckedLine):
+            return replace(line, needs=tuple(sorted(_needs(block.parameters))))
+        return line
     if block.type == HTTP_REQUEST:
         method = block.parameters.get("method", "GET")
         if isinstance(method, str) and method.upper() in READS:
@@ -305,6 +327,41 @@ def _custom_fields(value: object) -> Iterable[str | None]:
             yield _located(found.get("fieldId"))
 
 
+def access_needed(document: Mapping[str, Any]) -> dict[str, frozenset[str]]:
+    """The access at its provider each change of the document needs, beyond reading, by the system
+    as the workflow report names it. Confluence is the one system that signs in (ADR 0071)."""
+    nodes = [json_object(node) for node in json_list(document.get("nodes"))]
+    needed = [
+        _needs(json_object(node.get("parameters")))
+        for node in nodes
+        if node.get("type") in CONFLUENCES and not node.get("disabled")
+    ]
+    confluence = frozenset[str]().union(*needed)
+    return {"Confluence": confluence} if confluence else {}
+
+
+def needed_by(line: WriteLine) -> frozenset[str]:
+    """The access at its system's provider a write line's change needs, empty for a system that
+    doesn't sign in."""
+    match line:
+        case ConfluencePage() | ConfluenceSpace():
+            return frozenset({ADDS_AND_EDITS_PAGES})
+        case NotCheckedLine(needs=needs):
+            return frozenset(needs)
+        case _:
+            return frozenset()
+
+
+def _needs(parameters: Mapping[str, Any]) -> frozenset[str]:
+    """What one of n8n's Confluence blocks needs beyond reading. One whose change the run picks,
+    or n8n added since, may add or edit a page."""
+    resource = parameters.get("resource", "page")
+    operation = parameters.get("operation", CONFLUENCE_DEFAULTS.get(str(resource)))
+    if (resource, operation) in CONFLUENCE_READS:
+        return frozenset()
+    return frozenset({CONFLUENCE_NEEDS.get((str(resource), str(operation)), ADDS_AND_EDITS_PAGES)})
+
+
 def changes_confluence(block: Mapping[str, Any]) -> bool | None:
     """Whether a block that called Confluence changes something as it is written: n8n's own by its
     operation, and HTTP Request by its method. None for any other block, or when the run picks
@@ -317,7 +374,7 @@ def changes_confluence(block: Mapping[str, Any]) -> bool | None:
         if not isinstance(method, str) or _expression(method):
             return None
         return method.upper() not in READS
-    if block.get("type") != CONFLUENCE:
+    if block.get("type") not in CONFLUENCES:
         return None
     resource = parameters.get("resource", "page")
     if not isinstance(resource, str) or _expression(resource):
@@ -441,7 +498,8 @@ def line_json(line: WriteLine) -> dict[str, Any]:
         case ConfluenceSpace():
             return {"kind": "confluence_space", **kept, "space": line.space}
         case NotCheckedLine():
-            return {"kind": "not_checked", **kept, "words": line.words}
+            needs = {"needs": list(line.needs)} if line.needs else {}
+            return {"kind": "not_checked", **kept, "words": line.words, **needs}
 
 
 def line_of(kept: Mapping[str, Any]) -> WriteLine:
@@ -465,7 +523,12 @@ def line_of(kept: Mapping[str, Any]) -> WriteLine:
         case "confluence_space":
             return ConfluenceSpace(blocks, _text(kept.get("space")))
         case "not_checked":
-            return NotCheckedLine(blocks, _text(kept.get("system")), _text(kept.get("words")))
+            return NotCheckedLine(
+                blocks,
+                _text(kept.get("system")),
+                _text(kept.get("words")),
+                tuple(_texts(kept.get("needs", []))),
+            )
         case other:
             raise ValueError(f"no write line of kind {other!r}")
 

@@ -21,10 +21,11 @@ from platform_api.builder.deploys import (
     tell_words,
 )
 from platform_api.builder.layout import lay_out
+from platform_api.builder.live_uses import DeployUses
 from platform_api.builder.sweep import what_moved
-from platform_api.builder.tell_records import DeployTellRecords, would_pause_at
+from platform_api.builder.tell_records import DeployTellRecords
 from platform_api.db import Database, json
-from platform_api.orchestration import FlowMark, TellFlowConnected
+from platform_api.orchestration import ADDS_AND_EDITS_PAGES, FlowMark, TellFlowConnected
 from platform_api.shared import TEAM_TIME_ZONE, UserId
 from tests.conftest import PostgresUrls
 from tests.test_deploys import _deployed
@@ -121,6 +122,10 @@ def _tell_deployed(
     conn: psycopg.Connection[Any], use_case_id: str, places: list[dict[str, Any]], pressed: datetime
 ) -> None:
     _deployed(conn, use_case_id, lay_out(RELEASE_CHECK))
+    conn.execute(
+        "UPDATE builder.use_case_versions SET name = %s WHERE use_case_id = %s",
+        (use_case_id, use_case_id),
+    )
     conn.execute(
         "UPDATE builder.deploys SET systems = %s, pressed_at = %s WHERE use_case_id = %s",
         (json(places), pressed, use_case_id),
@@ -259,8 +264,10 @@ async def test_a_different_flow_would_pause_each_live_workflow_that_goes_by_anot
     records = DeployTellRecords(db)
     await records.note_first([connected(A, AT + timedelta(hours=1))])
 
-    assert await records.would_pause(A) == 0, "the same flow again pauses nothing"
-    assert await records.would_pause(B) == 2, "uc_a and uc_none go by flow A, uc_later by the next"
+    assert await records.would_pause(A) == [], "the same flow again pauses nothing"
+    assert await records.would_pause(B) == ["uc_a", "uc_none"], (
+        "uc_a and uc_none go by flow A, uc_later by the next"
+    )
 
 
 async def test_a_system_moved_to_another_account_would_pause_each_live_workflow_that_names_it(
@@ -276,8 +283,24 @@ async def test_a_system_moved_to_another_account_would_pause_each_live_workflow_
             place = {"system": system, "address": site, "account": account}
             _tell_deployed(conn, id_, [place], AT)
 
-    assert await would_pause_at(db, SystemPlace("Confluence", site, "bot-1")) == 1
-    assert await would_pause_at(db, SystemPlace("Confluence", site, "bot-3")) == 2
+    uses = DeployUses(db)
+    assert await uses.using("Confluence") == ["uc_one", "uc_two"]
+    assert await uses.using("Slack") == []
+    assert await uses.would_pause("Confluence", site, "bot-1", None) == ["uc_two"]
+    assert await uses.would_pause("Confluence", site, "bot-3", None) == ["uc_one", "uc_two"]
+
+
+async def test_a_sign_in_that_can_do_less_would_pause_only_the_workflows_that_need_more(
+    db: Database, postgres: PostgresUrls
+):
+    place = {"system": "Confluence", "address": "https://x.atlassian.net", "account": "bot"}
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _tell_deployed(conn, "uc_reads", [place], AT)
+        _tell_deployed(conn, "uc_changes", [{**place, "needs": [ADDS_AND_EDITS_PAGES]}], AT)
+    uses = DeployUses(db)
+    same = ("Confluence", place["address"], place["account"])
+    assert await uses.would_pause(*same, frozenset({ADDS_AND_EDITS_PAGES})) == []
+    assert await uses.would_pause(*same, frozenset({"read:page:confluence"})) == ["uc_changes"]
 
 
 def test_whoever_connected_the_flow_a_record_that_named_none_goes_by_is_a_party():

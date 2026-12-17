@@ -3,6 +3,7 @@ guard refuses. A stand-in answers for Atlassian."""
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
@@ -17,9 +18,11 @@ from platform_api.orchestration import sign_in_attempts, sign_in_http, sign_ins
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.sign_in_attempts import CANT_USE, SignInAttempts
+from platform_api.orchestration.system_keys import SystemRow
 from platform_api.orchestration.systems_history import read_systems_line
 from platform_api.shared import Role
 from tests.fake_atlassian import ACCOUNT, API, CLOUD_ID, SIGN_IN, FakeAtlassian
+from tests.test_lent_tokens import time_passes
 from tests.test_system_keys import Lab, sk
 
 __all__ = ["sk"]
@@ -61,13 +64,16 @@ class Signing:
         assert answer.status_code == 200, answer.text
         return answer.json()["address"]
 
-    async def agreed(self, **who: Any) -> dict[str, str]:
+    async def agreed(self, access: str | None = None, **who: Any) -> dict[str, str]:
         """What the browser brings back once the person agreed."""
-        state, code = self.atlassian.agreed(await self.start(**who))
+        picked = {} if access is None else {"access": access}
+        started = await self.post("start", {"address": SITE, **picked}, **who)
+        assert started.status_code == 200, started.text
+        state, code = self.atlassian.agreed(started.json()["address"])
         return {"state": state, "code": code}
 
-    async def connected(self) -> None:
-        answer = await self.post("finish", await self.agreed())
+    async def connected(self, access: str | None = None) -> None:
+        answer = await self.post("finish", await self.agreed(access))
         assert answer.status_code == 200, answer.text
 
     async def rows(self, table: str) -> list[dict[str, Any]]:
@@ -79,22 +85,44 @@ class Signing:
         async with self.sk.db.transaction("orchestration") as uow:
             await uow.conn.execute(f"UPDATE orchestration.sign_in_attempts SET {setting}")  # pyright: ignore
 
+    async def systems(self) -> tuple[SystemRow, ...]:
+        return (await self.sk.systems.view()).added
+
     def in_n8n(self) -> Any:
         [key] = self.sk.n8n.credentials.values()
         return key["data"]["oauthTokenData"]["access_token"]
 
 
-def attempts_for(sk: Lab, *, offered: bool = True) -> tuple[SignInAttempts, list[Any]]:
-    asked: list[tuple[str, str, str]] = []
+class Uses:
+    """Two live workflows use Confluence as the first account and change pages there. Each place
+    that would pause them is kept."""
 
-    async def would_pause(said: str, address: str, account: str) -> int:
-        asked.append((said, address, account))
-        return 2
+    def __init__(self, pauses: Sequence[str] = ("Release notes", "Weekly summary")) -> None:
+        self.asked: list[Any] = []
+        self.pauses = list(pauses)
+        self.change = False
 
+    async def using(self, said: str) -> list[str]:
+        return self.pauses
+
+    async def would_pause(
+        self, said: str, address: str | None, account: str | None, gives: frozenset[str] | None
+    ) -> list[str]:
+        less = self.change and gives is not None and sign_ins.CHANGES not in gives
+        if (address, account) == (SITE, ACCOUNT["accountId"]) and not less:
+            return []
+        self.asked.append((said, address, account))
+        return self.pauses
+
+
+def attempts_for(
+    sk: Lab, *, offered: bool = True, uses: Uses | None = None
+) -> tuple[SignInAttempts, list[Any]]:
+    uses = uses or Uses()
     box = KeyBox("a-test-sealing-secret")
     people = People(sk.db)
-    made = SignInAttempts(sk.db, sk.keys, box, people, f"{OURS}/", would_pause, offered=offered)
-    return made, asked
+    made = SignInAttempts(sk.db, sk.keys, box, people, f"{OURS}/", uses, offered=offered)
+    return made, uses.asked
 
 
 @pytest.fixture
@@ -139,11 +167,7 @@ async def test_the_platform_offers_it_after_the_service_account_and_says_what_wa
     si: Signing,
 ):
     box, people = KeyBox("a-test-sealing-secret"), People(si.sk.db)
-
-    async def would_pause(*_: str) -> int:
-        return 0
-
-    as_wired = SignInAttempts(si.sk.db, si.sk.keys, box, people, OURS, would_pause)
+    as_wired = SignInAttempts(si.sk.db, si.sk.keys, box, people, OURS, Uses())
     si.sk.app.state.sign_in_attempts = as_wired
     form = await si.sk.call("alice", "GET", "/api/v1/settings/systems/confluence/form")
     account, person, _ = form.json()["ways"]
@@ -376,7 +400,8 @@ async def test_another_account_asks_first_and_only_a_yes_moves_it(si: Signing):
             "account": "Support bot",
             "was_address": SITE,
             "was_account": "Workflow builder",
-            "pauses": 2,
+            "less": None,
+            "pauses": ["Release notes", "Weekly summary"],
         },
     }
     assert si.asked_pauses == [("Confluence", SITE, OTHER["accountId"])]
@@ -528,17 +553,98 @@ async def test_the_app_comes_first(si: Signing):
         assert (await si.set_app(**pair)).status_code == 422
 
 
-# Less access
+# Read, or Read and change
 
 
-async def test_a_sign_in_that_can_do_less_never_takes_the_place_of_one_that_changes_pages(
-    si: Signing,
-):
+def scope_asked(started: httpx.Response) -> set[str]:
+    return set(parse_qs(urlsplit(started.json()["address"]).query)["scope"][0].split())
+
+
+async def test_the_platform_asks_atlassian_for_no_more_than_the_admin_picked(si: Signing):
+    asked = {
+        access: scope_asked(await si.post("start", {"address": SITE, **access_in}))
+        for access, access_in in {
+            None: {},
+            "read": {"access": "read"},
+            "read_and_change": {"access": "read_and_change"},
+        }.items()
+    }
+    read = {*sign_ins.READS, "offline_access"}
+    assert asked == {None: read, "read": read, "read_and_change": {*read, sign_ins.CHANGES}}
+    assert (await si.post("start", {"address": SITE, "access": "all"})).status_code == 422
+
+
+async def test_access_the_admin_didnt_pick_counts_for_nothing_however_often_it_renews(si: Signing):
     si.atlassian.scopes += f" {sign_ins.CHANGES}"
-    await si.connected()
+    await si.connected("read")
+    assert sign_ins.CHANGES not in (await si.rows("system_sign_ins"))[0]["scopes"]
+    row = await si.sk.row("confluence")
+    assert row is not None and row["changes"] == []
+    assert "which no workflow may use" in row["state_words"]
+
+    await time_passes(si.sk.db, timedelta(minutes=31))
+    await si.sk.keys.sweep()
+    assert sign_ins.CHANGES not in (await si.rows("system_sign_ins"))[0]["scopes"]
+    assert not any(row.gives and sign_ins.CHANGES in row.gives for row in await si.systems())
+
+
+async def test_read_and_change_that_atlassian_didnt_give_is_refused(si: Signing):
+    answer = await si.post("finish", await si.agreed("read_and_change"))
+    assert answer.status_code == 422
+    assert sign_ins.CHANGES in answer.json()["detail"]
+    assert await si.sk.row("confluence") is None
+
+
+async def test_the_form_starts_at_what_the_sign_in_in_use_may_do(si: Signing):
+    async def starts_at_change() -> bool:
+        form = await si.sk.call("alice", "GET", "/api/v1/settings/systems/confluence/form")
+        return form.json()["ways"][1]["signs_in"]["may_change"]
+
+    assert not await starts_at_change()
+    si.atlassian.scopes += f" {sign_ins.CHANGES}"
+    await si.connected("read")
+    assert not await starts_at_change()
+    await si.connected("read_and_change")
+    assert await starts_at_change()
+
+
+async def test_going_down_to_read_asks_first_and_names_the_workflows_it_pauses(si: Signing):
+    uses = Uses()
+    uses.change = True
+    si.sk.app.state.sign_in_attempts, _ = attempts_for(si.sk, uses=uses)
+    si.atlassian.scopes += f" {sign_ins.CHANGES}"
+    await si.connected("read_and_change")
     held = si.in_n8n()
-    si.atlassian.scopes = si.atlassian.scopes.removesuffix(f" {sign_ins.CHANGES}")
-    answer = await si.post("finish", await si.agreed())
-    assert (answer.status_code, answer.json()["detail"]) == (422, sign_ins.LESS_ACCESS)
+
+    body = await si.agreed("read")
+    moves = (await si.post("finish", body)).json()["moves"]
+    assert (moves["account"], moves["was_account"]) == ("Workflow builder", "Workflow builder")
+    assert moves["less"] == "read pages and spaces"
+    assert moves["pauses"] == ["Release notes", "Weekly summary"]
     assert si.in_n8n() == held
-    assert await si.rows("sign_in_attempts") == []
+    assert sign_ins.CHANGES in (await si.rows("system_sign_ins"))[0]["scopes"]
+
+    assert (await si.post("move", {"state": body["state"]})).json()["moves"] is None
+    assert sign_ins.CHANGES not in (await si.rows("system_sign_ins"))[0]["scopes"]
+    assert si.in_n8n() == si.atlassian.tokens[-1]
+
+
+async def test_another_account_is_asked_about_also_when_it_pauses_nothing(si: Signing):
+    si.sk.app.state.sign_in_attempts, _ = attempts_for(si.sk, uses=Uses(()))
+    await si.connected()
+    si.atlassian.account = OTHER
+    moves = (await si.post("finish", await si.agreed())).json()["moves"]
+    assert (moves["account"], moves["pauses"]) == ("Support bot", [])
+
+
+async def test_a_yes_is_asked_again_when_another_workflow_went_live_meanwhile(si: Signing):
+    uses = Uses()
+    si.sk.app.state.sign_in_attempts, _ = attempts_for(si.sk, uses=uses)
+    await si.connected()
+    si.atlassian.account = OTHER
+    body = await si.agreed()
+    assert (await si.post("finish", body)).json()["moves"] is not None
+    uses.pauses = [*uses.pauses, "Went live meanwhile"]
+    again = (await si.post("move", {"state": body["state"]})).json()["moves"]
+    assert again["pauses"] == uses.pauses
+    assert (await si.post("move", {"state": body["state"]})).json()["moves"] is None

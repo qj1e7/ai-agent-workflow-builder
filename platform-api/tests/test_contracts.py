@@ -409,6 +409,8 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/system.form.confluence.json": TypeAdapter(SystemFormOut),
     "settings/system.form.confluence-signing-in.json": TypeAdapter(SystemFormOut),
     "settings/sign-in.moves.json": TypeAdapter(FinishedOut),
+    "settings/sign-in.less.json": TypeAdapter(FinishedOut),
+    "settings/system.saved.asks.json": TypeAdapter(SystemSavedOut),
     "settings/system.form.sheets.json": TypeAdapter(SystemFormOut),
     "settings/system.form.pagerduty.json": TypeAdapter(SystemFormOut),
     "settings/system.in.json": TypeAdapter(SystemIn),

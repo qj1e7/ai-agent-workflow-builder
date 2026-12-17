@@ -62,7 +62,8 @@
         "name": "Atlassian",
         "returns_to": "http://localhost:8080/connect/atlassian",
         "app_set_by": "Alice",
-        "app_set_at": "2026-11-02T06:02:00Z"
+        "app_set_at": "2026-11-02T06:02:00Z",
+        "may_change": false
       }
     },
     {
@@ -129,5 +130,6 @@
       ],
       "signs_in": null
     }
-  ]
+  ],
+  "used_by": []
 }

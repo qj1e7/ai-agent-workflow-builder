@@ -5469,7 +5469,7 @@ const cfAppHTML = (c) => `<div class="cf-app" role="group" aria-labelledby="cfAp
 /* The live workflows a change to a system's key touches, from their deploy records (#514, 18 Dec 2026). Nothing shows when there are none. */
 const USED_BY = { confluence: ['Release notes page', 'Weekly support summary'], jira: ['React release check'], gitlab: ['Quarterly access review'] };
 const liveList = (names) => `<ul class="small muted">${names.map((n) => `<li>${nw(n)}</li>`).join('')}</ul>`;
-const usedBy = (id) => (CONN[id] && USED_BY[id] ? `<div class="cf-app" role="group" aria-label="Live workflows that use ${CAT[id].name}"><p><b>${nw(`Live workflows that use ${CAT[id].name}`)}</b><span class="s">${nw('The same address and account: they use the new key. Another one: they pause until each is deployed again.')}</span></p>${liveList(USED_BY[id])}</div>` : '');
+const usedBy = (id) => (CONN[id] && USED_BY[id] ? `<div class="cf-app" role="group" aria-label="Live workflows that use ${CAT[id].name}"><p><b>${nw(`Live workflows that use ${CAT[id].name}`)}</b><span class="s">${nw('With the same address and account, they use the new key. With another, they pause until each is deployed again.')}</span></p>${liveList(USED_BY[id])}</div>` : '');
 /* Signing in happens in a new tab at Atlassian. This tab waits, and tests by itself once the person has agreed. */
 function cfSignHTML(c) {
   if (!ATAPP || c.app) return cfAppHTML(c);

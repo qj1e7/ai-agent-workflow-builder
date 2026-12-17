@@ -1,0 +1,15 @@
+{
+  "system": null,
+  "test": null,
+  "moves": {
+    "address": "https://jira.codesparks.example",
+    "account": "svc-workflows",
+    "was_address": "https://jira.codesparks.example",
+    "was_account": "ops",
+    "less": null,
+    "pauses": [
+      "React release check"
+    ]
+  },
+  "yes": "a-made-up-mark"
+}

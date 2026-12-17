@@ -593,6 +593,7 @@ def _moved(was: SystemPlace, now: SystemPlace) -> MovedSystemView:
             was_account=None,
             address=tell_words(now),
             account=None,
+            less_access=False,
         )
     was_account, account = was.account_said, now.account_said
     if was_account == account and was.account != now.account:
@@ -604,6 +605,7 @@ def _moved(was: SystemPlace, now: SystemPlace) -> MovedSystemView:
         was_account=was_account,
         address=now.address,
         account=account,
+        less_access=was == now,
     )
 
 

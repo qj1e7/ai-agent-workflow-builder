@@ -23,8 +23,8 @@ from platform_api.builder.risk_since import (
     read_version,
     risk_since,
 )
-from platform_api.builder.sweep import moved_systems
-from platform_api.orchestration import RanWith, WorkflowPlan, risks_of_blocks
+from platform_api.builder.sweep import moved_systems, moved_words
+from platform_api.orchestration import ADDS_AND_EDITS_PAGES, RanWith, WorkflowPlan, risks_of_blocks
 from platform_api.orchestration.live_check_run_start import RunStartChecks
 from platform_api.orchestration.n8n_calls import Publisher, RanVersion, Refused
 from platform_api.orchestration.people_store import People
@@ -33,7 +33,7 @@ from platform_api.orchestration.since_it_worked import SinceItWorked
 from platform_api.shared import UserId
 from platform_api.wiring import SystemsHeld
 from tests import test_n8n_calls
-from tests.fake_atlassian import FakeAtlassian, a_site
+from tests.fake_atlassian import READ, FakeAtlassian, a_site
 from tests.held_connections import tracked
 from tests.practice import PracticeKit
 from tests.support import LOCAL_ENV
@@ -68,7 +68,7 @@ async def sk(lab: DraftLab) -> AsyncIterator[Lab]:
         yield Lab(lab.db, n8n, keys, systems, client, app, outside)
 
 
-def reads_confluence() -> WorkflowPlan:
+def reads_confluence(then_changes: bool = False) -> WorkflowPlan:
     """The release check, with n8n's own Confluence block after its read."""
     plan = release_check().model_dump()
     page = {"__rl": True, "mode": "id", "value": "4821"}
@@ -83,15 +83,19 @@ def reads_confluence() -> WorkflowPlan:
         )
     )
     plan["wires"].append(wire("Read new releases", "Read the page"))
+    if then_changes:
+        adds = {"resource": "page", "operation": "append", "page": page}
+        plan["blocks"].append(block("Change the page", "n8n-nodes-base.confluence", 1, **adds))
+        plan["wires"].append(wire("Read the page", "Change the page"))
     return WorkflowPlan.model_validate(plan)
 
 
-async def deployed(lab: DraftLab, sk: Lab) -> Deploy:
+async def deployed(lab: DraftLab, sk: Lab, then_changes: bool = False) -> Deploy:
     """Deployed to live with the systems as Settings, Systems holds them, by a press and a yes."""
     assert lab.deploys is not None
     lab.deploys._systems = SystemsHeld(sk.systems, HELD)  # pyright: ignore[reportPrivateUsage]
     lab.facts.keys = dict(await sk.keys.made())
-    lab.drafter.answers = [drafted(reads_confluence())]
+    lab.drafter.answers = [drafted(reads_confluence(then_changes))]
     after = await lab.deployed(await lab.start())
     assert after["state"] == "deployed", after
     record = await lab.deploys.get(after["deploy"]["deploy_id"])
@@ -180,6 +184,56 @@ async def test_another_site_or_account_pauses_a_workflow_with_n8n_s_block(
     assert await runs(lab, sk, record)
     await saved(sk, {**atlassian.fields, "address": "https://another.atlassian.net"})
     assert await moved(sk, record) == ["Confluence"] and not await runs(lab, sk, record)
+
+
+@pytest.mark.parametrize("then_changes", [True, False])
+async def test_going_down_to_read_pauses_only_a_workflow_that_changes_confluence(
+    sk: Lab, atlassian: FakeAtlassian, lab: DraftLab, then_changes: bool
+):
+    atlassian.scopes = f"{READ} {ADDS_AND_EDITS_PAGES}"
+    await saved(sk, atlassian.fields)
+    record = await deployed(lab, sk, then_changes)
+    assert record.described is not None
+    [place] = [p for p in record.described.systems if p.system == "Confluence"]
+    assert place.needs == ({ADDS_AND_EDITS_PAGES} if then_changes else frozenset())
+    sites = [
+        n["parameters"]["site"]["value"]
+        for n in lab.n8n.saved[0]["nodes"]
+        if n["type"] == "n8n-nodes-base.confluence"
+    ]
+    assert sites == [SITE] * (1 + then_changes), "Deploy to live writes the one site in"
+    assert await moved(sk, record) == [] and await runs(lab, sk, record)
+
+    atlassian.scopes = READ
+    await saved(sk, atlassian.fields)
+    held = await SystemsHeld(sk.systems, HELD).held()
+    if then_changes:
+        assert await moved(sk, record) == ["Confluence"] and not await runs(lab, sk, record)
+        less = "Confluence’s sign-in can do less now than this workflow needs."
+        assert moved_words(record.described, held) == less
+    else:
+        assert await moved(sk, record) == [] and await runs(lab, sk, record)
+
+
+async def test_a_record_from_before_access_was_kept_needs_it_from_its_write_lines(
+    sk: Lab, atlassian: FakeAtlassian, lab: DraftLab
+):
+    atlassian.scopes = f"{READ} {ADDS_AND_EDITS_PAGES}"
+    await saved(sk, atlassian.fields)
+    record = await deployed(lab, sk, then_changes=True)
+    assert lab.deploys is not None
+    async with lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET systems = (SELECT jsonb_agg(s - 'needs')"
+            " FROM jsonb_array_elements(systems) s),"
+            """ live_lines = '[{"kind": "confluence_page", "system": "Confluence",'
+            ' "blocks": ["Change the page"], "page": "4821"}]'"""
+        )
+    older = await lab.deploys.get(record.deploy_id)
+    assert older is not None
+    atlassian.scopes = READ
+    await saved(sk, atlassian.fields)
+    assert await moved(sk, older) == ["Confluence"] and not await runs(lab, sk, older)
 
 
 async def confluence_s_risk(lab: DraftLab, sk: Lab, approved: Deploy) -> list[Was]:

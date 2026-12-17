@@ -218,7 +218,10 @@ class KeyPlaces:
         for row in rows:
             state = "not_working" if row.state == "not_working" else "working"
             found[row.system.said] = SystemNow(
-                state, row.system.id, _n8n_cant(row.system) if row.ours_only else None
+                state,
+                row.system.id,
+                _n8n_cant(row.system) if row.ours_only else None,
+                row.site,
             )
         added = {row.system.said for row in rows}
         for name, place in (await self.held()).items():

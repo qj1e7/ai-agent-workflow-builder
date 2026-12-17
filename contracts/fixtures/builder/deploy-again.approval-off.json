@@ -24,7 +24,8 @@
       "was_address": "https://acme.atlassian.net",
       "was_account": "ops@acme.test",
       "address": "https://acme-new.atlassian.net",
-      "account": "ops@acme.test"
+      "account": "ops@acme.test",
+      "less_access": false
     }
   ],
   "deploy": null,
