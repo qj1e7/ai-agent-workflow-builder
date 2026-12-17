@@ -43,6 +43,7 @@ from platform_api.builder.workflow_report import (
 )
 from platform_api.db import Connection, Database, UnitOfWork, json
 from platform_api.orchestration import (
+    NOT_RECORDED,
     RETRY_POLICY,
     TYPE_OF,
     ApprovalChoice,
@@ -55,6 +56,7 @@ from platform_api.orchestration import (
     DeployApprovals,
     DeployAsk,
     Ended,
+    Kept,
     Linked,
     LiveCheckRow,
     RanWith,
@@ -359,6 +361,10 @@ class Deploy:
     risk: Risk | None = None
     """The version's level and why, as code worked it out then (ADR 0070, section 6). A record
     from before the three choices has one only when it was high. None for any other."""
+    last_approved: Kept[str | None] = NOT_RECORDED
+    """The deploy of the workflow's last approved version, as the press found it (ADR 0074,
+    section 1), which nothing changes later. None when no version was approved before. Not
+    recorded for a press from before it was kept, and for a carried record, which asks nobody."""
 
 
 @dataclass(frozen=True)
@@ -707,7 +713,8 @@ class Deploys:
                 lines = (
                     None if self._writes is None else self._writes.write_lines(pressing.document)
                 )
-                await _insert(uow, deploy_id, pressing, person, described, lines, needs)
+                before = await last_approved(uow.conn, pressing.use_case_id)
+                await _insert(uow, deploy_id, pressing, person, described, lines, needs, before)
             elif going.gave_up or going.held_for_a_press:
                 await _again(uow.conn, going, person.user_id, uow.now)
         self.nudge()
@@ -1560,6 +1567,34 @@ async def counted_before(conn: Connection, deploy: Deploy) -> Deploy | None:
     return None if row is None else _deploy(row)
 
 
+def approved_and_live(deploy: Deploy) -> bool:
+    """Every Approver the deploy was sent to said yes, and it went live (ADR 0074, section 1). A
+    carried record keeps its source's approval, and nobody approved what it changed, so it is
+    never one."""
+    return (
+        deploy.state == "on"
+        and deploy.approval == "asked"
+        and len(deploy.approvers) >= (deploy.needs or 1)
+    )
+
+
+async def last_approved(conn: Connection, use_case_id: str) -> Deploy | None:
+    """The deploy of the workflow's last approved version: of those an Approver approved and that
+    went live, the one whose last yes came latest, never the highest version number. A record
+    from before Deploy to live keeps no time for its yes, so its version's time stands in."""
+    rows = await (
+        await conn.execute(
+            "SELECT d.* FROM builder.deploys d LEFT JOIN LATERAL ("
+            " SELECT max(s.at) AS at FROM builder.deploy_steps s"
+            " WHERE s.deploy_id = d.deploy_id AND s.state = 'approved') yes ON true"
+            " WHERE d.use_case_id = %s AND d.state = 'on'"
+            " ORDER BY coalesce(yes.at, d.pressed_at) DESC, d.pressed_at DESC, d.deploy_id DESC",
+            (use_case_id,),
+        )
+    ).fetchall()
+    return next((d for d in map(_deploy, rows) if approved_and_live(d)), None)
+
+
 _LIVE: Final = """
     SELECT DISTINCT ON (use_case_id) * FROM builder.deploys
     WHERE use_case_id = ANY(%s) AND state IN ('on', 'carried')
@@ -2215,6 +2250,7 @@ async def _insert(
     described: Described,
     live_lines: Sequence[LiveLine] | None,
     needs: Needs,
+    before: Deploy | None,
 ) -> None:
     off = needs.off
     state: DeployState = (
@@ -2228,8 +2264,9 @@ async def _insert(
         "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, revision,"
         " digest, state, pressed_by, pressed_at, approval, approval_off_by,"
         " approval_off_at, systems, writes, asks, next_at, live_lines, needs, choice, level,"
-        " reasons)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        " reasons, last_approved, last_approved_kept)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+        " %s, true)",
         (
             deploy_id,
             pressing.use_case_id,
@@ -2251,6 +2288,7 @@ async def _insert(
             needs.choice,
             needs.risk.level,
             json(reasons_json(needs.risk.reasons)),
+            None if before is None else before.deploy_id,
         ),
     )
     await _log(uow.conn, deploy_id, "pressed", person.user_id, uow.now)
@@ -2492,6 +2530,7 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
             row["level"],
             tuple(Reason(r["because"], r["about"]) for r in row["reasons"] or ()),
         ),
+        last_approved=row["last_approved"] if row["last_approved_kept"] else NOT_RECORDED,
     )
 
 

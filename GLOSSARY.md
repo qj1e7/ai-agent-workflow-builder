@@ -108,7 +108,7 @@ A version of a workflow that went live through Deploy to live, or that one of th
 _Avoid_: Approved version (approval may be off), live version, stored version
 
 **Last approved version**:
-The version of a workflow with the latest yes, of those that an Approver approved and that went live. After an approved roll back it is what was rolled back to, not the highest number. A request to deploy the workflow again is read against it. A version that went live while approval was off, or with nobody needed, is never it (ADR 0074, proposed, not built yet).
+The version of a workflow with the latest yes, of those that an Approver approved and that went live. After an approved roll back it is what was rolled back to, not the highest number. Each request to deploy the workflow again keeps which one it was when somebody pressed Deploy to live, and its approval page links to that approval. A version that went live while approval was off, or with nobody needed, is never it (ADR 0074).
 _Avoid_: Version in use (it may never have had an Approver), live version, last draft
 
 **Deploy approval**:
