@@ -3060,6 +3060,13 @@
           "title": "Fixes",
           "type": "integer"
         },
+        "live_checks": {
+          "default": 0,
+          "description": "Live workflows whose write the daily live check found no longer fits.",
+          "minimum": 0,
+          "title": "Live Checks",
+          "type": "integer"
+        },
         "questions": {
           "description": "Questions Approvers asked the person on requests waiting for approval.",
           "minimum": 0,
@@ -3069,6 +3076,13 @@
         "replies": {
           "minimum": 0,
           "title": "Replies",
+          "type": "integer"
+        },
+        "repositories_moved": {
+          "default": 0,
+          "description": "Workflows that read a GitHub repository that moved since it was approved.",
+          "minimum": 0,
+          "title": "Repositories Moved",
           "type": "integer"
         },
         "setups": {
@@ -3087,6 +3101,13 @@
           "description": "The count Home shows under Needs you, the sum of the counts above.",
           "minimum": 0,
           "title": "Total",
+          "type": "integer"
+        },
+        "unanswered": {
+          "default": 0,
+          "description": "The person's own requests that ended with no answer.",
+          "minimum": 0,
+          "title": "Unanswered",
           "type": "integer"
         }
       },
