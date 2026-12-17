@@ -696,6 +696,7 @@ class PlatformKeys:
         if self._api is None or self._vault is None:
             return CANT_KEEP_SIGN_IN
         agreed: Moves | None = None
+        taken_out: str | None = None
         try:
             async with self._holding() as held:
                 # A test of the sign-in in use may tell its account meanwhile, without the key
@@ -705,17 +706,38 @@ class PlatformKeys:
                     if not isinstance(kept, Moves):
                         break
                     if may_move is not None and not await may_move(kept):
-                        return kept
+                        break
+                    if kept.was is not None:
+                        taken_out = await self._take_out(held, signing.system)
                     agreed = kept
                 else:
-                    return TryLater(NOTHING_CHANGED)
-                if kept is None:
-                    return None
-                await self._lend_now(held, kept)
+                    kept = TryLater(NOTHING_CHANGED)
+                if (lends := kept if isinstance(kept, str) else taken_out) is not None:
+                    await self._lend_now(held, lends)
+                if not isinstance(kept, str):
+                    return kept
         except LockLost:
+            return TryLater(NOTHING_CHANGED)
+        except (N8nError, httpx.HTTPError) as error:
+            log.warning("n8n kept %s's key from before: %s", signing.name, answered(error))
             return TryLater(NOTHING_CHANGED)
         log.info("an Admin connected %s %s", signing.name, way_of(signed.who).said)
         return Passed(signed.found.words, signed.found.account)
+
+    async def _take_out(self, held: _Held, system: str) -> str | None:
+        """Takes a key out of n8n before another place, account or less access is saved, so no save
+        says it is done while n8n can still use the old one. The next lend or sweep puts back what
+        the platform holds then."""
+        async with self._db.connection("orchestration") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT id FROM orchestration.system_keys WHERE system = %s", (system,)
+                )
+            ).fetchone()
+        if row is None:
+            return None
+        await held.delete_credential(row["id"])
+        return row["id"]
 
     async def _lend_now(self, held: _Held, key: str) -> None:
         """Lends a sign-in just saved its token, so n8n needn't wait for the next sweep."""

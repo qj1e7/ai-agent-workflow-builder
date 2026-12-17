@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Final, cast
 
 from platform_api.orchestration.node_classes import On
-from platform_api.orchestration.signed_in_sites import site_set
+from platform_api.orchestration.signed_in_sites import site_by_us, site_set
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     CONFLUENCE_CLOUD,
@@ -228,7 +228,7 @@ def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dic
         if key.site is not None and site_set(parameters) is None:
             # n8n takes a block with no Site to the one site its key reaches, and stops when there
             # are more. Written out, it is the site on the card (`signed_in_sites`).
-            parameters["site"] = {"__rl": True, "mode": "url", "value": key.site}
+            parameters["site"] = site_by_us(key.site)
     return attached
 
 

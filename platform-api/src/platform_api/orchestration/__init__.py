@@ -374,7 +374,12 @@ from platform_api.orchestration.schedule_store import (
     held_words,
 )
 from platform_api.orchestration.service import RolesNow, RunDetail
-from platform_api.orchestration.signed_in_sites import SignedInSite, other_sites, picks_a_site
+from platform_api.orchestration.signed_in_sites import (
+    SignedInSite,
+    other_sites,
+    picks_a_site,
+    sites_we_set,
+)
 from platform_api.orchestration.simulation_driver import (
     DIDNT_ANSWER,
     DONT_FIT,
@@ -722,6 +727,7 @@ __all__ = [
     "access_needed",
     "other_sites",
     "picks_a_site",
+    "sites_we_set",
     "MadeKey",
     "made_key",
     "name_in_n8n",

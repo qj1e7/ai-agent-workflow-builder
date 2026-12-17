@@ -295,7 +295,7 @@ async def test_a_sign_in_that_can_do_less_would_pause_only_the_workflows_that_ne
 ):
     place = {"system": "Confluence", "address": "https://x.atlassian.net", "account": "bot"}
     with psycopg.connect(postgres.owner, autocommit=True) as conn:
-        _tell_deployed(conn, "uc_reads", [place], AT)
+        _tell_deployed(conn, "uc_reads", [{**place, "needs": []}], AT)
         _tell_deployed(conn, "uc_changes", [{**place, "needs": [ADDS_AND_EDITS_PAGES]}], AT)
     uses = DeployUses(db)
     same = ("Confluence", place["address"], place["account"])

@@ -59,6 +59,9 @@ OTHER_CONFLUENCE_CHANGE: Final = (
     "Not checked. Only a page update or a new page is checked, and “{block}” makes another "
     "change in Confluence."
 )
+MAY_CHANGE_CONFLUENCE: Final = (
+    "Not checked. “{block}” calls Confluence itself, and may change something there."
+)
 OTHER_SYSTEM: Final = (
     "Not checked. Only Jira and Confluence are checked, and “{block}” may write to {system}."
 )
