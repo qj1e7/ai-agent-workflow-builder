@@ -215,7 +215,8 @@ for (const phone of [false, true]) {
     await expect(part(page, 'What the run read'), 'each field’s own name is a key press away, under its label (principle 11)').toContainText(/Software id\s*software_id\s*sw_\w+/)
     await part(page, 'What the run read').getByRole('button', { name: 'Hide field names', exact: true }).press('Enter')
     await expect(part(page, 'What the run read')).not.toContainText('software_id')
-    await expect(page.getByRole('main'), 'today’s rule: no stop time or backup is named').not.toContainText(/backup|expires|reminder/i)
+    await expect(page.getByRole('main'), 'nothing unbuilt is named: no backup, no reminder').not.toContainText(/backup|expires|reminder/i)
+    await expect(page.locator('#decision'), 'when the request ends, and what that means (ADR 0076)').toContainText(/Ends [\w ]+ at \d{1,2}:\d{2}\. If nobody answers, nothing is written\./)
     await expect(page.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(2)
     await expect(page.getByRole('button', { name: 'Ask Alice', exact: true })).toBeVisible()
 

@@ -7,6 +7,7 @@ from platform_api.monitoring import CanRetry, RetryCheck, RunFailedData
 from platform_api.orchestration.approvals import (
     ApprovalRequest,
     Decision,
+    Ended,
     Open,
     Refusal,
     Verdict,
@@ -14,7 +15,7 @@ from platform_api.orchestration.approvals import (
     why_not,
 )
 from platform_api.orchestration.questions import Question, requester_of
-from platform_api.orchestration.runs import AwaitingApproval, Failed, Rejected, failed_data
+from platform_api.orchestration.runs import AwaitingApproval, Expired, Failed, Rejected, failed_data
 from platform_api.orchestration.store import RunRecord
 from platform_api.orchestration.write_actions import Proposal
 from platform_api.shared import ApprovalId, Principal, Role, RunId, UseCaseId, UserId
@@ -49,6 +50,7 @@ class Ask:
     step_label: str
     changes: int
     first_changes: tuple[Change, ...]
+    expires_at: datetime | None
 
 
 type Because = Literal["started", "retried", "owns", "decided_earlier"]
@@ -92,6 +94,13 @@ class QuestionForYou:
 
 
 @dataclass(frozen=True)
+class UnansweredRun:
+    run: RunFacts
+    approval_id: ApprovalId
+    ended_at: datetime
+
+
+@dataclass(frozen=True)
 class PersonRuns:
     asks: tuple[Ask, ...]
     waiting: tuple[Waiting, ...]
@@ -102,6 +111,9 @@ class PersonRuns:
     questions: tuple[QuestionForYou, ...]
     """Questions on the requests this person made that wait for their answer, while each request
     waits for a yes."""
+    unanswered: tuple[UnansweredRun, ...] = ()
+    """The newest request this person made of each workflow that ended with no answer, until they
+    ask again or put it away (ADR 0076)."""
 
 
 class OpenRun(Protocol):
@@ -171,6 +183,7 @@ def _waiting_or_ask(run: OpenRun, viewer: Principal) -> Ask | Waiting | None:
             step_label=request.policy.steps[step].label,
             changes=len(proposal.actions),
             first_changes=_changes(proposal),
+            expires_at=request.expires_at,
         )
     if viewer.user_id in request.parties or reason is Refusal.DECIDED_EARLIER_STEP:
         return Waiting(_facts(run.record), step, steps, _because(run.record, viewer.user_id))
@@ -215,6 +228,16 @@ def _questions_for(
     return [QuestionForYou(_facts(record), q) for q in asked if q.answer is None]
 
 
+def _unanswered(run: OpenRun, viewer: Principal) -> UnansweredRun | None:
+    record, request = run.record, run.approval
+    assert request is not None
+    if request.ended is not Ended.EXPIRED:
+        return None
+    if requester_of(record.spec, record.started_by) != viewer.user_id:
+        return None
+    return UnansweredRun(_facts(record), request.id, record.updated_at)
+
+
 def runs_of(
     runs: Iterable[OpenRun],
     viewer: Principal,
@@ -225,6 +248,7 @@ def runs_of(
     stopped: list[Stopped] = []
     declined: list[DeclinedTest] = []
     questions: list[QuestionForYou] = []
+    unanswered: list[UnansweredRun] = []
     for run in runs:
         match run.record.state:
             case AwaitingApproval(approval_id=approval_id):
@@ -242,10 +266,18 @@ def runs_of(
             case Rejected() as rejected:
                 if (test := _declined_test(run, rejected, viewer)) is not None:
                     declined.append(test)
+            case Expired():
+                if (asked_for := _unanswered(run, viewer)) is not None:
+                    unanswered.append(asked_for)
             case _:
                 pass
     return PersonRuns(
-        tuple(asks), tuple(waiting), tuple(stopped), tuple(declined), tuple(questions)
+        tuple(asks),
+        tuple(waiting),
+        tuple(stopped),
+        tuple(declined),
+        tuple(questions),
+        tuple(unanswered),
     )
 
 
@@ -256,7 +288,7 @@ def without_stops_of(runs: PersonRuns, off: Collection[UseCaseId]) -> PersonRuns
     return replace(runs, stopped=tuple(s for s in runs.stopped if s.run.use_case_id not in off))
 
 
-NeedsYouReason = Literal["approval", "stopped", "declined", "question"]
+NeedsYouReason = Literal["approval", "stopped", "declined", "question", "unanswered"]
 
 
 def workflows_needing_you(runs: PersonRuns) -> dict[UseCaseId, NeedsYouReason]:
@@ -265,6 +297,7 @@ def workflows_needing_you(runs: PersonRuns) -> dict[UseCaseId, NeedsYouReason]:
     A workflow reads Needs you for the person exactly when Home lists one of these rows, whatever
     state the workflow is in."""
     found: dict[UseCaseId, NeedsYouReason] = {}
+    found.update({u.run.use_case_id: "unanswered" for u in runs.unanswered})
     found.update({q.run.use_case_id: "question" for q in runs.questions})
     found.update({d.run.use_case_id: "declined" for d in runs.declined})
     found.update({s.run.use_case_id: "stopped" for s in runs.stopped})

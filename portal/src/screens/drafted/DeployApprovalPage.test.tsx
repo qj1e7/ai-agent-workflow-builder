@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import bobSetUp from '../../../../contracts/fixtures/builder/deploy-approval.bob.json'
 import bobAgain from '../../../../contracts/fixtures/builder/deploy-approval.again.bob.json'
 import bobChange from '../../../../contracts/fixtures/builder/deploy-approval.change.bob.json'
@@ -69,6 +69,25 @@ describe('a deploy approval that waits (walk, 12 Dec 2026)', () => {
     expect(words).toContain(ONCE_APPROVED)
     expect(words).not.toContain('You decide.')
     expect(words).toContain('You sent it, and only an Approver can decide it.')
+  })
+})
+
+describe('when the request ends (ADR 0076)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-11-18T10:00:00+08:00'))
+  })
+  afterEach(() => void vi.useRealTimers())
+  const ends = { ...(bobSetUp as DeployApprovalView), approval: { ...(bobSetUp as DeployApprovalView).approval, expires_at: '2026-11-20T01:00:00Z' } }
+  const LINE = 'Ends Friday at 9:00. If nobody answers, nothing goes live.'
+
+  it('says it to the Approver who decides and to the person who sent it', () => {
+    expect(text(draw(ends, null))).toContain(LINE)
+    expect(text(draw({ ...ends, you_can_decide: false, why_not: 'Waiting for an Approver.' }, null))).toContain(`Waiting for an Approver. ${LINE}`)
+  })
+
+  it('says nothing about an end once it is decided', () => {
+    expect(text(draw({ ...deployAt('on'), approval: { ...deployAt('on').approval, expires_at: '2026-11-20T01:00:00Z' } }, null))).not.toContain('Ends')
   })
 })
 

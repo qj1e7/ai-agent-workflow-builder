@@ -10,6 +10,7 @@ import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
 import byRisk from '../../../../contracts/fixtures/builder/drafted.by-risk.json'
 import deployedReads from '../../../../contracts/fixtures/builder/drafted.deployed-reads.json'
 import readsOnly from '../../../../contracts/fixtures/builder/drafted.reads-only.json'
+import nobodyElse from '../../../../contracts/fixtures/builder/drafted.nobody-else.json'
 import tooFew from '../../../../contracts/fixtures/builder/drafted.too-few-approvers.json'
 import two from '../../../../contracts/fixtures/builder/drafted.two-approvers.json'
 import twoOff from '../../../../contracts/fixtures/builder/drafted.two-approvers-off.json'
@@ -52,6 +53,10 @@ describe('a draft, before anyone presses', () => {
 
   it('says who could approve it when too few can, and counts two once', () => {
     expect(deployWords(draft(tooFew))).toBe(`${DELETES}. This needs two Approvers who didn’t make it. Only Bob can approve it. Ask an Admin to add an Approver.`)
+  })
+
+  it('says nobody else can approve it when its maker and the person here are the only two Approvers (ADR 0076)', () => {
+    expect(deployWords(draft(nobodyElse))).toBe('Nobody else can approve this. Ask an Admin to add an Approver.')
   })
 
   it('still says what is high risk while approval is off', () => {

@@ -19,7 +19,8 @@
           "operation": "create_ticket",
           "title": "Upgrade LangGraph from 1.2.14 to 1.2.16"
         }
-      ]
+      ],
+      "expires_at": "2026-11-05T02:14:00Z"
     }
   ],
   "approvals_total": 1,
@@ -63,9 +64,11 @@
       "made_by_name": "Carol",
       "use_case_id": null,
       "sent_at": "2026-11-17T01:03:00Z",
+      "expires_at": "2026-11-19T01:03:00Z",
       "link": "/deploy-approvals/apr_01JDRAFTRELEASE"
     }
   ],
+  "unanswered": [],
   "drafts": [],
   "following_up": [],
   "following_up_total": 0,

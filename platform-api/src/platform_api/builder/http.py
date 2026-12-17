@@ -66,7 +66,7 @@ from platform_api.builder.templates import (
 )
 from platform_api.builder.use_case_simulations import NotTried, UseCaseSimulations
 from platform_api.builder.views import template_view
-from platform_api.shared import Principal, Role, UseCaseId
+from platform_api.shared import ApprovalId, Principal, Role, UseCaseId
 from platform_api.wire import error_response
 
 __all__ = [
@@ -165,6 +165,9 @@ AFTER = Query(
 )
 
 
+NOT_YOURS = "No such request of yours that nobody answered"
+
+
 def _after(after: str | None, lists: tuple[str, ...]) -> dict[str, Place] | None:
     if after is None:
         return None
@@ -187,6 +190,21 @@ async def home_needs(
     after: Annotated[str | None, AFTER] = None,
 ) -> NeedsPage:
     return await home.needs(principal, _after(after, NEEDS_LISTS))
+
+
+@router.post(
+    "/home/unanswered/{approval_id}/put-away",
+    status_code=204,
+    responses={**SIGNED_IN, 404: error_response(NOT_YOURS)},
+    description="Takes a request nobody answered off this person's Needs you. Only whoever asked "
+    "can, and only once it ended with no answer. It stays ended, and nothing else changes.",
+)
+async def put_unanswered_away(
+    approval_id: ApprovalId, principal: CurrentPrincipal, home: CurrentHome
+) -> Response:
+    if not await home.put_away(approval_id, principal):
+        raise HTTPException(404, NOT_YOURS)
+    return Response(status_code=204)
 
 
 @router.get(
