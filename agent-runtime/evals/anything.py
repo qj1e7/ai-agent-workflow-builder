@@ -887,6 +887,11 @@ NEEDS_WORDS: Final = {
     "replies": "reply to read",
     "declined": "declined test run",
     "questions": "question from an Approver",
+    "fixes": "workflow to fix",
+    "setups": "one-time check to approve",
+    "unanswered": "request nobody answered",
+    "repositories_moved": "workflow whose repository moved",
+    "live_checks": "workflow whose write no longer fits",
 }
 
 
