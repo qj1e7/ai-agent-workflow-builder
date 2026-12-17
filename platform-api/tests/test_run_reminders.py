@@ -1,0 +1,394 @@
+"""A run's request that nobody answered reminds its Approvers (ADR 0076, steps 4 and 5). The run
+asks on Tuesday 3 November 2026 at 10:14, Singapore time, so its reminders are due on Tuesday at
+14:14 and on Wednesday at 15:14, and it ends on Thursday at 10:14."""
+
+import asyncio
+from collections.abc import AsyncIterator
+from dataclasses import replace
+from datetime import datetime, timedelta
+
+import pytest
+
+from platform_api.auth import DEV_PEOPLE
+from platform_api.decision_card import DecisionLine
+from platform_api.monitoring.events import ApprovalReminded, ApprovalReminderFailed
+from platform_api.orchestration.approvals import Verdict
+from platform_api.orchestration.dispatch import CardNotice, DispatchFailure, MessageRef
+from platform_api.orchestration.people_store import People
+from platform_api.orchestration.runs import AwaitingApproval, Expired, Rejected
+from platform_api.orchestration.teams import OPEN_IN
+from platform_api.shared import (
+    TEAM_TIME_ZONE,
+    ApprovalId,
+    N8nExecutionId,
+    Principal,
+    Role,
+    RunId,
+    SeedPerson,
+    UserId,
+)
+from tests.conftest import PostgresUrls
+from tests.support import ALICE, BOB, SPEC
+from tests.test_home import TWO_STEPS
+from tests.test_orchestrator import (
+    ASK_APPROVAL,
+    RUN_AGENTS,
+    Harness,
+    open_harness,
+)
+from tests.test_teams_announce import RecordingChannel, digest_of, orchestrator_for, through
+
+pytestmark = pytest.mark.anyio
+
+DAN = Principal(UserId("dan"), frozenset({Role.APPROVER}), "Dan")
+TICK = timedelta(seconds=5)
+
+
+def at(day: int, hour: int, minute: int = 0) -> datetime:
+    """A time in November 2026, Singapore time. The 3rd is a Tuesday."""
+    return datetime(2026, 11, day, hour, minute, tzinfo=TEAM_TIME_ZONE)
+
+
+FIRST, LAST, ENDS = at(3, 14, 14), at(4, 15, 14), at(5, 10, 14)
+
+
+class Teams(RecordingChannel):
+    """A real channel in which each post can be held back, as a slow Teams holds one."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.held: asyncio.Event | None = None
+        self.posting = asyncio.Event()
+
+    async def announce(self, notice: CardNotice) -> MessageRef:
+        ref = await super().announce(notice)
+        self.posting.set()
+        if self.held is not None:
+            await self.held.wait()
+        return ref
+
+    @property
+    def reminders(self) -> list[list[str]]:
+        """What each reminder says above its request's card, in the order they went."""
+        return [[said(one) for one in n.reminder] for n in self.announced if n.reminder]
+
+
+def said(one: DecisionLine) -> str:
+    return "".join(piece.text for piece in one)
+
+
+@pytest.fixture
+async def teams() -> Teams:
+    return Teams()
+
+
+@pytest.fixture
+async def h(postgres: PostgresUrls, teams: Teams) -> AsyncIterator[Harness]:
+    async with open_harness(postgres) as harness:
+        dan = SeedPerson(DAN.user_id, "dan@example.test", DAN.display, DAN.roles)
+        assert await People(harness.db).seed_dev((*DEV_PEOPLE, dan))
+        through(harness, teams)
+        yield harness
+
+
+async def asked(h: Harness, two: bool = False) -> tuple[RunId, ApprovalId]:
+    """Alice's run, waiting at Ask an Approver with its card posted."""
+    spec = replace(SPEC, approval_policy=TWO_STEPS) if two else SPEC
+    run_id = (await h.orchestrator.start_run(spec, ALICE, "key-1")).run_id
+    await h.orchestrator.tick()
+    execution = N8nExecutionId("41")
+    await h.orchestrator.on_step(run_id, RUN_AGENTS, execution)
+    await h.orchestrator.on_step(run_id, ASK_APPROVAL, execution)
+    await h.orchestrator.tick()
+    state = await h.state(run_id)
+    assert isinstance(state, AwaitingApproval)
+    return run_id, state.approval_id
+
+
+async def go_to(h: Harness, when: datetime) -> None:
+    """The platform's check runs at `when`, and again five seconds later."""
+    h.clock["now"] = when
+    await h.orchestrator.tick()
+    h.advance(TICK)
+    await h.orchestrator.tick()
+
+
+async def run_until(h: Harness, until: datetime) -> None:
+    """The platform's check, every quarter of an hour until `until`."""
+    while h.clock["now"] < until:
+        await go_to(h, min(h.clock["now"] + timedelta(minutes=15), until))
+
+
+async def answer(h: Harness, approval_id: ApprovalId, who: Principal, verdict: Verdict) -> None:
+    step = 0 if who == BOB else 1
+    await h.orchestrator.decide(approval_id, who, step, verdict, await digest_of(h, approval_id))
+
+
+async def approver(h: Harness, who: str, on: bool) -> None:
+    async with h.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.people SET is_approver = %s WHERE id = %s", (on, who)
+        )
+
+
+async def test_a_request_nobody_answers_reminds_twice_and_then_ends(h: Harness, teams: Teams):
+    run_id, approval_id = await asked(h)
+
+    await run_until(h, ENDS + timedelta(days=1))
+
+    assert teams.reminders == [
+        ["Still waiting for an Approver.", "Bob or Dan can decide it."],
+        [
+            "Still waiting for an Approver. This ends tomorrow at 10:14.",
+            "Bob or Dan can decide it.",
+        ],
+    ], "never Alice, whose own work it is"
+    request, *again = teams.announced
+    assert [n.card for n in again] == [request.card] * 2, "the request's own card"
+    assert {n.open_url for n in again} == {request.open_url}
+    assert isinstance(await h.state(run_id), Expired)
+    events = [e for e in await h.log.read_after(run_id, 0) if isinstance(e, ApprovalReminded)]
+    assert [e.summary for e in events] == [
+        "Reminded Bob and Dan that the approval request still waits."
+    ] * 2
+    assert [p.id for p in events[0].data.sent_to] == ["bob", "dan"]
+    assert events[0].data.channel == "CODESparks Ops"
+    assert [FIRST <= events[0].ts < FIRST + timedelta(minutes=16), events[1].ts > LAST] == [
+        True
+    ] * 2
+    assert events[0].data.approval_id == approval_id
+
+
+@pytest.mark.parametrize("verdict", [Verdict.APPROVE, Verdict.DECLINE])
+async def test_an_answer_before_the_reminder_is_due_stops_both(
+    h: Harness, teams: Teams, verdict: Verdict
+):
+    _, approval_id = await asked(h)
+    h.clock["now"] = FIRST - timedelta(minutes=1)
+    await answer(h, approval_id, BOB, verdict)
+
+    await run_until(h, ENDS)
+
+    assert teams.reminders == []
+
+
+async def test_an_answer_after_the_reminder_was_queued_still_stops_it(h: Harness, teams: Teams):
+    """The second Approver of two: the first yes ends the first step's wait, not the run's."""
+    _, approval_id = await asked(h, two=True)
+    h.clock["now"] = FIRST
+    await h.orchestrator.tick()
+    await answer(h, approval_id, BOB, Verdict.APPROVE)
+    h.advance(TICK)
+    await h.orchestrator.tick()
+
+    assert teams.reminders == []
+
+
+async def test_a_workflow_deleted_while_its_request_waits_reminds_nobody(h: Harness, teams: Teams):
+    await asked(h)
+    h.clock["now"] = FIRST
+    await h.orchestrator.tick()
+    assert await h.orchestrator.cancel_for_deleted(SPEC.use_case_id) == 1
+
+    await run_until(h, ENDS)
+
+    assert teams.reminders == []
+
+
+async def test_the_second_step_is_reminded_from_when_it_began_without_who_approved_first(
+    h: Harness, teams: Teams
+):
+    _, approval_id = await asked(h, two=True)
+    h.clock["now"] = at(3, 13)
+    await answer(h, approval_id, BOB, Verdict.APPROVE)
+
+    await run_until(h, at(3, 16, 55))
+    assert teams.reminders == [], "nothing at 14:14, when the first step's would have gone"
+    await run_until(h, ENDS)
+
+    assert teams.reminders == [
+        ["Still waiting for an Approver.", "Dan can decide it."],
+        ["Still waiting for an Approver. This ends tomorrow at 10:14.", "Dan can decide it."],
+    ]
+
+
+async def test_a_second_step_that_begins_in_the_last_four_working_hours_gets_none(
+    h: Harness, teams: Teams
+):
+    _, approval_id = await asked(h, two=True)
+    await run_until(h, at(4, 16))
+    before = len(teams.reminders)
+    await answer(h, approval_id, BOB, Verdict.APPROVE)
+
+    await run_until(h, ENDS)
+
+    assert (before, len(teams.reminders)) == (2, 2)
+
+
+async def test_two_copies_of_the_platform_send_it_once(h: Harness, teams: Teams):
+    await asked(h)
+    copies = [h.orchestrator, orchestrator_for(h, teams)]
+    for when in (FIRST, LAST):
+        h.clock["now"] = when
+        for _ in range(4):
+            await asyncio.gather(*(copy.tick() for copy in copies))
+            h.advance(TICK)
+
+    assert len(teams.reminders) == 2
+
+
+async def test_a_platform_back_after_both_were_due_sends_only_the_last(h: Harness, teams: Teams):
+    await asked(h)
+
+    await go_to(h, at(4, 16))
+    await run_until(h, at(4, 18))
+
+    assert teams.reminders == [
+        [
+            "Still waiting for an Approver. This ends tomorrow at 10:14.",
+            "Bob or Dan can decide it.",
+        ]
+    ]
+
+
+async def test_one_that_is_late_waits_for_working_hours(h: Harness, teams: Teams):
+    await asked(h)
+
+    await run_until(h, at(3, 14))
+    h.clock["now"] = at(3, 19)
+    await run_until(h, at(4, 8, 55))
+    assert teams.reminders == [], "nobody is reminded in the evening or at night"
+    await go_to(h, at(4, 9))
+
+    assert len(teams.reminders) == 1
+
+
+async def test_one_queued_as_the_day_ends_goes_the_next_morning(h: Harness, teams: Teams):
+    await asked(h)
+    h.clock["now"] = at(3, 17, 59) + timedelta(seconds=58)
+    await h.orchestrator.tick()
+
+    await run_until(h, at(4, 8, 55))
+    assert teams.reminders == []
+    await go_to(h, at(4, 9))
+
+    assert len(teams.reminders) == 1
+
+
+async def test_a_restart_in_the_middle_of_a_send_may_repeat_it_and_changes_nothing_else(
+    h: Harness, teams: Teams
+):
+    run_id, approval_id = await asked(h)
+    h.clock["now"] = FIRST
+    await h.orchestrator.tick()
+    teams.held, teams.posting = asyncio.Event(), asyncio.Event()
+    h.advance(TICK)
+    sending = asyncio.create_task(h.orchestrator.tick())
+    await asyncio.wait_for(teams.posting.wait(), 10)
+    sending.cancel()
+    await asyncio.gather(sending, return_exceptions=True)
+    teams.held = None
+
+    restarted = orchestrator_for(h, teams)
+    for _ in range(30):
+        h.advance(TICK)
+        await restarted.tick()
+
+    assert len(teams.reminders) == 2, "Teams took it twice"
+    assert (await h.kinds(run_id)).count("approval_reminded") == 1
+    state = await h.state(run_id)
+    assert isinstance(state, AwaitingApproval) and state.approval_id == approval_id
+
+
+async def test_an_answer_never_waits_while_teams_is_slow(h: Harness, teams: Teams):
+    run_id, approval_id = await asked(h)
+    h.clock["now"] = FIRST
+    await h.orchestrator.tick()
+    teams.held, teams.posting = asyncio.Event(), asyncio.Event()
+    h.advance(TICK)
+    sending = asyncio.create_task(h.orchestrator.tick())
+    await asyncio.wait_for(teams.posting.wait(), 10)
+
+    await asyncio.wait_for(answer(h, approval_id, BOB, Verdict.DECLINE), 5)
+
+    assert not sending.done()
+    assert isinstance(await h.state(run_id), Rejected)
+    teams.held.set()
+    await sending
+
+
+async def test_it_names_whoever_is_an_approver_as_it_goes(h: Harness, teams: Teams):
+    await asked(h)
+    await approver(h, "carol", True)
+    await approver(h, "dan", False)
+
+    await go_to(h, FIRST)
+
+    assert teams.reminders == [["Still waiting for an Approver.", "Bob or Carol can decide it."]]
+
+
+async def test_nobody_is_named_when_nobody_may_decide(h: Harness, teams: Teams):
+    """Telling the Admins so is ADR 0076's step 6."""
+    run_id, _ = await asked(h)
+    await approver(h, "bob", False)
+    await approver(h, "dan", False)
+
+    await run_until(h, ENDS)
+
+    assert teams.reminders == []
+    assert "approval_reminded" not in await h.kinds(run_id)
+
+
+async def test_one_teams_never_takes_is_tried_until_the_next_is_due_and_logged(
+    h: Harness, teams: Teams
+):
+    run_id, _ = await asked(h)
+    teams.breaks_with = DispatchFailure("Teams answered 502")
+    await run_until(h, LAST - timedelta(minutes=1))
+    assert teams.reminders == []
+    teams.breaks_with = None
+
+    await run_until(h, ENDS)
+
+    assert [first for first, _ in teams.reminders] == [
+        "Still waiting for an Approver. This ends tomorrow at 10:14."
+    ], "the two never go together"
+    failed = [e for e in await h.log.read_after(run_id, 0) if isinstance(e, ApprovalReminderFailed)]
+    assert [e.summary for e in failed] == [
+        "The reminder to Bob and Dan could not be posted to Teams."
+    ]
+    assert failed[0].data.message == "Teams answered 502"
+
+
+async def test_one_teams_takes_on_a_later_try_goes_once(h: Harness, teams: Teams):
+    await asked(h)
+    h.clock["now"] = FIRST
+    await h.orchestrator.tick()
+    teams.down_for = 7
+    await run_until(h, at(3, 18))
+
+    assert len(teams.reminders) == 1
+
+
+async def test_the_practice_copy_keeps_a_reminder_beside_the_card_that_asked(h: Harness):
+    h.orchestrator = h.new_orchestrator()
+    run_id, approval_id = await asked(h)
+    await go_to(h, FIRST)
+
+    asked_card, reminder = await h.teams.messages()
+    assert (asked_card.approval_id, reminder.approval_id) == (approval_id, None)
+    assert (reminder.run_id, reminder.link) == (run_id, f"/approvals/{approval_id}")
+    assert reminder.card is not None and asked_card.card is not None
+    why, who, *rest = reminder.card.as_json()["body"]
+    assert "".join(r["text"] for r in why["inlines"]) == "Still waiting for an Approver."
+    assert "".join(r["text"] for r in who["inlines"]) == "Bob or Dan can decide it."
+    assert rest == asked_card.card.as_json()["body"]
+    assert [a.title for a in reminder.card.actions] == [OPEN_IN], "nothing on it decides"
+
+    h.orchestrator = h.new_orchestrator()
+    await answer(h, approval_id, BOB, Verdict.DECLINE)
+    await h.orchestrator.tick()
+    asked_card, _ = await h.teams.messages()
+    assert asked_card.card is not None
+    stands = asked_card.card.as_json()["body"][-1]
+    assert "".join(r["text"] for r in stands["inlines"]).startswith("Declined by Bob at 14:14")

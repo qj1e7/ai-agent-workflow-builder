@@ -1341,7 +1341,7 @@ label.ap-opt { cursor: pointer; }
     <p class="muted small">The same lines in the app, in the app’s practice Teams drawer and in the Teams channel. Press a button on a card, or pick a state. The drawer in the window above draws its cards the same way.</p>
     <div class="demo">
       <div class="ctl"><span class="lbl" id="dck-l">Asks about</span><div class="seg" id="dcKind" role="group" aria-labelledby="dck-l"><button type="button" data-dck="deploy">A deploy to live</button><button type="button" data-dck="run">A run’s approval step</button></div></div>
-      <div class="ctl"><span class="lbl" id="dcs-l">State</span><div class="seg" id="dcState" role="group" aria-labelledby="dcs-l"><button type="button" data-dcs="waiting">Waiting</button><button type="button" data-dcs="reminder">Reminder</button><button type="button" data-dcs="first">One of two approved</button><button type="button" data-dcs="approved">Approved</button><button type="button" data-dcs="refused">Refused</button><button type="button" data-dcs="expired">Expired</button><button type="button" data-dcs="old">Already answered</button></div></div>
+      <div class="ctl"><span class="lbl" id="dcs-l">State</span><div class="seg" id="dcState" role="group" aria-labelledby="dcs-l"><button type="button" data-dcs="waiting">Waiting</button><button type="button" data-dcs="reminder">Reminder</button><button type="button" data-dcs="last">Last reminder</button><button type="button" data-dcs="first">One of two approved</button><button type="button" data-dcs="approved">Approved</button><button type="button" data-dcs="refused">Refused</button><button type="button" data-dcs="expired">Expired</button><button type="button" data-dcs="old">Already answered</button></div></div>
     </div>
     <div class="cols" id="dcCols"></div>
     <ul>
@@ -1369,11 +1369,11 @@ label.ap-opt { cursor: pointer; }
   </section>
 
   <section class="read" aria-labelledby="h-nb">
-    <h2 id="h-nb">When nobody answers, 17 Dec 2026 (ADR 0076, not built yet)</h2>
+    <h2 id="h-nb">When nobody answers, 17 Dec 2026 (ADR 0076, the reminders built, the settings not yet)</h2>
     <ul>
       <li>Open Settings, People as Alice. “When nobody answers” sits under the approval choices. Pick when the first reminder goes, and tick who is a backup Approver.</li>
       <li>As Bob, who isn’t an Admin, it only says what is set.</li>
-      <li>With “State” above on “Reminder”, the same card comes again with one line more. “Expired” is what it says when time runs out: nothing went live.</li>
+      <li>With “State” above on “Reminder” or “Last reminder”, the same card comes again as a new message. Its first lines say it still waits and who can decide it. A reminder only opens the request. The card that asked keeps its buttons. “Expired” is what it says when time runs out: nothing went live.</li>
     </ul>
   </section>
 
@@ -4087,8 +4087,8 @@ function turnOn(c) {
 const andList = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || 'nothing');
 /* A deploy card in Teams. The Approver's own chat has Approve and deploy, which isn't built and waits for the team lead (ADR 0077, proposed). The channel has Open in AI Workflow Builder only, so nobody decides in front of the team (ADR 0061). */
 /* One decision card (ADR 0075). Every place draws these lines in this order, and none writes a sentence of its own. `acts` are the buttons this person has in this place. */
-function dcHTML({ title, pill, by, lines, ai, now, ok, meta }, acts = '', attrs = '') {
-  return `<article class="dc" aria-label="${esc(title)}" ${attrs}>${meta ? `<p class="meta"><b>AI Workflow Builder</b> · ${meta}</p>` : ''}<div class="dc-h"><b>${title}</b><span class="pill" data-s="${pill[1]}">${pill[0]}</span></div><p class="small muted dc-by">${by}</p>
+function dcHTML({ title, pill, by, lines, ai, now, ok, meta, again }, acts = '', attrs = '') {
+  return `<article class="dc" aria-label="${esc(title)}" ${attrs}>${meta ? `<p class="meta"><b>AI Workflow Builder</b> · ${meta}</p>` : ''}${again ? `<p class="dc-now" tabindex="-1">${again[0]}</p><p class="small dc-by">${again[1]}</p>` : ''}<div class="dc-h"><b>${title}</b><span class="pill" data-s="${pill[1]}">${pill[0]}</span></div><p class="small muted dc-by">${by}</p>
   <dl class="dc-l">${lines.filter(([, v]) => v).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${ai ? `<div class="dc-ai"><b>AI summary, to help you read</b>${ai}</div>` : ''}${now ? `<p class="dc-now" tabindex="-1"${ok ? ' data-s="ok"' : ''}>${now}</p>` : ''}${acts ? `<div class="c-act">${acts}</div>` : ''}</article>`;
 }
 const DC_PILL = { wait: ['Waiting for approval', 'wait'], ok: ['Approved', 'ok'], no: ['Declined', 'err'], off: ['Ended', 'idle'] };
@@ -6521,7 +6521,8 @@ const DC_FACTS = {
 };
 const DC_NOW = {
   waiting: () => ['wait', ''],
-  reminder: () => ['wait', 'Still waiting for an Approver'],
+  reminder: () => ['wait', ''],
+  last: () => ['wait', ''],
   first: () => ['wait', 'Dan approved it first, at 11:05. It needs a second Approver.'],
   mine: () => ['wait', 'Bob approved it first, at 11:20. It needs a second Approver.'],
   approved: (f) => ['ok', `Approved by Dan at 11:05 and Bob at 11:20. ${f.then}`],
@@ -6529,10 +6530,12 @@ const DC_NOW = {
   expired: (f) => ['off', `Nobody answered in time. ${f.none}`],
   old: () => ['ok', 'Dan approved this at 11:05, and Erin at 11:12. Your press changed nothing.'],
 };
+/* A reminder is a message of its own above the same card: why it comes again, and who may decide (ADR 0076). The app's page doesn't change. */
+const DC_AGAIN = { reminder: 'Still waiting for an Approver.', last: 'Still waiting for an Approver. This ends tomorrow at 10:00.' };
 function dcBoard() {
   const f = DC_FACTS[DCS.kind];
   const [tone, now] = DC_NOW[DCS.state](f);
-  const open = ['waiting', 'reminder', 'first'].includes(DCS.state);
+  const open = ['waiting', 'reminder', 'last', 'first'].includes(DCS.state);
   const run = DCS.kind === 'run';
   const ended = !open && DCS.state !== 'mine';
   const card = { ...f, pill: DC_PILL[tone], ok: tone === 'ok', now, lines: [...f.lines, ['Approvers', `${DC_TWO} ${dcCant('Alice')}`], ['Ends', ended ? '' : `Wednesday at 10:00. If nobody answers, ${f.ends}`]] };
@@ -6540,12 +6543,13 @@ function dcBoard() {
   const link = (ghost) => dcBtn('data-dcopen', DC_OPEN, ghost);
   const yes = open ? dcBtn('data-dcyes', word) : '';
   const no = open ? dcBtn('data-dcno', 'Decline', true) : '';
-  const meta = { reminder: 'Monday 14:00' }[DCS.state] || 'Monday 10:00';
+  const meta = { reminder: 'Monday 14:00', last: 'Tuesday 15:00' }[DCS.state] || 'Monday 10:00';
+  const again = DC_AGAIN[DCS.state] && [DC_AGAIN[DCS.state], 'Bob or Dan can decide it.'];
   const cols = (l) => l.map(([h, c]) => `<div class="col"><h3>${h}</h3>${c}</div>`).join('');
   $('#dcCols').innerHTML = cols([
     ['In the app', dcHTML(card, `${yes}${no}`)],
-    ['The app’s practice Teams drawer', dcHTML({ ...card, meta }, run ? `${yes}${no}${link(open)}` : link(false))],
-    ['The channel in Teams', dcHTML({ ...card, meta }, link(false))],
+    ['The app’s practice Teams drawer', dcHTML({ ...card, meta, again }, run && !again ? `${yes}${no}${link(open)}` : link(false))],
+    ['The channel in Teams', dcHTML({ ...card, meta, again }, link(false))],
   ]);
   $('#ocCols').innerHTML = cols([['Bob’s own chat in Teams', dcHTML({ ...card, meta }, run ? link(false) : `${yes}${link(open)}`)]]);
   press($('#dcKind'), 'data-dck', DCS.kind);

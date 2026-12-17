@@ -134,6 +134,8 @@ Every event has `run_id`, `seq` (gapless from 1 per run), `ts`, `actor {kind, id
 | `approval_requested` | platform | `approval_id`, `steps[] {index, label, status, decided_by, decided_at, reason, post, sent_to, sent_at}`, `link`. Nothing is sent yet, so each `post` is `waiting`, each `sent_to` is empty and each `sent_at` is `null` |
 | `approval_announced` | platform | `approval_id`, `channel`, `link`, `sent_to[][] {id, display}` (for each step in order, who may decide it: the Approvers on the People list, minus the run's parties and whoever decided an earlier step), `sent_at`. Both are empty on events logged before they were added |
 | `approval_announce_failed` | platform | `approval_id`, `channel`, `message` |
+| `approval_reminded` | platform | `approval_id`, `step`, `channel`, `link`, `sent_to[] {id, display}` (who it named: everyone who could decide the step as it went). At most two for a step (ADR 0076) |
+| `approval_reminder_failed` | platform | `approval_id`, `step`, `channel`, `message`. Teams never took it before the next reminder was due or the request ended. The request is unchanged |
 | `approval_decided` | user | `approval_id`, `step`, `verdict`, `by`, `digest` (the proposal digest the Approver decided on, `null` only on decisions logged before the field was added) |
 | `approval_outcome_not_posted` | platform | `approval_id`, `channel` (the name of the channel that had the approval card). The outcome card was not posted, because the channel set up now does not match it |
 | `write_action_denied` | safety_checker | `reason`, `detail` |
