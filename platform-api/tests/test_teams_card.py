@@ -305,7 +305,8 @@ def test_the_ai_summary_has_a_box_of_its_own_under_the_rows():
 def test_no_field_of_the_notice_or_the_card_can_carry_a_secret_into_a_card():
     # A card is posted where many people read it. The notice holds only the card, the request's
     # ids and its page, and the card only what it shows, so a token, a key or the webhook address
-    # cannot reach it.
+    # cannot reach it. `full`, the whole of a cut text, is for the app's page alone: the next test
+    # proves that no message holds it.
     assert {f.name for f in fields(CardNotice)} == {
         "approval_id",
         "link",
@@ -319,11 +320,49 @@ def test_no_field_of_the_notice_or_the_card_can_carry_a_secret_into_a_card():
     } == {
         "DecisionCard": {"title", "state", "tag", "rows", "ai_summary", "stands", "late_press"},
         "DecisionRow": {"about", "label", "lines"},
-        "DecisionPiece": {"text", "ours"},
+        "DecisionPiece": {"text", "ours", "full"},
         "AiSummary": {"label", "text"},
     }
     said = json.dumps([wire(card) for card in every_card().values()]).lower()
     assert not any(word in said for word in ("token", "secret", "sig=", "password", "key="))
+
+
+def without_full(card: DecisionCard) -> DecisionCard:
+    def bare(said: DecisionLine) -> DecisionLine:
+        return [piece.model_copy(update={"full": None}) for piece in said]
+
+    return card.model_copy(
+        update={
+            "title": bare(card.title),
+            "rows": [
+                row.model_copy(update={"lines": [bare(one) for one in row.lines]})
+                for row in card.rows
+            ],
+            "stands": bare(card.stands),
+            "late_press": card.late_press and bare(card.late_press),
+        }
+    )
+
+
+def test_the_whole_of_a_cut_text_never_reaches_teams():
+    tail = "only the page says this"
+    long = f"{'word ' * 80}{tail}"
+    run = RUNS["run.declined"]
+    declined = run_card(
+        replace(
+            run,
+            name=long,
+            whose=long,
+            changes=(long,),
+            answers=tuple(replace(a, by=long, reason=long) for a in run.answers),
+        )
+    )
+    for card in (outside(long), declined):
+        assert tail in card.model_dump_json(), "the card itself carries the whole text"
+        for drawn in (decision_message, outcome_card):
+            said = wire(drawn(notice(card)))
+            assert tail not in json.dumps(said)
+            assert said == wire(drawn(notice(without_full(card))))
 
 
 # A card that Teams keeps says nothing that soon stops being true

@@ -80,7 +80,7 @@ Where to click: play "Alice moves to Ask by risk", then press "Erin confirms".
 
 ## One decision card, 17 Dec 2026 (ADR 0075)
 
-Status: **accepted. The app's approval page and the run's approval draw it.** The Teams channel and the practice drawer come next.
+Status: **built.** The app's approval page, the run's approval, the Teams channel and the practice drawer all draw it.
 
 An approval request says the same lines in the same order in the app, in the app's practice Teams drawer and in the Teams channel: what will happen, what changed, the risk and why, how many records, who approves, and when it ends. Code writes them. The AI summary has its own box under them.
 
