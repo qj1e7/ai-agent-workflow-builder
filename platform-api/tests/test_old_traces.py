@@ -10,10 +10,12 @@ import pytest
 
 from platform_api.db import Database
 from platform_api.monitoring import AiUsage, MonthUsage, OldTraces, SavedDays, SavedMonth, Tally
-from platform_api.readiness import readiness_of
+from platform_api.readiness import ReadinessCheck, readiness_of
+from platform_api.settings import LangfuseSettings, settings_from_env
+from platform_api.wiring import old_traces_for
 from tests.conftest import PostgresUrls
-from tests.fake_langfuse import Call, FakeLangfuse
-from tests.support import MovingClock
+from tests.fake_langfuse import BASE_URL, JUDGE, PUBLIC_KEY, SECRET_KEY, Call, FakeLangfuse
+from tests.support import LOCAL_ENV, MovingClock
 from tests.test_ai_usage import LEAVERS, RELEASES, RUNS, SINGAPORE, chat, judged, step
 
 pytestmark = pytest.mark.anyio
@@ -55,7 +57,13 @@ class Platform:
         """One copy of platform-api."""
         langfuse, saved = self.langfuse, SavedDays(self.db)
         return OldTraces(
-            self.db, langfuse.reader(), langfuse.traces(), RUNS, saved, SINGAPORE, self.clock
+            self.db,
+            langfuse.reader("default"),
+            langfuse.traces(),
+            RUNS,
+            saved,
+            SINGAPORE,
+            self.clock,
         )
 
     async def clean(self) -> bool:
@@ -63,17 +71,21 @@ class Platform:
 
     async def usage(self, month: date = NOV) -> MonthUsage:
         usage = AiUsage(
-            self.langfuse.reader(), SavedDays(self.db), RUNS, SINGAPORE, MovingClock(NOW)
+            self.langfuse.reader("default"), SavedDays(self.db), RUNS, SINGAPORE, MovingClock(NOW)
         )
         read = await usage.month(month)
         assert isinstance(read, MonthUsage), read
         return read
 
-    async def healthy(self) -> bool:
-        ready = await readiness_of(self.db, True, deletes_traces=True)
+    async def check(self, environment: str | None = "default") -> ReadinessCheck:
+        langfuse = LangfuseSettings(BASE_URL, PUBLIC_KEY, SECRET_KEY, environment)
+        ready = await readiness_of(self.db, True, langfuse=langfuse)
         (check,) = [check for check in ready.checks if check.name == "old_traces"]
         assert not check.counts_for_ready
-        return check.ok
+        return check
+
+    async def healthy(self) -> bool:
+        return (await self.check()).ok
 
     @property
     def left(self) -> set[str]:
@@ -92,10 +104,11 @@ async def test_old_traces_go_and_the_page_says_the_same_as_before(
     with caplog.at_level(logging.INFO):
         assert await platform.clean()
 
-    assert platform.left == {call.trace_id for call in calls if call.at >= BORDER}
-    assert len(platform.left) == 2
+    judges = {call.trace_id for call in calls if call.environment == JUDGE}
+    assert platform.left == {call.trace_id for call in calls if call.at >= BORDER} | judges
+    assert len(platform.left) == 3
     assert await platform.usage() == before
-    assert "asked Langfuse to delete 8 traces" in caplog.text
+    assert "asked Langfuse to delete 7 traces" in caplog.text
     # app.py keeps httpx's own lines, which hold each address, out of the platform's log.
     said = " ".join(r.getMessage() for r in caplog.records if r.name.startswith("platform_api"))
     assert not any(call.trace_id in said for call in calls)
@@ -140,11 +153,55 @@ async def test_a_trace_that_goes_on_past_the_border_waits_a_day_and_counts_once(
 
 
 async def test_a_part_that_only_wraps_calls_goes_too(db: Database):
-    span = Call(november(3), "agent-run", "run_1", type="SPAN")
-    other = Call(november(4), None, None, type="SPAN", environment="langfuse-prompt-experiment")
-    platform = Platform(db, [span, other])
+    platform = Platform(db, [Call(november(3), "agent-run", "run_1", type="SPAN")])
     assert await platform.clean()
     assert platform.left == set()
+
+
+@pytest.mark.parametrize("ignores_filters", [False, True])
+async def test_traces_of_another_environment_stay_and_are_counted(
+    db: Database, caplog: pytest.LogCaptureFixture, ignores_filters: bool
+):
+    ours = step(november(3), "run_1")
+    theirs = [
+        step(november(3), "run_1", environment="azure-dev", trace_id="theirs"),
+        step(november(4), "run_1", environment="azure-dev", trace_id="theirs"),
+        judged(november(5), trace_id="judges"),
+        # A part of ours does not make the trace ours.
+        step(november(6), "run_1", trace_id="both"),
+        step(november(6), "run_1", environment="azure-dev", trace_id="both"),
+    ]
+    platform = Platform(db, [ours, *theirs])
+    platform.langfuse.ignores_filters = ignores_filters
+    with caplog.at_level(logging.INFO):
+        assert await platform.clean()
+    assert platform.langfuse.deletes == [[ours.trace_id]]
+    assert platform.left == {"theirs", "judges", "both"}
+    stays = "3 older traces of other environments in this Langfuse project stay"
+    assert stays in caplog.text
+    check = await platform.check()
+    assert check.ok and stays in check.detail
+    platform.clock.now += timedelta(days=1)
+    assert await platform.clean(), "what stays on purpose is no trace Langfuse failed to delete"
+
+
+@pytest.mark.parametrize("environment", [None, "", "  "])
+async def test_without_an_environment_nothing_goes_and_the_check_says_why(
+    db: Database, environment: str | None
+):
+    env = {"LANGFUSE_BASE_URL": BASE_URL, "LANGFUSE_PUBLIC_KEY": PUBLIC_KEY}
+    env |= {"LANGFUSE_SECRET_KEY": SECRET_KEY}
+    if environment is not None:
+        env["LANGFUSE_TRACING_ENVIRONMENT"] = environment
+    settings = settings_from_env({**LOCAL_ENV, **env})
+    assert old_traces_for(settings, db, RUNS) is None
+    platform = Platform(db, [step(november(3), "run_1")])
+    assert await platform.clean()
+    check = await platform.check(
+        None if settings.langfuse is None else settings.langfuse.environment
+    )
+    assert not check.ok
+    assert "LANGFUSE_TRACING_ENVIRONMENT is not set" in check.detail
 
 
 async def test_only_the_first_copy_works_and_only_once_a_day(db: Database):
@@ -212,7 +269,7 @@ async def test_a_crash_anywhere_loses_no_call_and_counts_none_twice(db: Database
     platform.clock.now += timedelta(days=1)
     assert await platform.clean()
     assert await platform.usage() == before
-    assert len(platform.left) == 2
+    assert len(platform.left) == 3
 
 
 async def test_langfuse_away_is_tried_again_the_next_day(
@@ -270,7 +327,9 @@ async def test_the_page_reads_again_when_the_border_moved_while_it_read(db: Data
                 await platform.clean()
             return read
 
-    usage = AiUsage(platform.langfuse.reader(), MovesOnce(db), RUNS, SINGAPORE, MovingClock(NOW))
+    usage = AiUsage(
+        platform.langfuse.reader("default"), MovesOnce(db), RUNS, SINGAPORE, MovingClock(NOW)
+    )
     assert await usage.month(NOV) == before
 
 

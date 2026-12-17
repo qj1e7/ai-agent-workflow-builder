@@ -60,6 +60,19 @@ def _began(day: date, granularity: str) -> str:
     return (day if granularity == "day" else day.replace(day=1)).isoformat()
 
 
+def _asked_for(call: Call, asked: httpx.QueryParams) -> bool:
+    if "toStartTime" in asked and call.at >= _moment(asked["toStartTime"]):
+        return False
+    if "environment" in asked and call.environment != asked["environment"]:
+        return False
+    for one in json.loads(asked.get("filter", "[]")):
+        assert one["type"] == "stringOptions"
+        held = {"traceId": call.trace_id, "environment": call.environment}[one["column"]]
+        if (held in one["value"]) != {"any of": True, "none of": False}[one["operator"]]:
+            return False
+    return True
+
+
 def _moment(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
@@ -75,6 +88,8 @@ class FakeLangfuse:
     waits: asyncio.Event | None = None
     deletes: list[list[str]] = field(default_factory=list[list[str]])
     """The trace ids of each request to delete."""
+    ignores_filters: bool = False
+    """Lists observations as if no filter was sent."""
     deletes_late: bool = False
     """Says yes to a deletion and keeps the traces, as Langfuse does for some minutes."""
     on_request: Callable[[httpx.Request], None] = lambda _: None
@@ -90,8 +105,8 @@ class FakeLangfuse:
     def reader(self, environment: str | None = None) -> LangfuseCalls:
         return LangfuseCalls(BASE_URL, PUBLIC_KEY, SECRET_KEY, environment, self._client())
 
-    def traces(self) -> LangfuseTraces:
-        return LangfuseTraces(BASE_URL, PUBLIC_KEY, SECRET_KEY, self._client())
+    def traces(self, environment: str = "default") -> LangfuseTraces:
+        return LangfuseTraces(BASE_URL, PUBLIC_KEY, SECRET_KEY, environment, self._client())
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self.handle))
@@ -125,20 +140,11 @@ class FakeLangfuse:
     def _observations(self, asked: httpx.QueryParams) -> dict[str, object]:
         """Newest first. The cursor is the last one shown, and the page after the last full one
         may be empty."""
-        assert asked["fields"] == "core", "no word of a trace is asked for"
+        assert asked["fields"] == "basic", "no prompt and no answer is asked for"
         assert 1 <= int(asked["limit"]) <= 1000
         found = sorted(self.calls, key=lambda call: (call.at, call.trace_id), reverse=True)
-        if "fromStartTime" in asked:
-            found = [call for call in found if call.at >= _moment(asked["fromStartTime"])]
-        if "toStartTime" in asked:
-            found = [call for call in found if call.at < _moment(asked["toStartTime"])]
-        for one in json.loads(asked.get("filter", "[]")):
-            assert (one["type"], one["column"], one["operator"]) == (
-                "stringOptions",
-                "traceId",
-                "any of",
-            )
-            found = [call for call in found if call.trace_id in one["value"]]
+        if not self.ignores_filters:
+            found = [call for call in found if _asked_for(call, asked)]
         if "cursor" in asked:
             at, trace_id = asked["cursor"].split("|")
             found = [call for call in found if (call.at, call.trace_id) < (_moment(at), trace_id)]
@@ -146,7 +152,14 @@ class FakeLangfuse:
         last = f"{page[-1].at.isoformat()}|{page[-1].trace_id}" if page else None
         return {
             "data": [
-                {"id": "o", "traceId": c.trace_id, "startTime": c.at.isoformat()} for c in page
+                {
+                    "id": "o",
+                    "traceId": c.trace_id,
+                    "startTime": c.at.isoformat(),
+                    "environment": c.environment,
+                    "statusMessage": "words someone typed",
+                }
+                for c in page
             ],
             "meta": {} if last is None else {"cursor": last},
         }

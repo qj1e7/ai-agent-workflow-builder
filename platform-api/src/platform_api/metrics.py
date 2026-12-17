@@ -169,9 +169,7 @@ class PlatformNumbers:
         try:
             async with self._state.db.transaction("orchestration") as uow:
                 return Recorded(
-                    await recorded_checks(
-                        uow, deletes_traces=self._state.settings.langfuse is not None
-                    ),
+                    await recorded_checks(uow, langfuse=self._state.settings.langfuse),
                     await run_numbers(uow),
                 )
         except psycopg.Error as error:

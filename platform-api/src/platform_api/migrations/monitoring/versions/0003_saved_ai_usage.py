@@ -36,7 +36,8 @@ def upgrade() -> None:
             id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
             tried_at timestamptz,
             asked_until timestamptz,
-            done_at timestamptz
+            done_at timestamptz,
+            others_stay integer NOT NULL DEFAULT 0
         );
         GRANT SELECT, INSERT ON monitoring.ai_usage_days TO wab_monitoring;
         GRANT SELECT, INSERT ON monitoring.ai_usage_lines TO wab_monitoring;

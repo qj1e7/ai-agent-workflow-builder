@@ -8,7 +8,6 @@ import logging
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from itertools import batched
 from typing import Final, LiteralString, Protocol
 from zoneinfo import ZoneInfo
 
@@ -22,7 +21,6 @@ from platform_api.shared import RunId, UseCaseId
 log = logging.getLogger(__name__)
 
 KEPT_DAYS: Final = 60
-BATCH: Final = 50
 A_DAY: Final = timedelta(days=1)
 LOOK_EVERY: Final = timedelta(minutes=10)
 RUN_LIMIT: Final = timedelta(hours=1)
@@ -104,8 +102,14 @@ class OldTraces:
             claim.asked_until - A_DAY
         )
         asked = await self._delete(until, stop)
-        await self._update("asked_until = %s", (until,))
-        log.info("asked Langfuse to delete %d traces from before %s", asked, until.isoformat())
+        others = await self._traces.count_of_others_before(cutoff)
+        await self._update("asked_until = %s, others_stay = %s", (until, others))
+        log.info(
+            "asked Langfuse to delete %d traces from before %s.%s",
+            asked,
+            until.isoformat(),
+            _others_stay(others),
+        )
         if stuck:
             log.warning("Langfuse still has traces from over 62 days ago, which it was to delete")
             return False
@@ -141,17 +145,12 @@ class OldTraces:
         await self._saved.save(starts_at, ends_at, day, usage_lines(ours, judges, workflow_of))
 
     async def _delete(self, until: datetime, stop: asyncio.Event) -> int:
-        seen: set[str] = set()
         asked = 0
-        async for page in self._traces.before(until):
-            for batch in batched(sorted(page - seen), BATCH, strict=False):
-                if stop.is_set():
-                    raise _Stopping
-                going_on = await self._traces.going_on_from(until, batch)
-                if old := set(batch) - going_on:
-                    await self._traces.delete(old)
-                    asked += len(old)
-            seen |= page
+        async for batch in self._traces.before(until):
+            if stop.is_set():
+                raise _Stopping
+            await self._traces.delete(batch)
+            asked += len(batch)
         return asked
 
     async def _claim(self) -> _Claim | None:
@@ -175,17 +174,34 @@ class OldTraces:
         return datetime.combine(day, time(), self._zone)
 
 
-async def old_traces_line(uow: UnitOfWork) -> tuple[bool, str]:
+def _others_stay(others: int) -> str:
+    if not others:
+        return ""
+    traces, stay = ("trace", "stays") if others == 1 else ("traces", "stay")
+    return (
+        f" {others} older {traces} of other environments in this Langfuse project {stay}: the "
+        "platform deletes only its own"
+    )
+
+
+async def old_traces_line(uow: UnitOfWork, environment: str | None) -> tuple[bool, str]:
     """Whether a run did all its work within STALE_AFTER, for the platform's own checks."""
+    if environment is None:
+        return False, (
+            "traces older than 60 days are not deleted: LANGFUSE_TRACING_ENVIRONMENT is not set, "
+            "so platform-api can’t tell which traces are its own"
+        )
     row = await (
-        await uow.conn.execute("SELECT done_at FROM monitoring.old_traces WHERE id = 1")
+        await uow.conn.execute(
+            "SELECT done_at, others_stay FROM monitoring.old_traces WHERE id = 1"
+        )
     ).fetchone()
-    done = None if row is None else row["done_at"]
-    if done is None:
+    if row is None or row["done_at"] is None:
         return False, "traces older than 60 days have not been deleted yet. It is tried once a day"
+    done, others = row["done_at"], _others_stay(row["others_stay"])
     if uow.now - done <= STALE_AFTER:
-        return True, f"traces older than 60 days were deleted at {done.isoformat()}"
+        return True, f"traces older than 60 days were deleted at {done.isoformat()}.{others}"
     return False, (
         f"traces older than 60 days were last deleted at {done.isoformat()}. It is tried once a "
-        "day, and the log of platform-api says why it failed"
+        f"day, and the log of platform-api says why it failed.{others}"
     )

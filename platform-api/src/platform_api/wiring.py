@@ -924,11 +924,14 @@ def ai_calls_for(settings: Settings) -> LangfuseCalls | None:
 
 
 def old_traces_for(settings: Settings, db: Database, runs: RunsKnown) -> OldTraces | None:
-    """Deletes traces after 60 days, under the same three settings."""
+    """Deletes traces after 60 days, under the same three settings and the environment, which says
+    which traces are the platform's own."""
     langfuse, calls = settings.langfuse, ai_calls_for(settings)
-    if langfuse is None or calls is None:
+    if langfuse is None or calls is None or langfuse.environment is None:
         return None
-    traces = LangfuseTraces(langfuse.base_url, langfuse.public_key, langfuse.secret_key)
+    traces = LangfuseTraces(
+        langfuse.base_url, langfuse.public_key, langfuse.secret_key, langfuse.environment
+    )
     return OldTraces(db, calls, traces, runs, SavedDays(db), settings.team_time_zone, db.clock)
 
 

@@ -50,7 +50,7 @@ class Runs:
     ) -> Mapping[UseCaseId, RanWorkflow]:
         return {w.use_case_id: w for w in self.runs.values() if w.use_case_id in use_case_ids}
 
-    async def use_cases_of(self, run_ids: Collection[RunId]) -> Mapping[RunId, UseCaseId]:
+    async def use_cases_of(self, run_ids: Collection[RunId]) -> dict[RunId, UseCaseId]:
         return {run: w.use_case_id for run, w in (await self.workflows_of(run_ids)).items()}
 
 

@@ -171,11 +171,11 @@ lane3() {
   jq . "$out/p14-ready.json" 2>/dev/null || cat "$out/p14-ready.json"
   if [ "$code" = 200 ] && jq -e '
       .ready == true
-      and (.checks | length > 0 and all(.ok))
+      and (.checks | length > 0 and all(.ok or .counts_for_ready == false))
       and any(.checks[]; .name == "activity_copy")
       and any(.checks[]; .name == "workflows" and (.detail | test("run_failure_reporter active")))' \
     "$out/p14-ready.json" >/dev/null; then
-    pass 3 "GET /healthz/ready is 200, every part is ready, the copy to Cosmos DB and n8n's error workflow included"
+    pass 3 "GET /healthz/ready is 200, every part that counts is ready, the copy to Cosmos DB and n8n's error workflow included"
   else
     fail 3 "GET /healthz/ready answered $code; lane-3/p14-ready.json says which part is not ready"
   fi

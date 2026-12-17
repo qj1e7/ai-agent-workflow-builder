@@ -7,6 +7,7 @@ from platform_api.db import Database, UnitOfWork
 from platform_api.monitoring import old_traces_line
 from platform_api.orchestration import self_test
 from platform_api.orchestration.n8n_credentials import key_test_line
+from platform_api.settings import LangfuseSettings
 from platform_api.wire import WireModel
 
 
@@ -32,11 +33,11 @@ async def readiness_of(
     copying: bool | None = None,
     *,
     copy_behind: bool = False,
-    deletes_traces: bool = False,
+    langfuse: LangfuseSettings | None = None,
 ) -> Readiness:
     checks = listening_checks(listening, copying, copy_behind=copy_behind)
     async with db.transaction("orchestration") as uow:
-        checks += await recorded_checks(uow, deletes_traces=deletes_traces)
+        checks += await recorded_checks(uow, langfuse=langfuse)
     return Readiness(ready=all(c.ok for c in checks if c.counts_for_ready), checks=checks)
 
 
@@ -61,7 +62,9 @@ def listening_checks(
     return checks
 
 
-async def recorded_checks(uow: UnitOfWork, *, deletes_traces: bool) -> list[ReadinessCheck]:
+async def recorded_checks(
+    uow: UnitOfWork, *, langfuse: LangfuseSettings | None
+) -> list[ReadinessCheck]:
     """The checks PostgreSQL holds the answer to. Without Langfuse there are no traces to delete."""
     row = await (
         await uow.conn.execute(
@@ -94,8 +97,8 @@ async def recorded_checks(uow: UnitOfWork, *, deletes_traces: bool) -> list[Read
     last = None if planted is None else (planted["planted_at"], planted["gone_at"])
     ok, detail = key_test_line(last, uow.now)
     checks.append(ReadinessCheck(name="key_sweep", ok=ok, detail=detail, counts_for_ready=False))
-    if deletes_traces:
-        ok, detail = await old_traces_line(uow)
+    if langfuse is not None:
+        ok, detail = await old_traces_line(uow, langfuse.environment)
         checks.append(
             ReadinessCheck(name="old_traces", ok=ok, detail=detail, counts_for_ready=False)
         )
