@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from jsonschema import Draft6Validator
 
+from platform_api.builder.deploy_compared import ApprovedVersion
 from platform_api.builder.deploy_decision import deploy_card
 from platform_api.contracts.decision_card_stories import DEPLOYS, RUNS, cards
 from platform_api.decision_card import (
@@ -251,9 +252,11 @@ LOOKS_SAFE = f"api.github.com.{'safe-looking-prefix.' * 11}attacker.example"
 
 def changed_in(*said: str) -> DecisionCard:
     facts, asked = DEPLOYS["change.waiting"]
-    assert facts.change is not None
-    change = facts.change.model_copy(update={"changes": [*said]})
-    return deploy_card(facts.model_copy(update={"change": change}), asked)
+    assert asked.since is not None
+    approved = ApprovedVersion(1, ("Bob",), None)
+    return deploy_card(
+        facts, replace(asked, since=replace(asked.since, approved=approved, edits=said))
+    )
 
 
 @pytest.mark.parametrize("more", [0, 40], ids=["alone", "in a card too long for Teams"])
