@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { greeting, today } from '../../shell/today'
 import { logClock, runKind, shortTime } from '../run/words'
 import { whenWords as settingWhen } from '../settings/settings'
-import { dateAndClock, formatterFactory, lineWhen, nextRunAt, runWhen, scheduleZoneName, setTeamZone, teamPlace, teamTime, teamZone, timesZone, zoneWords } from './times'
+import { dateAndClock, endsWhen, formatterFactory, lineWhen, nextRunAt, runWhen, scheduleZoneName, setTeamZone, teamPlace, teamTime, teamZone, timesZone, zoneWords } from './times'
 
 const NOW = new Date('2026-11-04T07:00:00Z')
 
@@ -14,6 +14,7 @@ describe('with a London team time zone, from /api/v1/me', () => {
     expect(runWhen('2026-11-04T09:00:00Z', NOW)).toBe('Today, 9:00')
     expect(lineWhen('2026-11-03T23:30:00Z', NOW), 'still the 3rd in London').toBe('Tue 3 Nov')
     expect(dateAndClock('2026-11-23T09:00:00Z')).toBe('Mon 23 Nov, 9:00')
+    expect(endsWhen('2026-11-10T08:00:00Z', new Date('2026-11-06T08:00:00Z'))).toBe('Tuesday at 8:00')
     expect(greeting(new Date('2026-10-28T20:00:00Z'))).toBe('Good evening')
     expect(today(new Date('2026-10-28T20:00:00Z'))).toBe('Wednesday 28 October')
     expect(shortTime('2026-11-13T09:14:00Z')).toBe('Fri 09:14')

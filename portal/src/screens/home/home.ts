@@ -1,12 +1,12 @@
 import { andList, crossedWords, upperFirst, type Left } from './card'
 import { connectorLabel, starterName } from '../../api/labels'
-import type { AddressItem, CapabilitiesView, FixItem, LiveCheckItem, RepositoryMovedItem, PlannerAnswerIn, ApprovalItem, ConfirmationItem, ConnectionItem, DeclinedItem, DraftItem, FollowingUpItem, HomeOut, QuestionItem, DeployApprovalItem, StoppedItem, WaitingItem } from '../../api/types'
+import type { AddressItem, CapabilitiesView, FixItem, LiveCheckItem, RepositoryMovedItem, PlannerAnswerIn, ApprovalItem, ConfirmationItem, ConnectionItem, DeclinedItem, DraftItem, FollowingUpItem, HomeOut, QuestionItem, DeployApprovalItem, StoppedItem, UnansweredItem, WaitingItem } from '../../api/types'
 import { deployTitle } from '../drafted/drafted'
 import { count, declineTail, factsOf, stageWords, withCurrentNames } from '../run/words'
 import { requestKindWords, requestPath } from '../workflows/requests'
 import { movedHeadline, notFoundHeadline, softwarePath } from '../software/software'
 import { liveCheckLine, START_AGAIN, stopLead } from '../liveCheckWords'
-import { lineWhen, OPEN_IN_N8N, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
+import { endsWhen, lineWhen, OPEN_IN_N8N, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
 import type { PanelItem } from '../../ui/sidePanel'
 import { TEST_AGAIN } from '../run/testAgain'
 
@@ -24,6 +24,7 @@ export type Need =
   | { readonly kind: 'deploy'; readonly key: string; readonly at: string; readonly item: DeployApprovalItem }
   | { readonly kind: 'stopped'; readonly key: string; readonly at: string; readonly item: StoppedItem }
   | { readonly kind: 'declined'; readonly key: string; readonly at: string; readonly item: DeclinedItem }
+  | { readonly kind: 'unanswered'; readonly key: string; readonly at: string; readonly item: UnansweredItem }
   | { readonly kind: 'question'; readonly key: string; readonly at: string; readonly item: QuestionItem }
   | { readonly kind: 'reply'; readonly key: string; readonly at: string; readonly item: FollowingUpItem }
 
@@ -32,13 +33,13 @@ export interface Needs {
   readonly total: number
 }
 
-const KIND_ORDER: Record<Need['kind'], number> = { stopped: 0, approval: 1, deploy: 1, question: 2, fix: 2, live_check: 2, declined: 3, connection: 4, address: 5, moved: 5, confirmation: 6, reply: 7 }
+const KIND_ORDER: Record<Need['kind'], number> = { stopped: 0, approval: 1, deploy: 1, question: 2, fix: 2, live_check: 2, declined: 3, unanswered: 3, connection: 4, address: 5, moved: 5, confirmation: 6, reply: 7 }
 
 /** Needs you is one list with no headings (ADR 0066, point 5). Inside it, what to act on comes before what to set up. */
 export type NeedGroup = 'now' | 'set'
 
 /**
- * Stops, approvals, declined test runs and replies are Do now, and so is a connection that doesn't work, because it stops every run (no AI model,
+ * Stops, approvals, declined test runs, requests nobody answered and replies are Do now, and so is a connection that doesn't work, because it stops every run (no AI model,
  * Jira not answering). A key that still works but runs out soon, software whose address moved, a workflow whose repository moved, and confirmations are Set up.
  */
 export function groupOf(need: Need): NeedGroup {
@@ -47,6 +48,7 @@ export function groupOf(need: Need): NeedGroup {
     case 'approval':
     case 'deploy':
     case 'declined':
+    case 'unanswered':
     case 'question':
     case 'fix':
     case 'live_check':
@@ -79,6 +81,7 @@ export const needsTotal = (home: HomeOut) =>
   home.stopped_total +
   home.fixes.length +
   home.declined_total +
+  home.unanswered.length +
   home.questions_for_me_total +
   home.connections.length +
   home.addresses.length +
@@ -103,6 +106,7 @@ export function needsOf(home: HomeOut, limit = Infinity): Needs {
     ...home.deploy_approvals.map((item): Need => ({ kind: 'deploy', key: `deploy:${item.approval_id}`, at: item.sent_at, item })),
     ...home.stopped.map((item): Need => ({ kind: 'stopped', key: `stopped:${item.run_id}`, at: item.stopped_at, item })),
     ...home.declined.map((item): Need => ({ kind: 'declined', key: `declined:${item.run_id}`, at: item.declined_at, item })),
+    ...home.unanswered.map((item): Need => ({ kind: 'unanswered', key: `unanswered:${item.approval_id}`, at: item.ended_at, item })),
     ...home.questions_for_me.map((item): Need => ({ kind: 'question', key: `question:${item.question_id}`, at: item.asked_at, item })),
     ...home.replied.map((item): Need => ({ kind: 'reply', key: `reply:${item.request_id}`, at: item.latest_reply?.replied_at ?? item.asked_at, item })),
   ].sort(urgentFirst)
@@ -198,8 +202,6 @@ function approvalWords(item: ApprovalItem, now: Date): ItemWords {
 const startsAWord = (name: string): string => (/^an? (change|fix)\b/.test(name) ? upperFirst(name) : name)
 
 /** A drafted workflow's deploy approval, in the page's own words, as the Approvers who can say yes read it. */
-const NEEDS_YOUR_YES_TO_GO_LIVE = 'needs your approval to go live'
-
 function deployWords(item: DeployApprovalItem): ItemWords {
   return { tone: 'wait', title: item.name, meta: deployTitle(item.kind, item.sent_by_name, item.made_by_name ?? null), lines: [], note: null, why: null }
 }
@@ -351,6 +353,19 @@ function declinedWords(item: DeclinedItem, now: Date, modelOff: boolean): ItemWo
   }
 }
 
+/** What an unanswered request of each kind left undone, and how to ask again (ADR 0076, section 5). A change or a fix is dropped with its request. */
+const ASK_AGAIN: Readonly<Record<UnansweredItem['kind'], string>> = {
+  run: 'Nothing was written. Run it again to ask again.',
+  draft: 'Nothing went live. Press Deploy to live to ask again.',
+  again: 'Nothing went live. Press Deploy to live again to ask again.',
+  change: 'Nothing went live, and the change was dropped. Make it again to ask again.',
+  fix: 'Nothing went live, and the fix was dropped. Ask for a fix again.',
+}
+
+function unansweredWords(item: UnansweredItem, now: Date): ItemWords {
+  return { tone: 'off', title: 'Nobody answered in time', meta: `${startsAWord(item.name)} · ${runWhen(item.ended_at, now)}`, lines: [], note: ASK_AGAIN[item.kind], why: null }
+}
+
 /** An Approver's question on a request this person made, which waits for their answer (spec 10.4). */
 function questionWords(item: QuestionItem): ItemWords {
   return {
@@ -400,6 +415,8 @@ export function wordsOf(need: Need, now: Date, modelOff = false, mayOpenN8n = fa
       return stoppedWords(need.item, now, modelOff)
     case 'declined':
       return declinedWords(need.item, now, modelOff)
+    case 'unanswered':
+      return unansweredWords(need.item, now)
     case 'question':
       return questionWords(need.item)
     case 'reply':
@@ -455,6 +472,8 @@ function connectionLine(item: ConnectionItem, now: Date): NeedLine {
 /** A run's stage words after its name, as a row and the strip write them: "FastAPI release check stopped". */
 const afterName = (words: string): string => words.charAt(0).toLowerCase() + words.slice(1)
 
+const andEnds = (expiresAt: string | null, now: Date): string => (expiresAt === null ? '' : `, ends ${endsWhen(expiresAt, now)}`)
+
 export function lineOf(need: Need, now: Date): NeedLine {
   switch (need.kind) {
     case 'stopped': {
@@ -462,9 +481,9 @@ export function lineOf(need: Need, now: Date): NeedLine {
       return line('err', need.item.use_case_name, `${stopped} ${atWhen(need.item.stopped_at, now)}`, stopped)
     }
     case 'approval':
-      return line('wait', need.item.use_case_name, 'needs your approval')
+      return line('wait', need.item.use_case_name, `needs your approval${andEnds(need.item.expires_at, now)}`, 'needs your approval')
     case 'deploy':
-      return line('wait', startsAWord(need.item.name), NEEDS_YOUR_YES_TO_GO_LIVE, 'needs your approval')
+      return line('wait', startsAWord(need.item.name), `needs your approval to go live${andEnds(need.item.expires_at, now)}`, 'needs your approval')
     case 'connection':
       return connectionLine(need.item, now)
     case 'address':
@@ -481,6 +500,8 @@ export function lineOf(need: Need, now: Date): NeedLine {
       return confirmationLine(need.item)
     case 'declined':
       return line('wait', need.item.declined_by_name ?? 'An Approver', `declined your check of ${need.item.use_case_name}`, 'declined your check')
+    case 'unanswered':
+      return line('wait', 'Nobody answered in time', `for ${need.item.name}`, 'nobody answered in time')
     case 'question':
       return line('wait', need.item.asked_by_name ?? 'An Approver', `asked you about ${need.item.use_case_name}`, 'asked you a question')
     case 'reply':
@@ -518,6 +539,7 @@ export function actionsOf(need: Need, modelOff = false, moved: string = TURN_IT_
     case 'address':
       return [{ kind: 'open', label: 'Show it on the watchlist', to: softwarePath(need.item.software_id), item: { kind: 'software', id: need.item.software_id } }]
     case 'moved':
+    case 'unanswered':
       return [{ kind: 'open', label: 'Open the workflow', to: `/workflows/${need.item.use_case_id}` }]
     case 'fix':
       return [{ kind: 'open', label: fixLabel(need.item.why, moved), to: `/workflows/${need.item.use_case_id}` }]
@@ -564,6 +586,7 @@ export function panelItemOf(need: Need): PanelItem | null {
     case 'moved':
     case 'live_check':
     case 'deploy':
+    case 'unanswered':
     case 'reply':
       return null
   }

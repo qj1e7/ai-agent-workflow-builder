@@ -13,7 +13,14 @@ from typing import cast
 from platform_api.builder.ask_words import USUAL_AT_FIRST
 from platform_api.builder.asked_steps import ask_steps
 from platform_api.builder.checks_before_deploy import fix_first
-from platform_api.builder.deploys import TEST_FAILED, AskedWrite, never_live, too_few, write_words
+from platform_api.builder.deploys import (
+    NOBODY_ELSE,
+    TEST_FAILED,
+    AskedWrite,
+    never_live,
+    too_few,
+    write_words,
+)
 from platform_api.builder.drafted_sandbox import sent_back_words
 from platform_api.builder.drafted_settings import (
     ANY_APPROVER,
@@ -962,6 +969,14 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "needs": TWO_TOO_FEW,
                 "can_deploy": False,
                 "why_not_deploy": too_few(["Bob"]),
+            }
+        ),
+        # ADR 0076: its maker and the person who looks are the only two Approvers.
+        "builder/drafted.nobody-else.json": ready.model_copy(
+            update={
+                "needs": NEEDS_ONE.model_copy(update={"too_few": True}),
+                "can_deploy": False,
+                "why_not_deploy": NOBODY_ELSE,
             }
         ),
         "builder/drafted.two-approvers-off.json": ready.model_copy(
