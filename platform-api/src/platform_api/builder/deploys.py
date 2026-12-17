@@ -1067,6 +1067,8 @@ class Deploys:
             done, due = await self._keep(uow, deploy, reached)
         if done:
             log.info("deploy %s: %s, then %s", deploy.deploy_id, deploy.state, reached.state)
+            if reached.state in {"failed", "test_failed"}:
+                log.warning("deploy %s ended: %r", deploy.deploy_id, reached.fields.get("words"))
             if due:
                 self.nudge()
 

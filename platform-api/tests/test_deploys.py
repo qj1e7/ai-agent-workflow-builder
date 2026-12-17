@@ -479,6 +479,16 @@ async def test_a_failed_test_leaves_it_off_with_the_reason(lab: Lab):
     assert await lab.deploys.record_of("wf1", "v1") is None, "no record counts"
 
 
+async def test_the_log_says_why_a_deploy_failed(lab: Lab, caplog: pytest.LogCaptureFixture):
+    lab.trials.answer = Stop(TEST_FAILED)
+    view = await lab.start(user="alice")
+
+    with caplog.at_level("WARNING", "platform_api.builder.deploys"):
+        await lab.deployed(view, user="carol")
+
+    assert [r.getMessage() for r in caplog.records if TEST_FAILED in r.getMessage()]
+
+
 async def test_a_failed_test_after_a_yes_says_on_the_teams_card_that_nothing_went_live(lab: Lab):
     """Walk 4, minor 16: the card kept saying "Approved by Bob" after the test run failed."""
     lab.trials.answer = Stop(TEST_FAILED)
