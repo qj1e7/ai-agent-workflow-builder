@@ -662,9 +662,13 @@ class SystemsHeld:
         return await self.keys.connectors()
 
     async def settings_only(self) -> frozenset[str]:
-        """A System key is never one: its save or the key sweep notes a new one. GitHub with no
-        System key is read with no key at all."""
-        return frozenset(self.settings_hold) - (await self.keys.places()).keys() - {"GitHub"}
+        """A System key is never one: its save or the key sweep notes a new one."""
+        added = (await self.keys.places()).keys()
+        return frozenset(self.settings_hold) - added - {"GitHub"}
+
+    async def without_key(self) -> frozenset[str]:
+        """GitHub with no System key is read as anyone can read it (`deploy_systems`)."""
+        return frozenset({"GitHub"}) - (await self.keys.places()).keys()
 
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
@@ -724,6 +728,9 @@ class WithTell:
         only = await self.systems.settings_only()
         tell = await self._tell()
         return only | set(TELL_SYSTEMS) if tell is not None and tell.from_settings else only
+
+    async def without_key(self) -> frozenset[str]:
+        return await self.systems.without_key()
 
 
 class NoN8nReads:

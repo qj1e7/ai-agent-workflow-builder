@@ -9,11 +9,13 @@ from typing import Final, Literal, get_args
 
 from platform_api.builder.changes import CHANGE_NAME
 from platform_api.builder.deploy_compared import ApprovedVersion, Since, SystemSince, Where
-from platform_api.builder.deploy_decision import DeployAsked, deploy_card
+from platform_api.builder.deploy_decision import DeployAsked, deploy_card, with_card
 from platform_api.builder.deploys import NOT_AS_PRESSED
 from platform_api.builder.drafted_views import (
     AfterYesView,
+    ComparedView,
     DeployApprovalFacts,
+    DeployApprovalView,
     DeployNeedsView,
     DeploySystemView,
     FixEvidenceView,
@@ -197,6 +199,10 @@ def cards() -> dict[str, DecisionCard]:
 
 
 def since_approved() -> DecisionCard:
+    return since_approved_page().card
+
+
+def since_approved_page() -> DeployApprovalView:
     """The sketch's change of an access review, two versions after the last approved one (ADR
     0074): GitLab moved, the filter before the delete changed and a post is new."""
     facts, asked = DEPLOYS["change.one-of-two"]
@@ -212,12 +218,13 @@ def since_approved() -> DecisionCard:
         ],
     )
     gone = Was(moved=(("GitLab", "address"),), step_before=True)
+    edits = (
+        f"Changed “Only leavers”: conditions changed. {NOT_SHOWN}",
+        "Added “Remove the group”.",
+    )
     since = Since(
         ApprovedVersion(4, ("Bob", "Dan"), datetime(2026, 11, 3, 2, tzinfo=UTC)),
-        (
-            f"Changed “Only leavers”: conditions changed. {NOT_SHOWN}",
-            "Added “Remove the group”.",
-        ),
+        edits,
         6,
         2,
         (5, 6),
@@ -230,8 +237,25 @@ def since_approved() -> DecisionCard:
         ),
     )
     gitlab_view = DeploySystemView(system="GitLab", address=gitlab.address, account=gitlab.account)
-    page = facts.model_copy(update={"needs": needs, "systems": [gitlab_view]})
-    return deploy_card(page, replace(asked, name="a change to Access review", since=since))
+    assert facts.change is not None
+    changes = [edit.removesuffix(f" {NOT_SHOWN}") for edit in edits]
+    page = facts.model_copy(
+        update={
+            "needs": needs,
+            "systems": [gitlab_view],
+            "change": facts.change.model_copy(
+                update={"base_version": since.in_use, "changes": changes}
+            ),
+            "compared": ComparedView(
+                in_use=since.in_use,
+                changes=changes,
+                last_approved="The last version an Approver approved is version 4. Bob and Dan"
+                " approved it on 3 Nov 2026.",
+                last_approval_id="apr_01JFIRSTYES",
+            ),
+        }
+    )
+    return with_card(page, replace(asked, name="a change to Access review", since=since))
 
 
 def decision_card_fixtures() -> dict[str, WireModel]:

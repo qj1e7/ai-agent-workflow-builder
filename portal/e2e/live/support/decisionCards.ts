@@ -42,7 +42,7 @@ export function cardOf(kind: Kind, state: State): Card {
 }
 
 /** The sketch's change, where GitLab moved, the filter before the delete changed and one delete is new (ADR 0074). */
-export const sinceApproved = (): Card => read<Card>('decision-cards/change.since-approved.json')
+export const sinceApproved = (): Json & { card: Card } => read('builder/deploy-approval.since-approved.json')
 
 const STATUS: Readonly<Record<State, string>> = { waiting: 'waiting', 'one-of-two': 'waiting', approved: 'approved', declined: 'declined', expired: 'expired', ended: 'withdrawn', invalid: 'waiting' }
 const open = (state: State) => state === 'waiting' || state === 'one-of-two'

@@ -25,6 +25,7 @@ from platform_api.builder.versions import (
     key_ids,
     links_of,
     paired_blocks,
+    settings_that_differ,
     written,
 )
 from platform_api.orchestration import (
@@ -60,6 +61,8 @@ class Was:
     """The step runs another way than it did."""
     step_before: bool = False
     """A step or a link that leads to it changed."""
+    settings: tuple[str, ...] = ()
+    """Each setting of the workflow that changed, in plain words."""
     workflow: bool = False
     """For a note about the whole workflow: something in it changed."""
 
@@ -100,10 +103,24 @@ class KeySaves:
     saves: Sequence[Save]
     not_noted: Collection[str]
     """Each system whose new key nothing notes."""
+    without_key: Collection[str] = ()
+    """Each system the platform reads with no key now, so it signs in as no account."""
 
     def until(self, at: datetime | None) -> KeySaves:
         """Without what was saved after the last answer, which no Approver read."""
-        return self if at is None else replace(self, saves=[s for s in self.saves if s.at <= at])
+        if at is None:
+            return self
+        later = {save.connection for save in self.saves if save.at > at}
+        return KeySaves(
+            [save for save in self.saves if save.at <= at],
+            self.not_noted,
+            () if None in later else frozenset(self.without_key) - later,
+        )
+
+    def never_had_a_key(self, system: str) -> bool:
+        """Whether it was read with no key all along. A key may name no account, so once there
+        was one, an account the records miss is a doubt."""
+        return system in self.without_key and self.of(system) == "same"
 
     def of(self, system: str) -> Literal["same", "changed", "unsure"]:
         found = [save for save in self.saves if save.connection in (system, None)]
@@ -133,9 +150,12 @@ class SystemsThen:
         moved: list[Change] = []
         unsure: list[Change] = []
         pairs: list[tuple[Part, str | None, str | None]] = [
-            ("address", was and was.address, now and now.address),
-            ("account", was and was.account, now and now.account),
+            ("address", was and was.address, now and now.address)
         ]
+        accounts = (was and was.account, now and now.account)
+        no_key = self.keys is not None and self.keys.never_had_a_key(system)
+        if not (no_key and accounts == (None, None)):
+            pairs.append(("account", *accounts))
         for part, then, today in pairs:
             if then is None or today is None:
                 unsure.append((system, part))
@@ -241,7 +261,7 @@ class Comparison:
             same = steps.keys() == self.old.flow.blocks.keys() and all(map(self._same, steps))
             moved, unsure = self._systems(steps)
             links = set(self.old.links) != set(self.new.links)
-            return Was(moved, unsure, workflow=links or not same)
+            return Was(moved, unsure, settings=self._settings(), workflow=links or not same)
         was = self.names.get(flag.block)
         if was is None or not any((f.rule, f.block) == (flag.rule, was) for f in flags):
             return New()
@@ -262,7 +282,12 @@ class Comparison:
             keyed: list[Change] = [(system, "key") for system in used]
             moved = tuple(dict.fromkeys([*keyed, *moved]))
             unsure = tuple(change for change in unsure if change not in moved)
-        return Was(moved, unsure, itself=not _alike(old, new), step_before=before_it)
+        itself = not _alike(old, new)
+        return Was(moved, unsure, itself, before_it, self._settings())
+
+    def _settings(self) -> tuple[str, ...]:
+        """What changed for every step of the workflow, such as the order they run in."""
+        return tuple(settings_that_differ(self.old.flow.settings, self.new.flow.settings))
 
     def _same(self, step: str) -> bool:
         """Whether the old version has the same step under the same name, with the same keys."""

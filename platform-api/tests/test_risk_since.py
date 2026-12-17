@@ -27,7 +27,7 @@ from platform_api.builder.risk_since import (
     read_version,
     risk_since,
 )
-from platform_api.contracts.decision_card_stories import DEPLOYS
+from platform_api.contracts.decision_card_stories import DEPLOYS, since_approved_page
 from platform_api.orchestration import (
     ConnectionSaved,
     Reason,
@@ -345,6 +345,72 @@ def test_a_reason_about_no_step_is_read_from_the_old_record():
     assert said(since(before=had, reasons=(party,), now=elsewhere), (party,))[-1].endswith(
         "It was in version 4 too, but GitLab’s address changed."
     )
+
+
+GITHUB = Described((*THERE.systems, SystemPlace("GitHub", "https://api.github.com", None)), ())
+READS_GITHUB = [*TOUCHES, touch("Only leavers", "GitHub")]
+
+
+def after_github(keys: KeySaves) -> str:
+    read = since(before=deployed(GITHUB), now=GITHUB, touches=READS_GITHUB, keys=keys)
+    return said(read)[1]
+
+
+def test_a_system_read_with_no_key_has_no_account_to_doubt():
+    no_key = KeySaves((), (), {"GitHub"})
+    assert after_github(no_key) == f"{TOO}."
+    assert SystemsThen(GITHUB, GITHUB, no_key).of("GitHub") == ([], [])
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        KeySaves((), ()),
+        KeySaves([renewed("removed", system="GitHub")], (), {"GitHub"}),
+        KeySaves([renewed("removed", system="GitHub")], (), {"GitHub"}).until(PRESSED),
+    ],
+    ids=["its key names no account", "its key went since", "its key went after the answer"],
+)
+def test_safety_a_missing_account_stays_a_doubt_once_there_was_a_key(keys: KeySaves):
+    assert "We can’t tell if GitHub’s account is the same." in after_github(keys)
+
+
+def test_safety_gitlab_with_no_account_in_both_records_stays_a_doubt():
+    nobody = moved(account=None)
+    risk = since(before=deployed(nobody), now=nobody, keys=KeySaves((), (), {"GitHub"}))
+    assert said(risk)[1] == f"{TOO}. We can’t tell if GitLab’s account is the same."
+
+
+@pytest.mark.parametrize(
+    ("settings", "words"),
+    [
+        ({"executionOrder": "v1"}, "the order its blocks run in"),
+        ({"errorWorkflow": "other"}, "the error workflow"),
+        (
+            {"errorWorkflow": "other", "executionOrder": "v1"},
+            "the error workflow and the order its blocks run in",
+        ),
+    ],
+)
+def test_safety_a_setting_of_the_workflow_that_changed_is_named_at_an_old_risk(
+    settings: dict[str, str], words: str
+):
+    def change(document: dict[str, Any]) -> None:
+        document["settings"] = settings
+
+    assert said(since(change))[1] == f"{TOO}, but {words} changed."
+    whole = note("goes_on_past_a_failure", None)
+    kept = since(change, flags=([whole], [whole])).notes[0]
+    assert isinstance(kept, Was) and kept.settings
+
+
+def test_the_story_after_an_approval_names_one_version_in_use():
+    page = since_approved_page()
+    assert page.compared is not None and page.change is not None
+    in_use = page.compared.in_use
+    differs = f"{len(page.compared.changes)} differences from version {in_use} are on the page."
+    assert page.change.base_version == in_use
+    assert any(said.endswith(differs) for said in lines(page.card, "changed"))
 
 
 def note(rule: str, name: str | None) -> ExplainFlag:

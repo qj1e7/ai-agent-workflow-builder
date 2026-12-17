@@ -2158,7 +2158,9 @@ class DraftedWorkflows:
         if self._key_history is None or self._deploys is None:
             return None
         saves = KeySaves(
-            await self._key_history.saves(before.pressed_at), await self._deploys.settings_only()
+            await self._key_history.saves(before.pressed_at),
+            await self._deploys.settings_only(),
+            await self._deploys.without_key(),
         )
         over = isinstance(state.status, Approved | Declined) and state.decisions
         return saves.until(state.decisions[-1].at if over else None)

@@ -498,6 +498,10 @@ class Systems(Protocol):
         name. Nothing notes a new one, so a stopped run's page can't tell if it was renewed."""
         ...
 
+    async def without_key(self) -> frozenset[str]:
+        """Each system the platform reads with no key, so it signs in as no account."""
+        ...
+
 
 @dataclass(frozen=True)
 class HeldNow:
@@ -521,6 +525,9 @@ class HeldNow:
 
     async def settings_only(self) -> frozenset[str]:
         return frozenset(self.places) - self.savers.keys()
+
+    async def without_key(self) -> frozenset[str]:
+        return frozenset()
 
 
 class RepositoryIds(Protocol):
@@ -1264,6 +1271,10 @@ class Deploys:
     async def settings_only(self) -> frozenset[str]:
         """Each system whose new key nothing notes (`Systems.settings_only`)."""
         return await self._systems.settings_only()
+
+    async def without_key(self) -> frozenset[str]:
+        """Each system the platform reads with no key (`Systems.without_key`)."""
+        return await self._systems.without_key()
 
     async def _describe(self, document: Mapping[str, Any]) -> Described:
         report = await self.report_of(document)

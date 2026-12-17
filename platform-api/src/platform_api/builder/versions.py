@@ -533,15 +533,20 @@ def _filled(fills: Mapping[str, Any], given: Mapping[str, Any]) -> dict[str, Any
 def settings_changed(
     before: Mapping[str, Any] | None, after: Mapping[str, Any] | None
 ) -> str | None:
-    """Which settings differ, in plain words, the safety checker's first, or None when none do.
-    The order n8n keeps them in is no change."""
+    """Which settings differ, in plain words, or None when none do."""
+    return ", ".join(settings_that_differ(before, after)) or None
+
+
+def settings_that_differ(
+    before: Mapping[str, Any] | None, after: Mapping[str, Any] | None
+) -> list[str]:
+    """Each setting that differs, in plain words, the safety checker's first. The order n8n keeps
+    them in is no change."""
     old, new = settings_as_n8n_runs(before), settings_as_n8n_runs(after)
     keys = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
-    if not keys:
-        return None
     named = [key for key in SETTING_WORDS if key in keys]
     others = sorted(keys - set(SETTING_WORDS))
-    return ", ".join([*(SETTING_WORDS[key] for key in named), *(f"“{key}”" for key in others)])
+    return [*(SETTING_WORDS[key] for key in named), *(f"“{key}”" for key in others)]
 
 
 NO_CHANGE = "No change to its blocks."

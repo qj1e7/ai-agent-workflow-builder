@@ -486,6 +486,9 @@ def _was_there(was: Was, version: int) -> DecisionLine:
         (was.workflow, "the workflow"),
     )
     changed += [line(words) for so, words in around if so]
+    changed += [
+        line(theirs(words)) if words.startswith("“") else line(words) for words in was.settings
+    ]
     there = f"It was in version {version} too"
     said = line(there, ", but ", *_and(changed), " changed.") if changed else line(f"{there}.")
     if not missing:

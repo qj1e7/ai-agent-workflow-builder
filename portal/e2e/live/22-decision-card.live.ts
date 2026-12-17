@@ -159,12 +159,16 @@ test('DECISION-CARD: a change the card cut says so above the buttons, and its li
 })
 
 test('DECISION-CARD: a change after an approval names what moved since, and says which risks are new', async ({ page }) => {
-  const card = sinceApproved()
-  await mockPlatform(page, 'change', { card, state: 'one-of-two' })
+  const whole = sinceApproved()
+  const { card } = whole
+  await mockPlatform(page, 'change', { card, state: 'one-of-two' }, (view) => ({ ...view, ...whole, approval: view.approval }))
   for (const width of [700, ...WIDTHS]) {
     await page.setViewportSize({ width, height: 900 })
     await opened(page, 'change')
     await expectWholeCard(page, card)
+    await expect(theCard(page)).toContainText('2 differences from version 6 are on the page.')
+    await expect(page.getByText('What differs from version 6')).toBeVisible()
+    await expect(page.getByText('Version 6 keeps running until an Approver says yes.')).toBeVisible()
     await expect(theCard(page)).toContainText('GitLab: was https://git.old.example as gitlab-admin')
     await expect(theCard(page)).toContainText('It was in version 4 too, but GitLab’s address and a step before it changed.')
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `nothing scrolls sideways at ${width}`).toBe(0)
