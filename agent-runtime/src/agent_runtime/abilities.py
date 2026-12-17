@@ -363,7 +363,7 @@ CAPABILITIES: Final = (
         "Confluence",
         None,
         "update Confluence",
-        "Confluence isn’t connected to the platform.",
+        "There’s no tool for that yet.",
         short="Confluence changes",
         instead="I can create a Jira ticket.",
     ),
