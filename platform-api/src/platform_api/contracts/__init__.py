@@ -23,6 +23,7 @@ from platform_api.contracts.watchlist_run import watchlist_run_fixtures
 from platform_api.contracts.watchlist_stories import watchlist_fixtures
 from platform_api.contracts.what_changed_stories import what_changed_fixtures
 from platform_api.monitoring.events import activity_event_adapter
+from platform_api.orchestration.platform_addresses import BLOCKED
 from platform_api.wire import WireModel
 
 GENERATOR_ENV = {
@@ -74,6 +75,9 @@ def write_all(root: Path) -> list[Path]:
     schema = root / "activity-event.schema.json"
     _write_json(schema, activity_event_adapter.json_schema(), sort_keys=True)
     written.append(schema)
+    ranges = root / "blocked-address-ranges.json"
+    _write_json(ranges, sorted(str(network) for network in BLOCKED))
+    written.append(ranges)
     fixture_root = root / "fixtures"
     for name in OWNED_FIXTURE_DIRS:
         shutil.rmtree(fixture_root / name, ignore_errors=True)
