@@ -559,7 +559,7 @@ class PlatformKeys:
                     await held.delete_credential(key)
                 except (N8nError, httpx.HTTPError, LockLost) as error:
                     log.warning(
-                        "%s's lent token is still in n8n, so the next sweep deletes it: %s",
+                        "n8n still holds %s's key from before, so the next sweep deletes it: %s",
                         putting.name,
                         answered(error),
                     )
@@ -617,7 +617,7 @@ class PlatformKeys:
             gone = {r.id for r in await self._remove_foreign(held, listed, home)}
             await self._ensure(held, home, [c for c in listed if c.id not in gone], only=key)
         except (N8nError, httpx.HTTPError, LockLost) as error:
-            log.warning("the next sweep lends key %s its token: %s", key, answered(error))
+            log.warning("n8n is lent key %s at the next sweep: %s", key, answered(error))
 
     async def _keep_sign_in(self, held: _Held, signing: SigningIn, signed: SignedIn) -> str:
         async with held.transaction() as uow:
@@ -1072,7 +1072,7 @@ class PlatformKeys:
                 " WHERE id = %s",
                 (print_, now.created_at, now.updated_at, token.ends_at, row["id"]),
             )
-        log.info("lent n8n a token for %s that ends at %s", name, token.ends_at.isoformat())
+        log.info("lent n8n the use of %s until %s", name, token.ends_at.isoformat())
 
     async def _test_if_due(self, held: _Held, row: Mapping[str, Any]) -> None:
         if self._due(row):
