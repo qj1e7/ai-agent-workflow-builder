@@ -36,7 +36,9 @@ test.describe('Open in n8n in the More menu of a workflow and of a run', () => {
 
   test.beforeAll(async ({ backend }) => {
     useCaseId = await backend.setUpLive('alice', { name: `In n8n ${randomUUID().slice(0, 6)}`, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: AGENTS })
-    runId = (await backend.waitingRun('alice')).runId
+    // Its own run, as the Software watchlist is never changed in n8n, so a run of it offers no Open in n8n.
+    runId = await backend.checkNow('alice', useCaseId)
+    await backend.waitForState(runId, ['awaiting_approval'])
     await n8nAccess(backend, true)
     editable = (await backend.get<{ n8n_access?: boolean }>('carol', '/api/v1/me')).n8n_access === true
   })
@@ -48,9 +50,8 @@ test.describe('Open in n8n in the More menu of a workflow and of a run', () => {
 
   test.afterAll(async ({ backend }) => {
     await n8nAccess(backend, false)
+    await backend.declineWaitingChecks(useCaseId)
     await backend.delete('alice', `/api/v1/use-cases/${useCaseId}`, [200, 404])
-    const check = (await backend.run(runId)).use_case_id
-    await backend.declineWaitingChecks(check)
   })
 
   test('an Operator with n8n access has no tabs on the workflow: Open in n8n is one item in More, and no sandbox copy button', async ({ browser }, info) => {
