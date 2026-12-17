@@ -341,17 +341,22 @@ async def test_the_hourly_token_is_no_changed_key_and_no_doubt_on_the_card(
 
 
 async def test_a_confluence_the_company_hosts_pauses_one_with_n8n_s_block_the_same_way(
-    sk: Lab, lab: DraftLab
+    sk: Lab, lab: DraftLab, monkeypatch: pytest.MonkeyPatch
 ):
-    """n8n never gets this key, so Deploy to live's checks refuse the block. A record made where
-    the checks read no system still names the place."""
+    """n8n never gets this key, so Deploy to live refuses the block today. A record made before it
+    did still names the place."""
 
     async def own_server(_: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=USER)
 
     sk.outside.answer = own_server
     await add(sk, a_token())
-    record = await deployed(lab, sk)
+    with pytest.raises(AssertionError, match="has no key yet"):
+        await deployed(lab, sk)
+    with monkeypatch.context() as before:
+        asked = "platform_api.orchestration.workflow_check._asked_for_its_key"
+        before.setattr(asked, lambda block: False)  # pyright: ignore[reportUnknownLambdaType]
+        record = await deployed(lab, sk)
     assert record.described is not None
     assert (WIKI, USER["userKey"]) in {(p.address, p.account) for p in record.described.systems}
     assert await moved(sk, record) == []
