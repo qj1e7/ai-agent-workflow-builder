@@ -231,8 +231,9 @@ async def test_an_expired_certificate_starts_is_logged_and_vouches_for_nothing(
         client, OWN_TESTS["confluence"], "Confluence", f"https://{HOST}", {"accessToken": "made-up"}
     )
 
+    ended = datetime.now(ZoneInfo("Asia/Singapore")) - DAY
     [said] = caplog.messages
-    assert "CN=Old company" in said and f"{datetime.now(UTC) - DAY:%d %b %Y}" in said
+    assert "CN=Old company" in said and f"ended on {ended.day} {ended:%b %Y}" in said
     assert isinstance(tested, TryLater) and "has ended" in tested.words
     assert server.asked == []
 
