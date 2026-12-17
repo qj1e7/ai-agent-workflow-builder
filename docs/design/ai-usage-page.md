@@ -69,7 +69,7 @@ Two smaller gaps have no line on the page. When a fix runs out of time with a mo
 - **Langfuse doesn't answer.** The page says so, with Try again. A failed read is never kept, so Try again asks Langfuse again. The month picker stays, so an Admin can pick another month.
 - **A call with no cost.** The page counts it: "Cost not known for 12 calls". It never shows US$0.00 for it. Langfuse gives no cost to a model it has no price for, and to a call that failed.
 - **The month is still going.** The month reads "December 2026, so far".
-- **The month started before the first call Langfuse has.** The page says "Langfuse has no calls from before 14 November 2026." This covers a month before tracing was switched on, and a month whose oldest traces are gone. ADR 0050 keeps traces for 60 days, so once its nightly job is built, only the last two months are whole.
+- **The month started before the first call Langfuse has.** The page says "Langfuse has no calls from before 14 November 2026." This covers a month before tracing was switched on. A day whose traces are gone still counts, because platform-api saves its totals before it deletes them (ADR 0050).
 
 Langfuse adds up costs for a group of calls, and it can't say which calls in the group had none. A group is one run or one chat, with one model. When the cheapest call in a group cost nothing, the platform counts the whole group as not known. The total still holds every cost Langfuse worked out, so it equals Langfuse's own total. The difference shows only for a run or chat that was going on while a price was added.
 
@@ -79,12 +79,13 @@ Tokens written to Claude's cache count once. The trace has them twice, whole as 
 
 `GET /api/v1/settings/ai-usage?month=2026-12` answers only an Admin. It uses the Settings check from #517.
 
+- It reads days older than 60 days from PostgreSQL, where platform-api saved their totals, and the rest from Langfuse. A month that is wholly saved shows even when Langfuse doesn't answer. A price added in Langfuse later doesn't change a saved day.
 - It asks Langfuse's metrics API for counts and sums. It never asks for a prompt, an answer or a person.
 - The Langfuse keys stay in the platform API. They are in no answer and no log line.
 - It takes this month or one of the 12 before it, the months the picker can offer. Any other month gets a 422, and Langfuse isn't asked.
 - Reading a month takes five small questions to Langfuse and has 10 seconds in all. They are the first day, then the calls and the tokens, for the platform and for the judge. The answer is kept for a minute and shared, so ten Admins asking at once make one read.
 - Months follow the team's time zone.
-- It counts the calls of its own `LANGFUSE_TRACING_ENVIRONMENT`, and the judge's. On Azure, platform-api isn't given one, so it counts every environment but Langfuse's own, and the judge's.
+- It counts the calls of its own `LANGFUSE_TRACING_ENVIRONMENT`, and the judge's. On Azure that is `azure-dev`, the one agent-runtime sends. A platform without the setting counts every environment but Langfuse's own, and the judge's.
 
 Langfuse returns at most 1,000 rows. When a month has more than that, the platform splits the month in half and asks again, so it drops no run.
 

@@ -1,33 +1,31 @@
 """AI usage: how many AI calls each workflow made in a month, and about what they cost. The numbers
-are Langfuse's own (docs/design/ai-usage-page.md), so the platform counts nothing again."""
+are Langfuse's own (docs/design/ai-usage-page.md), so the platform counts nothing again. Those of a
+day whose traces may be gone were saved before (ADR 0050)."""
 
 import asyncio
 import logging
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from typing import Final, Literal, Protocol
+from typing import Final, Protocol
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Clock
 from platform_api.monitoring.langfuse_calls import (
     READ_SECONDS,
-    CallGroup,
     LangfuseCalls,
     LangfuseNotRead,
     Tally,
 )
+from platform_api.monitoring.saved_usage import SavedMonth, SavedUsage
+from platform_api.monitoring.usage_lines import Usage, added, runs_in, usage_lines
 from platform_api.shared import RunId, UseCaseId
 
 log = logging.getLogger(__name__)
 
-RUN_TRACES: Final = frozenset({"agent-run", "fix"})
-"""The agent runtime's traces of an agent's step in a run, and of a fix for a stopped run. Their
-session is the run's id."""
-CHAT_TRACE: Final = "planner-turn"
-"""The agent runtime's trace of one Planner answer. Its session is the chat's id."""
 KEPT_FOR: Final = timedelta(minutes=1)
 MONTHS_BACK: Final = 12
+BORDER_TRIES: Final = 3
 
 
 @dataclass(frozen=True)
@@ -40,6 +38,12 @@ class RanWorkflow:
 class WorkflowsOfRuns(Protocol):
     async def workflows_of(self, run_ids: Collection[RunId]) -> Mapping[RunId, RanWorkflow]:
         """The workflow of each run the platform knows. Other ids are left out."""
+        ...
+
+    async def workflows_called(
+        self, use_case_ids: Collection[UseCaseId]
+    ) -> Mapping[UseCaseId, RanWorkflow]:
+        """Each of these workflows, deleted ones included."""
         ...
 
 
@@ -93,11 +97,13 @@ class AiUsage:
     def __init__(
         self,
         langfuse: LangfuseCalls | None,
+        saved: SavedUsage,
         workflows: WorkflowsOfRuns,
         zone: ZoneInfo,
         clock: Clock,
     ) -> None:
         self._langfuse = langfuse
+        self._saved = saved
         self._workflows = workflows
         self._zone = zone
         self._clock = clock
@@ -133,41 +139,29 @@ class AiUsage:
         self, langfuse: LangfuseCalls, month: date, now: datetime
     ) -> MonthUsage | UsageNotRead:
         this_month = self._month_of(now)
-        start, end = self._midnight(month), self._midnight(_after(month, 1))
         try:
-            async with asyncio.timeout(READ_SECONDS):
-                first, ours, judges = await asyncio.gather(
-                    langfuse.first_day(
-                        self._midnight(_after(this_month, -MONTHS_BACK)),
-                        self._midnight(_after(this_month, 1)),
-                    ),
-                    langfuse.ours(start, end),
-                    langfuse.judges(start, end),
-                )
+            starts, lines, known = await self._month(langfuse, month, this_month)
         except (LangfuseNotRead, TimeoutError) as error:
             log.warning(
                 "AI usage could not be read from Langfuse: %s", str(error) or type(error).__name__
             )
             return UsageNotRead()
-        starts = None if first is None else first.astimezone(self._zone).date()
-        known = await self._workflows.workflows_of(
-            {RunId(group.session) for group in ours if group.trace in RUN_TRACES and group.session}
-        )
-        lines = _lines(ours, known)
-        if judges:
-            lines["judge"] = sum(judges.values(), Tally())
-        without_cost = [
-            (group, tally)
-            for group, tally in [*ours.items(), *judges.items()]
-            if tally.calls_without_cost
-        ]
+        tallies: dict[str, Tally] = {}
+        ran: dict[RanWorkflow, Tally] = {}
+        for line, tally in lines.items():
+            workflow = None if line.use_case_id is None else known.get(line.use_case_id)
+            if workflow is not None:
+                ran[workflow] = ran.get(workflow, Tally()) + tally
+                continue
+            kind = "untied" if line.kind == "workflow" else line.kind
+            tallies[kind] = tallies.get(kind, Tally()) + tally
         usage = MonthUsage(
             month=month,
             so_far=month == this_month,
             months=_months(starts, this_month, month),
             workflows=tuple(
                 sorted(
-                    (WorkflowUsage(w, t) for w, t in lines.items() if isinstance(w, RanWorkflow)),
+                    (WorkflowUsage(workflow, tally) for workflow, tally in ran.items()),
                     key=lambda line: (
                         -line.tally.cost,
                         -line.tally.calls,
@@ -175,54 +169,73 @@ class AiUsage:
                     ),
                 )
             ),
-            planner_chat=lines.get("planner_chat"),
-            judge=lines.get("judge"),
-            untied=lines.get("untied"),
+            planner_chat=tallies.get("planner_chat"),
+            judge=tallies.get("judge"),
+            untied=tallies.get("untied"),
             total=sum(lines.values(), Tally()),
-            models_without_price=_models_without_price(without_cost),
-            failed_without_cost=sum(tally.calls for group, tally in without_cost if group.failed),
+            models_without_price=tuple(
+                sorted({line.model for line in lines if line.model and line.without_price})
+            ),
+            failed_without_cost=sum(
+                tally.calls_without_cost for line, tally in lines.items() if line.failed
+            ),
             no_calls_before=starts if starts and starts > month else None,
         )
         self._kept[month] = (now, usage)
         return usage
+
+    async def _month(
+        self, langfuse: LangfuseCalls, month: date, this_month: date
+    ) -> tuple[date | None, Usage, Mapping[UseCaseId, RanWorkflow]]:
+        """The day the calls start, the month's lines and the workflows they name."""
+        since = _after(this_month, -MONTHS_BACK)
+        for _ in range(BORDER_TRIES):
+            saved = await self._saved.month(month, _after(month, 1), since)
+            async with asyncio.timeout(READ_SECONDS):
+                starts, lines, known = await self._from_langfuse(langfuse, month, this_month, saved)
+            # Traces go only from before the border, so the answer holds while the border stood.
+            if await self._saved.until() == saved.until:
+                break
+        else:
+            raise LangfuseNotRead("traces were being deleted")
+        both = added(saved.lines, lines)
+        named = {line.use_case_id for line in both if line.use_case_id} - known.keys()
+        if named:
+            known = {**known, **await self._workflows.workflows_called(named)}
+        return starts, both, known
+
+    async def _from_langfuse(
+        self, langfuse: LangfuseCalls, month: date, this_month: date, saved: SavedMonth
+    ) -> tuple[date | None, Usage, Mapping[UseCaseId, RanWorkflow]]:
+        """The part of the month after the saved days. Langfuse isn't asked when there is none."""
+        start, end = self._midnight(month), self._midnight(_after(month, 1))
+        if saved.until is not None:
+            start = max(start, saved.until)
+
+        async def first_day() -> date | None:
+            if saved.first_day is not None:
+                return saved.first_day
+            since = self._midnight(_after(this_month, -MONTHS_BACK))
+            first = await langfuse.first_day(
+                since if saved.until is None else max(since, saved.until),
+                self._midnight(_after(this_month, 1)),
+            )
+            return None if first is None else first.astimezone(self._zone).date()
+
+        if start >= end:
+            return await first_day(), {}, {}
+        starts, ours, judges = await asyncio.gather(
+            first_day(), langfuse.ours(start, end), langfuse.judges(start, end)
+        )
+        ran = await self._workflows.workflows_of(runs_in(ours))
+        lines = usage_lines(ours, judges, {run: w.use_case_id for run, w in ran.items()})
+        return starts, lines, {w.use_case_id: w for w in ran.values()}
 
     def _month_of(self, at: datetime) -> date:
         return at.astimezone(self._zone).date().replace(day=1)
 
     def _midnight(self, day: date) -> datetime:
         return datetime.combine(day, time(), self._zone)
-
-
-type Line = RanWorkflow | Literal["planner_chat", "judge", "untied"]
-
-
-def _lines(
-    ours: Mapping[CallGroup, Tally], known: Mapping[RunId, RanWorkflow]
-) -> dict[Line, Tally]:
-    """Each call in one line only, so the total is the sum of the lines."""
-    lines: dict[Line, Tally] = {}
-    for group, tally in ours.items():
-        line: Line = "planner_chat" if group.trace == CHAT_TRACE else "untied"
-        if group.trace in RUN_TRACES and group.session:
-            line = known.get(RunId(group.session), line)
-        lines[line] = lines.get(line, Tally()) + tally
-    return lines
-
-
-def _models_without_price(without_cost: Iterable[tuple[CallGroup, Tally]]) -> tuple[str, ...]:
-    """Tokens that cost nothing at all are the sign of a model Langfuse holds no price for."""
-    return tuple(
-        sorted(
-            {
-                group.model
-                for group, tally in without_cost
-                if group.model
-                and not group.failed
-                and not tally.cost
-                and tally.tokens_in + tally.tokens_out
-            }
-        )
-    )
 
 
 def _after(month: date, months: int) -> date:

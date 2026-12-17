@@ -33,7 +33,7 @@ from platform_api.orchestration.runs import (
 )
 from platform_api.orchestration.spec import RunSpec
 from platform_api.orchestration.store import RunRecord, Store
-from platform_api.settings import settings_from_env
+from platform_api.settings import LangfuseSettings, settings_from_env
 from platform_api.shared import ApprovalId, ProposalId, RunId, UserId
 from tests.conftest import PostgresUrls, truncate_all
 from tests.metrics_support import (
@@ -297,6 +297,7 @@ CHECKS = {
     "workflows",
     "self_test",
     "key_sweep",
+    "old_traces",
     "postgresql",
     "sealing_key",
     "write_gateway",
@@ -497,6 +498,26 @@ def test_a_daily_check_that_has_not_run_yet_says_so_for_26_hours_and_never_passe
         assert (checks(client)["self_test"], checks(client)["key_sweep"]) == (0, 0)
         first_loaded(timedelta(hours=27))
         assert not_run_yet(client) == {"self_test": 0, "key_sweep": 0}
+
+
+def test_old_traces_wait_for_the_first_try_and_not_for_a_missing_setting(postgres: PostgresUrls):
+    """ADR 0050 and ADR 0073: no alert before the job had its first chance, and no wait when it has
+    none."""
+    langfuse = LangfuseSettings("http://langfuse.invalid", "pk", "sk", "local")
+    truncate_all(postgres.owner)
+    with TestClient(create_app(with_database(postgres))) as client:
+        record_status(postgres.owner, ready=True, detail="loaded", workflows=[])
+        state = client.app.state  # type: ignore[attr-defined]
+        assert "old_traces" not in not_run_yet(client), "no Langfuse here"
+        off = state.settings
+        state.settings = replace(off, langfuse=langfuse)
+        assert (checks(client)["old_traces"], not_run_yet(client)["old_traces"]) == (0, 1)
+        state.settings = replace(off, langfuse=replace(langfuse, environment=None))
+        assert (checks(client)["old_traces"], not_run_yet(client)["old_traces"]) == (0, 0)
+        state.settings = replace(off, langfuse=langfuse)
+        with psycopg.connect(postgres.owner) as conn:
+            conn.execute("INSERT INTO monitoring.old_traces (tried_at) VALUES (now())")
+        assert (checks(client)["old_traces"], not_run_yet(client)["old_traces"]) == (0, 0)
 
 
 def test_a_daily_check_that_ran_and_failed_is_not_one_that_has_not_run_yet(
