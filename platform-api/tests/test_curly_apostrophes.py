@@ -70,6 +70,7 @@ STAYS_STRAIGHT: dict[str, str] = {
     "contracts/stories.py::APPROVAL_NOTICE": TYPED_TITLE,
     "key_shapes.py::RUNTIME_KEY_SHAPES": REGEX,
     "n8n_catalogue.py::dump": JSON_TEXT,
+    "orchestration/google_key.py::private_key": JSON_TEXT,
     "orchestration/ask_number.py::_QUOTED": REGEX,
     "orchestration/jira_tickets.py::scoped": "JQL, Jira's query language.",
     "orchestration/missing_fields.py::_STRING": REGEX,
