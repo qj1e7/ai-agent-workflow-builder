@@ -649,11 +649,14 @@ async def digest_again(conn: Connection, use_case_id: str) -> dict[str, str]:
     return again
 
 
-def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) -> list[str]:
+def changes_between(
+    before: Mapping[str, Any] | None, after: Mapping[str, Any], say_hidden: bool = False
+) -> list[str]:
     """What differs from one workflow to the next, in plain words: when it runs, each block
     deleted, added, turned off or on, or changed by name, with a new version of its block, a new
     key or other options, then how the blocks connect and its settings. A plain comparison of
-    the two workflows as n8n runs them, never a guess at why."""
+    the two workflows as n8n runs them, never a guess at why. `say_hidden` says when a new value
+    isn't shown (`not_shown`)."""
     after = as_n8n_runs(after)
     before = None if before is None else as_n8n_runs(before)
     try:
@@ -687,7 +690,8 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
         changed = (was.type, _written(was)) != (block.type, _written(block))
         said = schedule_said and block.type == SCHEDULE_TYPE == was.type
         if changed and not said:
-            lines.append(changed_words(name, was, block))
+            held_back = not_shown(was, block) if say_hidden else ""
+            lines.append(f"{changed_words(name, was, block)}{held_back}")
         if was.type != block.type:
             continue
         if was.version != block.version:
@@ -923,6 +927,32 @@ def changed_words(name: str, was: Block, now: Block) -> str:
 
 
 _GONE: Final = object()
+NOT_SHOWN: Final = "The new value isn’t shown, because it may hold a secret."
+NOT_ALL_SHOWN: Final = "The rest of the address isn’t shown, because it may hold a secret."
+
+
+def not_shown(was: Block, now: Block) -> str:
+    """The sentence after `changed_words` when a setting has a new value the line leaves out
+    (ADR 0074, section 3). Empty when every new value shows, and for a setting only taken away."""
+    if was.type != now.type or now.type == NOTE_TYPE:
+        return ""
+    old, new = leaves(_written(was)), leaves(_written(now))
+    rest = False
+    for path, value in new.items():
+        if old.get(path, _GONE) == value:
+            continue
+        if was.type == SET_TYPE and path.startswith(FIELDS):
+            before, after = _fields(was.parameters), _fields(now.parameters)
+            if any(before.get(key) != field for key, field in after.items()):
+                return f" {NOT_SHOWN}"
+        elif not may_show(was.type, path) or shown_value(path, value) == HIDDEN:
+            return f" {NOT_SHOWN}"
+        elif path == "url" and was.type == "n8n-nodes-base.httpRequest":
+            host = host_of(value)
+            if host is None or shaped_like_a_key(host):
+                return f" {NOT_SHOWN}"
+            rest = rest or str(value).strip().rstrip("/").lower() != host
+    return f" {NOT_ALL_SHOWN}" if rest else ""
 
 
 def _paired(old: Flow, new: Flow) -> dict[str, str]:

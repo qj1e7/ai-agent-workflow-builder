@@ -17,7 +17,7 @@ export function Compared({ compared }: { compared: NonNullable<DeployApprovalVie
       <CardFold summary={`What differs from version ${inUse}`}>
         <div className={styles['more']}>
           <p className={styles['note']}>Version {inUse} was in use when this was sent.</p>
-          <ul className={styles['rows']} aria-label={`What differs from version ${inUse}`}>
+          <ul className={styles['bullets']} aria-label={`What differs from version ${inUse}`}>
             {changes.map((line, at) => (
               <li key={at}>{line}</li>
             ))}

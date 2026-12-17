@@ -1580,8 +1580,14 @@ def approved_and_live(deploy: Deploy) -> bool:
 
 async def last_approved(conn: Connection, use_case_id: str) -> Deploy | None:
     """The deploy of the workflow's last approved version: of those an Approver approved and that
-    went live, the one whose last yes came latest, never the highest version number. A record
-    from before Deploy to live keeps no time for its yes, so its version's time stands in."""
+    went live, the one whose last yes came latest, never the highest version number."""
+    return next(iter(await _approved_deploys(conn, use_case_id)), None)
+
+
+async def _approved_deploys(conn: Connection, use_case_id: str) -> list[Deploy]:
+    """Each deploy of the workflow an Approver approved and that went live, the latest yes first.
+    A record from before Deploy to live keeps no time for its yes, so its version's time stands
+    in."""
     rows = await (
         await conn.execute(
             "SELECT d.* FROM builder.deploys d LEFT JOIN LATERAL ("
@@ -1592,7 +1598,32 @@ async def last_approved(conn: Connection, use_case_id: str) -> Deploy | None:
             (use_case_id,),
         )
     ).fetchall()
-    return next((d for d in map(_deploy, rows) if approved_and_live(d)), None)
+    return [d for d in map(_deploy, rows) if approved_and_live(d)]
+
+
+async def version_approved(conn: Connection, use_case_id: str, version: int) -> Deploy | None:
+    """The newest deploy an Approver approved that put this version live, or None when nobody
+    approved it."""
+    return next(
+        (d for d in await _approved_deploys(conn, use_case_id) if d.version == version), None
+    )
+
+
+async def never_approved(
+    conn: Connection, use_case_id: str, after: int, in_use: int
+) -> tuple[int, ...]:
+    """Each version after `after`, up to the version in use, that went live with no Approver's
+    yes (ADR 0074, section 1). The version in use counts also when no record says how it did."""
+    rows = await (
+        await conn.execute(
+            "SELECT DISTINCT version FROM builder.deploys WHERE use_case_id = %s"
+            " AND state IN ('on', 'carried') AND version > %s AND version <= %s",
+            (use_case_id, after, in_use),
+        )
+    ).fetchall()
+    live = {row["version"] for row in rows} | ({in_use} if in_use > after else set[int]())
+    approved = {d.version for d in await _approved_deploys(conn, use_case_id)}
+    return tuple(sorted(live - approved))
 
 
 async def last_yes_at(conn: Connection, deploy_id: str) -> datetime | None:

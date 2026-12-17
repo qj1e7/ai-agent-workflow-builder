@@ -211,6 +211,7 @@ test('DECISION-CARD: what differs from the version in use is one press away by k
     await expect(list, 'folded until asked for').toBeHidden()
     await part.locator('summary').press('Enter')
     await expect(list.getByRole('listitem')).toHaveText(compared.changes)
+    await expect(list, 'each line has its bullet').toHaveCSS('list-style-type', 'disc')
     await expect(part).toContainText('Version 6 was in use when this was sent.')
     await expect(part).toContainText(compared.last_approved)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `nothing scrolls sideways at ${width}`).toBe(0)

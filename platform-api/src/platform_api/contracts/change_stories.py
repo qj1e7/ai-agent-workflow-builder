@@ -6,7 +6,7 @@ is no sandbox n8n, nothing is offered. Built from the same layout, report and wo
 use."""
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from platform_api.builder.change_refinements import FIXING_SAID, OFFERED, fixed_said
@@ -30,7 +30,12 @@ from platform_api.builder.changes import (
     flagged,
 )
 from platform_api.builder.checks_before_deploy import fix_first
-from platform_api.builder.deploy_compared import NEVER_APPROVED, SAME_VERSION
+from platform_api.builder.deploy_compared import (
+    NEVER_APPROVED,
+    SAME_VERSION,
+    ApprovedVersion,
+    Since,
+)
 from platform_api.builder.deploys import again_of
 from platform_api.builder.drafted_views import (
     AgainEvidenceView,
@@ -218,6 +223,16 @@ def again_page() -> DeployApprovalFacts:
             ),
         }
     )
+
+
+def change_since() -> Since:
+    """What the change's card starts from: nobody approved the version in use."""
+    live, changed = _documents()
+    return Since(None, None, 1, len(changes_between(live, changed)), (1,))
+
+
+def again_since() -> Since:
+    return Since(ApprovedVersion(1, ("Bob",), datetime(2026, 10, 12, 2, tzinfo=UTC)), (), 1, 0, ())
 
 
 def change_fixtures() -> dict[str, WireModel]:
@@ -410,9 +425,9 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.approval-off.json": approval_off,
         "builder/change.deploying-approval-off.json": deploying_off,
         "builder/deploy-approval.change.bob.json": carded(
-            change_page(), CHANGE_NAME.format(name=NAME)
+            change_page(), CHANGE_NAME.format(name=NAME), change_since()
         ),
-        "builder/deploy-approval.again.bob.json": carded(again_page()),
+        "builder/deploy-approval.again.bob.json": carded(again_page(), since=again_since()),
         "builder/change.live.json": waiting.model_copy(
             update={**over, "state": "live", "said": LIVE.format(live=2), "live_version": 2}
         ),

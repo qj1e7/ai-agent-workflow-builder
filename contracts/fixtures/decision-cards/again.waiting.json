@@ -184,8 +184,22 @@
         ],
         [
           {
-            "text": "The workflow itself didn\u2019t change.",
+            "text": "Since version 1, approved by ",
             "ours": true
+          },
+          {
+            "text": "Bob",
+            "ours": false
+          },
+          {
+            "text": " on 12 Oct:",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "The workflow itself didn\u2019t change.",
+            "ours": false
           }
         ]
       ]

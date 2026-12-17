@@ -4,10 +4,18 @@ risk and the steps from code's reading of the version its digest binds. Pure."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Final
 from zoneinfo import ZoneInfo
 
-from platform_api.builder.deploy_compared import SAME_VERSION
+from platform_api.builder.deploy_compared import (
+    CANT_COMPARE,
+    GOES_BACK,
+    NEVER_APPROVED,
+    SAME_VERSION,
+    ApprovedVersion,
+    Since,
+)
 from platform_api.builder.drafted_views import (
     AgainEvidenceView,
     ChangeEvidenceView,
@@ -16,6 +24,7 @@ from platform_api.builder.drafted_views import (
     DeploySystemView,
     FixApproversView,
     FixEvidenceView,
+    MovedSystemView,
 )
 from platform_api.builder.explain import ExplainFlag, ExplainTouch, Segment
 from platform_api.builder.models import RiskReasonView
@@ -90,6 +99,9 @@ class DeployAsked:
     """Why its recorded answers can't count. None for a request the gate can read."""
     kept: bool = False
     """The card is kept as it was sent, as in Teams, so it leaves out what is still under way."""
+    since: Since | None = None
+    """What it is compared with. None for a new workflow, and for a request from before the
+    platform kept the last approved version, which draws as it did."""
 
 
 def with_card(facts: DeployApprovalFacts, asked: DeployAsked) -> DeployApprovalView:
@@ -116,7 +128,7 @@ def deploy_card(facts: DeployApprovalFacts, asked: DeployAsked) -> DecisionCard:
         [
             *row("asked_by", "Asked by", _asked_by(facts, asked)),
             *_happens(facts),
-            *row("changed", "What changed", _changed(facts)),
+            *row("changed", "What changed", _changed(facts, asked)),
             *row("risk", "Risk", _risk(facts)),
             *row("records", "Records", [_records(facts)]),
             *row("who_decides", "Who decides", _who_decides(request)),
@@ -233,7 +245,9 @@ def _place(address: str | None, account: str | None, missing: str) -> DecisionLi
             return line(theirs(where), " as ", theirs(who))
 
 
-def _changed(facts: DeployApprovalFacts) -> Iterable[DecisionLine]:
+def _changed(facts: DeployApprovalFacts, asked: DeployAsked) -> Iterable[DecisionLine]:
+    if asked.since is not None:
+        return _since_approved(facts, asked.since, asked.zone)
     if facts.again is not None:
         return _moved(facts.again)
     if facts.fix is not None:
@@ -243,16 +257,82 @@ def _changed(facts: DeployApprovalFacts) -> Iterable[DecisionLine]:
     return [line(NEW_WORKFLOW)]
 
 
+def _since_approved(
+    facts: DeployApprovalFacts, since: Since, zone: ZoneInfo
+) -> Iterable[DecisionLine]:
+    """What differs from the last approved version, in the order of ADR 0074, section 3. What the
+    request is for leads, such as a fix's cause. The page lists what differs from the version in
+    use."""
+    sent_at = facts.approval.sent_at
+    if facts.again is not None:
+        yield from map(_was_and_now, facts.again.moved)
+    if facts.fix is not None:
+        yield from _the_fix(facts.fix)
+    if since.back_to is not None:
+        goes_back = GOES_BACK.format(version=since.back_to.version)
+        then = since.back_to.approved
+        yield line(goes_back, *_who_approved(then, sent_at, zone))
+    approved = since.approved
+    if approved is None:
+        yield line(NEVER_APPROVED)
+    else:
+        by = line(f"Since version {approved.version}, approved by ", *each(approved.by))
+        yield line(*by, f"{_on_day(approved.at, sent_at, zone)}:")
+        if since.edits is None:
+            yield line(CANT_COMPARE.format(version=approved.version))
+        else:
+            yield from (line(a_change(said)) for said in since.edits or (SAME_VERSION,))
+    yield line(" ".join(_no_approver(since)))
+
+
+def _who_approved(
+    approved: ApprovedVersion | None, sent_at: datetime, zone: ZoneInfo
+) -> DecisionLine:
+    if approved is None:
+        return line(" No Approver approved that version.")
+    day = _on_day(approved.at, sent_at, zone)
+    return line(" ", *each(approved.by), f" approved that version{day}.")
+
+
+def _on_day(at: datetime | None, sent_at: datetime, zone: ZoneInfo) -> str:
+    """ " on 3 Nov", with the year when it isn't the request's. Empty for a day nobody kept."""
+    if at is None:
+        return ""
+    here = at.astimezone(zone)
+    year = "" if here.year == sent_at.astimezone(zone).year else f" {here.year}"
+    return f" on {here.day} {here:%b}{year}"
+
+
+def _no_approver(since: Since) -> Iterable[str]:
+    """The versions that went live with nobody's yes, and where the list against the version in
+    use is, when it is another than the one the card starts from."""
+    if since.no_approver:
+        *before, last = map(str, since.no_approver)
+        which = f"Versions {', '.join(before)} and {last}" if before else f"Version {last}"
+        yield f"{which} went live without an Approver."
+    if since.approved is not None and since.approved.version == since.in_use:
+        return
+    if since.in_use_edits is None:
+        yield CANT_COMPARE.format(version=since.in_use)
+    elif since.in_use_edits:
+        are = "is" if since.in_use_edits == 1 else "are"
+        differences = counted(since.in_use_edits, "difference")
+        yield f"{differences} from version {since.in_use} {are} on the page."
+
+
+def _was_and_now(moved: MovedSystemView) -> DecisionLine:
+    return line(
+        theirs(moved.system),
+        ": was ",
+        *_place(moved.was_address, moved.was_account, "not recorded"),
+        ", now ",
+        *_place(moved.address, moved.account, "not known"),
+        ".",
+    )
+
+
 def _moved(again: AgainEvidenceView) -> Iterable[DecisionLine]:
-    for moved in again.moved:
-        yield line(
-            theirs(moved.system),
-            ": was ",
-            *_place(moved.was_address, moved.was_account, "not recorded"),
-            ", now ",
-            *_place(moved.address, moved.account, "not known"),
-            ".",
-        )
+    yield from map(_was_and_now, again.moved)
     yield line(SAME_VERSION)
 
 
@@ -274,6 +354,18 @@ def _fixed(fix: FixEvidenceView) -> Iterable[DecisionLine]:
     yield from (line(a_change(said)) for said in fix.changes)
     if not (fix.approvers or fix.changes):
         yield line(NO_VALUE_CHANGED)
+    if fix.read_list is not None:
+        yield line(theirs(fix.read_list))
+
+
+def _the_fix(fix: FixEvidenceView) -> Iterable[DecisionLine]:
+    """What a fix is for, and what it changes that the list of edits doesn't say."""
+    yield (
+        line(FOR_A_STOPPED_RUN) if fix.of_a_change is None else line(theirs(fix.of_a_change.words))
+    )
+    if fix.cause is not None:
+        yield line("The cause: ", theirs(fix.cause))
+    yield from map(_approvers, fix.approvers)
     if fix.read_list is not None:
         yield line(theirs(fix.read_list))
 

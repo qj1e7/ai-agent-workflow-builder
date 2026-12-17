@@ -10,6 +10,15 @@
   list-style: none;
 }
 
+/* A list of short lines, each with its bullet, so where one ends is plain. */
+.bullets {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+  list-style: disc;
+}
+
 .note {
   margin: 0;
   color: var(--text-2);

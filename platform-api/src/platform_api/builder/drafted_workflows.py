@@ -47,8 +47,12 @@ from platform_api.builder.checks_before_deploy import (
 )
 from platform_api.builder.deploy_compared import (
     SAME_VERSION,
+    ApprovedVersion,
+    BackTo,
+    Since,
     compared_view,
     differs,
+    edits_between,
     version_document,
 )
 from platform_api.builder.deploy_decision import DeployAsked, with_card
@@ -65,8 +69,10 @@ from platform_api.builder.deploys import (
     Renewal,
     Stop,
     last_yes_at,
+    never_approved,
     never_live,
     tell_said,
+    version_approved,
     write_words,
 )
 from platform_api.builder.drafted_in_n8n import (
@@ -757,6 +763,8 @@ class SideApproval:
     in_use: int | None = None
     """The version in use it goes live in place of, or again as. None for a draft, which has
     none."""
+    back_to: int | None = None
+    """The earlier version a roll back goes to. None for anything else."""
     owner: UserId | None = None
     """Whose draft it is, for the line its card says to a person who can't decide it: a Planner
     layout's owner. None for a side that isn't a draft, whose page keeps the gate's words."""
@@ -2009,6 +2017,7 @@ class DraftedWorkflows:
         described = None if deploy is None else deploy.described
         renewals: Mapping[str, Renewal] = {} if deploys is None else await deploys.renewals()
         when = ON_EACH_RUN if shown.document is None else version_asks_when(shown.document)
+        compared, since = (None, None) if deploy is None else await self._compared(deploy, shown)
         facts = DeployApprovalFacts(
             approval_id=state.request.id,
             drafted_id=state.request.drafted_id,
@@ -2029,7 +2038,7 @@ class DraftedWorkflows:
             fix=shown.fix,
             change=shown.change,
             again=shown.again,
-            compared=None if deploy is None else await self._compared(deploy, shown),
+            compared=compared,
             simulation=shown.simulation,
             approvers=None if shown.document is None else asked_approvers(shown.document),
             asks_on_each_run=shown.document is None or asks_on_each_run(shown.document),
@@ -2037,32 +2046,63 @@ class DraftedWorkflows:
             asks_note=when.note,
         )
         owners = await self.makers([shown.use_case_id])
-        return await self._with_card(facts, state, owners.get(shown.use_case_id), viewer)
+        return await self._with_card(facts, state, owners.get(shown.use_case_id), viewer, since)
 
-    async def _compared(self, deploy: Deploy, shown: SideApproval) -> ComparedView | None:
-        """None for a request from before the platform kept the last approved version, which
-        draws as it did."""
+    async def _compared(
+        self, deploy: Deploy, shown: SideApproval
+    ) -> tuple[ComparedView, Since] | tuple[None, None]:
+        """What the page and the card compare the version with. None for a request from before the
+        platform kept the last approved version, which draws as it did."""
         assert self._deploys is not None
         kept = deploy.last_approved
         if kept is NOT_RECORDED or shown.in_use is None or shown.document is None:
-            return None
+            return None, None
         before = None if kept is None else await self._deploys.get(kept)
+        if before is not None and before.version is None:
+            before = None
+        use_case_id, in_use, document = shown.use_case_id, shown.in_use, shown.document
         async with self._db.connection("builder") as conn:
-            at = None if before is None else await last_yes_at(conn, before.deploy_id)
+            since = None if before is None else await self._approved_version(conn, before)
+            edits = None
+            if since is not None:
+                held = await version_document(conn, use_case_id, since.version)
+                edits = edits_between(held, document)
             if shown.again is not None:
-                changes = [SAME_VERSION]
+                changes, count = [SAME_VERSION], 0
             else:
-                held = await version_document(conn, shown.use_case_id, shown.in_use)
-                changes = differs(shown.in_use, held, shown.document)
-        approvers = () if before is None else before.approvers
-        names = await self._approvals.names(approvers)
-        return compared_view(
-            shown.in_use,
-            changes,
-            before,
-            [names[a] for a in approvers],
-            at,
-            ZoneInfo(self._zone),
+                held = await version_document(conn, use_case_id, in_use)
+                changes = differs(in_use, held, document)
+                found = edits_between(held, document)
+                count = None if found is None else len(found)
+            no_approver = await never_approved(
+                conn, use_case_id, 0 if since is None else since.version, in_use
+            )
+            back_to = None
+            if shown.back_to is not None:
+                then = await version_approved(conn, use_case_id, shown.back_to)
+                back_to = BackTo(
+                    shown.back_to,
+                    None if then is None else await self._approved_version(conn, then),
+                )
+        return (
+            compared_view(
+                in_use,
+                changes,
+                before,
+                () if since is None else since.by,
+                None if since is None else since.at,
+                ZoneInfo(self._zone),
+            ),
+            Since(since, edits, in_use, count, no_approver, back_to),
+        )
+
+    async def _approved_version(self, conn: Connection, deploy: Deploy) -> ApprovedVersion:
+        assert deploy.version is not None
+        names = await self._approvals.names(deploy.approvers)
+        return ApprovedVersion(
+            deploy.version,
+            tuple(names[a] for a in deploy.approvers),
+            await last_yes_at(conn, deploy.deploy_id),
         )
 
     async def _why_not(
@@ -2089,6 +2129,7 @@ class DraftedWorkflows:
         state: SetUpState,
         owner: UserId | None,
         viewer: Principal | None,
+        since: Since | None = None,
     ) -> DeployApprovalView:
         """The decision card beside its facts (ADR 0075), with everyone on it by name."""
         request = state.request
@@ -2111,6 +2152,7 @@ class DraftedWorkflows:
                 if isinstance(state.status, Invalid)
                 else None,
                 kept=viewer is None,
+                since=since,
             ),
         )
 

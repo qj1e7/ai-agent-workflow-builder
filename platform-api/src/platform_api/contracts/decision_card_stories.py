@@ -17,7 +17,12 @@ from platform_api.builder.drafted_views import (
     FixEvidenceView,
 )
 from platform_api.builder.fixes import FIX_NAME
-from platform_api.contracts.change_stories import again_page, change_page
+from platform_api.contracts.change_stories import (
+    again_page,
+    again_since,
+    change_page,
+    change_since,
+)
 from platform_api.contracts.drafted_stories import (
     NEEDS_ONE,
     NEEDS_TWO,
@@ -123,14 +128,14 @@ def _standing(facts: DeployApprovalFacts, state: CardStory) -> DeployApprovalFac
 def _deploys() -> dict[str, tuple[DeployApprovalFacts, DeployAsked]]:
     draft, change, fix, again = draft_page(), change_page(), fix_page(), again_page()
     pages = {
-        "draft": (draft, draft.name),
-        "change": (change, CHANGE_NAME.format(name=change.name)),
-        "fix": (fix, FIX_NAME.format(name=fix.name)),
-        "again": (again, again.name),
+        "draft": (draft, draft.name, None),
+        "change": (change, CHANGE_NAME.format(name=change.name), change_since()),
+        "fix": (fix, FIX_NAME.format(name=fix.name), None),
+        "again": (again, again.name, again_since()),
     }
     return {
-        f"{kind}.{state}": (facts, asked_by_carol(facts, name))
-        for kind, (page, name) in pages.items()
+        f"{kind}.{state}": (facts, asked_by_carol(facts, name, since))
+        for kind, (page, name, since) in pages.items()
         for state in STATES
         for facts in [_standing(page, state)]
     }

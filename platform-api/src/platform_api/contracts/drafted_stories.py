@@ -13,6 +13,7 @@ from typing import cast
 from platform_api.builder.ask_words import USUAL_AT_FIRST
 from platform_api.builder.asked_steps import ask_steps
 from platform_api.builder.checks_before_deploy import fix_first
+from platform_api.builder.deploy_compared import Since
 from platform_api.builder.deploy_decision import DeployAsked, with_card
 from platform_api.builder.deploys import (
     NOBODY_ELSE,
@@ -674,7 +675,9 @@ def gate_answers(approval: DraftedApprovalView) -> tuple[GateAnswer, ...]:
     return (*yes, GateAnswer(approval.decided_by, False, at, approval.reason))
 
 
-def asked_by_carol(facts: DeployApprovalFacts, name: str | None = None) -> DeployAsked:
+def asked_by_carol(
+    facts: DeployApprovalFacts, name: str | None = None, since: Since | None = None
+) -> DeployAsked:
     """What the request keeps beside the page's facts. Carol made every story's version and sent
     it."""
     return DeployAsked(
@@ -683,12 +686,15 @@ def asked_by_carol(facts: DeployApprovalFacts, name: str | None = None) -> Deplo
         parties=("Carol",),
         answers=gate_answers(facts.approval),
         zone=TEAM_TIME_ZONE,
+        since=since,
     )
 
 
-def carded(facts: DeployApprovalFacts, name: str | None = None) -> DeployApprovalView:
+def carded(
+    facts: DeployApprovalFacts, name: str | None = None, since: Since | None = None
+) -> DeployApprovalView:
     """The page with its decision card, filled as the route fills it."""
-    return with_card(facts, asked_by_carol(facts, name))
+    return with_card(facts, asked_by_carol(facts, name, since))
 
 
 def drafted_fixtures() -> dict[str, WireModel]:

@@ -10,18 +10,29 @@ import pytest
 from psycopg import sql
 
 from platform_api.builder.deploy_compared import NEVER_APPROVED, compared_view, differs
-from platform_api.builder.deploys import Deploy, Passed, last_approved
+from platform_api.builder.deploys import Deploy, Passed, SystemPlace, last_approved
 from platform_api.orchestration import NOT_RECORDED
 from tests.conftest import PostgresUrls
-from tests.support import BOB, TEAM_ZONE, approval_off
+from tests.support import BOB, TEAM_ZONE, approval_off, card_lines
 from tests.test_changes import ChangeLab, c, lab, live_through, renamed_read, v
-from tests.test_n8n_lifecycle import MONDAY_NINE
-from tests.test_n8n_versions import at_seven_thirty
-from tests.test_roll_back_two_approvers import DAN, approve, go_back, three_versions
+from tests.test_n8n_lifecycle import MONDAY_NINE, made
+from tests.test_n8n_versions import Versions, at_seven_thirty
+from tests.test_redeploys import ELSEWHERE, again
+from tests.test_roll_back_two_approvers import (
+    ADD_DAN,
+    DAN,
+    REMOVES,
+    approve,
+    go_back,
+    keeps,
+    removes,
+    three_versions,
+)
+from tests.test_sweep_takes_off import moving, sweep_of
 
 pytestmark = pytest.mark.anyio
 
-__all__ = ["c", "lab", "v"]
+__all__ = ["c", "lab", "moving", "v"]
 
 RECORD: dict[str, Any] = {
     "state": "on",
@@ -242,7 +253,9 @@ async def test_a_request_from_before_it_was_kept_draws_as_it_did(
     page = await c.page(sent["approval_id"], "bob")
     with psycopg.connect(postgres.owner) as conn:
         conn.execute("UPDATE builder.deploys SET last_approved_kept = false")
-    assert (await c.page(sent["approval_id"], "bob")) == {**page, "compared": None}
+    old = await c.page(sent["approval_id"], "bob")
+    assert old == {**page, "compared": None, "card": old["card"]}
+    assert card_lines(old, "changed") == page["change"]["changes"]
 
 
 def test_a_record_that_is_missing_is_said_and_never_read_as_unchanged():
@@ -252,17 +265,21 @@ def test_a_record_that_is_missing_is_said_and_never_read_as_unchanged():
     assert compared_view(3, [], None, [], None, ZoneInfo(TEAM_ZONE)).last_approved == NEVER_APPROVED
 
 
-async def test_a_yes_whose_day_and_page_were_not_kept_says_what_is_known(
-    c: ChangeLab, postgres: PostgresUrls
-):
-    """As builder 0037 filled in a version from before Deploy to live."""
-    use_case_id, _ = await c.live()
+def bob_approved(postgres: PostgresUrls, use_case_id: str) -> None:
+    """Its deploys as builder 0037 filled in those from before Deploy to live."""
     with psycopg.connect(postgres.owner) as conn:
         conn.execute(
             "UPDATE builder.deploys SET approval = 'asked', approved_by = 'bob', needs = NULL,"
             " approval_off_by = NULL, approval_off_at = NULL WHERE use_case_id = %s",
             (use_case_id,),
         )
+
+
+async def test_a_yes_whose_day_and_page_were_not_kept_says_what_is_known(
+    c: ChangeLab, postgres: PostgresUrls
+):
+    use_case_id, _ = await c.live()
+    bob_approved(postgres, use_case_id)
     sent = await send(c, use_case_id, at_seven_thirty)
     compared = (await c.page(sent["approval_id"], "bob"))["compared"]
     assert (compared["last_approved"], compared["last_approval_id"]) == (
@@ -270,3 +287,90 @@ async def test_a_yes_whose_day_and_page_were_not_kept_says_what_is_known(
         "wasn’t kept.",
         None,
     )
+
+
+async def unasked(c: ChangeLab, use_case_id: str, how: Any) -> None:
+    """The next version, live while approval was off."""
+    await approval_off(c.control)
+    change = await c.open(use_case_id)
+    c.edit(change, how)
+    await c.deploy(await c.done(change))
+    await c.work()
+    await c.control.always_ask(BOB)
+
+
+async def changed(c: ChangeLab, approval_id: str) -> list[str]:
+    return card_lines(await c.page(approval_id, "bob"), "changed")
+
+
+async def test_a_delete_added_while_approval_was_off_is_on_the_next_request(
+    c: ChangeLab, postgres: PostgresUrls
+):
+    with psycopg.connect(postgres.owner) as conn:
+        conn.execute(ADD_DAN)
+    use_case_id, _, _ = await live_through(c, renamed_read)
+    await unasked(c, use_case_id, removes)
+
+    sent = await send(c, use_case_id, at_seven_thirty)
+    await c.work()
+    page = await c.page(sent["approval_id"], "bob")
+    assert c.channel.posted[-1].card.model_dump(mode="json") == page["card"], "Teams says the same"
+    assert card_lines(page, "changed") == [
+        "Since version 2, approved by Bob on 3 Nov:",
+        "Now runs every day at 7:30.",
+        f"Added “{REMOVES}”.",
+        "Added “Record the run”.",
+        "Version 3 went live without an Approver. 1 difference from version 3 is on the page.",
+    ]
+
+
+async def test_a_request_that_takes_it_out_again_points_to_the_difference(c: ChangeLab):
+    use_case_id, _, _ = await live_through(c, renamed_read)
+    await unasked(c, use_case_id, removes)
+
+    sent = await send(c, use_case_id, keeps)
+    page = await c.page(sent["approval_id"], "bob")
+    assert card_lines(page, "changed") == [
+        "Since version 2, approved by Bob on 3 Nov:",
+        "Added “Record the run”.",
+        "Version 3 went live without an Approver. 1 difference from version 3 is on the page.",
+    ]
+    assert page["compared"]["changes"] == [f"Deleted “{REMOVES}”."]
+
+
+async def test_going_back_says_if_that_version_was_approved(c: ChangeLab, postgres: PostgresUrls):
+    use_case_id, _ = await three_versions(c, postgres)
+    sent = await c.deploy((await go_back(c, use_case_id, 2)).json())
+    assert await changed(c, sent["approval_id"]) == [
+        "Goes back to version 2, as it was. No Approver approved that version.",
+        "No version of this workflow was approved before, so read all of it.",
+        "Versions 1, 2 and 3 went live without an Approver."
+        " 1 difference from version 3 is on the page.",
+    ]
+
+
+async def test_deploy_to_live_again_lists_what_nobody_approved(
+    moving: tuple[Versions, dict[str, SystemPlace]], postgres: PostgresUrls
+):
+    v, held = moving
+    use_case_id, _ = await made(v.own, on=True)
+    bob_approved(postgres, use_case_id)
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    saved = await v.call("alice", "PUT", path, {**MONDAY_NINE, "expected_version": 1})
+    assert saved.status_code == 200, saved.text
+    held["Jira"] = SystemPlace("Jira", ELSEWHERE, held["Jira"].account)
+    [_] = await sweep_of(v.builder.sweep).sweep()
+    await v.own.planner.control.always_ask(BOB)
+
+    pressed = await again(v, use_case_id, user="carol", method="POST")
+    assert pressed.status_code == 200, pressed.text
+    approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
+    page = await v.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")
+    said = card_lines(page.json(), "changed")
+    assert said[0].startswith("Jira: was ")
+    assert said[1:] == [
+        "Since version 1, approved by Bob:",
+        "Now runs every Monday at 9:00.",
+        "Renamed “Daily 8:00” to “Mon 9:00”.",
+        "Version 2 went live without an Approver.",
+    ]

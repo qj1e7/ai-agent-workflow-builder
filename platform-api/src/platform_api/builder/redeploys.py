@@ -26,7 +26,7 @@ from platform_api.builder.checks_before_deploy import (
     refusal,
     version_checks,
 )
-from platform_api.builder.deploy_decision import SAME_VERSION
+from platform_api.builder.deploy_compared import SAME_VERSION
 from platform_api.builder.deploys import (
     AGAIN,
     GONE,
