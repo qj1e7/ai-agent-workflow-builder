@@ -6,6 +6,7 @@ import type { RemovalMatch, RemoveSoftwareReply } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { cx } from '../../ui/cx'
+import { focusFell } from '../../ui/focus'
 import { IconCheck } from '../../ui/icons'
 import { changeFeedback, isRemoval, NO_FEEDBACK, pressRemove, pressUndo, removalWords } from '../software/removal'
 import { CardMemoryContext } from './cardMemory'
@@ -30,6 +31,7 @@ function RemoveOne({ row, several }: { row: RemovalMatch; several: boolean }) {
     if (notice === shown.current) return
     shown.current = notice
     memory.removals.keep({ ...memory.removals.kept(), [row.software_id]: notice })
+    if (!focusFell()) return
     if (notice?.kind === 'removed') undoButton.current?.focus()
     if (notice?.kind === 'restored') removeButton.current?.focus()
   }, [notice, memory, row.software_id])

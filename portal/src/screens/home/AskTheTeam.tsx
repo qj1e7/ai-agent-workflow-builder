@@ -6,6 +6,7 @@ import { newIdempotencyKey } from '../../api/idempotency'
 import { useLatch } from '../../api/latch'
 import { useAskTheTeam } from '../../api/supportQueries'
 import { Button } from '../../ui/Button'
+import { focusFell } from '../../ui/focus'
 import { IconCheck } from '../../ui/icons'
 import { deliveryWords, FOLLOWING_UP_WORDS, NOTE_LIMIT } from '../run/support'
 import { requestPath } from '../workflows/requests'
@@ -49,7 +50,7 @@ export function AskTheTeam({ capability, starter, label = 'Ask the team', second
     moved.current = null
     if (to === 'open') field.current?.focus()
     if (to === 'close') opener.current?.focus()
-    if (to === 'sent') sentNote.current?.focus()
+    if (to === 'sent' && focusFell()) sentNote.current?.focus()
   })
   if (sent) {
     return (

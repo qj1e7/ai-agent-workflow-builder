@@ -1,5 +1,24 @@
 import { useCallback, useEffect, useRef } from 'react'
 
+/** True when nothing holds focus, as when the focused control left the page. */
+export function focusFell(): boolean {
+  const active = document.activeElement
+  return active === null || active === document.body
+}
+
+/** What opens over or beside the page. The rail, with its person menu and the Teams drawer, is outside `main` already. */
+const BESIDE_THE_PAGE = '#side-panel, dialog, [role="dialog"], [role="alertdialog"], [role="menu"]'
+
+/**
+ * True while the person is still on the page itself, so something that arrives late may take focus. Someone who went to the rail,
+ * a menu, a dialog or the side panel meanwhile keeps it.
+ */
+export function stillOnPage(): boolean {
+  if (focusFell()) return true
+  const active = document.activeElement
+  return active?.closest('main') != null && active.closest(BESIDE_THE_PAGE) === null
+}
+
 /**
  * Moves focus once to an element that replaces the control a person just used, such as what a decision turned into.
  * Call the returned arm() when the action succeeds; focus moves on the first render where `ready` holds.
@@ -36,7 +55,7 @@ export function useFocusAfterReread<T extends string>(order: readonly T[], shown
     const press = armed.current
     if (!press || press.answeredAt === answeredAt) return
     armed.current = null
-    if (document.activeElement && document.activeElement !== document.body) return
+    if (!focusFell()) return
     const place = placeAfterRedraw(order, press.pressed, shown)
     document.querySelector<HTMLElement>(place === null ? 'main h1' : `main [data-place="${place}"]`)?.focus()
   })
@@ -50,7 +69,6 @@ export function useFocusAfterReread<T extends string>(order: readonly T[], shown
  * the page with its row. Focus on any other control stays where it is, and the page does not scroll.
  */
 export function focusIfFocusFell(id: string): void {
-  const active = document.activeElement
-  if (active && active !== document.body) return
+  if (!focusFell()) return
   document.getElementById(id)?.focus({ preventScroll: true })
 }

@@ -11,6 +11,7 @@ import { useMe, useModelSettings, useUseCase, useWatchlist } from '../../api/que
 import type { HomeOut, Me, PlannerReply } from '../../api/types'
 import { PageHead } from '../../shell/PageHead'
 import { Button, ButtonLink } from '../../ui/Button'
+import { stillOnPage } from '../../ui/focus'
 import { useMediaQuery } from '../../ui/media'
 import { motionAllowed } from '../../ui/motion'
 import { Toast } from '../../ui/Toast'
@@ -199,7 +200,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
     setTimeout(() => {
       if (form === null) setProblem(DRAFT_GONE)
       else type(form.text)
-      boxRef.current?.focus()
+      if (stillOnPage()) boxRef.current?.focus()
     }, 0)
   }, [wanted, newestDraft, drafts.data, drafts.isStale, drafts.isFetchedAfterMount, thread.last, setParams, resume, type, setProblem])
 
@@ -246,12 +247,13 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   // The fold draws the box anew at the bottom of the chat, so focus goes with it.
   const wasEmpty = useRef(empty)
   useLayoutEffect(() => {
-    if (wasEmpty.current && !empty) boxRef.current?.focus({ preventScroll: true })
+    if (wasEmpty.current && !empty && stillOnPage()) boxRef.current?.focus({ preventScroll: true })
     wasEmpty.current = empty
   }, [empty])
 
   // The box stays focused, read-only, while the Planner answers. A card then takes focus at its heading, an answer that asks for one
-  // thing in its own field takes it in the field, and any other answer, or a send that failed, leaves it in the box.
+  // thing in its own field takes it in the field, and any other answer, or a send that failed, leaves it in the box. Someone who went
+  // elsewhere meanwhile, such as the person menu, stays there: the thread's status line still reads the answer out.
   useEffect(() => {
     if (newest === undefined) return
     if (newest.kind === 'thinking') {
@@ -261,6 +263,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
     if (focusOn.current === null) return
     const arrived = newest.id === focusOn.current
     focusOn.current = null
+    if (!stillOnPage()) return
     const card = arrived && (newest.kind === 'card' || (newest.kind === 'reply' && CARD_ANSWERS.has(newest.reply.answer)))
     const asks = arrived && newest.kind === 'reply' && FIELD_ANSWERS.has(newest.reply.answer)
     const field = asks ? document.querySelector<HTMLElement>(`${NEWEST} section input`) : null

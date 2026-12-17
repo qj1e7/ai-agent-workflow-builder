@@ -6,6 +6,7 @@ import { useChatScheduleChange, useChatWatchlistSchedule, useUndoVersion, useVer
 import { Button, ButtonLink } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { cx } from '../../ui/cx'
+import { focusIfFocusFell } from '../../ui/focus'
 import { Pill } from '../../ui/Pill'
 import { IconCheck } from '../../ui/icons'
 import { OpenButton } from '../../ui/OpenItem'
@@ -135,7 +136,7 @@ export function EditCard({ reply, typed, page, say, now, about }: EditCardProps)
     memory.keep({ picks, phase: next })
     setProblem(null)
     setPhase(next)
-    focusSoon(then)
+    setTimeout(() => focusIfFocusFell(`${id}-${then}`), 0)
   }
 
   const saved = (after: Schedule, version: number | null, chosen: EditChoice) => settle({ kind: 'saved', target: chosen, after, version }, version === null ? 'heading' : 'undo')
