@@ -26,7 +26,7 @@ from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
 from tests.test_n8n_access import PLATFORM_PROJECT
 from tests.test_n8n_api import api_for
-from tests.test_system_keys import Outside
+from tests.test_system_keys import ADDRESSES, Outside
 
 pytestmark = pytest.mark.anyio
 
@@ -71,6 +71,7 @@ class Copies:
             KeyBox("a-test-sealing-secret"),
             home,
             outside=Outside().client(),
+            addresses=ADDRESSES,
         )
         self.opened.append((db, keys))
         return keys

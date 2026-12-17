@@ -42,7 +42,7 @@ describe('a Teams message', () => {
 
   it('shows who decided only once the platform has put it on the card', () => {
     expect(text(draw(teams.messages[0] as TeamsStubMessage))).not.toContain('Approved by')
-    expect(text(draw(decidedTeams.messages[0] as TeamsStubMessage))).toMatch(/^Approved by Bob /)
+    expect(text(draw(decidedTeams.messages[0] as TeamsStubMessage))).toContain('Approved by Bob at ')
   })
 
   it('shows a message posted before cards as its words and a link to the approval page', () => {

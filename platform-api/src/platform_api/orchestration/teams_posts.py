@@ -12,12 +12,10 @@ from typing import Final
 from platform_api.db import Database
 from platform_api.orchestration.dispatch import (
     PRACTICE,
-    ApprovalNotice,
-    ApprovalOutcome,
+    CardNotice,
     DispatchFailure,
     Identity,
     MessageRef,
-    SetUpNotice,
     StopNotice,
     identity_of,
 )
@@ -25,8 +23,7 @@ from platform_api.orchestration.team_request_card import RequestNotice, TeamsPos
 from platform_api.orchestration.teams import (
     AdaptiveCard,
     TeamsStub,
-    approval_card,
-    deploy_card,
+    decision_message,
     outcome_card,
     stop_card,
     webhook_message,
@@ -76,7 +73,7 @@ def tell_in_practice(now: TeamsNow) -> bool:
 
 
 class TeamsApprovals:
-    """Approval cards, deploy approval cards and stopped runs' cards: real Teams through the flow
+    """Decision cards and stopped runs' cards: real Teams through the flow
     Settings names for approval requests, the practice copy while none is, and nowhere while a
     saved one can't be used."""
 
@@ -97,38 +94,27 @@ class TeamsApprovals:
             return flow_identity(posting.flow)
         return PRACTICE if in_practice(posting) else NOT_OPENED
 
-    async def announce(self, notice: ApprovalNotice) -> MessageRef:
+    async def announce(self, notice: CardNotice) -> MessageRef:
         posting = await self._now()
         if not isinstance(posting, Connected):
             if in_practice(posting):
                 return await self._practice.announce(notice)
             raise DispatchFailure(CANT_POST)
-        await self._post(posting, approval_card(notice))
+        await self._post(posting, decision_message(notice))
         return MessageRef(
             posting.channel or self._practice.name, notice.approval_id, flow_identity(posting.flow)
         )
 
-    async def announce_set_up(self, notice: SetUpNotice) -> MessageRef:
-        posting = await self._now()
-        if not isinstance(posting, Connected):
-            if in_practice(posting):
-                return await self._practice.announce_set_up(notice)
-            raise DispatchFailure(CANT_POST)
-        await self._post(posting, deploy_card(notice))
-        return MessageRef(
-            posting.channel or self._practice.name, notice.approval_id, flow_identity(posting.flow)
-        )
-
-    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
+    async def update(self, ref: MessageRef, notice: CardNotice) -> None:
         """The outcome, only in the channel that had the request. The caller checks that first,
         and this holds it again, so an outcome never goes to another channel."""
         if ref.identity == PRACTICE:
-            await self._practice.update(ref, outcome)
+            await self._practice.update(ref, notice)
             return
         posting = await self._now()
         if not isinstance(posting, Connected) or flow_identity(posting.flow) != ref.identity:
             raise DispatchFailure("the channel that had the request isn’t the one in use")
-        await self._post(posting, outcome_card(outcome))
+        await self._post(posting, outcome_card(notice))
 
     async def post_stop(self, notice: StopNotice) -> None:
         posting = await self._now()

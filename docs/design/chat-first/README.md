@@ -1035,7 +1035,7 @@ New words: "What changed since it last worked", "More about this version", "What
 
 ## Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078)
 
-Both get the key form the other systems have, on Settings, Connections and in the chat. ADR 0078 is accepted, and nothing here is built yet. Where an older section says any Operator adds a system, read Admin (ADR 0069).
+Both get the key form the other systems have, on Settings, Connections and in the chat. ADR 0078 is accepted. Confluence is built, and Google Sheets isn't yet. Where an older section says any Operator adds a system, read Admin (ADR 0069).
 
 - **Confluence** asks for a web address and an access token. An address at `atlassian.net`, or one that starts with `http://`, is refused on the form, before anything is sent. The card says our Read block only reads, and that n8n's own Confluence block can't reach this server.
 - **Google Sheets** asks for a service account's email and its private key. There is no sign-in window any more. The card says to make an account for this alone, with no roles and no domain-wide delegation, and to share only the sheets workflows need with its email. This key can do more than a Slack token, so the card says so before anyone gives it.
@@ -1044,4 +1044,4 @@ Both get the key form the other systems have, on Settings, Connections and in th
 
 Where to click: Settings, Connections, then "Fix Confluence", or "Add a system" and Google Sheets. Set "Test connection" to Fails to see a refused key.
 
-New words: "Access token", "Service account email", "Private key", "None. Our Read block only reads." and the lines about each key.
+New words: "Access token", "Service account email", "Private key", "None. Our Read block only reads.", "n8n has no Confluence key here. Our Read block reads Confluence.", "The platform’s settings name a Confluence already. Adding one here pauses the live workflows that read it, until they are deployed again." and the lines about each key.

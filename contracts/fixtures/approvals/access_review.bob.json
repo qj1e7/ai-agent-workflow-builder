@@ -368,16 +368,6 @@
               "text": ": any Approver.",
               "ours": true
             }
-          ],
-          [
-            {
-              "text": "Bob",
-              "ours": false
-            },
-            {
-              "text": " approved it first, at 10:14.",
-              "ours": true
-            }
           ]
         ]
       },

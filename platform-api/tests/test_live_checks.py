@@ -12,6 +12,7 @@ import json
 import time
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,11 @@ from platform_api.orchestration.live_checks import (
     NotChecked,
     outcome_of,
     said_before_deploy,
+)
+from platform_api.orchestration.platform_addresses import (
+    IpAddress,
+    PlatformAddresses,
+    VettedTransport,
 )
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.practice_jira import PRACTICE_EMAIL, practice_reader_token, practice_token
@@ -223,6 +229,27 @@ async def test_adr_test_4_jira_refusing_the_key_is_key_refused(db: Database):
     checked = await checks(db, kit).check([OURS])
     assert checked.readings == ((OURS, KEY_REFUSED),)
     assert checked.stop == KEY_REFUSED
+
+
+async def test_an_address_the_platform_won_t_call_is_said_as_ours_and_still_stops_the_run(
+    db: Database,
+):
+    """Jira was never asked, so nobody is told it refused the key."""
+
+    async def inside(_: str) -> frozenset[IpAddress]:
+        return frozenset({ip_address("10.20.0.7")})
+
+    vetted = VettedTransport(PlatformAddresses(frozenset(), resolve=inside))
+    client = httpx.AsyncClient(transport=vetted)
+    jira = JiraRestAdapter("https://jira.example.test", "cloud", JiraAuth.bearer("t"), client)
+    key = JiraAccount(PRACTICE, jira)
+
+    checked = await checks(db, PracticeKit(db), key=key).check([n8ns("cloud")])
+
+    assert checked.stop == KeyRefused(
+        "The platform can’t use Jira’s address. An Admin presses Check now on Settings, Systems "
+        "to see how to fix it."
+    )
 
 
 async def test_adr_test_3_no_answer_is_tried_once_more_after_a_short_wait(db: Database):

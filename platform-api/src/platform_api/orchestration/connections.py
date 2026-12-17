@@ -22,18 +22,17 @@ import contextlib
 import json
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
 
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.agents import CallsFailed, CallsFound, ModelAccess
-from platform_api.orchestration.confluence_rest import ConfluenceReach
+from platform_api.orchestration.confluence_rest import ConfluenceReach, access_token
 from platform_api.orchestration.dispatch import (
     PRACTICE,
     ApprovalChannel,
-    ApprovalNotice,
-    ApprovalOutcome,
+    CardNotice,
     Identity,
     MessageRef,
     identity_of,
@@ -143,16 +142,16 @@ class Entry:
     name: str
     identity: Identity | IdentityNow
     known: Known
-    practice: Known | None = None
-    """How the practice copy is known, for a connection Settings may turn from the practice copy
-    into a real one while the platform runs, as Teams (ADR 0063)."""
+    known_as: Mapping[Identity, Known] = field(default_factory=dict[Identity, Known])
+    """How another identity is known, for a connection Settings may turn into this one while the
+    platform runs: Teams from the practice copy (ADR 0063), and Confluence from none (ADR 0078)."""
 
     async def identity_now(self) -> Identity:
         identity = self.identity
         return await identity() if callable(identity) else identity
 
     def known_for(self, identity: Identity) -> Known:
-        return self.practice if identity == PRACTICE and self.practice is not None else self.known
+        return self.known_as.get(identity, self.known)
 
 
 @dataclass(frozen=True)
@@ -260,6 +259,8 @@ def fix_for(
             return f"Ask whoever set up {entry.name} for a new key."
         case _, "not_answering":
             return "Nothing to change yet. Check again in a few minutes."
+        case "confluence", "not_set_up":
+            return "An Admin can add one your company hosts under Settings, Systems."
         case _, "not_set_up":
             return f"Ask whoever set up the platform to connect {entry.name}."
         case _, "not_checked":
@@ -561,10 +562,6 @@ class JiraChecker(Protocol):
     async def check(self) -> JiraReach: ...
 
 
-class ConfluenceChecker(Protocol):
-    async def check(self) -> ConfluenceReach: ...
-
-
 class SystemKeyed(Protocol):
     """A system our blocks and the agents read with its System key on Settings, Systems (DG13)."""
 
@@ -572,6 +569,10 @@ class SystemKeyed(Protocol):
 
 
 class SystemJiraChecker(SystemKeyed, JiraChecker, Protocol): ...
+
+
+class ConfluenceChecker(SystemKeyed, Protocol):
+    async def check(self) -> ConfluenceReach: ...
 
 
 class SystemGitHubChecker(SystemKeyed, Protocol):
@@ -597,15 +598,32 @@ def jira_probe(jira: JiraChecker, name: str, key_ends_in: str | None) -> Probe:
                 return Reading(
                     "needs_attention", TOKEN_REFUSED.format(name=name), key_ends_in=key_ends_in
                 )
+            case "address_refused":
+                return Reading(
+                    "needs_attention", KEY_UNUSABLE.format(name=name), key_ends_in=key_ends_in
+                )
             case "not_answering":
                 return Reading("not_answering", NOT_ANSWERING.format(name=name))
 
     return probe
 
 
-def confluence_probe(confluence: ConfluenceChecker, key_ends_in: str | None) -> Probe:
-    """Asks Confluence who the key is, as Jira is asked. It reads no page."""
-    return jira_probe(confluence, "Confluence", key_ends_in)
+def confluence_probe(
+    confluence: ConfluenceChecker, settings_end_in: str | None, hint: KeyHint
+) -> Probe:
+    """Asks Confluence who the key it has now is, as Jira is asked. It reads no page."""
+
+    async def probe() -> Reading:
+        match await confluence.key_now():
+            case KeyUnusable():
+                return Reading("needs_attention", KEY_UNUSABLE.format(name="Confluence"))
+            case KeyInUse() as key:
+                ends_in = hint(access_token(key))
+            case None:
+                ends_in = settings_end_in
+        return await jira_probe(confluence, "Confluence", ends_in)()
+
+    return probe
 
 
 def system_identity(
@@ -768,11 +786,11 @@ class WatchedChannel:
     async def identity_now(self) -> Identity:
         return await self._channel.identity_now()
 
-    async def announce(self, notice: ApprovalNotice) -> MessageRef:
+    async def announce(self, notice: CardNotice) -> MessageRef:
         return await self._watched(self._channel.announce(notice))
 
-    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
-        await self._watched(self._channel.update(ref, outcome))
+    async def update(self, ref: MessageRef, notice: CardNotice) -> None:
+        await self._watched(self._channel.update(ref, notice))
 
     async def _watched[T](self, post: Awaitable[T]) -> T:
         identity = await self._channel.identity_now()

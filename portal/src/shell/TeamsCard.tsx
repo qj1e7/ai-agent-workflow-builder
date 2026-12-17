@@ -7,7 +7,7 @@ import styles from './TeamsCard.module.css'
 
 /*
  * Draws the Adaptive Card the platform posts to Teams (ADR 0036), for the practice copy. It knows
- * only the parts the platform's card uses: TextBlock, RichTextBlock with TextRun, and
+ * only the parts the platform's card uses: TextBlock, RichTextBlock with TextRun, Container, and
  * Action.OpenUrl. Every text is drawn as text. The platform keeps its markdown-free headings in
  * TextBlocks and everything else in TextRuns, which Teams shows as written too.
  */
@@ -45,11 +45,19 @@ function Element({ element }: { element: CardElement }) {
       return <p className={cx(styles['block'], element.weight === 'bolder' && styles['heading'])}>{element.text}</p>
     case 'RichTextBlock':
       return (
-        <p className={styles['block']}>
+        <p className={styles['block']} data-spacing={element.spacing ?? undefined}>
           {element.inlines.map((run, index) => (
             <Run key={index} run={run} />
           ))}
         </p>
+      )
+    case 'Container':
+      return (
+        <div className={styles['box']}>
+          {element.items.map((item, index) => (
+            <Element key={index} element={item} />
+          ))}
+        </div>
       )
   }
 }

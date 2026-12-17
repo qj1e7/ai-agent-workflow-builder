@@ -91,8 +91,9 @@ describe('the form n8n describes', () => {
   })
 
   it('counts the fields shown, in words', () => {
-    expect(needsWords('Zendesk', 3)).toBe('n8n says Zendesk needs 3 things.')
-    expect(needsWords('Linear', 1)).toBe('n8n says Linear needs one thing.')
+    expect(needsWords('Zendesk', 3, false)).toBe('n8n says Zendesk needs 3 things.')
+    expect(needsWords('Linear', 1, false)).toBe('n8n says Linear needs one thing.')
+    expect(needsWords('Confluence', 2, true)).toBe('Confluence needs 2 things.')
   })
 
   it('names the first required field still empty, and nothing once they are filled', () => {

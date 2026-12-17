@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from platform_api.decision_card import DecisionCard
 from platform_api.orchestration.runs import Leg
 from platform_api.shared import ApprovalId, N8nExecutionId, RunId
 
@@ -178,54 +179,17 @@ class AskedStep:
 
 
 @dataclass(frozen=True)
-class ApprovalNotice:
-    """What the approval card shows, and nothing else, so no token or key can reach a channel.
-
-    `actions` are the writes in one phrase each, for a sentence. `lines` are the writes one by
-    one, as the approval page lists them, for the card. `link` is the approval page's path, for
-    the activity log, and `open_url` the same page as an absolute address, for the card's button.
-    `digest` is the proposal's digest: a bot that lets Approvers decide inside Teams sends it
-    back with the decision, as the approval page does."""
-
-    run_id: RunId
-    approval_id: ApprovalId
-    use_case_name: str
-    actions: tuple[str, ...]
-    link: str
-    open_url: str
-    summary: str = ""
-    lines: tuple[str, ...] = ()
-    digest: str = ""
-    steps: tuple[AskedStep, ...] = ()
-    not_deciding: tuple[str, ...] = ()
-    owner_name: str = ""
-    guards: tuple[str, ...] = ()
-    """The steps an Ask an Approver step guards, one line each (DG-ASK)."""
-    read: tuple[str, ...] = ()
-    """The first few items the run brought to the step, one line each, as data."""
-    read_count: int = 0
-    """How many items it brought."""
-    counted: str = ""
-    """Why a step with a number asked, such as how many records the run holds (ADR 0070)."""
-
-
-@dataclass(frozen=True)
-class SetUpNotice:
-    """What the card for a deploy approval shows (ADR 0061, section 3): the workflow's name and
-    In short in code's own words, never a model's, who sent it, and who can't decide. No token or
-    key."""
+class CardNotice:
+    """The decision card of a deploy's request or a run's on its way to Teams (ADR 0075), with the
+    approval page its one button opens: `link` inside the app, `open_url` the same page as an
+    absolute address. It holds nothing else, so no token or key can reach a channel."""
 
     approval_id: ApprovalId
-    name: str
-    in_short: str
-    sent_by: str
     link: str
     open_url: str
-    not_deciding: tuple[str, ...] = ()
-    approvers: int = 1
-    """How many Approvers it asks, one after the other."""
-    approved_first: tuple[str, ...] = ()
-    """Who approved it already, when it came to need one more."""
+    card: DecisionCard
+    run_id: RunId | None = None
+    """None for a deploy's request, which has no run."""
 
 
 @dataclass(frozen=True)
@@ -258,34 +222,6 @@ class MessageRef:
     identity: Identity
 
 
-type OutcomeVerdict = Literal[
-    "approved", "declined", "cancelled", "closed", "replaced", "expired", "withdrawn", "ended"
-]
-"""cancelled: the workflow was deleted before an answer (ENGINE-PLAN D7). closed: an update
-ended the shared run workflow the run waited in (E11). replaced: a new revision of a drafted
-workflow replaced the one sent for its set-up approval. expired: nobody answered a set-up
-approval in time (ADR 0024). withdrawn: the drafted workflow was discarded before an answer.
-ended: the deploy a set-up approval asked about ended without going live before an answer
-(ADR 0061, amended 13 Dec 2026)."""
-
-
-@dataclass(frozen=True)
-class ApprovalOutcome:
-    verdict: OutcomeVerdict
-    by: tuple[str, ...]
-    use_case_name: str
-    open_url: str
-    approved_first: tuple[str, ...] = ()
-    """On a decline, who said yes to the steps before it, in step order."""
-    reason: str | None = None
-    """On a decline, the reason the Approver gave, if any."""
-    nothing: str = "Nothing was written."
-    """What a decline left undone, in words to show."""
-    after: str | None = None
-    """On a yes, what happened after it when that wasn't what the yes asked for, such as a
-    deploy whose test run didn't pass, so nothing went live. None otherwise."""
-
-
 class ApprovalChannel(Protocol):
     """Teams, or its practice copy. An adapter raises DispatchFailure when the post fails. Its
     name and identity are read when asked, since an Admin may change the channel on Settings
@@ -295,20 +231,11 @@ class ApprovalChannel(Protocol):
 
     async def identity_now(self) -> Identity: ...
 
-    async def announce(self, notice: ApprovalNotice) -> MessageRef: ...
+    async def announce(self, notice: CardNotice) -> MessageRef: ...
 
-    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None: ...
-
-
-class SetUpChannel(Protocol):
-    """Where set-up approvals are posted: the same Teams channel as a run's, or its practice
-    copy. An adapter raises DispatchFailure when the post fails."""
-
-    async def identity_now(self) -> Identity: ...
-
-    async def announce_set_up(self, notice: SetUpNotice) -> MessageRef: ...
-
-    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None: ...
+    async def update(self, ref: MessageRef, notice: CardNotice) -> None:
+        """Shows where the request stands now, on the message that asked or under it."""
+        ...
 
 
 _ADDRESS = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")

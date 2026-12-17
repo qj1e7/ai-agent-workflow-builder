@@ -391,7 +391,7 @@ def _points_to(place: SystemPlace | None) -> PointsTo | None:
     if place is None:
         return None
     if place.system not in TELL_SYSTEMS:
-        return PointsTo(place.address, place.account)
+        return PointsTo(place.address, place.account, place.account_name)
     if (flow := flow_of(place)) is not None:
         return PointsTo(place.end or flow)
     return None if place.first is None else PointsTo(place.first.end or place.first.mark)

@@ -23,6 +23,7 @@ from typing import Any, Final, Literal, Protocol, cast
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork, json
+from platform_api.decision_card import DecisionCard
 from platform_api.orchestration import approvals
 from platform_api.orchestration.approvals import (
     AnyApprover,
@@ -43,14 +44,12 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.dispatch import (
     RETRY_POLICY,
-    ApprovalOutcome,
+    ApprovalChannel,
+    CardNotice,
     DispatchFailure,
     Identity,
     MessageRef,
-    OutcomeVerdict,
     RetryPolicy,
-    SetUpChannel,
-    SetUpNotice,
     without_addresses,
 )
 from platform_api.orchestration.service import RolesNow
@@ -210,10 +209,9 @@ class SetUps(Protocol):
 
     async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None: ...
 
-    async def why_it_ended(self, approval_id: ApprovalId) -> str | None:
-        """Why the deploy a request asked about ended without going live, in its own line's
-        words, for the Teams card beside who approved it or that it was cancelled. None while it
-        is on its way, once it is on, and when the request itself ended it."""
+    async def card(self, approval_id: ApprovalId) -> DecisionCard | None:
+        """The request's decision card as it stands now, for Teams to keep (ADR 0075). None when
+        what it asks about is gone."""
         ...
 
 
@@ -241,7 +239,7 @@ class DeployApprovals:
     def __init__(
         self,
         db: Database,
-        channel: SetUpChannel,
+        channel: ApprovalChannel,
         people: RolesNow,
         public_base_url: str,
         time_zone: ZoneInfo,
@@ -561,21 +559,9 @@ class DeployApprovals:
             request = await _request(uow, approval_id)
             assert request is not None
             state = await self._state(uow, request)
-            names = await _names(uow, request.parties | {request.sent_by})
         match kind:
             case "announce":
-                notice = SetUpNotice(
-                    approval_id=request.id,
-                    name=request.name,
-                    in_short=request.in_short,
-                    sent_by=names[request.sent_by],
-                    link=deploy_link(request.id),
-                    open_url=f"{self._public_base_url}{deploy_link(request.id)}",
-                    not_deciding=tuple(sorted({names[p] for p in request.parties})),
-                    approvers=request.approvers,
-                    approved_first=tuple(state.names[d.by] for d in state.decisions),
-                )
-                ref = await self._channel.announce_set_up(notice)
+                ref = await self._channel.announce(await self._card(request.id))
                 async with self._db.transaction("orchestration") as uow:
                     await uow.conn.execute(
                         "UPDATE orchestration.setup_requests SET message = %s"
@@ -599,11 +585,7 @@ class DeployApprovals:
                         request.id,
                     )
                     return None
-                why = None
-                told = isinstance(state.status, Approved) or request.ended is Ended.DEPLOY_ENDED
-                if told and self._setups is not None:
-                    why = await self._setups.why_it_ended(request.id)
-                await self._channel.update(ref, self._outcome(request, state, why))
+                await self._channel.update(ref, await self._card(request.id))
                 return None
             case "set_up":
                 setups = self._setups
@@ -718,35 +700,12 @@ class DeployApprovals:
             channel=kept["channel"], id=kept["id"], identity=Identity(kept["identity"])
         )
 
-    def _outcome(
-        self, request: SetUpRequest, state: SetUpState, why: str | None
-    ) -> ApprovalOutcome:
-        """`why`: what its deploy's line says, beside who approved it or after that it ended."""
-        verdict: OutcomeVerdict
-        by: tuple[str, ...] = ()
-        first: tuple[str, ...] = ()
-        reason = None
-        match state.status:
-            case Approved(approvers):
-                verdict, by = "approved", tuple(state.names[a] for a in approvers)
-            case Declined(decider, _):
-                verdict, by = "declined", (state.names[decider],)
-                first = tuple(state.names[d.by] for d in state.decisions if d.by != decider)
-                reason = next((d.reason for d in state.decisions if d.by == decider), None)
-            case _:
-                assert request.ended is not None
-                verdict = set_up_ended(request.ended)
-                first = tuple(state.names[d.by] for d in state.decisions)
-        return ApprovalOutcome(
-            verdict=verdict,
-            by=by,
-            approved_first=first,
-            use_case_name=request.name,
-            open_url=f"{self._public_base_url}{deploy_link(request.id)}",
-            reason=reason,
-            nothing=why if verdict == "ended" and why is not None else NOTHING_WENT_LIVE,
-            after=why if verdict == "approved" else None,
-        )
+    async def _card(self, approval_id: ApprovalId) -> CardNotice:
+        card = None if self._setups is None else await self._setups.card(approval_id)
+        if card is None:
+            raise DispatchFailure("its decision card could not be read")
+        link = deploy_link(approval_id)
+        return CardNotice(approval_id, link, f"{self._public_base_url}{link}", card)
 
 
 def _approved(state: SetUpState) -> ApprovedSetUp:
