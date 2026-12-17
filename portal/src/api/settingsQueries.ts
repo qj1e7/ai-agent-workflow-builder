@@ -13,6 +13,7 @@ const settingsKeys = {
   approval: (user: string) => ['approval-control', user] as const,
   nobodyAnswers: (user: string) => ['nobody-answers', user] as const,
   teamDefaults: (user: string) => ['team-defaults', user] as const,
+  aiUsage: (user: string, month: string | null) => ['ai-usage', user, month] as const,
 }
 
 export function usePeopleList(options?: { readonly staleTime?: number; readonly enabled?: boolean }) {
@@ -235,6 +236,25 @@ export function useSetBackup() {
     mutationFn: async ({ personId, on }: { personId: string; on: boolean }) =>
       unwrap(await client.PUT('/api/v1/settings/unanswered/backups/{person_id}', { params: { path: { person_id: personId } }, body: { backup: on } })),
     onSettled: () => refreshNobodyAnswers(queryClient),
+  })
+}
+
+const USAGE_FRESH_MS = 60_000
+
+/**
+ * The AI calls of a month, "2026-12", or of the month now. Only an Admin may ask. The platform reads Langfuse at most once a minute, so
+ * the page asks no more often.
+ */
+export function useAiUsage(month: string | null) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery({
+    queryKey: settingsKeys.aiUsage(user, month),
+    queryFn: async () => unwrap(await client.GET('/api/v1/settings/ai-usage', { params: { query: month === null ? {} : { month } } })),
+    // A month Langfuse didn't give is asked for again at the next visit.
+    staleTime: (query) => (query.state.data?.state === 'counted' ? USAGE_FRESH_MS : 0),
+    retry: false,
+    refetchOnWindowFocus: false,
   })
 }
 

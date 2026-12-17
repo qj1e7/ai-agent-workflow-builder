@@ -1201,9 +1201,9 @@ class PlatformKeys:
             return data
         system = CATALOGUE.get(row["system"])
         host = None if system is None else host_in(system, data)
-        if host is None:
+        if system is None or host is None:
             return data
-        return {**data, **platform_fields(host, await self._fields(row["kind"]))}
+        return {**data, **platform_fields(system.setup, host, await self._fields(row["kind"]))}
 
     def _data_of(self, row: Mapping[str, Any]) -> dict[str, Any] | None:
         if row["source"] == "settings":
@@ -1374,8 +1374,9 @@ def secrets_in(data: Mapping[str, Any]) -> tuple[str, ...]:
 
 def _scrubbed(words: str, hidden: Sequence[str]) -> str:
     """n8n's words with every secret taken out, as written, URL-encoded or in base64, short and on
-    one line."""
-    forms = {form for value in hidden if len(value) >= 4 for form in _written(value)}
+    one line. A secret of many lines, such as a private key, also goes line by line."""
+    lines = {line for value in hidden if "\n" in value for line in value.splitlines()}
+    forms = {form for value in {*hidden, *lines} if len(value) >= 4 for form in _written(value)}
     for form in sorted(forms, key=len, reverse=True):
         words = words.replace(form, "…")
     return " ".join(words.split())[:400]

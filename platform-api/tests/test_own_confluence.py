@@ -71,7 +71,7 @@ ONLY_HTTPS = (
 HAS_A_QUERY = (
     "Web address has a ? or a # in it. Put only the address there, without them and what follows."
 )
-NOT_ATLASSIAN = "n8n names no field accessToken for Confluence."
+NOT_ATLASSIAN = "The form for Confluence doesn’t ask for a field you sent."
 """The form asks a site at atlassian.net for a service account instead (ADR 0071)."""
 
 

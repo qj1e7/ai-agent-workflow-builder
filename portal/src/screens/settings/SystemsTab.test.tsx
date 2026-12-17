@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import systemsAlice from '../../../../contracts/fixtures/settings/systems.alice.json'
 import systemsCarol from '../../../../contracts/fixtures/settings/systems.carol.json'
 import confluenceSaved from '../../../../contracts/fixtures/settings/system.saved.confluence.json'
+import sheetsSaved from '../../../../contracts/fixtures/settings/system.saved.sheets.json'
 import zendeskForm from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
@@ -81,6 +82,15 @@ describe('the Systems tab', () => {
     const card = cardOf(render({ systems: { ...ALICE_SYSTEMS, added: [wiki] } }), 'confluence')
     expect(text(card)).toContain(words)
     expect(card.includes('callout')).toBe(key_ends_soon)
+  })
+
+  it('says on Google Sheets’ card which account it signs in as, and each line to know about its key', () => {
+    const sheets = sheetsSaved.system as SystemOut
+    const card = text(cardOf(render({ systems: { ...ALICE_SYSTEMS, added: [sheets] } }), 'sheets'))
+    expect(card).toContain('workflows@codesparks-made-up.iam.gserviceaccount.com')
+    expect(card).toContain('Reads rows in Google Sheets')
+    expect(sheets.notes).toHaveLength(5)
+    for (const note of sheets.notes) expect(card).toContain(note)
   })
 
   const html = render({ systems: ALICE_SYSTEMS })

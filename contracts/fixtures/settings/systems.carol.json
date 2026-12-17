@@ -146,7 +146,7 @@
       "system": "sheets",
       "name": "Google Sheets",
       "added": false,
-      "needs_setup": "Signing in to Google needs an app the platform doesn\u2019t have yet."
+      "needs_setup": null
     },
     {
       "system": "notion",

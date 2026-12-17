@@ -82,6 +82,7 @@ from platform_api.builder.drafted_in_n8n import (
     not_kept,
     read_back,
     read_back_any,
+    sign_ins_not_kept,
     zone_not_kept,
 )
 from platform_api.builder.drafted_sandbox import (
@@ -369,7 +370,8 @@ def nothing_kept(copy: Mapping[str, Any], kept: Mapping[str, Any], team_zone: st
     """Why Done kept nothing of a copy that runs as `kept` does: nothing changed, or only what the
     platform doesn't keep, named (I28)."""
     unkept = not_kept(copy, kept, team_zone)
-    return NOTHING_CHANGED if unkept is None else f"{NOTHING_TO_SAVE} {unkept}"
+    said = [*([] if unkept is None else [unkept]), *sign_ins_not_kept(copy, kept)]
+    return " ".join([NOTHING_TO_SAVE, *said]) if said else NOTHING_CHANGED
 
 
 FROM_NOTHING: Final = WorkflowPlan(
@@ -1722,7 +1724,7 @@ class DraftedWorkflows:
                     plan,
                     sources,
                     opened.catalogue,
-                    (*read.notes, *zone),
+                    (*read.notes, *zone, *sign_ins_not_kept(back, laid.document)),
                 ),
                 laid,
                 uow.now,

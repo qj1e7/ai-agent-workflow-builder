@@ -409,7 +409,7 @@ class SystemKeys:
                 sendable = await self._n8n.credential_fields(drawn.form.kind)
             except N8nError, httpx.HTTPError:
                 return CantRead()
-            data |= platform_fields(reached_at, sendable)
+            data |= platform_fields(drawn.form, reached_at, sendable)
         put = await self._keys.put(
             Putting(
                 system_id,

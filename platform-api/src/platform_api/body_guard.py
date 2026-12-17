@@ -169,16 +169,23 @@ def _safe_problem(error: Mapping[str, Any]) -> Any:
 
 
 SECRET_BODIES: Final = ("/api/v1/settings/teams/", "/api/v1/settings/systems/")
-"""Bodies that carry a secret, such as a Teams flow's address or a system's key. A 422 for one
-names each problem's field and kind, and never sends back what was sent, wherever it sat (ADR
-0063, section 8)."""
+"""Bodies that carry a secret, such as a Teams flow's address or a System key. A 422 for one names
+each problem's kind and the platform's own field, and never sends back what was sent, wherever it
+sat, a field's name included (ADR 0063, section 8)."""
 
 
 def _without_input(problem: Mapping[str, Any]) -> dict[str, Any]:
+    kind = problem.get("type", "value_error")
+    # The body, then a field of ours. A name the sender made up is past that, or is the extra one.
+    # What is missing has a name of ours.
+    loc = list(problem.get("loc", ()))
+    ours = loc if kind == "missing" else loc[:1] if kind == "extra_forbidden" else loc[:2]
     return {
-        "type": _printable(problem.get("type", "value_error")),
-        "loc": [_printable(part) for part in problem.get("loc", ())],
-        "msg": "This field isn’t one the platform takes in this form.",
+        "type": _printable(kind),
+        "loc": [_printable(part) for part in ours],
+        "msg": "This field is missing."
+        if kind == "missing"
+        else "This field isn’t one the platform takes in this form.",
     }
 
 

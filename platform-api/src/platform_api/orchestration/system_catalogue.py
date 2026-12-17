@@ -16,12 +16,13 @@ default is required, since n8n's own check lets most types be saved empty.
 Pure."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Final, Literal, cast
 from urllib.parse import urlsplit
 
+from platform_api.orchestration.google_key import NotThis, account_email, private_key
 from platform_api.orchestration.node_classes import NODE_CLASSES, OnType, Operations, Resources
 from platform_api.orchestration.platform_addresses import host_of
 
@@ -112,6 +113,31 @@ class FormField:
 
 
 @dataclass(frozen=True)
+class Asked:
+    """A field of n8n's that the form asks for by name, with the words and the check it needs."""
+
+    name: str
+    label: str
+    placeholder: str | None
+    read: Callable[[str], str | NotThis]
+    """What a person pasted, as n8n takes it."""
+
+
+@dataclass(frozen=True)
+class SignsInBy:
+    """The parameter that says how one of the system's blocks signs in, with its value for this
+    key, where n8n starts the block on another way."""
+
+    parameter: str
+    value: str
+    since: float
+    """The first version of the block that n8n starts on another way. n8n's editor leaves a value
+    out when it is the one the version starts on."""
+    then: str
+    """What a person does next, once the block signs in with the key."""
+
+
+@dataclass(frozen=True)
 class Form:
     kind: str
     """n8n's credential type."""
@@ -121,6 +147,15 @@ class Form:
     optional: frozenset[str] = frozenset()
     """Fields n8n shows with no default that only its triggers use, such as Slack's signature
     secret, so a key works without them."""
+    asks: tuple[Asked, ...] = ()
+    """When given, the form asks for these fields of n8n's alone, so one a new n8n adds is never
+    drawn until somebody puts it here."""
+    sets: Mapping[str, bool] = field(default_factory=dict[str, bool])
+    """The type's own switches, which the platform sets and never draws."""
+    shared: bool = False
+    """Many products share n8n's type for this key, so it goes on the system's own blocks alone,
+    whatever n8n allows (ADR 0078, section 2, point 3)."""
+    signs_in_by: SignsInBy | None = None
 
 
 @dataclass(frozen=True)
@@ -321,7 +356,44 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
                 "Tested against a stand-in, not yet a real Confluence server.",
             ),
         ),
-        _system("sheets", "Google Sheets", ["googleSheets"], _signs_in("Google")),
+        _system(
+            "sheets",
+            "Google Sheets",
+            ["googleSheets"],
+            Form(
+                "googleApi",
+                Fixed("https://sheets.googleapis.com"),
+                "email",
+                asks=(
+                    Asked(
+                        "email",
+                        "Service account email",
+                        "workflows@your-project.iam.gserviceaccount.com",
+                        account_email,
+                    ),
+                    Asked("privateKey", "Private key", None, private_key),
+                ),
+                # n8n's own spelling of "impersonate". With httpNode on, HTTP Request could send
+                # the account's token.
+                sets={"inpersonate": False, "httpNode": False},
+                shared=True,
+                signs_in_by=SignsInBy(
+                    "authentication",
+                    "serviceAccount",
+                    2,
+                    "Share the sheet with the service account’s email.",
+                ),
+            ),
+            notes=(
+                "Make a service account for this alone. Give it no roles and no domain-wide "
+                "delegation. Its key has no end date, and can do all the account can.",
+                "Share only the sheets workflows need with its email. Viewer lets them read a "
+                "sheet, and Editor lets them change it.",
+                "Workflows can use any sheet shared with this account, for anyone who builds them.",
+                "The test only signs in. It opens no sheet.",
+                "Tested against a stand-in, not yet real Google.",
+            ),
+        ),
         _system(
             "notion", "Notion", ["notion"], Form("notionApi", Fixed("https://api.notion.com"), None)
         ),
@@ -534,6 +606,22 @@ def form_of(system: System, types: Mapping[str, Mapping[str, Any]]) -> SystemFor
     if not isinstance(form, Form) or form.kind not in types:
         return None
     props = merged_properties(form.kind, types)
+    if form.asks:
+        by_name = {str(p.get("name")): p for p in props}
+        if any(asked.name not in by_name for asked in form.asks):
+            return None
+        return SystemForm(
+            system,
+            form,
+            tuple(
+                replace(
+                    _field(by_name[asked.name], {}, form),
+                    label=asked.label,
+                    placeholder=asked.placeholder,
+                )
+                for asked in form.asks
+            ),
+        )
     drawn = {
         str(p["name"]): p for p in props if p.get("type") in DRAWN and p["name"] not in NEVER_DRAWN
     }
@@ -608,8 +696,11 @@ def values_of(drawn: SystemForm, given: Mapping[str, object]) -> dict[str, Value
     required field that is shown, and each value of the field's kind. Text is trimmed, and an
     empty field is left out, so n8n uses its default."""
     by_name = {f.name: f for f in drawn.fields}
-    if unknown := sorted(set(given) - set(by_name)):
-        return Refused(f"n8n names no field {unknown[0]} for {drawn.system.name}.")
+    if set(given) - set(by_name):
+        # Never the name: a key pasted as one would come back in the answer and the log.
+        return Refused(f"The form for {drawn.system.name} doesn’t ask for a field you sent.")
+    asks = drawn.form.asks if isinstance(drawn.form, Form) else ()
+    read = {asked.name: asked.read for asked in asks}
     values: dict[str, Value] = {}
     for f in drawn.fields:
         raw = given.get(f.name)
@@ -618,6 +709,10 @@ def values_of(drawn: SystemForm, given: Mapping[str, object]) -> dict[str, Value
         parsed = _parsed(f, raw)
         if parsed is None:
             return Refused(f"{f.label} isn’t a {_kind_words(f)}.")
+        if f.name in read:
+            parsed = read[f.name](str(parsed))
+            if isinstance(parsed, NotThis):
+                return Refused(parsed.words)
         values[f.name] = parsed
     for f in drawn.fields:
         if f.required and f.name not in values and _is_shown(f, values, by_name):
@@ -757,16 +852,19 @@ def _label(drawn: SystemForm, name: str) -> str:
     return next((f.label for f in drawn.fields if f.name == name), name)
 
 
-def platform_fields(host: str, sendable: frozenset[str]) -> dict[str, Value]:
+def platform_fields(
+    form: Form | OurForm | NeedsSetup, host: str, sendable: frozenset[str]
+) -> dict[str, Value]:
     """What the platform sets in every key: the allowed domains, the system's own host alone,
-    and the insecure switches off, each only when n8n's type has the field (`sendable`, from
-    n8n's public schema). Without the allowed domains, an HTTP Request block could send the key
-    to any host n8n reaches (spike DG-S1, Q6)."""
+    the insecure switches off, and the type's own switches its form names, each only when n8n's
+    type has the field (`sendable`, from n8n's public schema). Without the allowed domains, an HTTP
+    Request block could send the key to any host n8n reaches (spike DG-S1, Q6)."""
     set_by_platform: dict[str, Value] = {}
     if "allowedHttpRequestDomains" in sendable:
         set_by_platform["allowedHttpRequestDomains"] = "domains"
         set_by_platform["allowedDomains"] = host
-    for name, value in PLATFORM_SETS.items():
+    switches = {**PLATFORM_SETS, **(form.sets if isinstance(form, Form) else {})}
+    for name, value in switches.items():
         if name in sendable:
             set_by_platform[name] = cast(Value, value)
     return set_by_platform
