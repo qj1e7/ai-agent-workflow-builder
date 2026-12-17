@@ -1,3 +1,10 @@
+from platform_api.key_shapes import (
+    HIDDEN,
+    KEY_SHAPE,
+    KEY_SHAPE_SOURCES,
+    RUNTIME_KEY_SHAPES,
+    shaped_like_a_key,
+)
 from platform_api.orchestration.agents import (
     EVENT_SUMMARY_LIMIT,
     MOST_EVENTS,
@@ -183,12 +190,19 @@ from platform_api.orchestration.deploy_approvals import (
 from platform_api.orchestration.deploy_approvals import Decided as SetUpDecided
 from platform_api.orchestration.deploy_approvals import DecisionRefused as SetUpRefused
 from platform_api.orchestration.dispatch import RETRY_POLICY, RetryPolicy
-from platform_api.orchestration.key_shapes import (
-    HIDDEN,
-    KEY_SHAPE,
-    KEY_SHAPE_SOURCES,
-    RUNTIME_KEY_SHAPES,
-    shaped_like_a_key,
+from platform_api.orchestration.inputs_compared import (
+    AgentsRead,
+    Emptied,
+    FarFrom,
+    FieldGone,
+    FieldRetyped,
+    InputChange,
+    InputsCompared,
+    InputUnknown,
+    N8nSilent,
+    NoLongerEmpty,
+    NotKept,
+    NotRunThen,
 )
 from platform_api.orchestration.live_check_daily import (
     LiveCheckDue,
@@ -295,6 +309,7 @@ from platform_api.orchestration.platform_keys import (
     attach_keys,
     made_key,
     name_in_n8n,
+    named_as_n8n_holds_them,
 )
 from platform_api.orchestration.recorded_samples import Sample, made_up_like
 from platform_api.orchestration.repository_pins import (
@@ -371,6 +386,21 @@ from platform_api.orchestration.simulation_gateway import (
     ResultOut,
     SimulationOut,
 )
+from platform_api.orchestration.since_it_worked import (
+    AI_MODEL,
+    TELL_POSTS,
+    ConnectionSaved,
+    NotStopped,
+    RanOnce,
+    RenewalUnsure,
+    Repointed,
+    RunPair,
+    Save,
+    SavedPart,
+    SaveNotRead,
+    SinceItWorked,
+    parts_moved,
+)
 from platform_api.orchestration.slack_channels import ChannelList, SlackChannels
 from platform_api.orchestration.spec import (
     PACKAGE_VERSION_PATTERN,
@@ -398,6 +428,7 @@ from platform_api.orchestration.system_github import (
 from platform_api.orchestration.system_github import (
     answered as github_answered,
 )
+from platform_api.orchestration.systems_history import PointsTo
 from platform_api.orchestration.team_request_card import (
     RequestKind,
     RequestNotice,
@@ -668,6 +699,7 @@ __all__ = [
     "MadeKey",
     "made_key",
     "name_in_n8n",
+    "named_as_n8n_holds_them",
     "PlatformKeys",
     "answered",
     "credentials_named",
@@ -681,6 +713,32 @@ __all__ = [
     "StaffClosed",
     "NodeState",
     "RunInN8n",
+    "AI_MODEL",
+    "AgentsRead",
+    "ConnectionSaved",
+    "Emptied",
+    "FarFrom",
+    "FieldGone",
+    "FieldRetyped",
+    "InputChange",
+    "InputUnknown",
+    "InputsCompared",
+    "N8nSilent",
+    "NoLongerEmpty",
+    "NotKept",
+    "NotRunThen",
+    "NotStopped",
+    "RanOnce",
+    "PointsTo",
+    "Repointed",
+    "RunPair",
+    "Save",
+    "SaveNotRead",
+    "RenewalUnsure",
+    "SavedPart",
+    "SinceItWorked",
+    "TELL_POSTS",
+    "parts_moved",
     "OTHER_WORKFLOWS",
     "WORKFLOW_FACTS",
     "WriteEntry",

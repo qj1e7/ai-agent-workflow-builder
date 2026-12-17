@@ -20,4 +20,16 @@ ENV N8N_CUSTOM_EXTENSIONS=/opt/wab/n8n-nodes-wab
 USER root
 COPY deploy/n8n/request-limit.mjs /tmp/request-limit.mjs
 RUN node /tmp/request-limit.mjs /usr/local/lib/node_modules/n8n && rm /tmp/request-limit.mjs
+# n8n's metrics page moves off the editor's port to 9464, and opens only with WAB_N8N_METRICS_KEY
+# (ADR 0073). The build fails unless the script finds where n8n puts the page. The page counts
+# requests by method and status. Every n8n setting that would add a workflow's name or id, a path or
+# a webhook stays at its default, off. n8n's own count of runs stays off too: it has test runs in it.
+COPY deploy/n8n/metrics-page.cjs /opt/wab/metrics-page.cjs
+COPY deploy/n8n/metrics-port.mjs /tmp/metrics-port.mjs
+RUN node /tmp/metrics-port.mjs /usr/local/lib/node_modules/n8n && rm /tmp/metrics-port.mjs
+ENV N8N_METRICS=true \
+    N8N_METRICS_INCLUDE_API_ENDPOINTS=true \
+    N8N_METRICS_INCLUDE_API_METHOD_LABEL=true \
+    N8N_METRICS_INCLUDE_API_STATUS_CODE_LABEL=true \
+    N8N_METRICS_INCLUDE_WORKFLOW_EXECUTION_DURATION=false
 USER node

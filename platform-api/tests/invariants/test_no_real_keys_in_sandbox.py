@@ -16,7 +16,7 @@ import pytest
 
 import platform_api
 from platform_api.builder.drafted_workflows import KEY_IN_N8N, KEY_PASTED
-from platform_api.orchestration.key_shapes import HIDDEN
+from platform_api.key_shapes import HIDDEN
 from platform_api.orchestration.mock_setup import (
     KEY_IN,
     NO_KEY_FIELDS,

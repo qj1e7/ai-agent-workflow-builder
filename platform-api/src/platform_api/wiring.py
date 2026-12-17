@@ -62,6 +62,7 @@ from platform_api.builder.team_defaults import TeamDefaults
 from platform_api.builder.tell_records import DeployTellRecords
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
+from platform_api.builder.what_changed_reads import WhatChangedSince
 from platform_api.builder.workflow_report import TellReach
 from platform_api.db import Database
 from platform_api.key_places import KeyPlaces, LiveWrites
@@ -185,6 +186,7 @@ from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.simulation_driver import SimulationClient, SimulationDriver
 from platform_api.orchestration.simulation_model import SimulationModel, connected_model
+from platform_api.orchestration.since_it_worked import SinceItWorked
 from platform_api.orchestration.slack_channels import WAITS as SLACK_WAITS
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.stop_cards import StopCards
@@ -257,6 +259,7 @@ class Services:
     """The live check (ADR 0067): checks before deploy and the daily check call it."""
     live_check_daily: DailyLiveChecks
     """Once a day for each live workflow (ADR 0067, section 4), beside the connection checks."""
+    what_changed: WhatChangedSince
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
     waker: N8nWaker | None = None
@@ -431,6 +434,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.in_n8n = services.in_n8n
     app.state.fix_parts = services.fix_parts
     app.state.fixes = services.fixes
+    app.state.what_changed = services.what_changed
     app.state.changes = services.changes
     app.state.refine_parts = services.refine_parts
     app.state.refinements = services.refinements
@@ -657,6 +661,11 @@ class SystemsHeld:
     async def connectors(self) -> Mapping[str, frozenset[UserId]]:
         return await self.keys.connectors()
 
+    async def settings_only(self) -> frozenset[str]:
+        """A System key is never one: its save or the key sweep notes a new one. GitHub with no
+        System key is read with no key at all."""
+        return frozenset(self.settings_hold) - (await self.keys.places()).keys() - {"GitHub"}
+
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
 """The systems the workflow report names for a Tell (builder/workflow_report.py, TELL_PLACES)."""
@@ -710,6 +719,11 @@ class WithTell:
             for said in TELL_SYSTEMS:
                 connectors[said] = tell.chosen_by
         return connectors
+
+    async def settings_only(self) -> frozenset[str]:
+        only = await self.systems.settings_only()
+        tell = await self._tell()
+        return only | set(TELL_SYSTEMS) if tell is not None and tell.from_settings else only
 
 
 class NoN8nReads:
@@ -1472,6 +1486,9 @@ async def build(settings: Settings) -> Services:
         redeploys=redeploys,
         live_checks=live_checks,
         live_check_daily=live_check_daily,
+        what_changed=WhatChangedSince(
+            db, SinceItWorked(db, n8n.landing), deploy_approvals, systems
+        ),
         copier=copier,
         cosmos=cosmos,
         waker=waker,

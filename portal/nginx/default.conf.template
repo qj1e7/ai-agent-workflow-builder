@@ -1,3 +1,4 @@
+${PORTAL_METRICS}
 # HSTS only for https. Container Apps ends TLS and forwards plain http with X-Forwarded-Proto: https,
 # and local dev is plain http with no such header. Browsers ignore HSTS sent over plain http, so a
 # client that sets the header itself on local http changes nothing.

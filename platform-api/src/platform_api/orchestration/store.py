@@ -349,13 +349,20 @@ class Store:
     async def last_finished_start(
         self, uow: UnitOfWork, use_case_id: UseCaseId, before: RunId
     ) -> datetime | None:
-        """When the latest earlier run of this use case that finished (succeeded) started. A test
-        run writes nothing, so it never counts: an Operator's, Deploy to live's own test run of a
-        draft, or one beside the version in use (I17). Otherwise the first real run after Deploy
-        to live would search only what was created that day."""
+        """When the latest earlier run of this use case that finished started."""
+        last = await self.last_finished(uow, use_case_id, before)
+        return None if last is None else last[1]
+
+    async def last_finished(
+        self, uow: UnitOfWork, use_case_id: UseCaseId, before: RunId
+    ) -> tuple[RunId, datetime] | None:
+        """The latest earlier run of this use case that finished (succeeded), and when it
+        started. A test run writes nothing, so it never counts: an Operator's, Deploy to live's own
+        test run of a draft, or one beside the version in use (I17). Otherwise the first real run
+        after Deploy to live would search only what was created that day."""
         row = await (
             await uow.conn.execute(
-                "SELECT started_at FROM orchestration.runs "
+                "SELECT run_id, started_at FROM orchestration.runs "
                 "WHERE use_case_id = %s AND state = 'Succeeded' AND run_id <> %s "
                 "AND NOT COALESCE((spec ->> 'test')::boolean, false) "
                 "AND NOT COALESCE((spec ->> 'stops_at_gate')::boolean, false) "
@@ -365,7 +372,7 @@ class Store:
                 (use_case_id, before, before),
             )
         ).fetchone()
-        return None if row is None else row["started_at"]
+        return None if row is None else (RunId(row["run_id"]), row["started_at"])
 
     async def open_runs(self, uow: UnitOfWork, viewer: UserId) -> list[RunRecord]:
         """Runs waiting for a yes, and each workflow's newest run when it stopped, or when it is

@@ -45,6 +45,7 @@ from platform_api.builder.planner_deploys import PlannerDeployView
 from platform_api.builder.redeploys import DeployAgainView
 from platform_api.builder.simulation_views import UseCaseSimulationView
 from platform_api.builder.team_defaults_http import TeamDefaultIn, TeamDefaultsOut
+from platform_api.builder.what_changed import WhatChangedView
 from platform_api.contracts.explain_stories import explain_fixtures
 from platform_api.monitoring.agent_events import AgentEventPost
 from platform_api.monitoring.events import (
@@ -338,6 +339,10 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "troubleshooting/failure.json": TypeAdapter(TroubleshootingOut),
     "troubleshooting/missing-repo.json": TypeAdapter(TroubleshootingOut),
     "troubleshooting/nobody-asked.json": TypeAdapter(TroubleshootingOut),
+    "troubleshooting/what-changed.changed.json": TypeAdapter(WhatChangedView),
+    "troubleshooting/what-changed.never-worked.json": TypeAdapter(WhatChangedView),
+    "troubleshooting/what-changed.nothing-recorded.json": TypeAdapter(WhatChangedView),
+    "troubleshooting/what-changed.unknown.json": TypeAdapter(WhatChangedView),
     "agent/task-request.json": TypeAdapter(TaskRequest),
     "agent/task-finished.json": task_result_adapter,
     "agent/task-failed.json": task_result_adapter,

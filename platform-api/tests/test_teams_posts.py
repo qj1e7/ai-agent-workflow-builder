@@ -501,6 +501,19 @@ async def test_a_tell_saved_before_that_was_kept_names_everyone_it_still_knows(
     assert (await systems.connectors())["Teams"] == {"alice", "bob", "carol"}
 
 
+async def test_only_a_tell_flow_the_platform_s_settings_give_is_one_nothing_notes(db: Database):
+    """A renewed address of the same flow moves no mark, and the settings history has no line."""
+    p = await posts_on(db, DeployTeams(None, None, flow(A), "CODESparks Ops", ()))
+    systems = WithTell(HeldNow({}), p.setup)
+    assert await systems.settings_only() == set(TELL_SYSTEMS)
+
+    await p.connect("tell", flow(A, sig="other-sig"), by=ALICE)
+    assert await systems.settings_only() == frozenset(), "Alice saved it on Settings"
+
+    assert isinstance(await p.setup.disconnect("tell", BOB), Disconnected)
+    assert await systems.settings_only() == frozenset()
+
+
 async def test_the_systems_port_reads_the_tell_flow_now_and_its_connector_is_a_party(p: Posts):
     systems = WithTell(HeldNow(dict(HELD)), p.setup)
     held = await systems.held()
