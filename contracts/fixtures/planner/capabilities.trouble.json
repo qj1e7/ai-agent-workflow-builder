@@ -372,7 +372,7 @@
       "short": "Confluence changes",
       "instead": "I can create a Jira ticket.",
       "drafter_does": false,
-      "why": "Confluence isn\u2019t connected to the platform.",
+      "why": "There\u2019s no tool for that yet.",
       "fix": null,
       "connection": null,
       "last_ok_at": null,

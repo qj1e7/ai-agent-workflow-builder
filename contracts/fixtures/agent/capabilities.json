@@ -294,7 +294,7 @@
       "system": "Confluence",
       "state": "planned",
       "cant": "update Confluence",
-      "why": "Confluence isn\u2019t connected to the platform.",
+      "why": "There\u2019s no tool for that yet.",
       "connection": null,
       "needs_model": false,
       "platform": false,

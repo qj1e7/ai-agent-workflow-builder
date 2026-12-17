@@ -14,8 +14,9 @@ others still help. The block must have run, or be where the run stopped, so a pe
 passes. When code's grade names where the run turned away from the approval step, the block must be
 that one, so the words and the grade name the same block. The source must be a block the scenario
 played. The name must pass the troubleshooter's rule (troubleshooting.named_in), so it can't carry
-advice or a sentence. A kind the facts show no sign of becomes unknown. Words the model adds beside
-its picks are dropped.
+advice or a sentence. One that fails is dropped and its note stays, as the troubleshooter's cause
+does, since each other pick is checked without it. A kind the facts show no sign of becomes
+unknown. Words the model adds beside its picks are dropped.
 
 Nothing is sent when the prompt is too long for the cost cap or holds the shape of a key, and the
 answer's length is capped (scenario_writing.SIMULATION_COST_CAP_USD)."""
@@ -182,7 +183,8 @@ def blamable(failed: FailedScenario) -> set[str]:
 def note_check(
     asked: ModelNote, failed: Mapping[str, FailedScenario], noted: set[str]
 ) -> FailureNote | NoteCheck:
-    """The note when each pick is one of its scenario's facts, or the first check a pick fails.
+    """The note when its block and source are its scenario's facts, or the first check one fails.
+    A detail that fails its check is dropped: the note is right without it.
     Each name is compared exactly as given, as the prompt asks, so a block whose name has a space
     at either end is named as it is."""
     name = asked.scenario
@@ -199,7 +201,8 @@ def note_check(
         return "not_a_play"
     detail = asked.detail or None
     if detail is not None and not named_in(detail, scenario.happened, ANY_SHAPE):
-        return "not_a_detail"
+        log.info("The explainer left a detail out of a note: not_a_detail")
+        detail = None
     kind = shown_note(asked.kind, scenario)
     return FailureNote(scenario=name, block=block, kind=kind, source=source, detail=detail)
 

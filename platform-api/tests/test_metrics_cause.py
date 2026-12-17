@@ -432,7 +432,7 @@ def test_a_5xx_we_pick_without_a_call_is_ours_so_a_new_one_alerts(app: FastAPI, 
 
 
 async def _slowly(_: httpx.Request) -> httpx.Response:
-    await asyncio.sleep(1)
+    await asyncio.sleep(3)
     return httpx.Response(200)
 
 
@@ -452,5 +452,5 @@ def test_a_slow_route_of_our_own_is_ours_and_a_slow_jira_adds_nothing_to_ours(
     assert causes(client, "GET", "/slow-jira") == {("2xx", "ours")}
     assert causes(client, "GET", "/slow") == {("2xx", "ours")}
     page = read_page(client)
-    assert own_seconds(page, "/slow-jira") < 0.7
+    assert own_seconds(page, "/slow-jira") < 2, "Jira's 3 seconds left out, on a busy machine too"
     assert own_seconds(page, "/slow") >= 0.3

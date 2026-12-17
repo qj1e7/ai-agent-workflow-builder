@@ -1022,6 +1022,19 @@ class NeedsYouFact(WireModel):
         ge=0,
         description="Drafted workflows' one-time checks waiting for this Approver's approval.",
     )
+    unanswered: int = Field(
+        default=0, ge=0, description="The person's own requests that ended with no answer."
+    )
+    repositories_moved: int = Field(
+        default=0,
+        ge=0,
+        description="Workflows that read a GitHub repository that moved since it was approved.",
+    )
+    live_checks: int = Field(
+        default=0,
+        ge=0,
+        description="Live workflows whose write the daily live check found no longer fits.",
+    )
     total: int = Field(
         ge=0, description="The count Home shows under Needs you, the sum of the counts above."
     )
