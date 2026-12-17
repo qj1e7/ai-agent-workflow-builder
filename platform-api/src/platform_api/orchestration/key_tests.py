@@ -40,8 +40,9 @@ UNCLEAR: Final = (
     "few minutes. If it happens again, check that {name} is up and that the address is right."
 )
 CERTIFICATE: Final = (
-    "{name} answered with a certificate the platform doesn’t trust, so the key wasn’t sent. A "
-    "certificate your company made itself can’t be used yet."
+    "{name} answered with a certificate the platform doesn’t trust, so the key wasn’t sent. If "
+    "your company makes its own certificates, ask the team that runs the platform to add them to "
+    "COMPANY_CERTIFICATES in the platform’s settings."
 )
 PART_MISSING: Final = "The key kept for {name} lacks a part, so it can’t be tested. Add it again."
 ODD_CHARACTER: Final = (

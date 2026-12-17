@@ -1,0 +1,57 @@
+// The company's own certificates for n8n (ADR 0071, section 9). COMPANY_CERTIFICATES names one
+// file, or holds its text. This checks it as platform-api's company_certificates.py does, and
+// prints the path of a checked copy for NODE_EXTRA_CA_CERTS, which Node trusts on top of the public
+// ones. Node itself only warns about a file it can't use, so start.sh stops n8n when this fails.
+const { X509Certificate } = require('node:crypto');
+const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+
+const SETTING = 'COMPANY_CERTIFICATES';
+
+function stop(words) {
+  console.error(`n8n did not start. ${SETTING} ${words}`);
+  process.exit(1);
+}
+
+function textOf(given) {
+  if (given.includes('-----BEGIN')) return given;
+  try {
+    return readFileSync(given, 'utf8');
+  } catch {
+    return stop(`names ${given}, which can’t be read.`);
+  }
+}
+
+function certificate(pem) {
+  try {
+    return new X509Certificate(pem);
+  } catch {
+    return null;
+  }
+}
+
+const day = (when) => new Date(when).toISOString().slice(0, 10);
+const text = textOf((process.env[SETTING] ?? '').trim());
+if (text.includes('PRIVATE KEY-----')) stop('holds a private key. Give the certificates alone.');
+const blocks = text.match(/-----BEGIN CERTIFICATE-----[^-]*-----END CERTIFICATE-----/g) ?? [];
+const found = blocks.map(certificate);
+if (!found.length || found.includes(null) || found.length !== text.split('-----BEGIN').length - 1) {
+  stop(
+    'holds no certificate, or one that can’t be read. Give a PEM file, whose certificates each start ' +
+      'with -----BEGIN CERTIFICATE-----.',
+  );
+}
+for (const one of found) {
+  const name = one.subject.split('\n').reverse().join(',');
+  if (!one.ca) {
+    stop(`holds ${name}, which is one server’s certificate. Give the certificate of the authority that signed it.`);
+  }
+  if (Date.parse(one.validTo) <= Date.now()) {
+    stop(`holds ${name}, which expired on ${day(one.validTo)}. Put the new one in its place.`);
+  }
+  if (Date.parse(one.validFrom) > Date.now()) stop(`holds ${name}, which starts on ${day(one.validFrom)}.`);
+}
+const checked = join(mkdtempSync(join(tmpdir(), 'company-')), 'certificates.pem');
+writeFileSync(checked, found.map(String).join(''));
+console.log(checked);

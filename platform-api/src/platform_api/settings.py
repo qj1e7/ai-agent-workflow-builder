@@ -261,7 +261,7 @@ class Settings:
     private_system_hosts: tuple[str, ...] = ()
     """PRIVATE_SYSTEM_HOSTS, the host names of systems on a private network, such as DevNet, that
     workflows may reach. Settings, Systems lets one be added there, and the platform's own calls
-    connect there. The DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
+    connect there. n8n gets the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
     n8n_execution_age: timedelta = N8N_EXECUTION_AGE
     """EXECUTIONS_DATA_MAX_AGE, in hours, as n8n reads it: how long n8n keeps an execution, and
     so how long the platform keeps its copy of an ended test run's execution it deleted in n8n

@@ -1308,7 +1308,8 @@ def test_every_host_n8n_lets_past_its_ssrf_protection_by_name_is_one_no_block_ma
         host.strip()
         for line in compose.splitlines()
         if "N8N_SSRF_ALLOWED_HOSTNAMES:" in line
-        for host in line.split(":", 1)[1].split(",")
+        # The list PRIVATE_SYSTEM_HOSTS adds names the team's systems, which blocks do call.
+        for host in line.split(":", 1)[1].split("${PRIVATE_SYSTEM_HOSTS")[0].split(",")
     }
     assert allowed, "compose names the hosts n8n lets through"
     for host in allowed:

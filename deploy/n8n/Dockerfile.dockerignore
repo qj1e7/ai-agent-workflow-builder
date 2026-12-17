@@ -8,3 +8,5 @@
 !deploy/n8n/request-limit.mjs
 !deploy/n8n/metrics-page.cjs
 !deploy/n8n/metrics-port.mjs
+!deploy/n8n/company-certificates.cjs
+!deploy/n8n/start.sh

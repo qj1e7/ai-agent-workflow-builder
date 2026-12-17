@@ -314,6 +314,12 @@ jobs:
         working-directory: platform-api
         run: uv run python ../scripts/google-sheets-key/check.py
 
+      # ADR 0071, section 9, on the same image. n8n's GitLab and Jira blocks run against stand-ins
+      # whose certificates come from an authority made up at the start.
+      - name: n8n trusts a company's own certificates on top of the public ones, and checks every one
+        working-directory: platform-api
+        run: uv run python ../scripts/company-certificates/check.py
+
       # The drafter's knowledge tools (ADR 0060) describe the blocks and versions in the catalogue
       # above, so a mismatch fails here, not in a draft.
       - name: n8n-mcp's database holds the blocks and versions of our n8n

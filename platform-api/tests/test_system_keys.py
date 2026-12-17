@@ -474,6 +474,23 @@ async def test_n8n_s_own_trouble_is_try_again_and_saves_nothing(
     assert await sk.row("zendesk") is None and sk.n8n.credentials == {}
 
 
+@pytest.mark.parametrize(
+    "code", ["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "CERT_HAS_EXPIRED", "ERR_TLS_CERT_ALTNAME_INVALID"]
+)
+async def test_a_certificate_n8n_refuses_says_nothing_of_the_key(sk: Lab, code: str):
+    """A certificate that runs out must not turn a key that works into one that is Not working."""
+    await sk.put("zendesk", ZENDESK)
+    sk.n8n.test_answer = lambda _: ("Error", code)
+
+    tried = await sk.put("zendesk", {**ZENDESK, "apiToken": "another-token"})
+    await sk.call("alice", "POST", "/api/v1/settings/systems/zendesk/check")
+
+    assert tried.status_code == 503
+    assert "a certificate the platform doesn’t trust" in tried.json()["detail"]
+    row = await sk.row("zendesk")
+    assert row is not None and row["state"] == "working"
+
+
 async def test_an_operator_who_is_no_admin_only_reads(sk: Lab):
     refused = await sk.put("zendesk", ZENDESK, user="carol")
     listed = await sk.call("carol", "GET", "/api/v1/settings/systems")

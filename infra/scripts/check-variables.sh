@@ -150,6 +150,17 @@ expect refused n8n_editor_allowed_ips "a good n8n editor address and a bad one" 
 expect refused n8n_internal_allowed_cidrs "an inside range that is a word" -var n8n_internal_allowed_cidrs=internal
 expect refused n8n_internal_allowed_cidrs "an inside range wider than /16" -var n8n_internal_allowed_cidrs=100.64.0.0/10
 expect refused n8n_internal_allowed_cidrs "an inside range that starts mid-range" -var n8n_internal_allowed_cidrs=100.100.0.51/17
+expect accepted - "systems on a private network" -var 'private_system_hosts= GitLab.ncs.example , jira.ncs.example'
+expect refused private_system_hosts "a range of private addresses" -var private_system_hosts=10.0.0.0/8
+expect refused private_system_hosts "a private address" -var private_system_hosts=10.1.2.3
+expect refused private_system_hosts "a whole private domain" -var 'private_system_hosts=*.ncs.example'
+expect refused private_system_hosts "one of the platform's own apps" -var private_system_hosts=jira.ncs.example,agent-runtime
+expect refused private_system_hosts "one of the platform's own apps by its whole name" \
+  -var private_system_hosts=n8n.internal.sim.southeastasia.azurecontainerapps.io
+expect accepted - "a company's certificates" -var "company_certificates=-----BEGIN CERTIFICATE-----${nl}bWFkZS11cA==${nl}-----END CERTIFICATE-----"
+expect refused company_certificates "the name of a certificate file" -var company_certificates=ncs.pem
+expect refused company_certificates "a company's certificates with a key" \
+  -var "company_certificates=-----BEGIN CERTIFICATE-----${nl}a${nl}-----END CERTIFICATE-----${nl}-----BEGIN ""PRIVATE KEY-----"
 expect refused jira_base_url "a Jira over http" -var jira_base_url=http://jira.example.test -var jira_api_token=pat
 expect accepted - "a Confluence with its token and pages" -var confluence_base_url=https://example.atlassian.net/wiki \
   -var confluence_api_token=t -var confluence_email=bot@example.test -var 'confluence_pages=123456=Software inventory; 7=Patches'

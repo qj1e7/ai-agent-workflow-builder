@@ -61,6 +61,7 @@ from platform_api.db import Connection, Database, UnitOfWork
 from platform_api.orchestration import sign_ins
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.key_tests import (
+    CERTIFICATE,
     OWN_TESTS,
     Account,
     NoTest,
@@ -137,6 +138,16 @@ TRYING = "wab-t-"
 TRY_AGAIN_SAID: Final = ("Expression timed out", "EAI_AGAIN")
 """What n8n says when it couldn't test a key now, which says nothing of the key (spike DG-S1,
 change 6): its 5-second limit to work out the key's address, and a lookup that failed for now."""
+NOT_TRUSTED_SAID: Final = (
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "UNABLE_TO_GET_ISSUER_CERT",
+    "SELF_SIGNED_CERT",
+    "CERT_HAS_EXPIRED",
+    "CERT_NOT_YET_VALID",
+    "ERR_TLS_CERT_ALTNAME_INVALID",
+)
+"""Node's codes for a certificate it refuses, which n8n gives as what the system said. The key was
+never sent, so they say nothing of it (scripts/company-certificates/check.py)."""
 CANT_TEST_NOW: Final = "n8n couldn’t test it just now. Try again in a minute."
 CANT_OPEN: Final = "The platform can’t open the key it keeps, so it can’t test it. Add it again."
 COULDNT_TEST: Final = "n8n couldn’t test {name} with what was filled in, so check each field."
@@ -983,6 +994,8 @@ class PlatformKeys:
             return Passed()
         if any(trouble in said for trouble in TRY_AGAIN_SAID):
             return TryLater(CANT_TEST_NOW)
+        if any(code in said for code in NOT_TRUSTED_SAID):
+            return TryLater(CERTIFICATE.format(name=name))
         if "No testing function found" in said:
             return NoTest()
         if outside_ssrf(system_id):

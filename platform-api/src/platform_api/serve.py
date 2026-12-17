@@ -8,6 +8,7 @@ from collections.abc import Mapping
 
 import uvicorn
 
+from platform_api.company_certificates import trust_company_certificates
 from platform_api.settings import (
     METRICS_PORT,
     PLATFORM_API_PORT,
@@ -29,6 +30,7 @@ def ports(env: Mapping[str, str]) -> list[int]:
 
 
 def main() -> None:
+    trust_company_certificates(os.environ)
     listeners = [
         socket.create_server(("0.0.0.0", port), backlog=2048) for port in ports(os.environ)
     ]
