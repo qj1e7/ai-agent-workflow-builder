@@ -2,22 +2,29 @@
 leaves behind."""
 
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
 
+from platform_api.builder.checks_before_deploy import PlaceToCheck, checks_for
 from platform_api.builder.deploys import SystemPlace
+from platform_api.builder.place_links import SYSTEM_OF
+from platform_api.key_places import KeyPlaces
 from platform_api.orchestration import n8n_credentials
+from platform_api.orchestration.confluence_rest import ConfluenceUnavailable
 from platform_api.orchestration.n8n import N8nError
-from platform_api.orchestration.system_catalogue import SystemId
+from platform_api.orchestration.slack_channels import SlackChannels
+from platform_api.orchestration.system_catalogue import CATALOGUE, NeedsSetup, System, SystemId
 from platform_api.orchestration.system_keys import NotAnAdmin
 from platform_api.shared import Principal, Role, UserId
-from platform_api.wiring import SystemsHeld
+from platform_api.wiring import SystemsHeld, deploy_systems
 from tests.fake_atlassian import FakeAtlassian
 from tests.test_confluence_cloud import atlassian, saved
 from tests.test_drafted_workflows import HELD
+from tests.test_key_places import GitHub, Jira
 from tests.test_signing_in import Signing, si
+from tests.test_slack_channels import Slack
 from tests.test_system_keys import ZENDESK, Lab, LiveUse, sk
 
 __all__ = ["atlassian", "si", "sk"]
@@ -223,6 +230,95 @@ async def test_the_history_names_who_was_really_acting(sk: Lab):
     assert answer.status_code == 200, answer.text
     line = (await rows(sk, "settings_changes"))[-1]
     assert (line["changed_by"], line["changed_by_real"]) == ("alice", "bob")
+
+
+async def test_a_failed_try_s_log_names_who_was_really_acting(
+    sk: Lab, caplog: pytest.LogCaptureFixture
+):
+    await sk.keys.adopt()
+    sk.app.state.settings = replace(sk.app.state.settings, act_as=True)
+    for headers, who in (
+        ({"X-Dev-User": "bob", "X-Act-As": "alice"}, "bob, acting as alice, tried to remove"),
+        ({"X-Dev-User": "alice"}, "alice tried to remove"),
+    ):
+        caplog.clear()
+        answer = await sk.client.post(
+            "/api/v1/settings/systems/slack/remove", headers=headers, json={"yes": None}
+        )
+        assert answer.status_code == 409, answer.text
+        [line] = [r.getMessage() for r in caplog.records if "tried to remove" in r.getMessage()]
+        assert line.startswith(f"{who} slack's key, and nothing changed: ")
+
+
+class NoConfluenceKey:
+    """What `ConfluencePages` says once it has no key to read with."""
+
+    async def reached(self) -> None:
+        raise ConfluenceUnavailable("Confluence didn't answer.")
+
+    async def read_page(self, page_id: str) -> None:
+        raise ConfluenceUnavailable("Confluence didn't answer.")
+
+
+OURS = {
+    SYSTEM_OF[p.kind]: p
+    for p in (
+        PlaceToCheck(None, "jira_project", "OPS"),
+        PlaceToCheck(None, "confluence_page", "4821"),
+        PlaceToCheck(None, "repository", "codesparks/ops"),
+        PlaceToCheck(None, "channel", "#eng-housekeeping"),
+    )
+}
+READ_WITH_NO_KEY = {
+    "Jira": ("Jira is added and working", "Jira project OPS found"),
+    "GitHub": ("GitHub is added and working", "GitHub repository codesparks/ops found"),
+}
+"""Our reads go on as the approved changes' account, or as anyone (DG13). A block of n8n's that
+needs the key is stopped apart from these, by the checker's no_platform_key."""
+REMOVABLE = [s for s in CATALOGUE.values() if not isinstance(s.setup, NeedsSetup)]
+
+
+@pytest.mark.parametrize("system", REMOVABLE, ids=lambda s: s.id)
+async def test_the_checks_before_deploy_say_a_removed_system_isn_t_added(sk: Lab, system: System):
+    """In the words a system nobody ever added has, over what the platform's settings always
+    hold, where Confluence has a place with no address."""
+    sk.keys._keys.clear()  # pyright: ignore[reportPrivateUsage]
+
+    async def said() -> list[tuple[str, str | None]]:
+        places = KeyPlaces(
+            cast(Any, Jira()),
+            cast(Any, NoConfluenceKey()),
+            cast(Any, GitHub()),
+            SlackChannels(sk.keys, Slack().client(), Slack().client()),
+            sk.systems,
+            SystemsHeld(sk.systems, deploy_systems(sk.app.state.settings, {})).held,
+        )
+        ours = [OURS[system.said]] if system.said in OURS else []
+        lines = [
+            *await checks_for(places, places, [], [system.said]),
+            *await checks_for(places, places, ours, []),
+        ]
+        return [(line.words, line.system_id) for line in lines]
+
+    never_added = await said()
+    assert (await sk.put("zendesk", ZENDESK)).status_code == 200
+    async with sk.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.system_keys SET system = %s, address = 'https://acme.test'",
+            (system.id,),
+        )
+    assert not [words for words, _ in await said() if "isn’t added" in words]
+    await removed(sk, system.id)
+
+    now = await said()
+    assert now == never_added
+    if system.said in READ_WITH_NO_KEY:
+        assert tuple(words for words, _ in now) == READ_WITH_NO_KEY[system.said]
+        return
+    words = [f"{system.said} isn’t added yet, so the workflow can’t reach it."]
+    if system.said in OURS:
+        words.append(f"{system.said} isn’t added yet, so I can’t check {OURS[system.said].value}.")
+    assert now == [(one, system.id) for one in words], "each line has the button that adds it"
 
 
 async def test_a_key_at_the_place_with_no_key_still_takes_its_workflows_out_of_place(sk: Lab):

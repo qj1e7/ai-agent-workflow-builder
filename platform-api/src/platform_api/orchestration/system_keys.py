@@ -231,6 +231,12 @@ _ROWS = """
 """
 
 
+def who_tried(person: Principal) -> str:
+    """Who a log says made a try, with who was really acting (ADR 0069)."""
+    real = real_of(person)
+    return person.user_id if real is None else f"{real}, acting as {person.user_id},"
+
+
 class SystemKeys:
     def __init__(
         self,
@@ -430,7 +436,7 @@ class SystemKeys:
         if isinstance(removing, Refused | TryLater | NotAnAdmin):
             log.warning(
                 "%s tried to remove %s's key, and nothing changed: %s",
-                person.user_id,
+                who_tried(person),
                 system_id,
                 removing.words,
             )

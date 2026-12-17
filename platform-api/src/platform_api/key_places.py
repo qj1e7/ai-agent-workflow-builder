@@ -114,13 +114,17 @@ class KeyPlaces:
 
     async def host(self, kind: LinkKind) -> str | None:
         name = {"jira_project": "Jira", "confluence_page": "Confluence", "repository": "GitHub"}
-        place = (await self.held()).get(name[kind])
-        if kind == "repository" and (place is None or place.address is None):
-            return "github.com"
-        if place is None or place.address is None:
-            return None
-        host = (urlsplit(place.address).hostname or "").lower()
+        address = await self._address(name[kind])
+        if address is None:
+            return "github.com" if kind == "repository" else None
+        host = (urlsplit(address).hostname or "").lower()
         return "github.com" if host == GITHUB_API else host or None
+
+    async def _address(self, said: str) -> str | None:
+        """Where the platform reads the system. None when nothing connects it: a system nobody
+        added may still be held, with no address, as one whose key was removed is (ADR 0080)."""
+        place = (await self.held()).get(said)
+        return None if place is None else place.address
 
     async def listed(self, kind: LinkKind) -> Sequence[Named] | Unreached | NotAdded:
         now = self.clock()
@@ -148,7 +152,7 @@ class KeyPlaces:
                     return Unreached(not_read_words(answer))
                 return tuple(Named(repo, repo) for repo in answer.repositories)
             case "confluence_page":
-                if "Confluence" not in await self.held():
+                if await self._address("Confluence") is None:
                     return NotAdded()
                 try:
                     pages = await self.confluence.reached()
@@ -174,7 +178,7 @@ class KeyPlaces:
                     return projects
                 return next((p for p in projects if p.value == value), None)
             case "confluence_page":
-                if "Confluence" not in await self.held():
+                if await self._address("Confluence") is None:
                     return NotAdded()
                 try:
                     page = await self.confluence.read_page(value)
