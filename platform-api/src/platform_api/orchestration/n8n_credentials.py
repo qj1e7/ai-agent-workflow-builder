@@ -331,7 +331,7 @@ _ROW = (
 )
 _SIGN_INS = (
     "SELECT k.id, k.system, k.address, k.account, k.account_name, k.state, k.state_words,"
-    " k.checked_at, k.tested_at, s.sealed AS signs_in_with"
+    " k.checked_at, k.tested_at, s.sealed AS signs_in_with, s.sign_in_id, s.renewing_at"
     " FROM orchestration.system_keys k"
     " JOIN orchestration.system_sign_ins s ON s.key_id = k.id"
 )
@@ -636,7 +636,7 @@ class PlatformKeys:
 
     async def keep_signed_in(
         self, signing: SigningIn, signed: SignedIn, once: Once | None = None
-    ) -> Passed | TryLater | Moves | None:
+    ) -> Passed | NotPassed | TryLater | Moves | None:
         """Puts a sign-in that passed its test in use, and lends n8n its token. None when the
         attempt it comes from ended meanwhile."""
         if self._api is None or self._vault is None:
@@ -666,7 +666,7 @@ class PlatformKeys:
 
     async def _keep_sign_in(
         self, held: _Held, signing: SigningIn, signed: SignedIn, once: Once | None
-    ) -> str | Moves | None:
+    ) -> str | NotPassed | Moves | None:
         async with held.transaction() as uow:
             row = await (
                 await uow.conn.execute(
@@ -695,6 +695,11 @@ class PlatformKeys:
                 moved = was is not None and was != PointsTo(signing.address, whose.id)
                 if was is not None and moved and was != once.replaces:
                     return Moves(was)
+                # Pausing the workflows that change pages is build step 11, so until then a
+                # sign-in that can do less never takes the place of one that can do more.
+                had = () if row is None or moved else row["scopes"] or ()
+                if CHANGES in had and CHANGES not in signed.found.scopes:
+                    return NotPassed(sign_ins.LESS_ACCESS)
                 if not await once.use_up(uow):
                     return None
             keeping = _Keeping(
@@ -757,7 +762,10 @@ class PlatformKeys:
         async with self._db.connection("orchestration") as conn:
             rows = await (await conn.execute(_SIGN_INS)).fetchall()
         for row in rows:
-            again = self._db.clock() - row["checked_at"] >= TEST_AGAIN
+            # A renewal that brought no answer is asked about again while it still can be.
+            again = (
+                row["renewing_at"] is not None or self._db.clock() - row["checked_at"] >= TEST_AGAIN
+            )
             if self._due(row) or (row["state"] == "not_working" and again):
                 await self._test_sign_in(row)
                 continue
@@ -800,7 +808,7 @@ class PlatformKeys:
                 "UPDATE orchestration.system_keys SET checked_at = %s, state = %s,"
                 " state_words = %s, tested_at = %s, account = %s, account_name = %s"
                 " WHERE id = %s AND EXISTS (SELECT 1 FROM orchestration.system_sign_ins"
-                " WHERE key_id = system_keys.id AND sealed = %s)",
+                " WHERE key_id = system_keys.id AND sign_in_id = %s)",
                 (
                     uow.now,
                     *(state or (row["state"], row["state_words"])),
@@ -808,7 +816,7 @@ class PlatformKeys:
                     whose.id,
                     whose.name,
                     row["id"],
-                    row["signs_in_with"],
+                    row["sign_in_id"],
                 ),
             )
             if was is None or kept.rowcount == 0:

@@ -18,10 +18,11 @@ import asyncio
 import json
 import logging
 import re
+import secrets
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Final, Protocol, cast
+from typing import Any, Final, Literal, Protocol, cast
 
 import httpx
 
@@ -43,6 +44,8 @@ log = logging.getLogger(__name__)
 
 TOKENS: Final = "https://auth.atlassian.com/oauth/token"
 API: Final = "https://api.atlassian.com"
+ATLASSIAN: Final[Literal["atlassian"]] = "atlassian"
+"""The provider's id, as the app set up there is kept under it (`sign_in_attempts`)."""
 
 READS: Final = frozenset(
     {"read:page:confluence", "read:space:confluence", "read:content-details:confluence"}
@@ -69,6 +72,9 @@ NOT_A_SERVICE_ACCOUNT: Final = (
 NO_ACCESS_GIVEN: Final = (
     "Atlassian gave these credentials none of the access they ask for. Make new ones for the "
     "service account, with the access workflows need."
+)
+LESS_ACCESS: Final = (
+    "This sign-in can only read, and the one in use can also change pages, so nothing was changed."
 )
 SIGN_IN_AGAIN: Final = "The sign-in has ended. Sign in again."
 WHOSE: Final = (
@@ -127,6 +133,9 @@ _CODE_REFUSALS: Final[Mapping[str, str]] = {
     "access_denied": APP_REFUSED,
     "unauthorized_client": APP_REFUSED,
 }
+_REFRESH_REFUSALS: Final[Mapping[str, str]] = {**_CODE_REFUSALS, "invalid_grant": SIGN_IN_AGAIN}
+"""Only `invalid_grant` says the sign-in is over. Any other says the app's secret is wrong, and the
+sign-in works again once an Admin puts that right."""
 STAYS_SIGNED_IN: Final = "offline_access"
 """What Atlassian calls the right to a refresh token. It opens nothing in Confluence."""
 _SITE_ID: Final = re.compile(r"[A-Za-z0-9-]{1,64}")
@@ -209,6 +218,25 @@ class SignedIn:
     found: Found
 
 
+@dataclass(frozen=True)
+class Renewed:
+    """A new token, with what the platform signs in with next time."""
+
+    token: Token
+    who: Who
+
+
+async def app_kept(uow: UnitOfWork, vault: Vault, provider: str) -> SignInApp | None:
+    """The app set up at the provider, or None when there is none or it can't be opened."""
+    row = await (
+        await uow.conn.execute(
+            "SELECT sealed FROM orchestration.sign_in_apps WHERE provider = %s", (provider,)
+        )
+    ).fetchone()
+    opened = None if row is None else vault.open(row["sealed"])
+    return None if opened is None else SignInApp(*json.loads(opened))
+
+
 class SignIns:
     def __init__(self, db: Database, vault: Vault | None, outside: httpx.AsyncClient) -> None:
         self._db = db
@@ -263,12 +291,13 @@ class SignIns:
         token = signed.token
         await uow.conn.execute(
             "INSERT INTO orchestration.system_sign_ins"
-            " (key_id, sealed, scopes, token_sealed, token_got_at, token_ends_at, site_id)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s)"
+            " (key_id, sealed, scopes, token_sealed, token_got_at, token_ends_at, site_id,"
+            " sign_in_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
             " ON CONFLICT (key_id) DO UPDATE SET sealed = EXCLUDED.sealed,"
             " scopes = EXCLUDED.scopes, token_sealed = EXCLUDED.token_sealed,"
             " token_got_at = EXCLUDED.token_got_at, token_ends_at = EXCLUDED.token_ends_at,"
-            " refused = NULL, site_id = EXCLUDED.site_id",
+            " refused = NULL, site_id = EXCLUDED.site_id, sign_in_id = EXCLUDED.sign_in_id,"
+            " renewing_at = NULL",
             (
                 key,
                 self._vault.seal(_written(signed.who)),
@@ -277,6 +306,7 @@ class SignIns:
                 token.got_at,
                 token.ends_at,
                 signed.found.site_id,
+                secrets.token_hex(8),
             ),
         )
 
@@ -290,62 +320,117 @@ class SignIns:
 
         The sign-in's own row is locked while Atlassian is asked, so the copies of platform-api
         never ask at once, and the one that waited finds the token the other got. Never call this
-        while holding the key lock: no copy holds both (ADR 0071, section 1, point 4)."""
+        while holding the key lock: no copy holds both (ADR 0071, section 1, point 4).
+
+        Asking for a person's sign-in uses its refresh token up, and the answer holds the next
+        one, which Atlassian tells once. The old one works for 10 more minutes. So `renewing_at`
+        is kept before Atlassian is asked, and the old token is kept until the new one is saved
+        over it. When the answer is lost, by a silence or a stop, the next call asks again with
+        the old one, however fresh the access token is."""
         if self._vault is None:
             return CANT_OPEN
-        async with self._db.transaction("orchestration") as uow:
-            await uow.conn.execute(
-                "SELECT set_config('idle_in_transaction_session_timeout', %s, true)",
-                (f"{SILENT_FOR // timedelta(milliseconds=1)}ms",),
-            )
-            row = await (
-                await uow.conn.execute(
-                    "SELECT * FROM orchestration.system_sign_ins WHERE key_id = %s FOR UPDATE",
-                    (key,),
-                )
-            ).fetchone()
-            if row is None:
-                return None
-            sealed, access = self._vault.open(row["sealed"]), self._vault.open(row["token_sealed"])
-            if sealed is None or access is None:
-                return CANT_OPEN
-            kept = _token(access, row)
-            if not anew and row["refused"] is not None:
-                return NotPassed(row["refused"])
-            if not anew and kept.lasts(self._db.clock()):
-                return kept
-            who = _read_back(sealed)
-            match who:
-                case ServiceAccount():
-                    got = await self._signed_in(who)
-                case PersonSignIn() if row["refused"] is None and (kept.ends_at > self._db.clock()):
-                    return kept
-                case PersonSignIn():
-                    # Build step 9 refreshes it. Until then signing in this way isn't offered.
-                    got = NotPassed(SIGN_IN_AGAIN)
-            match got:
-                case Token():
-                    await uow.conn.execute(
-                        "UPDATE orchestration.system_sign_ins SET token_sealed = %s,"
-                        " token_got_at = %s, token_ends_at = %s, scopes = %s, refused = NULL"
-                        " WHERE key_id = %s",
-                        (
-                            self._vault.seal(got.access),
-                            got.got_at,
-                            got.ends_at,
-                            sorted(got.scopes or kept.scopes),
-                            key,
-                        ),
-                    )
-                case NotPassed(words=words):
-                    await uow.conn.execute(
-                        "UPDATE orchestration.system_sign_ins SET refused = %s WHERE key_id = %s",
-                        (words, key),
-                    )
-                case TryLater():
-                    if not anew and kept.ends_at > self._db.clock():
+        for noted in (False, True):
+            async with self._db.transaction("orchestration") as uow:
+                row = await self._locked(uow, key)
+                if row is None:
+                    return None
+                held = self._vault.open(row["sealed"])
+                access = self._vault.open(row["token_sealed"])
+                if held is None or access is None:
+                    return CANT_OPEN
+                who, kept = _read_back(held), _token(access, row)
+                renewing = row["renewing_at"] is not None
+                if not renewing and (noted or not anew):
+                    if row["refused"] is not None:
+                        return NotPassed(row["refused"])
+                    if noted or kept.lasts(self._db.clock()):
                         return kept
-            return got
+                if isinstance(who, PersonSignIn) and not renewing:
+                    await uow.conn.execute(
+                        "UPDATE orchestration.system_sign_ins SET renewing_at = %s"
+                        " WHERE key_id = %s",
+                        (uow.now, key),
+                    )
+                    continue
+                got = await self._anew(uow, who)
+                match got:
+                    case Renewed():
+                        await self._renewed(uow, key, got, kept)
+                        return got.token
+                    case NotPassed(words=words):
+                        await uow.conn.execute(
+                            "UPDATE orchestration.system_sign_ins SET refused = %s,"
+                            " renewing_at = NULL WHERE key_id = %s",
+                            (words, key),
+                        )
+                    case TryLater():
+                        usable = row["refused"] is None and kept.ends_at > self._db.clock()
+                        if usable and not anew:
+                            return kept
+                return got
+        raise AssertionError("the second turn always answers")
+
+    async def _locked(self, uow: UnitOfWork, key: str) -> dict[str, Any] | None:
+        await uow.conn.execute(
+            "SELECT set_config('idle_in_transaction_session_timeout', %s, true)",
+            (f"{SILENT_FOR // timedelta(milliseconds=1)}ms",),
+        )
+        return await (
+            await uow.conn.execute(
+                "SELECT * FROM orchestration.system_sign_ins WHERE key_id = %s FOR UPDATE", (key,)
+            )
+        ).fetchone()
+
+    async def _anew(self, uow: UnitOfWork, who: Who) -> Renewed | NotPassed | TryLater:
+        match who:
+            case ServiceAccount():
+                got = await self._signed_in(who)
+                return Renewed(got, who) if isinstance(got, Token) else got
+            case PersonSignIn():
+                assert self._vault is not None
+                app = await app_kept(uow, self._vault, ATLASSIAN)
+                return CANT_OPEN if app is None else await self._refreshed(app, who)
+
+    async def _refreshed(self, app: SignInApp, who: PersonSignIn) -> Renewed | NotPassed | TryLater:
+        asked_at = self._db.clock()
+        told = await self._asked(
+            self._outside.build_request(
+                "POST",
+                TOKENS,
+                json={
+                    "grant_type": "refresh_token",
+                    "client_id": app.client_id,
+                    "client_secret": app.client_secret,
+                    "refresh_token": who.refresh_token,
+                },
+                headers=_PLAIN,
+            ),
+            _REFRESH_REFUSALS,
+        )
+        if isinstance(told, NotPassed | TryLater):
+            return told
+        # RFC 6749, section 6: an answer that names no new refresh token leaves the old one good.
+        token, refresh = _token_told(told, asked_at), told.get("refresh_token", who.refresh_token)
+        if token is None or not _sendable(refresh):
+            return _untold(200, "the new tokens")
+        return Renewed(token, PersonSignIn(cast(str, refresh)))
+
+    async def _renewed(self, uow: UnitOfWork, key: str, got: Renewed, kept: Token) -> None:
+        assert self._vault is not None
+        token = got.token
+        await uow.conn.execute(
+            "UPDATE orchestration.system_sign_ins SET sealed = %s, token_sealed = %s,"
+            " token_got_at = %s, token_ends_at = %s, scopes = %s, refused = NULL,"
+            " renewing_at = NULL WHERE key_id = %s",
+            (
+                self._vault.seal(_written(got.who)),
+                self._vault.seal(token.access),
+                token.got_at,
+                token.ends_at,
+                sorted(token.scopes or kept.scopes),
+                key,
+            ),
+        )
 
     async def api_of(self, key: str) -> str | None:
         """Where Confluence is called with the sign-in's token, or None before its first test."""

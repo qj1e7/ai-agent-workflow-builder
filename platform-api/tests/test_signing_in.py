@@ -1,5 +1,5 @@
 """An Admin signs in to Confluence (ADR 0071, build step 8): the app, one attempt, and what each
-guard refuses. A stand-in answers for Atlassian. Nobody is offered it until step 9."""
+guard refuses. A stand-in answers for Atlassian."""
 
 import asyncio
 import logging
@@ -118,7 +118,7 @@ def refused(answer: httpx.Response) -> bool:
 
 async def test_while_it_is_not_offered_every_route_refuses_and_the_form_is_silent(si: Signing):
     body = await si.agreed()
-    platform_s, _ = attempts_for(si.sk, offered=sign_in_attempts.OFFERED)
+    platform_s, _ = attempts_for(si.sk, offered=False)
     si.sk.app.state.sign_in_attempts = platform_s
     calls = len(si.atlassian.seen)
 
@@ -512,21 +512,17 @@ async def test_the_app_comes_first(si: Signing):
         assert (await si.set_app(**pair)).status_code == 422
 
 
-# Until step 9 refreshes it
+# Less access
 
 
-async def test_a_person_s_sign_in_ends_with_its_token(si: Signing):
+async def test_a_sign_in_that_can_do_less_never_takes_the_place_of_one_that_changes_pages(
+    si: Signing,
+):
+    si.atlassian.scopes += f" {sign_ins.CHANGES}"
     await si.connected()
-    asked = len(si.atlassian.tokens)
-    checked = await si.sk.call("alice", "POST", "/api/v1/settings/systems/confluence/check")
-    assert checked.json()["state"] == "working"
-    async with si.sk.db.transaction("orchestration") as uow:
-        await uow.conn.execute(
-            "UPDATE orchestration.system_sign_ins SET token_ends_at = token_got_at"
-        )
-    await si.sk.keys.sweep()
-    row = await si.sk.row("confluence")
-    assert row is not None
-    assert (row["state"], row["state_words"]) == ("not_working", sign_ins.SIGN_IN_AGAIN)
-    assert (await si.sk.history())[-1][1].endswith("with a person’s sign-in.")
-    assert len(si.atlassian.tokens) == asked
+    held = si.in_n8n()
+    si.atlassian.scopes = si.atlassian.scopes.removesuffix(f" {sign_ins.CHANGES}")
+    answer = await si.post("finish", await si.agreed())
+    assert (answer.status_code, answer.json()["detail"]) == (422, sign_ins.LESS_ACCESS)
+    assert si.in_n8n() == held
+    assert await si.rows("sign_in_attempts") == []

@@ -35,6 +35,8 @@ from platform_api.orchestration.key_tests import Account, NotPassed, Passed, Try
 from platform_api.orchestration.n8n_credentials import Moves, Once, PlatformKeys, SigningIn
 from platform_api.orchestration.service import RolesNow
 from platform_api.orchestration.sign_ins import (
+    APP_REFUSED,
+    ATLASSIAN,
     BY_PERSON,
     READS,
     STAYS_SIGNED_IN,
@@ -45,6 +47,7 @@ from platform_api.orchestration.sign_ins import (
     SignInApp,
     Token,
     Vault,
+    app_kept,
 )
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
@@ -65,8 +68,8 @@ from platform_api.shared import Principal, may_change_settings, real_of
 log = logging.getLogger(__name__)
 
 OFFERED: Final = False
-"""Nobody is offered it before build step 9, which refreshes a person's sign-in. Until then each
-one would end within the hour. The routes refuse it too (`sign_in_http`)."""
+"""Whether the form offers signing in at all. While it doesn't, the routes refuse it too
+(`sign_in_http`)."""
 LASTS: Final = timedelta(minutes=10)
 SWEEP_EVERY: Final = timedelta(minutes=1)
 
@@ -95,8 +98,8 @@ class Provider:
 
 
 PROVIDERS: Final[Mapping[str, Provider]] = {
-    "atlassian": Provider(
-        "atlassian",
+    ATLASSIAN: Provider(
+        ATLASSIAN,
         "Atlassian",
         "confluence",
         "https://auth.atlassian.com/authorize",
@@ -233,6 +236,11 @@ class SignInAttempts:
             await uow.conn.execute(
                 "DELETE FROM orchestration.sign_in_attempts WHERE provider = %s", (provider.id,)
             )
+            # A sign-in this app's old secret stopped is tried again with the new one.
+            await uow.conn.execute(
+                "UPDATE orchestration.system_sign_ins SET renewing_at = %s WHERE refused = %s",
+                (uow.now, APP_REFUSED),
+            )
             added = kept is not None and kept["added"]
             line = systems_line(
                 LineKind.SIGN_IN_APP_SET_UP if added else LineKind.SIGN_IN_APP_CHANGED,
@@ -314,7 +322,7 @@ class SignInAttempts:
 
     async def move(
         self, provider: Provider, state: str, person: Principal
-    ) -> Connected | AsksToMove | CantUse | TryLater | NotAnAdmin:
+    ) -> Connected | AsksToMove | CantUse | NotPassed | TryLater | NotAnAdmin:
         """The Admin's yes to the question `finish` asked. A system someone moved meanwhile is
         asked about again."""
         async with self._db.transaction("orchestration") as uow:
@@ -360,7 +368,7 @@ class SignInAttempts:
 
     async def _save(
         self, taken: _Taken, signed: SignedIn, replaces: PointsTo | None, person: Principal
-    ) -> Connected | AsksToMove | CantUse | TryLater:
+    ) -> Connected | AsksToMove | CantUse | NotPassed | TryLater:
         async def use_up(uow: UnitOfWork) -> bool:
             ended = await uow.conn.execute(
                 "DELETE FROM orchestration.sign_in_attempts"
@@ -377,7 +385,7 @@ class SignInAttempts:
                 return Connected(taken.system)
             case Moves(was):
                 return await self._ask(taken, signed, was)
-            case TryLater():
+            case NotPassed() | TryLater():
                 await self._end(taken)
                 return kept
             case None:
@@ -452,13 +460,7 @@ class SignInAttempts:
             )
 
     async def _app(self, uow: UnitOfWork, provider: Provider) -> SignInApp | None:
-        row = await (
-            await uow.conn.execute(
-                "SELECT sealed FROM orchestration.sign_in_apps WHERE provider = %s", (provider.id,)
-            )
-        ).fetchone()
-        opened = None if row is None else self._opened(row["sealed"])
-        return None if opened is None else SignInApp(*json.loads(opened))
+        return None if self._vault is None else await app_kept(uow, self._vault, provider.id)
 
     async def _is_admin(self, uow: UnitOfWork, person: Principal) -> bool:
         roles = await self._people.roles_now(uow, person.user_id)

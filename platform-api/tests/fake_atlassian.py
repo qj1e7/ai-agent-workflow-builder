@@ -60,6 +60,8 @@ class FakeAtlassian:
     """What an address, without its query, answers instead of what it should."""
     tokens: list[str] = field(default_factory=list[str])
     refresh_tokens: list[str] = field(default_factory=list[str])
+    spent: set[str] = field(default_factory=set[str])
+    """Refresh tokens used once. Each works until `ten_minutes_pass`."""
     codes: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
     """Each code given and not used yet, with what its sign-in asked for."""
     seen: list[httpx.Request] = field(default_factory=list[httpx.Request])
@@ -113,6 +115,11 @@ class FakeAtlassian:
         sent = json.loads(request.content)
         if (sent["client_id"], sent["client_secret"]) != (self.client_id, self.client_secret):
             return httpx.Response(401, json={"error": "access_denied"})
+        if sent["grant_type"] == "refresh_token":
+            if (used := sent["refresh_token"]) not in self.refresh_tokens:
+                return httpx.Response(403, json={"error": "invalid_grant"})
+            self.spent.add(used)
+            return self._rotates()
         asked = self.codes.pop(sent["code"], None)
         digest = hashlib.sha256(sent["code_verifier"].encode()).digest()
         challenge = base64.urlsafe_b64encode(digest).decode().rstrip("=")
@@ -121,6 +128,16 @@ class FakeAtlassian:
             challenge,
         ):
             return httpx.Response(403, json={"error": "invalid_grant"})
+        return self._rotates()
+
+    def ten_minutes_pass(self) -> None:
+        """A refresh token that was used works no longer."""
+        self.refresh_tokens = [t for t in self.refresh_tokens if t not in self.spent]
+
+    def withdrawn(self) -> None:
+        self.refresh_tokens.clear()
+
+    def _rotates(self) -> httpx.Response:
         self.refresh_tokens.append(f"made-up-refresh-{secrets.token_hex(16)}")
         told = {"refresh_token": self.refresh_tokens[-1], "scope": f"{self.scopes} offline_access"}
         return self._gives(told)
