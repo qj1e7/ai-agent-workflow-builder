@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
+from platform_api.contracts.decision_card_stories import cards
 from platform_api.db import Database
 from platform_api.orchestration.connections import (
     RECHECK_AFTER,
@@ -29,8 +30,7 @@ from platform_api.orchestration.connections import (
 )
 from platform_api.orchestration.dispatch import (
     PRACTICE,
-    ApprovalNotice,
-    ApprovalOutcome,
+    CardNotice,
     DispatchFailure,
     Identity,
     MessageRef,
@@ -510,15 +510,14 @@ async def test_the_practice_teams_always_takes_a_message():
 
 
 REAL_TEAMS = identity_of("teams_workflows", "https://example.invalid/hook?sig=secret-value")
-NOTICE = ApprovalNotice(
+NOTICE = CardNotice(
     run_id=RunId("run_t1"),
     approval_id=ApprovalId("apr_t1"),
-    use_case_name="Watch LangGraph",
-    actions=("create a Jira ticket",),
     link="/approvals/apr_t1",
     open_url="http://localhost:8080/approvals/apr_t1",
+    card=cards()["run.waiting"],
 )
-OUTCOME = ApprovalOutcome("approved", ("Bob",), "Watch LangGraph", NOTICE.open_url)
+OUTCOME = replace(NOTICE, card=cards()["run.approved"])
 
 
 @dataclass
@@ -536,11 +535,11 @@ class Channel:
     async def identity_now(self) -> Identity:
         return self.identity
 
-    async def announce(self, notice: ApprovalNotice) -> MessageRef:
+    async def announce(self, notice: CardNotice) -> MessageRef:
         await self._post()
         return MessageRef(self.name, notice.approval_id, self.identity)
 
-    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
+    async def update(self, ref: MessageRef, notice: CardNotice) -> None:
         await self._post()
 
     async def _post(self) -> None:

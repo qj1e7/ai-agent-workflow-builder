@@ -1,3 +1,4 @@
+import asked from '@contracts/fixtures/approvals/apr_01JB8.bob.json'
 import teams from '@contracts/fixtures/stubs/teams-messages.json'
 import decided from '@contracts/fixtures/stubs/teams-messages.decided.json'
 import declined from '@contracts/fixtures/stubs/teams-messages.declined.json'
@@ -20,23 +21,22 @@ function draw(card: AdaptiveCard): string {
   )
 }
 
-const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
+const text = (html: string) => html.replace(/<\/?(?:span|strong)\b[^>]*>/g, '').replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
 
 describe('the approval card', () => {
-  it('draws every line the platform sent, in order', () => {
-    expect(text(draw(WAITING))).toBe(
-      [
-        'Software watchlist wants to make 1 change. Nothing is written until an Approver approves it.',
-        'Set up by Alice',
-        '• Create Jira ticket in MOCK on the practice Jira: Upgrade LangGraph from 1.2.14 to 1.2.16',
-        'What the agents found',
-        'LangGraph has a new release: 1.2.16.',
-        'Who can decide',
-        'Any Approver',
-        'Alice can’t decide, because this run is their own work.',
-        'Open in AI Workflow Builder',
-      ].join(' '),
-    )
+  it('says the approval page’s lines in the same order, then its one link', () => {
+    const { title, tag, rows, ai_summary, stands } = asked.card
+    const line = (pieces: { text: string }[]) => pieces.map((piece) => piece.text).join('')
+    const lines = [line(title), tag, ...rows.flatMap((row) => [row.label, ...row.lines.map(line)]), ai_summary.label, ai_summary.text, line(stands)]
+    expect(text(draw(WAITING))).toBe([...lines.filter(Boolean), 'Open in AI Workflow Builder'].join(' '))
+  })
+
+  it('says until when, and what happens if nobody answers', () => {
+    expect(text(draw(WAITING))).toContain('Until Thursday 5 Nov at 10:14. If nobody answers by then, nothing is written.')
+  })
+
+  it('keeps the AI summary in a box of its own, under its label', () => {
+    expect(text(/<div[^>]*>([\s\S]*?)<\/div>/.exec(draw(WAITING))?.[1] ?? '')).toBe('AI summary, to help you read LangGraph has a new release: 1.2.16.')
   })
 
   it('has one button, a link that opens the approval page at its absolute address', () => {
@@ -46,24 +46,14 @@ describe('the approval card', () => {
     expect(links).toEqual([[OPEN_URL, 'Open in AI Workflow Builder']])
   })
 
-  it('shows who decided on top once the request is decided, in the outcome’s colour', () => {
-    const html = draw(DECIDED)
-    expect(text(html).startsWith('Approved by Bob Software watchlist wants to make 1 change.')).toBe(true)
-    expect(html).toMatch(/<strong[^>]*data-color="good"[^>]*>Approved by Bob<\/strong>/)
-  })
-
-  it('drops the lines that ask for a decision once it is decided', () => {
-    for (const card of [DECIDED, DECLINED]) {
-      const words = text(draw(card))
-      for (const asking of ['until an Approver approves', 'Who can decide', 'Any Approver', 'can’t decide']) expect(words).not.toContain(asking)
-      expect(words).toContain('• Create Jira ticket in MOCK on the practice Jira')
-    }
-  })
-
-  it('gives the declined record on top, with the reason, and offers nothing that decides', () => {
-    const html = draw(DECLINED)
-    expect(text(html).startsWith('Declined by Bob Nothing was written. Reason: Wrong version. Software watchlist wants to make 1 change.')).toBe(true)
-    expect(html).toMatch(/<strong[^>]*data-color="attention"[^>]*>Declined by Bob<\/strong>/)
+  it.each([
+    ['approved', DECIDED, 'good', 'Approved', 'Approved by Bob at 10:20.'],
+    ['declined', DECLINED, 'attention', 'Declined', 'Declined by Bob at 10:20: Wrong version. Nothing was written.'],
+  ])('says it was %s under the title and who did at the end, and keeps the lines it asked with', (_, card, color, tag, stands) => {
+    const html = draw(card)
+    expect(html).toContain(`<strong data-color="${color}">${tag}</strong>`)
+    expect(text(html).endsWith(`${stands} Open in AI Workflow Builder`)).toBe(true)
+    expect(text(html)).toContain('Changes Create Jira ticket in MOCK on the practice Jira')
     expect(html).not.toContain('<button')
   })
 

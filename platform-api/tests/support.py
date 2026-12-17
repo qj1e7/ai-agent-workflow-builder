@@ -25,6 +25,7 @@ from platform_api.orchestration import (
 )
 from platform_api.orchestration.approval_control import ApprovalControl, ControlNow, Lower
 from platform_api.orchestration.confirmations import Confirmation
+from platform_api.orchestration.dispatch import CardNotice
 from platform_api.orchestration.people_store import People
 from platform_api.shared import Principal, Role, SeedPerson, SoftwareId, UseCaseId, UserId
 
@@ -255,3 +256,22 @@ def card_lines(view: Mapping[str, Any], about: str) -> list[str]:
 
 def line_text(said: Sequence[Mapping[str, str]]) -> str:
     return "".join(piece["text"] for piece in said)
+
+
+def said_first(card: Mapping[str, Any]) -> str:
+    """A Teams card's first line, and the line under it on a short card that says an outcome."""
+    lines = [
+        part.get("text") or "".join(run["text"] for run in part["inlines"])
+        for part in card["body"]
+        if part["type"] != "Container"
+    ]
+    return "\n".join(lines if len(lines) == 2 and "approve" in lines[0] else lines[:1])
+
+
+def stands(notice: CardNotice) -> str:
+    """Where a card sent to Teams says its request stands."""
+    return line_text(notice.card.model_dump()["stands"])
+
+
+def said_on(notice: CardNotice, about: str) -> list[str]:
+    return card_lines({"card": notice.card.model_dump()}, about)

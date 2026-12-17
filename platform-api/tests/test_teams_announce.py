@@ -10,9 +10,7 @@ from platform_api.auth import DEV_PEOPLE
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.dispatch import (
     RETRY_POLICY,
-    ApprovalNotice,
-    ApprovalOutcome,
-    AskedStep,
+    CardNotice,
     DispatchFailure,
     Identity,
     MessageRef,
@@ -22,12 +20,12 @@ from platform_api.orchestration.people_store import People
 from platform_api.orchestration.runs import Leg, Pending
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.store import Store
-from platform_api.orchestration.teams import approval_card
+from platform_api.orchestration.teams import decision_message
 from platform_api.orchestration.teams_setup import FlowPoster
 from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.shared import ApprovalId, Digest, N8nExecutionId, RunId
 from tests.conftest import PostgresUrls, truncate_all
-from tests.support import ALICE, BOB, SPEC, SUMMARY, TICKET_TITLE, TestClient
+from tests.support import ALICE, BOB, SPEC, TestClient, stands
 from tests.test_n8n_failures import failed_in_n8n
 from tests.test_orchestrator import (
     ASK_APPROVAL,
@@ -57,8 +55,8 @@ class RecordingChannel:
 
     def __init__(self, pause: float = 0.0) -> None:
         self.pause = pause
-        self.announced: list[ApprovalNotice] = []
-        self.updated: list[tuple[MessageRef, ApprovalOutcome]] = []
+        self.announced: list[CardNotice] = []
+        self.updated: list[tuple[MessageRef, CardNotice]] = []
         self.down_for = 0
         self.breaks_with: Exception | None = None
 
@@ -68,7 +66,7 @@ class RecordingChannel:
     async def identity_now(self) -> Identity:
         return self.identity
 
-    async def announce(self, notice: ApprovalNotice) -> MessageRef:
+    async def announce(self, notice: CardNotice) -> MessageRef:
         if self.pause:
             await asyncio.sleep(self.pause)
         if self.breaks_with is not None:
@@ -79,8 +77,8 @@ class RecordingChannel:
         self.announced.append(notice)
         return MessageRef(self.name, f"m-{notice.approval_id}", self.identity)
 
-    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
-        self.updated.append((ref, outcome))
+    async def update(self, ref: MessageRef, notice: CardNotice) -> None:
+        self.updated.append((ref, notice))
 
 
 def through(h: Harness, channel: RecordingChannel) -> None:
@@ -108,41 +106,41 @@ async def digest_of(h: Harness, approval_id: ApprovalId) -> Digest:
 
 async def test_the_practice_copy_keeps_the_card_a_real_channel_gets(h: Harness):
     await People(h.db).seed_dev(DEV_PEOPLE)
-    run_id, _, approval_id = await work_leg_to_approval(h)
+    channel = RecordingChannel()
+    through(h, channel)
+    _, _, approval_id = await work_leg_to_approval(h)
+    [notice] = channel.announced
+    page = await get_approval(approval_id, BOB, h.orchestrator)
+
+    assert notice.card == page.card, "Teams says the approval page's lines (ADR 0075)"
+    await h.teams.announce(notice)
     [message] = await h.teams.messages()
-    expected = ApprovalNotice(
-        run_id=run_id,
-        approval_id=approval_id,
-        use_case_name=SPEC.use_case_name,
-        actions=(f'create a Jira ticket in MOCK titled "{TICKET_TITLE}"',),
-        link=f"/approvals/{approval_id}",
-        open_url=f"{PUBLIC_BASE_URL}/approvals/{approval_id}",
-        summary=SUMMARY,
-        lines=(f"Create Jira ticket in MOCK on the practice Jira: {TICKET_TITLE}",),
-        digest=await digest_of(h, approval_id),
-        steps=(AskedStep("Team approver"),),
-        not_deciding=("Alice",),
-        owner_name="Alice",
-    )
-    assert message.card == approval_card(expected)
+    assert message.card == decision_message(notice)
 
 
 @pytest.mark.parametrize(
     ("verdict", "words"),
-    [(Verdict.APPROVE, "Approved by Bob"), (Verdict.DECLINE, "Declined by Bob")],
+    [
+        (Verdict.APPROVE, "Approved by Bob at 10:14."),
+        (Verdict.DECLINE, "Declined by Bob at 10:14. Nothing was written."),
+    ],
 )
 async def test_a_decision_shows_on_the_practice_card_as_a_bot_would_edit_it(
     h: Harness, verdict: Verdict, words: str
 ):
+    await People(h.db).seed_dev(DEV_PEOPLE)
     _, _, approval_id = await work_leg_to_approval(h)
     await h.orchestrator.decide(approval_id, BOB, 0, verdict, await digest_of(h, approval_id))
     await h.orchestrator.tick()
     [message] = await h.teams.messages()
     assert message.card is not None
-    assert message.card.as_json()["body"][0]["inlines"][0]["text"] == words
+    title, *_, last = message.card.as_json()["body"]
+    said = ["".join(run["text"] for run in part["inlines"]) for part in (title, last)]
+    assert said == [f"{SPEC.use_case_name}: approve 1 change", words]
 
 
 async def test_the_outcome_goes_to_the_message_the_announcement_posted(h: Harness):
+    await People(h.db).seed_dev(DEV_PEOPLE)
     channel = RecordingChannel()
     through(h, channel)
     _, _, approval_id = await work_leg_to_approval(h)
@@ -150,17 +148,10 @@ async def test_the_outcome_goes_to_the_message_the_announcement_posted(h: Harnes
         approval_id, BOB, 0, Verdict.APPROVE, await digest_of(h, approval_id)
     )
     await h.orchestrator.tick()
-    assert channel.updated == [
-        (
-            MessageRef("CODESparks Ops", f"m-{approval_id}", Identity("recording")),
-            ApprovalOutcome(
-                "approved",
-                ("Bob",),
-                SPEC.use_case_name,
-                f"{PUBLIC_BASE_URL}/approvals/{approval_id}",
-            ),
-        )
-    ]
+    [(ref, notice)] = channel.updated
+    assert ref == MessageRef("CODESparks Ops", f"m-{approval_id}", Identity("recording"))
+    assert notice.open_url == f"{PUBLIC_BASE_URL}/approvals/{approval_id}"
+    assert stands(notice) == "Approved by Bob at 10:14."
 
 
 async def test_an_outcome_waits_until_its_request_is_posted(h: Harness):
@@ -177,7 +168,7 @@ async def test_an_outcome_waits_until_its_request_is_posted(h: Harness):
     h.advance(timedelta(seconds=10))
     await h.orchestrator.tick()
     assert [n.approval_id for n in channel.announced] == [approval_id]
-    assert [outcome.verdict for _, outcome in channel.updated] == ["approved"]
+    assert [notice.card.state for _, notice in channel.updated] == ["approved"]
 
 
 async def test_the_outcome_still_reaches_teams_when_the_run_fails_after_the_yes(h: Harness):
@@ -190,7 +181,7 @@ async def test_the_outcome_still_reaches_teams_when_the_run_fails_after_the_yes(
     await failed_in_n8n(h, "41", "Write", "boom")
     await h.orchestrator.tick()
     assert [leg for _, leg, _ in h.engine.legs] == [Leg.WORK]
-    assert [outcome.verdict for _, outcome in channel.updated] == ["approved"]
+    assert [notice.card.state for _, notice in channel.updated] == ["approved"]
 
 
 async def test_an_adapter_that_raises_anything_cannot_stall_the_tick(h: Harness):
@@ -305,13 +296,12 @@ async def test_someone_not_on_the_people_list_shows_as_someone_on_this_run(h: Ha
     await work_leg_to_approval(h)
     [message] = await h.teams.messages()
     assert message.card is not None
-    lines = [
-        "".join(run["text"] for run in block.get("inlines", []))
-        for block in message.card.as_json()["body"]
+    said = [
+        "".join(run["text"] for run in part.get("inlines", []))
+        for part in message.card.as_json()["body"]
     ]
-    assert "Someone on this run can’t decide, because this run is their own work." in lines
-    assert "Set up by someone on this run" in lines
-    assert not any("alice" in line for line in lines)
+    assert "Someone on this run can’t decide, because it is their own work." in said
+    assert "alice" not in message.card.model_dump_json()
 
 
 def test_shutting_down_closes_the_teams_poster(postgres: PostgresUrls):
@@ -347,7 +337,7 @@ class SlowTeams(RecordingChannel):
         self.posts = 0
         self.meanwhile: Callable[[], Awaitable[None]] | None = None
 
-    async def announce(self, notice: ApprovalNotice) -> MessageRef:
+    async def announce(self, notice: CardNotice) -> MessageRef:
         self.posts += 1
         self.h.advance(timedelta(seconds=40))
         if self.posts == 2 and self.meanwhile is not None:
@@ -414,14 +404,14 @@ async def test_a_row_that_raises_does_not_stop_the_rows_after_it(
 class SharedLog(RecordingChannel):
     """One replica's channel. Both replicas' channels post into one list."""
 
-    def __init__(self, h: Harness, posted: list[ApprovalNotice], pause: float) -> None:
+    def __init__(self, h: Harness, posted: list[CardNotice], pause: float) -> None:
         super().__init__(pause=pause)
         self.h = h
         self.announced = posted
         self.posts = 0
         self.meanwhile: Callable[[], None] | None = None
 
-    async def announce(self, notice: ApprovalNotice) -> MessageRef:
+    async def announce(self, notice: CardNotice) -> MessageRef:
         self.posts += 1
         self.h.advance(timedelta(seconds=40))
         if self.posts == 2 and self.meanwhile is not None:
@@ -434,7 +424,7 @@ async def test_a_row_another_replica_is_still_sending_is_left_to_it(h: Harness):
     # The second replica takes the third request while the first is on its second send, and is
     # still sending it when the first reaches it. Only the lease says whose the row is now.
     runs = await asking_runs(h, 3)
-    posted: list[ApprovalNotice] = []
+    posted: list[CardNotice] = []
     first_channel = SharedLog(h, posted, pause=0.2)
     second_channel = SharedLog(h, posted, pause=1.0)
     first = orchestrator_for(h, first_channel)
@@ -447,14 +437,19 @@ async def test_a_row_another_replica_is_still_sending_is_left_to_it(h: Harness):
     assert len(ids) == len(set(ids)) == len(runs)
 
 
-async def test_a_row_that_raises_outside_the_adapter_is_retried_then_given_up(h: Harness):
-    # A payload missing a key raises in the platform's own code, not in the adapter. It must
-    # still count its tries, wait between them and give up, as any other failed send does.
+async def test_a_row_that_raises_outside_the_adapter_is_retried_then_given_up(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+):
+    # A fault in the platform's own code must still count its tries, wait between them and give
+    # up, as any other failed send does.
     run_id, _, approval_id = await work_leg_to_approval(h)
+
+    def breaks(approval_id: ApprovalId) -> str:
+        raise KeyError(approval_id)
+
+    monkeypatch.setattr(h.orchestrator, "approval_url", breaks)
     async with h.db.transaction("orchestration") as uow:
-        await Store().enqueue(
-            uow, run_id, "announce", {"run_id": run_id, "approval_id": approval_id}, uow.now
-        )
+        await Store().enqueue(uow, run_id, "announce", {"approval_id": approval_id}, uow.now)
     for _ in range(20):
         await h.orchestrator.tick()
         h.advance(timedelta(seconds=10))
@@ -462,7 +457,7 @@ async def test_a_row_that_raises_outside_the_adapter_is_retried_then_given_up(h:
         row = await (
             await uow.conn.execute(
                 "SELECT status, attempt, last_error FROM orchestration.outbox "
-                "WHERE kind = 'announce' AND NOT payload ? 'use_case_name'"
+                "WHERE kind = 'announce' ORDER BY id DESC LIMIT 1"
             )
         ).fetchone()
     assert row is not None
