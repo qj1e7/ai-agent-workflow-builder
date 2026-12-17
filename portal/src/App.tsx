@@ -16,20 +16,27 @@ import { Rail } from './shell/Rail'
 import { AppRoutes } from './shell/routes'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { Toast } from './ui/Toast'
+import { hasMovedOn } from './ui/focus'
 import { useFromChat } from './ui/fromChat'
 import { SoftwareLinksProvider } from './ui/softwareLinks'
 import styles from './shell/Shell.module.css'
 
-/** Focus stays where it is on first load, so the skip link stays the first Tab stop. */
+/**
+ * Focus stays where it is on first load, so the skip link stays the first Tab stop. A page whose heading is drawn late leaves focus
+ * with someone who has gone elsewhere since they opened it.
+ */
 function useHeadingFocus(): void {
   const { pathname } = useLocation()
   const previous = useRef<string | null>(null)
+  const opened = useRef<{ readonly pathname: string; readonly from: Element | null } | null>(null)
   useEffect(() => {
+    if (opened.current?.pathname !== pathname) opened.current = { pathname, from: document.activeElement }
+    const { from } = opened.current
     const arrive = (heading: HTMLElement) => {
       document.title = `${heading.textContent.trim()} · ${PRODUCT}`
       const moved = previous.current !== null && previous.current !== pathname
       previous.current = pathname
-      if (moved && !heading.hasAttribute('data-page-moves-focus')) heading.focus({ preventScroll: true })
+      if (moved && !heading.hasAttribute('data-page-moves-focus') && !hasMovedOn(from)) heading.focus({ preventScroll: true })
     }
     const main = document.getElementById('main')
     const heading = main?.querySelector<HTMLElement>('h1')

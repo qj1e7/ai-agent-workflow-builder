@@ -14,6 +14,8 @@ const workflowAt = (version: number, schedule: typeof WEEKDAYS_8) => ({ use_case
 const EDIT = { ...NO_PARTS, answer: 'edit', use_case_id: WORKFLOW, name: 'Morning check', watchlist: false, missing: null, software: null, choices: [], before: WEEKDAYS_8, after: MONDAY_8, hour: null, cant: null, holds_save: false, leaves_out_days: false }
 const OPENS_WATCHLIST = { ...EDIT, watchlist: true, after: null, cant: 'only_schedule' }
 
+const REMOVE = { ...NO_PARTS, answer: 'remove_software', software: 'node js', matches: [{ software_id: 'sw_focus', name: 'node js', source: 'nodejs/node' }], watched: ['node js'] }
+
 /** One answer of each way the chat hands focus on: a card takes it at its heading, a question in its field, and words leave it in the box. */
 const ANSWERS = [
   {
@@ -39,8 +41,8 @@ const ANSWERS = [
 const box = (page: Page) => page.getByLabel('Ask, or describe a task')
 const menu = (page: Page) => page.getByRole('menu', { name: 'You' })
 
-/** Holds one call to the platform until the returned function lets this answer in. Other methods on the same address go through. */
-async function holdBack(page: Page, method: string, url: string, json: unknown, status = 200): Promise<() => void> {
+/** Holds one call to the platform until the returned function lets this answer in, or the platform's own when none is given. */
+async function holdBack(page: Page, method: string, url: string | RegExp, json?: unknown, status = 200): Promise<() => void> {
   let letIn = (): void => undefined
   const held = new Promise<void>((resolve) => {
     letIn = resolve
@@ -48,7 +50,7 @@ async function holdBack(page: Page, method: string, url: string, json: unknown, 
   await page.route(url, async (route) => {
     if (route.request().method() !== method) return route.fallback()
     await held
-    await route.fulfill({ status, json })
+    await (json === undefined ? route.continue() : route.fulfill({ status, json }))
   })
   return letIn
 }
@@ -57,6 +59,14 @@ async function send(page: Page, text: string): Promise<void> {
   await box(page).fill(text)
   await box(page).press('Enter')
   await expect(newestAnswer(page)).not.toHaveAttribute('data-answer')
+}
+
+/** Presses a button as Safari does: the mouse puts focus on the nearest thing around it that takes focus, never on the button. */
+async function pressAsSafari(button: Locator): Promise<void> {
+  await button.evaluate((node: HTMLElement) => {
+    node.parentElement!.closest<HTMLElement>('[tabindex]')!.focus()
+    node.click()
+  })
 }
 
 async function openPersonMenu(page: Page): Promise<void> {
@@ -166,34 +176,40 @@ test.describe('what arrives never takes focus from someone who has moved on', ()
       name: 'Save change',
       reply: EDIT,
       held: ['PUT', `**/api/v1/use-cases/${WORKFLOW}/schedule`, workflowAt(3, MONDAY_8), 200] as const,
-      press: (page: Page) => newestAnswer(page).getByRole('button', { name: 'Save change' }).click(),
+      button: (page: Page) => newestAnswer(page).getByRole('button', { name: 'Save change' }),
       done: (page: Page) => newestAnswer(page).getByText('Saved', { exact: true }),
       target: (page: Page) => newestAnswer(page).getByRole('heading', { level: 3 }),
     },
     {
       name: 'Remove from watchlist',
-      reply: { ...NO_PARTS, answer: 'remove_software', software: 'node js', matches: [{ software_id: 'sw_focus', name: 'node js', source: 'nodejs/node' }], watched: ['node js'] },
+      reply: REMOVE,
       held: ['DELETE', '**/api/v1/watchlist/software/sw_focus', null, 200] as const,
-      press: (page: Page) => newestAnswer(page).getByRole('button', { name: /^Remove from watchlist/ }).click(),
+      button: (page: Page) => newestAnswer(page).getByRole('button', { name: /^Remove from watchlist/ }),
       done: (page: Page) => newestAnswer(page).getByText('Removed from the watchlist.'),
       target: (page: Page) => newestAnswer(page).getByRole('button', { name: /^Undo/ }),
+    },
+    {
+      name: 'Remove, already removed by someone else',
+      reply: REMOVE,
+      held: ['DELETE', '**/api/v1/watchlist/software/sw_focus', { detail: 'No such software.' }, 404] as const,
+      button: (page: Page) => newestAnswer(page).getByRole('button', { name: /^Remove from watchlist/ }),
+      done: (page: Page) => newestAnswer(page).getByText('node js was already removed.'),
+      target: (page: Page) => newestAnswer(page).getByRole('status').filter({ hasText: 'node js was already removed.' }),
     },
     {
       name: 'Save the request',
       reply: { ...NO_PARTS, answer: 'cant', cant: [{ kind: 'do', text: 'email it to the team', note: 'I can’t send email yet.', needs: 'new_system', system: 'email', instead: null, unsupported: false }], alternative: null, draft_words: null },
       held: ['POST', '**/api/v1/team-requests', { request_id: 'req_focus', delivery: null }, 201] as const,
-      press: async (page: Page) => {
-        await newestAnswer(page).getByRole('button', { name: 'Ask the team' }).click()
-        await newestAnswer(page).getByRole('button', { name: 'Save the request' }).click()
-      },
+      opens: 'Ask the team',
+      button: (page: Page) => newestAnswer(page).getByRole('button', { name: 'Save the request' }),
       done: (page: Page) => newestAnswer(page).getByText('Saved as a request for the team.'),
       target: (page: Page) => newestAnswer(page).getByRole('status').filter({ hasText: 'Saved as a request for the team.' }),
     },
   ]
 
-  for (const { name, reply, held: [method, url, json, status], press, done, target } of PRESSES) {
+  for (const { name, reply, held: [method, url, json, status], button, done, target, ...more } of PRESSES) {
     test(`${name}: what it turns into takes focus, but never from words typed in the box or from the person menu meanwhile`, async ({ browser }) => {
-      for (const meanwhile of ['nothing', 'box', 'menu'] as const) {
+      for (const meanwhile of ['nothing', 'nothing, in Safari', 'box', 'menu'] as const) {
         const context = await devContext(browser, 'alice')
         const page = await context.newPage()
         await page.route(`**/api/v1/use-cases/${WORKFLOW}`, (route) => route.fulfill({ json: workflowAt(2, WEEKDAYS_8) }))
@@ -204,16 +220,80 @@ test.describe('what arrives never takes focus from someone who has moved on', ()
         await box(page).fill('Help me with this')
         await box(page).press('Enter')
         await expect(newestAnswer(page)).toHaveAttribute('data-answer', 'true')
-        await press(page)
+        if ('opens' in more) await newestAnswer(page).getByRole('button', { name: more.opens }).click()
+        if (meanwhile === 'nothing, in Safari') await pressAsSafari(button(page))
+        else await button(page).click()
         if (meanwhile === 'box') await box(page).fill('And another thing')
         if (meanwhile === 'menu') await openPersonMenu(page)
         letIn()
         await expect(done(page)).toBeVisible()
-        if (meanwhile === 'nothing') await expect(target(page)).toBeFocused()
+        if (meanwhile.startsWith('nothing')) await expect(target(page)).toBeFocused()
         if (meanwhile === 'box') await expectFocusKept(page, box(page), 'focus stays in the box')
         if (meanwhile === 'menu') await expectFocusKept(page, menu(page), 'the menu is still open')
         await context.close()
       }
     })
   }
+
+  test('a first message that fails hands focus back to the box with the words, but never from the person menu', async ({ browser }) => {
+    for (const meanwhile of ['nothing', 'menu'] as const) {
+      const context = await devContext(browser, 'alice')
+      const page = await context.newPage()
+      const letIn = await holdBack(page, 'POST', '**/api/v1/planner/answer', { detail: 'Not now.' }, 400)
+      await page.goto('/')
+      await send(page, 'Help me with LangGraph')
+      if (meanwhile === 'menu') await openPersonMenu(page)
+      letIn()
+      await expect(page.getByText('That didn’t send. Try again.')).toBeVisible()
+      await expect(box(page)).toHaveValue('Help me with LangGraph')
+      if (meanwhile === 'nothing') await expect(box(page)).toBeFocused()
+      else await expectFocusKept(page, menu(page), 'the menu is still open')
+      await context.close()
+    }
+  })
+
+  test('a page whose heading is drawn late takes focus to it, but never from the person menu', async ({ browser }) => {
+    for (const meanwhile of ['nothing', 'menu'] as const) {
+      const context = await devContext(browser, 'alice')
+      const page = await context.newPage()
+      const letIn = await holdBack(page, 'GET', '**/api/v1/home')
+      await page.goto('/settings')
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await page.getByRole('navigation', { name: 'Browse' }).getByRole('link', { name: /^Home/ }).click()
+      await expect(page.getByText('Loading what needs you')).toBeVisible()
+      if (meanwhile === 'menu') await openPersonMenu(page)
+      letIn()
+      await expect(box(page)).toBeVisible()
+      if (meanwhile === 'nothing') await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+      else await expectFocusKept(page, menu(page), 'the menu is still open')
+      await context.close()
+    }
+  })
+
+  test('the last rows of Show more take focus, but never from the person menu', async ({ browser }) => {
+    const request = (id: string) => ({ request_id: id, kind: 'ask_the_team', about: { capability: id }, note: id, status: 'sent', asked_at: '2026-12-14T02:00:00Z', latest_reply: null })
+    for (const meanwhile of ['nothing', 'nothing, in Safari', 'menu'] as const) {
+      const context = await devContext(browser, 'alice')
+      const page = await context.newPage()
+      await page.route('**/api/v1/home', async (route) => {
+        const home = (await (await route.fetch()).json()) as object
+        await route.fulfill({ json: { ...home, following_up: [request('req_one')], following_up_total: 2, following_up_next: 'req_one' } })
+      })
+      const letIn = await holdBack(page, 'GET', /\/api\/v1\/home\/following-up/, { following_up: [request('req_two')], following_up_total: 2, next: null })
+      await page.goto('/workflows')
+      const following = page.getByRole('region', { name: 'Following up' })
+      const more = following.getByRole('button', { name: 'Show more' })
+      if (meanwhile === 'nothing, in Safari') {
+        await expect(more).toBeVisible()
+        await pressAsSafari(more)
+      } else await more.click()
+      if (meanwhile === 'menu') await openPersonMenu(page)
+      letIn()
+      const last = following.locator('[data-request="req_two"]').getByRole('link')
+      await expect(last).toBeVisible()
+      if (meanwhile === 'menu') await expectFocusKept(page, menu(page), 'the menu is still open')
+      else await expect(last).toBeFocused()
+      await context.close()
+    }
+  })
 })

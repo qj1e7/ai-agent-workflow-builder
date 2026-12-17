@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 
 /** True when nothing holds focus, as when the focused control left the page. */
-export function focusFell(): boolean {
+function focusFell(): boolean {
   const active = document.activeElement
   return active === null || active === document.body
 }
@@ -10,13 +10,16 @@ export function focusFell(): boolean {
 const BESIDE_THE_PAGE = '#side-panel, dialog, [role="dialog"], [role="alertdialog"], [role="menu"]'
 
 /**
- * True while the person is still on the page itself, so something that arrives late may take focus. Someone who went to the rail,
- * a menu, a dialog or the side panel meanwhile keeps it.
+ * Asked before something that arrives late takes focus. `from` is the element that held focus when the wait began: anyone still
+ * there, or nowhere, hasn't moved on. It is read at the press, since Safari focuses the card around a pressed button, not the button.
+ * `page` is for an answer, which may take focus from anywhere on the page itself, but never from the rail, a menu, a dialog or the
+ * side panel.
  */
-export function stillOnPage(): boolean {
-  if (focusFell()) return true
+export function hasMovedOn(from: Element | 'page' | null): boolean {
+  if (focusFell()) return false
   const active = document.activeElement
-  return active?.closest('main') != null && active.closest(BESIDE_THE_PAGE) === null
+  if (from !== 'page') return active !== from
+  return active?.closest('main') == null || active.closest(BESIDE_THE_PAGE) !== null
 }
 
 /**

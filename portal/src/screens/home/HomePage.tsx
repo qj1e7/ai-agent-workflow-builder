@@ -11,7 +11,7 @@ import { useMe, useModelSettings, useUseCase, useWatchlist } from '../../api/que
 import type { HomeOut, Me, PlannerReply } from '../../api/types'
 import { PageHead } from '../../shell/PageHead'
 import { Button, ButtonLink } from '../../ui/Button'
-import { stillOnPage } from '../../ui/focus'
+import { hasMovedOn } from '../../ui/focus'
 import { useMediaQuery } from '../../ui/media'
 import { motionAllowed } from '../../ui/motion'
 import { Toast } from '../../ui/Toast'
@@ -200,7 +200,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
     setTimeout(() => {
       if (form === null) setProblem(DRAFT_GONE)
       else type(form.text)
-      if (stillOnPage()) boxRef.current?.focus()
+      if (!hasMovedOn('page')) boxRef.current?.focus()
     }, 0)
   }, [wanted, newestDraft, drafts.data, drafts.isStale, drafts.isFetchedAfterMount, thread.last, setParams, resume, type, setProblem])
 
@@ -244,10 +244,10 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
     arriveEdit(changeReply(changing.data))
   }, [changeId, changing.data, changing.isError, changing.isFetchedAfterMount, thread.last, setParams, setProblem, arriveEdit])
 
-  // The fold draws the box anew at the bottom of the chat, so focus goes with it.
+  // The fold draws the box anew at the bottom of the chat, and a failed first message draws it back on the hero, so focus goes with it.
   const wasEmpty = useRef(empty)
   useLayoutEffect(() => {
-    if (wasEmpty.current && !empty && stillOnPage()) boxRef.current?.focus({ preventScroll: true })
+    if (wasEmpty.current !== empty && !hasMovedOn('page')) boxRef.current?.focus({ preventScroll: true })
     wasEmpty.current = empty
   }, [empty])
 
@@ -263,7 +263,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
     if (focusOn.current === null) return
     const arrived = newest.id === focusOn.current
     focusOn.current = null
-    if (!stillOnPage()) return
+    if (hasMovedOn('page')) return
     const card = arrived && (newest.kind === 'card' || (newest.kind === 'reply' && CARD_ANSWERS.has(newest.reply.answer)))
     const asks = arrived && newest.kind === 'reply' && FIELD_ANSWERS.has(newest.reply.answer)
     const field = asks ? document.querySelector<HTMLElement>(`${NEWEST} section input`) : null
