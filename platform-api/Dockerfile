@@ -29,6 +29,7 @@ ENV PATH=/opt/venv/bin:$PATH \
 RUN useradd --system --uid 10001 --no-create-home app
 COPY --from=build /opt/venv /opt/venv
 USER app
-# 8000 for everyone, and WAB_API_URL's port for n8n alone when it is set (platform_api.serve).
+# 8000 for everyone, WAB_API_URL's port for n8n alone when it is set, and 9464 for Prometheus alone
+# when WAB_METRICS_KEY is set (platform_api.serve).
 EXPOSE 8000
 CMD ["python", "-m", "platform_api.serve"]

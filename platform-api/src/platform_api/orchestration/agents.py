@@ -17,6 +17,7 @@ from pydantic import (
 
 from platform_api.monitoring import AgentEvent, CauseSystem, FailureKind
 from platform_api.orchestration.schedule import AT_PATTERN, Day
+from platform_api.request_cause import OutsideClient
 from platform_api.wire import (
     FoundBy,
     MavenCoordinate,
@@ -1493,7 +1494,7 @@ class HttpAgentRuntime:
     def __init__(self, base_url: str, api_key: str, client: httpx.AsyncClient | None = None):
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
-        self._client = client or httpx.AsyncClient(
+        self._client = client or OutsideClient(
             timeout=AGENT_TIMEOUT_SECONDS,
             limits=httpx.Limits(
                 max_connections=100,
