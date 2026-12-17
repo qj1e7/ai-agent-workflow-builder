@@ -2,7 +2,7 @@ import failure from '@contracts/fixtures/runs/failure.json'
 import success from '@contracts/fixtures/runs/success.json'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runId } from './brand'
-import { IDLE_RECHECK_MS, runFeed, type Connection, type FeedClock, type FeedItem, type FeedOptions, type FetchLike } from './feed'
+import { IDLE_RECHECK_MS, TELL_WAIT_MS, runFeed, type Connection, type FeedClock, type FeedItem, type FeedOptions, type FetchLike } from './feed'
 
 const SUCCESS = runId('run_01JB8')
 const FAILURE = runId('run_01JB9')
@@ -37,6 +37,7 @@ interface FakeApi {
 
 interface Raw {
   readonly seq: number
+  readonly ts: string
 }
 
 const encoder = new TextEncoder()
@@ -275,7 +276,7 @@ describe('runFeed', () => {
     ])
   })
 
-  it('settles after run_succeeded arrives live, drops the stream and finishes', async () => {
+  it('settles after run_succeeded arrives live, then drops the stream and finishes once no Tell can follow', async () => {
     const api = fakeApi(success, 20)
     const feed = start(api)
     await take(feed, 3)
@@ -284,9 +285,74 @@ describe('runFeed', () => {
     const items = await take(feed, 2)
     expect(seqs(items[0] as FeedItem)).toEqual([21])
     expect(items[1]).toEqual(connection({ is: 'settled' }))
-    expect(await feed.next()).toEqual({ done: true, value: undefined })
+    const end = feed.next()
+    for (let waited = 0; waited < TELL_WAIT_MS; waited += 15_000) {
+      expect(api.streams[0]?.cancelled).toBe(false)
+      api.streams[0]?.comment()
+      await vi.advanceTimersByTimeAsync(15_000)
+    }
+    expect(await end).toEqual({ done: true, value: undefined })
     expect(api.requests).toHaveLength(2)
     expect(api.streams[0]?.cancelled).toBe(true)
+  })
+
+  describe('a Tell after the run has ended', () => {
+    const told = { block: 'Tell the team', line: 'Posted to Ops.', status: 'sent' }
+    const ended = (kind: string) => [
+      ...success.slice(0, 2),
+      { ...raw(success, 3), kind, data: kind === 'run_succeeded' ? { outcome: 'written' } : { by: 'bob', step: 0 } },
+      { ...raw(success, 4), kind: 'told', data: told },
+    ]
+
+    it.each(['run_succeeded', 'run_rejected'])('shows on the page that was open at %s, with no more requests', async (kind) => {
+      const recording = ended(kind)
+      const api = fakeApi(recording, 2)
+      const feed = start(api)
+      await take(feed, 3)
+      api.streams[0]?.push(raw(recording, 3))
+      expect((await take(feed, 2))[1]).toEqual(connection({ is: 'settled' }))
+      const line = pull(feed)
+      await vi.advanceTimersByTimeAsync(20_000)
+      api.streams[0]?.push(raw(recording, 4))
+      expect(await line.result).toMatchObject({ type: 'events', origin: 'live', events: [{ seq: 4, kind: 'told' }] })
+      expect(api.requests).toHaveLength(2)
+    })
+
+    it('shows on a page opened just after the run ended, by the server’s clock', async () => {
+      const recording = ended('run_succeeded')
+      const api = fakeApi(recording, 3)
+      api.dateHeader = new Date(Date.parse(raw(success, 3).ts) + 10_000).toUTCString()
+      vi.setSystemTime(Date.parse(raw(success, 3).ts) + 3_600_000)
+      const feed = start(api)
+      expect((await take(feed, 4))[3]).toEqual(connection({ is: 'settled' }))
+      const line = pull(feed)
+      await flush()
+      api.streams[0]?.push(raw(recording, 4))
+      expect(seqs(await line.result)).toEqual([4])
+    })
+
+    it('still shows when the connection drops first, and nothing says the page is reconnecting', async () => {
+      const recording = ended('run_succeeded')
+      const api = fakeApi(recording, 2)
+      const feed = start(api)
+      await take(feed, 3)
+      api.emitted = 3
+      api.streams[0]?.push(raw(recording, 3))
+      await take(feed, 2)
+      api.emitted = 4
+      api.streams[0]?.close()
+      const line = pull(feed)
+      await vi.advanceTimersByTimeAsync(500)
+      expect(seqs(await line.result)).toEqual([4])
+    })
+
+    it('is the last line of an old run, which opens no stream', async () => {
+      const api = fakeApi(ended('run_succeeded'), 4)
+      const feed = start(api)
+      expect((await take(feed, 3))[2]).toEqual(connection({ is: 'settled' }))
+      expect(await feed.next()).toEqual({ done: true, value: undefined })
+      expect(api.requests).toHaveLength(1)
+    })
   })
 
   it('settles after run_skipped, which nothing follows', async () => {

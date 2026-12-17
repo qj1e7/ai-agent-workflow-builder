@@ -15,7 +15,7 @@ export type Connection =
   | { readonly is: 'reconnecting'; readonly attempt: number; readonly inMs: Ms }
   /** The run stopped in a way that may go on (MAY_GO_ON) and the server closed the stream. Nothing is wrong with the connection. The feed checks back in `inMs`. */
   | { readonly is: 'idle'; readonly inMs: Ms }
-  /** An event that ends the run for good was yielded (SETTLING). The feed made no further requests and has returned. */
+  /** An event that ends the run for good was yielded (SETTLING). Nothing more is said about the connection. The feed still yields a Tell's line for up to TELL_WAIT_MS, then returns. */
   | { readonly is: 'settled' }
   /** The server refused the run with a 4xx. Asking again would get the same answer, so the feed has returned. */
   | { readonly is: 'closed'; readonly status: number; readonly reason: ClosedReason }
@@ -56,6 +56,8 @@ export const BACKOFF = { firstMs: 500, factor: 2, capMs: 15_000, jitter: 0.5 } a
 export const SILENCE_MS: Ms = 45_000
 /** The stream may close after a stop that can still go on (MAY_GO_ON). Check back this often. */
 export const IDLE_RECHECK_MS: Ms = 30_000
+/** A workflow's Tell runs after the run has succeeded or was turned down, so the feed listens this long after either. */
+export const TELL_WAIT_MS: Ms = 120_000
 
 const SETTLING: ReadonlySet<RunEvent['kind']> = new Set(['run_succeeded', 'run_rejected', 'run_skipped'])
 /**
@@ -73,6 +75,10 @@ interface FeedState {
   attempt: number
   lastKind: RunEvent['kind'] | null
   offsetReported: boolean
+  /** Server epoch ms minus ours, 0 until it is known. */
+  offsetMs: number
+  /** Once the run has settled, the epoch ms the feed stops listening for a Tell. */
+  listenUntil: number | null
 }
 
 interface Page {
@@ -136,8 +142,17 @@ function nonEmpty(events: readonly RunEvent[]): events is Events {
   return events.length > 0
 }
 
+/** A page may be opened long after the run settled, so a backlog counts from when it settled. */
+function listenUntil(o: FeedOptions, state: FeedState, origin: Origin, settled: RunEvent): number {
+  const now = o.clock.epochNow()
+  if (settled.kind === 'run_skipped') return now
+  return TELL_WAIT_MS + (origin === 'live' ? now : Math.min(now, settled.at - state.offsetMs))
+}
+
 /** Records the yield of `events` so that the next request resumes after them. */
-function accept(state: FeedState, origin: Origin, events: Events): FeedItem {
+function accept(o: FeedOptions, state: FeedState, origin: Origin, events: Events): FeedItem {
+  const settled = events.find((event) => SETTLING.has(event.kind))
+  if (settled) state.listenUntil ??= listenUntil(o, state, origin, settled)
   const lastEvent = events[events.length - 1] ?? events[0]
   state.last = lastEvent.seq
   state.lastKind = lastEvent.kind
@@ -186,6 +201,15 @@ async function* follow(o: FeedOptions, state: FeedState): AsyncGenerator<FeedIte
   o.signal.addEventListener('abort', drop, { once: true })
   let silent = false
   let cancelSilence: () => void = () => undefined
+  let over = false
+  let cancelListening: () => void = () => undefined
+  const listenOn = (until: number) => {
+    cancelListening()
+    cancelListening = o.clock.after(Math.max(0, until - o.clock.epochNow()), () => {
+      over = true
+      socket.abort()
+    })
+  }
   const heard = () => {
     cancelSilence()
     cancelSilence = o.clock.after(SILENCE_MS, () => {
@@ -193,6 +217,7 @@ async function* follow(o: FeedOptions, state: FeedState): AsyncGenerator<FeedIte
       socket.abort()
     })
   }
+  if (state.listenUntil !== null) listenOn(state.listenUntil)
   try {
     const res = await o.fetch(eventsUrl(o), {
       headers: { Accept: 'text/event-stream', 'Last-Event-ID': String(state.last) },
@@ -200,7 +225,7 @@ async function* follow(o: FeedOptions, state: FeedState): AsyncGenerator<FeedIte
     })
     checkStatus(res, 'the events stream')
     if (!res.body) throw new Error('the events stream has no body')
-    yield connection({ is: 'live' })
+    if (state.listenUntil === null) yield connection({ is: 'live' })
     heard()
     const parser = createSseParser()
     for await (const chunk of textChunks(res.body, socket.signal)) {
@@ -208,24 +233,30 @@ async function* follow(o: FeedOptions, state: FeedState): AsyncGenerator<FeedIte
       for (const frame of parser.push(chunk)) {
         const event = readFrame(frame, o.runId)
         if (!event || event.seq <= state.last) continue
-        if (event.seq > state.last + 1) yield accept(state, 'live', await fetchGap(o, state.last, event.seq))
-        yield accept(state, 'live', [event])
-        if (SETTLING.has(event.kind)) return 'settled'
+        if (event.seq > state.last + 1) yield accept(o, state, 'live', await fetchGap(o, state.last, event.seq))
+        yield accept(o, state, 'live', [event])
+        if (SETTLING.has(event.kind) && state.listenUntil !== null) {
+          yield connection({ is: 'settled' })
+          if (event.kind === 'run_skipped') return 'settled'
+          listenOn(state.listenUntil)
+        }
       }
     }
   } catch (error) {
     // A real fetch rejects when its signal aborts, so the silence abort surfaces here too.
-    if (!silent) throw error
+    if (!silent && !over) throw error
   } finally {
     cancelSilence()
+    cancelListening()
     o.signal.removeEventListener('abort', drop)
     socket.abort()
   }
+  if (over) return 'settled'
   return silent ? 'silent' : 'closed'
 }
 
 export async function* runFeed(o: FeedOptions): AsyncGenerator<FeedItem> {
-  const state: FeedState = { last: o.after, attempt: 0, lastKind: null, offsetReported: false }
+  const state: FeedState = { last: o.after, attempt: 0, lastKind: null, offsetReported: false, offsetMs: 0, listenUntil: null }
   const random = o.random ?? Math.random
   const failed = (): Wait => {
     state.attempt += 1
@@ -239,19 +270,20 @@ export async function* runFeed(o: FeedOptions): AsyncGenerator<FeedItem> {
       if (!state.offsetReported) {
         state.offsetReported = true
         const offsetMs = serverOffset(page.date, o.clock.epochNow())
-        if (offsetMs !== undefined) yield { type: 'server_time', offsetMs }
+        if (offsetMs !== undefined) {
+          state.offsetMs = offsetMs
+          yield { type: 'server_time', offsetMs }
+        }
       }
       if (!contiguous(page.events, state.last)) throw new Error('the events page has a hole')
-      if (nonEmpty(page.events)) yield accept(state, 'backlog', page.events)
-      if (state.lastKind !== null && SETTLING.has(state.lastKind)) {
-        yield connection({ is: 'settled' })
-        return
+      const settledBefore = state.listenUntil !== null
+      if (nonEmpty(page.events)) yield accept(o, state, 'backlog', page.events)
+      if (state.listenUntil !== null) {
+        if (!settledBefore) yield connection({ is: 'settled' })
+        if (state.listenUntil <= o.clock.epochNow()) return
       }
       const end = yield* follow(o, state)
-      if (end === 'settled') {
-        yield connection({ is: 'settled' })
-        return
-      }
+      if (end === 'settled') return
       // A dead socket is not the server's failure, so its reconnect starts the ladder again.
       if (end === 'silent') state.attempt = 0
       if (end === 'closed' && state.lastKind !== null && MAY_GO_ON.has(state.lastKind)) {
@@ -263,13 +295,14 @@ export async function* runFeed(o: FeedOptions): AsyncGenerator<FeedItem> {
     } catch (error) {
       if (o.signal.aborted) return
       if (error instanceof Refusal) {
+        if (state.listenUntil !== null) return
         yield connection({ is: 'closed', status: error.status, reason: REASONS[error.status] ?? 'rejected' })
         return
       }
       wait = failed()
     }
     if (o.signal.aborted) return
-    yield connection({ is: 'reconnecting', ...wait })
+    if (state.listenUntil === null) yield connection({ is: 'reconnecting', ...wait })
     await sleep(o.clock, wait.inMs, o.signal)
   }
 }
