@@ -14,9 +14,10 @@ import pytest
 
 from platform_api.auth import DEV_PEOPLE
 from platform_api.db import Database
-from platform_api.orchestration import sign_in_attempts, sign_in_http, sign_ins
+from platform_api.orchestration import sign_in_atlassian, sign_in_attempts, sign_in_http, sign_ins
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.people_store import People
+from platform_api.orchestration.sign_in_atlassian import ATLASSIAN
 from platform_api.orchestration.sign_in_attempts import CANT_USE, SignInAttempts
 from platform_api.orchestration.system_keys import SystemRow
 from platform_api.orchestration.systems_history import read_systems_line
@@ -108,7 +109,7 @@ class Uses:
     async def would_pause(
         self, said: str, address: str | None, account: str | None, gives: frozenset[str] | None
     ) -> list[str]:
-        less = self.change and gives is not None and sign_ins.CHANGES not in gives
+        less = self.change and gives is not None and sign_in_atlassian.CHANGES not in gives
         if (address, account) == (SITE, ACCOUNT["accountId"]) and not less:
             return []
         self.asked.append((said, address, account))
@@ -208,7 +209,7 @@ async def test_the_provider_s_address_is_ours_and_carries_s256_and_no_verifier(s
     assert f"{parts.scheme}://{parts.netloc}{parts.path}" == "https://auth.atlassian.com/authorize"
     assert asked["redirect_uri"] == [f"{OURS}/connect/atlassian"]
     assert asked["code_challenge_method"] == ["S256"]
-    assert set(asked["scope"][0].split()) == {*sign_ins.READS, "offline_access"}
+    assert set(asked["scope"][0].split()) == {*sign_in_atlassian.READS, "offline_access"}
     [row] = await si.rows("sign_in_attempts")
     verifier = KeyBox("a-test-sealing-secret").open(row["sealed"])
     assert verifier is not None and len(verifier) >= 43
@@ -233,7 +234,10 @@ async def test_a_wrong_verifier_gets_no_token(si: Signing):
     box = KeyBox("a-test-sealing-secret")
     await si.set_row(f"sealed = '{box.seal('another-verifier' * 4)}'")
     answer = await si.post("finish", body)
-    assert (answer.status_code, answer.json()["detail"]) == (422, sign_ins.CODE_REFUSED)
+    assert (answer.status_code, answer.json()["detail"]) == (
+        422,
+        ATLASSIAN.code_refusals["invalid_grant"],
+    )
     assert si.atlassian.tokens == []
 
 
@@ -326,7 +330,7 @@ async def test_an_admin_who_lost_the_role_can_t_finish(si: Signing, db: Database
         await uow.conn.execute("UPDATE orchestration.people SET is_admin = false")
     person = await si.sk.app.state.people.person("alice")
     admin = replace(person, roles=alice.roles)
-    provider = sign_in_attempts.PROVIDERS["atlassian"]
+    provider = sign_ins.PROVIDERS["atlassian"]
     answer = await si.attempts.finish(provider, body["state"], body["code"], admin)
     assert isinstance(answer, sign_in_attempts.NotAnAdmin)
     assert si.atlassian.tokens == []
@@ -371,7 +375,7 @@ async def test_the_key_in_use_stays_until_the_test_passes(si: Signing):
         httpx.Response(403, json={})
     )
     answer = await si.post("finish", await si.agreed())
-    assert (answer.status_code, answer.json()["detail"]) == (503, sign_ins.WHOSE)
+    assert (answer.status_code, answer.json()["detail"]) == (503, ATLASSIAN.whose)
 
     assert (await si.rows("system_sign_ins"), si.in_n8n()) == before
     assert await si.rows("sign_in_attempts") == []
@@ -489,7 +493,7 @@ async def test_no_answer_log_or_row_tells_a_secret(si: Signing, caplog: pytest.L
     si.atlassian.client_secret, old = "another", si.atlassian.client_secret
     spent = await si.agreed()
     failed = await si.post("finish", spent)
-    assert failed.json()["detail"] == sign_ins.APP_REFUSED
+    assert failed.json()["detail"] == sign_in_atlassian.APP_REFUSED
 
     secret = [old, *si.atlassian.tokens, *si.atlassian.refresh_tokens]
     secret += [body["code"], waits["code"], spent["code"]]
@@ -569,29 +573,35 @@ async def test_the_platform_asks_atlassian_for_no_more_than_the_admin_picked(si:
             "read_and_change": {"access": "read_and_change"},
         }.items()
     }
-    read = {*sign_ins.READS, "offline_access"}
-    assert asked == {None: read, "read": read, "read_and_change": {*read, sign_ins.CHANGES}}
+    read = {*sign_in_atlassian.READS, "offline_access"}
+    assert asked == {
+        None: read,
+        "read": read,
+        "read_and_change": {*read, sign_in_atlassian.CHANGES},
+    }
     assert (await si.post("start", {"address": SITE, "access": "all"})).status_code == 422
 
 
 async def test_access_the_admin_didnt_pick_counts_for_nothing_however_often_it_renews(si: Signing):
-    si.atlassian.scopes += f" {sign_ins.CHANGES}"
+    si.atlassian.scopes += f" {sign_in_atlassian.CHANGES}"
     await si.connected("read")
-    assert sign_ins.CHANGES not in (await si.rows("system_sign_ins"))[0]["scopes"]
+    assert sign_in_atlassian.CHANGES not in (await si.rows("system_sign_ins"))[0]["scopes"]
     row = await si.sk.row("confluence")
     assert row is not None and row["changes"] == []
     assert "which no workflow may use" in row["state_words"]
 
     await time_passes(si.sk.db, timedelta(minutes=31))
     await si.sk.keys.sweep()
-    assert sign_ins.CHANGES not in (await si.rows("system_sign_ins"))[0]["scopes"]
-    assert not any(row.gives and sign_ins.CHANGES in row.gives for row in await si.systems())
+    assert sign_in_atlassian.CHANGES not in (await si.rows("system_sign_ins"))[0]["scopes"]
+    assert not any(
+        row.gives and sign_in_atlassian.CHANGES in row.gives for row in await si.systems()
+    )
 
 
 async def test_read_and_change_that_atlassian_didnt_give_is_refused(si: Signing):
     answer = await si.post("finish", await si.agreed("read_and_change"))
     assert answer.status_code == 422
-    assert sign_ins.CHANGES in answer.json()["detail"]
+    assert sign_in_atlassian.CHANGES in answer.json()["detail"]
     assert await si.sk.row("confluence") is None
 
 
@@ -601,7 +611,7 @@ async def test_the_form_starts_at_what_the_sign_in_in_use_may_do(si: Signing):
         return form.json()["ways"][1]["signs_in"]["may_change"]
 
     assert not await starts_at_change()
-    si.atlassian.scopes += f" {sign_ins.CHANGES}"
+    si.atlassian.scopes += f" {sign_in_atlassian.CHANGES}"
     await si.connected("read")
     assert not await starts_at_change()
     await si.connected("read_and_change")
@@ -612,7 +622,7 @@ async def test_going_down_to_read_asks_first_and_names_the_workflows_it_pauses(s
     uses = Uses()
     uses.change = True
     si.sk.app.state.sign_in_attempts, _ = attempts_for(si.sk, uses=uses)
-    si.atlassian.scopes += f" {sign_ins.CHANGES}"
+    si.atlassian.scopes += f" {sign_in_atlassian.CHANGES}"
     await si.connected("read_and_change")
     held = si.in_n8n()
 
@@ -622,10 +632,10 @@ async def test_going_down_to_read_asks_first_and_names_the_workflows_it_pauses(s
     assert moves["less"] == "read pages and spaces"
     assert moves["pauses"] == ["Release notes", "Weekly summary"]
     assert si.in_n8n() == held
-    assert sign_ins.CHANGES in (await si.rows("system_sign_ins"))[0]["scopes"]
+    assert sign_in_atlassian.CHANGES in (await si.rows("system_sign_ins"))[0]["scopes"]
 
     assert (await si.post("move", {"state": body["state"]})).json()["moves"] is None
-    assert sign_ins.CHANGES not in (await si.rows("system_sign_ins"))[0]["scopes"]
+    assert sign_in_atlassian.CHANGES not in (await si.rows("system_sign_ins"))[0]["scopes"]
     assert si.in_n8n() == si.atlassian.tokens[-1]
 
 

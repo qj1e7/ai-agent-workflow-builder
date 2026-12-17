@@ -33,7 +33,8 @@ import {
   whereLine,
   type Health,
 } from './systems'
-import { Notes, type SavedSystem, SystemForm } from './SystemForm'
+import { Notes } from './SystemField'
+import { type SavedSystem, SystemForm } from './SystemForm'
 import { TeamsPosts } from './TeamsPosts'
 import styles from './Settings.module.css'
 import own from './SystemForm.module.css'

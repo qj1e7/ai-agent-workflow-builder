@@ -41,6 +41,7 @@ from platform_api.orchestration.live_check_lines import (
     WriteLine,
     write_lines,
 )
+from platform_api.orchestration.live_check_words import TEAMS_ONLY_READS
 from platform_api.orchestration.live_checks import (
     ConfluenceAccess,
     DoesntFit,
@@ -305,6 +306,38 @@ async def test_a_slow_jira_is_no_answer_within_each_ask_and_the_whole_check(db: 
     checked = await live.check([OURS, ours_in("SUP")])
     assert time.monotonic() - started < 1
     assert [result for _, result in checked.readings] == [NO_ANSWER, NO_ANSWER]
+
+
+@pytest.mark.parametrize(
+    ("needs", "gives", "words"),
+    [
+        ("ChannelMessage.Send", {"User.Read", "ChannelMessage.Send"}, None),
+        ("ChannelMessage.Send", {"User.Read"}, TEAMS_ONLY_READS),
+        (
+            "Channel.Create",
+            {"User.Read", "ChannelMessage.Send"},
+            "The workflow needs Channel.Create at Microsoft, which the platform never asks for. "
+            "Take the step that needs it out.",
+        ),
+    ],
+)
+async def test_a_teams_step_the_sign_in_can_t_do_stops_the_check(
+    db: Database, needs: str, gives: set[str], words: str | None
+):
+    """The answer is read from our own database, so Microsoft is never asked."""
+    system = "Microsoft Teams account"
+    line = NotCheckedLine(("Post",), system, "Not checked.", (needs,))
+    writer = JiraAccount(PRACTICE, PracticeKit(db).jira)
+
+    async def access() -> dict[str, frozenset[str]]:
+        return {system: frozenset(gives), "Confluence": frozenset()}
+
+    async def system_key() -> JiraAccount | None:
+        return None
+
+    live = LiveChecks(db, writer, system_key, None, access=access, limits=FAST)
+    checked = await live.check([line])
+    assert checked.stop == (None if words is None else DoesntFit(words))
 
 
 async def test_lines_that_say_not_checked_pass(db: Database):

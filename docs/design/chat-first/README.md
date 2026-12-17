@@ -91,6 +91,17 @@ Drawn under the window, as its own section with a state picker.
 - **The form says** it was tested against a stand-in, until a person has tried a real Atlassian site.
 - **The other tab** is the page Atlassian sends the person back to. It hands the answer to the form and closes.
 
+## Sign in to Microsoft Teams, 18 Dec 2026 (ADR 0071, build step 13)
+
+Drawn under Confluence's sign-in, with a state picker for what differs.
+
+- **Which Teams.** This key is only for n8n's own Teams block. Notices and approval requests keep going through Teams posts. The form says so, and an approval never uses this key.
+- **The directory comes first.** The form takes a directory's ID and no web address, so the platform calls only Microsoft's own hosts.
+- **The app.** A person registers it at Microsoft, from the steps on the form. No step of ours makes or changes one.
+- **The app's secret ends.** The form asks for the day, and the card warns 14 days before. A new secret needs no new sign-in.
+- **Read, or Read and change.** Read can't post. A workflow that posts with n8n's Teams block then can't go live, and a live one stops before it starts.
+- **The form says** it was tested against a stand-in, until a person has tried a real Microsoft.
+
 ## Who approved what, 17 Dec 2026 (ADR 0070, issue #515)
 
 An auditor wants to see who approved what without opening the app. So an Admin downloads one file.

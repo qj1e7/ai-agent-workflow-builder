@@ -10,12 +10,13 @@ import httpx
 import pytest
 
 from platform_api.db import Database
-from platform_api.orchestration import sign_ins
+from platform_api.orchestration import sign_in_atlassian
 from platform_api.orchestration.key_tests import NotPassed, TryLater
 from platform_api.orchestration.keys_in_use import KeyRefusal
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n_credentials import TEST_AGAIN
-from platform_api.orchestration.sign_ins import SignIns, Token
+from platform_api.orchestration.sign_in_provider import SIGN_IN_AGAIN, Token
+from platform_api.orchestration.sign_ins import SignIns
 from tests.fake_atlassian import ACCOUNT, API, SIGN_IN
 from tests.test_lent_tokens import lent, time_passes
 from tests.test_signing_in import OTHER, Signing, si
@@ -94,7 +95,7 @@ async def test_check_now_asks_atlassian_and_finds_a_sign_in_someone_withdrew(si:
     assert asked(si) == 1
     si.atlassian.withdrawn()
     assert (await check(si)).json()["state"] == "not_working"
-    assert await state(si) == ("not_working", sign_ins.SIGN_IN_AGAIN)
+    assert await state(si) == ("not_working", SIGN_IN_AGAIN)
 
 
 async def test_two_copies_that_need_a_new_token_at_once_ask_for_one(si: Signing):
@@ -230,7 +231,7 @@ async def test_an_ended_one_stops_runs_is_told_once_and_is_not_asked_about_each_
         await si.sk.keys.sweep()
 
     assert await si.sk.keys.over(["Confluence"]) == ("Confluence", "refused")
-    assert await copy_of(si).token(await key_of(si)) == NotPassed(sign_ins.SIGN_IN_AGAIN)
+    assert await copy_of(si).token(await key_of(si)) == NotPassed(SIGN_IN_AGAIN)
     assert asked(si) == 1
     await time_passes(si.sk.db, TEST_AGAIN)
     await si.sk.keys.sweep()
@@ -244,7 +245,7 @@ async def test_a_new_app_secret_brings_the_sign_in_back_with_nobody_signing_in(s
     si.atlassian.client_secret = "another-made-up-secret"
     await time_passes(si.sk.db, HALF_GONE)
     await si.sk.keys.sweep()
-    assert await state(si) == ("not_working", sign_ins.APP_REFUSED)
+    assert await state(si) == ("not_working", sign_in_atlassian.APP_REFUSED)
 
     await si.set_app()
     await si.sk.keys.sweep()

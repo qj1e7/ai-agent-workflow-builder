@@ -211,3 +211,7 @@ button.opt {
   padding-inline-start: var(--space-4);
   list-style: disc;
 }
+
+.notes.appSteps {
+  list-style: decimal;
+}

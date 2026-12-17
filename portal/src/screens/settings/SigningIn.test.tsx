@@ -5,9 +5,11 @@ import less from '../../../../contracts/fixtures/settings/sign-in.less.json'
 import moves from '../../../../contracts/fixtures/settings/sign-in.moves.json'
 import hidden from '../../../../contracts/fixtures/settings/system.form.confluence.json'
 import offered from '../../../../contracts/fixtures/settings/system.form.confluence-signing-in.json'
+import teams from '../../../../contracts/fixtures/settings/system.form.teams.json'
+import teamsSaved from '../../../../contracts/fixtures/settings/system.saved.teams.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
-import type { SignsInOut, SystemFormOut } from '../../api/types'
+import type { SignsInOut, SystemFormOut, SystemOut } from '../../api/types'
 import { HANDED_WORDS, ReturnView } from '../../connect/ReturnPage'
 import { SigningInView, type SignInStep } from './SigningIn'
 import type { Access } from './signIn'
@@ -18,11 +20,11 @@ const SESSION = createDevSession({ getItem: () => 'alice', setItem: () => undefi
 const noop = () => undefined
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
 
-function form(shape: unknown, signsIn: boolean, address = 'codesparks.atlassian.net'): string {
+function form(shape: unknown, signsIn: boolean, address = 'codesparks.atlassian.net', found: SystemOut | null = null): string {
   return renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
       <ApiProvider session={SESSION} platformFetch={fetch} origin="http://portal.test">
-        <SystemFormView form={shape as SystemFormOut} values={{ address }} phase="edit" problem={null} checked={null} found={null} onChange={noop} onTest={noop} onDone={noop} onCancel={noop} onBack={undefined} firstField={null} signsIn={signsIn} onSignsIn={noop} />
+        <SystemFormView form={shape as SystemFormOut} values={{ address }} phase={found ? 'pass' : 'edit'} problem={null} checked={null} found={found} onChange={noop} onTest={noop} onDone={noop} onCancel={noop} onBack={undefined} firstField={null} signsIn={signsIn} onSignsIn={noop} />
       </ApiProvider>
     </QueryClientProvider>,
   )
@@ -57,11 +59,47 @@ describe('the choice of signing in', () => {
   })
 })
 
+describe('Microsoft Teams, for n8n’s own block', () => {
+  const TENANT = '2f6b1c9e-3a47-4d0b-9f11-5c7d8e0a1b23'
+  const WAY_IN = teams.ways[0]?.signs_in as SignsInOut
+
+  it('asks for the directory, then offers the one way there is', () => {
+    const html = text(form(teams, false, ''))
+    expect(html).toContain('Directory (tenant) ID')
+    expect(html).not.toContain('Save the app')
+    const picked = form(teams, false, TENANT)
+    expect(picked).not.toContain('type="radio"')
+    expect(text(picked)).toContain('By signing in Only for n8n’s own Teams block')
+    expect(text(picked)).toContain('Notices and approval requests don’t use this.')
+    expect(text(picked)).toContain('Tested against a stand-in, not yet a real Microsoft.')
+  })
+
+  it('gives each step of the app, the address to copy, and asks when its secret ends', () => {
+    const html = form(teams, false, TENANT)
+    for (const step of WAY_IN.app_steps) expect(text(html)).toContain(step.replace('&', '&amp;'))
+    expect(html).toContain(WAY_IN.returns_to)
+    expect(text(html)).toContain('Secret end date')
+    expect(text(html)).not.toContain('Day it ends')
+    expect(text(html)).toContain('Fill in Client ID first')
+    expect(text(view({ at: 'app', busy: false }))).not.toContain('Secret end date')
+  })
+
+  it('says what workflows may do there', () => {
+    expect(text(view({ at: 'ready' }, null, WAY_IN))).toMatch(/Read Read the names of its teams and channels\. Read and change Also post in a channel\./)
+  })
+
+  it('names the directory it found, and not a site', () => {
+    const html = text(form(teams, false, TENANT, teamsSaved.system as SystemOut))
+    expect(html).toContain(`Directory (tenant) ID: ${TENANT}`)
+    expect(html).not.toContain('Site:')
+  })
+})
+
 describe('each state of a sign-in', () => {
   it('shows the exact address to copy into the app, and hides the secret', () => {
     const html = view({ at: 'app', busy: false })
     expect(html).toContain(WAY.returns_to)
-    expect(html).toMatch(/Client secret<\/label><input[^>]*type="password"/)
+    expect(html).toMatch(/Client secret[^/]*<\/span><\/label><input[^>]*type="password"/)
   })
 
   it('offers one thing to do, and says what went wrong before', () => {

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from platform_api.orchestration.n8n_credentials import Moves
-from platform_api.orchestration.system_catalogue import System
+from platform_api.orchestration.system_catalogue import System, SystemId
 
 
 class LiveUses(Protocol):
@@ -34,6 +34,7 @@ class LiveUses(Protocol):
 class AsksFirst:
     """The test passed, and nothing is saved until an Admin says yes."""
 
+    system: SystemId
     moves: Moves
     pauses: tuple[str, ...]
     """The live workflows that pause until each is deployed again."""
@@ -69,7 +70,7 @@ class Asking:
         question = _mark(self._system.id, moves, pauses)
         if self._yes is not None and hmac.compare_digest(self._yes.encode(), question.encode()):
             return True
-        self.asks = AsksFirst(moves, tuple(pauses), question)
+        self.asks = AsksFirst(self._system.id, moves, tuple(pauses), question)
         return False
 
 

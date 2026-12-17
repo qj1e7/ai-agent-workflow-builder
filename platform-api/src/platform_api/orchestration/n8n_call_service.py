@@ -44,7 +44,7 @@ from platform_api.orchestration.agents import (
 from platform_api.orchestration.cards import ReviewedCards, bind_cards, review_cards
 from platform_api.orchestration.dispatch import HeldWait, Sealer
 from platform_api.orchestration.keys_in_use import KeyRefusals
-from platform_api.orchestration.live_check_lines import changes_confluence
+from platform_api.orchestration.live_check_lines import TEAMS_SAID, changes_there
 from platform_api.orchestration.live_check_run_start import RunStartChecks, StartChecked
 from platform_api.orchestration.n8n_call_book import (
     CLAIM_LEASE,
@@ -618,12 +618,13 @@ class NodeCalls:
             case "cant_tell":
                 said = live_check_words.CANT_TELL_WHY
             case "works":
-                only_reads = not found.may_change and changes_confluence(failed.block or {})
-                said = (
-                    live_check_words.READ_ONLY_SIGN_IN
-                    if only_reads
-                    else live_check_words.SIGN_IN_WORKS
-                )
+                only_reads = not found.may_change and changes_there(failed.block or {})
+                if not only_reads:
+                    said = live_check_words.SIGN_IN_WORKS
+                elif found.system == TEAMS_SAID:
+                    said = live_check_words.TEAMS_ONLY_READS
+                else:
+                    said = live_check_words.READ_ONLY_SIGN_IN
         return said.format(system=found.system)
 
     async def retry_from(

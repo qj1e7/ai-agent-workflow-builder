@@ -119,7 +119,10 @@ class PointsTo:
             return where
         if self.account_name is None:
             return f"{where}{_AS}{self.account}"
-        id_is = "account ID" if where.endswith(f".{CONFLUENCE_CLOUD.at}") else "user key"
+        # A server a company hosts names a user by a key. Each place that signs in names an
+        # account, at a site of its provider's or a directory, which is no web address.
+        signs_in = where.endswith(f".{CONFLUENCE_CLOUD.at}") or "://" not in where
+        id_is = "account ID" if signs_in else "user key"
         return f"{where}{_AS}{self.account_name} ({id_is} {self.account})"
 
     @classmethod

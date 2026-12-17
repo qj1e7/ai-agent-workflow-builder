@@ -63,6 +63,10 @@
         "returns_to": "http://localhost:8080/connect/atlassian",
         "app_set_by": "Alice",
         "app_set_at": "2026-11-02T06:02:00Z",
+        "app_steps": [],
+        "app_secret_ends": false,
+        "reads": "Read pages and spaces.",
+        "changes": "Also add and edit pages.",
         "may_change": false
       }
     },

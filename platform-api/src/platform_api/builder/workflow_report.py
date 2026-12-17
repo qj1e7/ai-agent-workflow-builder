@@ -62,6 +62,7 @@ from platform_api.orchestration import (
     records_words,
     sites_we_set,
     some_paths_skip,
+    system_called,
     unconnected,
     write_tools_used,
     written_host,
@@ -1051,18 +1052,20 @@ def _n8n_touches(flow: Flow, name: str, told: bool, then: str) -> list[Touch]:
     on, use = row
     quoted = _quote(name)
     spec = KEY_FOR_TYPE.get(block.type)
-    system = spec.said if spec is not None else use.system
+    named = spec.said if spec is not None else use.system
+    # n8n's Teams block posts in Teams, and its key is another place than a Tell's (ADR 0071).
+    system = system_called(block.type) or named
     key = None if spec is None else spec.name
     at = _n8n_place(block, use)
     if on == "read":
         count = _count(block.parameters)
-        return [Touch("reads", system, at, quoted, _reads(system, at, count), key, count)]
+        return [Touch("reads", system, at, quoted, _reads(named, at, count), key, count)]
     where: Words = (
-        (f" in {system} ", at)
+        (f" in {named} ", at)
         if at is not None
-        else (f" in {system}",)
+        else (f" in {named}",)
         if _asked(block, use)
-        else (f" in {system}, in a place the run’s data picks",)
+        else (f" in {named}, in a place the run’s data picks",)
     )
     said = _said(flow, name, [_at(block.parameters, path) for path in use.text])
     does = "would post " if then in (HELD, HELD_FOR_A_KEY) else "posts "

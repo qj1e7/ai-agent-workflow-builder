@@ -14,6 +14,10 @@ from platform_api.orchestration.live_check_lines import (
     ADDS_AND_EDITS_PAGES,
     ANY_CUSTOM_FIELD,
     HTTP_REQUEST,
+    POSTS_IN_CHANNELS,
+    TEAMS,
+    TEAMS_DEFAULTS,
+    TEAMS_NEEDS,
     ConfluencePage,
     ConfluenceSpace,
     JiraNewTicket,
@@ -25,8 +29,9 @@ from platform_api.orchestration.live_check_lines import (
     write_lines,
 )
 from platform_api.orchestration.n8n_blocks import SERVED
+from platform_api.orchestration.node_classes import NODE_CLASSES, OnType, Operations, Resources
 from platform_api.orchestration.platform_keys import attach_keys, made_key
-from platform_api.orchestration.system_catalogue import CONFLUENCE_CLOUD
+from platform_api.orchestration.system_catalogue import CONFLUENCE_CLOUD, TEAMS_ACCOUNT
 
 JIRA = "n8n-nodes-base.jira"
 CONFLUENCE = "n8n-nodes-base.confluence"
@@ -419,6 +424,68 @@ def test_a_call_without_the_key_or_turned_off_needs_nothing_at_confluence():
     off = carrying(HTTP_REQUEST, method="POST")
     off["nodes"][0]["disabled"] = True
     assert access_needed(off) == {}
+
+
+TEAMS_SAID = "Microsoft Teams account"
+
+
+@pytest.mark.parametrize(
+    ("parameters", "needs"),
+    [
+        ({"resource": "channel", "operation": "get"}, None),
+        ({"resource": "channel", "operation": "getAll"}, None),
+        ({}, "Channel.Create"),
+        ({"resource": "channelMessage"}, POSTS_IN_CHANNELS),
+        ({"resource": "channelMessage", "operation": "create"}, POSTS_IN_CHANNELS),
+        ({"resource": "channelMessage", "operation": "getAll"}, "ChannelMessage.Read.All"),
+        ({"resource": "chatMessage", "operation": "sendAndWait"}, "ChatMessage.Send"),
+        ({"resource": "channelMessage", "operation": "={{ $json.do }}"}, POSTS_IN_CHANNELS),
+        ({"resource": "=x", "operation": "create"}, POSTS_IN_CHANNELS),
+        ({"resource": "channelMessage", "operation": "a new one"}, POSTS_IN_CHANNELS),
+    ],
+)
+def test_n8n_s_teams_block_says_the_access_it_needs(parameters: dict[str, Any], needs: str | None):
+    """A post is a notice, so no other line speaks of it, and a sign-in that only reads can't
+    make it (ADR 0071, section 6)."""
+    posting = document(block("Post", TEAMS, 2, **parameters))
+    expected = {} if needs is None else {TEAMS_SAID: frozenset({needs})}
+    assert access_needed(posting) == expected
+    said = write_lines(posting, "Task")
+    assert {line.system: needed_by(line) for line in said if needed_by(line)} == expected
+    assert [line_of(kept) for kept in lines_json(said)] == list(said)
+
+
+def test_every_operation_of_n8n_s_teams_block_has_an_answer():
+    entry = NODE_CLASSES.entry(TEAMS)
+    assert isinstance(entry, OnType)
+    classed = entry.versions["2"]
+    assert isinstance(classed, Resources)
+    named = {
+        f"{resource} {operation}"
+        for resource, operations in classed.operations.items()
+        if isinstance(operations, Operations)
+        for operation in operations.classes
+        if not operation.startswith("__")
+    }
+    assert named == set(TEAMS_NEEDS)
+    for resource, operations in classed.operations.items():
+        if isinstance(operations, Operations):
+            assert TEAMS_DEFAULTS.get(resource, "create") == operations.default
+
+
+def test_the_teams_key_goes_on_its_block_with_no_site_and_on_no_other_system_s():
+    made = {"wab-s-0123456789": made_key("teams", TEAMS_ACCOUNT.kind, True, "a-directory")}
+    named = {TEAMS_ACCOUNT.kind: {"id": "a-mock", "name": "x"}}
+    other = {**block("Call", HTTP_REQUEST, 4.2, method="POST"), "credentials": named}
+    laid = attach_keys(document(block("Post", TEAMS, 2), block("Page", CONFLUENCE), other), made)
+    post, page, call = laid["nodes"]
+    assert post["credentials"] == {
+        TEAMS_ACCOUNT.kind: {"id": "wab-s-0123456789", "name": "Microsoft Teams"}
+    }
+    assert "site" not in post["parameters"]
+    assert "credentials" not in page
+    assert call["credentials"] == post["credentials"]
+    assert access_needed({"nodes": [call]}) == {TEAMS_SAID: frozenset({POSTS_IN_CHANNELS})}
 
 
 def test_the_access_a_line_needs_is_kept_and_an_older_line_says_none():

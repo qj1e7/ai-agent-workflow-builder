@@ -14,6 +14,8 @@
   names by id, asked with Jira's System key. Its settings map to Jira's field ids.
 - n8n's Confluence block updating or appending to a page names the page by its id, and creating a
   page names its space.
+- n8n's Teams block, and any block that carries the key of a system that signs in, has a line for
+  the access it needs there (ADR 0071). Only that access is checked, so the line says Not checked.
 - Every other change of n8n's Jira or Confluence block, a write to any other system, and HTTP
   Request sending anything but a read, say Not checked. Reads and notices make no line.
 
@@ -26,14 +28,19 @@ every later check reads the set its press had (`line_of`).
 Pure."""
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, cast, get_args
 
 from platform_api.jira_format import json_list, json_object
 from platform_api.orchestration import live_check_words as words
 from platform_api.orchestration.node_classes import NODE_CLASSES, Off, OnType, Runs
-from platform_api.orchestration.system_catalogue import CATALOGUE, CONFLUENCE_CLOUD
+from platform_api.orchestration.system_catalogue import (
+    CATALOGUE,
+    CONFLUENCE_CLOUD,
+    TEAMS_ACCOUNT,
+    SystemId,
+)
 from platform_api.orchestration.workflow_check import Block, read_flow
 
 PROPOSE: Final = "CUSTOM.wabProposeChange"
@@ -101,6 +108,55 @@ CONFLUENCE_NEEDS: Final[Mapping[tuple[str, str], str]] = {
 }
 """The access Atlassian asks for each change n8n's Confluence block makes, by its docs and the
 scopes n8n's own sign-in asks for (n8n 2.42.6)."""
+TEAMS: Final = "n8n-nodes-base.microsoftTeams"
+TEAMS_BLOCKS: Final = frozenset({TEAMS, f"{TEAMS}Tool"})
+"""n8n's own Teams blocks, the one its agent uses as a tool included."""
+POSTS_IN_CHANNELS: Final = "ChannelMessage.Send"
+TEAMS_NEEDS: Final[Mapping[str, str | None]] = {
+    "channel get": None,
+    "channel getAll": None,
+    "channel create": "Channel.Create",
+    "channel deleteChannel": "Channel.Delete.All",
+    "channel update": "ChannelSettings.ReadWrite.All",
+    "channelMessage create": POSTS_IN_CHANNELS,
+    "channelMessage reply": POSTS_IN_CHANNELS,
+    "channelMessage get": "ChannelMessage.Read.All",
+    "channelMessage getAll": "ChannelMessage.Read.All",
+    "channelMessage getAllReplies": "ChannelMessage.Read.All",
+    "channelMessage softDeleteMessage": "ChannelMessage.ReadWrite",
+    "channelMessage undoSoftDeleteMessage": "ChannelMessage.ReadWrite",
+    "chat create": "Chat.Create",
+    "chat get": "Chat.ReadBasic",
+    "chat getAll": "Chat.ReadBasic",
+    "chatMember getAll": "Chat.ReadBasic",
+    "chatMember add": "ChatMember.ReadWrite",
+    "chatMember remove": "ChatMember.ReadWrite",
+    "chatMessage create": "ChatMessage.Send",
+    "chatMessage sendAndWait": "ChatMessage.Send",
+    "chatMessage get": "Chat.Read",
+    "chatMessage getAll": "Chat.Read",
+    "chatMessage softDeleteMessage": "Chat.ReadWrite",
+    "chatMessage undoSoftDeleteMessage": "Chat.ReadWrite",
+    "task get": "Tasks.Read",
+    "task getAll": "Tasks.Read",
+    "task create": "Tasks.ReadWrite",
+    "task deleteTask": "Tasks.ReadWrite",
+    "task update": "Tasks.ReadWrite",
+    "activityNotification send": "TeamsActivity.Send",
+    "onlineMeeting get": "OnlineMeetings.Read",
+    "onlineMeeting create": "OnlineMeetings.ReadWrite",
+    "onlineMeeting createOrGet": "OnlineMeetings.ReadWrite",
+    "onlineMeeting deleteMeeting": "OnlineMeetings.ReadWrite",
+    "onlineMeeting update": "OnlineMeetings.ReadWrite",
+}
+"""The least permission Microsoft's docs ask for each thing n8n's Teams block does (Microsoft Graph
+v1.0, n8n 2.42.6), or None for one that every sign-in has. Reading the names of teams and channels
+is all Read asks for (ADR 0071, section 6)."""
+TEAMS_DEFAULTS: Final[Mapping[str, str]] = {
+    "activityNotification": "send",
+    "chatMember": "getAll",
+}
+"""n8n's Teams block's operation for a resource when it leaves it out, where it isn't `create`."""
 PAGE_IN_LINK: Final = re.compile(r"/pages/(?:edit-v2/)?([0-9]{1,20})(?:[/?#]|$)")
 DIGITS: Final = re.compile(r"[0-9]{1,20}")
 SYSTEM_OF: Final[Mapping[str, str]] = {
@@ -197,15 +253,21 @@ def _named(line: WriteLine, blocks: tuple[str, ...]) -> WriteLine:
 
 
 def _lines(block: Block, issue_type: str, made: bool) -> Iterable[WriteLine]:
-    """A block's own line, and one for Confluence when it carries the sign-in's key and isn't
-    n8n's own Confluence block. That one takes the place of an own line nobody checks."""
+    """A block's own line, and one for each system that signs in whose access it needs and its own
+    line doesn't name. Those take the place of an own line nobody checks."""
     line = _line(block, issue_type, made)
-    needs = () if block.type in CONFLUENCES else tuple(sorted(_block_needs(block)))
+    needs = _block_needs(block)
+    if block.type in CONFLUENCES:
+        needs.pop(CONFLUENCE_SAID, None)
     if line is not None and not (needs and isinstance(line, NotCheckedLine)):
         yield line
-    if needs:
-        carried = _not_checked(block, "Confluence", words.MAY_CHANGE_CONFLUENCE)
-        yield replace(carried, needs=needs)
+    for system, access in needs.items():
+        yield NotCheckedLine(
+            (block.name,),
+            system,
+            _SIGNED_IN[system].carried.format(block=block.name),
+            tuple(sorted(access)),
+        )
 
 
 def _line(block: Block, issue_type: str, made: bool) -> WriteLine | None:
@@ -218,7 +280,8 @@ def _line(block: Block, issue_type: str, made: bool) -> WriteLine | None:
     if block.type in CONFLUENCES:
         line = _confluence(block)
         if isinstance(line, NotCheckedLine):
-            return replace(line, needs=tuple(sorted(_block_needs(block))))
+            needs = _block_needs(block).get(CONFLUENCE_SAID, frozenset[str]())
+            return replace(line, needs=tuple(sorted(needs)))
         return line
     if block.type == HTTP_REQUEST:
         if _call_changes(block.version, block.parameters) is False:
@@ -340,21 +403,21 @@ def _custom_fields(value: object) -> Iterable[str | None]:
 
 
 def access_needed(document: Mapping[str, Any]) -> dict[str, frozenset[str]]:
-    """The access at its provider each change of the document needs, beyond reading, by the system
-    as the workflow report names it. Confluence is the one system that signs in (ADR 0071)."""
-    nodes = (json_object(node) for node in json_list(document.get("nodes")))
-    needed = [
-        _needs(
+    """The access at its provider the document needs beyond what every sign-in has, by the system
+    as the workflow report names it, for each system that signs in (ADR 0071)."""
+    needed: dict[str, frozenset[str]] = {}
+    for node in (json_object(node) for node in json_list(document.get("nodes"))):
+        if node.get("disabled"):
+            continue
+        needs = _needs(
             str(node.get("type")),
             node.get("typeVersion"),
             json_object(node.get("parameters")),
             json_object(node.get("credentials")),
         )
-        for node in nodes
-        if not node.get("disabled")
-    ]
-    confluence = frozenset[str]().union(*needed)
-    return {"Confluence": confluence} if confluence else {}
+        for system, access in needs.items():
+            needed[system] = needed.get(system, frozenset()) | access
+    return needed
 
 
 def needed_by(line: WriteLine) -> frozenset[str]:
@@ -369,37 +432,92 @@ def needed_by(line: WriteLine) -> frozenset[str]:
             return frozenset()
 
 
-def _block_needs(block: Block) -> frozenset[str]:
+def _block_needs(block: Block) -> dict[str, frozenset[str]]:
     return _needs(block.type, block.version, block.parameters, block.credentials)
 
 
 def _needs(
     node_type: str, version: object, parameters: Mapping[str, Any], credentials: Mapping[str, Any]
-) -> frozenset[str]:
-    """What a block needs at Confluence beyond reading. Any other block than n8n's own that names
-    the sign-in's key, whatever its kind, may add or edit a page unless it shows it only reads, and
-    so may n8n's own when the run picks its change or n8n added it since. This is the one answer
-    the checks before deploy, the live check, a deploy record and Settings go by."""
-    if node_type not in CONFLUENCES:
-        if CONFLUENCE_CLOUD.kind not in credentials:
-            return frozenset()
-        if node_type in HTTP_REQUESTS and _call_changes(version, parameters) is False:
-            return frozenset()
-        return frozenset({ADDS_AND_EDITS_PAGES})
+) -> dict[str, frozenset[str]]:
+    """What a block needs at each system that signs in, beyond what every sign-in has. Any other
+    block than n8n's own for the system that names its key, whatever its kind, may change something
+    there unless it shows it only reads, and so may n8n's own when the run picks its change or n8n
+    added it since. This is the one answer the checks before deploy, the live check, a deploy
+    record and Settings go by."""
+    found: dict[str, frozenset[str]] = {}
+    for said, signed_in in _SIGNED_IN.items():
+        if node_type in signed_in.blocks:
+            access = signed_in.needs(parameters)
+        elif signed_in.kind not in credentials or (
+            node_type in HTTP_REQUESTS and _call_changes(version, parameters) is False
+        ):
+            continue
+        else:
+            access = signed_in.changes
+        if access is not None:
+            found[said] = frozenset({access})
+    return found
+
+
+def _confluence_needs(parameters: Mapping[str, Any]) -> str | None:
     resource = parameters.get("resource", "page")
     operation = parameters.get("operation", CONFLUENCE_DEFAULTS.get(str(resource)))
     if (resource, operation) in CONFLUENCE_READS:
-        return frozenset()
-    return frozenset({CONFLUENCE_NEEDS.get((str(resource), str(operation)), ADDS_AND_EDITS_PAGES)})
+        return None
+    return CONFLUENCE_NEEDS.get((str(resource), str(operation)), ADDS_AND_EDITS_PAGES)
 
 
-def changes_confluence(block: Mapping[str, Any]) -> bool | None:
-    """Whether a block that called Confluence changes something as it is written: n8n's own by its
-    operation, and HTTP Request by its method. None for any other block, or when the run picks
-    what it does."""
+def _teams_needs(parameters: Mapping[str, Any]) -> str | None:
+    resource = str(parameters.get("resource", "channel"))
+    operation = parameters.get("operation", TEAMS_DEFAULTS.get(resource, "create"))
+    return TEAMS_NEEDS.get(f"{resource} {operation}", POSTS_IN_CHANNELS)
+
+
+@dataclass(frozen=True)
+class _SignedIn:
+    """What the live check knows of a system that signs in."""
+
+    kind: str
+    """The credential type of the key n8n is lent."""
+    blocks: frozenset[str]
+    """n8n's own blocks for it."""
+    needs: Callable[[Mapping[str, Any]], str | None]
+    """The access one of those blocks needs, or None for what every sign-in has."""
+    changes: str
+    """What Read and change adds, which any other block with the key may use."""
+    carried: str
+    """The words for a block whose access alone is checked."""
+
+
+def _said(system: SystemId) -> str:
+    return CATALOGUE[system].said
+
+
+CONFLUENCE_SAID: Final = _said("confluence")
+TEAMS_SAID: Final = _said("teams")
+_SIGNED_IN: Final[Mapping[str, _SignedIn]] = {
+    CONFLUENCE_SAID: _SignedIn(
+        CONFLUENCE_CLOUD.kind,
+        CONFLUENCES,
+        _confluence_needs,
+        ADDS_AND_EDITS_PAGES,
+        words.MAY_CHANGE_CONFLUENCE,
+    ),
+    TEAMS_SAID: _SignedIn(
+        TEAMS_ACCOUNT.kind, TEAMS_BLOCKS, _teams_needs, POSTS_IN_CHANNELS, words.USES_TEAMS
+    ),
+}
+
+
+def changes_there(block: Mapping[str, Any]) -> bool | None:
+    """Whether a block that called a system that signs in changes something as it is written: n8n's
+    own by its operation, and HTTP Request by its method. None for any other block, or when the
+    run picks what it does."""
     parameters = json_object(block.get("parameters"))
     if block.get("type") in HTTP_REQUESTS:
         return _call_changes(block.get("typeVersion"), parameters)
+    if block.get("type") in TEAMS_BLOCKS:
+        return _teams_needs(parameters) == POSTS_IN_CHANNELS
     if block.get("type") not in CONFLUENCES:
         return None
     resource = parameters.get("resource", "page")

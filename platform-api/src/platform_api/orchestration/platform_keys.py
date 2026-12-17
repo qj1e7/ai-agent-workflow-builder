@@ -21,6 +21,7 @@ from platform_api.orchestration.signed_in_sites import site_by_us, site_set
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     CONFLUENCE_CLOUD,
+    TEAMS_ACCOUNT,
     Form,
     SystemId,
     kept_from,
@@ -65,7 +66,9 @@ def made_key(system: str, kind: str, bound: bool, site: str | None = None) -> Ma
     found = CATALOGUE.get(cast(Any, system))
     blocks = frozenset(() if found is None else found.blocks)
     shared = found is not None and isinstance(found.setup, Form) and found.setup.shared
-    return MadeKey(kind, name_in_n8n(system), blocks, bound, shared, site)
+    signs_in = None if found is None else sign_in_of(found)
+    has_sites = signs_in is not None and signs_in.at is not None
+    return MadeKey(kind, name_in_n8n(system), blocks, bound, shared, site if has_sites else None)
 
 
 @dataclass(frozen=True)
@@ -173,10 +176,16 @@ _BY_SYSTEM: Final[Mapping[str, Picks]] = {
 }
 
 
-_BY_SIGN_IN: Final[Mapping[str, Picks]] = dict.fromkeys(
-    ("n8n-nodes-base.confluence", "n8n-nodes-base.confluenceTool"),
-    Picks("authentication", None, {CONFLUENCE_CLOUD.kind: "cloudOAuth2"}),
-)
+_BY_SIGN_IN: Final[Mapping[str, Picks]] = {
+    **dict.fromkeys(
+        ("n8n-nodes-base.confluence", "n8n-nodes-base.confluenceTool"),
+        Picks("authentication", None, {CONFLUENCE_CLOUD.kind: "cloudOAuth2"}),
+    ),
+    **dict.fromkeys(
+        ("n8n-nodes-base.microsoftTeams", "n8n-nodes-base.microsoftTeamsTool"),
+        Picks("authentication", TEAMS_ACCOUNT.kind, {TEAMS_ACCOUNT.kind: TEAMS_ACCOUNT.kind}),
+    ),
+}
 """n8n's own blocks that use the key a sign-in lends their system (ADR 0071)."""
 
 

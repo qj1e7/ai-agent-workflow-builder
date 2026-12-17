@@ -10,6 +10,7 @@
       "state_words": null,
       "key_ends": null,
       "key_ends_on": null,
+      "key_ends_with_app": false,
       "key_ends_soon": false,
       "tested_at": "2026-12-03T02:07:00Z",
       "added_by": null,
@@ -37,6 +38,7 @@
       "state_words": "Slack knows this token. What it may do, such as post in a channel, wasn\u2019t checked.",
       "key_ends": null,
       "key_ends_on": null,
+      "key_ends_with_app": false,
       "key_ends_soon": false,
       "tested_at": "2026-12-03T02:07:00Z",
       "added_by": null,
@@ -62,6 +64,7 @@
       "state_words": null,
       "key_ends": null,
       "key_ends_on": null,
+      "key_ends_with_app": false,
       "key_ends_soon": false,
       "tested_at": "2026-12-03T02:07:00Z",
       "added_by": "alice",
@@ -85,6 +88,7 @@
       "state_words": "The check only reads, so it can\u2019t say if this key may also make changes.",
       "key_ends": null,
       "key_ends_on": null,
+      "key_ends_with_app": false,
       "key_ends_soon": false,
       "tested_at": "2026-12-03T02:07:00Z",
       "added_by": "alice",
@@ -116,7 +120,7 @@
       "system": "teams",
       "name": "Microsoft Teams",
       "added": false,
-      "needs_setup": "Signing in to Microsoft needs an app the platform doesn\u2019t have yet."
+      "needs_setup": null
     },
     {
       "system": "slack",

@@ -85,18 +85,14 @@ from platform_api.orchestration.n8n import LentToken, N8nCredential, N8nError, p
 from platform_api.orchestration.people import DEPLOY
 from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.platform_keys import MadeKey, made_key, name_in_n8n
-from platform_api.orchestration.sign_ins import (
-    CHANGES,
+from platform_api.orchestration.sign_in_provider import (
     Found,
+    PersonSignIn,
     ServiceAccount,
-    SignedIn,
-    SignIns,
     Token,
     Way,
-    can,
-    changes_in,
-    way_of,
 )
+from platform_api.orchestration.sign_ins import SignedIn, SignIns, app_kept, signing_in_at
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     host_in,
@@ -681,14 +677,15 @@ class PlatformKeys:
         self, signing: SigningIn, who: ServiceAccount, may_move: MayMove | None = None
     ) -> Put:
         """A service account for a system that signs in, tested first, with nothing kept until it
-        passes. Atlassian is asked before the key lock is taken, so a slow answer keeps no other
+        passes. The provider is asked before the key lock is taken, so a slow answer keeps no other
         key work waiting."""
         if self._api is None or self._vault is None:
             return Put(CANT_KEEP_SIGN_IN)
-        signed = await self._sign_ins.connect(who, signing.address)
+        provider = signing_in_at(signing.system)
+        signed = await self._sign_ins.connect(provider, who, signing.address)
         if not isinstance(signed, SignedIn):
             if isinstance(signed, NotPassed):
-                await self.sign_in_refused(signing, sign_ins.BY_SERVICE_ACCOUNT)
+                await self.sign_in_refused(signing, provider.way_of(who))
             return Put(signed)
         kept = await self.keep_signed_in(signing, signed, may_move)
         assert kept is not None
@@ -734,7 +731,11 @@ class PlatformKeys:
         except (N8nError, httpx.HTTPError) as error:
             log.warning("n8n kept %s's key from before: %s", signing.name, answered(error))
             return TryLater(NOTHING_CHANGED)
-        log.info("an Admin connected %s %s", signing.name, way_of(signed.who).said)
+        log.info(
+            "an Admin connected %s %s",
+            signing.name,
+            signing_in_at(signing.system).way_of(signed.who).said,
+        )
         return Passed(signed.found.words, signed.found.account)
 
     async def _take_out(self, held: _Held, system: str) -> str | None:
@@ -772,6 +773,8 @@ class PlatformKeys:
         agreed: Moves | None,
         use_up: UseUp | None,
     ) -> str | Moves | None:
+        assert self._vault is not None
+        provider = signing_in_at(signing.system)
         async with held.transaction() as uow:
             row = await (
                 await uow.conn.execute(
@@ -799,7 +802,7 @@ class PlatformKeys:
             now = PointsTo(signing.address, whose.id, whose.name)
             was = None
             if row is not None:
-                was = WasUsed(_points_to(row), changes_in(row["scopes"] or ()))
+                was = WasUsed(_points_to(row), provider.changes_in(row["scopes"] or ()))
             moves = Moves(was, now, signed.found.scopes)
             same = was is not None and was.points == now and not moves.less
             # The token of another account, or of more access, goes with its key, so n8n never
@@ -809,6 +812,9 @@ class PlatformKeys:
                 return moves
             if use_up is not None and not await use_up(uow):
                 return None
+            # A person's sign-in works only as long as the secret of the app it went through.
+            by_person = isinstance(signed.who, PersonSignIn)
+            app = await app_kept(uow, self._vault, provider.id) if by_person else None
             keeping = _Keeping(
                 "sign_in",
                 signing.kind,
@@ -825,10 +831,13 @@ class PlatformKeys:
                 (row["n8n_created_at"], row["n8n_updated_at"])
                 if row is not None and lent
                 else (None, None),
+                ends=None if app is None else app.ends,
             )
             await _keep(uow, key, signing.system, keeping)
             await self._sign_ins.keep(uow, key, signed)
-            access = signed_in_to(way_of(signed.who).said, can(signed.found.scopes))
+            access = signed_in_to(
+                provider.way_of(signed.who).said, provider.can(signed.found.scopes)
+            )
             if row is None:
                 line = systems_line(
                     LineKind.SIGN_IN_ADDED, system=signing.name, now=now.words, access=access
@@ -841,7 +850,8 @@ class PlatformKeys:
                     had=""
                     if row["scopes"] is None
                     else signed_in_to(
-                        self._sign_ins.way_kept(row["signs_in_with"]).said, can(row["scopes"])
+                        provider.way_of(self._sign_ins.who_kept(row["signs_in_with"])).said,
+                        provider.can(row["scopes"]),
                     ),
                     now=now.words,
                     access=access,
@@ -887,7 +897,10 @@ class PlatformKeys:
             return TryLater(NOTHING_CHANGED)
         found = (
             await self._sign_ins.test(
-                token, row["address"], self._sign_ins.who_kept(row["signs_in_with"])
+                signing_in_at(row["system"]),
+                token,
+                row["address"],
+                self._sign_ins.who_kept(row["signs_in_with"]),
             )
             if isinstance(token, Token)
             else token
@@ -937,7 +950,9 @@ class PlatformKeys:
                     LineKind.SIGN_IN_ENDED,
                     system=name_in_n8n(row["system"]),
                     now=_points_to(row).words,
-                    way=self._sign_ins.way_kept(row["signs_in_with"]).said,
+                    way=signing_in_at(row["system"])
+                    .way_of(self._sign_ins.who_kept(row["signs_in_with"]))
+                    .said,
                 )
                 await _history.record_systems_change(uow, DEPLOY, line, changed_by_real=None)
         return tested
@@ -1229,7 +1244,9 @@ class PlatformKeys:
                 token = await self._sign_ins.kept(row["id"])
                 if token is None:
                     return KeyRefusal(system, "cant_tell")
-                return KeyRefusal(system, "works", may_change=CHANGES in token.scopes)
+                return KeyRefusal(
+                    system, "works", may_change=signing_in_at(row["system"]).changes in token.scopes
+                )
             case _:
                 return KeyRefusal(system, "cant_tell")
 

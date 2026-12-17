@@ -19999,6 +19999,35 @@
             "maxLength": 4000,
             "title": "Client Secret",
             "type": "string"
+          },
+          "secret_ends": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the Admin said about the day the secret ends, where the form asks.",
+            "title": "Secret Ends"
+          },
+          "secret_ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That day, when they gave one.",
+            "title": "Secret Ends On"
           }
         },
         "required": [
@@ -20031,6 +20060,11 @@
       "SignsInOut": {
         "additionalProperties": false,
         "properties": {
+          "app_secret_ends": {
+            "description": "The app's secret ends on a day there, so the form asks for it.",
+            "title": "App Secret Ends",
+            "type": "boolean"
+          },
           "app_set_at": {
             "anyOf": [
               {
@@ -20055,8 +20089,21 @@
             "description": "Who set up the app here, or null before anyone.",
             "title": "App Set By"
           },
+          "app_steps": {
+            "description": "How a person registers that app at the provider, one step each. Empty where one line says it.",
+            "items": {
+              "type": "string"
+            },
+            "title": "App Steps",
+            "type": "array"
+          },
+          "changes": {
+            "description": "What Read and change adds.",
+            "title": "Changes",
+            "type": "string"
+          },
           "may_change": {
-            "description": "The sign-in in use may change pages, so the form starts at Read and change. It starts at Read otherwise.",
+            "description": "The sign-in in use may change something, so the form starts at Read and change. It starts at Read otherwise.",
             "title": "May Change",
             "type": "boolean"
           },
@@ -20066,6 +20113,11 @@
           },
           "provider": {
             "title": "Provider",
+            "type": "string"
+          },
+          "reads": {
+            "description": "What workflows may do with Read.",
+            "title": "Reads",
             "type": "string"
           },
           "returns_to": {
@@ -20080,6 +20132,10 @@
           "returns_to",
           "app_set_by",
           "app_set_at",
+          "app_steps",
+          "app_secret_ends",
+          "reads",
+          "changes",
           "may_change"
         ],
         "title": "SignsInOut",
@@ -20403,7 +20459,7 @@
             "type": "string"
           },
           "address": {
-            "description": "The site to use, as the Admin typed it.",
+            "description": "The site or the directory to use, as the Admin typed it.",
             "maxLength": 2000,
             "title": "Address",
             "type": "string"
@@ -21368,6 +21424,11 @@
             "title": "Key Ends Soon",
             "type": "boolean"
           },
+          "key_ends_with_app": {
+            "description": "It is the secret of the app at the provider that ends then, and no token.",
+            "title": "Key Ends With App",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -21468,6 +21529,7 @@
           "state_words",
           "key_ends",
           "key_ends_on",
+          "key_ends_with_app",
           "key_ends_soon",
           "tested_at",
           "added_by",

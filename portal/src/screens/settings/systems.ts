@@ -113,16 +113,20 @@ export const TELL_SYSTEMS: ReadonlySet<string> = new Set(['Teams', 'email', 'Tea
 export const renewedWords = (by: string, at: string, now: Date, system = ''): string =>
   `${TELL_SYSTEMS.has(system) ? 'Teams address' : 'Key'} renewed by ${by}, ${sketchWhen(at, now)}.`
 
-/** What the card says about the end of a token, as an Admin gave it. The platform says when it is soon, as Home's row does. Null where nobody was asked. */
-export function tokenEndWords(system: Pick<SystemOut, 'key_ends' | 'key_ends_on' | 'key_ends_soon'>, now: Date): string | null {
-  if (system.key_ends === 'never') return 'The token has no end date.'
-  if (system.key_ends === 'unknown') return 'Nobody said when the token ends, so no warning comes first.'
+/**
+ * What the card says about the day a token ends, or the secret of the app behind a sign-in, as an Admin gave it. The platform says when it is soon, as Home's
+ * row does. Null where nobody was asked.
+ */
+export function tokenEndWords(system: Pick<SystemOut, 'key_ends' | 'key_ends_on' | 'key_ends_soon' | 'key_ends_with_app'>, now: Date): string | null {
+  const what = system.key_ends_with_app ? 'app’s secret' : 'token'
+  if (system.key_ends === 'never') return `The ${what} has no end date.`
+  if (system.key_ends === 'unknown') return `Nobody said when the ${what} ends, so no warning comes first.`
   if (!system.key_ends_on) return null
   const noon = `${system.key_ends_on}T12:00:00Z`
   const day = lineWhen(noon, now)
-  if (day.startsWith('Today')) return 'The token ends today. Add a new one now.'
-  if (new Date(noon) < now) return `The token’s end date was ${day}. Add a new one now.`
-  return system.key_ends_soon ? `The token ends on ${day}. Add a new one before then.` : `The token ends on ${day}.`
+  if (day.startsWith('Today')) return `The ${what} ends today. Add a new one now.`
+  if (new Date(noon) < now) return `The ${what}’s end date was ${day}. Add a new one now.`
+  return system.key_ends_soon ? `The ${what} ends on ${day}. Add a new one before then.` : `The ${what} ends on ${day}.`
 }
 
 /** Where a system's key points, then who it signs in as. */
@@ -215,6 +219,12 @@ export const askedFields = (form: SystemFormOut, values: FieldValues): readonly 
 export function nextMissing(form: SystemFormOut, values: FieldValues): FieldOut | undefined {
   const missing = firstMissing(askedFields(form, values), values)
   return missing ?? (form.ways.length > 0 && wayOf(form, values) === null ? form.fields[0] : undefined)
+}
+
+/** Where the key works, by the name the form gave it. An address is a site. */
+export const wherePointed = (form: Pick<SystemFormOut, 'fields'>, at: string | null): string => {
+  const label = form.fields[0]?.label
+  return `${label === undefined || label === 'Web address' ? 'Site' : label}: ${at ?? ''}`
 }
 
 export const whereWords = (name: string): string => `Where is your ${name}?`

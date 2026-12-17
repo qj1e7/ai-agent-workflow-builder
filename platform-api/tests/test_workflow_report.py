@@ -1017,15 +1017,21 @@ def test_a_system_an_admin_can_add_says_so_and_one_nobody_can_says_that() -> Non
     assert takes["Post summary"] == (
         "An Admin adds Slack on Settings, Systems. No approval clears it."
     )
-    teams = react()
-    node(teams, "Tell #releases").update(
-        type="n8n-nodes-base.microsoftTeams",
-        typeVersion=2,
-        parameters={"resource": "channelMessage"},
-        credentials={},
+
+    def takes_for(system: str, **parameters: Any) -> str | None:
+        document = react()
+        node(document, "Tell #releases").update(
+            type=f"n8n-nodes-base.{system}", typeVersion=2, parameters=parameters, credentials={}
+        )
+        [flag] = [f for f in report_of(document).flags if f.rule == "no_platform_key"]
+        return flag.takes
+
+    assert takes_for("microsoftTeams", resource="channelMessage") == (
+        "An Admin adds Microsoft Teams on Settings, Systems. No approval clears it."
     )
-    [flag] = [f for f in report_of(teams).flags if f.rule == "no_platform_key"]
-    assert flag.takes == "Nobody can clear it in the app. The platform itself would have to change."
+    assert takes_for("salesforce") == (
+        "Nobody can clear it in the app. The platform itself would have to change."
+    )
 
 
 def with_steps(*steps: tuple[str, str, dict[str, Any]]) -> dict[str, Any]:
@@ -1114,7 +1120,12 @@ def test_a_block_for_a_system_the_platform_has_no_key_for_still_says_where_it_po
     )
     report = report_of(document)
     [post] = [t for t in report.touches if t.action == "posts"]
-    assert (post.system, post.place, post.key) == ("Teams", Quoted("T1, C1"), None)
+    assert (post.system, post.place, post.key) == (
+        "Microsoft Teams account",
+        Quoted("T1, C1"),
+        None,
+    )
+    assert "in Teams" in text(post.phrase), "only the record's own name tells it from a Tell's"
     assert [f.rule for f in report.flags] == ["no_platform_key"]
 
 
