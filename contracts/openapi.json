@@ -13834,7 +13834,7 @@
             "title": "Less"
           },
           "pauses": {
-            "description": "The live workflows a yes pauses until each is deployed again.",
+            "description": "The live workflows that pause until deployed again, if the Admin agrees.",
             "items": {
               "type": "string"
             },
@@ -21244,7 +21244,7 @@
                 "type": "null"
               }
             ],
-            "description": "The Admin's yes to the question the last save asked, as that answer gave it. It answers no other question.",
+            "description": "What the last save gave back with its question, sent when the Admin agrees. It answers no other question.",
             "title": "Yes"
           }
         },
