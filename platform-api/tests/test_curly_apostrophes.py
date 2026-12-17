@@ -67,7 +67,6 @@ STAYS_STRAIGHT: dict[str, str] = {
     "contracts/drafted_stories.py::N8N_SAYS": N8N_SAID,
     "contracts/n8n_access_stories.py::SET_UP_BEFORE": JSON_TEXT,
     "contracts/planner_stories.py::CLASH_ROWS": TYPED_TITLE,
-    "contracts/stories.py::APPROVAL_NOTICE": TYPED_TITLE,
     "key_shapes.py::RUNTIME_KEY_SHAPES": REGEX,
     "n8n_catalogue.py::dump": JSON_TEXT,
     "orchestration/ask_number.py::_QUOTED": REGEX,
