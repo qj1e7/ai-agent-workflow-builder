@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, TypeAdapter, model_validator
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.decision_card import DecisionCard
 from platform_api.monitoring import CanRetry, what_happened
 from platform_api.orchestration.approvals import (
     ApprovalRequest,
@@ -62,6 +63,7 @@ from platform_api.orchestration.stop_cards import FixOffers
 from platform_api.orchestration.teams import AdaptiveCard, TeamsStub
 from platform_api.orchestration.write_actions import Proposal
 from platform_api.shared import (
+    ASK_WHO_RUNS_IT,
     ApprovalId,
     Digest,
     N8nExecutionId,
@@ -436,6 +438,10 @@ class ApprovalView(WireModel):
         description="Why the step asked, when it asks only above a number of records (ADR 0070, "
         "section 5). Null for a step that asks every time.",
     )
+    card: DecisionCard = Field(
+        description="What the request says, in the lines every place draws (ADR 0075). It "
+        "decides nothing, and the digest above is still what a decision names."
+    )
 
 
 class DecisionIn(WireIn):
@@ -682,7 +688,9 @@ REFUSAL_MESSAGES: dict[Refusal, str] = {
     ),
     Refusal.NOT_ELIGIBLE: "You are not one of the people who can decide this step.",
     Refusal.STALE_DIGEST: "The proposal changed since you saw it. Reload the page and look again.",
-    Refusal.INVALID_DECISIONS: "The recorded decisions are inconsistent. Ask a maintainer.",
+    Refusal.INVALID_DECISIONS: (
+        f"The answers on record don’t add up, so nobody can decide this. {ASK_WHO_RUNS_IT}"
+    ),
 }
 
 
@@ -828,6 +836,7 @@ async def get_approval(
         ],
         expires_at=detail.request.expires_at,
         counted=None if (counted := detail.asked.counted) is None else step_count_view(counted),
+        card=detail.card,
     )
 
 

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from datetime import time as clock_time
 from enum import Enum
-from typing import Literal, NewType
+from typing import Final, Literal, NewType
 from zoneinfo import ZoneInfo
 
 RunId = NewType("RunId", str)
@@ -44,6 +44,9 @@ def day_start(day: date, zone: ZoneInfo) -> datetime:
     return datetime.combine(day, clock_time(), zone)
 
 
+ASK_WHO_RUNS_IT: Final = "Ask an Admin to contact whoever runs the platform."
+"""For a fault no Admin can fix in the app: a template in git, a record, a deployment setting."""
+
 WRITE_STOP_ADVICE = (
     "Check whether the approved change was made, for example a Jira ticket with this run’s "
     "label. If it was, the work is done and no new run is needed. If it wasn’t, report it to "
@@ -72,6 +75,95 @@ FINISHED_WITHOUT_THE_CHANGE = (
 """Why a run that waited for its change ended: n8n's execution finished, so the change can't
 come, and a retry can't run an execution n8n finished (walk 4, minor 4). A run waits so with an
 approval or without one, so the words name none (the Fable review of walk 4's fixes, minor 6)."""
+
+
+def sentence(text: str) -> str:
+    """text with one closing full stop. A model's summary often brings its own."""
+    return text if text.endswith((".", "!", "?", "…")) else f"{text}."
+
+
+_ADDRESS = re.compile(r"[a-z0-9+.-]{0,20}(?::|\[:\])//", re.IGNORECASE | re.ASCII)
+"""Where an address starts, also as a Teams card breaks it (`teams.inert`)."""
+_USER = re.compile(r"[^\s/\\?#]*@")
+"""What comes before the last @ is a user, never the host."""
+_HOST = re.compile(
+    r"(?:(?:[a-z0-9-]|\.|\[\.\])+|\[(?:[0-9a-f:]|\.|\[\.\]){2,}\])(?::[0-9]{1,5})?(?=[/?#\s]|$)",
+    re.IGNORECASE | re.ASCII,
+)
+"""A host whose end is certain. After any other character it goes on, or names no one place: n8n
+would call api.github.com;attacker.example as one host."""
+_TOKEN = re.compile(r"\S*")
+LEFT_OUT: Final = "(address left out)…"
+
+
+def _host_end(text: str, start: int) -> int:
+    """Where the host ends of the address whose scheme ends at `start`. An address no reader can be
+    sure of ends at the next white space."""
+    user = _USER.match(text, start)
+    found = _HOST.match(text, user.end() if user else start) or _TOKEN.match(text, start)
+    assert found is not None
+    return found.end()
+
+
+def shortened(text: str, limit: int) -> str:
+    """text in at most `limit` characters, ending in "…" when it was cut. A cut never ends inside a
+    host or just after one, since the start of a host names another place: only the end of
+    api.github.com.attacker.example says whose it is. Such an address is left out, and the text
+    says so. A long user before an @ is left out first, to keep the host."""
+    if len(text) <= limit:
+        return text
+    kept = len(text[: limit - 1].rstrip())
+    hosts: list[tuple[int, int]] = []
+    for address in _ADDRESS.finditer(text):
+        start, after = address.span()
+        if start >= kept:
+            break
+        end = _host_end(text, after)
+        hosts.append((start, end))
+        user = _USER.match(text, after)
+        host = _HOST.match(text, user.end()) if user else None
+        if end >= kept and host is not None and not any(start < past for _, past in hosts[:-1]):
+            rest = f"{text[end]}…" if end < len(text) else ""
+            real = f"{text[:start]}{address[0]}…@{host[0]}{rest}"
+            if len(real) <= limit and not rest[:1].isspace():
+                return real
+    stem = text[:kept]
+    for start, end in reversed(hosts):
+        if start < len(stem) <= end:
+            stem = text[:start].rstrip()
+    if len(stem) == kept:
+        return stem if stem.endswith("…") else f"{stem}…"
+    if not stem:
+        return LEFT_OUT if len(LEFT_OUT) <= limit else "…"
+    room = limit - len(LEFT_OUT) - 1
+    return f"{shortened(stem, room)} {LEFT_OUT}" if room > 0 else f"{stem}…"
+
+
+def shortened_apart(text: str, each: int, room: int | None = None) -> str:
+    """text with each address, and each stretch between two, cut alone at `each` characters, so a
+    long name never hides the address after it. The whole is then cut at `room`, if there is one.
+    An address gets twice as much, as breaking its dots for Teams makes it longer."""
+    said, at = "", 0
+    for address in _ADDRESS.finditer(text):
+        start = address.start()
+        if start < at:
+            continue  # It is inside the one before it.
+        token = _TOKEN.match(text, start)
+        assert token is not None
+        between = shortened(text[at:start], each)
+        if between != text[at:start]:
+            between += " "
+        said += between + shortened(token[0], 2 * each)
+        at = token.end()
+    said += shortened(text[at:], each)
+    return said if room is None else shortened(said, room)
+
+
+def listed(items: Sequence[str]) -> str:
+    """Items as English reads them: "a", "a and b", "a, b and c"."""
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def would_run_for_real(blocks: list[str]) -> str:
@@ -115,11 +207,14 @@ UNKNOWN_PUBLISHER_WORDS = "Published by someone we don’t know."
 stops the run as it starts. None is about a write. A version no deploy record counts for, and
 no deploy is testing, isn't deployed, which says nothing about the checker's grade."""
 DELETED_BEFORE_WORDS = "This workflow was deleted. Nothing was written."
-CANNOT_SEAL = (
+CANNOT_SEAL = "The platform isn’t fully set up, so it can’t ask an Approver."
+"""Why a run stops at its Ask an Approver, before it asks anyone and before any write. The platform
+has no settings key, so it can't keep the address n8n goes on from safe."""
+OLD_CANNOT_SEAL = (
     "This platform cannot keep n8n’s resume address safe, because SETTINGS_ENCRYPTION_KEY is not "
     "set."
 )
-"""Why a run stops at its Ask an Approver, before it asks anyone and before any write."""
+"""The words runs stopped with before 17 Dec 2026, which the AI troubleshooter still reads."""
 BEFORE_WRITE_STOP_ADVICE = "Start a new run."
 """What to do after a stop before the write step that retrying cannot fix: nothing was written."""
 

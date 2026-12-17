@@ -55,6 +55,7 @@ These come from our October feasibility test and from ADR 0061. ADR 0061 made th
 - Only a deployed version runs in the platform's n8n. A version is deployed when its run digest matches a deploy record of its workflow, and each system that record names keeps its address and account. The drift check turns off any other.
 - The safety checker explains what a workflow reads, changes and risks. It refuses only what would open the platform or can't run as written, as ADR 0061, section 5, lists it. Among them are a block n8n never loads, a held block, one of our steps set to go on past a stop, an address of the platform's own services, and a value shaped like a key.
 - An Approver never approves their own work, a deploy included, except as section 5 of ADR 0069 allows on a test environment. A run waits for Approvers only at an Ask an Approver step the workflow has, such as the access review's two Approvers, one after the other. The step may ask only above a set number of records, which our API counts (ADR 0070).
+- A request that nobody answers expires, and never approves itself (ADR 0024). While it waits, its Approvers are reminded twice at most for each step, with the backup Approvers an Admin marked. A reminder or a backup changes nothing about who may decide. When too few people may decide it, the Admins are told (ADR 0076).
 - Approval tokens key off our own request ID, never n8n's execution ID.
 - n8n error workflows must be active, or n8n skips them.
 - Wait a short delay before a retry.

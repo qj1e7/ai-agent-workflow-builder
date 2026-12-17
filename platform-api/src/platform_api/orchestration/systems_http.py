@@ -31,6 +31,7 @@ from platform_api.orchestration.system_keys import (
     SystemKeys,
     SystemRow,
 )
+from platform_api.request_cause import not_set_up
 from platform_api.shared import UserId, may_change_settings
 from platform_api.wire import WireIn, WireModel, error_response
 
@@ -188,7 +189,7 @@ class SavedOut(WireModel):
 def current_system_keys(request: Request) -> SystemKeys:
     keys: SystemKeys | None = getattr(request.app.state, "system_keys", None)
     if keys is None:
-        raise HTTPException(status_code=503, detail=NOT_CONNECTED)
+        raise HTTPException(status_code=503, detail=not_set_up(NOT_CONNECTED))
     return keys
 
 

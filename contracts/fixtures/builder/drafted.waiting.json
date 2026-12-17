@@ -672,7 +672,8 @@
     "decided_by": null,
     "decided_at": null,
     "reason": null,
-    "posted": "sent"
+    "posted": "sent",
+    "reminded": []
   },
   "deploy": {
     "deploy_id": "dep_01JDRAFTRELEASE",

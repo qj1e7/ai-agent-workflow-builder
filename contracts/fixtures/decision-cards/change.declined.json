@@ -1,0 +1,287 @@
+{
+  "title": [
+    {
+      "text": "Deploy to live: ",
+      "ours": true
+    },
+    {
+      "text": "a change to Release check",
+      "ours": false
+    }
+  ],
+  "state": "declined",
+  "tag": "Declined",
+  "rows": [
+    {
+      "about": "asked_by",
+      "label": "Asked by",
+      "lines": [
+        [
+          {
+            "text": "Carol",
+            "ours": false
+          },
+          {
+            "text": " asked on Monday 14 Dec at 10:00.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Carol",
+            "ours": false
+          },
+          {
+            "text": " made the change in n8n.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "It is ",
+            "ours": true
+          },
+          {
+            "text": "Carol",
+            "ours": false
+          },
+          {
+            "text": "\u2019s workflow.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Carol",
+            "ours": false
+          },
+          {
+            "text": " can\u2019t decide, because it is their own work.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "When",
+      "lines": [
+        [
+          {
+            "text": "Every Monday at 17:00",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "Does",
+      "lines": [
+        [
+          {
+            "text": "Reads releases of GitHub repo ",
+            "ours": true
+          },
+          {
+            "text": "langchain-ai/langgraph",
+            "ours": false
+          },
+          {
+            "text": ".",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "Changes",
+      "lines": [
+        [
+          {
+            "text": "Can create Jira tickets in ",
+            "ours": true
+          },
+          {
+            "text": "MOCK",
+            "ours": false
+          },
+          {
+            "text": ", each after approval. Nothing else.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "Systems",
+      "lines": [
+        [
+          {
+            "text": "GitHub",
+            "ours": false
+          },
+          {
+            "text": ": ",
+            "ours": true
+          },
+          {
+            "text": "https://api.github.com",
+            "ours": false
+          },
+          {
+            "text": ", account not recorded.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Jira",
+            "ours": false
+          },
+          {
+            "text": ": ",
+            "ours": true
+          },
+          {
+            "text": "https://acme.atlassian.net",
+            "ours": false
+          },
+          {
+            "text": " as ",
+            "ours": true
+          },
+          {
+            "text": "ops@acme.test",
+            "ours": false
+          },
+          {
+            "text": ".",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "changed",
+      "label": "What changed",
+      "lines": [
+        [
+          {
+            "text": "No version of this workflow was approved before, so read all of it.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Version 1 went live without an Approver. 1 difference from version 1 is on the page.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "risk",
+      "label": "Risk",
+      "lines": [
+        [
+          {
+            "text": "Normal risk.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "\u201c",
+            "ours": true
+          },
+          {
+            "text": "Create ticket",
+            "ours": false
+          },
+          {
+            "text": "\u201d changes something.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "records",
+      "label": "Records",
+      "lines": [
+        [
+          {
+            "text": "Every run asks 1 Approver, whatever the number.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "who_decides",
+      "label": "Who decides",
+      "lines": [
+        [
+          {
+            "text": "Nothing goes live until an Approver approves it.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Any Approver who is not part of this workflow.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "until",
+      "label": "Until",
+      "lines": [
+        [
+          {
+            "text": "Wednesday 16 Dec at 10:00.",
+            "ours": true
+          }
+        ]
+      ]
+    }
+  ],
+  "ai_summary": null,
+  "stands": [
+    {
+      "text": "Declined by ",
+      "ours": true
+    },
+    {
+      "text": "Bob",
+      "ours": false
+    },
+    {
+      "text": " at 10:12: ",
+      "ours": true
+    },
+    {
+      "text": "Wrong project or channel.",
+      "ours": false
+    },
+    {
+      "text": " Nothing went live.",
+      "ours": true
+    }
+  ],
+  "late_press": [
+    {
+      "text": "Bob",
+      "ours": false
+    },
+    {
+      "text": " declined this at 10:12. Your press changed nothing.",
+      "ours": true
+    }
+  ]
+}

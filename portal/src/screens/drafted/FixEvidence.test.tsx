@@ -6,7 +6,7 @@ import bobSetUp from '../../../../contracts/fixtures/builder/deploy-approval.bob
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { DeployApprovalView } from '../../api/types'
-import { DeployApproval, deployApprovalPill } from './DeployApprovalPage'
+import { DeployApproval } from './DeployApprovalPage'
 
 const BASE = bobSetUp as DeployApprovalView
 
@@ -49,27 +49,22 @@ function draw(v: DeployApprovalView): string {
     </QueryClientProvider>,
   )
 }
-const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
+const text = (html: string) => html.replace(/<(span|bdi)>([^<]*)<\/\1>/g, '$2').replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
 const links = (html: string) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [text(m[2] ?? ''), m[1]])
 
 describe('the approval page for a fix', () => {
-  it('says whose request it is, not whose draft', () => {
+  it('shows n8n’s words for the stop, as the run’s Details show them, and leaves the cause to the card', () => {
     const words = text(draw(view()))
-    expect(words).toContain('Deploy to live, a fix from Alice’s request')
-    expect(words).not.toContain('’s draft')
-  })
-
-  it('shows the cause, and the change from what it was to what it becomes', () => {
-    const words = text(draw(view()))
-    expect(words).toContain('The cause GitHub answered, but the “Read release” block couldn’t find the field “tag”.')
-    expect(words).toContain('What it changes Changed “Read release”: the field “tag”.')
-  })
-
-  it('shows n8n’s words for the stop under the cause, as the run’s Details show them', () => {
-    const words = text(draw(view()))
-    expect(words).toContain('The cause GitHub answered, but the “Read release” block couldn’t find the field “tag”. n8n said: Stopped before it read anything. “Read release” failed in n8n: Referenced node doesn\'t exist.')
+    expect(words).toContain('Why it stopped n8n said: Stopped before it read anything. “Read release” failed in n8n: Referenced node doesn\'t exist.')
+    expect(words).not.toContain('The platform could not confirm the cause.')
     expect(text(draw(view({ fix: { ...EVIDENCE, failure_text: '' } })))).not.toContain('n8n said')
+    expect(text(draw(view({ fix: { ...EVIDENCE, cause: null } })))).toContain('The platform could not confirm the cause.')
+  })
+
+  it('says whose change it fixes', () => {
+    const of_a_change = { change_id: 'chg_01CAROL', words: 'Fixes a change that didn’t pass its test run.', made_by: 'Carol', changes: [] }
+    expect(text(draw(view({ fix: { ...EVIDENCE, of_a_change } })))).toContain('It fixes Carol’s change.')
   })
 
   it('shows each scenario with the platform’s verdict, and why one failed', () => {
@@ -98,63 +93,6 @@ describe('the approval page for a fix', () => {
     expect(words, 'each scenario already says its verdict, so the all-passed check is not said again').not.toContain('All practice cases passed.')
   })
 
-  it('says which repository joins the read list, and nothing when none does', () => {
-    expect(text(draw(view()))).toContain('fastapi/fastapi')
-    expect(text(draw(view({ fix: { ...EVIDENCE, read_list: null } })))).not.toContain('read list')
-  })
-
-  it('says each change in the platform’s own words, as a change approval does, and never a raw value', () => {
-    const changes = ['Changed “Read release”: place from “a/b” to “c/d”.', 'Changed “Edit Fields”: the field “status”.']
-    const html = draw(view({ fix: { ...EVIDENCE, changes } }))
-    expect(text(html)).toContain('Changed “Read release”: place from “a/b” to “c/d”. Changed “Edit Fields”: the field “status”.')
-    expect(text(html)).not.toContain('Field it reads')
-    expect(html).not.toContain('<s>')
-  })
-
-  it('shows a step’s Approver count on a row of its own, never among the data it reads', () => {
-    const approvers = [{ step: 'Ask for a yes', before: 1, after: 2 }]
-    const words = text(draw(view({ fix: { ...EVIDENCE, changes: [], approvers } })))
-    expect(words).toMatch(/Ask for a yes\s+Approvers it asks\s+1\s+→\s+2/)
-    expect(words).not.toContain('No value changed.')
-  })
-
-  it('ADR 0070: shows the number a step asks above, as the platform sends it, and never says each run of a step that has one', () => {
-    const same = [{ step: 'Ask an Approver', before: 1, after: 2, above_before: 20, above_after: 20 }]
-    const words = text(draw(view({ fix: { ...EVIDENCE, changes: [], approvers: same } })))
-    expect(words).toMatch(/Ask an Approver\s+Approvers it asks\s+1\s+→\s+2\s+Asks only above 20 records/)
-    const moved = [{ step: 'Ask an Approver', before: 1, after: 1, above_before: null, above_after: 30 }]
-    expect(text(draw(view({ fix: { ...EVIDENCE, changes: [], approvers: moved } })))).toContain('Asks every time → only above 30 records')
-    const one = [{ step: 'Ask an Approver', before: 1, after: 2, above_before: 1, above_after: 1 }]
-    expect(text(draw(view({ fix: { ...EVIDENCE, changes: [], approvers: one } })))).toContain('Asks only above 1 record')
-    const row = /Ask an Approver\s+Approvers it asks[^.]*?records/.exec(words)?.[0] ?? ''
-    expect(row).not.toMatch(/each run|every run/)
-    // A step with no number reads as it did.
-    const none = [{ step: 'Ask for a yes', before: 1, after: 2 }]
-    expect(text(draw(view({ fix: { ...EVIDENCE, changes: [], approvers: none } })))).not.toContain('Asks ')
-  })
-
-  it('says who made the change when a person did', () => {
-    expect(text(draw(view({ fix: { ...EVIDENCE, made_by: 'person', answered_by: 'Carol' } })))).toContain('Carol answered the question, and the platform made the change from the answer.')
-  })
-
-  it('leads a fix of a change with what differs from the version in use: the change’s lines, then the fix’s part', () => {
-    const of_a_change = { change_id: 'chg_01CAROL', words: 'Fixes a change that didn’t pass its test run.', made_by: 'Carol', changes: ['Changed “Ask for a yes”: approvers changed.'] }
-    const read_list = 'Once it is deployed to live, “acme/new-repo” joins the team’s list of repositories any workflow may read.'
-    const words = text(draw(view({ fix: { ...EVIDENCE, of_a_change, read_list } })))
-    expect(words).toContain(
-      `What differs from the version in use Fixes a change that didn’t pass its test run. ${read_list} From Carol’s change Changed “Ask for a yes”: approvers changed. The fix’s part Changed “Read release”: the field “tag”. The cause`,
-    )
-    expect(words.split(read_list), 'the read list counts the change’s reads too, so it is never filed under the fix’s part').toHaveLength(2)
-    expect(words.indexOf('What differs from the version in use'), 'it leads, before the cause').toBeLessThan(words.indexOf('The cause'))
-    expect(words, 'the fix’s part is said once, under the change').not.toContain('What it changes')
-  })
-
-  it('keeps the page of a fix of a live version as it was', () => {
-    const words = text(draw(view({ fix: { ...EVIDENCE, of_a_change: null } })))
-    expect(words).toContain('What it changes Changed “Read release”: the field “tag”.')
-    expect(words).not.toMatch(/version in use|The fix’s part/)
-  })
-
   it('says the checks are the platform’s, never the AI’s summary', () => {
     expect(text(draw(view()))).toContain('These come from the platform’s own checks, never from an AI’s summary.')
   })
@@ -166,34 +104,12 @@ describe('the approval page for a fix', () => {
     expect(text(party)).toContain('You can’t approve your own work.')
   })
 
-  it('says where the fix stands after the yes in the words its run’s page shows, with the way to that page', () => {
-    const approved = view({ approval: { ...BASE.approval, status: 'approved', approved_by: ['Bob'], decided_by: 'Bob' }, you_can_decide: false })
-    const waits = draw({ ...approved, after_yes: { state: 'approved', words: 'An Approver approved it. Deploy it to live to try the fix with a test run, which writes nothing.' } })
-    expect(text(waits)).toContain('Approved by Bob. An Approver approved it. Deploy it to live to try the fix with a test run, which writes nothing.')
-    expect(text(waits)).not.toContain('Setting it up')
-    expect(links(waits), 'Deploy to live is on the run’s page').toEqual([['Workflows', '/workflows'], ['Open the run', `/runs/${EVIDENCE.run_id}`]])
+  it('leads to its run’s page after the yes, where Deploy to live is', () => {
+    const approved = view({ card: { ...BASE.card, state: 'approved' }, approval: { ...BASE.approval, status: 'approved', approved_by: ['Bob'], decided_by: 'Bob' }, you_can_decide: false })
+    expect(links(draw({ ...approved, after_yes: { state: 'approved', words: 'An Approver approved it.' } }))).toEqual([['Workflows', '/workflows'], ['Open the run', `/runs/${EVIDENCE.run_id}`]])
   })
 
-  it('shows the pill of where the fix stands after the yes, never Approved once the test run failed, and never Back on, which the workflow may have left', () => {
-    const approved = view({ approval: { ...BASE.approval, status: 'approved', approved_by: ['Bob'], decided_by: 'Bob' }, you_can_decide: false })
-    const pills = [
-      ['approved', 'Approved'],
-      ['testing', 'Testing'],
-      ['live', 'Approved'],
-      ['test_failed', 'Test failed'],
-      ['ended', 'Cancelled'],
-    ] as const
-    for (const [state, label] of pills) {
-      expect(deployApprovalPill({ ...approved, after_yes: { state, words: 'x' } }).label, state).toBe(label)
-    }
-    expect(deployApprovalPill({ ...approved, after_yes: { state: 'test_failed', words: 'x' } }).tone).toBe('bad')
-    expect(deployApprovalPill({ ...approved, after_yes: null }).label, 'a draft with no after-yes keeps Approved').toBe('Approved')
-    expect(text(draw({ ...approved, after_yes: { state: 'test_failed', words: 'x' } }))).toContain('Test failed')
-  })
-
-  it('leaves a drafted workflow’s approval as it was', () => {
-    const words = text(draw({ ...BASE, fix: null }))
-    expect(words).toContain('’s draft')
-    expect(words).not.toContain('The cause')
+  it('shows none of it for a drafted workflow', () => {
+    expect(text(draw({ ...BASE, fix: null }))).not.toContain('Why it stopped')
   })
 })

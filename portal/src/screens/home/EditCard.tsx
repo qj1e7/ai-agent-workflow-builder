@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useErrorWords } from '../../api/context'
 import { useMe, useUseCase, useWatchlist } from '../../api/queries'
 import type { EditChoice, EditReply } from '../../api/types'
@@ -6,6 +6,7 @@ import { useChatScheduleChange, useChatWatchlistSchedule, useUndoVersion, useVer
 import { Button, ButtonLink } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { cx } from '../../ui/cx'
+import { hasMovedOn } from '../../ui/focus'
 import { Pill } from '../../ui/Pill'
 import { IconCheck } from '../../ui/icons'
 import { OpenButton } from '../../ui/OpenItem'
@@ -86,6 +87,7 @@ export function EditCard({ reply, typed, page, say, now, about }: EditCardProps)
   const [phase, setPhase] = useState<Phase>(kept?.phase ?? { kind: 'open' })
   const [problem, setProblem] = useState<string | null>(null)
   const [another, setAnother] = useState<string | null>(null)
+  const pressedFrom = useRef<Element | null>(null)
   const id = useId()
   const main = useMainButton()
   const words = useErrorWords()
@@ -135,7 +137,9 @@ export function EditCard({ reply, typed, page, say, now, about }: EditCardProps)
     memory.keep({ picks, phase: next })
     setProblem(null)
     setPhase(next)
-    focusSoon(then)
+    setTimeout(() => {
+      if (!hasMovedOn(pressedFrom.current)) document.getElementById(`${id}-${then}`)?.focus()
+    }, 0)
   }
 
   const saved = (after: Schedule, version: number | null, chosen: EditChoice) => settle({ kind: 'saved', target: chosen, after, version }, version === null ? 'heading' : 'undo')
@@ -145,6 +149,7 @@ export function EditCard({ reply, typed, page, say, now, about }: EditCardProps)
     if (press.kind === 'ask') document.getElementById(`${id}-question`)?.querySelector('button')?.focus()
     if (press.kind !== 'send') return
     const { target: chosen, after, known, seen } = press
+    pressedFrom.current = document.activeElement
     const failed = (error: unknown) => setProblem(saveProblem(error, words))
     if (chosen.watchlist) {
       saveWatchlist.mutate({ useCaseId: chosen.use_case_id, schedule: after, known }, { onSuccess: () => saved(after, null, chosen), onError: failed })
@@ -159,6 +164,7 @@ export function EditCard({ reply, typed, page, say, now, about }: EditCardProps)
   const undo = () => {
     if (phase.kind !== 'saved' || phase.version === null) return
     const { target: chosen, after, version } = phase
+    pressedFrom.current = document.activeElement
     undoVersion.mutate(
       { useCaseId: chosen.use_case_id, version },
       {

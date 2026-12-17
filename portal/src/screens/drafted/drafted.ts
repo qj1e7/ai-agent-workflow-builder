@@ -276,13 +276,11 @@ export const NOTHING_WENT_LIVE = 'Nothing went live.'
 export const endedWords = (words: string | null): string =>
   words === null ? NOTHING_WENT_LIVE : /(never|nothing) went live/i.test(words) ? words : `${words} ${NOTHING_WENT_LIVE}`
 
-export const STAYS_OFF = 'It stays off.'
-
 /** Who declined a deploy and why, in the Approver's own words: one wording on the card, the list and the approval page (W16h A2). */
 const declinedHead = (by: string | null, why: string | null): string => `${by === null ? 'An Approver' : by} declined it${why === null ? '' : `: ${why}`}.`
 
-export const declinedWords = (approval: Pick<DraftedApprovalView, 'decided_by' | 'reason'> | null, reason: string | null = null, after: string = NOTHING_WENT_LIVE): string =>
-  `${declinedHead(approval?.decided_by ?? null, approval?.reason ?? reason)} ${after}`
+export const declinedWords = (approval: Pick<DraftedApprovalView, 'decided_by' | 'reason'> | null, reason: string | null = null): string =>
+  `${declinedHead(approval?.decided_by ?? null, approval?.reason ?? reason)} ${NOTHING_WENT_LIVE}`
 
 /** An approval that ended with no yes and no no, in the words the card and the approval page both use. */
 export const GONE_WORDS = {
@@ -399,12 +397,6 @@ export function highRiskWords(needs: Needs): string | null {
   return why === null ? null : `High risk: ${why}.`
 }
 
-/** The line above the Approver's buttons, for a version two people approve: that it needs two, or who approved it first. */
-export function decideLine({ approval }: Pick<DeployApprovalView, 'approval'>): string | null {
-  const [first] = approval.approved_by
-  return first ? `${first} approved it first.` : approval.approvers > 1 ? 'It needs two Approvers.' : null
-}
-
 /** What the Approver's button says: the first of two asks the second, and the last puts it live. */
 export const approveWords = ({ approval }: Pick<DeployApprovalView, 'approval'>): string =>
   approval.approvers - approval.approved_by.length > 1 ? APPROVE_THEN_ANOTHER : APPROVE_AND_DEPLOY
@@ -461,7 +453,6 @@ export function deployLines(view: Facts): DeployLine[] {
 export const DEPLOY_AGAIN = 'Deploy to live again'
 export const AGAIN_TITLE = 'Deploy to live again, after a system changed'
 export const WHAT_CHANGED = 'What changed'
-export const SAME_WORKFLOW = 'The workflow itself didn’t change.'
 export const OPEN_THE_APPROVAL = 'Open the approval'
 const NO_PLACE = 'no address'
 const AGAIN_WAITING = 'Waiting for an Approver. You can’t approve your own deploy.'

@@ -23,6 +23,7 @@ from typing import Any, Final, Literal, Protocol, cast
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork, json
+from platform_api.decision_card import DecisionCard
 from platform_api.orchestration import approvals
 from platform_api.orchestration.approvals import (
     AnyApprover,
@@ -43,15 +44,32 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.dispatch import (
     RETRY_POLICY,
-    ApprovalOutcome,
+    ApprovalChannel,
+    CardNotice,
     DispatchFailure,
     Identity,
     MessageRef,
-    OutcomeVerdict,
     RetryPolicy,
-    SetUpChannel,
-    SetUpNotice,
     without_addresses,
+)
+from platform_api.orchestration.reminders import (
+    USUAL,
+    Due,
+    Go,
+    Later,
+    Moment,
+    RemindAfter,
+    Reminded,
+    Reminders,
+    Wait,
+    first_lines,
+    names_of,
+    next_try,
+    remind_after_now,
+    reminders_sent,
+    team_now,
+    told_words,
+    wait_of,
 )
 from platform_api.orchestration.service import RolesNow
 from platform_api.orchestration.working_hours import EXPIRES_AFTER, after_working_time
@@ -97,7 +115,7 @@ STORED_AS: Final[Mapping[Ended, SetUpEnded]] = {
 }
 ENDED_AS: Final[Mapping[str, Ended]] = {stored: ended for ended, stored in STORED_AS.items()}
 
-type JobKind = Literal["announce", "outcome", "set_up"]
+type JobKind = Literal["announce", "outcome", "set_up", "remind"]
 STEPS: Final[Mapping[int, tuple[ApprovalStep, ...]]] = {
     1: (ApprovalStep("Any Approver", AnyApprover()),),
     2: (
@@ -159,6 +177,10 @@ class SetUpRequest:
     created_at: datetime
     expires_at: datetime | None
     ended: Ended | None
+    asked_again_at: datetime | None = None
+    """When it last came to ask one more Approver, with two working days again."""
+    remind_after: RemindAfter = USUAL
+    """The team's choice as it was sent, which a later change leaves alone."""
 
     @property
     def approvers(self) -> int:
@@ -178,6 +200,7 @@ class SetUpState:
     post: Literal["waiting", "sent", "failed"]
     set_up: Literal["waiting", "done", "failed"] | None
     """None until it is approved."""
+    reminded: tuple[Reminded, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -210,10 +233,9 @@ class SetUps(Protocol):
 
     async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None: ...
 
-    async def why_it_ended(self, approval_id: ApprovalId) -> str | None:
-        """Why the deploy a request asked about ended without going live, in its own line's
-        words, for the Teams card beside who approved it or that it was cancelled. None while it
-        is on its way, once it is on, and when the request itself ended it."""
+    async def card(self, approval_id: ApprovalId) -> DecisionCard | None:
+        """The request's decision card as it stands now, for Teams to keep (ADR 0075). None when
+        what it asks about is gone."""
         ...
 
 
@@ -241,7 +263,7 @@ class DeployApprovals:
     def __init__(
         self,
         db: Database,
-        channel: SetUpChannel,
+        channel: ApprovalChannel,
         people: RolesNow,
         public_base_url: str,
         time_zone: ZoneInfo,
@@ -254,7 +276,11 @@ class DeployApprovals:
         self._zone = time_zone
         self._retry = retry
         self._setups: SetUps | None = None
+        self._reminders = Reminders(time_zone)
         self._wake = asyncio.Event()
+        self._aside: set[asyncio.Task[None]] = set()
+        """The reminders being sent, each in a task of its own, so a slow Teams holds up no other
+        job."""
 
     def serve(self, setups: SetUps) -> None:
         """The builder's side, bound once both are built."""
@@ -277,6 +303,7 @@ class DeployApprovals:
             for waiting in requests:
                 if await _waits(uow, waiting):
                     await self._end(uow, waiting, Ended.CANCELLED)
+            remind_after = await remind_after_now(uow)
             request = SetUpRequest(
                 id=approval_id,
                 drafted_id=ask.drafted_id,
@@ -290,11 +317,12 @@ class DeployApprovals:
                 created_at=uow.now,
                 expires_at=after_working_time(uow.now, EXPIRES_AFTER, self._zone),
                 ended=None,
+                remind_after=remind_after,
             )
             await uow.conn.execute(
                 "INSERT INTO orchestration.setup_requests (approval_id, drafted_id, revision,"
-                " digest, name, in_short, policy, parties, sent_by, created_at, expires_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " digest, name, in_short, policy, parties, sent_by, created_at, expires_at,"
+                " remind_after) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     request.id,
                     request.drafted_id,
@@ -307,6 +335,7 @@ class DeployApprovals:
                     request.sent_by,
                     request.created_at,
                     request.expires_at,
+                    request.remind_after,
                 ),
             )
             await _queue(uow, request.id, "announce", uow.now)
@@ -342,11 +371,12 @@ class DeployApprovals:
             if not isinstance(status, Open | Approved):
                 return
             await uow.conn.execute(
-                "UPDATE orchestration.setup_requests SET policy = %s, expires_at = %s"
-                " WHERE approval_id = %s",
+                "UPDATE orchestration.setup_requests SET policy = %s, expires_at = %s,"
+                " asked_again_at = %s WHERE approval_id = %s",
                 (
                     _policy_json(ApprovalPolicy(STEPS[approvers])),
                     after_working_time(uow.now, EXPIRES_AFTER, self._zone),
+                    uow.now,
                     approval_id,
                 ),
             )
@@ -518,21 +548,33 @@ class DeployApprovals:
     async def work_forever(self, stop: asyncio.Event, every: timedelta = WORK_EVERY) -> None:
         while not stop.is_set():
             try:
-                await self.work_once()
+                await self._work()
             except Exception:
                 log.exception("the deploy approvals' jobs failed")
             self._wake.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), every.total_seconds())
+        await self._aside_sent()
 
     async def work_once(self, now: datetime | None = None) -> None:
-        """Ends the requests nobody answered in time, then does every job that is due."""
+        """One round, which ends once the reminders it sent aside are done."""
+        await self._work(now)
+        await self._aside_sent()
+
+    async def _aside_sent(self) -> None:
+        while going := [task for task in self._aside if not task.done()]:
+            await asyncio.gather(*going, return_exceptions=True)
+
+    async def _work(self, now: datetime | None = None) -> None:
+        """Ends the requests nobody answered in time, does every job that is due, then queues the
+        reminders that are."""
         now = now or self._db.clock()
         await self._expire(now)
         async with self._db.transaction("orchestration") as uow:
             rows = await (
                 await uow.conn.execute(
-                    "SELECT approval_id, kind, attempt FROM orchestration.setup_jobs"
+                    "SELECT approval_id, kind, step_index, moment, attempt"
+                    " FROM orchestration.setup_jobs"
                     " WHERE done_at IS NULL AND gave_up_at IS NULL AND next_at <= %s"
                     " ORDER BY next_at FOR UPDATE SKIP LOCKED",
                     (now,),
@@ -541,11 +583,23 @@ class DeployApprovals:
             for row in rows:
                 await uow.conn.execute(
                     "UPDATE orchestration.setup_jobs SET next_at = %s, attempt = attempt + 1"
-                    " WHERE approval_id = %s AND kind = %s",
-                    (now + LEASE, row["approval_id"], row["kind"]),
+                    " WHERE approval_id = %s AND kind = %s AND step_index = %s AND moment = %s",
+                    (
+                        now + LEASE,
+                        row["approval_id"],
+                        row["kind"],
+                        row["step_index"],
+                        row["moment"],
+                    ),
                 )
         for row in rows:
             approval_id, kind = ApprovalId(row["approval_id"]), row["kind"]
+            if kind == "remind":
+                due = Due(approval_id, int(row["step_index"]), row["moment"])
+                task = asyncio.create_task(self._remind(due, int(row["attempt"]) + 1, now))
+                self._aside.add(task)
+                task.add_done_callback(self._aside.discard)
+                continue
             try:
                 failed = await self._job(approval_id, kind)
             except DispatchFailure as error:
@@ -554,6 +608,89 @@ class DeployApprovals:
                 log.exception("set-up job %s of %s failed", kind, approval_id)
                 failed = f"the job could not be done ({type(error).__name__})"
             await self._after(approval_id, kind, int(row["attempt"]) + 1, failed, now)
+        await self._queue_reminders(now)
+
+    async def _waits(
+        self, uow: UnitOfWork, now: datetime, only: ApprovalId | None = None
+    ) -> list[Wait]:
+        """What each waiting request waits for now, or only this one's."""
+        rows = await (
+            await uow.conn.execute(
+                f"SELECT {COLUMNS} FROM orchestration.setup_requests"
+                " WHERE ended IS NULL AND expires_at > %s"
+                " AND approval_id = COALESCE(%s, approval_id)",
+                (now, only),
+            )
+        ).fetchall()
+        if not rows:
+            return []
+        team = await team_now(uow)
+        waits: list[Wait] = []
+        for request in map(_row_request, rows):
+            decided = await _decisions(uow, request.id)
+            asked_at = request.asked_again_at or request.created_at
+            wait = wait_of(request, decided, asked_at, request.remind_after, team, now)
+            if wait is not None:
+                waits.append(wait)
+        return waits
+
+    async def _queue_reminders(self, now: datetime) -> None:
+        """Queues each reminder that is due, once (ADR 0076). The next round sends it."""
+        async with self._db.transaction("orchestration") as uow:
+            for due in await self._reminders.due(uow, await self._waits(uow, now), now):
+                await _queue(uow, due.approval_id, "remind", uow.now, due.step, due.moment)
+
+    async def _remind(self, due: Due, tried: int, now: datetime) -> None:
+        """Posts a reminder that still holds. Its request is read again once the card is ready,
+        and no lock is held while Teams answers, so an answer never waits for it. One Teams
+        doesn't take is tried until an hour before the next, or until the request ends, and
+        changes nothing about the request."""
+        now = max(now, self._db.clock())
+        try:
+            notice = await self._card(due.approval_id)
+            async with self._db.transaction("orchestration") as uow:
+                go = await self._still(uow, due, tried, now)
+            if go is None:
+                return
+            ref = await self._channel.announce(replace(notice, reminder=go.lines))
+            async with self._db.transaction("orchestration") as uow:
+                await self._reminders.came_of(uow, due, "sent", go.people, ref.channel, go.said)
+                await _settle(uow, due, tried, done_at=uow.now)
+            log.info("%s: %s", due.approval_id, go.said)
+        except Exception as error:
+            said = str(error) if isinstance(error, DispatchFailure) else type(error).__name__
+            await self._remind_failed(due, tried, without_addresses(said), now)
+
+    async def _still(self, uow: UnitOfWork, due: Due, tried: int, now: datetime) -> Go | None:
+        """The reminder, if it is to go now. One that holds no more is done, and one that comes
+        outside working hours waits for them."""
+        wait = next(iter(await self._waits(uow, now, due.approval_id)), None)
+        match await self._reminders.standing(uow, due, wait, now):
+            case Go() as go:
+                return go
+            case Later(opens):
+                await _settle(uow, due, tried, next_at=opens)
+            case None:
+                await _settle(uow, due, tried, done_at=uow.now)
+        return None
+
+    async def _remind_failed(self, due: Due, tried: int, said: str, now: datetime) -> None:
+        async with self._db.transaction("orchestration") as uow:
+            go = await self._still(uow, due, tried, now)
+            if go is None:
+                return
+            again_at = next_try(tried, now, go.until, self._zone)
+            if again_at is not None:
+                await _settle(uow, due, tried, next_at=again_at, error=said)
+                return
+            await self._reminders.came_of(uow, due, "gave_up", go.people)
+            await _settle(uow, due, tried, gave_up_at=uow.now, error=said)
+        log.warning(
+            "%s: The reminder to %s could not be posted to Teams: %s",
+            due.approval_id,
+            names_of(go.people),
+            said,
+        )
 
     async def _job(self, approval_id: ApprovalId, kind: JobKind) -> str | None:
         """None when done, else why it failed, for a try again."""
@@ -561,21 +698,14 @@ class DeployApprovals:
             request = await _request(uow, approval_id)
             assert request is not None
             state = await self._state(uow, request)
-            names = await _names(uow, request.parties | {request.sent_by})
         match kind:
             case "announce":
-                notice = SetUpNotice(
-                    approval_id=request.id,
-                    name=request.name,
-                    in_short=request.in_short,
-                    sent_by=names[request.sent_by],
-                    link=deploy_link(request.id),
-                    open_url=f"{self._public_base_url}{deploy_link(request.id)}",
-                    not_deciding=tuple(sorted({names[p] for p in request.parties})),
-                    approvers=request.approvers,
-                    approved_first=tuple(state.names[d.by] for d in state.decisions),
-                )
-                ref = await self._channel.announce_set_up(notice)
+                notice = await self._card(request.id)
+                async with self._db.transaction("orchestration") as uow:
+                    wait = next(iter(await self._waits(uow, uow.now, request.id)), None)
+                ref = await self._channel.announce(replace(notice, first=first_lines(wait)))
+                if wait is not None and wait.told:
+                    log.info("%s: %s", approval_id, told_words(wait))
                 async with self._db.transaction("orchestration") as uow:
                     await uow.conn.execute(
                         "UPDATE orchestration.setup_requests SET message = %s"
@@ -599,11 +729,7 @@ class DeployApprovals:
                         request.id,
                     )
                     return None
-                why = None
-                told = isinstance(state.status, Approved) or request.ended is Ended.DEPLOY_ENDED
-                if told and self._setups is not None:
-                    why = await self._setups.why_it_ended(request.id)
-                await self._channel.update(ref, self._outcome(request, state, why))
+                await self._channel.update(ref, await self._card(request.id))
                 return None
             case "set_up":
                 setups = self._setups
@@ -613,6 +739,8 @@ class DeployApprovals:
                         return None
                     case TryAgain(detail):
                         return detail
+            case "remind":
+                raise AssertionError("a reminder is sent in a task of its own")
 
     async def _after(
         self, approval_id: ApprovalId, kind: JobKind, tried: int, failed: str | None, now: datetime
@@ -700,6 +828,7 @@ class DeployApprovals:
             names,
             "sent" if posted == "done" else posted,
             set_up if isinstance(status, Approved) else None,
+            await reminders_sent(uow, request.id),
         )
 
     async def _message(self, approval_id: ApprovalId) -> MessageRef | None:
@@ -718,35 +847,12 @@ class DeployApprovals:
             channel=kept["channel"], id=kept["id"], identity=Identity(kept["identity"])
         )
 
-    def _outcome(
-        self, request: SetUpRequest, state: SetUpState, why: str | None
-    ) -> ApprovalOutcome:
-        """`why`: what its deploy's line says, beside who approved it or after that it ended."""
-        verdict: OutcomeVerdict
-        by: tuple[str, ...] = ()
-        first: tuple[str, ...] = ()
-        reason = None
-        match state.status:
-            case Approved(approvers):
-                verdict, by = "approved", tuple(state.names[a] for a in approvers)
-            case Declined(decider, _):
-                verdict, by = "declined", (state.names[decider],)
-                first = tuple(state.names[d.by] for d in state.decisions if d.by != decider)
-                reason = next((d.reason for d in state.decisions if d.by == decider), None)
-            case _:
-                assert request.ended is not None
-                verdict = set_up_ended(request.ended)
-                first = tuple(state.names[d.by] for d in state.decisions)
-        return ApprovalOutcome(
-            verdict=verdict,
-            by=by,
-            approved_first=first,
-            use_case_name=request.name,
-            open_url=f"{self._public_base_url}{deploy_link(request.id)}",
-            reason=reason,
-            nothing=why if verdict == "ended" and why is not None else NOTHING_WENT_LIVE,
-            after=why if verdict == "approved" else None,
-        )
+    async def _card(self, approval_id: ApprovalId) -> CardNotice:
+        card = None if self._setups is None else await self._setups.card(approval_id)
+        if card is None:
+            raise DispatchFailure("its decision card could not be read")
+        link = deploy_link(approval_id)
+        return CardNotice(approval_id, link, f"{self._public_base_url}{link}", card)
 
 
 def _approved(state: SetUpState) -> ApprovedSetUp:
@@ -782,13 +888,42 @@ def _next_step(request: SetUpRequest, decisions: Sequence[Decision]) -> int:
     return status.next_step if isinstance(status, Open) else len(decisions)
 
 
-async def _queue(uow: UnitOfWork, approval_id: ApprovalId, kind: JobKind, at: datetime) -> None:
-    """Asks for a job, or for it again when it was done or given up before."""
+async def _queue(
+    uow: UnitOfWork,
+    approval_id: ApprovalId,
+    kind: JobKind,
+    at: datetime,
+    step: int = 0,
+    moment: Moment | Literal[""] = "",
+) -> None:
+    """Asks for a job, or for it again when it was done or given up before. Only a reminder names
+    its step and which of the two it is."""
     await uow.conn.execute(
-        "INSERT INTO orchestration.setup_jobs (approval_id, kind, next_at) VALUES (%s, %s, %s)"
-        " ON CONFLICT (approval_id, kind) DO UPDATE SET next_at = EXCLUDED.next_at,"
+        "INSERT INTO orchestration.setup_jobs (approval_id, kind, next_at, step_index, moment)"
+        " VALUES (%s, %s, %s, %s, %s)"
+        " ON CONFLICT (approval_id, kind, step_index, moment) DO UPDATE"
+        " SET next_at = EXCLUDED.next_at,"
         " attempt = 0, done_at = NULL, gave_up_at = NULL, error = NULL",
-        (approval_id, kind, at),
+        (approval_id, kind, at, step, moment),
+    )
+
+
+async def _settle(
+    uow: UnitOfWork,
+    due: Due,
+    tried: int,
+    *,
+    next_at: datetime | None = None,
+    done_at: datetime | None = None,
+    gave_up_at: datetime | None = None,
+    error: str | None = None,
+) -> None:
+    """Keeps what came of a reminder's try, only while the job still holds the lease it took."""
+    await uow.conn.execute(
+        "UPDATE orchestration.setup_jobs SET next_at = COALESCE(%s, next_at), done_at = %s,"
+        " gave_up_at = %s, error = %s WHERE approval_id = %s AND kind = 'remind'"
+        " AND step_index = %s AND moment = %s AND attempt = %s",
+        (next_at, done_at, gave_up_at, error, due.approval_id, due.step, due.moment, tried),
     )
 
 
@@ -808,12 +943,14 @@ def _row_request(row: Mapping[str, Any]) -> SetUpRequest:
         created_at=row["created_at"],
         expires_at=row["expires_at"],
         ended=None if row["ended"] is None else ENDED_AS[row["ended"]],
+        asked_again_at=row["asked_again_at"],
+        remind_after=row["remind_after"],
     )
 
 
 COLUMNS: Final = (
     "approval_id, drafted_id, revision, digest, name, in_short, policy, parties, sent_by,"
-    " created_at, expires_at, ended"
+    " created_at, expires_at, ended, asked_again_at, remind_after"
 )
 
 

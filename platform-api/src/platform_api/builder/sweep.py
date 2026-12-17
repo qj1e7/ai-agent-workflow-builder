@@ -79,7 +79,7 @@ from platform_api.orchestration import (
     check_platform,
     grade,
 )
-from platform_api.shared import UseCaseId
+from platform_api.shared import UseCaseId, shortened
 
 log = logging.getLogger(__name__)
 
@@ -264,6 +264,10 @@ def _what_moved(names: Sequence[str]) -> str:
     return f"The address or account of {', '.join(names[:-1])} and {names[-1]} changed."
 
 
+LOGGED: Final = 1000
+"""The most characters of what changed that the log line holds. The workflow's mark keeps it all."""
+
+
 def what_changed(approved: Mapping[str, Any], running: Mapping[str, Any]) -> tuple[str, ...]:
     lines = changes_between(approved, running)
     return tuple(UNNAMED if line == NO_CHANGE else line for line in lines)
@@ -306,6 +310,9 @@ class VersionsSweep:
         self._last: dict[str | None, datetime] = {}
         """When each workflow, or all of them as None, was last looked at."""
         self._settle: Callable[[], Awaitable[None]] | None = None
+        self.looked_at_all = False
+        """Whether a look at every workflow has finished since platform-api started. Until then a
+        version may still carry an older release's grade, so the start isn't finished."""
 
     def settles_with(self, settle: Callable[[], Awaitable[None]]) -> None:
         """What each look does first: the Tell setup keeps the first flow beside each record
@@ -343,6 +350,7 @@ class VersionsSweep:
         found = await self._each(use_case_id)
         if use_case_id is None:
             await self._strangers_off()
+            self.looked_at_all = True
         return found
 
     async def _strangers_off(self) -> None:
@@ -555,7 +563,7 @@ class VersionsSweep:
         log.warning(
             "%s was changed in n8n outside the platform, so it was turned off: %s",
             use_case_id,
-            " ".join(changes),
+            shortened(" ".join(changes), LOGGED),
         )
         return Drifted(use_case_id, changes)
 

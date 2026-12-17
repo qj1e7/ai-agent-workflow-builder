@@ -1634,7 +1634,7 @@ def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
             assert "fix_rel_c1" in said and "fix_rel_d1" in said
             assert "fix_rel_c2" not in said and "fix_rel_d2" not in said
             assert conn.execute("SELECT version_num FROM builder.alembic_version").fetchone() == (
-                "0069",
+                "0070",
             )
             assert conn.execute(
                 "SELECT count(*) FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'"
@@ -2078,19 +2078,44 @@ def test_builder_migration_0069_names_who_made_each_change_from_before(postgres:
             conn.execute("DELETE FROM builder.team_default_changes")
 
 
-def test_orchestration_migration_0059_keeps_a_day_for_an_end_on_a_day_alone(
+def test_orchestration_migration_0058_counts_a_running_platform_from_its_last_load(
+    postgres: PostgresUrls,
+):
+    """A platform that was up before this column has its daily checks late by the load it knew."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("DELETE FROM orchestration.engine_status")
+        try:
+            downgrade("orchestration", postgres.owner, "0057")
+            conn.execute(
+                "INSERT INTO orchestration.engine_status (id, loaded_at, ready, detail, workflows)"
+                " VALUES (1, %s, true, '', '[]')",
+                (NOW,),
+            )
+            upgrade("orchestration", postgres.owner)
+            kept = "SELECT loaded_at, first_loaded_at FROM orchestration.engine_status"
+            assert conn.execute(kept).fetchall() == [(NOW, NOW)]
+            downgrade("orchestration", postgres.owner, "0057")
+            assert conn.execute("SELECT loaded_at FROM orchestration.engine_status").fetchall() == [
+                (NOW,)
+            ]
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.engine_status")
+
+
+def test_orchestration_migration_0062_keeps_a_day_for_an_end_on_a_day_alone(
     postgres: PostgresUrls,
 ):
     """ADR 0071, build step 6. A key saved before the form asked says nothing about its end, and
     going back keeps the key."""
-    said = "SELECT token_ends, token_ends_on FROM orchestration.system_keys WHERE id = 'key-0059'"
+    said = "SELECT token_ends, token_ends_on FROM orchestration.system_keys WHERE id = 'key-0062'"
     tell = "UPDATE orchestration.system_keys SET token_ends = %s, token_ends_on = %s"
     with psycopg.connect(postgres.owner, autocommit=True) as conn:
         try:
-            downgrade("orchestration", postgres.owner, "0058")
+            downgrade("orchestration", postgres.owner, "0061")
             conn.execute(
                 "INSERT INTO orchestration.system_keys (id, system, kind, checked_at, source,"
-                " sealed, added_at, state, bound) VALUES ('key-0059', 'confluence',"
+                " sealed, added_at, state, bound) VALUES ('key-0062', 'confluence',"
                 " 'confluenceServerToken', now(), 'operator', 'sealed', now(), 'working', false)"
             )
             upgrade("orchestration", postgres.owner)
@@ -2099,9 +2124,9 @@ def test_orchestration_migration_0059_keeps_a_day_for_an_end_on_a_day_alone(
                 with pytest.raises(psycopg.errors.CheckViolation):
                     conn.execute(tell, (ends, on))
             conn.execute(tell, ("day", "2027-01-31"))
-            downgrade("orchestration", postgres.owner, "0058")
+            downgrade("orchestration", postgres.owner, "0061")
             found = conn.execute("SELECT id FROM orchestration.system_keys").fetchall()
-            assert found == [("key-0059",)]
+            assert found == [("key-0062",)]
         finally:
             upgrade("orchestration", postgres.owner)
-            conn.execute("DELETE FROM orchestration.system_keys WHERE id = 'key-0059'")
+            conn.execute("DELETE FROM orchestration.system_keys WHERE id = 'key-0062'")

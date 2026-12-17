@@ -12,7 +12,7 @@ from platform_api.db import Database
 from platform_api.orchestration.deploy_approvals import ended_words
 from platform_api.shared import ApprovalId
 from tests.conftest import PostgresUrls
-from tests.support import BOB, deploy_requests, stopped_before_it_was_kept
+from tests.support import BOB, deploy_requests, stands, stopped_before_it_was_kept
 from tests.test_deploys import record, restarted
 from tests.test_drafted_workflows import Lab, lab
 from tests.test_one_deploy_request import decide, pressed
@@ -60,7 +60,8 @@ async def test_a_request_nobody_decided_ends_with_a_deploy_a_restart_ended(
     assert (page["approval"]["status"], page["you_can_decide"]) == ("ended", False)
     assert page["deploy"]["words"] == never_live(WHY[why]), "the deploy's own line says why"
     last = lab.channel.updated[-1]
-    assert (last.verdict, last.nothing) == ("ended", said(why)), "its Teams card says it ended"
+    assert last.card.state == "ended", "its Teams card says it ended"
+    assert stands(last) == f"Cancelled before an answer. {said(why)}"
     late = await lab.approve(approval_id)
     assert late.status_code == 403, late.text
     assert late.json()["detail"] == said(why)
@@ -82,7 +83,8 @@ async def test_a_yes_a_restart_left_behind_says_on_the_teams_card_that_nothing_w
 
     assert (await record(lab, view["drafted_id"])).state == "failed"
     last = lab.channel.updated[-1]
-    assert (last.verdict, last.by, last.after) == ("approved", ("Bob",), said(why))
+    assert stands(last).startswith("Approved by Bob ")
+    assert stands(last).endswith(said(why))
     page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
     assert (page["approval"]["status"], page["deploy"]["words"]) == (
         "approved",
@@ -116,7 +118,7 @@ async def test_a_late_yes_before_the_request_ended_is_refused_and_a_restart_ends
     await lab.work()
 
     assert await deploy_requests(lab.db, view["drafted_id"]) == [(approval_id, "ended")]
-    assert lab.channel.updated[-1].verdict == "ended"
+    assert lab.channel.updated[-1].card.state == "ended"
     assert lab.n8n.saved == [] and lab.trials.on == []
 
 

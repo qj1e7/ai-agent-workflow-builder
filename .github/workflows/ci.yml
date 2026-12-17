@@ -369,6 +369,28 @@ jobs:
           path: e2e/out/
           if-no-files-found: ignore
 
+  # ADR 0073, step 4: Prometheus and Grafana beside the whole stack, on keys made up at the start. Each
+  # number a dashboard or an alert asks for must be one a real service shows.
+  service-health:
+    concurrency:
+      group: ci-service-health-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: The check reads every number a query asks for
+        run: python3 -I -B -m unittest discover -s scripts -p test_service_health.py
+
+      # A pull request stops at the checks. A full run also stops each service and times the posts.
+      - name: Prometheus reads every service, and the dashboards and alerts ask only for numbers that exist
+        env:
+          DRILL: ${{ github.event_name != 'pull_request' && 'services' || '' }}
+        run: python3 -I -B scripts/service_health.py ${DRILL:+--drill "$DRILL"}
+
   scans:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -523,8 +545,9 @@ jobs:
     runs-on: ubuntu-latest
     # In run 48835032335 the tests of rest-1, with half of the files outside fit.live.ts, took 15 minutes, and
     # rest-2 ran out of time, so those files are three parts now. The stack takes about 5 to build and start.
+    # rest-3 took 24 minutes with its stack in run 50066114308, so a part gets 35.
     # A live_grep run can pick the whole suite, which took 37 minutes in run 45977915310.
-    timeout-minutes: ${{ matrix.part == 'grep' && 60 || 30 }}
+    timeout-minutes: ${{ matrix.part == 'grep' && 60 || 40 }}
     strategy:
       fail-fast: false
       matrix:
@@ -535,9 +558,9 @@ jobs:
           persist-credentials: false
 
       # The step stops before the job does, so the logs, screenshots and video below are still kept. Playwright stops
-      # after ten failures, but ten tests that each time out at 3 minutes already fill the job's 30 minutes.
+      # after ten failures, but ten tests that each time out at 3 minutes already fill 30 minutes.
       - name: Run this part of the browser suite against the whole stack
-        timeout-minutes: ${{ matrix.part == 'grep' && 55 || 25 }}
+        timeout-minutes: ${{ matrix.part == 'grep' && 55 || 35 }}
         env:
           LIVE_GREP: ${{ inputs.live_grep }}
           LIVE_PART: ${{ matrix.part != 'grep' && matrix.part || '' }}

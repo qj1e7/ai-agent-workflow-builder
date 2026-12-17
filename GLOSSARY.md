@@ -107,6 +107,10 @@ _Avoid_: Put back (which writes the same record back), Resume
 A version of a workflow that went live through Deploy to live, or that one of the platform's own paths, such as Save schedule, made from such a version. Only a deployed version runs in the platform's n8n, and it stops counting once a system it uses changes its address or account (ADR 0061).
 _Avoid_: Approved version (approval may be off), live version, stored version
 
+**Last approved version**:
+The version of a workflow with the latest yes, of those that an Approver approved and that went live. After an approved roll back it is what was rolled back to, not the highest number. Each request to deploy the workflow again keeps which one it was when somebody pressed Deploy to live, and its approval page links to that approval. A version that went live while approval was off, or with nobody needed, is never it (ADR 0074).
+_Avoid_: Version in use (it may never have had an Approver), live version, last draft
+
 **Deploy approval**:
 An Approver's approval of one Deploy to live, bound to that exact version. An Approver who is not a party decides it, and a high-risk version needs two different ones, one after the other (ADR 0070). Each decides on its approval page, after reading what the workflow reads, what it changes and its risk notes (ADR 0061). Approve and deploy on a Teams card isn't built (ADR 0077, proposed).
 _Avoid_: Set-up approval, one-time check, sign-off
@@ -486,11 +490,11 @@ Asking a step's backup because the first Approver has not answered in time. It c
 _Avoid_: Reassignment, handover
 
 **Backup Approver**:
-An Approver whom an Admin marks to be asked only when nobody else has answered. They may decide from the start like any Approver, and are never asked about their own work (ADR 0076, not built yet).
+An Approver whom an Admin marks to be asked only when nobody else has answered. They may decide from the start like any Approver, and are never asked about their own work (ADR 0076).
 _Avoid_: Deputy, delegate, stand-in
 
 **Reminder**:
-A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076, not built yet).
+A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076). At most two for each step: one after 4 working hours, and one when 4 working hours are left. When fewer people may decide the request than it needs, it tells the Admins too.
 _Avoid_: Nudge, chaser, escalation
 
 **Expired request**:
@@ -645,6 +649,10 @@ _Avoid_: Owner, superuser
 **Act as**:
 An Admin, on a test environment only, using the app as another person on the People list without signing out. Every screen says so, the rules see the chosen person, and records name both people, as "Alice, acting as Carol" (ADR 0069).
 _Avoid_: Impersonate, log in as, view as
+
+**Help and tour**:
+A short tour of the app for each role, opened from the person menu. A small card says one step, a ring marks the real button or box, and a step ticks off when the person does it. It never asks anyone to send, approve, change or delete. How far a person got is kept on their own device only.
+_Avoid_: Onboarding, walkthrough, quest
 
 **People list**:
 The platform's own record of who may use it and which roles they hold. Sign-in only says who someone is; the People list gives them their roles. Someone who signs in but is not on it is told to ask an Admin.

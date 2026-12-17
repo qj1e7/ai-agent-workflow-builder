@@ -151,6 +151,10 @@
   margin: 0;
 }
 
+.card + * {
+  margin-top: 8px;
+}
+
 .buttons {
   display: flex;
   flex-wrap: wrap;

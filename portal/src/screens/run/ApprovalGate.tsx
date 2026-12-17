@@ -4,10 +4,9 @@ import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { IconCheck } from '../../ui/icons'
 import { fieldRows, whereWords } from './approvalWords'
-import { APPROVE, type Decision, type Standing } from './decision'
+import { APPROVE, type Decision } from './decision'
 import { AskBox } from './QuestionThread'
 import { useFocusAfter, type Questions } from './questions'
-import type { StageFacts } from './words'
 import styles from './panels.module.css'
 
 /** One write, exactly as the request holds it: where it goes, then every field it carries, so nothing written is hidden. */
@@ -74,25 +73,6 @@ export function DeclineReasons({ reasons, requester, picked, pending, busy, onPi
 
 /** Under the record, the Ask box or Decline's reasons open in place of the buttons. Never both. */
 type Opened = { readonly kind: 'decline'; readonly picked: string | null } | { readonly kind: 'ask' }
-
-/** The record once the request is decided or over, with a stamp once the write is made. */
-export function Record({ standing, words, facts, next }: { standing: Standing; words: string; facts: StageFacts | null; next: string | null }) {
-  const made = standing.is === 'approved' && facts?.state === 'succeeded' && facts.count > 0
-  return (
-    <>
-      <p className={cx(styles['record'], standing.is === 'approved' && styles['okRecord'], made && styles['stamped'])}>
-        {standing.is === 'approved' ? <IconCheck size={16} /> : null}
-        <span>{words}</span>
-        {made ? (
-          <span className={styles['stamp']} aria-hidden="true">
-            {facts.tickets ? 'Created' : 'Written'}
-          </span>
-        ) : null}
-      </p>
-      {standing.is === 'declined' && next ? <p className={styles['muted']}>{next}</p> : null}
-    </>
-  )
-}
 
 export interface DecideActionsProps {
   readonly decision: Pick<Decision, 'pending' | 'error' | 'decide'>
