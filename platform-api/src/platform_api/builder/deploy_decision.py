@@ -33,7 +33,6 @@ from platform_api.decision_card import (
     SaidYes,
     Standing,
     Waiting,
-    approved_first,
     counted,
     decision_card,
     each,
@@ -350,4 +349,3 @@ def _records(facts: DeployApprovalFacts) -> DecisionLine:
 def _who_decides(request: Request) -> Iterable[DecisionLine]:
     yield line(ONE_DECIDES if request.needs == 1 else TWO_DECIDE)
     yield line(WHO_CAN_DECIDE)
-    yield approved_first(request)

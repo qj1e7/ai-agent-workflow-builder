@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import timedelta
@@ -25,7 +26,7 @@ from platform_api.orchestration.teams_setup import FlowPoster
 from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.shared import ApprovalId, Digest, N8nExecutionId, RunId
 from tests.conftest import PostgresUrls, truncate_all
-from tests.support import ALICE, BOB, SPEC, TestClient, stands
+from tests.support import ALICE, BOB, CONTRACTS, SPEC, TestClient, stands
 from tests.test_n8n_failures import failed_in_n8n
 from tests.test_orchestrator import (
     ASK_APPROVAL,
@@ -220,6 +221,27 @@ async def test_a_message_posted_before_cards_reads_without_one(h: Harness):
         "An old message.",
         RunId("run_old"),
     )
+
+
+async def test_cards_stored_before_one_decision_card_are_still_read_whole(h: Harness):
+    """The practice copy keeps the cards it stored before ADR 0075, and the drawer lists them."""
+    kept = json.loads((CONTRACTS / "kept" / "teams-messages.before-adr-0075.json").read_text())
+    async with h.db.transaction("orchestration") as uow:
+        for message in kept["messages"]:
+            await uow.conn.execute(
+                "INSERT INTO orchestration.teams_stub_messages "
+                "(id, ts, channel, text, link, run_id, approval_id, card) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    *(message[k] for k in ("id", "ts", "channel", "text", "link", "run_id")),
+                    message["approval_id"],
+                    json.dumps(message["card"]),
+                ),
+            )
+    read = {m.id: m.card for m in await h.teams.messages()}
+    assert {id: card and card.as_json() for id, card in read.items()} == {
+        m["id"]: m["card"] for m in kept["messages"]
+    }
 
 
 async def test_an_adapter_error_that_names_the_address_never_reaches_a_log_line(

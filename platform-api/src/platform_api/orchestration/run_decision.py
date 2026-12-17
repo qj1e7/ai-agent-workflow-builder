@@ -21,7 +21,6 @@ from platform_api.decision_card import (
     SaidYes,
     Standing,
     Waiting,
-    approved_first,
     counted,
     decision_card,
     each,
@@ -228,4 +227,3 @@ def _who_decides(run: RunAsked, request: Request) -> Iterable[DecisionLine]:
         yield line(NOTHING_WRITTEN_UNTIL if run.changes else WAITS_FOR_ONE)
         for step in run.steps:
             yield line(*each(step.who, "or"), ".") if step.who else line(ANY_APPROVER)
-    yield approved_first(request)

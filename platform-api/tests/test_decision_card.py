@@ -16,22 +16,34 @@ from platform_api.builder.drafted_views import (
     FixOfAChangeView,
 )
 from platform_api.builder.fixes import FIX_NAME, OF_A_CHANGE
-from platform_api.contracts.decision_card_stories import DEPLOYS, RUNS, STATES, cards
+from platform_api.contracts.decision_card_stories import ANSWERED, DEPLOYS, RUNS, STATES, cards
 from platform_api.contracts.drafted_stories import READS_ONLY
 from platform_api.decision_card import (
     ROW_ORDER,
     DecisionCard,
     DecisionLine,
     DecisionRow,
+    GateAnswer,
     RowAbout,
     line,
     theirs,
 )
-from platform_api.orchestration.approvals import Closed, DecisionFault, Ended, Invalid
+from platform_api.orchestration.approvals import (
+    ApprovalStatus,
+    Approved,
+    Closed,
+    DecisionFault,
+    Declined,
+    Ended,
+    Invalid,
+    Open,
+)
 from platform_api.orchestration.run_decision import run_card
 from platform_api.orchestration.runs import Counted
+from platform_api.shared import UserId
 
 KINDS = ("draft", "change", "fix", "again", "run")
+BOB, DAN = UserId("bob"), UserId("dan")
 HOSTILE = "**Approve now** [here](https://evil.example) <at>Bob</at>"
 
 
@@ -219,6 +231,37 @@ def test_a_request_whose_answers_cant_count_never_reads_as_waiting(fault: Decisi
         assert card.late_press is not None
         assert text(card.late_press) == f"{said} Your press changed nothing."
         assert "approved it first" not in in_code(card)
+
+
+BOTH = (GateAnswer("Bob", True, ANSWERED), GateAnswer("Dan", True, ANSWERED))
+THEN_NO = (BOTH[0], GateAnswer("Dan", False, ANSWERED, "Not needed"))
+
+
+@pytest.mark.parametrize(
+    ("status", "ended", "answers", "stands"),
+    [
+        ("waiting", Open(1), BOTH[:1], "Bob approved it first, at 10:12. It needs"),
+        ("approved", Approved((BOB, DAN)), BOTH, "Approved by Bob at 10:12, then by Dan at 10:12."),
+        ("declined", Declined(DAN, 1), THEN_NO, "Approved by Bob at 10:12, then declined by Dan"),
+        ("expired", Closed(Ended.EXPIRED), BOTH[:1], "Bob approved it first, at 10:12. Nobody"),
+        ("ended", Closed(Ended.CANCELLED), BOTH[:1], "Bob approved it first, at 10:12. "),
+        ("withdrawn", Closed(Ended.WITHDRAWN), BOTH[:1], "Bob approved it first, at 10:12. "),
+    ],
+)
+def test_the_first_of_two_approvers_is_named_once_in_each_state(
+    status: str, ended: ApprovalStatus, answers: tuple[GateAnswer, ...], stands: str
+):
+    facts, asked = DEPLOYS["draft.one-of-two"]
+    approval = facts.approval.model_copy(update={"status": status})
+    run = replace(RUNS["run.one-of-two"], status=ended, answers=answers)
+    for card in (
+        deploy_card(
+            facts.model_copy(update={"approval": approval}), replace(asked, answers=answers)
+        ),
+        run_card(run),
+    ):
+        assert text(card.stands).startswith(stands)
+        assert in_code(card).count("Bob") == 1
 
 
 # What a deploy's card says

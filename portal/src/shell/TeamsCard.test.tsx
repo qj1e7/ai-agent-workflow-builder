@@ -1,4 +1,5 @@
 import asked from '@contracts/fixtures/approvals/apr_01JB8.bob.json'
+import kept from '@contracts/kept/teams-messages.before-adr-0075.json'
 import teams from '@contracts/fixtures/stubs/teams-messages.json'
 import decided from '@contracts/fixtures/stubs/teams-messages.decided.json'
 import declined from '@contracts/fixtures/stubs/teams-messages.declined.json'
@@ -71,6 +72,21 @@ describe('the approval card', () => {
   it('draws only links to a web address', () => {
     const card: AdaptiveCard = { ...WAITING, actions: [{ type: 'Action.OpenUrl', title: 'Open', url: 'javascript:alert(1)' }] }
     expect(draw(card)).not.toContain('javascript:')
+  })
+})
+
+describe('a card the practice copy stored before ADR 0075', () => {
+  const stored = kept.messages as TeamsStubMessage[]
+
+  it.each([
+    ['tm_waiting', 'Software watchlist wants to make 1 change. Nothing is written until an Approver approves it. Set up by Alice'],
+    ['tm_approved', 'Approved by Bob Software watchlist wants to make 1 change.'],
+    ['tm_declined', 'Declined by Bob Nothing was written. Reason: Wrong version.'],
+  ])('%s still shows its words and its one link', (id, opening) => {
+    const html = draw(stored.find((message) => message.id === id)?.card as AdaptiveCard)
+    expect(text(html).startsWith(opening)).toBe(true)
+    expect(text(html)).toContain('• Create Jira ticket in MOCK on the practice Jira')
+    expect(html.match(/<a\b/g)).toHaveLength(1)
   })
 })
 
