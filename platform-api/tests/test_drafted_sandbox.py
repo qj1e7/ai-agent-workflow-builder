@@ -22,7 +22,7 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import drafted_workflows
 from platform_api.builder.deploys import Deploys
-from platform_api.builder.drafted_in_n8n import not_kept
+from platform_api.builder.drafted_in_n8n import not_kept, sign_ins_not_kept
 from platform_api.builder.drafted_sandbox import (
     FINDINGS_KEPT,
     Copying,
@@ -47,7 +47,7 @@ from platform_api.builder.team_defaults import TeamDefaults
 from platform_api.builder.workflow_report import HIDDEN
 from platform_api.contracts.drafted_stories import laid, resolve_old_incidents
 from platform_api.db import Database, utcnow
-from platform_api.orchestration import SandboxRefused, SimulationClient
+from platform_api.orchestration import SandboxRefused, SimulationClient, made_key
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.sandbox import SandboxAccount
@@ -99,6 +99,7 @@ class Lab:
     sandbox: Sandbox
     client: httpx.AsyncClient
     editors: Editors
+    facts: Facts
     deploys: Deploys | None = None
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
@@ -209,12 +210,12 @@ async def lab_of(
     assert await people.seed_dev(DEV_PEOPLE)
     drafter = Drafter(answers=[drafted(release_check()), drafted(release_check("friday 09:00"))])
     approvals = DeployApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
-    editors = Editors()
+    editors, facts = Editors(), Facts()
     drafted_workflows = DraftedWorkflows(
         db,
         drafter,
         approvals,
-        Facts(),
+        facts,
         N8n(),
         "https://portal.example",
         TEAM_TIME_ZONE.key,
@@ -240,6 +241,7 @@ async def lab_of(
                 sandbox or Sandbox(),
                 client,
                 editors,
+                facts,
                 deploys,
             )
         await drafted_workflows.settle()
@@ -1283,6 +1285,74 @@ async def test_done_reads_a_workflow_built_from_nothing_back_as_any_draft_s(lab:
         "Nothing to do",
     ], "the layout puts Record the run after the trigger"
     assert after["report"] is not None, "checked again, as any read-back"
+
+
+SAYS_WHICH_SIGN_IN = (
+    "“Read the sheet” signs in with the key on Settings, Systems, not as a person. Share the "
+    "sheet with the service account’s email."
+)
+
+
+def signs_in(document: dict[str, Any], how: str | None) -> None:
+    [step] = [n for n in document["nodes"] if n["name"] == "Read the sheet"]
+    step["parameters"].pop("authentication", None)
+    if how is not None:
+        step["parameters"]["authentication"] = how
+
+
+@pytest.mark.parametrize("how", ["oAuth2", None], ids=["named", "left-out-as-n8n-s-default"])
+async def test_done_says_a_sheets_step_set_to_google_s_sign_in_keeps_the_platform_s_key(
+    lab: Lab, how: str | None
+):
+    """ADR 0078, section 2, point 4. n8n's editor leaves out a value it starts on, so a step set
+    to a person's own Google account comes back naming no way at all."""
+    lab.facts.keys["wab-s-made-up"] = made_key("sheets", "googleApi", bound=True)
+    view = (await build(lab)).json()
+    held = lab.sandbox.held[view["sandbox"]["workflow_id"]]
+    trigger = next(n for n in held["nodes"] if n["type"] == "n8n-nodes-base.manualTrigger")
+    held["nodes"].append(
+        {
+            "id": "c0ffee00-0000-4000-8000-000000000003",
+            "name": "Read the sheet",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 4.7,
+            "position": [400, 0],
+            "parameters": {"operation": "read"},
+        }
+    )
+    held["connections"][trigger["name"]] = {
+        "main": [[{"node": "Read the sheet", "type": "main", "index": 0}]]
+    }
+    signs_in(held, how)
+
+    kept = await lab.done(view)
+
+    assert kept["notes"] == [SAYS_WHICH_SIGN_IN]
+
+    workflow_id = (await lab.open(kept))["sandbox"]["workflow_id"]
+    signs_in(lab.sandbox.held[workflow_id], how)
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+    nothing_else = await lab.call("alice", "POST", path)
+
+    assert (nothing_else.status_code, nothing_else.json()["detail"]) == (
+        409,
+        f"Nothing to save. {SAYS_WHICH_SIGN_IN}",
+    )
+
+
+def test_a_sheets_step_on_the_platform_s_way_is_not_named():
+    """n8n's first version of the block starts on the service account, so one that names no way
+    is already on it."""
+
+    def step(version: float, parameters: dict[str, Any]) -> dict[str, Any]:
+        kind = "n8n-nodes-base.googleSheets"
+        node = {"name": "Read", "type": kind, "typeVersion": version, "parameters": parameters}
+        return {"nodes": [node]}
+
+    ours = step(4.7, {"authentication": "serviceAccount"})
+    assert sign_ins_not_kept(ours, ours) == ()
+    assert sign_ins_not_kept(step(1, {}), step(1, {"authentication": "serviceAccount"})) == ()
+    assert sign_ins_not_kept(step(4.7, {}), step(4.7, {})) == (), "no key, so nothing is switched"
 
 
 async def test_done_keeps_a_wire_drawn_from_start_from_the_portal_and_the_note_says_who_built_it(

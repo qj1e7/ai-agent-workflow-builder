@@ -4,7 +4,7 @@ status: accepted
 
 # One decision card says the same lines in the app, the Teams channel and the practice drawer
 
-**Accepted on 17 Dec 2026, before it is built.** The team lead let the AI agents that finish the lanes accept an ADR after an independent review, when no rule gets weaker. The review of the first draft found two rules that got weaker, both where a press in Teams acts. Those parts are now ADR 0077, which waits for the team lead. No rule here gets weaker.
+**Accepted on 17 Dec 2026, before it is built.** The team lead let the AI agents that finish the lanes accept an ADR after an independent review, when no rule gets weaker. The review of the first draft found two rules that got weaker, both where a press in Teams acts. Those parts became ADR 0077, which the team lead rejected on 17 Dec 2026. No rule here gets weaker.
 
 An Approver reads one card about a request, and it says the same lines wherever they read it. Platform-api writes those lines once. The app, the Teams channel and the app's practice Teams drawer draw them. Nobody gets a new place to decide, and no approval rule changes.
 
@@ -80,7 +80,7 @@ Where it stands comes next, then the buttons. The same record gives the page its
 - **The drawer keeps Approve and Decline on a run's card.** The team lead asked for them on 26 Nov 2026, and ADR 0036 records it. The drawer is our own app, so the design principles' line about deciding inside Teams isn't about it. The buttons show only to an Approver who may decide, and not when the run brought items to read.
 - **The buttons are not part of the card.** The app draws them from the request as it is now, and the decision goes through the gate that ADR 0061 and ADR 0070 describe.
 - **High risk still takes two.** The first Approver's button says "Approve and ask a second", as today. After it, the card says who approved first.
-- **Whether a button in real Teams may act** is ADR 0077's question. Until the team lead says yes, the channel's card only opens the app.
+- **Whether a button in real Teams may act** was ADR 0077's question. The team lead said no on 17 Dec 2026, so the channel's card only opens the app.
 
 ### 4. What each state says
 
@@ -105,7 +105,7 @@ Each new decision keeps `answered_in`: the app's page or the practice drawer. Th
 
 - The Portal sends it with the decision, so it is a note for the reader. Nothing proves it, and no rule reads it.
 - An older decision keeps "In the app", which is true of each one, because the drawer is part of the app.
-- A value for real Teams comes only with ADR 0077.
+- There is no value for real Teams, because nobody decides there (ADR 0077, rejected).
 
 ## The rules this touches
 
@@ -115,7 +115,7 @@ Each new decision keeps `answered_in`: the app's page or the practice drawer. Th
 | A version that deletes or changes access needs two different Approvers (`AGENTS.md`, ADR 0070) | Two, one after the other | The same | Same |
 | Nothing but a deploy is decided inside Teams (design principles, Never list) | The channel's card only opens the app | The same | Same |
 | The practice drawer's Approve and Decline on a run (ADR 0036) | For an Approver who may decide, and not when there are items to read | The same | Same |
-| An Approver who may decide gets Approve and deploy on the Teams card (ADR 0061, section 3) | Accepted, never built | Still not built. ADR 0077 asks what a press would rest on | Same |
+| An Approver who may decide gets Approve and deploy on the Teams card (ADR 0061, section 3) | Accepted, never built | Not planned. The team lead turned it down (ADR 0077) | Same |
 | The Approver reads what a version reads, changes and risks (ADR 0061, section 3) | On the page. The Teams card has only In short | On the page and on each card | Stronger |
 | The AI's summary is never the check (design principles) | A rule for designers | Nothing may be said only there, and a test checks it | Stronger |
 | Text we didn't write can't pose as ours or be a link (ADR 0036) | `TextRun` with links broken | The same, and each piece of a line says whose words it is | Same |

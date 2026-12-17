@@ -50,6 +50,7 @@ from platform_api.contracts.decision_card_stories import decision_card_fixtures
 from platform_api.contracts.explain_stories import explain_fixtures
 from platform_api.decision_card import DecisionCard
 from platform_api.monitoring.agent_events import AgentEventPost
+from platform_api.monitoring.ai_usage_http import AiUsageOut
 from platform_api.monitoring.events import (
     DeniedReason,
     RunFailedData,
@@ -376,6 +377,10 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/save.saved.json": TypeAdapter(SaveOut),
     "settings/save.awaiting_confirmation.json": TypeAdapter(SaveOut),
     "settings/save.too_slow.json": TypeAdapter(SaveOut),
+    "settings/ai-usage.so_far.json": TypeAdapter(AiUsageOut),
+    "settings/ai-usage.no_price.json": TypeAdapter(AiUsageOut),
+    "settings/ai-usage.not_read.json": TypeAdapter(AiUsageOut),
+    "settings/ai-usage.not_counted.json": TypeAdapter(AiUsageOut),
     "settings/approval.always.carol.json": TypeAdapter(ApprovalControlView),
     "settings/unanswered.alice.json": TypeAdapter(NobodyAnswersView),
     "settings/unanswered.carol.json": TypeAdapter(NobodyAnswersView),
@@ -401,10 +406,12 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/system.form.zendesk.json": TypeAdapter(SystemFormOut),
     "settings/system.form.postgres.json": TypeAdapter(SystemFormOut),
     "settings/system.form.confluence.json": TypeAdapter(SystemFormOut),
+    "settings/system.form.sheets.json": TypeAdapter(SystemFormOut),
     "settings/system.form.pagerduty.json": TypeAdapter(SystemFormOut),
     "settings/system.in.json": TypeAdapter(SystemIn),
     "settings/system.saved.json": TypeAdapter(SystemSavedOut),
     "settings/system.saved.confluence.json": TypeAdapter(SystemSavedOut),
+    "settings/system.saved.sheets.json": TypeAdapter(SystemSavedOut),
     "settings/system.saved.not_available.json": TypeAdapter(SystemSavedOut),
     "settings/system.not_working.json": TypeAdapter(SystemOut),
     "watchlist/none.json": TypeAdapter(WatchlistOut),

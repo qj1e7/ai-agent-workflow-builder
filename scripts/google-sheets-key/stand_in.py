@@ -1,9 +1,9 @@
-"""Stands in for Google in prove.py, inside a network with no way out.
+"""Stands in for Google in check.py, inside a network with no way out.
 
 It answers over TLS on 443 under Google's own names, and for one host that isn't Google's. It
 gives a token only for a sign-in signed with the service account's key, and logs each request's
 host, path and which token it carried. It never logs a token or a key. It also passes n8n's port
-on to the machine prove.py runs on, since n8n itself sits on the closed network alone."""
+on to the machine check.py runs on, since n8n itself sits on the closed network alone."""
 
 import base64
 import contextlib
@@ -19,7 +19,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 SEEN: list[dict[str, object]] = []
 TOKENS: dict[str, str] = {}
 LOCK = threading.Lock()
-SHEET = {"sheetId": 0, "title": "Accounts", "gridProperties": {"rowCount": 100, "columnCount": 5}}
+SHEET = {
+    "sheetId": 0,
+    "title": "Accounts",
+    "gridProperties": {"rowCount": 100, "columnCount": 5},
+}
 
 
 def unpadded(text: str) -> bytes:
@@ -33,7 +37,14 @@ def signed_by_the_account(assertion: str) -> dict[str, object] | None:
         held.write(unpadded(signature))
         held.flush()
         told = subprocess.run(
-            ["openssl", "dgst", "-sha256", "-verify", "/probe/account.pub", "-signature"]
+            [
+                "openssl",
+                "dgst",
+                "-sha256",
+                "-verify",
+                "/probe/account.pub",
+                "-signature",
+            ]
             + [held.name],
             input=f"{head}.{claims}".encode(),
             capture_output=True,
@@ -49,7 +60,11 @@ class Google(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("content-length") or 0)).decode()
         host = (self.headers.get("host") or "").split(":")[0]
         carried = (self.headers.get("authorization") or "").removeprefix("Bearer ")
-        line: dict[str, object] = {"host": host, "method": self.command, "path": url.path}
+        line: dict[str, object] = {
+            "host": host,
+            "method": self.command,
+            "path": url.path,
+        }
         line["carried"] = TOKENS.get(carried, "something else") if carried else "no sign-in"
         if host == "oauth2.googleapis.com":
             form = urllib.parse.parse_qs(body)
@@ -62,7 +77,11 @@ class Google(BaseHTTPRequestHandler):
                     name = f"token {len(TOKENS) + 1}"
                     token = f"made-up-{len(TOKENS) + 1}"
                     TOKENS[token] = name
-                line |= {"gave": name, "signs in as": claims["iss"], "acts as": claims["sub"]}
+                line |= {
+                    "gave": name,
+                    "signs in as": claims["iss"],
+                    "acts as": claims["sub"],
+                }
                 line["scopes"] = str(claims["scope"]).split()
                 status, said = 200, {"access_token": token, "expires_in": 3600}
         elif host == "elsewhere.example.com":
@@ -95,7 +114,10 @@ def answer_of(host: str, path: str) -> dict[str, object]:
     if host != "sheets.googleapis.com":
         return {}
     if "/values/" in path:
-        return {"range": "Accounts!A1:B2", "values": [["Name", "Owner"], ["svc-bot", "Team A"]]}
+        return {
+            "range": "Accounts!A1:B2",
+            "values": [["Name", "Owner"], ["svc-bot", "Team A"]],
+        }
     return {"sheets": [{"properties": SHEET}], "replies": [{}]}
 
 

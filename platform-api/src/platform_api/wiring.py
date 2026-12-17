@@ -64,13 +64,16 @@ from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
 from platform_api.builder.what_changed_reads import WhatChangedSince
 from platform_api.builder.workflow_report import TellReach
+from platform_api.builder.workflows_by_run import WorkflowsByRun
 from platform_api.db import Database
 from platform_api.key_places import KeyPlaces, LiveWrites
 from platform_api.legacy_n8n_drain import LegacyN8nDrain
 from platform_api.monitoring import (
     ActivityLog,
+    AiUsage,
     Copier,
     CosmosEvents,
+    LangfuseCalls,
     LangfuseScores,
     NoTraceScores,
     TraceScores,
@@ -256,6 +259,7 @@ class Services:
     sandbox_staff: SandboxStaff
     sandbox_lists: SandboxLists | None
     trace_scores: TraceScores
+    ai_usage: AiUsage
     approval_control: ApprovalControl
     nobody_answers: NobodyAnswers
     decision_records: DecisionRecords
@@ -441,6 +445,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.decision_records = services.decision_records
     app.state.system_keys = services.system_keys
     app.state.team_defaults = services.team_defaults
+    app.state.ai_usage = services.ai_usage
     app.state.deploys = services.deploys
     app.state.planner_deploys = services.planner_deploys
     app.state.redeploys = services.redeploys
@@ -910,6 +915,16 @@ def trace_scores_for(settings: Settings) -> TraceScores:
     if langfuse is None:
         return NoTraceScores()
     return LangfuseScores(
+        langfuse.base_url, langfuse.public_key, langfuse.secret_key, langfuse.environment
+    )
+
+
+def ai_calls_for(settings: Settings) -> LangfuseCalls | None:
+    """Where the platform reads its AI calls for AI usage, under the same three settings."""
+    langfuse = settings.langfuse
+    if langfuse is None:
+        return None
+    return LangfuseCalls(
         langfuse.base_url, langfuse.public_key, langfuse.secret_key, langfuse.environment
     )
 
@@ -1520,6 +1535,12 @@ async def build(settings: Settings) -> Services:
         sandbox_staff=sandbox_staff,
         sandbox_lists=sandbox_lists,
         trace_scores=trace_scores,
+        ai_usage=AiUsage(
+            ai_calls_for(settings),
+            WorkflowsByRun(db, orchestrator),
+            settings.team_time_zone,
+            db.clock,
+        ),
         approval_control=approval_control,
         nobody_answers=nobody_answers,
         decision_records=DecisionRecords(
@@ -1639,6 +1660,7 @@ class Runner:
         if self._services.simulation_client is not None:
             await self._services.simulation_client.close()
         await self._services.trace_scores.close()
+        await self._services.ai_usage.close()
         if self._services.copier is not None:
             await self._services.copier.stop()
         await self._services.activity_log.stop()
