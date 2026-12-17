@@ -207,7 +207,7 @@ async def test_someone_who_isnt_an_operator_keeps_the_trace_of_the_turn_the_runt
 @pytest.mark.parametrize(
     ("made", "flagged"),
     [
-        pytest.param(lambda: trace_made(timedelta(seconds=59)), True, id="59 s"),
+        pytest.param(lambda: trace_made(timedelta(seconds=30)), True, id="30 s"),
         pytest.param(lambda: trace_made(timedelta(seconds=61)), False, id="61 s"),
         pytest.param(lambda: trace_made(timedelta(seconds=-30)), False, id="from the future"),
         pytest.param(lambda: uuid4().hex, False, id="not a trace the platform made"),

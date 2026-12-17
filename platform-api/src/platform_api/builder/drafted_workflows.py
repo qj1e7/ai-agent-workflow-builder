@@ -3250,7 +3250,7 @@ def _systems_view(
             system=p.system,
             # A Tell's place is a flow's one-way mark, never shown: its words say it.
             address=None if (said := tell_said(p, zone)) is not None else p.address,
-            account=None if said is not None else p.account,
+            account=None if said is not None else p.account_said,
             renewed_by=None if (r := renewals.get(p.system)) is None else r.by,
             renewed_at=None if r is None else r.at,
             practice=practice_address is not None and p.address == practice_address,
