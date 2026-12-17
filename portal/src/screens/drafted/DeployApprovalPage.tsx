@@ -23,6 +23,7 @@ import { FixEvidence } from './FixEvidence'
 import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
 import styles from './Drafted.module.css'
 import workflowStyles from '../workflows/Workflows.module.css'
+import { runWhen } from '../workflows/times'
 
 const notFound = (error: unknown): boolean => error instanceof ApiError && error.status === 404
 
@@ -430,6 +431,11 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
               <div className={styles['foot']}>
                 {waiting ? view.you_can_decide ? <Decide view={view} /> : <p className={styles['stand']}>{view.why_not}</p> : <Outcome view={view} />}
                 {ends ? <p className={styles['note']}>{ends}</p> : null}
+                {view.approval.reminded.map((one) => (
+                  <p key={one.at} className={styles['note']}>
+                    {runWhen(one.at, now)}: {one.said}
+                  </p>
+                ))}
               </div>
             </section>
             {view.change ? (

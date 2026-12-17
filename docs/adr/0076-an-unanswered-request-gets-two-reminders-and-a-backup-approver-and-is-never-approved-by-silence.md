@@ -4,7 +4,7 @@ status: accepted
 
 # An unanswered request gets two reminders and a backup Approver, and is never approved by silence
 
-**Accepted on 17 Dec 2026, before it is built.** The team lead let the AI agents that finish the lanes accept an ADR after an independent review, when no rule gets weaker. The review of the first draft found no weaker rule here and asked for the changes this version has.
+**Accepted on 17 Dec 2026, before it was built.** The team lead let the AI agents that finish the lanes accept an ADR after an independent review, when no rule gets weaker. The review of the first draft found no weaker rule here and asked for the changes this version has.
 
 When nobody answers an approval request for 4 working hours, the platform reminds the people who may decide it and also asks the team's backup Approver. It reminds them once more, 4 working hours before the request ends. Then the request expires as it does today, and the person who asked is told. No reminder changes who may decide.
 
@@ -98,6 +98,13 @@ Reminders can't be turned off, because then a request could sit unseen. A change
 - When Teams doesn't take a reminder, the platform tries again until the next moment is due, then gives up. That never changes the request.
 - The run's or the deploy's log says "Reminded Bob. Asked Dan, the backup." The waiting page says when the request ends and who was asked.
 - The settings history keeps each change of the two settings.
+
+**As built, 17 Dec 2026.** All seven build steps are in. Four things the text above left open:
+
+- **The deploy's line is on its approval page.** The builder's log of a deploy holds only its states. So the reminder's own row keeps the sentence, and the deploy's approval page reads it from there, with the time, under the line that says when the request ends. A copy in the builder's log would have said the same thing twice.
+- **The other Admins hear in Needs you.** A row says who changed what, such as "Bob made Dan a backup Approver.", until each Admin puts it away. It covers Remind after too. With Act as on, it names who was really acting.
+- **One Approver left where two must approve.** The request still asks the one who can, and tells the Admins as well: "This needs two Approvers, and only Bob can approve it. Ask an Admin to add an Approver."
+- **A backup who can't decide is named on the reminder,** as "Dan is the backup, but this is their own work." Nobody asks them.
 
 ## The rules this touches
 

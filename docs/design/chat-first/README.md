@@ -109,7 +109,7 @@ Status: **accepted and built.**
 - **A backup is named as one.** "Bob can decide it. So can Dan, the backup." A backup who can't decide is said too: "Dan is the backup, but this is their own work."
 - **The run's log** says "Reminded Bob. Asked Dan, the backup." From then on it is "Reminded Bob and Dan that the approval request still waits." A deploy's page says the same under its end time, with when.
 
-In the app, "When nobody answers" sits on Settings, Approval, under the approval choices. The sketch has no Approval tab, so there it is on People. An Admin changes "Remind after" and "Backup Approvers", and everyone else reads one sentence that says what is set. When one Admin changes either, the other Admins get a row in Needs you, "The approval settings changed", that says who changed what. It opens the setting, and "Put away" takes it off.
+"When nobody answers" sits on Settings, People, under the approval choices. An Admin changes "Remind after" and "Backup Approvers", and everyone else reads one sentence that says what is set. When one Admin changes either, the other Admins get a row in Needs you, "The approval settings changed", that says who changed what. It opens the setting, and "Put away" takes it off.
 
 Where to click: open Settings, People as Alice and then as Bob. Then press "Erin changes the backup" beside "Approval" and look at Alice's Home.
 

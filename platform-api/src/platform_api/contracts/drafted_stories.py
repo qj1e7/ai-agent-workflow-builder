@@ -589,6 +589,7 @@ def _approval(
             "decided_at": SENT + timedelta(minutes=9) if decided else None,
             "reason": "Not needed" if status == "declined" else None,
             "posted": posted,
+            "reminded": [],
         }
     )
 

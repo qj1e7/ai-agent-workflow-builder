@@ -59,13 +59,14 @@ from platform_api.orchestration.reminders import (
     Later,
     Moment,
     RemindAfter,
+    Reminded,
     Reminders,
     Wait,
     first_lines,
     names_of,
     next_try,
     remind_after_now,
-    reminded_words,
+    reminders_sent,
     team_now,
     told_words,
     wait_of,
@@ -199,6 +200,7 @@ class SetUpState:
     post: Literal["waiting", "sent", "failed"]
     set_up: Literal["waiting", "done", "failed"] | None
     """None until it is approved."""
+    reminded: tuple[Reminded, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -652,10 +654,9 @@ class DeployApprovals:
                 return
             ref = await self._channel.announce(replace(notice, reminder=go.lines))
             async with self._db.transaction("orchestration") as uow:
-                await self._reminders.came_of(uow, due, "sent", go.people, ref.channel)
+                await self._reminders.came_of(uow, due, "sent", go.people, ref.channel, go.said)
                 await _settle(uow, due, tried, done_at=uow.now)
-            said = reminded_words(go.wait, go.newly), told_words(go.wait)
-            log.info("%s: %s", due.approval_id, " ".join(filter(None, said)))
+            log.info("%s: %s", due.approval_id, go.said)
         except Exception as error:
             said = str(error) if isinstance(error, DispatchFailure) else type(error).__name__
             await self._remind_failed(due, tried, without_addresses(said), now)
@@ -827,6 +828,7 @@ class DeployApprovals:
             names,
             "sent" if posted == "done" else posted,
             set_up if isinstance(status, Approved) else None,
+            await reminders_sent(uow, request.id),
         )
 
     async def _message(self, approval_id: ApprovalId) -> MessageRef | None:

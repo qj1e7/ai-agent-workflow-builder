@@ -8,7 +8,8 @@ def upgrade() -> None:
     # When nobody answers (ADR 0076, sections 2 and 7). Backup is a mark on an Approver, never a
     # role, so the mark can't outlive the role. The team has one wait before the first reminder,
     # and each request keeps the one it was sent with. `admin_news` is which other Admins a line
-    # of the settings history is told to, until each puts it away.
+    # of the settings history is told to, until each puts it away. A sent reminder keeps its log
+    # sentence, which the deploy's page shows (section 8).
     op.execute("""
         ALTER TABLE orchestration.people
             ADD COLUMN is_backup boolean NOT NULL DEFAULT false,
@@ -26,6 +27,8 @@ def upgrade() -> None:
         ALTER TABLE orchestration.setup_requests
             ADD COLUMN remind_after text NOT NULL DEFAULT '4_hours';
 
+        ALTER TABLE orchestration.reminders ADD COLUMN said text;
+
         CREATE TABLE orchestration.admin_news (
             change_id bigint NOT NULL REFERENCES orchestration.settings_changes (id),
             admin text NOT NULL,
@@ -40,6 +43,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("""
         DROP TABLE orchestration.admin_news;
+        ALTER TABLE orchestration.reminders DROP COLUMN said;
         ALTER TABLE orchestration.setup_requests DROP COLUMN remind_after;
         ALTER TABLE orchestration.approval_requests DROP COLUMN remind_after;
         DROP TABLE orchestration.nobody_answers;

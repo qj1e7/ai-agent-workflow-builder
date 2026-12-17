@@ -357,7 +357,10 @@ async def test_a_backup_is_asked_by_the_reminder_and_the_setting_is_kept_with_th
     await lab.go_to(at(3, 12))
 
     assert lab.teams.reminders == [[WAITS, "Bob can decide it. So can Dan, the backup."]]
-    assert len(await lab.approvals.waiting_for(DAN)) == 1
+    (waiting,) = await lab.approvals.waiting_for(DAN)
+    assert [r.said for r in waiting.reminded] == ["Reminded Bob. Asked Dan, the backup."], (
+        "the deploy's page shows it"
+    )
 
 
 async def approver(lab: Lab, who: Principal, on: bool) -> None:

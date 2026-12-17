@@ -1916,11 +1916,11 @@ function needs() {
   }
   if (RMOVED && !lcRow() && W.order.includes('react')) l.push({ g: 'set', t: '<b>React release check</b> reads a repository that moved', s: '<b>React check</b> repository moved', sub: nw(RMOVED_LINE), go: 'Open the workflow', open: 'wf:react', tone: 'wait' });
   if (!W.gone.langserve) l.push({ g: 'set', t: '<b>LangServe</b> can’t be found on GitHub', s: '<b>LangServe</b> not found', open: 'soft:langserve', tone: 'wait' });
-  if (NB.news) l.push({ g: 'set', t: 'The approval settings changed', s: '<b>The approval settings</b> changed', sub: nw(NB.news), go: 'See it in Settings', open: 'nobody', tone: 'wait', away: true });
+  if (NB.news) l.push({ g: 'set', t: '<b>The approval settings</b> changed', s: '<b>The approval settings</b> changed', sub: nw(NB.news), go: 'See it in Settings', open: 'nobody', tone: 'wait', away: true });
   if (W.key) l.push({ g: 'set', t: '<b>Jira key</b> expires Friday', s: '<b>Jira key</b> expires Friday', open: 'key', tone: 'wait' });
   return l;
 }
-const needRow = (n) => `<div class="need" data-tone="${n.tone}"><span class="need-mark" aria-hidden="true">${n.tone === 'err' ? ICON.x : n.g === 'now' ? ICON.gate : ICON.alert}</span><div class="need-body"><p class="need-title">${n.t}</p>${n.sub ? `<p class="need-sub">${n.sub}</p>` : ''}</div>${n.go === '' ? '' : `<button class="btn sm" type="button" ${n.open === 'lcchange' ? 'data-lcchange' : `data-need="${n.open}"`} aria-label="${n.go || 'Open'}: ${n.t.replace(/<[^>]+>/g, '')}">${n.go === 'Open in n8n' ? nw('Open in n8n') : n.go || 'Open'}</button>`}${n.away ? '<button class="btn ghost sm" type="button" data-nbaway aria-label="Put away: The approval settings changed">Put away</button>' : ''}</div>`;
+const needRow = (n) => `<div class="need" data-tone="${n.tone}"><span class="need-mark" aria-hidden="true">${n.tone === 'err' ? ICON.x : n.g === 'now' ? ICON.gate : ICON.alert}</span><div class="need-body"><p class="need-title">${n.t}</p>${n.sub ? `<p class="need-sub">${n.sub}</p>` : ''}${n.away ? '<button class="btn ghost sm" style="margin-top: 8px" type="button" data-nbaway aria-label="Put away: The approval settings changed">Put away</button>' : ''}</div>${n.go === '' ? '' : `<button class="btn sm" type="button" ${n.open === 'lcchange' ? 'data-lcchange' : `data-need="${n.open}"`} aria-label="${n.go || 'Open'}: ${n.t.replace(/<[^>]+>/g, '')}">${n.go === 'Open in n8n' ? nw('Open in n8n') : n.go || 'Open'}</button>`}</div>`;
 function needsHTML(l) {
   if (!l.length) return '<p class="calm-line">Nothing needs you.</p>';
   return `<div class="ng-l">${l.map(needRow).join('')}</div>`;

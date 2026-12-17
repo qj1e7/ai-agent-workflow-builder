@@ -310,6 +310,33 @@ class Go:
         """Everyone it names: who may decide it, and the Admins when they are told."""
         return tuple({p.id: p for p in (*self.wait.may_decide, *self.wait.told)}.values())
 
+    @property
+    def said(self) -> str:
+        """Who it asked and who it told, as the log keeps it."""
+        words = reminded_words(self.wait, self.newly), told_words(self.wait)
+        return " ".join(filter(None, words))
+
+
+@dataclass(frozen=True)
+class Reminded:
+    """A reminder that went out, as the page of its request shows it."""
+
+    at: datetime
+    said: str
+
+
+async def reminders_sent(uow: UnitOfWork, approval_id: ApprovalId) -> tuple[Reminded, ...]:
+    """The reminders of a request that went out, in order."""
+    rows = await (
+        await uow.conn.execute(
+            "SELECT came_of_at, said FROM orchestration.reminders"
+            " WHERE approval_id = %s AND came_of = 'sent' AND said IS NOT NULL"
+            " ORDER BY came_of_at, step_index",
+            (approval_id,),
+        )
+    ).fetchall()
+    return tuple(Reminded(row["came_of_at"], row["said"]) for row in rows)
+
 
 @dataclass(frozen=True)
 class Later:
@@ -454,12 +481,14 @@ class Reminders:
         came_of: CameOf,
         named: Iterable[ApproverRef] = (),
         channel: str | None = None,
+        said: str | None = None,
     ) -> None:
-        """Keeps what came of a queued reminder: who it named and where it went. A request given
+        """Keeps what came of a queued reminder: who it named, where it went and, once sent, the
+        log's sentence about it. A request given
         more time has an earlier row too, which this leaves alone."""
         await uow.conn.execute(
             "UPDATE orchestration.reminders r SET came_of = %s, came_of_at = %s, named = %s,"
-            " channel = %s WHERE approval_id = %s AND step_index = %s AND moment = %s"
+            " channel = %s, said = %s WHERE approval_id = %s AND step_index = %s AND moment = %s"
             " AND came_of IS NULL AND ends_at = (SELECT max(n.ends_at)"
             " FROM orchestration.reminders n WHERE n.approval_id = r.approval_id"
             " AND n.step_index = r.step_index AND n.moment = r.moment"
@@ -469,6 +498,7 @@ class Reminders:
                 uow.now,
                 json([person.id for person in named]),
                 channel,
+                said,
                 due.approval_id,
                 due.step,
                 due.moment,

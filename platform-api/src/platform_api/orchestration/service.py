@@ -2066,7 +2066,7 @@ class Orchestrator:
         ref = await _through_channel(self._channel.announce(replace(notice, reminder=go.lines)))
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_sent(uow, row.id)
-            await self._reminders.came_of(uow, due, "sent", go.people, ref.channel)
+            await self._reminders.came_of(uow, due, "sent", go.people, ref.channel, go.said)
             await self._activity.append(
                 uow,
                 row.run_id,

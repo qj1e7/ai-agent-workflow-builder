@@ -86,6 +86,11 @@ describe('when the request ends (ADR 0076)', () => {
     expect(text(draw({ ...ends, you_can_decide: false, why_not: 'Waiting for an Approver.' }, null))).toContain(`Waiting for an Approver. ${LINE}`)
   })
 
+  it('keeps who was reminded and when, under the end', () => {
+    const reminded = [{ at: '2026-11-18T01:30:00Z', said: 'Reminded Bob. Asked Dan, the backup.' }]
+    expect(text(draw({ ...ends, approval: { ...ends.approval, reminded } }, null))).toContain(`${LINE} Today, 9:30: Reminded Bob. Asked Dan, the backup.`)
+  })
+
   it('says nothing about an end once it is decided', () => {
     expect(text(draw({ ...deployAt('on'), approval: { ...deployAt('on').approval, expires_at: '2026-11-20T01:00:00Z' } }, null))).not.toContain('Ends')
   })

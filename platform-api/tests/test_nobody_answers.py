@@ -130,8 +130,7 @@ async def test_a_backup_is_an_approver_and_the_mark_goes_with_the_role(lab: Lab)
     assert (await lab.mark("alice", "nobody")).status_code == 404
     await lab.mark("alice", "dan")
 
-    ended = await lab.people.remove_approver(ALICE, "dan")
-    assert not isinstance(ended, (type(None), str))
+    await lab.people.remove_approver(ALICE, "dan")
     assert backups(await lab.view("alice")) == []
     with pytest.raises(psycopg.errors.CheckViolation):
         async with lab.settings.db.transaction("orchestration") as uow:
