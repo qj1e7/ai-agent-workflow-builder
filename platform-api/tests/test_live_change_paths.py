@@ -66,6 +66,7 @@ NOT_N8N: Final[dict[str, str]] = {
     "up_writer": "a socket of the sandbox editor's forwarder, to the sandbox n8n only",
     "stdout": "the console",
     "defaults": "the team's defaults in PostgreSQL (DG14)",
+    "attempts": "the sign-in attempts, whose lent token is written by n8n_credentials.py, scanned",
 }
 """Objects that reach no n8n, by the last name of the receiver, with why."""
 HELPERS: Final = frozenset({"write_in_n8n", "put_back"})

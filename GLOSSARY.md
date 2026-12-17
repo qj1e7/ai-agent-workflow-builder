@@ -646,6 +646,10 @@ _Avoid_: Owner, superuser
 An Admin, on a test environment only, using the app as another person on the People list without signing out. Every screen says so, the rules see the chosen person, and records name both people, as "Alice, acting as Carol" (ADR 0069).
 _Avoid_: Impersonate, log in as, view as
 
+**Sign-in attempt**:
+One Admin's try at signing in to a system, from the press of "Sign in with Atlassian" to the save (ADR 0071). It works once, for the person who started it, and ends after 10 minutes. Nothing in use changes until its connection test passes.
+_Avoid_: Session, connection request
+
 **People list**:
 The platform's own record of who may use it and which roles they hold. Sign-in only says who someone is; the People list gives them their roles. Someone who signs in but is not on it is told to ask an Admin.
 _Avoid_: Users, accounts, app roles

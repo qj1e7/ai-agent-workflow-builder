@@ -5,7 +5,7 @@ connected after the deploy, who connected it and when, and beside a host named b
 the flow in use at the upgrade. That pauses nothing. The save asks first how many live
 workflows a different flow would pause, by the same rule the sweep pauses them with."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any, Final
@@ -111,18 +111,29 @@ class DeployTellRecords:
         """How many live workflows connecting `flow` would pause: each the sweep looks at whose
         record that counts has a Tell place that goes by another flow (`tell_moved`)."""
         now = SystemPlace("Teams", flow.mark, None)
-        paused = 0
-        async with self._db.connection("builder") as conn:
-            rows = await (await conn.execute(_LIVE)).fetchall()
-            for row in rows:
-                if not isinstance(lifecycle_of(row), On | Paused):
-                    continue
-                if await deploying_again(conn, row["use_case_id"]):
-                    continue
-                record = await counted(conn, row["use_case_id"], row["digest"])
-                described = None if record is None else record.described
-                if described is not None and any(
-                    p.system in TELL_SYSTEMS and tell_moved(p, now) for p in described.systems
-                ):
-                    paused += 1
-        return paused
+        return await live_workflows_at(
+            self._db, lambda place: place.system in TELL_SYSTEMS and tell_moved(place, now)
+        )
+
+
+async def would_pause_at(db: Database, now: SystemPlace) -> int:
+    """How many live workflows pause once the platform holds the system as `now`: each whose
+    record that counts names another address or account for it (ADR 0071, section 7)."""
+    return await live_workflows_at(db, lambda place: place.system == now.system and place != now)
+
+
+async def live_workflows_at(db: Database, named: Callable[[SystemPlace], bool]) -> int:
+    """How many live workflows have a record that counts with such a place in it."""
+    found = 0
+    async with db.connection("builder") as conn:
+        rows = await (await conn.execute(_LIVE)).fetchall()
+        for row in rows:
+            if not isinstance(lifecycle_of(row), On | Paused):
+                continue
+            if await deploying_again(conn, row["use_case_id"]):
+                continue
+            record = await counted(conn, row["use_case_id"], row["digest"])
+            described = None if record is None else record.described
+            if described is not None and any(named(place) for place in described.systems):
+                found += 1
+    return found

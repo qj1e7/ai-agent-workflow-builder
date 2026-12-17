@@ -46,6 +46,7 @@ from platform_api.orchestration import (
     people_http,
     self_test,
     settings_http,
+    sign_in_http,
     systems_http,
     teams_http,
 )
@@ -171,6 +172,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.include_router(settings_http.router)
     app.include_router(decision_records_http.router)
     app.include_router(systems_http.router)
+    app.include_router(sign_in_http.router)
     app.include_router(teams_http.router)
     app.include_router(people_http.router)
     app.include_router(monitoring_http.router)

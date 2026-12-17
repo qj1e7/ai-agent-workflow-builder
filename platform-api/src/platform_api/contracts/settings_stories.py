@@ -52,6 +52,8 @@ from platform_api.orchestration.settings_http import (
     approval_view,
     view_of,
 )
+from platform_api.orchestration.sign_in_attempts import PROVIDERS, AppNow
+from platform_api.orchestration.sign_in_http import FinishedOut, MoveOut
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     CONFLUENCE_CLOUD,
@@ -72,6 +74,7 @@ from platform_api.orchestration.systems_http import (
     approved_changes_out,
     form_out,
     system_out,
+    with_signing_in,
 )
 from platform_api.orchestration.systems_http import SavedOut as SystemSavedOut
 from platform_api.shared import Principal, Role, UserId, may_change_settings
@@ -397,6 +400,13 @@ CONFLUENCE_ROW = system_row(
     account_name="Workflow reader",
     state_words=OWN_TESTS["confluence"].worked,
 )
+SIGNING_IN_FORM = with_signing_in(
+    form_out(system_form("confluence")),
+    CONFLUENCE_CLOUD.at,
+    PROVIDERS["atlassian"],
+    "http://localhost:8080/connect/atlassian",
+    AppNow("Alice", TURNED_ON),
+)
 CONFLUENCE_CLOUD_ROW = system_row(
     "confluence",
     "https://codesparks.atlassian.net",
@@ -538,6 +548,17 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/system.form.zendesk.json": form_out(system_form("zendesk")),
         "settings/system.form.postgres.json": form_out(system_form("postgres")),
         "settings/system.form.confluence.json": form_out(system_form("confluence")),
+        "settings/system.form.confluence-signing-in.json": SIGNING_IN_FORM,
+        "settings/sign-in.moves.json": FinishedOut(
+            system=None,
+            moves=MoveOut(
+                address="https://codesparks.atlassian.net",
+                account="Support bot",
+                was_address="https://codesparks.atlassian.net",
+                was_account="Workflow builder",
+                pauses=2,
+            ),
+        ),
         "settings/system.form.pagerduty.json": form_out(system_form("pagerduty")),
         "settings/system.in.json": SystemIn(
             fields={"subdomain": "codesparks", "email": "ops@codesparks.example", "apiToken": "…"}

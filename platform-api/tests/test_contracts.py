@@ -126,6 +126,7 @@ from platform_api.orchestration.settings_http import (
     ModelSettingsView,
     SaveOut,
 )
+from platform_api.orchestration.sign_in_http import FinishedOut
 from platform_api.orchestration.systems_http import SavedOut as SystemSavedOut
 from platform_api.orchestration.systems_http import (
     SystemFormOut,
@@ -395,6 +396,8 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/system.form.zendesk.json": TypeAdapter(SystemFormOut),
     "settings/system.form.postgres.json": TypeAdapter(SystemFormOut),
     "settings/system.form.confluence.json": TypeAdapter(SystemFormOut),
+    "settings/system.form.confluence-signing-in.json": TypeAdapter(SystemFormOut),
+    "settings/sign-in.moves.json": TypeAdapter(FinishedOut),
     "settings/system.form.pagerduty.json": TypeAdapter(SystemFormOut),
     "settings/system.in.json": TypeAdapter(SystemIn),
     "settings/system.saved.json": TypeAdapter(SystemSavedOut),

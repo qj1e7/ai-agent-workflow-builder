@@ -174,21 +174,24 @@ export function firstMissing(fields: readonly FieldOut[], values: FieldValues): 
 const hostOf = (typed: string) => typed.trim().toLowerCase().replace(/^https?:\/\//, '')
 
 /**
- * The way the typed address connects, or null while it could still become another way's, as "codesparks.atl" could. An address whose
+ * The ways the typed address connects, the simpler one first, or none while it could still become another way's, as "codesparks.atl" could. An address whose
  * first name ended in a port or a path is whole, so a host with no dot picks a way too.
  */
-export function wayOf(form: SystemFormOut, values: FieldValues): WayOut | null {
+export function waysOf(form: SystemFormOut, values: FieldValues): readonly WayOut[] {
   const typed = hostOf(String(values[form.fields[0]?.name ?? ''] ?? ''))
   const host = typed.replace(/[:/].*$/, '').replace(/\.$/, '')
-  if (host === '') return null
-  const named = form.ways.find((way) => way.at !== null && (host === way.at || host.endsWith(`.${way.at}`)))
-  if (named) return named
+  if (host === '') return []
+  const named = form.ways.filter((way) => way.at !== null && (host === way.at || host.endsWith(`.${way.at}`)))
+  if (named.length > 0) return named
   const dot = host.indexOf('.')
   const rest = dot < 0 ? '' : host.slice(dot + 1)
   const whole = /[:/]/.test(typed)
-  if (!whole && (typed.endsWith('.') || form.ways.some((way) => way.at?.startsWith(rest)))) return null
-  return form.ways.find((way) => way.at === null) ?? null
+  if (!whole && (typed.endsWith('.') || form.ways.some((way) => way.at?.startsWith(rest)))) return []
+  return form.ways.filter((way) => way.at === null)
 }
+
+/** The way that asks for a key. Signing in asks for nothing here. */
+export const wayOf = (form: SystemFormOut, values: FieldValues): WayOut | null => waysOf(form, values).find((way) => way.signs_in === null) ?? null
 
 /** Every field the form asks now. A form with ways asks only for the address until that picks one. */
 export const askedFields = (form: SystemFormOut, values: FieldValues): readonly FieldOut[] => [...form.fields, ...(wayOf(form, values)?.fields ?? [])]

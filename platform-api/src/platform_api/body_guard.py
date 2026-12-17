@@ -168,8 +168,13 @@ def _safe_problem(error: Mapping[str, Any]) -> Any:
     return problem
 
 
-SECRET_BODIES: Final = ("/api/v1/settings/teams/", "/api/v1/settings/systems/")
-"""Bodies that carry a secret, such as a Teams flow's address or a system's key. A 422 for one
+SECRET_BODIES: Final = (
+    "/api/v1/settings/teams/",
+    "/api/v1/settings/systems/",
+    "/api/v1/settings/sign-in/",
+)
+"""Bodies that carry a secret, such as a Teams flow's address, a system's key or a
+sign-in's code. A 422 for one
 names each problem's field and kind, and never sends back what was sent, wherever it sat (ADR
 0063, section 8)."""
 

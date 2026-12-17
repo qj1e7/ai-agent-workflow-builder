@@ -2749,6 +2749,19 @@
         "title": "AskOut",
         "type": "object"
       },
+      "AttemptIn": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/State"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "AttemptIn",
+        "type": "object"
+      },
       "AwaitingApprovalView": {
         "additionalProperties": false,
         "properties": {
@@ -9154,6 +9167,59 @@
           }
         ]
       },
+      "FinishIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          }
+        },
+        "required": [
+          "state",
+          "code"
+        ],
+        "title": "FinishIn",
+        "type": "object"
+      },
+      "FinishedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "moves": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoveOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Asked first, with nothing changed yet: the sign-in is for another address or account than the system has now."
+          },
+          "system": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SystemOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The system, once the sign-in is in use."
+          }
+        },
+        "required": [
+          "system",
+          "moves"
+        ],
+        "title": "FinishedOut",
+        "type": "object"
+      },
       "FixAnswerIn": {
         "additionalProperties": false,
         "properties": {
@@ -12986,6 +13052,55 @@
           "message"
         ],
         "title": "ModelTrouble",
+        "type": "object"
+      },
+      "MoveOut": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "pauses": {
+            "description": "How many live workflows a yes pauses until they are deployed again.",
+            "title": "Pauses",
+            "type": "integer"
+          },
+          "was_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Was Account"
+          },
+          "was_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Was Address"
+          }
+        },
+        "required": [
+          "address",
+          "account",
+          "was_address",
+          "was_account",
+          "pauses"
+        ],
+        "title": "MoveOut",
         "type": "object"
       },
       "MovedSystemView": {
@@ -18958,6 +19073,99 @@
         "title": "ShownWhen",
         "type": "object"
       },
+      "SignInAppIn": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "maxLength": 500,
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "description": "Sent once, and never sent back.",
+            "maxLength": 4000,
+            "title": "Client Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_secret"
+        ],
+        "title": "SignInAppIn",
+        "type": "object"
+      },
+      "SignInAppOut": {
+        "additionalProperties": false,
+        "properties": {
+          "set_at": {
+            "format": "date-time",
+            "title": "Set At",
+            "type": "string"
+          },
+          "set_by": {
+            "title": "Set By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "set_by",
+          "set_at"
+        ],
+        "title": "SignInAppOut",
+        "type": "object"
+      },
+      "SignsInOut": {
+        "additionalProperties": false,
+        "properties": {
+          "app_set_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Set At"
+          },
+          "app_set_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who set up the app here, or null before anyone.",
+            "title": "App Set By"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "returns_to": {
+            "description": "The exact address the app at the provider sends people back to.",
+            "title": "Returns To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "name",
+          "returns_to",
+          "app_set_by",
+          "app_set_at"
+        ],
+        "title": "SignsInOut",
+        "type": "object"
+      },
       "SimilarWorkflow": {
         "additionalProperties": false,
         "properties": {
@@ -19258,6 +19466,22 @@
         "title": "SourceView",
         "type": "object"
       },
+      "StartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The site to use, as the Admin typed it.",
+            "maxLength": 2000,
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "StartIn",
+        "type": "object"
+      },
       "StartRunIn": {
         "additionalProperties": false,
         "properties": {
@@ -19269,6 +19493,21 @@
           }
         },
         "title": "StartRunIn",
+        "type": "object"
+      },
+      "StartedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The provider's page to open in a new tab. Its state names this attempt.",
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "StartedOut",
         "type": "object"
       },
       "StarterView": {
@@ -19296,6 +19535,11 @@
         ],
         "title": "StarterView",
         "type": "object"
+      },
+      "State": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
       },
       "Status": {
         "enum": [
@@ -23127,6 +23371,17 @@
             },
             "title": "Notes",
             "type": "array"
+          },
+          "signs_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignsInOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where a person signs in, for a way that asks no key. Null for any other."
           }
         },
         "required": [
@@ -23134,7 +23389,8 @@
           "label",
           "about",
           "notes",
-          "fields"
+          "fields",
+          "signs_in"
         ],
         "title": "WayOut",
         "type": "object"
@@ -32293,6 +32549,519 @@
           }
         ],
         "summary": "Connect Model",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/sign-in/{provider}/app": {
+      "put": {
+        "description": "Keeps the app the team registered at the provider.",
+        "operationId": "put_app_api_v1_settings_sign_in__provider__app_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInAppIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInAppOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such provider, or signing in isn't offered yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "What was sent, or the provider, says it won't work"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It couldn't be done now, or the platform can't keep it"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Put App",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/sign-in/{provider}/cancel": {
+      "post": {
+        "description": "Ends the sign-in, with what it holds.",
+        "operationId": "cancel_api_v1_settings_sign_in__provider__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttemptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such provider, or signing in isn't offered yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "What was sent, or the provider, says it won't work"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It couldn't be done now, or the platform can't keep it"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Cancel",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/sign-in/{provider}/finish": {
+      "post": {
+        "description": "Takes what the provider sent back. It works once, for the person who started it. Nothing is saved unless the connection test passes.",
+        "operationId": "finish_api_v1_settings_sign_in__provider__finish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinishedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such provider, or signing in isn't offered yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "What was sent, or the provider, says it won't work"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It couldn't be done now, or the platform can't keep it"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Finish",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/sign-in/{provider}/move": {
+      "post": {
+        "description": "Says yes to moving the system to the sign-in that just finished.",
+        "operationId": "move_api_v1_settings_sign_in__provider__move_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttemptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinishedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such provider, or signing in isn't offered yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "What was sent, or the provider, says it won't work"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It couldn't be done now, or the platform can't keep it"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Move",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/sign-in/{provider}/start": {
+      "post": {
+        "description": "Starts one sign-in, which ends after 10 minutes. It ends the one this person started before for the same system.",
+        "operationId": "start_api_v1_settings_sign_in__provider__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such provider, or signing in isn't offered yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "What was sent, or the provider, says it won't work"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It couldn't be done now, or the platform can't keep it"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Start",
         "tags": [
           "settings"
         ]

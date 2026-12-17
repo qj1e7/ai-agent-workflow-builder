@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import type { SignInCalls } from '../screens/settings/signIn'
 import { unwrap } from './client'
 import { useApiClient, useCacheScope } from './context'
 import type { ConnectionId, SystemId } from './types'
@@ -69,6 +71,29 @@ export function useSaveSystem(system: SystemId) {
       unwrap(await client.PUT('/api/v1/settings/systems/{system}', { params: { path: { system } }, body: { fields } })),
     onSettled: settle(queryClient),
   })
+}
+
+/** The calls of one sign-in (ADR 0071). Each answer may have changed the system, so the lists are read again. */
+export function useSignInCalls(provider: string): SignInCalls {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  return useMemo(() => {
+    const params = { path: { provider } }
+    const settled = <T>(answer: Promise<T>) => answer.finally(() => void settle(queryClient)())
+    return {
+      setApp: async (clientId, clientSecret) => {
+        const set = unwrap(await client.PUT('/api/v1/settings/sign-in/{provider}/app', { params, body: { client_id: clientId, client_secret: clientSecret } }))
+        await queryClient.invalidateQueries({ queryKey: ['system-form'] })
+        return set
+      },
+      start: async (address) => unwrap(await client.POST('/api/v1/settings/sign-in/{provider}/start', { params, body: { address } })).address,
+      finish: (state, code) => settled(client.POST('/api/v1/settings/sign-in/{provider}/finish', { params, body: { state, code } }).then(unwrap)),
+      move: (state) => settled(client.POST('/api/v1/settings/sign-in/{provider}/move', { params, body: { state } }).then(unwrap)),
+      cancel: async (state) => {
+        await client.POST('/api/v1/settings/sign-in/{provider}/cancel', { params, body: { state } })
+      },
+    }
+  }, [client, provider, queryClient])
 }
 
 export function useCheckSystem(system: SystemId) {

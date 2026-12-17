@@ -9,6 +9,8 @@ import { loadConfig, PortalConfigError, type PortalConfig } from './api/config'
 import { ApiProvider } from './api/context'
 import { TicketLinksProvider } from './api/ticketLinks'
 import { createDevSession, type Boot } from './api/session'
+import { ReturnPage } from './connect/ReturnPage'
+import { CONNECT_PATH, passOn, takeAnswer } from './connect/signInReturn'
 import { ErrorBoundary, ErrorScreen } from './ui/ErrorBoundary'
 import { SignInGate } from './ui/SignInGate'
 import './ui/tokens.css'
@@ -61,7 +63,15 @@ async function start(): Promise<void> {
   )
 }
 
-start().catch((error: unknown) => {
+/** The page a provider sends people back to runs no part of the app, so it signs nobody in and calls nothing. */
+function startReturnPage(): void {
+  const answer = takeAnswer(window.location, (path) => window.history.replaceState(null, '', path))
+  const handing = answer ? passOn(answer) : Promise.resolve(false)
+  mount(<ReturnPage handing={handing} close={() => window.close()} />)
+}
+
+if (window.location.pathname.startsWith(CONNECT_PATH)) startReturnPage()
+else start().catch((error: unknown) => {
   console.error(error)
   mount(<ErrorScreen message={error instanceof PortalConfigError ? error.message : undefined} />)
 })

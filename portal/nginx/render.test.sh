@@ -113,6 +113,27 @@ SCOPE='openid profile offline_access api://platform-api/.default'
 expect_golden live
 expect_hsts
 
+# What nginx writes when a provider sends a person back with a one-time code (ADR 0071).
+expect_no_code_in_the_log() {
+  docker run --rm --pull never --name "$prefix-code" \
+    -v "$here/nginx.conf:/etc/nginx/nginx.conf:ro" \
+    -v "$here/default.conf.template:/etc/nginx/templates/default.conf.template:ro" \
+    -v "$here/16-portal-auth.envsh:/docker-entrypoint.d/16-portal-auth.envsh:ro" \
+    -e API_UPSTREAM=http://platform-api:8000 -e NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 -e PORTAL_MODE=live \
+    "$image" \
+    sh -c '/docker-entrypoint.sh nginx || exit 1
+      for path in "/connect/atlassian?code=a-made-up-code&state=a-made-up-state" "/workflows?page=2"; do
+        curl -s -o /dev/null -D - "http://127.0.0.1:8080$path" | sed -n "s/^[Rr]eferrer-[Pp]olicy/sent &/p"
+      done; sleep 1' >"$work/code.out" 2>&1 || true
+  if grep -Fq '"GET /connect/atlassian HTTP/1.1" 200' "$work/code.out" && grep -Fq '"GET /workflows?page=2 HTTP/1.1" 200' "$work/code.out" \
+    && [ "$(grep -c '^sent .*no-referrer' "$work/code.out")" = 2 ] && ! grep -q 'a-made-up' "$work/code.out"; then
+    ok "a sign-in code is never logged, and no Referer carries it"
+  else
+    bad "nginx logs a sign-in code, or sends a Referer:" && cat "$work/code.out"
+  fi
+}
+expect_no_code_in_the_log
+
 expect_oidc entra 'https://login.microsoftonline.com' \
   ",\"auth\":{\"authority\":\"$ENTRA\",\"client_id\":\"$CLIENT\",\"scope\":\"$SCOPE\"}" \
   -e "OIDC_AUTHORITY=$ENTRA" -e "OIDC_CLIENT_ID=$CLIENT" -e "OIDC_SCOPE=$SCOPE"

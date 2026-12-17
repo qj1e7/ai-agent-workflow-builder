@@ -13,6 +13,12 @@ from platform_api.orchestration.connections import CONNECTION_IDS, Connections
 from platform_api.orchestration.key_tests import NotPassed, TryLater
 from platform_api.orchestration.n8n_calls import NODE_WRITES
 from platform_api.orchestration.n8n_credentials import KeyState
+from platform_api.orchestration.sign_in_attempts import (
+    AppNow,
+    Provider,
+    SignInAttempts,
+    provider_of,
+)
 from platform_api.orchestration.system_catalogue import (
     FieldKind,
     FormField,
@@ -20,6 +26,7 @@ from platform_api.orchestration.system_catalogue import (
     Refused,
     SystemForm,
     SystemId,
+    sign_in_of,
     ways_of,
 )
 from platform_api.orchestration.system_keys import (
@@ -39,6 +46,8 @@ router = APIRouter()
 NOT_CONNECTED: Final = "This platform is not connected to n8n, so it holds no System keys."
 NO_SUCH_SYSTEM: Final = "No such system"
 NOT_ADDED: Final = "That system isn’t added yet."
+SIGNING_IN: Final = "By signing in"
+SHARED_ACCOUNT: Final = "Use an account the team shares, such as a support bot, and never your own."
 
 
 class SystemOut(WireModel):
@@ -136,6 +145,16 @@ class FieldOut(WireModel):
     )
 
 
+class SignsInOut(WireModel):
+    provider: str
+    name: str
+    returns_to: str = Field(
+        description="The exact address the app at the provider sends people back to."
+    )
+    app_set_by: str | None = Field(description="Who set up the app here, or null before anyone.")
+    app_set_at: datetime | None
+
+
 class WayOut(WireModel):
     at: str | None = Field(
         description="The domain whose addresses connect this way, or null for any other address."
@@ -144,6 +163,9 @@ class WayOut(WireModel):
     about: str | None = Field(description="What it is, in a line, when it has a name.")
     notes: list[str] = Field(description="What to know before connecting this way.")
     fields: list[FieldOut] = Field(description="What this way asks besides the address.")
+    signs_in: SignsInOut | None = Field(
+        description="Where a person signs in, for a way that asks no key. Null for any other."
+    )
 
 
 class SystemFormOut(WireModel):
@@ -187,6 +209,11 @@ def current_system_keys(request: Request) -> SystemKeys:
 CurrentSystemKeys = Annotated[SystemKeys, Depends(current_system_keys)]
 
 
+def offered_attempts(request: Request) -> SignInAttempts | None:
+    attempts: SignInAttempts | None = getattr(request.app.state, "sign_in_attempts", None)
+    return attempts if attempts is not None and attempts.offered else None
+
+
 def system_out(row: SystemRow) -> SystemOut:
     return SystemOut(
         system=row.system.id,
@@ -226,10 +253,35 @@ def form_out(drawn: SystemForm) -> SystemFormOut:
                 about=way.about,
                 notes=list(way.notes),
                 fields=[_field_out(f) for f in way.fields],
+                signs_in=None,
             )
             for way in ways
         ],
     )
+
+
+def with_signing_in(
+    form: SystemFormOut, at: str, provider: Provider, returns_to: str, app: AppNow | None
+) -> SystemFormOut:
+    """The form with signing in as a person after the service account at the same addresses, as
+    the simpler way comes first (ADR 0071, section 2)."""
+    by = next(i for i, way in enumerate(form.ways) if way.at == at)
+    signing_in = WayOut(
+        at=at,
+        label=SIGNING_IN,
+        about=SHARED_ACCOUNT,
+        notes=form.ways[by].notes,
+        fields=[],
+        signs_in=SignsInOut(
+            provider=provider.id,
+            name=provider.name,
+            returns_to=returns_to,
+            app_set_by=None if app is None else app.set_by,
+            app_set_at=None if app is None else app.set_at,
+        ),
+    )
+    ways = [*form.ways[: by + 1], signing_in, *form.ways[by + 1 :]]
+    return form.model_copy(update={"ways": ways})
 
 
 def _field_out(f: FormField) -> FieldOut:
@@ -294,7 +346,7 @@ def approved_changes_out(found: ApprovedChanges | None) -> ApprovedChangesOut | 
     },
 )
 async def get_system_form(
-    system: str, principal: CurrentPrincipal, keys: CurrentSystemKeys
+    system: str, principal: CurrentPrincipal, keys: CurrentSystemKeys, request: Request
 ) -> SystemFormOut:
     match await keys.form_to_fill(system):
         case None:
@@ -304,7 +356,13 @@ async def get_system_form(
         case CantRead(words):
             raise HTTPException(status_code=503, detail=words)
         case drawn:
-            return form_out(drawn)
+            form = form_out(drawn)
+    attempts, provider = offered_attempts(request), provider_of(system)
+    cloud = sign_in_of(drawn.system)
+    if attempts is None or provider is None or cloud is None:
+        return form
+    app = await attempts.app_now(provider)
+    return with_signing_in(form, cloud.at, provider, attempts.returns_to(provider), app)
 
 
 @router.put(
