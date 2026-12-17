@@ -42,6 +42,7 @@ test.describe('Open in n8n in the More menu of a workflow and of a run', () => {
   })
 
   test.beforeEach(() => {
+    if (process.env['E2E_SIMULATION'] === 'on') expect(editable, 'Carol has n8n access where the stack has a sandbox n8n').toBe(true)
     test.skip(!editable, NO_SANDBOX)
   })
 

@@ -557,7 +557,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.live_grep != '' && '["grep"]' || '["rest-1", "rest-2", "rest-3", "fit-1", "fit-2"]') }}
+        part: ${{ fromJSON(inputs.live_grep != '' && '["grep"]' || '["rest-1", "rest-2", "rest-3", "fit-1", "fit-2", "sandbox"]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -571,6 +571,8 @@ jobs:
           LIVE_GREP: ${{ inputs.live_grep }}
           LIVE_PART: ${{ matrix.part != 'grep' && matrix.part || '' }}
           E2E_SUITES: ui
+          # The tests of Open in n8n need a sandbox n8n, which LIVE_PART=sandbox starts by itself.
+          E2E_SIMULATION: ${{ contains(inputs.live_grep, 'n8n') && 'on' || '' }}
         run: scripts/e2e.sh
 
       - name: Keep the stack and test logs

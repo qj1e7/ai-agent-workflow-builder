@@ -25,6 +25,9 @@ export E2E_SEED="$seed"
 # E2E_SIMULATION=on starts the simulation stack first, links platform-api to its gateway
 # (deploy/compose.simulation-link.yaml, ADR 0054), runs only the test of the link, then the
 # isolation check on both stacks.
+# With the browser suite, its sandbox n8n also opens its editor, as scripts/local-up.sh does, since
+# people get n8n access only where that editor is linked. LIVE_PART=sandbox turns it on by itself.
+[ "${LIVE_PART:-}" != sandbox ] || E2E_SIMULATION=on
 simulation="${E2E_SIMULATION:-}"
 case "$simulation" in
   "") ;;
@@ -44,6 +47,12 @@ sim=(env SIM_PROJECT="$project-sim" SIM_LINK="$project" scripts/simulation.sh)
 if [ -n "$simulation" ]; then
   export SIMULATION_LINK_NETWORK="$project-sim_link"
   API_K="${API_K:-practice_systems or test_p2_}"
+  case " $suites " in
+    *" ui "*)
+      export SIM_EDITOR_PORT="${SIM_EDITOR_PORT:-5690}"
+      export SANDBOX_EDITOR_URL="http://sandbox.localhost:$SIM_EDITOR_PORT"
+      ;;
+  esac
 fi
 mkdir -p "$out"
 rm -f "$out/e2e.log" "$out/ui.log" "$out/compose.log" "$out/simulation.log"
@@ -84,21 +93,24 @@ for suite in $suites; do
   esac
 done
 
-# LIVE_PART runs one of the five parts CI splits the browser suite into, each on its own runner and stack.
+# LIVE_PART runs one of the six parts CI splits the browser suite into, each on its own runner and stack.
 # Playwright's --shard splits by the count of tests, but fit.live.ts held 70 of the 298 tests and took 15.8 of
 # the 36.8 minutes in run 45977915310. So fit-1 and fit-2 split fit.live.ts test by test, and rest-1 to
 # rest-3 split the other files file by file. They were two parts until run 48835032335, where rest-2 ran out
-# of its 25 minutes. One pattern picks fit.live.ts in or out, so every test runs in exactly one part.
+# of its 25 minutes. sandbox holds the one file that needs a sandbox n8n, which no other part starts. The
+# patterns pick fit.live.ts and that file in or out, so every test runs in exactly one part.
 # Playwright matches it against the file's path and the test's title, joined by spaces, so the spaces keep a
 # file such as profit.live.ts out.
 part="${LIVE_PART:-}"
 fit_pattern='(^|\s)fit\.live\.ts\s'
+sandbox_pattern='(^|\s)11-in-n8n\.live\.ts\s'
 ui_args=()
 case "$part" in
   "") ;;
-  rest-1 | rest-2 | rest-3) ui_args=(--grep-invert "$fit_pattern" --shard="${part#rest-}/3") ;;
+  rest-1 | rest-2 | rest-3) ui_args=(--grep-invert "$fit_pattern|$sandbox_pattern" --shard="${part#rest-}/3") ;;
   fit-1 | fit-2) ui_args=(--grep "$fit_pattern" --fully-parallel --shard="${part#fit-}/2") ;;
-  *) echo "LIVE_PART takes rest-1, rest-2, rest-3, fit-1 or fit-2, not '$part'." >&2; exit 2 ;;
+  sandbox) ui_args=(--grep "$sandbox_pattern") ;;
+  *) echo "LIVE_PART takes rest-1, rest-2, rest-3, fit-1, fit-2 or sandbox, not '$part'." >&2; exit 2 ;;
 esac
 if [ -n "$part" ] && ! wanted ui; then
   echo "LIVE_PART picks part of the browser suite, so E2E_SUITES must hold ui." >&2
