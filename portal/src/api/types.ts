@@ -103,6 +103,7 @@ export type MockJiraTicket = Schemas['MockJiraTicket']
 export type JiraTicketStatus = Schemas['TicketStatus']
 export type TroubleshootingOut = Schemas['TroubleshootingOut']
 export type Advice = Schemas['Advice']
+export type WhatChangedView = Schemas['WhatChangedView']
 
 export type ModelSettingsView = Schemas['ModelSettingsView']
 export type ModelOut = Schemas['ModelOut']

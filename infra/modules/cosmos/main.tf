@@ -42,6 +42,18 @@ resource "azurerm_cosmosdb_account" "this" {
     zone_redundant    = false
   }
 
+  # Periodic backup, on purpose. This account holds only a copy of the activity log, and PostgreSQL
+  # keeps every event, so a lost account is refilled by the copier (ADR 0031) and nobody has to
+  # restore a backup, which for a periodic one needs an Azure support ticket. Continuous backup
+  # restores by itself, but moving to it cannot be undone and the account would then be replaced to
+  # go back. These are Azure's own defaults, written down so a review and Checkov see them.
+  backup {
+    type                = "Periodic"
+    interval_in_minutes = 240
+    retention_in_hours  = 8
+    storage_redundancy  = "Geo"
+  }
+
   dynamic "capabilities" {
     for_each = var.serverless ? ["EnableServerless"] : []
     content {

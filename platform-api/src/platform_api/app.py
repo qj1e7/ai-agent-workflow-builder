@@ -26,6 +26,7 @@ from platform_api.builder import (
     team_defaults_http,
     team_requests_http,
     watchlist_http,
+    what_changed_http,
 )
 from platform_api.builder import http as builder_http
 from platform_api.builder.answer_limit import AnswerLimit
@@ -37,6 +38,7 @@ from platform_api.n8n_door import OnlyN8nRoutes, door_for
 from platform_api.nul_guard import RefuseNul
 from platform_api.orchestration import (
     confluence_reads_http,
+    decision_records_http,
     decisions_http,
     github_reads_http,
     jira_reads_http,
@@ -148,6 +150,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.include_router(team_defaults_http.router)
     app.include_router(fix_http.router)
     app.include_router(fixes_http.router)
+    app.include_router(what_changed_http.router)
     app.include_router(changes_http.router)
     app.include_router(refine_http.router)
     app.include_router(change_refine_http.router)
@@ -166,6 +169,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.include_router(confluence_reads_http.router)
     app.include_router(github_reads_http.router)
     app.include_router(settings_http.router)
+    app.include_router(decision_records_http.router)
     app.include_router(systems_http.router)
     app.include_router(teams_http.router)
     app.include_router(people_http.router)

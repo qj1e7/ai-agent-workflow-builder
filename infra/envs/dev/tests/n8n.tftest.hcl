@@ -279,3 +279,66 @@ run "n8n_s_editor_opens_to_the_addresses_listed" {
     error_message = "With addresses listed, n8n's editor must open to them alone."
   }
 }
+
+# agent-runtime has not read GITHUB_TOKEN since DG13. `github_token` is the variable that used to
+# bring it one. Setting it here is what makes this run fail if the wiring comes back, and Terraform
+# only warns that no such variable is declared.
+run "agent_runtime_gets_no_github_token" {
+  command = apply
+
+  variables {
+    github_token         = "made-up-github-token"
+    n8n_key_github_token = "made-up-n8n-github-token"
+  }
+
+  assert {
+    condition = (
+      !contains(keys(local.apps["agent-runtime"].env), "GITHUB_TOKEN") &&
+      !contains(keys(local.apps["agent-runtime"].secrets), "GITHUB_TOKEN")
+    )
+    error_message = "agent-runtime must get no GITHUB_TOKEN, as a setting or a secret."
+  }
+
+  assert {
+    condition     = !contains(keys(module.key_vault.secrets), "github-token")
+    error_message = "Key Vault must hold no github-token secret."
+  }
+}
+
+run "the_optional_keys_reach_their_app_only_when_set" {
+  command = apply
+
+  assert {
+    condition = (
+      !contains(keys(local.apps["platform-api"].secrets), "TEAMS_REQUESTS_WEBHOOK_URL") &&
+      !contains(keys(local.apps["agent-runtime"].secrets), "NVD_API_KEY") &&
+      !contains(keys(module.key_vault.secrets), "teams-requests-webhook-url") &&
+      !contains(keys(module.key_vault.secrets), "nvd-api-key")
+    )
+    error_message = "With neither key set, neither app and not Key Vault gets one."
+  }
+}
+
+run "the_requests_webhook_reaches_platform_api_and_the_nvd_key_reaches_agent_runtime" {
+  command = apply
+
+  variables {
+    teams_requests_webhook_url = "https://hook.example.test/requests"
+    nvd_api_key                = "made-up-nvd-key"
+  }
+
+  assert {
+    condition = (
+      contains(keys(local.apps["platform-api"].secrets), "TEAMS_REQUESTS_WEBHOOK_URL") &&
+      contains(keys(local.apps["agent-runtime"].secrets), "NVD_API_KEY") &&
+      !contains(keys(local.apps["agent-runtime"].secrets), "TEAMS_REQUESTS_WEBHOOK_URL") &&
+      !contains(keys(local.apps["platform-api"].secrets), "NVD_API_KEY")
+    )
+    error_message = "The requests webhook goes to platform-api alone, and the NVD key to agent-runtime alone."
+  }
+
+  assert {
+    condition     = contains(keys(module.key_vault.secrets), "teams-requests-webhook-url") && contains(keys(module.key_vault.secrets), "nvd-api-key")
+    error_message = "Both keys are kept in Key Vault."
+  }
+}

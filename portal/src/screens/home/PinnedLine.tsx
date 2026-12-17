@@ -1,4 +1,5 @@
 import type { HomeOut } from '../../api/types'
+import { tourMark } from '../../tour/mark'
 import { ButtonLink } from '../../ui/Button'
 import { OpenButton, OpenLink } from '../../ui/OpenItem'
 import { lineOf, openPathOf, panelItemOf, pinnedOf } from './home'
@@ -13,7 +14,7 @@ export function PinnedLine({ home, now }: { home: HomeOut; now: Date }) {
   const pinned = pinnedOf(home)
   if (pinned === null) {
     return (
-      <section className={styles['strip']} aria-label="Needs you" data-tone="calm">
+      <section className={styles['strip']} aria-label="Needs you" data-tone="calm" {...tourMark('home')}>
         <span className={styles['dot']} aria-hidden="true" />
         <span className={styles['text']}>Nothing needs you</span>
       </section>
@@ -28,7 +29,7 @@ export function PinnedLine({ home, now }: { home: HomeOut; now: Date }) {
     </>
   )
   return (
-    <section className={styles['strip']} aria-label="Needs you" data-tone={tone}>
+    <section className={styles['strip']} aria-label="Needs you" data-tone={tone} {...tourMark('needs-you')}>
       <span className={styles['dot']} aria-hidden="true" />
       <span className={styles['text']}>
         <b>{subject}</b> {short}

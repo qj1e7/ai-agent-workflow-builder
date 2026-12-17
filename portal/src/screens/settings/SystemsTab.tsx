@@ -144,6 +144,7 @@ export function SystemCard({ system, approved = null, canChange, now, open, onOp
           <span>{system.state_words}</span>
         </p>
       ) : null}
+      {system.state === 'working' && system.state_words ? <p className={styles['small']}>{system.state_words}</p> : null}
       <dl className={styles['facts']} aria-label={`What workflows can do with ${system.name}`}>
         <Can title="Reads" items={system.reads} name={system.name} />
         <Can title="Changes" items={system.changes} name={system.name} none={approved ? changesElsewhereWords(approved.name) : NOTHING_YET} />

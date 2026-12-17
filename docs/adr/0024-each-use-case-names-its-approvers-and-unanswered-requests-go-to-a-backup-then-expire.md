@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted, amended by ADR 0076
 ---
 
 # Each use case names its Approvers, and an unanswered request goes to a backup, then expires
+
+> Amended by ADR 0076 (17 Dec 2026): a backup is a mark on an Approver for the whole team, and an Admin sets it and the wait before a reminder. The names for each step stay as below, not built, so any Approver who is not a party may still decide. A run with nobody left to ask waits and tells the Admins, where the text below stops it.
 
 Today any Approver who is not a party to a run can decide its approval request, and the request waits until someone does. Nobody in particular is asked, so a request can sit unanswered. The sponsor's access review also needs two Approvers, one after the other, and its process says who they are. An independent usability test of the Portal prototype found the same gap: an Operator could not see who would approve, or what happens when that person is away ([report](../evidence/usability/2026-10-27-chatgpt-v1-evaluation.md)). This changes the approval gate, so `AGENTS.md` requires an ADR.
 

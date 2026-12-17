@@ -11218,6 +11218,40 @@
         "title": "FoundCause",
         "type": "object"
       },
+      "FoundChangeView": {
+        "additionalProperties": false,
+        "properties": {
+          "details": {
+            "description": "For a new version, how its steps differ, then each earlier version that went live in between. Empty for any other kind.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Details",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "new_version",
+              "connection",
+              "input"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "words": {
+            "description": "The change in one or two plain sentences.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "words",
+          "details"
+        ],
+        "title": "FoundChangeView",
+        "type": "object"
+      },
       "FoundModel": {
         "additionalProperties": false,
         "properties": {
@@ -13801,19 +13835,13 @@
           },
           "system": {
             "$ref": "#/components/schemas/SystemId"
-          },
-          "tested": {
-            "description": "n8n has a connection test for it.",
-            "title": "Tested",
-            "type": "boolean"
           }
         },
         "required": [
           "system",
           "name",
           "added",
-          "needs_setup",
-          "tested"
+          "needs_setup"
         ],
         "title": "OfferedOut",
         "type": "object"
@@ -18775,7 +18803,8 @@
           "people",
           "model",
           "approval",
-          "systems"
+          "systems",
+          "downloads"
         ],
         "type": "string"
       },
@@ -20070,17 +20099,11 @@
           },
           "system": {
             "$ref": "#/components/schemas/SystemId"
-          },
-          "tested": {
-            "description": "n8n has a connection test for it.",
-            "title": "Tested",
-            "type": "boolean"
           }
         },
         "required": [
           "system",
           "name",
-          "tested",
           "note",
           "fields"
         ],
@@ -20247,7 +20270,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why it isn't working, in n8n's words.",
+            "description": "What its last test said, in plain words: why it isn't working, or, for one that works, what the test did and didn't check. Null when there is nothing to add.",
             "title": "State Words"
           },
           "system": {
@@ -23200,6 +23223,56 @@
         "title": "WentLiveView",
         "type": "object"
       },
+      "WhatChangedView": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "description": "New versions first, then connections, then what the steps passed on.",
+            "items": {
+              "$ref": "#/components/schemas/FoundChangeView"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "not_checked": {
+            "description": "Each thing the platform couldn't compare, in one sentence with why.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Checked",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state": {
+            "description": "changed: at least one change was found. nothing_recorded: everything was checked and nothing changed. unknown: no change was found and something couldn't be checked. never_worked: no run of the workflow ever finished.",
+            "enum": [
+              "changed",
+              "nothing_recorded",
+              "unknown",
+              "never_worked"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "words": {
+            "description": "What the state means, in one or two plain sentences.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "state",
+          "words",
+          "changes",
+          "not_checked"
+        ],
+        "title": "WhatChangedView",
+        "type": "object"
+      },
       "WhichSoftwareReply": {
         "additionalProperties": false,
         "properties": {
@@ -24116,7 +24189,7 @@
             "$ref": "#/components/schemas/SystemOut"
           },
           "test": {
-            "description": "n8n's connection test passed, or n8n has none for this system.",
+            "description": "The connection test passed, or nothing could test it, as when an upgrade of n8n drops its test for the system.",
             "enum": [
               "passed",
               "not_available"
@@ -31197,6 +31270,110 @@
         ]
       }
     },
+    "/api/v1/runs/{run_id}/what-changed": {
+      "get": {
+        "description": "What changed between the last run of the workflow that worked and this one, which stopped: a new version, a connection the workflow uses, or what its steps passed on. Code works it out from the platform's records and n8n's, never a model. It names fields and counts records, and never shows one. Anyone on the team who is signed in may read it.",
+        "operationId": "read_what_changed_api_v1_runs__run_id__what_changed_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatChangedView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such run"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only a live run that stopped is compared with the last one that worked"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Read What Changed",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/settings/ai-usage": {
       "get": {
         "operationId": "read_ai_usage_api_v1_settings_ai_usage_get",
@@ -31444,6 +31621,106 @@
         ]
       }
     },
+    "/api/v1/settings/approval/records": {
+      "get": {
+        "description": "Who approved what, as a CSV file for an auditor (ADR 0070): each deploy, each Ask an Approver step in a run and each setting a second Admin confirms, with the ones nobody answered and the ones that asked nobody. Both days are included, in the team's time zone. The file holds at most 50,000 rows, and its last line says when it stopped there. Only an Admin downloads it, and the settings history names who did.",
+        "operationId": "download_decision_records_api_v1_settings_approval_records_get",
+        "parameters": [
+          {
+            "description": "The first day, as 2026-09-17.",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "The first day, as 2026-09-17.",
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The last day, as 2026-12-17.",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "The last day, as 2026-12-17.",
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can download it, the person is not on the People list, or Act as was refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The two days are not a range"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Download Decision Records",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/v1/settings/connections": {
       "get": {
         "operationId": "get_connections_api_v1_settings_connections_get",
@@ -31602,7 +31879,7 @@
     },
     "/api/v1/settings/history": {
       "get": {
-        "description": "Every change to people, roles, the AI model and the approval control: who asked, and who confirmed.",
+        "description": "Every change to people, roles, systems, the AI model and the approval control: who asked, and who confirmed. The area `downloads` names who took the file of who approved what. It gives the newest 50 lines of each area.",
         "operationId": "settings_history_api_v1_settings_history_get",
         "responses": {
           "200": {
@@ -32148,7 +32425,7 @@
     },
     "/api/v1/settings/systems/{system}": {
       "put": {
-        "description": "Adds or renews a system's key. n8n tests it first under a key of its own, and nothing changes unless the test passes, or n8n has no test for the system. An address of the platform's own is refused before n8n is asked. Any Operator may, with no approval.",
+        "description": "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for a system n8n can't test well enough, by the platform with calls that only read. Nothing changes unless the test passes, or nothing can test it. An address of the platform's own is refused before anything is asked. Any Operator may, with no approval.",
         "operationId": "put_system_api_v1_settings_systems__system__put",
         "parameters": [
           {
@@ -32220,7 +32497,7 @@
                 }
               }
             },
-            "description": "What was filled in, or n8n's test, says the key won't work"
+            "description": "What was filled in, or the test, says the key won't work"
           },
           "503": {
             "content": {
@@ -32230,7 +32507,7 @@
                 }
               }
             },
-            "description": "n8n couldn't test it now, or the key can't be kept"
+            "description": "It couldn't be tested now, the answer didn't say if the key works, or the key can't be kept"
           }
         },
         "security": [
@@ -32252,7 +32529,7 @@
     },
     "/api/v1/settings/systems/{system}/check": {
       "post": {
-        "description": "Has n8n test the key an added system has now, and keeps what it says. It makes the platform call out to the system, so only an Operator may, as for adding it. A system the platform also checks as a connection, such as Jira, is checked there too once its key was found, so Home's Needs you says the same.",
+        "description": "Tests the key an added system has now, and keeps what it finds. It makes the platform call out to the system, so only an Operator may, as for adding it. A system the platform also checks as a connection, such as Jira, is checked there too once its key was found, so Home's Needs you says the same.",
         "operationId": "check_system_api_v1_settings_systems__system__check_post",
         "parameters": [
           {
@@ -32324,7 +32601,7 @@
                 }
               }
             },
-            "description": "n8n couldn't test it now"
+            "description": "It couldn't be tested now, or the answer didn't say if the key works. The last result stays"
           }
         },
         "security": [

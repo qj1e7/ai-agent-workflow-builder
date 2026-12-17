@@ -22,7 +22,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
 from zoneinfo import ZoneInfo
@@ -246,6 +246,7 @@ from platform_api.orchestration import (
     hidden_back,
     holds_a_key,
     listed,
+    named_as_n8n_holds_them,
     set_up_ended,
     workflow_digest,
     zone_name,
@@ -459,6 +460,13 @@ class Revision:
     """Where its copy in the sandbox n8n is (ADR 0058). None when it was never asked for."""
     instead: str | None = None
     """A task the drafter could draft in this one's place, when it couldn't draft it."""
+    stored_digest: str | None = None
+    """The digest it was stored with, when it was stored with a key's old name (#560)."""
+
+    def is_version(self, digest: str) -> bool:
+        """Whether the workflow version with this digest was set up from this revision, under
+        the key names of today or of then."""
+        return digest in (self.digest, self.stored_digest)
 
 
 @dataclass(frozen=True)
@@ -975,7 +983,7 @@ class DraftedWorkflows:
         kept = None if drafted is None else await _kept(conn, str(drafted["drafted_id"]))
         if kept is not None:
             for revision in reversed(kept.revisions):
-                if revision.digest == digest and revision.plan is not None:
+                if revision.is_version(digest) and revision.plan is not None:
                     return VersionPlan(
                         use_case_id,
                         number,
@@ -1966,7 +1974,7 @@ class DraftedWorkflows:
             after_yes=None,
             simulation=None
             if revision.digest is None
-            else await self._simulations.view(revision.digest, False),
+            else await self._simulations.view(state.request.digest, False),
             approvers=asked_approvers(revision.document),
             asks_on_each_run=asks_on_each_run(revision.document),
             asks_above=when.above,
@@ -2824,11 +2832,15 @@ class DraftedWorkflows:
             why = IN_N8N_NOW
         # A blank would fail every case, so a revision that still needs a setting waits, and the
         # one that fills it is tried (ADR 0054, "What every version chose"). One an older grade
-        # graded is tried again as it is read.
+        # graded is tried again as it is read, and so is one stored with a key's old name, whose
+        # result was kept for the old document.
         to_try_again = _to_try_again(kept, lived)
         if newest.digest is not None and not needed and to_try_again is not None:
             await self._simulations.catch_up(
-                newest.digest, to_try_again.document, draft=to_try_again
+                newest.digest,
+                to_try_again.document,
+                untried=newest.stored_digest is not None,
+                draft=to_try_again,
             )
         simulation = (
             None
@@ -3518,7 +3530,7 @@ async def _held_revision(conn: Connection, kept: Kept) -> int | None:
     if row["document"] is None:
         return None
     held = workflow_digest(row["document"])
-    return next((r.number for r in reversed(kept.revisions) if r.digest == held), None)
+    return next((r.number for r in reversed(kept.revisions) if r.is_version(held)), None)
 
 
 async def _moved_before(conn: Connection, kept: Kept, deploy: Deploy) -> Moved | Stop:
@@ -3553,6 +3565,24 @@ def _settings(document: Mapping[str, Any]) -> dict[str, Any]:
     return dict(cast(Mapping[str, Any], settings)) if isinstance(settings, Mapping) else {}
 
 
+def _with_today_s_key_names(revision: Revision) -> Revision:
+    """A revision stored before #551 names a System key another way than n8n holds it. n8n writes
+    its own name over that one, so the version it keeps could never be the one approved. Read
+    here, before anybody sees it, the version pressed, approved and sent is one and the same. A
+    document its digest doesn't name is left as it is, for Deploy to live to refuse."""
+    if revision.document is None:
+        return revision
+    renamed = named_as_n8n_holds_them(revision.document)
+    if renamed == revision.document or workflow_digest(revision.document) != revision.digest:
+        return revision
+    return replace(
+        revision,
+        document=renamed,
+        digest=workflow_digest(renamed),
+        stored_digest=revision.digest,
+    )
+
+
 async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
     row = await (
         await conn.execute(
@@ -3575,22 +3605,24 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
         )
     ).fetchall()
     revisions = tuple(
-        Revision(
-            int(r["revision"]),
-            UserId(r["asked_by"]),
-            str(r["words"]),
-            r["started_at"],
-            r["state"],
-            None if r["plan"] is None else WorkflowPlan.model_validate(r["plan"]),
-            None if r["document"] is None else cast(dict[str, Any], r["document"]),
-            r["digest"],
-            r["said"],
-            r["made_by"],
-            _sources_of(r["sources"]),
-            r["catalogue"],
-            tuple(str(n) for n in r["notes"] or ()),
-            copy_of(r, row["sandbox_sent_back"]),
-            r["instead"],
+        _with_today_s_key_names(
+            Revision(
+                int(r["revision"]),
+                UserId(r["asked_by"]),
+                str(r["words"]),
+                r["started_at"],
+                r["state"],
+                None if r["plan"] is None else WorkflowPlan.model_validate(r["plan"]),
+                None if r["document"] is None else cast(dict[str, Any], r["document"]),
+                r["digest"],
+                r["said"],
+                r["made_by"],
+                _sources_of(r["sources"]),
+                r["catalogue"],
+                tuple(str(n) for n in r["notes"] or ()),
+                copy_of(r, row["sandbox_sent_back"]),
+                r["instead"],
+            )
         )
         for r in rows
     )

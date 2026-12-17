@@ -395,6 +395,15 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .fx-note { margin: 0; font-size: var(--fs-small); color: var(--text-2); }
 .fx .c-act { margin: 0; justify-content: flex-start; flex-direction: row; flex-wrap: wrap; }
 
+/* What changed since it last worked: facts from the platform's records, under the answers and their button, so nothing above moves once it is read */
+.wc { display: grid; gap: 6px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.wc h4 { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
+.wc p, .wc ul { margin: 0; }
+.wc ul { padding-inline-start: 18px; display: grid; gap: 4px; }
+.wc .small { font-size: var(--fs-small); color: var(--text-2); }
+.wc summary { cursor: pointer; font-weight: 600; font-size: var(--fs-small); color: var(--text-2); }
+.wc details[open] summary { margin-bottom: 6px; }
+
 /* Side panel and pages */
 .panel { min-height: 0; overflow-y: auto; background: var(--surface); padding: 18px 24px 28px; box-shadow: -1px 0 0 var(--line); view-transition-name: panel; }
 .main.split { grid-template-columns: minmax(0, 1fr) minmax(380px, 440px); }
@@ -1161,7 +1170,39 @@ label.ap-opt { cursor: pointer; }
 .ap-ask { display: grid; gap: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--wait-bg); color: var(--wait-text); }
 .ap-ask p { margin: 0; }
 .ap-ask .c-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.ap-get { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
+.ap-get label { display: grid; gap: 4px; color: var(--ink); font-size: var(--fs-small); font-weight: 600; }
+.ap-get input { min-height: 40px; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); font: inherit; font-weight: 400; }
+.ap-get .btn { min-height: 40px; }
 .pt[data-s="note"] .ic { background: var(--sunk); color: var(--text-2); }
+
+/* One decision card, the same lines in the app, the Teams channel and the practice drawer (ADR 0075) */
+.dc { display: grid; gap: 12px; padding: 16px 18px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-1); min-width: 0; align-content: start; }
+.tdrawer .dc { margin: 16px 18px; }
+.dc .meta { color: var(--text-2); font-size: var(--fs-small); }
+.dc-h { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px; }
+.dc-h b { font-size: var(--fs-body); flex: 1 1 12ch; }
+.dc-by { margin-top: -8px; }
+.dc-l { margin: 0; display: grid; gap: 8px; }
+.dc-l > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 10px; font-size: var(--fs-small); }
+.dc-l dt { color: var(--text-2); font-weight: 600; }
+.dc-l dd { margin: 0; overflow-wrap: anywhere; }
+.dc-l .hi { color: var(--stop-text); font-weight: 600; }
+.dc-ai { padding: 10px 12px; border-radius: var(--r-sm); background: var(--ai-bg); font-size: var(--fs-small); }
+.dc-ai b { display: block; color: var(--ai-text); }
+.dc-now { font-weight: 600; font-size: var(--fs-small); }
+.dc-now[data-s="ok"] { color: var(--ok-text); }
+.dc-now:focus { outline: none; }
+.dc .c-act { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; justify-content: flex-start; }
+.dcb { gap: 14px; }
+.dcb .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; align-items: start; }
+.dcb .col { display: grid; gap: 8px; padding: 12px; border-radius: var(--r-md); background: var(--bg-app); min-width: 0; }
+.dcb .col h3 { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
+.nb { display: grid; gap: 14px; max-width: 760px; margin-top: 24px; }
+.nb fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.nb legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.nb label { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; }
+.nb input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
 
 /* Reduced motion: every animation stops and the final state shows at once */
 @media (prefers-reduced-motion: reduce) {
@@ -1186,6 +1227,34 @@ label.ap-opt { cursor: pointer; }
 .ntdlg label { display: flex; align-items: center; gap: 10px; min-height: 36px; }
 @media (max-width: 860px) { .rail-foot .menu-wrap { width: auto; } .rail .me-menu { bottom: auto; top: calc(100% + 6px); inset-inline-start: auto; inset-inline-end: 0; } }
 @media (prefers-reduced-motion: reduce) { .me .person { transition: none; } }
+/* Help and tour (#519): a card docked bottom right, and a ring on the real button. The page under them stays usable. */
+.tour { position: absolute; inset-inline-end: 16px; bottom: 16px; z-index: 18; width: min(340px, calc(100% - 24px)); display: grid; gap: 8px; padding: 14px 16px 10px; border-radius: var(--r-md); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-3); border-top: 3px solid var(--run); animation: tour-in var(--t-panel) var(--ease-out); }
+.tour[hidden], .tour-ring[hidden] { display: none; }
+.tour[data-at="bl"] { inset-inline: 108px auto; }
+.tour[data-at^="t"] { top: 16px; bottom: auto; }
+.tour[data-at="tl"] { inset-inline: 108px auto; }
+.tour:focus { outline: none; }
+.tour-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--text-2); font-size: var(--fs-small); }
+.tour-pips { display: flex; gap: 4px; }
+.tour-pips i { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--line-strong); color: #fff; }
+.tour-pips i[data-s="now"] { border-color: var(--run); background: var(--run-bg); }
+.tour-pips i[data-s="done"] { border-color: var(--ok); background: var(--ok); }
+.tour-pips i[data-s="skipped"] { border-style: dashed; }
+.tour-pips svg { width: 9px; height: 9px; }
+.tour h3 { font-size: var(--fs-head); }
+.tour .ticked { display: flex; align-items: center; gap: 6px; color: var(--ok-text); font-weight: 600; }
+.tour .ticked svg { width: 18px; height: 18px; }
+.tour-acts { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.tour-acts .linkbtn { min-height: 36px; }
+.tour-acts .less, .tour .more { display: none; }
+.tour[data-fold="opened"] .less, .tour[data-fold="line"] .more { display: inline-block; }
+.tour[data-fold="line"] { display: flex; align-items: center; gap: 12px; width: auto; padding: 4px 16px; }
+.tour[data-fold="line"] :is(h3, .tour-pips, #tourS:not(:has(.ticked)), .tour-acts) { display: none; }
+.tour-ring { position: absolute; z-index: 17; border: 3px solid var(--run); border-radius: 12px; pointer-events: none; animation: tour-ring 2.2s ease-in-out infinite; }
+@keyframes tour-ring { 0%, 100% { box-shadow: 0 0 0 0 rgb(62 111 246 / .45); } 50% { box-shadow: 0 0 0 8px rgb(62 111 246 / .12); } }
+@keyframes tour-in { from { opacity: 0; transform: translateY(8px); } }
+/* Narrow, the top corner starts under the bar, so the card never hides the menu. */
+@media (max-width: 860px) { .tour[data-at="bl"] { inset-inline: 16px auto; } .tour[data-at="tl"] { inset-inline: 16px auto; } .tour[data-at^="t"] { top: 76px; } }
 </style>
 
 <div class="wrap">
@@ -1217,6 +1286,7 @@ label.ap-opt { cursor: pointer; }
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button><button type="button" data-cause="refused">Refused the read</button><button type="button" data-cause="model">AI model refused</button><button type="button" data-cause="taken">Name taken</button></div></div>
+    <div class="ctl"><span class="lbl" id="wc-l">What changed</span><div class="seg" id="wcSeg" role="group" aria-labelledby="wc-l"><button type="button" data-wc="cause">As the cause says</button><button type="button" data-wc="all">All three</button><button type="button" data-wc="unknown">Can’t check it all</button><button type="button" data-wc="never">Never worked</button></div></div>
     <div class="ctl"><span class="lbl" id="rmv-l">React’s repository</span><div class="seg" id="rmvSeg" role="group" aria-labelledby="rmv-l"><button type="button" data-rmv="same">In place</button><button type="button" data-rmv="moved">Moved</button></div></div>
     <div class="ctl"><span class="lbl" id="lc-l">Live check of MOCK</span><div class="seg" id="lcSeg" role="group" aria-labelledby="lc-l"><button type="button" data-lc="fits">Fits</button><button type="button" data-lc="found">Doesn’t fit, found today</button><button type="button" data-lc="nofit">Doesn’t fit, run stopped</button><button type="button" data-lc="refused">Key refused</button><button type="button" data-lc="silent">No answer</button></div></div>
     <div class="ctl"><span class="lbl" id="lcb-l">React writes with</span><div class="seg" id="lcbSeg" role="group" aria-labelledby="lcb-l"><button type="button" data-lcb="ours">Our block</button><button type="button" data-lcb="n8n">n8n’s block</button></div></div>
@@ -1266,11 +1336,24 @@ label.ap-opt { cursor: pointer; }
     <dialog class="deldlg" id="delDlg" role="alertdialog" aria-labelledby="delH" aria-describedby="delT"></dialog>
     <dialog class="deldlg ntdlg" id="ntDlg" aria-labelledby="ntH"></dialog>
     <div class="toast" id="toast" role="status" hidden></div>
+    <div class="tour-ring" id="tourRing" aria-hidden="true" hidden></div>
+    <section class="tour" id="tour" aria-labelledby="tourH" aria-describedby="tourS" tabindex="-1" hidden></section>
     <div class="dock" id="dock">
       <form class="composer" id="composer"><span class="ask-face" id="askFace"></span><input id="cin" type="text" autocomplete="off" aria-label="Ask, or describe a task" placeholder="Ask, or describe a task"><button class="send" type="submit" aria-label="Send"></button></form>
       <div class="chips" id="chips"></div>
     </div>
   </div>
+
+  <section class="read" aria-labelledby="h-wc">
+    <h2 id="h-wc">What changed since it last worked, 17 Dec 2026 (proposed, issue #516)</h2>
+    <ul>
+      <li>Open FastAPI release check’s stopped run. Under the AI troubleshooter’s answers, the page says what changed since the last run that worked, so the person knows where to look.</li>
+      <li>“As the cause says” follows “Why it stopped”. “No answer” found nothing, so it points at GitHub, the system the step calls. “A field moved”, “Refused the read” and “AI model refused” each show the change that explains it.</li>
+      <li>“All three” shows a new version, a renewed key and an empty read. How the steps differ waits behind one fold.</li>
+      <li>“Can’t check it all” never says that nothing changed. “Never worked” is a workflow’s first run.</li>
+      <li>Everyone on the team reads the same lines. The side panel and the chat’s card don’t have them.</li>
+    </ul>
+  </section>
 
   <section class="read" aria-labelledby="h-alert">
     <h2 id="h-alert">A stopped run in Teams, 16 Dec 2026 (proposed, issue #516)</h2>
@@ -1293,6 +1376,69 @@ label.ap-opt { cursor: pointer; }
     </ul>
   </section>
 
+  <section class="read" aria-labelledby="h-tour">
+    <h2 id="h-tour">Help and tour, 17 Dec 2026 (issue #519)</h2>
+    <ul>
+      <li>Press the round initial, then Help and tour. A small card at the bottom right says the next step, and a ring sits on the real button or box.</li>
+      <li>Do the step and it ticks off by itself. No step has a Next button. The page stays usable, and nothing is dimmed.</li>
+      <li>“Skip this step”, “Leave the tour” and “Start again” are always there. Leave it and open it again, and it goes on from the same step. Escape leaves it too.</li>
+      <li>View as Bob for the Approver’s tour. Alice is an Operator and an Admin, so she gets both, with nothing twice.</li>
+      <li>On another page, the ring shows the way first. When there is nothing to point at, the card says so, and the step can be skipped.</li>
+      <li>The card never covers an open menu, Approve, Decline or a confirm button. In a narrow or zoomed window it may fold to one line with “Show more”.</li>
+      <li>No step asks anyone to send, approve, change or delete.</li>
+    </ul>
+  </section>
+
+  <section class="read" aria-labelledby="h-keys">
+    <h2 id="h-keys">Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078, not built yet)</h2>
+    <ul>
+      <li>In Settings, Connections, press “Fix Confluence”. It asks for an address and an access token. Type an address at atlassian.net, and the form says it can’t take that one yet. Type one that starts with http://, and it asks for https.</li>
+      <li>Press “Add a system” and pick Google Sheets. It asks for a service account’s email and its private key, with no sign-in window.</li>
+      <li>Each card says what a person should know before giving the key, and that we tested it against a stand-in.</li>
+    </ul>
+  </section>
+
+  <section class="read dcb" aria-labelledby="h-dc">
+    <h2 id="h-dc">One decision card, 17 Dec 2026 (ADR 0075, not built yet)</h2>
+    <p class="muted small">The same lines in the app, in the app’s practice Teams drawer and in the Teams channel. Press a button on a card, or pick a state. The drawer in the window above draws its cards the same way.</p>
+    <div class="demo">
+      <div class="ctl"><span class="lbl" id="dck-l">Asks about</span><div class="seg" id="dcKind" role="group" aria-labelledby="dck-l"><button type="button" data-dck="deploy">A deploy to live</button><button type="button" data-dck="run">A run’s approval step</button></div></div>
+      <div class="ctl"><span class="lbl" id="dcs-l">State</span><div class="seg" id="dcState" role="group" aria-labelledby="dcs-l"><button type="button" data-dcs="waiting">Waiting</button><button type="button" data-dcs="reminder">Reminder</button><button type="button" data-dcs="first">One of two approved</button><button type="button" data-dcs="approved">Approved</button><button type="button" data-dcs="refused">Refused</button><button type="button" data-dcs="expired">Expired</button><button type="button" data-dcs="old">Already answered</button></div></div>
+    </div>
+    <div class="cols" id="dcCols"></div>
+    <ul>
+      <li>The buttons stay where they are today. The practice drawer is part of our own app, so an Approver who may decide keeps Approve and Decline there on a run’s card. A deploy is decided on its page.</li>
+      <li>When a run brings items to read, the drawer has no Approve or Decline. It sends the Approver to the page, where each item shows in full.</li>
+      <li>“Already answered” is what a page or a drawer left open says when someone presses it late. Nothing changes.</li>
+      <li>The AI summary has its own box under the lines that code writes. It is help, never the check.</li>
+    </ul>
+  </section>
+
+  <section class="read dcb" aria-labelledby="h-oc">
+    <h2 id="h-oc">A button in Teams that acts, 17 Dec 2026 (proposed, ADR 0077)</h2>
+    <p class="muted small">Not built, and nothing starts before the team lead answers the three questions in ADR 0077. Until then every card in real Teams has only “Open in AI Workflow Builder”. This card follows the two choices above.</p>
+    <div class="cols" id="ocCols"></div>
+    <h2 id="h-sc">The card of a stopped workflow</h2>
+    <div class="demo">
+      <div class="ctl"><span class="lbl" id="scn-l">What can help</span><div class="seg" id="scNext" role="group" aria-labelledby="scn-l"><button type="button" data-scn="retry">Retry</button><button type="button" data-scn="fix">Fix it for me</button><button type="button" data-scn="pause">Pause</button></div></div>
+      <div class="ctl"><span class="lbl" id="sca-l">State</span><div class="seg" id="scAfter" role="group" aria-labelledby="sca-l"><button type="button" data-sca="new">Stopped</button><button type="button" data-sca="done">Pressed</button><button type="button" data-sca="old">An old card</button></div></div>
+    </div>
+    <div class="cols" id="scCols"></div>
+    <ul>
+      <li>Only a person’s own chat would have a button that acts, and only once the team has set up the Teams app.</li>
+      <li>A run’s approval step is never decided in real Teams. Declining a deploy stays on its page, because it needs a reason.</li>
+    </ul>
+  </section>
+
+  <section class="read" aria-labelledby="h-nb">
+    <h2 id="h-nb">When nobody answers, 17 Dec 2026 (ADR 0076, not built yet)</h2>
+    <ul>
+      <li>Open Settings, People as Alice. “When nobody answers” sits under the approval choices. Pick when the first reminder goes, and tick who is a backup Approver.</li>
+      <li>As Bob, who isn’t an Admin, it only says what is set.</li>
+      <li>With “State” above on “Reminder”, the same card comes again with one line more. “Expired” is what it says when time runs out: nothing went live.</li>
+    </ul>
+  </section>
+
   <section class="read" aria-labelledby="h-me">
     <h2 id="h-me">The person menu and Act as, 15 Dec 2026 (proposed, ADR 0069)</h2>
     <ul>
@@ -1301,6 +1447,15 @@ label.ap-opt { cursor: pointer; }
       <li>What you do while acting is recorded as Bob, with your name beside it. The rules see Bob, so you can draft as Alice and approve as Bob.</li>
       <li>Set “Environment” to Production and Act as is gone. Bob isn’t an Admin, so his menu never has it.</li>
       <li>My notifications asks where you hear about approvals and stopped workflows: Teams, Email, or both.</li>
+    </ul>
+  </section>
+
+  <section class="read" aria-labelledby="h-who">
+    <h2 id="h-who">Who approved what, 17 Dec 2026 (ADR 0070)</h2>
+    <ul>
+      <li>Open Settings, People as Alice. “Who approved what” sits under the approval choices, with a From date, a To date and Download. The last three months are picked already.</li>
+      <li>Bob isn’t an Admin here, so he doesn’t see it.</li>
+      <li>After a download, “Downloads of who approved what” names who took the file and the days it covers. It is apart from “Changes to this setting”, so many downloads never hide a change.</li>
     </ul>
   </section>
 
@@ -1558,6 +1713,8 @@ const CHOICES = {
 };
 const apprIs = (choice, over = {}) => ({ choice, on: choice !== 'off', pick: null, wait: false, log: [], ...over });
 let APPR = apprIs('always');
+/* The file of who approved what, which an Admin downloads for an auditor: the days it covers, and what came of the last press. */
+let APGET = { from: '2026-09-03', to: '2026-12-03', said: '', bad: false, took: [] };
 /* Whether nobody has to approve this one: approval is off, or it only reads and reports under Ask by risk. */
 const asksNobody = (reads) => !APPR.on || (reads === true && APPR.choice === 'risk');
 function vt(fn) {
@@ -2079,6 +2236,22 @@ const TODAY = { get stopped() { return stopWhy(); }, retrying: 'Retrying', waiti
 const RUNPILL = { stopped: ['Stopped', 'err'], retrying: ['Running', 'run'], waiting: ['Waiting for approval', 'wait'], writing: ['Approved by Bob', 'run'], done: ['Done', 'ok'], declined: ['Declined', 'idle'] };
 const ONE_ANSWER = () => (moved() ? 'GitHub answered, but “Read release” couldn’t find the field “tag”. Nothing was written, and a retry would stop in the same place.' : taken() ? `${TAKEN} Nothing was written, and a retry would stop in the same place.` : refused() ? 'GitHub refused the read. Nothing was written, and a retry would be refused the same way.' : modelRefused() ? 'The AI model refused the call, so the agents couldn’t finish. Nothing was written, and a retry is safe once the AI model works again.' : 'GitHub didn’t answer at 8:00. Nothing was written, and a retry is safe.');
 const qaHTML = () => (W.stage === 'stopped' ? `<div><dd>${nw(ONE_ANSWER())}</dd></div>` : QA[W.stage].map(([k, v]) => `<div><dt>${k}</dt><dd>${k === 'Result' && W.stage === 'declined' ? `Bob declined${W.reason ? `: ${lower(W.reason)}` : ''}. Nothing was written.` : v}</dd></div>`).join(''));
+/* What changed since it last worked (#516, step 3): a new version, a connection it uses, or what its steps passed on. Code states each from the platform's records, never the AI. Only the full page has it, because the card and the side panel stay a summary. */
+let WC = 'cause';
+const WC_SINCE = '18 Nov, 08:00';
+const WC_STEPS = ['Changed “Read release”.', 'Added “Newer than ours?”.'];
+const WC_KEY = 'GitHub’s key was renewed on 18 Nov, 17:30, by Carol.';
+const WC_ALL = ['Version 3 went live on 18 Nov, 16:10. Carol deployed it.', WC_KEY, '“Read release” passed on no records. Last time it passed on 14.'];
+const wcByCause = () => (moved() ? ['“Read release” no longer passes on “tag”, which a step uses.'] : refused() ? [WC_KEY] : modelRefused() ? ['The AI model’s settings were changed on 18 Nov, 11:05, by Bob.'] : []);
+function changedHTML() {
+  const head = `<h4>${nw('What changed since it last worked')}</h4>`;
+  if (WC === 'never') return `${head}<p>${nw('This workflow hasn’t worked yet, so there’s no earlier run to compare.')}</p>`;
+  if (WC === 'unknown') return `${head}<p>${nw(`We found no change since it last worked on ${WC_SINCE}, but we couldn’t check everything.`)}</p><p class="small">${nw('n8n didn’t answer, so we can’t compare what its steps passed on.')}</p>`;
+  const lines = WC === 'all' ? WC_ALL : wcByCause();
+  if (!lines.length) return `${head}<p>${nw(`Nothing we record changed since it last worked on ${WC_SINCE}. Check GitHub next.`)}</p>`;
+  const steps = WC === 'all' ? `<details><summary>${nw('More about this version')}</summary><ul class="small">${WC_STEPS.map((l) => `<li>${l}</li>`).join('')}</ul></details>` : '';
+  return `${head}<ul>${lines.map((l) => `<li>${nw(l)}</li>`).join('')}</ul>${steps}<p class="small">${nw(`It last worked on ${WC_SINCE}.`)}</p>`;
+}
 const runCard = () => `<div class="card" data-live="run" data-spec="run">
   <div class="c-head"><b>FastAPI release check</b><span class="pill" data-live="run-pill"></span></div>
   ${runLine()}
@@ -2161,7 +2334,7 @@ const stageHTML = () => `<div class="stage-wrap"><div class="stage" data-stage>
   <ol class="talk" data-talk aria-label="What the agents said"></ol>
   <ol class="stations" data-stations aria-label="Steps"></ol>
   <p class="sysdot" data-sys hidden style="left:calc(20% - 150px);top:242px">${ICON.code}${nw(moved() ? 'GitHub, no “tag” field' : taken() ? 'GitHub, another repository' : refused() ? 'GitHub, refused' : modelRefused() ? 'AI model, refused' : 'GitHub, no answer')}</p>
-  <section class="fix" data-fix hidden aria-label="AI troubleshooter" style="--dl:2.4s">${fw('trouble', 52)}<div><p class="fix-who">AI troubleshooter</p><dl class="qa" data-live="run-qa"></dl><span class="c-act" data-live="run-act"></span><div class="fx" data-live="run-fix" hidden></div></div></section>
+  <section class="fix" data-fix hidden aria-label="AI troubleshooter" style="--dl:2.4s">${fw('trouble', 52)}<div><p class="fix-who">AI troubleshooter</p><dl class="qa" data-live="run-qa"></dl><span class="c-act" data-live="run-act"></span><div class="fx" data-live="run-fix" hidden></div><section class="wc" data-live="run-changed" aria-label="What changed since it last worked"></section></div></section>
   <ul class="key" aria-label="Key"><li><i class="ok"></i>Done</li><li><i class="run"></i>${nw('At work')}</li><li><i class="wait"></i>${nw('Waits for a person')}</li><li><i class="stop"></i>Stopped</li><li><i class="todo"></i>${nw('Not reached yet')}</li></ul>
 </div></div>`;
 function stNow(id, st) {
@@ -2960,6 +3133,12 @@ function patchRun(el) {
   setFace(el, 'trouble', TR_FACE[W.stage]);
   $$('[data-live="run-act"]', el).forEach((p) => { p.innerHTML = W.stage === 'stopped' && canEdit() ? (refused() || taken() ? `<button class="btn" type="button" data-change="fastapi">${nw('Change it')}</button>` : moved() ? '' : '<button class="btn retry" type="button">Retry</button>') : ''; });
   $$('[data-live="run-fix"]', el).forEach(patchFix);
+  $$('[data-live="run-changed"]', el).forEach((p) => {
+    const open = $('details', p)?.open;
+    p.hidden = W.stage !== 'stopped';
+    p.innerHTML = p.hidden ? '' : changedHTML();
+    if (open && $('details', p)) $('details', p).open = true;
+  });
 }
 function patchAppr(el) {
   const map = { waiting: [W.user === 'bob' ? 'Needs your approval' : 'Waiting for approval', 'wait'], approved: ['Approved', 'ok'], declined: ['Declined', 'idle'], none: ['Not sent', 'idle'] };
@@ -3185,6 +3364,7 @@ function refresh() {
   patchHtml('usage', usageHTML());
   patchHtml('defs', defsHTML());
   patchHtml('apprset', apprSetHTML());
+  patchHtml('nobody', nobodyHTML());
   patchHtml('rdappr', rdApprInner());
   patchHtml('arun', arunInner());
   renderApOff();
@@ -3968,29 +4148,40 @@ function turnOn(c) {
 /* ---------- Teams practice drawer ---------- */
 /* A deploy approval in Teams leads with what the workflow reads and changes, and what looks risky, then the decision (ADR 0061, proposed). */
 const andList = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || 'nothing');
-/* A deploy card in Teams. The Approver's own chat has Approve and deploy. The channel has Open in AI Workflow Builder only, so nobody decides in front of the team (ADR 0061). */
+/* A deploy card in Teams. The Approver's own chat has Approve and deploy, which isn't built and waits for the team lead (ADR 0077, proposed). The channel has Open in AI Workflow Builder only, so nobody decides in front of the team (ADR 0061). */
+/* One decision card (ADR 0075). Every place draws these lines in this order, and none writes a sentence of its own. `acts` are the buttons this person has in this place. */
+function dcHTML({ title, pill, by, lines, ai, now, ok, meta }, acts = '', attrs = '') {
+  return `<article class="dc" aria-label="${esc(title)}" ${attrs}>${meta ? `<p class="meta"><b>AI Workflow Builder</b> · ${meta}</p>` : ''}<div class="dc-h"><b>${title}</b><span class="pill" data-s="${pill[1]}">${pill[0]}</span></div><p class="small muted dc-by">${by}</p>
+  <dl class="dc-l">${lines.filter(([, v]) => v).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${ai ? `<div class="dc-ai"><b>AI summary, to help you read</b>${ai}</div>` : ''}${now ? `<p class="dc-now" tabindex="-1"${ok ? ' data-s="ok"' : ''}>${now}</p>` : ''}${acts ? `<div class="c-act">${acts}</div>` : ''}</article>`;
+}
+const DC_PILL = { wait: ['Waiting for approval', 'wait'], ok: ['Approved', 'ok'], no: ['Declined', 'err'], off: ['Ended', 'idle'] };
+const dcBtn = (data, word, ghost) => `<button class="btn${ghost ? ' ghost' : ''}" type="button" ${data}>${word}</button>`;
+const DC_OPEN = 'Open in AI Workflow Builder';
+const dcRisk = (high, notes) => [high ? `<span class="hi">High risk: ${high}.</span>` : '', ...notes.map((t) => `${t}.`)].filter(Boolean).join('<br>') || 'Nothing looks risky.';
+const DC_TWO = 'Two, one after the other.';
+const dcCant = (who) => `${who} can’t, because it is their own work.`;
+const DC_ENDS = 'After 2 working days. If nobody answers, nothing goes live.';
 function pDeployMsg(d, where) {
-  const risky = d.then === 'jira' && d.noStep;
-  const bob = W.user === 'bob';
-  const mine = where === 'chat' && bob;
-  const act = d.status === 'sent'
-    ? `${mine ? `<button class="btn" type="button" data-tpappr="${d.key}">${nw('Approve and deploy')}</button>` : ''}<button class="btn${mine ? ' ghost' : ''}" type="button" data-tpopen="${d.key}">Open in AI Workflow Builder</button>`
-    : `<span class="okline">${nw(`Approved by ${d.appr} at ${d.at}. Deployed to live.`)}</span>`;
-  const writes = d.then === 'jira' ? 'Changes Jira' : 'Changes nothing';
-  return `<div class="tmsg" data-tcard="${where}"><p class="meta"><b>AI Workflow Builder</b> · ${d.sentAt}</p><p><b>${nw(`Deploy to live: ${d.name}`)}</b>, ${nw('from Alice’s draft.')}</p><p class="small">${nw(`Reads GitHub. ${writes}.`)}</p>${risky ? `<p class="small"><b>${nw('Looks risky')}</b></p><ul class="caps small"><li>${P_RISK}</li></ul>` : ''}<div class="c-act">${act}</div></div>`;
+  const jira = d.then === 'jira';
+  const mine = where === 'chat' && W.user === 'bob' && d.status === 'sent';
+  const card = {
+    title: `Deploy to live: ${d.name}`, meta: d.sentAt, pill: d.status === 'sent' ? DC_PILL.wait : DC_PILL.ok, by: `Alice asked at ${d.sentAt}.`,
+    lines: [['Reads', 'GitHub.'], ['Changes', jira ? 'Jira. It creates tickets.' : 'Nothing.'], ['What changed', 'New workflow.'], ['Risk', dcRisk('', jira && d.noStep ? [P_RISK] : [])], ['Approvers', `One. ${dcCant('Alice')}`], ['Ends', d.status === 'sent' ? DC_ENDS : '']],
+    now: d.status === 'sent' ? '' : `Approved by ${d.appr} at ${d.at}. Deployed to live.`, ok: d.status !== 'sent',
+  };
+  return dcHTML(card, d.status === 'sent' ? `${mine ? dcBtn(`data-tpappr="${d.key}"`, 'Approve and deploy') : ''}${dcBtn(`data-tpopen="${d.key}"`, DC_OPEN, mine)}` : '', `data-tcard="${where}"`);
 }
 function deployMsg(d, where = 'chat') {
-  const F = dFacts(d);
-  const sys = (kind) => andList([...new Set(F.rwp.filter(([k]) => k === kind).map(([, p]) => p.replace(/<[^>]+>/g, '').split(/[ ,]/)[0]))]);
-  const rs = dRisks(d);
+  const F = dFacts(d, true);
+  const sent = d.status === 'sent';
   const may = canDecide(d) && where === 'chat';
-  const act = d.status === 'sent' ? `${may ? `<button class="btn" type="button" data-tdeploy="${d.key}">${nw(apprWord(d))}</button>` : ''}<button class="btn${may ? ' ghost' : ''}" type="button" data-tsetup="${d.key}">Open in AI Workflow Builder</button>`
-    : d.status === 'live' ? `<span class="okline">${nw(`Approved by ${d.appr} at ${d.at}. Deployed to live.`)}</span>`
-    : d.status === 'declined' ? '<span class="okline">Declined by Bob at 9:20.</span>'
-    : d.status === 'failed' ? `<span class="okline">Approved by ${d.appr} at ${d.at}. ${nw(D_NOT_OPERATOR)}</span>`
-    : d.status === 'ended' ? `<span class="muted small">${nw(`Cancelled before an answer. ${D_NOT_OPERATOR}`)}</span>`
-    : `<span class="muted small">${nw('Withdrawn before an answer')}</span>`;
-  return `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · ${d.sentAt}</p><p><b>${nw(`Deploy to live: ${dT(d).name}`)}</b>, ${nw('from Alice’s draft.')}</p><p class="small">${nw(`Reads ${sys('Reads')}. Changes ${sys('Changes')}.`)}</p>${d.status === 'sent' && dHigh(d) ? `<p class="small">${nw(`${d.first ? `${d.first} approved it first. ` : ''}It ${dHigh(d).replace(/^.*” /, '')}, so two different Approvers decide, one after the other.`)}</p>` : ''}${rs.length ? `<p class="small"><b>${nw('Looks risky')}</b></p><ul class="caps small">${rs.map((f) => `<li>${f.what}</li>`).join('')}</ul>` : ''}<div class="c-act">${act}</div></div>`;
+  const now = { sent: d.first ? `${d.first} approved it first. It needs a second Approver.` : '', live: `Approved by ${d.appr} at ${d.at}. Deployed to live.`, declined: `Declined by Bob at 9:20: ${d.declWhy}. Nothing went live.`, failed: `Approved by ${d.appr} at ${d.at}. ${D_NOT_OPERATOR}`, ended: `Cancelled before an answer. ${D_NOT_OPERATOR}` }[d.status] ?? 'Withdrawn before an answer. Nothing went live.';
+  const card = {
+    title: `Deploy to live: ${F.name}`, meta: d.sentAt, pill: { sent: DC_PILL.wait, live: DC_PILL.ok, declined: DC_PILL.no }[d.status] || DC_PILL.off, by: `${d.sentBy || d.by} asked at ${d.sentAt}.`,
+    lines: [...F.glance, ['What changed', 'New workflow.'], ['Risk', dcRisk(dHigh(d), dRisks(d).map((f) => f.what))], ['Approvers', `${dHigh(d) ? DC_TWO : 'One.'} ${dcCant('Alice')}`], ['Ends', sent ? DC_ENDS : '']],
+    now, ok: d.status === 'live',
+  };
+  return dcHTML(card, sent ? `${may ? dcBtn(`data-tdeploy="${d.key}"`, apprWord(d)) : ''}${dcBtn(`data-tsetup="${d.key}"`, DC_OPEN, may)}` : '', `data-tcard="${where}"`);
 }
 /* A stopped run in Teams (issue #516). Its first words are the run page's own (ONE_ANSWER), and its one button is the one next step: Retry where a
    retry can work now, Fix it for me where the cause is inside the workflow, and Pause where neither helps, with who can help.
@@ -4039,15 +4230,18 @@ function teamsHTML() {
   const chat = own ? `<p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0">${nw(`Chat · AI Workflow Builder · signed in as ${bob ? 'Bob' : 'Alice'}`)}</p>${own}` : '';
   const alerts = alertMsg('channel');
   const waiting = W.appr === 'waiting' || W.appr === 'approved' || W.appr === 'declined';
+  /* The drawer is our own app, so an Approver who may decide keeps Approve and Decline under a run's card (ADR 0036). The real channel's card only opens the app. */
   const decider = W.user === 'bob' && W.appr === 'waiting';
-  const act = !waiting ? '' : decider
-    ? '<button class="btn approve" type="button" data-tclose-after>Approve</button><button class="btn ghost decline" type="button" data-tclose-after>Decline</button>'
-    : W.appr === 'waiting' ? '<button class="btn" type="button" data-topen>Open in AI Workflow Builder</button>'
-    : `<span class="okline">${W.appr === 'approved' ? 'Approved by Bob at 9:04.' : 'Declined by Bob at 9:04.'}</span>`;
-  return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
+  const said = { approved: 'Approved by Bob at 9:04.', declined: 'Declined by Bob at 9:04. Nothing was written.' }[W.appr] || '';
+  const runCard = !waiting ? '' : dcHTML({
+    title: 'FastAPI release check: approve its next steps', meta: '09:01', by: 'Alice started it at 9:01.', pill: { approved: DC_PILL.ok, declined: DC_PILL.no }[W.appr] || DC_PILL.wait,
+    lines: [['Next', 'Creates 1 Jira ticket in MOCK: Upgrade FastAPI from 0.115.2 to 0.121.0.'], ['Records', '1 ticket.'], ['Approvers', `One. ${dcCant('Alice')}`], ['Ends', said ? '' : 'After 2 working days. If nobody answers, nothing is written.']],
+    now: said, ok: W.appr === 'approved',
+  }, said ? '' : `${decider ? '<button class="btn approve" type="button" data-tclose-after>Approve</button><button class="btn ghost decline" type="button" data-tclose-after>Decline</button>' : ''}${dcBtn('data-topen', DC_OPEN, decider)}`);
+  return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams. But Approve and Decline are real.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
   ${chat}
   <p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0"># Release checks · signed in as ${W.user === 'bob' ? 'Bob' : 'Alice'}</p>
-  ${alerts}${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 09:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${alerts || waiting || deploys || W.ar ? '' : `<p class="tmsg muted">No messages yet. ${nw('When a run stops or needs an approval, its message shows here.')}</p>`}`;
+  ${alerts}${runCard}${W.ar ? arTeams() : ''}${deploys}${alerts || waiting || deploys || W.ar ? '' : `<p class="tmsg muted">No messages yet. ${nw('When a run stops or needs an approval, its message shows here.')}</p>`}`;
 }
 function openTeams() { const d = $('#teams'); d.innerHTML = teamsHTML(); if (!d.open) d.showModal(); $('[data-tclose]', d).focus(); }
 /* An open drawer follows the run, so a card says what became of it. The focus stays on the alert's words, or on Close. */
@@ -5119,10 +5313,10 @@ const CAT = {
   teams: { name: 'Microsoft Teams', ic: 'msg', practice: true, signin: 'Microsoft', fields: [], r: ['Read channel names'], p: ['Post in a Teams channel', 'Ask an Approver in Teams'], c: [], n: ['Create a channel'] },
   slack: { name: 'Slack', ic: 'msg', fields: [KEY('Bot token')], r: ['Read channel names'], p: ['Post a list in a Slack channel'], c: [], n: ['Invite a person to a channel'] },
   github: { name: 'GitHub', ic: 'code', fields: [KEY('Access token')], r: ['Read GitHub releases'], p: [], c: [], n: ['Open a pull request'] },
-  confluence: { name: 'Confluence', ic: 'book', fields: [TX('Web address', 'codesparks.atlassian.net/wiki'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read the Confluence pages the team allows'], p: [], c: [], n: ['Edit a page'] },
+  confluence: { name: 'Confluence', ic: 'book', fields: [TX('Web address', 'wiki.codesparks.example'), KEY('Access token')], r: ['Read Confluence pages'], p: [], c: [], n: [] },
   servicenow: { name: 'ServiceNow', ic: 'write', fields: [TX('Instance address', 'codesparks.service-now.example'), TX('User name', 'svc-workflows'), KEY('Password')], r: ['Read incidents'], p: [], c: ['Update an incident'], n: ['Create a change request'] },
   zendesk: { name: 'Zendesk', ic: 'msg', fields: [TX('Address', 'codesparks.zendesk.example'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read Zendesk tickets'], p: [], c: ['Update a ticket'], n: ['Merge tickets'] },
-  sheets: { name: 'Google Sheets', ic: 'book', signin: 'Google', fields: [], r: ['Read a sheet'], p: [], c: ['Add a row'], n: ['Delete a sheet'] },
+  sheets: { name: 'Google Sheets', ic: 'book', fields: [TX('Service account email', 'workflows@codesparks.example'), KEY('Private key')], r: ['Read a sheet'], p: [], c: ['Add a row'], n: ['Delete a sheet'] },
   notion: { name: 'Notion', ic: 'book', fields: [KEY('Integration token')], r: ['Read pages'], p: [], c: ['Add a page'], n: ['Delete a page'] },
   airtable: { name: 'Airtable', ic: 'book', fields: [KEY('Access token')], r: ['Read records'], p: [], c: ['Add a record'], n: ['Delete a record'] },
   pagerduty: { name: 'PagerDuty', ic: 'write', fields: [KEY('API key')], r: ['Read incidents'], p: [], c: ['Acknowledge an incident'], n: ['Resolve an incident'] },
@@ -5143,7 +5337,7 @@ const CONN0 = {
   github: { st: 'ok', by: 'Carol', when: '12 Nov 09:15' },
   teams: { st: 'ok', by: 'Dan', when: '12 Nov 09:40' },
   gitlab: { st: 'ok', by: 'Dan', when: '18 Nov 14:20' },
-  confluence: { st: 'bad', by: 'Carol', when: '20 Nov 11:05', why: 'Confluence didn’t accept the API token.', last: 'Last worked on 1 Dec.' },
+  confluence: { st: 'bad', by: 'Carol', when: '20 Nov 11:05', why: 'Confluence didn’t accept the access token.', last: 'Last worked on 1 Dec.' },
 };
 const ST = { ok: ['Working', 'ok'], bad: ['Not working', 'err'] };
 let CONN = clone(CONN0);
@@ -5188,13 +5382,14 @@ function connAct(id) {
 /* ----- The one form: drawn from what n8n says the system needs. Test connection, then done. The key is never shown back. ----- */
 const csFields = (c) => CAT[c.id].fields;
 const csFirstMissing = (c) => csFields(c).find((f) => !(c.vals[f[0]] || '').trim());
-const csReady = (c) => !!c.id && (CAT[c.id].signin ? c.signed : !csFirstMissing(c));
+const csReady = (c) => !!c.id && !csRefused(c) && (CAT[c.id].signin ? c.signed : !csFirstMissing(c));
 function csMissing(c) {
   if (CAT[c.id].signin) return `Sign in with ${CAT[c.id].signin} first`;
   return `Fill in ${csFirstMissing(c)[0]} first`;
 }
 function csTestHTML(c) {
   const n = CAT[c.id].name;
+  if (csRefused(c)) return `<p class="callout">${ICON.alert}<span>${nw(csRefused(c))}</span></p>`;
   const test = csReady(c) ? `<button class="btn sm" type="button" data-cstest>${nw('Test connection')}</button>` : `<span class="waiting dwait">${nw(csMissing(c))}</span>`;
   if (c.phase === 'testing') return `<span class="cs-run">${fw('safety', 20, 'working')}<span>${nw(`Asking ${n}…`)}</span></span>`;
   if (c.phase === 'pass') return `<span class="okline">${ICON.check}${nw(`${n} answered. It is Working.`)}</span><button class="btn sm" type="button" data-csdone>${nw('Done')}</button>`;
@@ -5214,9 +5409,9 @@ function csHTML(c) {
   const fields = S.signin
     ? (c.signed ? `<span class="okline">${ICON.check}${nw(`Signed in as ${ME.toLowerCase()}@codesparks.example.`)}</span>` : `<button class="btn ghost sm" type="button" data-cssign>${nw(`Sign in with ${S.signin}`)}</button><span class="s">${nw(`A sign-in window opens. Use an account that can use ${n}.`)}</span>`)
     : S.fields.map((f, i) => `<label class="cs-f" for="csf${i}">${nw(f[0])}<input id="csf${i}" data-csf="${esc(f[0])}" type="${f[1] === 'secret' ? 'password' : 'text'}" autocomplete="${f[1] === 'secret' ? 'new-password' : 'off'}" spellcheck="false" placeholder="${esc(f[2])}" value="${c.phase === 'pass' && f[1] === 'secret' ? '' : esc(c.vals[f[0]] || '')}"></label>${f[1] === 'secret' ? `<span class="s">${nw('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}</span>` : ''}`).join('');
-  const lead = S.signin ? `${n} signs in, so there is nothing to fill in.` : `n8n says ${n} needs ${S.fields.length === 1 ? 'one thing' : S.fields.length + ' things'}.`;
+  const lead = S.signin ? `${n} signs in, so there is nothing to fill in.` : `${S.ours ? '' : 'n8n says '}${n} needs ${S.fields.length === 1 ? 'one thing' : S.fields.length + ' things'}.`;
   const done = c.phase === 'pass';
-  return `<div class="cset" aria-label="${v(c.id)} ${n}"><ol class="cs-steps">
+  return `<div class="cset" aria-label="${v(c.id)} ${n}">${c.fix && c.where === 'settings' ? '' : keyNotes(S)}<ol class="cs-steps">
     <li class="cs-step" data-cs1${csReady(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw(S.signin ? `Sign in to ${n}` : `Fill in what ${n} needs`)}</span><span class="s">${nw(lead)}</span>${fields}${!c.fix && c.where === 'settings' ? `<button class="linkbtn" type="button" data-csback>${nw('Pick another system')}</button>` : ''}</div></li>
     <li class="cs-step"${done ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
   </ol></div>`;
@@ -5312,7 +5507,23 @@ function apprSetHTML() {
   const said = (x) => (x.ok ? row(`Moved to ${CHOICES[x.to][0]}`, x.to === 'always' ? `By ${x.by}, ${x.at}.` : `${x.by} asked and Erin confirmed, ${x.at}.`) : row(`Asked to move to ${CHOICES[x.to][0]}`, `By ${x.by}, ${x.at}.`));
   return `<div class="apset"><fieldset class="ap-ch"><legend class="sec-title">${nw('Approval before a workflow goes live')}</legend>${admin && !waits ? Object.keys(CHOICES).map(opt).join('') : still}</fieldset>${ask}${wait}
   <details class="d-fold" data-fold="aprules"${open}><summary>${nw('Rules for approval')}</summary><ul class="ap-notes small muted"><li>${nw('A workflow that deletes something or changes access needs two Approvers, unless approval is off.')}</li><li>${nw('Moving to Ask by risk or Off needs a second Admin.')}</li><li>${nw('A workflow’s own approval step still asks, whatever the choice.')}</li></ul></details>
-  <section class="pv-sec"><h4>${nw('Changes to this setting')}</h4><ul class="rows">${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section></div>`;
+  ${admin ? apGetHTML() : ''}
+  <section class="pv-sec"><h4>${nw('Changes to this setting')}</h4><ul class="rows">${[...APPR.log].reverse().map(said).join('')}${row('Always ask', 'Since the platform was set up.')}</ul></section>
+  <section class="pv-sec"><h4>${nw('Downloads of who approved what')}</h4>${APGET.took.length ? `<ul class="rows">${[...APGET.took].reverse().map((t) => row(t, 'By Alice, today 10:20.')).join('')}</ul>` : `<p class="small muted">${nw('No downloads yet.')}</p>`}</section></div>`;
+}
+/* Only an Admin gets the file, so nobody else sees a button that would refuse them. */
+const apDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+function apGetHTML() {
+  const day = (id, label) => `<label>${nw(label)}<input type="date" data-apday="${id}" value="${APGET[id]}" required></label>`;
+  return `<section class="pv-sec" aria-labelledby="apGetH"><h4 id="apGetH">${nw('Who approved what')}</h4><p class="small muted">${nw('One file for an auditor, which opens in Excel. It says who asked, who decided, and when nobody had to.')}</p>
+    <div class="ap-get">${day('from', 'From')}${day('to', 'To')}<button class="btn ghost" type="button" data-apget>${nw('Download')}</button></div>
+    <p class="small" role="${APGET.bad ? 'alert' : 'status'}">${APGET.said ? nw(APGET.said) : ''}</p></section>`;
+}
+function apGet() {
+  const { from, to } = APGET;
+  if (!from || !to || from > to) { APGET = { ...APGET, bad: true, said: 'Pick a From date that is on or before the To date.' }; refresh(); return; }
+  APGET = { ...APGET, bad: false, said: `Downloaded who-approved-what-${from}-to-${to}.csv.`, took: [...APGET.took, `Downloaded who approved what, ${apDay(from)} to ${apDay(to)}`] };
+  refresh();
 }
 /* Alice asks, and Erin confirms. Always ask is at once, and ends a request that waits. */
 function apprAsk(to) {
@@ -5338,10 +5549,23 @@ function renderApOff() {
 /* Jira's System key only reads; approved changes go through their own card (walk 4, minor 9). */
 function canDo(S, changesElsewhere = '') {
   const grp = (t, items, none = 'Nothing yet') => `<div><dt>${nw(t)}</dt><dd>${items.length ? `<ul>${items.map((u) => `<li>${nw(u)}</li>`).join('')}</ul>` : `<span class="muted small">${nw(none)}</span>`}</dd></div>`;
-  const changes = changesElsewhere ? grp('Changes', [], changesElsewhere) : grp('Changes', [...S.p, ...S.c, ...S.n]);
-  return `<dl class="uses can" aria-label="What workflows can do with ${S.name}">${grp('Reads', S.r)}${changes}</dl>`;
+  const changes = changesElsewhere ? grp('Changes', [], changesElsewhere) : grp('Changes', [...S.p, ...S.c, ...S.n], S.ours ? 'None. Our Read block only reads.' : undefined);
+  return `<dl class="uses can" aria-label="What workflows can do with ${S.name}">${grp('Reads', S.r)}${changes}</dl>${keyNotes(S)}`;
 }
 const JIRA_READS = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.';
+/* What a person should know before giving these two keys (ADR 0078), on the form and on the card. */
+CAT.confluence.notes = ['Only our own Read block reads it. n8n’s Confluence block can’t reach this server.', JIRA_READS, 'The token can do all its owner can. Use a shared account with read access only.', 'Tested against a stand-in, not yet a real Confluence server.'];
+/* Its key never goes into n8n, and only our own block uses it. */
+CAT.confluence.ours = true;
+CAT.sheets.notes = ['Make a service account for this alone. Give it no roles and no domain-wide delegation. Its key has no end date, and can do all the account can.', 'Share only the sheets workflows need with its email. Viewer lets them read a sheet, and Editor lets them change it.', 'Workflows can use any sheet shared with this account, for anyone who builds them.', 'The test only signs in. It opens no sheet.', 'Tested against a stand-in, not yet real Google.'];
+const keyNotes = (S) => (S.notes ? `<ul class="ap-notes small muted" aria-label="About the ${S.name} key">${S.notes.map((t) => `<li>${nw(t)}</li>`).join('')}</ul>` : '');
+/* Why this form refuses Confluence's address before anything is sent: atlassian.net waits for ADR 0071, and plain http shows the token to the network. */
+function csRefused(c) {
+  const a = c.id === 'confluence' ? (c.vals['Web address'] || '').trim() : '';
+  if (/^(https?:\/\/)?([a-z0-9-]+\.)*atlassian\.net([/:?#]|$)/i.test(a)) return 'Confluence at atlassian.net can’t be connected here yet. This form takes one your company hosts.';
+  if (/^http:\/\//i.test(a)) return 'Use an address that starts with https. Without it, others on the network could read the token.';
+  return '';
+}
 /* Our Make the approved changes block writes with its own Jira account, set in the platform’s settings, so it is no form here (DG13). */
 const jiraWriteCard = () => `<article class="conn" aria-label="Jira, for approved changes"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.write}</span><div><h4 class="conn-name">${nw('Jira, for approved changes')}</h4><p class="conn-when">${nw('https://codesparks.atlassian.net · changes@codesparks.example')}</p><p class="conn-when">${nw('Set in the platform’s settings, not here.')}</p></div></div>
     <p class="s">${nw('The account our Make the approved changes block writes with.')}</p>
@@ -5506,7 +5730,7 @@ const USE_ROWS = {
     { n: 'All AI calls counted', total: true, calls: 130, tin: '781K', tout: '57K', cost: '2.10', miss: 12 },
   ],
 };
-const USE_NOT = ['Drafting, explaining, practising or fixing a workflow', 'The Software watchlist’s summaries', 'Testing a model in Settings', 'AI blocks n8n runs itself', 'Tests the team runs inside Langfuse'];
+const USE_NOT = ['AI blocks n8n runs itself', 'Prompt experiments the team runs inside Langfuse'];
 function usageHTML() {
   if (!canEdit()) return '';
   const head = `<h4 class="sec-title">${nw('AI usage')}</h4>`;
@@ -5524,17 +5748,125 @@ function usageHTML() {
   ${USEM === '2026-11' ? `<p class="small">${nw('Langfuse had no price for azure_ai/claude-haiku-5-5 when these calls were made. Once the team that runs the platform adds one, new calls show a cost.')}</p><p class="small">${nw('Langfuse has no calls from before 14 November 2026.')}</p>` : ''}
   <details class="d-fold"><summary>${nw('Some AI calls aren’t counted yet')}</summary><ul>${USE_NOT.map((x) => `<li>${nw(x)}</li>`).join('')}</ul></details></section>`;
 }
+/* When nobody answers (ADR 0076): when the first reminder goes, and which Approvers are asked only then. An Admin changes both. */
+const NB_AFTER = ['2 working hours', '4 working hours', '1 working day'];
+let NB = { after: NB_AFTER[1], backups: ['Dan'], said: '' };
+function nobodyHTML() {
+  const admin = W.user !== 'bob';
+  const who = NB.backups.length ? andList(NB.backups) : '';
+  const rest = 'It reminds them once more 4 working hours before the request ends. An unanswered request is never approved.';
+  const says = `After ${NB.after} with no answer, the platform reminds the Approvers${who ? ` and asks ${who} too` : ''}. ${rest}`;
+  if (!admin) return `<section class="nb" aria-labelledby="nbH"><h4 id="nbH">${nw('When nobody answers')}</h4><p class="small muted">${nw(says)}</p></section>`;
+  return `<section class="nb" aria-labelledby="nbH"><h4 id="nbH">${nw('When nobody answers')}</h4>
+    <fieldset><legend>${nw('Remind after')}</legend>${NB_AFTER.map((t) => `<label><input type="radio" name="nbafter" data-nbafter="${t}"${t === NB.after ? ' checked' : ''}> ${nw(t)}</label>`).join('')}</fieldset>
+    <fieldset><legend>${nw('Backup Approvers')}</legend>${['Bob', 'Dan'].map((n) => `<label><input type="checkbox" data-nbwho="${n}"${NB.backups.includes(n) ? ' checked' : ''}> ${n}</label>`).join('')}</fieldset>
+    <p class="small muted">${nw(says)}</p><p class="small" role="status">${NB.said ? nw(NB.said) : ''}</p></section>`;
+}
 function settingsView() {
   const tab = Math.min(W.stab || 0, STABS().length - 1);
   const t = STABS()[tab];
   const body = t === 'Connections' ? '<div data-live="conns"></div>'
-    : t === 'People' ? `<p class="muted">${nw('In the app, people and roles stay as they are today.')}</p><div data-live="apprset"></div>`
+    : t === 'People' ? `<p class="muted">${nw('In the app, people and roles stay as they are today.')}</p><div data-live="apprset"></div><div data-live="nobody"></div>`
       : `<p class="muted">${nw('In the app, the AI model stays as it is today.')}</p><div data-live="usage"></div><div data-live="defs"></div>`;
   return `<div class="pv"><div class="pg-head"><h3 class="page-title">Settings</h3></div>
   <div class="tabs" role="tablist" aria-label="Settings">${STABS().map((x, i) => `<button type="button" role="tab" id="stab${i}" aria-selected="${tab === i}" aria-controls="stabp" tabindex="${tab === i ? 0 : -1}" data-stab="${i}">${nw(x)}</button>`).join('')}</div>
   <div role="tabpanel" id="stabp" aria-labelledby="stab${tab}" class="pv">${body}</div></div>`;
 }
 function patchHtml(k, html) { $$(`[data-live="${k}"]`).forEach((el) => { if (el._h !== html) { el._h = html; el.innerHTML = html; } }); }
+
+/* ----- Help and tour (#519): one table of steps. A step is met by the person's own press or typing on its first look, never by a
+   Next button. Each look is a place and what to say while it is the nearest one on screen. `none` says the thing isn't there. ----- */
+const HOME_WAY = ['[data-rail="chat"]', 'Press Home in the menu.'];
+const WF_WAY = ['[data-rail="wf"]', 'Press Workflows in the menu.'];
+const SET_WAY = ['[data-rail="settings"]', 'Press Settings in the menu.'];
+const WF_ROW = '#page [data-live="list-full"] [data-open^="wf:"]';
+const TOUR = [
+  { id: 'describe', who: ['operator'], label: 'Say what you want done', looks: [['#composer', 'Type a task in this box, in your own words. Try “Tell me when langchain-ai/langgraph has a new release”.'], HOME_WAY], why: 'Nothing is sent until you press Enter or Send. You don’t need to send it.', type: true },
+  { id: 'needs', who: ['operator', 'approver', 'admin'], label: 'See what needs you', looks: [['#board .needs, #strip', 'Needs you lists what waits for you. Open one. Opening it changes nothing.'], ['#board', 'Nothing needs you right now. When something does, it shows here, with a number beside Home.', 'none'], HOME_WAY], on: '[data-need]' },
+  { id: 'read', who: ['approver'], label: 'Read before you approve', looks: [['#page .dbox.d-fold > summary', 'This page says what the workflow does and what looks risky. Press Details for the rest.'], ['#board [data-need^="setup:"]', 'Open the one that waits to go live.'], ['#board', 'Nothing waits to go live right now. When something does, its page says what it does and what looks risky.', 'none'], HOME_WAY], why: 'Nothing goes live because you opened it.' },
+  { id: 'teams', who: ['approver'], label: 'Look at Teams', looks: [['.rail [data-teams]', 'Press Teams. When a run stops or needs an approval, its message shows there.']], why: 'Practice copy. Nothing reaches the real Teams. But Approve and Decline are real. Press Close to carry on.' },
+  { id: 'workflow', who: ['operator', 'approver'], label: 'Open a workflow', looks: [[WF_ROW, 'Each row says a workflow’s state and its last run. Open one.'], ['#page [data-live="list-full"]', 'There is no workflow to open yet. Each one shows here once it is set up.', 'none'], WF_WAY] },
+  { id: 'history', who: ['operator', 'approver'], label: 'See what it has done', looks: [['#page .d-fold[data-fold="hist"] > summary', 'Press History to see its runs.'], [WF_ROW, 'Open a workflow first.'], ['#page [data-live="list-full"]', 'There is no workflow to open yet, so there is no history to see.', 'none'], WF_WAY] },
+  { id: 'settings', who: ['admin'], label: 'Open Settings', looks: [['[data-rail="settings"]', 'Press Settings in the menu.']], why: 'It opens on Connections: the systems workflows can use, and whether each one answers.' },
+  { id: 'people', who: ['admin'], label: 'See who can do what', looks: [['#stab1', 'Press People. It lists everyone and their roles, and how approval works.'], SET_WAY], why: 'Looking changes nothing.' },
+  { id: 'advanced', who: ['admin'], label: 'Find the AI model', looks: [['#stab2', 'Press Advanced. It holds the AI model and the team’s usual choices.'], SET_WAY] },
+  { id: 'actas', who: ['admin'], when: () => ENV_TEST && !W.actingFrom, label: 'Find Act as', looks: [['#me', 'Press your round initial. Under Act as, you can use the app as someone else.']], why: 'What you do then is recorded as them. The activity log and the settings history name you too.' },
+];
+const TOURS = {};
+const tourOf = () => (TOURS[W.user] ||= { open: false, passed: {} });
+const tourSteps = () => { const roles = W.user === 'bob' ? ['approver'] : ['operator', 'admin']; return TOUR.filter((x) => x.who.some((r) => roles.includes(r)) && (!x.when || x.when())); };
+const tourNow = () => tourSteps().find((x) => !tourOf().passed[x.id]);
+let tourTick = null, tourDrawn = '', tourOpened = false;
+const shownEl = (sel) => $$(sel, app).find((el) => el.getClientRects().length && !(el.matches('#board, #board *') && !app.classList.contains('fresh')));
+function tourLook(x) { for (const [i, [sel, say, none]] of x.looks.entries()) { const el = shownEl(sel); if (el && !(sel === HOME_WAY[0] && !paging && app.classList.contains('fresh'))) return { el: none ? null : el, say, why: i === 0 ? x.why : '' }; } return { el: null, say: 'It isn’t on this page right now. You can skip this step.', why: '' }; }
+function openTour() { const t = tourOf(); if (!tourNow()) t.passed = {}; t.open = true; tourDrawn = ''; drawTour(); $('#tour').focus(); }
+function tourDo(what) {
+  const t = tourOf();
+  if (what === 'more' || what === 'less') { tourOpened = what === 'more'; drawTour(); $('#tour').focus(); return; }
+  if (what === 'leave') { t.open = false; drawTour(); $('#me').focus(); return; }
+  if (what === 'again') t.passed = {};
+  if (what === 'skip') { const x = tourNow(); if (x) t.passed[x.id] = 'skipped'; }
+  tourTick = null; tourDrawn = ''; drawTour(); $('#tour').focus();
+}
+function tourMet(x) {
+  if (tourTick === x.id) return;
+  tourTick = x.id;
+  const go = () => { if (tourTick !== x.id) return; if ($('dialog[open]', app)) { setTimeout(go, 200); return; } tourOf().passed[x.id] = 'done'; tourTick = null; drawTour(); };
+  setTimeout(go, 900);
+}
+function drawTour() {
+  const card = $('#tour'), ringEl = $('#tourRing'), t = tourOf();
+  card.hidden = !t.open;
+  ringEl.hidden = true;
+  if (!t.open) { tourDrawn = ''; return; }
+  const steps = tourSteps(), x = tourNow();
+  const pips = `<span class="tour-pips" aria-hidden="true">${steps.map((s) => { const st = tourTick === s.id ? 'done' : t.passed[s.id] || (s === x ? 'now' : ''); return `<i data-s="${st}">${st === 'done' ? ICON.check : ''}</i>`; }).join('')}</span>`;
+  const acts = `<div class="tour-acts">${x ? `<button class="linkbtn" type="button" data-tour-do="skip">${nw('Skip this step')}</button>` : ''}<button class="linkbtn" type="button" data-tour-do="leave">${nw('Leave the tour')}</button><button class="linkbtn" type="button" data-tour-do="again">${nw('Start again')}</button><button class="linkbtn less" type="button" data-tour-do="less">${nw('Show less')}</button></div><button class="linkbtn more" type="button" data-tour-do="more">${nw('Show more')}</button>`;
+  let html;
+  const look = x && tourLook(x);
+  if (!x) {
+    const did = steps.filter((s) => t.passed[s.id] === 'done').length;
+    html = `<p class="tour-top"><span>${nw('Help and tour')}</span>${pips}</p><h3 id="tourH">${nw('That’s the tour')}</h3><div id="tourS" aria-live="polite"><p>${nw(did === steps.length ? `You did all ${did} steps.` : `You did ${did} ${did === 1 ? 'step' : 'steps'} and skipped ${steps.length - did}.`)}</p><p class="muted small">${nw('To open it again, press your round initial, then Help and tour.')}</p></div>${acts}`;
+  } else {
+    html = `<p class="tour-top"><span>${nw(`Step ${steps.indexOf(x) + 1} of ${steps.length}`)}</span>${pips}</p><h3 id="tourH">${nw(x.label)}</h3><div id="tourS" aria-live="polite">${tourTick === x.id ? `<p class="ticked">${ICON.check}${nw('Done')}</p>` : `<p>${nw(look.say)}</p>${look.why ? `<p class="muted small">${nw(look.why)}</p>` : ''}`}</div>${acts}`;
+  }
+  if (html !== tourDrawn) { card.innerHTML = html; tourDrawn = html; }
+  const el = look && tourTick !== x.id ? look.el : null;
+  const r = el && el.getBoundingClientRect();
+  // Never over an open menu or a button that decides something. It moves first, then folds to its one line.
+  const keep = $$('[role="menu"], .btn:not(.ghost), .conf .btn', app).concat($$('.btn.ghost', app).filter((b) => b.textContent.trim() === 'Decline')).filter((b) => b.getClientRects().length).map((b) => b.getBoundingClientRect());
+  const clearOf = (boxes) => { const c = card.getBoundingClientRect(); return !boxes.some((b) => b.left < c.right + 10 && b.right > c.left - 10 && b.top < c.bottom + 10 && b.bottom > c.top - 10); };
+  const goes = (fold, boxes) => { card.dataset.fold = fold; return ['', 'bl', 'tr', 'tl'].some((at) => { card.dataset.at = at; return clearOf(boxes); }); };
+  if (goes('', r ? [...keep, r] : keep) || goes('', keep)) tourOpened = false;
+  else if (tourOpened) { card.dataset.fold = 'opened'; card.dataset.at = ''; } else if (!goes('line', keep)) card.dataset.at = '';
+  if (!el) return;
+  // An open menu lies over the ring.
+  if ($$('[role="menu"]', app).some((m) => { const b = m.getBoundingClientRect(); return b.width && !m.contains(el) && b.left < r.right + 6 && b.right > r.left - 6 && b.top < r.bottom + 6 && b.bottom > r.top - 6; })) return;
+  const a = app.getBoundingClientRect();
+  const L = Math.max(2, r.left - a.left - 6), T = Math.max(2, r.top - a.top - 6);
+  Object.assign(ringEl.style, { left: `${L}px`, top: `${T}px`, width: `${Math.min(a.width - 2, r.right - a.left + 6) - L}px`, height: `${Math.min(a.height - 2, r.bottom - a.top + 6) - T}px` });
+  ringEl.hidden = false;
+}
+let tourTyped = 0;
+app.addEventListener('pointerdown', (e) => { if (!e.target.closest('#tour')) tourOpened = false; }, true);
+app.addEventListener('click', (e) => {
+  const x = tourOf().open && tourNow();
+  if (!x || x.type || playing) return;
+  const at = e.target.closest(x.looks[0][0]);
+  if (at && (!x.on || e.target.closest(x.on))) tourMet(x);
+}, true);
+app.addEventListener('input', (e) => {
+  const x = tourOf().open && tourNow();
+  clearTimeout(tourTyped);
+  if (x && x.type && e.target.closest(x.looks[0][0]) && e.target.value.trim()) tourTyped = setTimeout(() => tourMet(x), 800);
+});
+// Escape leaves the tour, unless a menu or a dialog took it first. Focus moves only when it was on the card.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || playing || !tourOf().open || $('dialog[open]', app)) return;
+  const on = document.activeElement;
+  if (on === document.body || $('#tour').contains(on)) tourDo('leave'); else { tourOf().open = false; drawTour(); }
+});
+const followTour = () => { if (tourOf().open) drawTour(); else if (!$('#tour').hidden) drawTour(); requestAnimationFrame(followTour); };
 
 /* ----- The draft card: pick instead of type, and checks before sending ----- */
 function pasteForm(d, s) {
@@ -6097,6 +6429,8 @@ $('#causeSeg').addEventListener('click', (e) => { const b = e.target.closest('bu
 $('#fixSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { FIXPLAN = b.dataset.fixplan; press($('#fixSeg'), 'data-fixplan', FIXPLAN); refresh(); } });
 press($('#fixSeg'), 'data-fixplan', FIXPLAN);
 press($('#causeSeg'), 'data-cause', 'quiet');
+$('#wcSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { WC = b.dataset.wc; press($('#wcSeg'), 'data-wc', WC); refresh(); } });
+press($('#wcSeg'), 'data-wc', WC);
 press($('#rmvSeg'), 'data-rmv', 'same');
 /* What the software finder says, for the Planner's card: one clear match, several, none, still looking, slow, or a trouble (25 Nov). */
 $('#finderSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; W.finder = b.dataset.finder; press($('#finderSeg'), 'data-finder', W.finder); $$('[data-parts]').forEach(patchParts); });
@@ -6116,6 +6450,7 @@ app.addEventListener('submit', (e) => {
   if (!playing) act(f);
 });
 /* Picking a choice only shows what it asks. Nothing changes until the button. */
+app.addEventListener('change', (e) => { const d = e.target.dataset?.apday; if (d) APGET = { ...APGET, [d]: e.target.value, said: '', bad: false }; });
 app.addEventListener('change', (e) => { const c = e.target.dataset?.appick; if (!c) return; APPR.pick = c; refresh(); vis(`[data-appick="${c}"]`)?.focus(); });
 app.addEventListener('input', (e) => {
   if (playing) return;
@@ -6136,7 +6471,8 @@ app.addEventListener('click', (e) => {
   if (pick('[data-notify]')) { closeMenus(); openNotify(); return; }
   if (pick('[data-nt-save]')) { NOTIFY = $('#ntDlg input:checked').value; $('#ntDlg').close(); toast(`You’ll hear in ${NT_WORDS[NOTIFY]}.`); $('#me').focus(); return; }
   if (pick('[data-nt-cancel]')) { $('#ntDlg').close(); $('#me').focus(); return; }
-  if (pick('[data-help]')) { closeMenus(); toast('Help and tour starts the tour. Its screens come with issue #519.'); $('#me').focus(); return; }
+  if (pick('[data-help]')) { closeMenus(); openTour(); return; }
+  if (pick('[data-tour-do]')) { tourDo(pick('[data-tour-do]').dataset.tourDo); return; }
   if (pick('[data-signout]')) { closeMenus(); toast('Signs you out. You sign in again with your Microsoft account.'); $('#me').focus(); return; }
   if (pick('[data-runnow]')) { quiet(runNow(pick('[data-runnow]').dataset.runnow)); return; }
   if (pick('[data-del]')) { askDelete(pick('[data-del]')); return; }
@@ -6203,6 +6539,7 @@ app.addEventListener('click', (e) => {
   if (pick('[data-tpoff]')) { if (!canEdit()) return; TP.off = pick('[data-tpoff]').dataset.tpoff; TP.open = ''; TP.msg = null; refresh(); vis('[data-tpkeep]')?.focus(); return; }
   if (pick('[data-tpkeep]')) { const k = TP.off; TP.off = ''; refresh(); vis(`[data-tpoff="${k}"]`)?.focus(); return; }
   if (pick('[data-tpoffyes]')) { if (!canEdit()) return; const k = pick('[data-tpoffyes]').dataset.tpoffyes; TP.rows[k] = { st: 'off', ch: TP.rows[k].ch }; TP.off = ''; TP.msg = { tone: 'ok', k, text: 'Disconnected. Nothing paused.' }; refresh(); vis(`[data-tpsopen="${k}"]`)?.focus(); toast('Disconnected. Nothing paused.'); return; }
+  if (pick('[data-apget]')) { apGet(); vis('[data-apget]')?.focus(); return; }
   if (pick('[data-apkeep]')) { APPR.pick = null; refresh(); vis(`[data-appick="${APPR.choice}"]`)?.focus(); return; }
   if (pick('[data-apgo]')) { W.stab = STABS().indexOf('People'); quiet(railGo('settings')); return; }
   if (pick('[data-useagain]')) { setUse('on'); return; }
@@ -6325,7 +6662,7 @@ app.addEventListener('change', (e) => {
 app.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && CSET && e.target.matches && e.target.matches('[data-csf]')) { e.preventDefault(); if (csReady(CSET)) quiet(csTest()); return; }
   if (e.key === 'Enter' && CSET && e.target.matches && e.target.matches('[data-csq]')) { e.preventDefault(); const first = $('[data-cspick]', e.target.parentElement); if (first) first.click(); return; }
-  if (e.key === 'Escape' && $('.menu:not([hidden])')) { const m = $('.menu:not([hidden])'); closeMenus(); m.previousElementSibling.focus(); return; }
+  if (e.key === 'Escape' && $('.menu:not([hidden])')) { e.preventDefault(); const m = $('.menu:not([hidden])'); closeMenus(); m.previousElementSibling.focus(); return; }
   const g = e.target.closest && e.target.closest('.cv.edit [data-node]');
   if (g && !playing && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectNode(g.dataset.node); }
   const tab = e.target.closest && e.target.closest('[data-stab]');
@@ -6362,6 +6699,93 @@ $('#useSeg').addEventListener('click', (e) => { const b = e.target.closest('butt
 press($('#useSeg'), 'data-use', 'on');
 $('#apvSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.apv !== APPR.choice) setAppr(b.dataset.apv); });
 $('#erinOk').addEventListener('click', () => { if (APPR.wait) { const to = APPR.wait; setAppr(to); toast(to === 'off' ? 'Erin confirmed it. Approval is off.' : 'Erin confirmed it. Ask by risk is in use.'); } });
+app.addEventListener('change', (e) => {
+  const { nbafter, nbwho } = e.target.dataset || {};
+  if (!nbafter && !nbwho) return;
+  NB = { ...NB, said: nbafter ? 'Saved. It counts from the next request.' : 'Saved. The other Admins are told.', ...(nbafter ? { after: nbafter } : { backups: ['Bob', 'Dan'].filter((n) => (n === nbwho ? e.target.checked : NB.backups.includes(n))) }) };
+  refresh();
+  vis(nbafter ? `[data-nbafter="${nbafter}"]` : `[data-nbwho="${nbwho}"]`)?.focus();
+});
+/* The boards of the decision card (ADR 0075), and of the cards a button in Teams would act on (ADR 0077, proposed). Each column draws the same facts. */
+let DCS = { kind: 'deploy', state: 'waiting' };
+let SCS = { next: 'retry', after: 'new' };
+const DC_FACTS = {
+  deploy: {
+    title: 'Deploy to live: Access review', by: 'Alice asked on Monday at 10:00.', none: 'Nothing went live.', ends: 'nothing goes live.', then: 'Deployed to live.',
+    lines: [['When', 'On the 1st of each quarter at 9:00 Singapore time.'], ['Reads', 'Confluence, the page Team leavers. GitLab, those people’s accounts.'], ['Changes', 'GitLab, as gitlab-admin: removes those accounts from every project. Slack #access-review: posts who was removed.'], ['What changed', 'New workflow.'],
+      ['Risk', dcRisk('“Remove from GitLab” changes who has access', ['Posts names from what the run read'])], ['Records', 'Every run asks 2 Approvers, whatever the number.']],
+  },
+  run: {
+    title: 'Kubernetes release check: approve its next steps', by: 'Its schedule started it on Monday at 10:00. Alice set it up.', none: 'Nothing was written.', ends: 'nothing is written.', then: 'It is creating the ticket.',
+    lines: [['Next', 'Creates 1 Jira ticket in MOCK: Upgrade Kubernetes from 1.34.2 to 1.35.0.'], ['Risk', dcRisk('', [])], ['Records', '1 ticket.']],
+    ai: 'Kubernetes 1.35.0 is out, and the team runs 1.34.2.',
+  },
+};
+const DC_NOW = {
+  waiting: () => ['wait', ''],
+  reminder: () => ['wait', 'Still waiting for an Approver'],
+  first: () => ['wait', 'Dan approved it first, at 11:05. It needs a second Approver.'],
+  mine: () => ['wait', 'Bob approved it first, at 11:20. It needs a second Approver.'],
+  approved: (f) => ['ok', `Approved by Dan at 11:05 and Bob at 11:20. ${f.then}`],
+  refused: (f) => ['no', `Declined by Bob at 11:20: Wrong project or channel. ${f.none}`],
+  expired: (f) => ['off', `Nobody answered in time. ${f.none}`],
+  old: () => ['ok', 'Dan approved this at 11:05, and Erin at 11:12. Your press changed nothing.'],
+};
+function dcBoard() {
+  const f = DC_FACTS[DCS.kind];
+  const [tone, now] = DC_NOW[DCS.state](f);
+  const open = ['waiting', 'reminder', 'first'].includes(DCS.state);
+  const run = DCS.kind === 'run';
+  const ended = !open && DCS.state !== 'mine';
+  const card = { ...f, pill: DC_PILL[tone], ok: tone === 'ok', now, lines: [...f.lines, ['Approvers', `${DC_TWO} ${dcCant('Alice')}`], ['Ends', ended ? '' : `Wednesday at 10:00. If nobody answers, ${f.ends}`]] };
+  const word = run ? 'Approve' : DCS.state === 'first' ? 'Approve and deploy' : 'Approve and ask a second';
+  const link = (ghost) => dcBtn('data-dcopen', DC_OPEN, ghost);
+  const yes = open ? dcBtn('data-dcyes', word) : '';
+  const no = open ? dcBtn('data-dcno', 'Decline', true) : '';
+  const meta = { reminder: 'Monday 14:00' }[DCS.state] || 'Monday 10:00';
+  const cols = (l) => l.map(([h, c]) => `<div class="col"><h3>${h}</h3>${c}</div>`).join('');
+  $('#dcCols').innerHTML = cols([
+    ['In the app', dcHTML(card, `${yes}${no}`)],
+    ['The app’s practice Teams drawer', dcHTML({ ...card, meta }, run ? `${yes}${no}${link(open)}` : link(false))],
+    ['The channel in Teams', dcHTML({ ...card, meta }, link(false))],
+  ]);
+  $('#ocCols').innerHTML = cols([['Bob’s own chat in Teams', dcHTML({ ...card, meta }, run ? link(false) : `${yes}${link(open)}`)]]);
+  press($('#dcKind'), 'data-dck', DCS.kind);
+  press($('#dcState'), 'data-dcs', DCS.state === 'mine' ? 'first' : DCS.state);
+}
+const SC_FACTS = {
+  retry: ['GitHub didn’t answer. Nothing was written.', '', 'An Operator can retry it.', 'You pressed Retry at 8:05. It is running again.'],
+  fix: ['A field it reads from GitHub has moved. Nothing was written.', 'I can draft a fix. Nothing changes until an Approver approves it.', 'An Operator can ask for a fix.', 'You asked for a fix at 8:05. The agents are drafting it.'],
+  pause: ['GitHub refused the key. Nothing was written.', 'An Admin checks GitHub’s key on Settings, Systems. Pause it until then.', 'An Admin checks GitHub’s key on Settings, Systems.', 'You paused it at 8:05. It won’t run until an Operator resumes it.'],
+};
+function scBoard() {
+  const [what, mine, others, done] = SC_FACTS[SCS.next];
+  const open = dcBtn('data-dcopen', DC_OPEN);
+  const card = (help, said, act) => `<article class="dc" aria-label="FastAPI release check stopped"><p class="meta"><b>AI Workflow Builder</b> · Monday 8:01</p><div class="dc-h"><b>FastAPI release check stopped</b></div><p class="small">${what}${help ? ` ${help}` : ''}</p>${said ? `<p class="dc-now" tabindex="-1">${said}</p>` : ''}${act ? `<div class="c-act">${act}</div>` : ''}</article>`;
+  const chat = { new: card(mine, '', dcBtn('data-scgo', ALERT_GO[SCS.next])), done: card('', done, ''), old: card('', 'It has run again since. Open it to see where it stands.', open) }[SCS.after];
+  $('#scCols').innerHTML = [['Alice’s own chat in Teams. She is an Operator', chat], ['The channel in Teams', card(others, '', open)]].map(([h, c]) => `<div class="col"><h3>${h}</h3>${c}</div>`).join('');
+  press($('#scNext'), 'data-scn', SCS.next);
+  press($('#scAfter'), 'data-sca', SCS.after);
+}
+/* A press on one card moves them all, as one record does. The focus goes to what the same card now says. */
+const DC_CARDS = '#dcCols .col, #ocCols .col';
+function dcTo(state, col) { DCS = { ...DCS, state }; dcBoard(); if (col >= 0) $('.dc-now', $$(DC_CARDS)[col])?.focus(); }
+$('#dcKind').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { DCS = { kind: b.dataset.dck, state: 'waiting' }; dcBoard(); } });
+$('#dcState').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) dcTo(b.dataset.dcs); });
+for (const id of ['#dcCols', '#ocCols']) $(id).addEventListener('click', (e) => {
+  if (e.target.closest('[data-dcopen]')) { const c = $('#dcCols .dc'); c.tabIndex = -1; c.focus(); return; }
+  const col = $$(DC_CARDS).indexOf(e.target.closest('.col'));
+  if (e.target.closest('[data-dcyes]')) dcTo(DCS.state === 'first' ? 'approved' : 'mine', col);
+  if (e.target.closest('[data-dcno]')) dcTo('refused', col);
+});
+$('#scNext').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { SCS = { next: b.dataset.scn, after: 'new' }; scBoard(); } });
+$('#scAfter').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { SCS = { ...SCS, after: b.dataset.sca }; scBoard(); } });
+$('#scCols').addEventListener('click', (e) => {
+  if (e.target.closest('[data-dcopen]')) { app.scrollIntoView(); quiet(openView('run')); return; }
+  if (e.target.closest('[data-scgo]')) { SCS = { ...SCS, after: 'done' }; scBoard(); $('#scCols .dc-now')?.focus(); }
+});
+dcBoard();
+scBoard();
 press($('#apvSeg'), 'data-apv', 'always');
 press($('#envSeg'), 'data-env', 'test');
 $('#envSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; ENV_TEST = b.dataset.env === 'test'; press($('#envSeg'), 'data-env', b.dataset.env); if (!ENV_TEST && W.actingFrom) actAs(null); else renderMe(); });
@@ -6384,6 +6808,7 @@ setSpeed(K);
 setTrace(true);
 setNewWords(false);
 scene({}, true);
+followTour();
 if (/^#run=stale(Three|None|Denied)$/.test(location.hash)) showPage(`lrun:${location.hash.slice(5)}`, true);
 </script>
 

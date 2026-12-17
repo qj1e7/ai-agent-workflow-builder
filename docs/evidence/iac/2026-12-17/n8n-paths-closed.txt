@@ -1,0 +1,7 @@
+ok    n8n internal: pass
+ok    every path refused: pass
+ok    a webhook answers: fail
+ok    a waiting webhook answers: fail
+ok    an MCP trigger answers: fail
+ok    n8n can't be reached at all: fail
+check-n8n-paths-closed.sh: all cases behaved as expected

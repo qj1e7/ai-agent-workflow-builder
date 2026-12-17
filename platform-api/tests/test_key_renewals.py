@@ -17,6 +17,7 @@ from tests.test_n8n_access import PLATFORM_PROJECT
 from tests.test_n8n_api import api_for
 from tests.test_n8n_lifecycle import made, version_row
 from tests.test_n8n_versions import Versions, lab, on_n8n, v
+from tests.test_system_keys import Outside
 
 pytestmark = pytest.mark.anyio
 
@@ -63,14 +64,13 @@ def jira_key(by: str) -> Putting:
         data,
         "https://jira.example.test",
         "bot@example.test",
-        True,
         by,
     )
 
 
 def github_key(by: str) -> Putting:
     data = {"server": "https://api.github.com", "user": "", "accessToken": by}
-    return Putting("github", "GitHub", "githubApi", data, "https://api.github.com", None, True, by)
+    return Putting("github", "GitHub", "githubApi", data, "https://api.github.com", None, by)
 
 
 async def test_a_run_s_log_says_a_key_was_renewed_after_its_version_was_deployed(v: Versions):
@@ -81,7 +81,14 @@ async def test_a_run_s_log_says_a_key_was_renewed_after_its_version_was_deployed
         return PLATFORM_PROJECT
 
     h = v.own.lab.h
-    keys = PlatformKeys(h.db, api_for(FakeN8n()), {}, KeyBox("a-test-sealing-secret"), home)
+    keys = PlatformKeys(
+        h.db,
+        api_for(FakeN8n()),
+        {},
+        KeyBox("a-test-sealing-secret"),
+        home,
+        outside=Outside().client(),
+    )
     await keys.put(github_key("alice"))
     await keys.put(github_key("bob"))
     h.advance(timedelta(minutes=1))

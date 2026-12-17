@@ -57,6 +57,13 @@ def _errors(status: int, messages: list[str], errors: dict[str, str] | None = No
     return JSONResponse({"errorMessages": messages, "errors": errors or {}}, status_code=status)
 
 
+NO_SUCH_ISSUE = "Issue does not exist or you do not have permission to see it."
+
+
+def _no_such_issue() -> JSONResponse:
+    return _errors(404, [NO_SUCH_ISSUE])
+
+
 type Account = Literal["platform", "reader"]
 
 
@@ -87,8 +94,13 @@ def _browses(request: Request) -> bool:
     return request.method == "GET" or request.url.path.endswith(("/search", "/search/jql"))
 
 
-def _gate(request: Request, practice: PracticeJira, version: str) -> JSONResponse | None:
-    """What every REST call meets first: a failure a test asked for, the API version, sign-in."""
+def _gate(
+    request: Request, practice: PracticeJira, version: str, stranger: JSONResponse | None = None
+) -> JSONResponse | None:
+    """What every REST call meets first: a failure a test asked for, the API version, sign-in.
+
+    `stranger` is what Cloud answers somebody who isn't signed in, on a call Cloud lets anyone
+    make. A wrong key gets the same answer there, where Data Center says 401 (issue #341)."""
     failure = practice.take_failure()
     if failure is not None:
         headers = {} if failure.retry_after is None else {"Retry-After": str(failure.retry_after)}
@@ -99,8 +111,15 @@ def _gate(request: Request, practice: PracticeJira, version: str) -> JSONRespons
         return _errors(503, ["The practice Jira is switched off."])
     if version not in {"2", "3"}:
         return _errors(404, ["No such API version."])
-    account = _signed_in(practice, request.headers.get("authorization", ""))
+    header = request.headers.get("authorization", "")
+    if version == "3" and header.lower().startswith("bearer "):
+        return JSONResponse(
+            {"error": "Failed to parse Connect Session Auth Token"}, status_code=403
+        )
+    account = _signed_in(practice, header)
     if account is None:
+        if version == "3" and stranger is not None:
+            return stranger
         return _errors(
             401, ["You are not authenticated. Authentication required to perform this operation."]
         )
@@ -205,7 +224,10 @@ async def create_issue(version: str, request: Request, practice: Practice) -> Re
     if not problems:
         problems = _off_the_screen(practice, version, project, issue_type, fields)
     if problems:
-        return _errors(400, [], problems)
+        # Cloud names a field the create left out in errorMessages, and any other in errors.
+        left_out = [name for name in problems if version == "3" and name not in fields]
+        named = {name: said for name, said in problems.items() if name not in left_out}
+        return _errors(400, [f"Field '{name}' is required" for name in left_out], named)
     ticket = await practice.create(project, summary, text, labels, issue_type)
     issue = _issue(request, version, ticket)
     return JSONResponse(
@@ -287,7 +309,8 @@ async def createmeta_issue_types(
     version: str, project: str, request: Request, practice: Practice
 ) -> Response:
     """The issue types the account may create in the project, a page at a time (ADR 0067)."""
-    if (refused := _gate(request, practice, version)) is not None:
+    stranger = _sent(createmeta.sample("cloud").unknown_project)
+    if (refused := _gate(request, practice, version, stranger)) is not None:
         return refused
     if _older_than_createmeta(practice, version):
         return Response(status_code=404)
@@ -308,7 +331,8 @@ async def createmeta_fields(
     version: str, project: str, issue_type_id: str, request: Request, practice: Practice
 ) -> Response:
     """The project's create screen for one issue type, a page at a time (ADR 0067)."""
-    if (refused := _gate(request, practice, version)) is not None:
+    stranger = _sent(createmeta.sample("cloud").unknown_project)
+    if (refused := _gate(request, practice, version, stranger)) is not None:
         return refused
     if _older_than_createmeta(practice, version):
         return Response(status_code=404)
@@ -346,11 +370,11 @@ async def server_info(version: str, request: Request, practice: Practice) -> Res
 
 @router.get(API + "/issue/{key}", include_in_schema=False)
 async def get_issue(version: str, key: str, request: Request, practice: Practice) -> Response:
-    if (refused := _gate(request, practice, version)) is not None:
+    if (refused := _gate(request, practice, version, _no_such_issue())) is not None:
         return refused
     ticket = await practice.get(key.upper())
     if ticket is None:
-        return _errors(404, ["Issue does not exist or you do not have permission to see it."])
+        return _no_such_issue()
     return JSONResponse(_issue(request, version, ticket))
 
 
@@ -363,6 +387,8 @@ async def _search(
         return _errors(400, [str(error)])
     tickets = await practice.newest_first()
     known = {ticket.key for ticket in tickets}
+    if version == "3" and query.by_word:
+        tickets = practice.indexed(tickets)
     for key in query.keys:
         if JIRA_KEY_PATTERN.match(key) is None:
             return _errors(400, [f"The issue key '{key}' for field 'key' is invalid."])
@@ -422,7 +448,8 @@ async def search_datacenter(request: Request, practice: Practice) -> Response:
     "/practice-jira/rest/api/3/search/jql", methods=["GET", "POST"], include_in_schema=False
 )
 async def search_cloud(request: Request, practice: Practice) -> Response:
-    if (refused := _gate(request, practice, "3")) is not None:
+    stranger = JSONResponse({"issues": [], "isLast": True})
+    if (refused := _gate(request, practice, "3", stranger)) is not None:
         return refused
     params = await _search_params(request)
     if isinstance(params, JSONResponse):
@@ -464,21 +491,21 @@ def _transitions() -> dict[str, Any]:
 async def list_transitions(
     version: str, key: str, request: Request, practice: Practice
 ) -> Response:
-    if (refused := _gate(request, practice, version)) is not None:
+    if (refused := _gate(request, practice, version, _no_such_issue())) is not None:
         return refused
     if await practice.get(key.upper()) is None:
-        return _errors(404, ["Issue does not exist or you do not have permission to see it."])
+        return _no_such_issue()
     return JSONResponse(_transitions())
 
 
 @router.post(API + "/issue/{key}/transitions", include_in_schema=False)
 async def make_transition(version: str, key: str, request: Request, practice: Practice) -> Response:
-    if (refused := _gate(request, practice, version)) is not None:
+    if (refused := _gate(request, practice, version, _no_such_issue())) is not None:
         return refused
     body = await _json(request)
     wanted = json_object(json_object(body).get("transition")).get("id")
     if await practice.get(key.upper()) is None:
-        return _errors(404, ["Issue does not exist or you do not have permission to see it."])
+        return _no_such_issue()
     if str(wanted) != DONE_TRANSITION:
         return _errors(400, [f"Transition id '{wanted}' is not valid for this issue."])
     await practice.mark_done(key.upper())
@@ -545,7 +572,7 @@ async def myself(version: str, request: Request, practice: Practice) -> Response
 
 @router.get(API + "/project", include_in_schema=False)
 async def list_projects(version: str, request: Request, practice: Practice) -> Response:
-    if (refused := _gate(request, practice, version)) is not None:
+    if (refused := _gate(request, practice, version, JSONResponse([]))) is not None:
         return refused
     listed = [{"id": key, "key": key, "name": key} for key in await practice.projects()]
     return JSONResponse(listed)
@@ -554,10 +581,11 @@ async def list_projects(version: str, request: Request, practice: Practice) -> R
 @router.get(API + "/project/{key}", include_in_schema=False)
 async def get_project(version: str, key: str, request: Request, practice: Practice) -> Response:
     """The practice Jira has every project whose key Jira would allow."""
-    if (refused := _gate(request, practice, version)) is not None:
+    unknown = _errors(404, [f"No project could be found with key '{key}'."])
+    if (refused := _gate(request, practice, version, unknown)) is not None:
         return refused
     if not _exists(practice, key):
-        return _errors(404, [f"No project could be found with key '{key}'."])
+        return unknown
     return JSONResponse({"id": key, "key": key, "name": key})
 
 

@@ -129,3 +129,24 @@ I1 in the drafter branch's handoff. A Planner layout (ADR 0061, section 1) is ke
 5. platform-api: a version the safety checker stops is refused at Done, and can't be deployed. Done ends a request for the version before, and keeps nothing when a time was saved while the copy was open. A drafted workflow's draft gets no copy.
 6. platform-api: an Approver's yes takes the edited draft live, and its Versions line says what changed.
 7. Portal, vitest: a draft's page offers Edit in the sandbox, no page says "Turn it on first", and Done says which version it kept.
+
+## Amended on 17 Dec 2026, as a key's old name stopped Save schedule and Roll back
+
+On 16 Dec 2026 (#551) the platform gave each of its System keys one name in n8n, its system's, such as "Slack". A version stored before then names the same key the old way, such as "The platform's Slack key, posts only". n8n finds a key by its id and type, and writes the key's present name over the old one on every save. We checked this on n8n 2.42.6. So what n8n read back never had the digest of what the platform sent, and Save schedule, Roll back, Undo and Put back the approved version were refused on a workflow nobody had changed.
+
+This is about point 4 of the decision, point 4 of the 2 Dec list, and the 3 Dec line "What the digest covers".
+
+- **What may differ.** Only the display name of one of the platform's own keys, and only from an old name to the present one, by the exact table in `platform_keys.py`. An entry is one n8n credential type with one old name. It counts only on a key id of the two kinds the platform makes.
+- **What may not.** Everything else: the key's id and type, every other key and name, and every block, setting, link and time. Any such change is still refused, or turned off by the drift check.
+- **Old words.** "Each version the platform writes to its n8n records a run digest: its blocks, how they connect and its settings, as n8n runs them. The workflow's name, sticky notes and pinned output are left out, because n8n runs none of them."
+- **New words.** The same, and then: "One of the platform's own keys under its name from before 16 Dec 2026 counts as the same key under its present name."
+- **How.** The platform puts the present name on as it writes a stored version to n8n, and as it works out a run digest. The stored version isn't rewritten. Stored run digests and deploy records are worked out again from the platform's own stored document, as ADR 0061's I28 amendment says, so each record still names the deployed version it came from, and a yes on its way stays with that same stored document.
+- **Drafted workflows, changes and fixes.** The digest an Approver's yes is bound to covers the whole document, names included, and stays that strict. A draft that has no yes yet takes the present name first, so the Approver sees and approves exactly what goes live. A yes asked for the old document isn't carried to the new one.
+
+**Stronger, the same or weaker: the same.** The name never chose which key a block uses. The id and the type do, and both stay in the digest, so another key put on a block is still caught. The version that goes live does what the approved one did, with the same key. No new path writes to n8n, and nobody who had to approve before is left out.
+
+**Tests (17 Dec 2026).**
+
+1. platform-api: a workflow live since November with the old name saves a new time, rolls back, undoes, is put back, and is deleted and restored. Only the key's name differs in what n8n holds, and the record names the version it came from.
+2. platform-api: in the same workflow, another key, a name the platform never gave, or another channel set in n8n still turns it off, and a save n8n keeps differently is still refused.
+3. platform-api: another id, another credential type, or any other name is left as it is.

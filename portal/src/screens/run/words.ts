@@ -375,6 +375,7 @@ export function feedTroubleOf(connection: Connection, signIn: SessionKind): Feed
       return closedTrouble(connection.reason, signIn)
     case 'connecting':
     case 'live':
+    case 'idle':
     case 'settled':
       return { kind: 'loading' }
   }

@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import type { LiveCheckView } from '../../api/types'
 import { OpenInN8nButton, RetryButton } from '../home/HomeItem'
 import { liveCheckWho, opensInN8n, START_AGAIN, stopLead } from '../liveCheckWords'
@@ -27,7 +27,7 @@ export const opensN8nFor = (stop: Stop, check: LiveCheckView | null, mayOpenN8n:
  * workflow or Jira first: a line says who can, and for n8n's own block Open in n8n is the main button. There is no Fix it for me: no block
  * failed. A new run is checked again and needs no new approval.
  */
-export function LiveCheckStop({ runId, useCaseId, stop, check, mayOpenN8n, retryable, operator }: { runId: string; useCaseId: string; stop: Stop; check: LiveCheckView | null; mayOpenN8n: boolean; retryable: boolean; operator: boolean }) {
+export function LiveCheckStop({ runId, useCaseId, stop, check, mayOpenN8n, retryable, operator, children }: { runId: string; useCaseId: string; stop: Stop; check: LiveCheckView | null; mayOpenN8n: boolean; retryable: boolean; operator: boolean; children?: ReactNode }) {
   const lead = useId()
   const found = whoCheck(stop, check)
   const who = found ? liveCheckWho(found, mayOpenN8n) : null
@@ -44,6 +44,7 @@ export function LiveCheckStop({ runId, useCaseId, stop, check, mayOpenN8n, retry
           {showRetry ? <RetryButton runId={runId} label={START_AGAIN} primary={!opens && startAgainLeads(stop)} describedBy={lead} /> : null}
         </div>
       ) : null}
+      {children}
     </div>
   )
 }

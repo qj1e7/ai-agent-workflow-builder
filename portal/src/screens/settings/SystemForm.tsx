@@ -12,7 +12,6 @@ import {
   fillInWords,
   initialValues,
   needsWords,
-  NOT_TESTABLE_WORDS,
   payloadOf,
   saveFailWords,
   shownFields,
@@ -93,6 +92,8 @@ interface ViewProps {
   readonly values: FieldValues
   readonly phase: FormPhase
   readonly problem: string | null
+  /** What a test that passed did and did not check, when the platform can say. */
+  readonly checked: string | null
   readonly onChange: (name: string, value: FieldValue) => void
   readonly onTest: () => void
   readonly onDone: () => void
@@ -102,12 +103,11 @@ interface ViewProps {
 }
 
 /** The two steps, drawn from what n8n says the system needs. Nothing in it is written for one system. */
-export function SystemFormView({ form, values, phase, problem, onChange, onTest, onDone, onCancel, onBack, firstField }: ViewProps) {
+export function SystemFormView({ form, values, phase, problem, checked, onChange, onTest, onDone, onCancel, onBack, firstField }: ViewProps) {
   const base = useId()
   const shown = shownFields(form.fields, values)
   const missing = firstMissing(form.fields, values)
   const name = form.name
-  const test = form.tested ? 'Test connection' : 'Save'
   return (
     <div className={own['form']} role="group" aria-label={`Add or fix ${name}`}>
       {form.note ? <p className={styles['small']}>{form.note}</p> : null}
@@ -137,7 +137,7 @@ export function SystemFormView({ form, values, phase, problem, onChange, onTest,
             2
           </span>
           <div className={own['body']} aria-live="polite">
-            <span className={own['label']}>{form.tested ? 'Test connection' : `Test connection: ${NOT_TESTABLE_WORDS}`}</span>
+            <span className={own['label']}>Test connection</span>
             {phase === 'testing' ? (
               <span className={own['running']}>{askingWords(name)}</span>
             ) : phase === 'pass' ? (
@@ -146,6 +146,7 @@ export function SystemFormView({ form, values, phase, problem, onChange, onTest,
                   <CheckMark />
                   {answeredWords(name)}
                 </span>
+                {checked ? <span className={styles['small']}>{checked}</span> : null}
                 <div className={styles['buttons']}>
                   <Button small variant="primary" onClick={onDone}>
                     Done
@@ -165,7 +166,7 @@ export function SystemFormView({ form, values, phase, problem, onChange, onTest,
                 ) : (
                   <div className={styles['buttons']}>
                     <Button small variant="primary" onClick={onTest}>
-                      {test}
+                      Test connection
                     </Button>
                   </div>
                 )}
@@ -235,6 +236,7 @@ function Loaded({ form, onDone, onCancel, onBack }: LoadedProps) {
       values={values}
       phase={phase}
       problem={problem}
+      checked={saved?.system.state_words ?? null}
       onChange={(name, value) => setValues((held) => ({ ...held, [name]: value }))}
       onTest={test}
       onDone={() => {

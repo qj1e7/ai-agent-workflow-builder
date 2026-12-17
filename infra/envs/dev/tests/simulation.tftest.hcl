@@ -154,7 +154,6 @@ run "simulation_on_holds_no_real_key_and_reaches_only_its_own_subnet" {
 
   variables {
     enable_simulation    = true
-    github_token         = "made-up-github-token"
     n8n_key_github_token = "made-up-n8n-github-token"
     n8n_key_github_url   = "https://github.example.test/api/v3"
     n8n_key_slack_token  = "made-up-slack-token"

@@ -108,7 +108,7 @@ A version of a workflow that went live through Deploy to live, or that one of th
 _Avoid_: Approved version (approval may be off), live version, stored version
 
 **Deploy approval**:
-An Approver's approval of one Deploy to live, bound to that exact version. An Approver who is not a party decides it, and a high-risk version needs two different ones, one after the other (ADR 0070). Each decides on its approval page, or with Approve and deploy on its Teams card, after reading what the workflow reads, what it changes and its risk notes (ADR 0061).
+An Approver's approval of one Deploy to live, bound to that exact version. An Approver who is not a party decides it, and a high-risk version needs two different ones, one after the other (ADR 0070). Each decides on its approval page, after reading what the workflow reads, what it changes and its risk notes (ADR 0061). Approve and deploy on a Teams card isn't built (ADR 0077, proposed).
 _Avoid_: Set-up approval, one-time check, sign-off
 
 **Approval control**:
@@ -443,8 +443,12 @@ The card on Settings, Systems where any Operator sets where the platform's own c
 _Avoid_: Teams webhook, Teams connection (Microsoft Teams is n8n's own Teams block, a separate system)
 
 **Approval card**:
-The Adaptive Card the platform posts in Teams for each approval request: what would be written, what the agents found, and who can decide. Its button, Open in AI Workflow Builder, opens the approval page, where the Approver decides. A deploy approval's card also has Approve and deploy, shown only to an Approver who may decide (ADR 0061). Once decided, it shows who approved or declined. The practice copy shows the same card.
+The Adaptive Card the platform posts in Teams for each approval request: what would be written, what the agents found, and who can decide. Its button, Open in AI Workflow Builder, opens the approval page, where the Approver decides. Once decided, the practice copy's card shows who approved or declined, and a real channel gets an outcome card. In the practice copy, an Approver who may decide a run's request also gets Approve and Decline under its card (ADR 0036). Approve and deploy on a deploy approval's card isn't built (ADR 0061, ADR 0077).
 _Avoid_: Teams message, notification
+
+**Decision card**:
+What an approval request says to the person who decides, the same lines in the app, the Teams channel and the practice copy: what will happen, what changed, the risk and why, how many records, who decides, and until when. Code writes those lines. An AI summary sits under them in its own box, as help and never the check (ADR 0075, not built yet).
+_Avoid_: Approval summary, request form
 
 **Not checked**:
 The line on an approval that names what the run could not check, such as software it couldn't read or security advisories the platform can't read yet. It tells the Approver what their approval does not cover. On a live check, it marks a write the platform can't ask about, such as one to a system with no check yet or a value picked while the run runs (ADR 0067).
@@ -480,6 +484,14 @@ _Avoid_: Assignee, reviewer
 **Escalation**:
 Asking a step's backup because the first Approver has not answered in time. It changes who is asked, never who may decide.
 _Avoid_: Reassignment, handover
+
+**Backup Approver**:
+An Approver whom an Admin marks to be asked only when nobody else has answered. They may decide from the start like any Approver, and are never asked about their own work (ADR 0076, not built yet).
+_Avoid_: Deputy, delegate, stand-in
+
+**Reminder**:
+A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076, not built yet).
+_Avoid_: Nudge, chaser, escalation
 
 **Expired request**:
 An approval request that nobody answered in time. Nothing is written, as when it is declined, and it never approves itself.
@@ -574,7 +586,7 @@ One running instance of a platform service, such as platform-api in Container Ap
 _Avoid_: Pod, node
 
 **Trace**:
-The record of one Planner turn or one agent step, kept 60 days in Langfuse, which we host ourselves (ADR 0050). It names the person only by a pseudonymous id.
+The record of one Planner turn, one agent run or one other job a model did, such as drafting a workflow, kept 60 days in Langfuse, which we host ourselves (ADR 0050). It names the person only by a pseudonymous id. Only a turn's and a run's trace holds words.
 _Avoid_: Log (the activity log is a different record), transcript
 
 **AI usage**:
@@ -618,6 +630,10 @@ _Avoid_: Server time, UTC day
 A second person's approval of a setup change before it takes effect, such as making someone an Approver or using a new AI model address. Any other Admin may confirm, but never the person who asked (ADR 0069).
 _Avoid_: Approval (that is for a run's proposal), sign-off
 
+**Who approved what**:
+The file an Admin downloads for an auditor from Settings, People. It has a row for each decision in the days picked: each deploy, each Ask an Approver step in a run, and each setting a second Admin confirms. A request nobody answered is a row too, and so is a deploy or a step that asked nobody, with the reason. It is read from the records the platform already keeps, and the settings history names who took it (ADR 0070).
+_Avoid_: Approvals export, audit report, audit log (the settings history and the activity log are the logs)
+
 ### Roles
 
 **Operator**:
@@ -634,6 +650,10 @@ _Avoid_: Owner, superuser
 An Admin, on a test environment only, using the app as another person on the People list without signing out. Every screen says so, the rules see the chosen person, and records name both people, as "Alice, acting as Carol" (ADR 0069).
 _Avoid_: Impersonate, log in as, view as
 
+**Help and tour**:
+A short tour of the app for each role, opened from the person menu. A small card says one step, a ring marks the real button or box, and a step ticks off when the person does it. It never asks anyone to send, approve, change or delete. How far a person got is kept on their own device only.
+_Avoid_: Onboarding, walkthrough, quest
+
 **People list**:
 The platform's own record of who may use it and which roles they hold. Sign-in only says who someone is; the People list gives them their roles. Someone who signs in but is not on it is told to ask an Admin.
 _Avoid_: Users, accounts, app roles
@@ -641,3 +661,11 @@ _Avoid_: Users, accounts, app roles
 **n8n access**:
 A mark on an Operator in the People list that lets them see a workflow's n8n blocks and edit copies in the sandbox n8n, where a sandbox is linked. Only Operators can have it, because what they change there can become a workflow, and Approvers never can: gaining the Approver role ends it. The platform makes the person's account in the sandbox n8n with the same email, and never one in the platform's own n8n. Everyone else sees the workflow's plain steps. It is not a role (ADR 0043, ADR 0058).
 _Avoid_: n8n role, n8n admin
+
+**Service health**:
+Whether the platform's own services answer, how often they fail and how slow they are. The team that runs the platform reads it in Grafana, never in the Portal (ADR 0073).
+_Avoid_: Monitoring (Run monitoring is the context that shows runs), uptime
+
+**Service alert**:
+A Teams post that says one of the platform's own services is down, failing or slow, or is back to normal. It goes to whoever runs the platform and never names a workflow or a person. Jira or another outside system that doesn't answer never causes one. A workflow that stops gets a Stop card instead.
+_Avoid_: Notification, incident, alarm

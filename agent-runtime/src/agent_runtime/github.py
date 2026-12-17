@@ -13,6 +13,7 @@ from agent_runtime.release_source import (
     SourceRejected,
     SourceUnavailable,
 )
+from agent_runtime.request_cause import OutsideClient
 
 PAGE_SIZE = 30
 NOTES_LENGTH = 400
@@ -87,7 +88,7 @@ class GitHubConnection:
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._token = token or None
-        self._client = client or httpx.Client(timeout=TIMEOUT_SECONDS, follow_redirects=True)
+        self._client = client or OutsideClient(timeout=TIMEOUT_SECONDS, follow_redirects=True)
 
     def check(self) -> GitHubCheckResult:
         try:
@@ -112,7 +113,7 @@ class GitHubReleaseSource:
         self, base_url: str, token: str | None = None, client: httpx.Client | None = None
     ) -> None:
         self._base_url = base_url.rstrip("/")
-        self._client = client or httpx.Client(timeout=TIMEOUT_SECONDS, follow_redirects=True)
+        self._client = client or OutsideClient(timeout=TIMEOUT_SECONDS, follow_redirects=True)
         self._headers = _headers_for(token)
 
     def current_name(self, repo: str) -> str:

@@ -35,8 +35,7 @@ locals {
   }
 
   # Whether a token is set is not secret, and plain is needed to choose which secrets exist.
-  github_token_set = nonsensitive(var.github_token != "")
-  jira_token_set   = nonsensitive(var.jira_api_token != "")
+  jira_token_set = nonsensitive(var.jira_api_token != "")
 
   # A real Jira (ADR 0035). Each setting is passed only when it is set, so an unset JIRA_BASE_URL
   # keeps platform-api's own practice Jira. The account's email is not secret.
@@ -89,7 +88,11 @@ locals {
   # And for the Tell flow, which posts a run's notice and emails it (ENGINE-PLAN D1). Unset keeps
   # the practice copy. The team's email list must be set with it.
   teams_tell_webhook_set = nonsensitive(var.teams_tell_webhook_url != "")
-  tell_email_to          = trimspace(var.tell_email_to)
+  # And for new team requests (ADR 0038). Unset sends them to the approvals channel's webhook.
+  teams_requests_webhook_set = nonsensitive(var.teams_requests_webhook_url != "")
+  # And for NVD's free key (ADR 0025). Unset keeps NVD's slow anonymous rate.
+  nvd_api_key_set = nonsensitive(var.nvd_api_key != "")
+  tell_email_to   = trimspace(var.tell_email_to)
   # Settings, Teams posts (ADR 0063): the hosts an Operator's address may be on, and the domains
   # the Tell list may hold. Plain settings, not secrets.
   teams_flow_hosts   = trimspace(var.teams_flow_hosts)
@@ -339,11 +342,12 @@ module "key_vault" {
       "database-url-${context}" => "postgresql://${role}:${random_password.generated["wab-${context}-password"].result}@${module.postgres.fqdn}:5432/platform?sslmode=require"
     },
     { "cosmos-key" = module.cosmos.primary_key },
-    local.github_token_set ? { "github-token" = var.github_token } : {},
     local.jira_token_set ? { "jira-api-token" = var.jira_api_token } : {},
     local.confluence_token_set ? { "confluence-api-token" = var.confluence_api_token } : {},
     local.teams_webhook_set ? { "teams-webhook-url" = var.teams_webhook_url } : {},
     local.teams_tell_webhook_set ? { "teams-tell-webhook-url" = var.teams_tell_webhook_url } : {},
+    local.teams_requests_webhook_set ? { "teams-requests-webhook-url" = var.teams_requests_webhook_url } : {},
+    local.nvd_api_key_set ? { "nvd-api-key" = var.nvd_api_key } : {},
     local.n8n_key_secrets,
     var.langfuse_enabled ? merge(
       {
@@ -523,6 +527,9 @@ locals {
         local.teams_tell_webhook_set ? {
           TEAMS_TELL_WEBHOOK_URL = local.secret["teams-tell-webhook-url"]
         } : {},
+        local.teams_requests_webhook_set ? {
+          TEAMS_REQUESTS_WEBHOOK_URL = local.secret["teams-requests-webhook-url"]
+        } : {},
         { for name in keys(local.n8n_key_secrets) : local.n8n_key_env[name] => local.secret[name] },
         local.langfuse_keys,
         var.langfuse_enabled ? { TRACE_PSEUDONYM_KEY = local.secret["trace-pseudonym-key"] } : {},
@@ -551,7 +558,7 @@ locals {
       )
       secrets = merge(
         { AGENT_API_KEY = local.secret["agent-api-key"] },
-        local.github_token_set ? { GITHUB_TOKEN = local.secret["github-token"] } : {},
+        local.nvd_api_key_set ? { NVD_API_KEY = local.secret["nvd-api-key"] } : {},
         local.langfuse_keys,
       )
     }

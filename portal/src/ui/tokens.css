@@ -160,6 +160,7 @@
   --z-mock: 35;
   --z-scrim: 40;
   --z-overlay: 41;
+  --z-tour: 43;
   --z-toast: 45;
 
   /* Older names, for the screens' own stylesheets until each screen is redrawn (ADR 0052). Shared pieces use the names above. */

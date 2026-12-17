@@ -148,7 +148,7 @@ function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
   const main = failure ? (
     <>
       <StopAnswers failure={failure} {...story.stopped} safeId={safeId} />
-      <FixSection {...fixAsk} fix={shown.fix} />
+      <FixSection {...fixAsk} stopped={failure.message} fix={shown.fix} />
     </>
   ) : story.approvalId !== null && tense !== undefined ? (
     approval ? (

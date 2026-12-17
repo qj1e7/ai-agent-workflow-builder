@@ -50,7 +50,6 @@ expect() {
 
 expect accepted - "Entra values, no keys URL, no GitHub token"
 expect accepted - "a keys URL" -var oidc_jwks_url=https://login.microsoftonline.com/t/discovery/v2.0/keys
-expect accepted - "a GitHub token" -var github_token=example-token
 expect accepted - "the first people, the Operator also an Approver" \
   -var first_operator=op@example.test -var first_approvers=op@example.test,ap@example.test
 expect accepted - "the first people with spaces and capitals" \
@@ -95,6 +94,10 @@ expect refused oidc_jwks_url "keys URL with a query" -var 'oidc_jwks_url=https:/
 expect refused oidc_audience "audience not set" -var oidc_audience=
 
 expect refused teams_webhook_url "Teams webhook over http" -var teams_webhook_url=http://hook.example.test/run
+expect accepted - "a requests webhook and an NVD key" \
+  -var 'teams_requests_webhook_url=https://prod.example.logic.azure.com/workflows/c/triggers/manual/run?sig=x' -var nvd_api_key=example-nvd-key
+expect refused teams_requests_webhook_url "requests webhook over http" -var teams_requests_webhook_url=http://hook.example.test/run
+expect refused nvd_api_key "NVD key with a space" -var 'nvd_api_key=two words'
 expect refused teams_tell_webhook_url "Tell flow over http" -var teams_tell_webhook_url=http://hook.example.test/run
 expect refused tell_email_to "Tell flow with no email list" \
   -var 'teams_tell_webhook_url=https://prod.example.logic.azure.com/workflows/b/triggers/manual/run?sig=x'
