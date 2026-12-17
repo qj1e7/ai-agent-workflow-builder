@@ -1,10 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # An Admin removes a system's key, and every live workflow that uses it pauses
 
-**Proposed on 18 Dec 2026, before it is built.**
+**Accepted on 18 Dec 2026.** The team lead let the AI agents that finish the lanes accept an ADR after an independent review, when no rule gets weaker (16 Dec 2026). The review found no key or approval rule weaker, and its points are in the text.
 
 An Admin can replace a key on Settings, Systems, but can't remove one. A team that stops using a system, or whose key leaked, can only save another key over it. Until someone does, the platform and its n8n both keep the old one.
 
@@ -46,7 +46,7 @@ This ADR lets an Admin remove it. It changes nothing about who approves, and it 
 | **A live workflow** | It pauses, by the same rule as one whose system moved: the sweep turns it off within about a minute, and a run that starts before then stops at its first call. |
 | **A run already going** | It stops at its next call to the platform, or at its next step in n8n that needs the key. What it already did stays done. |
 | **A Deploy to live that waits or is on its way** | It ends at its next step, even with an Approver's yes, and says the key was removed. Someone presses Deploy to live again once a key is back. |
-| **A draft** | It stays. Its check before deploy says the system isn't added, as for any system with no key. |
+| **A draft** | It stays. Its checks before deploy say what they say for a system nobody added: that it isn't added. Jira and GitHub can still be read without a key of their own (section 5), so their lines still pass, and a step in n8n that needs the key says it has no key yet. |
 | **An earlier deploy record** | It isn't changed. |
 
 **Every workflow that used the key pauses, wherever the system points after.** Comparing addresses and accounts isn't enough. GitHub with no key is read at the same address with no account, and a key can be added again at the same place before the sweep looks. So each deploy record says how many times the key had been removed when it was made. A record with another number is no longer in place. An older record has no number, which counts as none.
