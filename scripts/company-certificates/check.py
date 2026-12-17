@@ -150,7 +150,7 @@ class Stack(sheets.Stack):
 
 def the_start(told: sheets.Told, stack: Stack) -> None:
     for file, words in {
-        "gone.pem": "can’t be read",
+        "gone.pem": "isn’t a file that can be read",
         "empty.pem": "holds no certificate",
         "broken.pem": "can’t be read",
         "server.pem": "one server’s certificate",
@@ -158,6 +158,13 @@ def the_start(told: sheets.Told, stack: Stack) -> None:
     }.items():
         code, said = stack.once("--env", f"COMPANY_CERTIFICATES=/probe/{file}")
         told(f"n8n does not start with {file}", code == 1 and words in said, said)
+    body = private_text(Authority().key).splitlines()[1]
+    code, said = stack.once("--env", f"COMPANY_CERTIFICATES={body}")
+    told(
+        "a key pasted without its header never reaches n8n's log",
+        code == 1 and body not in said,
+        "",
+    )
     code, said = stack.once("--env", "N8N_SSRF_ALLOWED_HOSTNAMES=platform-api,*.ncs.example")
     told("n8n does not start with a whole domain let through", code == 1, said)
 

@@ -14,6 +14,7 @@ from platform_api.settings import (
     PLATFORM_API_PORT,
     blocks_api_from_env,
     metrics_key_from_env,
+    team_time_zone_from_env,
 )
 
 EVENT_LOOP = "asyncio:SelectorEventLoop"
@@ -30,7 +31,7 @@ def ports(env: Mapping[str, str]) -> list[int]:
 
 
 def main() -> None:
-    trust_company_certificates(os.environ)
+    trust_company_certificates(os.environ, team_time_zone_from_env(os.environ))
     listeners = [
         socket.create_server(("0.0.0.0", port), backlog=2048) for port in ports(os.environ)
     ]

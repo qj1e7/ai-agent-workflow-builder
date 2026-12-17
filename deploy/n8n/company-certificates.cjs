@@ -19,7 +19,11 @@ function textOf(given) {
   try {
     return readFileSync(given, 'utf8');
   } catch {
-    return stop(`names ${given}, which can’t be read.`);
+    // What was given may be a key pasted without its header, so it is never said.
+    return stop(
+      'isn’t a file that can be read. Give the full path of a PEM file, or its whole text, with each ' +
+        '-----BEGIN CERTIFICATE----- line.',
+    );
   }
 }
 
@@ -31,7 +35,10 @@ function certificate(pem) {
   }
 }
 
-const day = (when) => new Date(when).toISOString().slice(0, 10);
+// The team's own day, in the zone n8n runs on.
+const timeZone = process.env.GENERIC_TIMEZONE || 'Asia/Singapore';
+const day = (when) =>
+  new Date(when).toLocaleDateString('en-GB', { timeZone, day: 'numeric', month: 'short', year: 'numeric' });
 const text = textOf((process.env[SETTING] ?? '').trim());
 if (text.includes('PRIVATE KEY-----')) stop('holds a private key. Give the certificates alone.');
 const blocks = text.match(/-----BEGIN CERTIFICATE-----[^-]*-----END CERTIFICATE-----/g) ?? [];

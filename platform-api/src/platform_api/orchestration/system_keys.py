@@ -249,7 +249,7 @@ class SystemKeys:
             Offered(system, system.id in added, self._needs_setup(system))
             for system in CATALOGUE.values()
         )
-        warnings = end_warnings(self._company_certificates, self._db.clock())
+        warnings = end_warnings(self._company_certificates, self._db.clock(), self._time_zone)
         return SystemsNow(tuple(rows), offered, self._approved_changes, warnings)
 
     async def places(self) -> dict[str, tuple[str | None, str | None]]:

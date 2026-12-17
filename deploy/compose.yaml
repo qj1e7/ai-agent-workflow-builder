@@ -193,7 +193,8 @@ services:
       # on the stack (N8N_KEY_GITHUB_URL, N8N_KEY_JIRA_URL) needs that service's name here too, as
       # compose.e2e.yaml adds the mocks. platform-api's own name is never here. The systems on a
       # private network that PRIVATE_SYSTEM_HOSTS names follow, and platform-api doesn't start when
-      # it names one of the platform's own services.
+      # it names one of the platform's own services. n8n can't check that itself: the list is made
+      # from platform-api's own settings, which n8n must not hold, so it would need a second copy.
       N8N_SSRF_ALLOWED_HOSTNAMES: blocks-api${PRIVATE_SYSTEM_HOSTS:+,${PRIVATE_SYSTEM_HOSTS}}
       COMPANY_CERTIFICATES: ${COMPANY_CERTIFICATES:+/run/company-certificates.pem}
     # The task runner's broker listens on port 5679 of n8n's address on the runners network alone,

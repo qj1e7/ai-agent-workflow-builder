@@ -16,12 +16,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
+from zoneinfo import ZoneInfo
 
 import certifi
 from cryptography import x509
 from cryptography.hazmat.primitives.serialization import Encoding
 
 from platform_api.auth import ConfigError
+from platform_api.shared import TEAM_TIME_ZONE
 
 log = logging.getLogger(__name__)
 
@@ -53,15 +55,21 @@ def company_certificates_from_env(env: Mapping[str, str]) -> tuple[CompanyCertif
     return tuple(_described(one) for one in _read_all(given)) if given else ()
 
 
-def end_warnings(company: tuple[CompanyCertificate, ...], now: datetime) -> tuple[str, ...]:
+def end_warnings(
+    company: tuple[CompanyCertificate, ...], now: datetime, zone: ZoneInfo = TEAM_TIME_ZONE
+) -> tuple[str, ...]:
+    """The days are the team's own, as a token's end is."""
+    today = now.astimezone(zone).date()
     return tuple(
-        (ENDED if one.ends <= now else ENDS_SOON).format(name=one.name, day=_day(one.ends))
+        (ENDED if one.ends <= now else ENDS_SOON).format(name=one.name, day=_day(one.ends, zone))
         for one in company
-        if one.ends - now <= WARN_BEFORE
+        if one.ends.astimezone(zone).date() - today <= WARN_BEFORE
     )
 
 
-def trust_company_certificates(env: MutableMapping[str, str]) -> None:
+def trust_company_certificates(
+    env: MutableMapping[str, str], zone: ZoneInfo = TEAM_TIME_ZONE
+) -> None:
     """Call it before anything opens a connection, as a client reads `TRUSTED` when it is made."""
     given = env.get(SETTING, "").strip()
     if not given:
@@ -69,7 +77,7 @@ def trust_company_certificates(env: MutableMapping[str, str]) -> None:
     company = _read_all(given)
     for one in map(_described, company):
         if one.ends <= datetime.now(UTC):
-            log.warning("%s", ENDED.format(name=one.name, day=_day(one.ends)))
+            log.warning("%s", ENDED.format(name=one.name, day=_day(one.ends, zone)))
     public = Path(env.get(TRUSTED) or certifi.where()).read_bytes()
     both = [public.rstrip() + b"\n", *(one.public_bytes(Encoding.PEM) for one in company)]
     trusted = Path(tempfile.mkdtemp(prefix="trusted-")) / "certificates.pem"
@@ -104,15 +112,20 @@ def _described(one: x509.Certificate) -> CompanyCertificate:
     return CompanyCertificate(one.subject.rfc4514_string(), one.not_valid_after_utc)
 
 
-def _day(when: datetime) -> str:
-    return f"{when.day} {when:%b %Y}"
+def _day(when: datetime, zone: ZoneInfo) -> str:
+    day = when.astimezone(zone)
+    return f"{day.day} {day:%b %Y}"
 
 
 def _read(path: str) -> bytes:
     try:
         return Path(path).read_bytes()
     except OSError:
-        raise ConfigError(f"{SETTING} names {path}, which can’t be read.") from None
+        # What was given may be a key pasted without its header, so it is never said.
+        raise ConfigError(
+            f"{SETTING} isn’t a file that can be read. Give the full path of a PEM file, or its "
+            "whole text, with each -----BEGIN CERTIFICATE----- line."
+        ) from None
 
 
 def _is_authority(certificate: x509.Certificate) -> bool:

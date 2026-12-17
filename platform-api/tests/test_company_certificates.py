@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 from pathlib import Path
 from typing import cast
+from zoneinfo import ZoneInfo
 
 import certifi
 import httpcore
@@ -266,6 +267,21 @@ def test_a_certificate_is_warned_of_from_14_days_before_it_ends():
     )
 
 
+def test_the_day_and_the_14_days_are_the_team_s_own():
+    """02:18 on 23 Dec in Singapore is still 22 Dec in UTC."""
+    root = (CompanyCertificate("CN=NCS Root", datetime(2026, 12, 22, 18, 18, tzinfo=UTC)),)
+    singapore = ZoneInfo("Asia/Singapore")
+
+    def words(day: int, hour: int) -> str:
+        now = datetime(2026, 12, day, hour, tzinfo=singapore)
+        return "".join(end_warnings(root, now, singapore))
+
+    assert words(8, 23) == ""
+    assert "ends on 23 Dec 2026" in words(9, 0)
+    assert "ends on 23 Dec 2026" in words(23, 1)
+    assert "ended on 23 Dec 2026" in words(23, 3)
+
+
 def cases() -> dict[str, tuple[str, str]]:
     authority = Authority()
     broken = authority.pem.replace("\n", "\nAAAA", 2)
@@ -298,8 +314,17 @@ def test_a_file_that_cannot_be_used_stops_the_start_in_plain_words(case: str, tm
 def test_a_file_that_is_not_there_stops_the_start(tmp_path: Path):
     gone = tmp_path / "gone.pem"
 
-    with pytest.raises(ConfigError, match="which can’t be read"):
+    with pytest.raises(ConfigError, match="isn’t a file that can be read"):
         trust_company_certificates({"COMPANY_CERTIFICATES": str(gone)})
+
+
+def test_a_key_pasted_without_its_header_is_never_said():
+    body = private_text(Authority().key).splitlines()[1]
+
+    with pytest.raises(ConfigError) as refused:
+        trust_company_certificates({"COMPANY_CERTIFICATES": body})
+
+    assert body not in str(refused.value)
 
 
 def test_platform_api_does_not_start_with_a_file_it_cannot_use(tmp_path: Path):
@@ -312,4 +337,4 @@ def test_platform_api_does_not_start_with_a_file_it_cannot_use(tmp_path: Path):
     )
 
     assert done.returncode == 1
-    assert "COMPANY_CERTIFICATES names" in done.stderr
+    assert "COMPANY_CERTIFICATES isn’t a file" in done.stderr
