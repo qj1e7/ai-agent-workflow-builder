@@ -100,7 +100,7 @@ describe('Jira, at Atlassian or where the company hosts it', () => {
     const own = draw(JIRA, { values: { domain: 'https://jira.codesparks.example' } })
     expect(own).toMatch(/<label[^>]*>Personal Access Token/)
     expect(own).not.toMatch(/<label[^>]*>(Email|API Token)/)
-    for (const said of ['It needs Jira 8.14 or later.', 'Tested against a stand-in, not yet a real Jira your company hosts.', 'Token end date']) expect(text(own)).toContain(said)
+    for (const said of ['It needs Jira 8.14 or later. For Jira Cloud, use its atlassian.net address.', 'Tested against a stand-in, not yet a real Jira your company hosts.', 'Token end date']) expect(text(own)).toContain(said)
   })
 
   it('starts an update from the account it has, and never from a secret', () => {

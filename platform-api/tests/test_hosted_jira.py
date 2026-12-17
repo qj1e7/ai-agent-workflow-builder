@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from platform_api.builder.deploys import Described, SystemPlace, moved_places, place_json
+from platform_api.builder.sweep import Drifted, what_moved
 from platform_api.orchestration.hosted_jira import cant_there
 from platform_api.orchestration.keys_in_use import KeyInUse
 from platform_api.orchestration.platform_addresses import PRIVATE_ADDRESS
@@ -18,7 +19,10 @@ from platform_api.orchestration.system_jira import DATA_CENTER, SettingsJira, re
 from platform_api.orchestration.system_keys import WRITER_TOKEN
 from platform_api.settings import KeySystem, N8nKey
 from platform_api.wiring import SystemsHeld
+from tests.test_n8n_lifecycle import made
+from tests.test_n8n_versions import Versions, lab
 from tests.test_own_confluence import ONLY_HTTPS
+from tests.test_sweep_takes_off import moving, sweep_of
 from tests.test_system_keys import (
     GIVEN,
     NAMES,
@@ -31,7 +35,7 @@ from tests.test_system_keys import (
     wired,
 )
 
-__all__ = ["sk"]
+__all__ = ["lab", "moving", "sk"]
 
 pytestmark = pytest.mark.anyio
 
@@ -77,7 +81,7 @@ async def test_the_address_picks_what_jira_s_form_asks(sk: Lab):
         "sees only what the team should read.",
         "The token can do all its owner can. Use a shared account that can do only what workflows "
         "need.",
-        "It needs Jira 8.14 or later.",
+        "It needs Jira 8.14 or later. For Jira Cloud, use its atlassian.net address.",
         "Tested against a stand-in, not yet a real Jira your company hosts.",
     ]
 
@@ -152,6 +156,51 @@ async def test_another_user_or_address_is_another_account_and_a_new_token_or_nam
     await add(sk, a_token(), "https://jira-b.codesparks.example")
     [(was, now)] = moved_places(deployed, await held())
     assert (was.address, now.address) == (JIRA, "https://jira-b.codesparks.example")
+
+
+async def test_cloud_to_hosted_and_back_keeps_one_key_and_pauses_what_was_live(
+    sk: Lab, moving: tuple[Versions, dict[str, SystemPlace]]
+):
+    """One Jira at a time (ADR 0079, section 1): the new key takes the old one's place in n8n and
+    in our database, whichever way it goes."""
+    v, places = moving
+    old, token, new = a_token(), a_token(), a_token()
+
+    async def cloud(api_token: str) -> httpx.Response:
+        sk.outside.answer = None
+        email = "workflows@codesparks.example"
+        return await sk.put(
+            "jira", {"domain": "acme.atlassian.net", "email": email, "apiToken": api_token}
+        )
+
+    async def pauses(saved: httpx.Response, use_case_id: str, workflow_id: str) -> None:
+        assert saved.status_code == 200, saved.text
+        places["Jira"] = (await SystemsHeld(sk.systems, {}).held())["Jira"]
+        drifted = await sweep_of(v.builder.sweep).sweep()
+        assert Drifted(use_case_id, (what_moved(["Jira"]),)) in drifted
+        assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
+
+    async def only(kind: str, secret: str) -> None:
+        key = jira_key(sk)
+        assert key["type"] == kind
+        assert secret in key["data"].values()
+        kept = await sk.keys.in_use("jira")
+        assert isinstance(kept, KeyInUse)
+        for gone in {old, token, new} - {secret}:
+            assert gone not in f"{sk.n8n.credentials} {kept.data}"
+
+    first = await cloud(old)
+    assert first.status_code == 200, first.text
+    places["Jira"] = (await SystemsHeld(sk.systems, {}).held())["Jira"]
+    live_on_cloud = await made(v.own, on=True)
+    assert await sweep_of(v.builder.sweep).sweep() == []
+
+    await pauses(await add(sk, token), *live_on_cloud)
+    await only(DATA_CENTER, token)
+    live_on_hosted = await made(v.own, on=True)
+
+    await pauses(await cloud(new), *live_on_hosted)
+    await only("jiraSoftwareCloudApi", new)
 
 
 async def test_a_refused_token_or_one_with_no_user_key_saves_nothing(sk: Lab):

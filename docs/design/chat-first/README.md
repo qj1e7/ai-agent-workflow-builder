@@ -40,7 +40,7 @@ Jira's form now asks for the web address first, as Confluence's does. At `atlass
 
 Where to click: on Settings, Connections, press "Update Jira" and type `jira.codesparks.example` in the address. An address that starts with `http` is refused before anything is sent.
 
-New words: "Where is your Jira?", "Personal Access Token", "The token can do all its owner can. Use a shared account that can do only what workflows need.", "It needs Jira 8.14 or later.", "Tested against a stand-in, not yet a real Jira your company hosts." and "Jira knows this token. Which projects it can use wasn’t checked."
+New words: "Where is your Jira?", "Personal Access Token", "The token can do all its owner can. Use a shared account that can do only what workflows need.", "It needs Jira 8.14 or later. For Jira Cloud, use its atlassian.net address.", "Tested against a stand-in, not yet a real Jira your company hosts." and "Jira knows this token. Which projects it can use wasn’t checked."
 
 Beside Deploy to live, for a step n8n can't do on such a Jira: "“Create ticket” sets labels, and n8n leaves them out on a Jira your company hosts. Take the labels out." The sketch doesn't draw that line.
 

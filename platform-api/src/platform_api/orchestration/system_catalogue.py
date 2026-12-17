@@ -292,7 +292,7 @@ HOSTED_JIRA: Final = HostedForm(
         READS_FOR_ANYONE,
         "The token can do all its owner can. Use a shared account that can do only what workflows "
         "need.",
-        "It needs Jira 8.14 or later.",
+        "It needs Jira 8.14 or later. For Jira Cloud, use its atlassian.net address.",
         "Tested against a stand-in, not yet a real Jira your company hosts.",
     ),
 )
