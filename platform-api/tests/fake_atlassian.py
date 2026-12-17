@@ -62,6 +62,8 @@ class FakeAtlassian:
     refresh_tokens: list[str] = field(default_factory=list[str])
     spent: set[str] = field(default_factory=set[str])
     """Refresh tokens used once. Each works until `ten_minutes_pass`."""
+    odd: dict[str, Any] = field(default_factory=dict[str, Any])
+    """What an answer with a token says instead of what it should."""
     codes: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
     """Each code given and not used yet, with what its sign-in asked for."""
     seen: list[httpx.Request] = field(default_factory=list[httpx.Request])
@@ -163,6 +165,7 @@ class FakeAtlassian:
                 "expires_in": self.lives_for,
                 "token_type": "Bearer",
                 **told,
+                **self.odd,
             },
         )
 

@@ -74,7 +74,8 @@ NO_ACCESS_GIVEN: Final = (
     "service account, with the access workflows need."
 )
 LESS_ACCESS: Final = (
-    "This sign-in can only read, and the one in use can also change pages, so nothing was changed."
+    "This sign-in can only read, and the one in use can also change pages, so nothing was "
+    "changed. To only read from now on, sign in with another account."
 )
 SIGN_IN_AGAIN: Final = "The sign-in has ended. Sign in again."
 WHOSE: Final = (
@@ -220,9 +221,9 @@ class SignedIn:
 
 @dataclass(frozen=True)
 class Renewed:
-    """A new token, with what the platform signs in with next time."""
+    """A new token, or why there is none to use, with what the platform signs in with next time."""
 
-    token: Token
+    token: Token | TryLater
     who: Who
 
 
@@ -354,20 +355,28 @@ class SignIns:
                     continue
                 got = await self._anew(uow, who)
                 match got:
-                    case Renewed():
-                        await self._renewed(uow, key, got, kept)
-                        return got.token
+                    case Renewed(token=Token() as token, who=who):
+                        await self._renewed(uow, key, token, who, kept)
+                        return token
                     case NotPassed(words=words):
                         await uow.conn.execute(
                             "UPDATE orchestration.system_sign_ins SET refused = %s,"
                             " renewing_at = NULL WHERE key_id = %s",
                             (words, key),
                         )
+                    case Renewed(who=who):
+                        await uow.conn.execute(
+                            "UPDATE orchestration.system_sign_ins SET sealed = %s"
+                            " WHERE key_id = %s",
+                            (self._vault.seal(_written(who)), key),
+                        )
                     case TryLater():
-                        usable = row["refused"] is None and kept.ends_at > self._db.clock()
-                        if usable and not anew:
-                            return kept
-                return got
+                        pass
+                told = got.token if isinstance(got, Renewed) else got
+                usable = row["refused"] is None and kept.ends_at > self._db.clock()
+                if isinstance(told, TryLater) and usable and not anew:
+                    return kept
+                return told
         raise AssertionError("the second turn always answers")
 
     async def _locked(self, uow: UnitOfWork, key: str) -> dict[str, Any] | None:
@@ -411,19 +420,23 @@ class SignIns:
             return told
         # RFC 6749, section 6: an answer that names no new refresh token leaves the old one good.
         token, refresh = _token_told(told, asked_at), told.get("refresh_token", who.refresh_token)
-        if token is None or not _sendable(refresh):
+        if not _sendable(refresh):
             return _untold(200, "the new tokens")
-        return Renewed(token, PersonSignIn(cast(str, refresh)))
+        # The old refresh token is used up even when the access token beside the new one can't be
+        # used, so the new one is kept all the same.
+        usable = token or _untold(200, "the new token")
+        return Renewed(usable, PersonSignIn(cast(str, refresh)))
 
-    async def _renewed(self, uow: UnitOfWork, key: str, got: Renewed, kept: Token) -> None:
+    async def _renewed(
+        self, uow: UnitOfWork, key: str, token: Token, who: Who, kept: Token
+    ) -> None:
         assert self._vault is not None
-        token = got.token
         await uow.conn.execute(
             "UPDATE orchestration.system_sign_ins SET sealed = %s, token_sealed = %s,"
             " token_got_at = %s, token_ends_at = %s, scopes = %s, refused = NULL,"
             " renewing_at = NULL WHERE key_id = %s",
             (
-                self._vault.seal(_written(got.who)),
+                self._vault.seal(_written(who)),
                 self._vault.seal(token.access),
                 token.got_at,
                 token.ends_at,

@@ -59,6 +59,14 @@ server {
     try_files $uri =404;
   }
 
+  # A sign-in comes back here with a one-time code in the query. An error line would hold it, and no setting takes it out
+  # (nginx.conf does that for the access log). What fails here fails on every page, whose errors are still written.
+  location ~ ^/(connect/|auth/callback) {
+    error_log /dev/null;
+    expires -1;
+    try_files /index.html =404;
+  }
+
   location / {
     expires -1;
     try_files $uri /index.html;

@@ -158,6 +158,26 @@ async def test_a_copy_that_stops_before_it_saves_the_answer_loses_nothing_within
     assert si.atlassian.refresh_tokens[-1] in await refresh_kept(si)
 
 
+@pytest.mark.parametrize("odd", [{"expires_in": "3600"}, {"token_type": "mac"}])
+async def test_an_answer_whose_token_can_t_be_used_still_hands_on_the_next_refresh_token(
+    si: Signing, odd: dict[str, Any]
+):
+    await si.connected()
+    await time_passes(si.sk.db, HALF_GONE)
+    si.atlassian.odd = odd
+    for _ in range(3):
+        await si.sk.keys.sweep()
+        si.atlassian.ten_minutes_pass()
+        assert si.atlassian.refresh_tokens[-1] in await refresh_kept(si)
+    assert (await state(si))[0] == "working"
+    assert await si.sk.keys.over(["Confluence"]) is None, "the lent token still serves"
+
+    si.atlassian.odd = {}
+    await si.sk.keys.sweep()
+    await si.sk.keys.sweep()
+    assert lent(si.sk.n8n.credentials) == si.atlassian.tokens[-1]
+
+
 async def test_a_stop_longer_than_ten_minutes_loses_the_sign_in_and_an_admin_reads_what_to_do(
     si: Signing,
 ):
