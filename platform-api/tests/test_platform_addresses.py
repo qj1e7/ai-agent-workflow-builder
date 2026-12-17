@@ -452,6 +452,10 @@ async def refused(addresses: PlatformAddresses, url: str) -> str:
         "[::ffff:10.9.9.9]",
         "[64:ff9b::a09:909]",
         "[2002:a09:909::1]",
+        "[::10.9.9.9]",
+        "[::ffff:0:10.9.9.9]",
+        "[fec0::1]",
+        "[64:ff9b:1::a09:909]",
     ],
 )
 async def test_our_own_call_to_a_private_address_no_setting_names_sends_nothing(host: str):
@@ -490,6 +494,7 @@ async def test_our_own_call_reaches_a_private_host_the_settings_give_a_key_for()
     addresses = replace(platform_addresses(settings_from_env(given)), resolve=lookup)
 
     assert await called(addresses, "http://mock-github:8200/repos") == [("172.20.0.9", 8200)]
+    assert "PRIVATE_SYSTEM_HOSTS" in await refused(addresses, "http://mock-github:9999/repos")
     assert addresses.private_unnamed("mock-github", ips("172.20.0.9"))
 
 
@@ -499,6 +504,7 @@ async def test_a_teams_flow_at_a_private_address_is_reached_where_the_settings_n
     addresses = replace(platform_addresses(settings_from_env(flows)), resolve=lookup)
 
     assert await called(addresses, "https://flows.example/run") == [("10.9.9.7", 443)]
+    assert "PRIVATE_SYSTEM_HOSTS" in await refused(addresses, "https://flows.example:8443/run")
 
 
 @pytest.mark.anyio

@@ -137,8 +137,9 @@ class KeyPlaces:
             case "repository":
                 answer = await self.github.repositories()
                 if isinstance(answer, GitHubNotRead):
-                    no_key = answer.failure == "no_key"
-                    return NotAdded() if no_key else Unreached(not_read_words(answer))
+                    if answer.failure == "no_key" and await self.github.key_now() is None:
+                        return NotAdded()
+                    return Unreached(not_read_words(answer))
                 return tuple(Named(repo, repo) for repo in answer.repositories)
             case "confluence_page":
                 if "Confluence" not in await self.held():
@@ -181,8 +182,6 @@ class KeyPlaces:
                 match answer.failure:
                     case "not_found":
                         return None
-                    case "no_key":
-                        return NotAdded()
                     case _:
                         return Unreached(not_read_words(answer), answered(answer))
             case "channel":

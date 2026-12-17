@@ -14,7 +14,12 @@ from fastapi import FastAPI
 
 from platform_api.builder.deploys import APPROVED_JIRA
 from platform_api.db import Database
-from platform_api.orchestration.jira import JiraRefused, JiraUnavailable, MetaRefused, NewIssue
+from platform_api.orchestration.jira import (
+    JiraRefused,
+    JiraUnavailable,
+    MetaAddressRefused,
+    NewIssue,
+)
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable, SettingsKeys
 from platform_api.orchestration.model_settings import KeyBox
@@ -327,7 +332,7 @@ async def test_an_operator_s_jira_that_went_private_says_what_to_do_and_is_never
         await reads.whoami()
     assert await reads.check() == "address_refused"
     jira = await reads.now()
-    assert await jira.create_metadata("MOCK", "Task") == MetaRefused()
+    assert await jira.create_metadata("MOCK", "Task") == MetaAddressRefused()
     assert network.connected == []
 
 

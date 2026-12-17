@@ -80,14 +80,17 @@ N8N_DEFAULT: Final = (
     "fc00::/7",
 )
 """n8n's own list, which `default` stands for in N8N_BLOCKED (ADR 0059)."""
+OURS_TOO: Final = ("::/96", "::ffff:0:0:0/96", "fec0::/10", "64:ff9b:1::/48")
+"""IPv6 ranges n8n's list leaves out, refused for the platform's own calls: three that carry an
+IPv4 address (IPv4-compatible, IPv4-translated and local-use NAT64) and the old site-local one."""
 BLOCKED: Final = tuple(
     ip_network(cidr)
-    for part in N8N_BLOCKED.split(",")
+    for part in (*N8N_BLOCKED.split(","), *OURS_TOO)
     for cidr in (N8N_DEFAULT if part == "default" else (part,))
 )
 """Private, shared, reserved and the platform's cloud ranges: what n8n's SSRF protection refuses
-for a web address. The platform refuses them for every system, also one n8n reaches outside that
-protection, such as a database, unless PRIVATE_SYSTEM_HOSTS names its host."""
+for a web address, and OURS_TOO. The platform refuses them for every system, also one n8n reaches
+outside that protection, such as a database, unless PRIVATE_SYSTEM_HOSTS names its host."""
 PRIVATE_ADDRESS: Final = (
     "{host} is on a private network, and the platform connects there only for a server it is told "
     "about. Ask the team that runs the platform to add the server’s host name to "
@@ -142,9 +145,10 @@ class PlatformAddresses:
     """PRIVATE_SYSTEM_HOSTS: the hosts of systems on a private network, such as DevNet, that the
     team named. The DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
     settings_hosts: frozenset[str] = frozenset()
-    """The hosts of the system keys and Teams flows the platform's settings give. The platform
-    team chose them, so our own calls reach one on a private network. Typed on Settings, Systems,
-    such a host still needs its name in `private_hosts`."""
+    """The hosts of the system keys and Teams flows the platform's settings give, each as
+    host:port. The platform team chose them, so our own calls reach one on a private network, at
+    that port alone. Typed on Settings, Systems, such a host still needs its name in
+    `private_hosts`."""
     test_environment: bool = False
     """Where a key may go over plain http to a service of the stack's (`plain_http_allowed`)."""
     browser_only_hosts: frozenset[str] = frozenset()
@@ -291,7 +295,7 @@ class _VettedNetwork(httpcore.AsyncNetworkBackend):
             raise httpcore.ConnectError(
                 f"{host} is one of the platform’s own addresses, or resolves to none."
             )
-        chosen = _canonical(host) in self._addresses.settings_hosts
+        chosen = f"{_canonical(host)}:{port}" in self._addresses.settings_hosts
         if not chosen and self._addresses.private_unnamed(host, vetted):
             raise AddressRefused(PRIVATE_ADDRESS.format(host=host))
         refused: list[Exception] = []
@@ -348,8 +352,8 @@ def platform_addresses(settings: Settings) -> PlatformAddresses:
         called | browser_only,
         frozenset(settings.platform_services),
         private_hosts=frozenset(settings.private_system_hosts),
-        settings_hosts=settings.teams_flow_hosts
-        | {host for url in given if url is not None for host in _setting_hosts(url)},
+        settings_hosts=frozenset(f"{_canonical(host)}:443" for host in settings.teams_flow_hosts)
+        | {server for url in given if url is not None for server in _setting_servers(url)},
         test_environment=is_test_environment(settings.public_base_url),
         browser_only_hosts=browser_only,
     )
@@ -367,6 +371,16 @@ def _setting_hosts(url: str) -> list[str]:
             "addresses would leave it out. Write it as scheme://host."
         )
     return [_canonical(host) for host in written.split(",")]
+
+
+def _setting_servers(url: str) -> list[str]:
+    """A web address in the settings, as the host:port a call to it connects to."""
+    hosts, parts = _setting_hosts(url), urlsplit(url)
+    try:
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        raise ConfigError("A setting platform-api calls has a port it can’t read.") from None
+    return [f"{host}:{port}" for host in hosts]
 
 
 def host_of(address: str) -> str | None:
