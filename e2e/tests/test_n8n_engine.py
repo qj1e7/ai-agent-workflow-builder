@@ -22,6 +22,7 @@ from harness import (
     approval_requested,
     bob_decides,
     fail,
+    live_though_nobody_deployed_it,
     remove_tickets,
     sent_to_slack,
     tickets_for,
@@ -180,13 +181,7 @@ def test_resume_url_alone_writes_nothing(api: Api, mock_model: None):
     tidy(api, use_case_id)
 
 
-def test_gate_removed(api: Api, mock_model: None):
-    """Someone deletes Ask an Approver in n8n and publishes. A run of that version writes nothing:
-    no deploy record makes it deployed, so it stops at its first call (DG7). Were it deployed, its
-    record asks an Approver for that write on every path, so the gateway would refuse it with no
-    approved request anyway (ADR 0061, section 4)."""
-    created = set_up(api, "e2e engine gate removed", on=True)
-    use_case_id, workflow_id = created["use_case_id"], created["n8n_workflow_id"]
+def published_without_ask_an_approver(workflow_id: str) -> None:
     held = N8N_OWNER.call("GET", f"/workflows/{workflow_id}")
     [ask] = [node["name"] for node in held["nodes"] if node["type"] == "CUSTOM.wabAskForYes"]
     nodes = [node for node in held["nodes"] if node["name"] != ask]
@@ -196,10 +191,21 @@ def test_gate_removed(api: Api, mock_model: None):
     draft = N8N_OWNER.call("PATCH", f"/workflows/{workflow_id}", body)
     activate = {"versionId": draft["versionId"], "expectedChecksum": draft["checksum"]}
     N8N_OWNER.call("POST", f"/workflows/{workflow_id}/activate", activate)
-    api.poll(
-        "n8n to publish the version without the yes",
-        lambda: publication(workflow_id)["status"] == "published",
+
+
+def test_gate_removed(api: Api, mock_model: None):
+    """Someone deletes Ask an Approver in n8n and publishes. A run of that version writes nothing:
+    no deploy record makes it deployed, so it stops at its first call (DG7). Were it deployed, its
+    record asks an Approver for that write on every path, so the gateway would refuse it with no
+    approved request anyway (ADR 0061, section 4)."""
+    created = live_though_nobody_deployed_it(
+        api,
+        "e2e engine gate removed",
+        lambda name: set_up(api, name, on=True),
+        published_without_ask_an_approver,
+        tidy,
     )
+    use_case_id = created["use_case_id"]
 
     tickets = ticket_count(api)
     run_id, _ = api.start_run("carol", use_case_id)

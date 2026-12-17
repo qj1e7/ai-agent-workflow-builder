@@ -12,6 +12,8 @@ becomes the system's key (`PlatformKeys.put`). For a system n8n has no test for,
 one, our API tests it instead (orchestration/key_tests.py). The key is never shown back. A
 Confluence the company hosts has a form of our own, and its token never goes into n8n (ADR 0078).
 One at atlassian.net signs in with a service account that only platform-api holds (ADR 0071).
+Jira's address picks its form too: a Jira the company hosts takes a personal access token, which
+n8n holds, and our API asks whose it is (ADR 0079).
 
 `places` is each system's address and account as its key holds them, which deploy records keep.
 A change to either pauses the live workflows that use the system (builder/sweep.py), and their
@@ -73,6 +75,7 @@ from platform_api.orchestration.system_catalogue import (
     day_of,
     form_of,
     host_in,
+    hosted_with,
     place_of,
     platform_fields,
     signs_in_with,
@@ -153,6 +156,8 @@ class SystemRow:
     """What its sign-in may do, in the provider's words. None for a key."""
     site: SignedInSite | None = None
     """The one site its sign-in is for."""
+    hosted: bool = False
+    """The company hosts it, so its key is of another type than its provider's (ADR 0079)."""
 
 
 @dataclass(frozen=True)
@@ -393,8 +398,9 @@ class SystemKeys:
         now: dict[str, str] = {}
         if isinstance(drawn.form.address, UrlField) and row.address:
             now[drawn.form.address.name] = row.address
-        if drawn.form.account is not None and row.account:
-            now[drawn.form.account] = row.account
+        names_it = at_its_address(drawn, now).form.account
+        if names_it is not None and row.account:
+            now[names_it] = row.account
         fields = tuple(replace(f, default=now.get(f.name, f.default)) for f in drawn.fields)
         return replace(drawn, fields=fields)
 
@@ -698,6 +704,7 @@ async def renewals_in(conn: Connection) -> dict[str, tuple[str, datetime]]:
 def _row(row: Mapping[str, Any]) -> SystemRow:
     system = CATALOGUE[row["system"]]
     signs_in = signs_in_with(system, row["kind"])
+    hosted = hosted_with(system, row["kind"])
     added = SystemRow(
         system,
         row["address"],
@@ -716,13 +723,14 @@ def _row(row: Mapping[str, Any]) -> SystemRow:
         uses_of(system)
         if signs_in is None
         else Uses(signs_in.reads, signs_in.changes if CHANGES in row["scopes"] else ()),
-        system.notes if signs_in is None else signs_in.notes,
+        signs_in.notes if signs_in else hosted.notes if hosted else system.notes,
         stays_here(system.id, row["kind"]),
         None if row["token_ends"] is None else TokenEnd(row["token_ends"], row["token_ends_on"]),
         gives=None if row["scopes"] is None else frozenset(row["scopes"]),
         site=None
         if row["scopes"] is None
         else SignedInSite(row["address"], host_of(row["address"]) or "", row["site_id"]),
+        hosted=hosted is not None,
     )
     return replace(
         added,

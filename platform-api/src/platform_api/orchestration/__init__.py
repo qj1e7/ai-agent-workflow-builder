@@ -191,6 +191,7 @@ from platform_api.orchestration.deploy_approvals import (
 from platform_api.orchestration.deploy_approvals import Decided as SetUpDecided
 from platform_api.orchestration.deploy_approvals import DecisionRefused as SetUpRefused
 from platform_api.orchestration.dispatch import RETRY_POLICY, RetryPolicy
+from platform_api.orchestration.hosted_jira import cant_there
 from platform_api.orchestration.inputs_compared import (
     AgentsRead,
     Emptied,
@@ -730,6 +731,7 @@ __all__ = [
     "ADDS_AND_EDITS_PAGES",
     "SignedInSite",
     "access_needed",
+    "cant_there",
     "other_sites",
     "picks_a_site",
     "sites_we_set",

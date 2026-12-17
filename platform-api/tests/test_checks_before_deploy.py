@@ -781,3 +781,21 @@ async def test_deploy_to_live_waits_for_a_confluence_block_on_another_site():
     said = "“Their read” uses another Confluence site."
     assert said in (await refused_at("https://another.atlassian.net") or "")
     assert said not in (await refused_at(site.address) or "")
+
+
+async def test_deploy_to_live_waits_for_a_step_n8n_cant_do_on_a_hosted_jira():
+    """Through version_checks, as each way to live asks (ADR 0079, section 3)."""
+    places = FakePlaces()
+    document = react()
+    kind = {"type": "n8n-nodes-base.jira", "typeVersion": 1}
+    sets = {"operation": "create", "additionalFields": {"labels": ["late"]}}
+    document["nodes"].append({"name": "Their ticket", **kind, "parameters": sets})
+
+    async def refused() -> str:
+        checks = await version_checks(places, document, report_of(document), writes=ASK_NOW)
+        return refusal(checks) or ""
+
+    said = "“Their ticket” sets labels, and n8n leaves them out on a Jira your company hosts."
+    assert said not in await refused()
+    places.systems["Jira"] = SystemNow("working", "jira", hosted=True)
+    assert said in await refused()

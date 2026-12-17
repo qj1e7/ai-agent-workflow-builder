@@ -360,6 +360,34 @@ DESCRIBED: dict[str, dict[str, object]] = {
             {"displayName": "SSH Tunnel", "name": "sshTunnel", "type": "boolean", "default": False},
         ],
     },
+    "jiraSoftwareCloudApi": {
+        "name": "jiraSoftwareCloudApi",
+        "properties": [
+            {"displayName": "Email", "name": "email", "type": "string", "default": ""},
+            {"displayName": "API Token", "name": "apiToken", "type": "string", "default": ""}
+            | SECRET,
+            {
+                "displayName": "Domain",
+                "name": "domain",
+                "type": "string",
+                "default": "",
+                "placeholder": "https://example.atlassian.net",
+            },
+        ],
+    },
+    "jiraSoftwareServerPatApi": {
+        "name": "jiraSoftwareServerPatApi",
+        "properties": [
+            {
+                "displayName": "Personal Access Token",
+                "name": "personalAccessToken",
+                "type": "string",
+                "default": "",
+            }
+            | SECRET,
+            {"displayName": "Domain", "name": "domain", "type": "string", "default": ""},
+        ],
+    },
     "pagerDutyApi": {
         "name": "pagerDutyApi",
         "properties": [
@@ -368,7 +396,7 @@ DESCRIBED: dict[str, dict[str, object]] = {
         ],
     },
 }
-"""n8n 2.42.6's own descriptions of four types, in short."""
+"""n8n 2.42.6's own descriptions of six types, in short."""
 
 
 def system_form(system: SystemId) -> SystemForm:
@@ -596,6 +624,7 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/system.form.postgres.json": form_out(system_form("postgres")),
         "settings/system.form.confluence.json": form_out(system_form("confluence")),
         "settings/system.form.confluence-signing-in.json": SIGNING_IN_FORM,
+        "settings/system.form.jira.json": form_out(system_form("jira")),
         "settings/sign-in.moves.json": FinishedOut(
             system=None,
             moves=MOVES_CONFLUENCE,

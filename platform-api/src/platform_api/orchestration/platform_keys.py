@@ -180,6 +180,11 @@ _BY_SIGN_IN: Final[Mapping[str, Picks]] = dict.fromkeys(
 """n8n's own blocks that use the key a sign-in lends their system (ADR 0071)."""
 
 
+_JIRA_TOO: Final = frozenset({"n8n-nodes-base.jiraTool", "n8n-nodes-base.jiraTrigger"})
+"""n8n's other Jira blocks, which take the same two keys (ADR 0079, section 3). Only `attach_keys`
+reads it: what the safety checker asks of these blocks is as it was."""
+
+
 def picks_of(node_type: str) -> Picks | None:
     spec = KEY_FOR_TYPE.get(node_type)
     if spec is not None:
@@ -236,7 +241,7 @@ def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dic
     attached: dict[str, Any] = deepcopy(dict(document))
     for node in cast(list[dict[str, Any]], attached.get("nodes") or []):
         node_type = str(node.get("type"))
-        picks = picks_of(node_type)
+        picks = picks_of(KEYS["jira"].node_type if node_type in _JIRA_TOO else node_type)
         named = cast(Mapping[str, Any], node.get("credentials") or {})
         takes = list(picks.by_kind) if picks is not None else list(named)
         kind = next((k for k in takes if k in by_kind and by_kind[k][1].goes_to(node_type)), None)

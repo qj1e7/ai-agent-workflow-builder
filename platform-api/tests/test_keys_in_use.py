@@ -53,7 +53,7 @@ pytestmark = pytest.mark.anyio
 SIGNING = LOCAL_ENV["CALLBACK_SIGNING_KEY"]
 PRACTICE = "http://platform-api:8000/practice-jira"
 WRITER = "writer-token"
-REAL = {"JIRA_BASE_URL": "https://jira.example.test", "JIRA_API_TOKEN": WRITER}
+REAL = {"JIRA_BASE_URL": "https://acme.atlassian.net", "JIRA_API_TOKEN": WRITER}
 CLOUD = {**REAL, "JIRA_API_FLAVOR": "cloud", "JIRA_EMAIL": "writer@example.test"}
 READER = {"N8N_KEY_JIRA_TOKEN": "n8n-reader-token"}
 READER_ELSEWHERE = {**READER, "N8N_KEY_JIRA_URL": "https://reader.example.test"}
@@ -77,24 +77,24 @@ STACKS = {
         {}, (PRACTICE, None), (PRACTICE, PRACTICE_EMAIL), practice_reader_token(SIGNING)
     ),
     "Data Center Jira with no read key": Stack(
-        REAL, None, ("https://jira.example.test", None), None
+        REAL, None, ("https://acme.atlassian.net", None), None
     ),
     "Data Center Jira with a read key": Stack(
         {**REAL, **READER},
-        ("https://jira.example.test", None),
-        ("https://jira.example.test", None),
+        ("https://acme.atlassian.net", None),
+        ("https://acme.atlassian.net", None),
         "n8n-reader-token",
     ),
     "Cloud Jira with a read key": Stack(
         {**CLOUD, **CLOUD_READER},
-        ("https://jira.example.test", "reader@example.test"),
-        ("https://jira.example.test", "writer@example.test"),
+        ("https://acme.atlassian.net", "reader@example.test"),
+        ("https://acme.atlassian.net", "writer@example.test"),
         "n8n-reader-token",
     ),
     "a read key for another Jira": Stack(
         {**REAL, **READER_ELSEWHERE},
         ("https://reader.example.test", None),
-        ("https://jira.example.test", None),
+        ("https://acme.atlassian.net", None),
         "n8n-reader-token",
     ),
     "practice Jira writes and a real Jira reads": Stack(
@@ -232,25 +232,25 @@ class Called:
 READ_KEY = KeyInUse(
     "jira",
     "jiraSoftwareServerPatApi",
-    {"domain": "https://jira.example.test", "personalAccessToken": "n8n-reader-token"},
-    "https://jira.example.test",
+    {"domain": "https://acme.atlassian.net", "personalAccessToken": "n8n-reader-token"},
+    "https://acme.atlassian.net",
     None,
     from_settings=True,
 )
 OPERATOR_KEY = KeyInUse(
     "jira",
     "jiraSoftwareCloudApi",
-    {"domain": "https://jira-b.example.test", "email": "carol@b", "apiToken": "carol-token"},
-    "https://jira-b.example.test",
+    {"domain": "https://acme-b.atlassian.net", "email": "carol@b", "apiToken": "carol-token"},
+    "https://acme-b.atlassian.net",
     "carol@b",
     from_settings=False,
 )
-TOLD = SettingsJira("Task", "https://jira.example.test", "https://jira.example.test/browse/{key}")
+TOLD = SettingsJira("Task", "https://acme.atlassian.net", "https://acme.atlassian.net/browse/{key}")
 
 
 def reads_of(rows: Rows, settings: Called, vetted: httpx.AsyncClient, writer: Called) -> SystemJira:
     the_writer = JiraRestAdapter(
-        "https://jira.example.test", "datacenter", JiraAuth.bearer(WRITER), writer.client()
+        "https://acme.atlassian.net", "datacenter", JiraAuth.bearer(WRITER), writer.client()
     )
     return SystemJira(rows, TOLD, settings.client(), vetted, the_writer)
 
@@ -266,9 +266,9 @@ async def test_our_reads_call_the_jira_whose_key_the_row_holds_at_each_call():
     await reads.whoami()
 
     assert [(u.split("/rest")[0], a) for u, a in settings.seen] == [
-        ("https://jira.example.test", "Bearer " + "n8n-reader-token")
+        ("https://acme.atlassian.net", "Bearer " + "n8n-reader-token")
     ]
-    assert [u.split("/rest")[0] for u, _ in operators.seen] == ["https://jira-b.example.test"]
+    assert [u.split("/rest")[0] for u, _ in operators.seen] == ["https://acme-b.atlassian.net"]
     assert operators.seen[0][1] is not None and operators.seen[0][1].startswith("Basic ")
     assert writer.seen == []
 
@@ -346,7 +346,7 @@ async def test_an_operator_s_key_at_the_jira_the_settings_name_is_read_as_the_se
 
     await reads.whoami()
 
-    assert [u.split("/rest")[0] for u, _ in settings.seen] == ["https://jira.example.test"]
+    assert [u.split("/rest")[0] for u, _ in settings.seen] == ["https://acme.atlassian.net"]
     assert operators.seen == writer.seen == []
 
 
@@ -368,5 +368,5 @@ async def test_a_ticket_read_from_another_jira_opens_at_that_jira():
     await here.whoami()
     await there.whoami()
 
-    assert here.browse_url("MOCK-1") == "https://jira.example.test/browse/MOCK-1"
+    assert here.browse_url("MOCK-1") == "https://acme.atlassian.net/browse/MOCK-1"
     assert there.browse_url("MOCK-1") == "https://reader.example.test/browse/MOCK-1"

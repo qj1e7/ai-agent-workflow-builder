@@ -64,6 +64,7 @@ from platform_api.orchestration.key_tests import (
     CERTIFICATE,
     CERTIFICATE_ENDED,
     OWN_TESTS,
+    WHOSE_KEY,
     Account,
     NoTest,
     NotPassed,
@@ -1043,7 +1044,9 @@ class PlatformKeys:
     async def _try(self, held: _Held, putting: Putting, home: str) -> Tested:
         assert self._api is not None
         if stays_here(putting.system, putting.kind):
-            return await self._tested("", putting.system, putting.address, putting.data)
+            return await self._tested(
+                "", putting.system, putting.kind, putting.address, putting.data
+            )
         trial = f"{TRYING}{secrets.token_hex(5)}"
         try:
             await held.create_credential(trial, putting.name, putting.kind, putting.data, home)
@@ -1058,7 +1061,9 @@ class PlatformKeys:
         except httpx.HTTPError:
             return TryLater(CANT_TEST_NOW)
         try:
-            tested = await self._tested(trial, putting.system, putting.address, putting.data)
+            tested = await self._tested(
+                trial, putting.system, putting.kind, putting.address, putting.data
+            )
             await held.still()
             return tested
         finally:
@@ -1069,7 +1074,14 @@ class PlatformKeys:
                 log.warning("could not delete the key tried for %s: %s", putting.name, error)
 
     async def _tested(
-        self, key: str, system_id: str, address: str | None, data: Mapping[str, Any] | None
+        self,
+        key: str,
+        system_id: str,
+        kind: str,
+        address: str | None,
+        data: Mapping[str, Any] | None,
+        *,
+        from_settings: bool = False,
     ) -> Tested:
         """Our own connection test for a system that has one, and n8n's for any other. From
         n8n, a 500, its 5-second limit and a lookup that failed for now are its own trouble, not
@@ -1081,6 +1093,21 @@ class PlatformKeys:
             if address is None or data is None:
                 return TryLater(CANT_OPEN)
             return await run_own_test(self._outside, own, name, address, data)
+        found = Passed()
+        # A key the settings give names no account, or every workflow that uses it would pause.
+        # The platform's own address, the practice Jira's, is one our guarded client never calls.
+        if (
+            not from_settings
+            and address is not None
+            and (whose := WHOSE_KEY.get(kind)) is not None
+            and not self._addresses.named(address)
+        ):
+            if data is None:
+                return TryLater(CANT_OPEN)
+            said_whose = await run_own_test(self._outside, whose, name, address, data)
+            if not isinstance(said_whose, Passed):
+                return said_whose
+            found = said_whose
         try:
             works, said = await self._api.test_credential(key)
         except N8nError as error:
@@ -1091,7 +1118,7 @@ class PlatformKeys:
         except httpx.HTTPError:
             return TryLater(CANT_TEST_NOW)
         if works:
-            return Passed()
+            return found
         if any(trouble in said for trouble in TRY_AGAIN_SAID):
             return TryLater(CANT_TEST_NOW)
         if ENDED_SAID in said:
@@ -1108,7 +1135,12 @@ class PlatformKeys:
     async def _test_again(self, held: _Held, row: Mapping[str, Any]) -> Tested:
         try:
             tested = await self._refused_now(row) or await self._tested(
-                row["id"], row["system"], row["address"], self._data_of(row)
+                row["id"],
+                row["system"],
+                row["kind"],
+                row["address"],
+                self._data_of(row),
+                from_settings=row["source"] == "settings",
             )
         except (N8nError, httpx.HTTPError) as error:
             tested = TryLater(f"{CANT_TEST_NOW} ({answered(error)})")
