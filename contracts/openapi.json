@@ -19975,7 +19975,7 @@
             "type": "string"
           },
           "notes": {
-            "description": "The same as the system's card says, shown first.",
+            "description": "The same as the system's card says, shown first. What adding it pauses, if anything, comes before them.",
             "items": {
               "type": "string"
             },

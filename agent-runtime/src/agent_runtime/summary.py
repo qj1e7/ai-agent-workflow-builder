@@ -17,6 +17,8 @@ SUMMARY_TIMEOUT_SECONDS = 10
 type ModelFactory = Callable[[str], BaseChatModel]
 # A chat model for one model name, whose every answer is waited for at most this many seconds.
 type ChatFor = Callable[[float], BaseChatModel]
+# The same chat models, each also telling something, such as a trace, about its calls.
+type Recorder = Callable[[ChatFor], ChatFor]
 
 
 @dataclass(frozen=True)
@@ -121,6 +123,12 @@ class ModelSummarizer:
         self._model_name = model_name
         self._factory = factory
         self._fallback = fallback or TemplateSummarizer()
+
+    def recorded(self, record: Recorder) -> ModelSummarizer:
+        def build(name: str) -> BaseChatModel:
+            return record(lambda _: self._factory(name))(SUMMARY_TIMEOUT_SECONDS)
+
+        return ModelSummarizer(self._model_name, build, self._fallback)
 
     def summarise_check(self, checked: Sequence[Checked]) -> str:
         return self._answer(check_prompt(checked)) or self._fallback.summarise_check(checked)

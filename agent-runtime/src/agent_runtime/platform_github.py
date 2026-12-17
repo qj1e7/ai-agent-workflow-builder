@@ -20,6 +20,7 @@ from agent_runtime.release_source import (
     SourceUnavailable,
     SourceUnreadable,
 )
+from agent_runtime.request_cause import OutsideClient
 
 NOT_FOR_THIS_RUN: Final = "is read only for a repository the card or the watchlist names"
 NO_KEY: Final = "has a key on Settings, Systems that the platform can’t use now"
@@ -173,7 +174,7 @@ def no_github(request: TaskRequest, card: str | None) -> MovableSource:
 class PlatformGitHubFor:
     def __init__(self, base_url: str, client: httpx.Client | None = None) -> None:
         self._base_url = base_url
-        self._client = client or httpx.Client(timeout=TIMEOUT_SECONDS, follow_redirects=False)
+        self._client = client or OutsideClient(timeout=TIMEOUT_SECONDS, follow_redirects=False)
 
     def __call__(self, request: TaskRequest, card: str | None) -> MovableSource:
         return PlatformGitHub(
