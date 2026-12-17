@@ -108,7 +108,7 @@ A version of a workflow that went live through Deploy to live, or that one of th
 _Avoid_: Approved version (approval may be off), live version, stored version
 
 **Deploy approval**:
-An Approver's approval of one Deploy to live, bound to that exact version. An Approver who is not a party decides it, and a high-risk version needs two different ones, one after the other (ADR 0070). Each decides on its approval page, after reading what the workflow reads, what it changes and its risk notes (ADR 0061). A Teams card only opens that page (ADR 0077).
+An Approver's approval of one Deploy to live, bound to that exact version. An Approver who is not a party decides it, and a high-risk version needs two different ones, one after the other (ADR 0070). Each decides on its approval page, after reading what the workflow reads, what it changes and its risk notes (ADR 0061). A card in real Teams only opens that page (ADR 0077).
 _Avoid_: Set-up approval, one-time check, sign-off
 
 **Approval control**:
@@ -459,7 +459,7 @@ The card on Settings, Systems where any Operator sets where the platform's own c
 _Avoid_: Teams webhook, Teams connection (Microsoft Teams is n8n's own Teams block, a separate system)
 
 **Approval card**:
-The Adaptive Card the platform posts in Teams for each approval request: what would be written, what the agents found, and who can decide. Its button, Open in AI Workflow Builder, opens the approval page, where the Approver decides. Once decided, the practice copy's card shows who approved or declined, and a real channel gets an outcome card. In the practice copy, an Approver who may decide a run's request also gets Approve and Decline under its card (ADR 0036). A deploy is never approved from a Teams card (ADR 0077).
+The Adaptive Card the platform posts in Teams for each approval request: what would be written, what the agents found, and who can decide. Its button, Open in AI Workflow Builder, opens the approval page, where the Approver decides. Once decided, the practice copy's card shows who approved or declined, and a real channel gets an outcome card. In the practice copy, an Approver who may decide a run's request also gets Approve and Decline under its card (ADR 0036). A deploy is never approved from a card in real Teams (ADR 0077).
 _Avoid_: Teams message, notification
 
 **Decision card**:

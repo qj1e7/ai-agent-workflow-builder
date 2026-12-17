@@ -8,7 +8,7 @@ status: accepted, amended by ADRs 0061, 0063 and 0075
 
 > Amended by ADR 0075 (17 Dec 2026): the card says the same lines as the app, which platform-api writes once. Who sees a button in the practice panel doesn't change.
 
-> Amended by ADR 0061 (3 Dec 2026): a deploy approval's card also offers Approve and deploy to an Approver who may decide. It posts the same decision as the page, bound to the same digest. It was never built, and the team lead turned it down on 17 Dec 2026 (ADR 0077). A Teams card only opens the approval page.
+> Amended by ADR 0061 (3 Dec 2026): a deploy approval's card also offers Approve and deploy to an Approver who may decide. It posts the same decision as the page, bound to the same digest. It was never built, and the team lead turned it down on 17 Dec 2026 (ADR 0077). A card in real Teams only opens the approval page. The practice drawer keeps its buttons.
 
 The Operator asked that every practice copy be built as if it links to the real app, so that moving to the real one has no friction. Teams was not built that way. Its port posted one plain sentence with a link that only worked inside the Portal, and nothing could show a request's outcome later. A real Teams channel takes an Adaptive Card. Posting to a real channel is also a new external dependency, which ADR 0023 says needs its own ADR. The Operator chose "card and link now, bot later" on 1 Nov 2026.
 

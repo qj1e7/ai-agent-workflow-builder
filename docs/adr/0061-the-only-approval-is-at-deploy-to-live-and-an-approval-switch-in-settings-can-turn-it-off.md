@@ -190,7 +190,7 @@ Under those sit its settings, what the platform added for you, and the checks th
 
 The Teams card leads with the same three facts. An Approver who may decide gets **Approve and deploy** and Open in AI Workflow Builder. Everyone else gets Open in AI Workflow Builder only. Approve and deploy posts the same decision as the page, bound to the same digest, so the same rules decide, as the practice panel's Approve has done since 26 Nov 2026 (ADR 0036). Declining needs a reason, so it happens on the page.
 
-**Changed by the team lead on 17 Dec 2026 (ADR 0077, rejected).** Approve and deploy on the Teams card was never built, and it isn't planned. Everyone gets Open in AI Workflow Builder only, and an Approver decides on the page.
+**Changed by the team lead on 17 Dec 2026 (ADR 0077, rejected).** Approve and deploy on a card in real Teams was never built, and it isn't planned. There, everyone gets Open in AI Workflow Builder only, and an Approver decides on the page.
 
 ### 4. How writes run once a version is deployed
 
