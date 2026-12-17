@@ -12,6 +12,7 @@ import pytest
 from platform_api.db import Database
 from platform_api.orchestration import sign_ins
 from platform_api.orchestration.key_tests import NotPassed, TryLater
+from platform_api.orchestration.keys_in_use import KeyRefusal
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n_credentials import TEST_AGAIN
 from platform_api.orchestration.sign_ins import SignIns, Token
@@ -328,3 +329,13 @@ async def test_a_lost_database_after_atlassian_answered_keeps_the_old_token(
         await stopping.token(key, anew=True)
     assert await refresh_kept(si) == before
     assert not isinstance(await copy_of(si).token(key), TryLater | NotPassed | None)
+
+
+async def test_a_run_that_stopped_hears_whether_a_person_s_sign_in_is_over(si: Signing):
+    await si.connected()
+    key = await key_of(si)
+    assert await si.sk.keys.why_refused([key]) == KeyRefusal(
+        "Confluence", "works", may_change=False
+    )
+    si.atlassian.withdrawn()
+    assert await si.sk.keys.why_refused([key]) == KeyRefusal("Confluence", "over")
