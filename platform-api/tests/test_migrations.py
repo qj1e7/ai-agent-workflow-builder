@@ -2076,3 +2076,28 @@ def test_builder_migration_0069_names_who_made_each_change_from_before(postgres:
         finally:
             upgrade("builder", postgres.owner)
             conn.execute("DELETE FROM builder.team_default_changes")
+
+
+def test_orchestration_migration_0058_counts_a_running_platform_from_its_last_load(
+    postgres: PostgresUrls,
+):
+    """A platform that was up before this column has its daily checks late by the load it knew."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("DELETE FROM orchestration.engine_status")
+        try:
+            downgrade("orchestration", postgres.owner, "0057")
+            conn.execute(
+                "INSERT INTO orchestration.engine_status (id, loaded_at, ready, detail, workflows)"
+                " VALUES (1, %s, true, '', '[]')",
+                (NOW,),
+            )
+            upgrade("orchestration", postgres.owner)
+            kept = "SELECT loaded_at, first_loaded_at FROM orchestration.engine_status"
+            assert conn.execute(kept).fetchall() == [(NOW, NOW)]
+            downgrade("orchestration", postgres.owner, "0057")
+            assert conn.execute(
+                "SELECT loaded_at FROM orchestration.engine_status"
+            ).fetchall() == [(NOW,)]
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.engine_status")
