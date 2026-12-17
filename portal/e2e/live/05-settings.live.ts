@@ -148,6 +148,11 @@ test('an Admin connects a Confluence the company hosts: a refused token saves no
   await address.fill('https://codesparks.atlassian.net')
   await expect(page.getByLabel(/^Client secret/)).toBeVisible()
   await expect(token).toHaveCount(0)
+  // Or a person signs in. The stack has no stand-in for Atlassian's sign-in page, so this stops at the form.
+  await page.getByRole('radio', { name: 'By signing in' }).check()
+  await expect(page.getByText('Tested against a stand-in, not yet a real Atlassian site.')).toBeVisible()
+  await expect(page.getByText(/\/connect\/atlassian$/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Test connection' })).toHaveCount(0)
   await address.fill('http://mock-confluence:8400/wiki')
   await token.fill('not-a-real-token')
   await page.getByRole('button', { name: 'Test connection' }).click()

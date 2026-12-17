@@ -53,13 +53,15 @@ The rest of this section describes the whole sketch, the unbuilt chat card inclu
 
 Where to click: play "A run stops, in Teams". "Why it stopped" picks the button, and "Fix it for me" set to Handed back shows a fix that needs an answer.
 
-## Sign in to Confluence, 18 Dec 2026 (ADR 0071, build step 8)
+## Sign in to Confluence, 18 Dec 2026 (ADR 0071, build steps 8 and 9)
 
-Drawn under the window, as its own section with a state picker. It is built but hidden: nobody is offered it until build step 9 keeps a person's sign-in fresh.
+Drawn under the window, as its own section with a state picker.
 
 - **Where.** The Confluence form, for an address at atlassian.net. The service account stays first.
 - **The app.** An Admin enters the app's client ID and secret once. The form shows the exact address to copy into the app at Atlassian.
 - **Another account than before** asks first, and says how many live workflows it pauses.
+- **It renews itself** each half hour. When Atlassian says it is over, the card says "The sign-in has ended. Sign in again."
+- **The form says** it was tested against a stand-in, until a person has tried a real Atlassian site.
 - **The other tab** is the page Atlassian sends the person back to. It hands the answer to the form and closes.
 
 ## Who approved what, 17 Dec 2026 (ADR 0070, issue #515)

@@ -48,6 +48,7 @@ describe('the choice of signing in', () => {
     const html = form(offered, true)
     expect(text(html)).toContain('Sign in with Atlassian')
     expect(text(html)).toContain('never your own')
+    expect(text(html)).toContain('Tested against a stand-in, not yet a real Atlassian site.')
     expect(html).not.toContain('type="password"')
     expect(text(form(offered, true, 'wiki.codesparks.example'))).not.toContain('Sign in with')
   })

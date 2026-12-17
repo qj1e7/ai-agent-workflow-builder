@@ -67,7 +67,7 @@ from platform_api.shared import Principal, may_change_settings, real_of
 
 log = logging.getLogger(__name__)
 
-OFFERED: Final = False
+OFFERED: Final = True
 """Whether the form offers signing in at all. While it doesn't, the routes refuse it too
 (`sign_in_http`)."""
 LASTS: Final = timedelta(minutes=10)

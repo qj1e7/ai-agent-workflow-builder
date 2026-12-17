@@ -135,6 +135,22 @@ async def test_while_it_is_not_offered_every_route_refuses_and_the_form_is_silen
     assert [row["state"] for row in await si.rows("sign_in_attempts")] == ["open"]
 
 
+async def test_the_platform_offers_it_after_the_service_account_and_says_what_was_not_tried(
+    si: Signing,
+):
+    box, people = KeyBox("a-test-sealing-secret"), People(si.sk.db)
+
+    async def would_pause(*_: str) -> int:
+        return 0
+
+    as_wired = SignInAttempts(si.sk.db, si.sk.keys, box, people, OURS, would_pause)
+    si.sk.app.state.sign_in_attempts = as_wired
+    form = await si.sk.call("alice", "GET", "/api/v1/settings/systems/confluence/form")
+    account, person, _ = form.json()["ways"]
+    assert (account["label"], person["label"]) == ("With a service account", "By signing in")
+    assert "Tested against a stand-in, not yet a real Atlassian site." in person["notes"]
+
+
 async def test_once_offered_the_form_names_the_redirect_address_and_who_set_the_app(si: Signing):
     form = await si.sk.call("carol", "GET", "/api/v1/settings/systems/confluence/form")
     account, person, own = form.json()["ways"]
