@@ -44,5 +44,7 @@ COPY --from=build /opt/venv /opt/venv
 # repository root, or additional_contexts in deploy/compose.yaml.
 COPY --from=contracts n8n/catalogue.json /app/contracts/n8n/catalogue.json
 USER app
+# 8100 for platform-api, and 9464 for Prometheus alone when WAB_METRICS_KEY is set
+# (agent_runtime.serve).
 EXPOSE 8100
-CMD ["uvicorn", "agent_runtime.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8100"]
+CMD ["python", "-m", "agent_runtime.serve"]

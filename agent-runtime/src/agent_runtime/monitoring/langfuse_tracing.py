@@ -11,7 +11,7 @@ from uuid import UUID
 
 import httpx
 from langchain_core.language_models import BaseChatModel
-from langfuse import Langfuse, propagate_attributes
+from langfuse import Langfuse, LangfuseOtelSpanAttributes, propagate_attributes
 from langfuse.langchain import CallbackHandler
 from langfuse.types import (
     AttributeValue,
@@ -26,10 +26,11 @@ from opentelemetry.sdk.trace.export import SpanExporter
 from agent_runtime.contract import AnswerRequest, AnswerResult, TaskRequest
 from agent_runtime.monitoring.masking import MASKED, Held, Masker
 from agent_runtime.monitoring.tracing import (
-    NoTracing,
+    JobName,
     Traced,
     TracedTurn,
     TurnOutcome,
+    Untraced,
     answer_kind,
     code_flags,
     fell_back_notes,
@@ -40,6 +41,27 @@ log = logging.getLogger(__name__)
 
 TURN_NAME = "planner-turn"
 RUN_NAME = "agent-run"
+
+KEPT_WITHOUT_WORDS: Final = frozenset(
+    {
+        LangfuseOtelSpanAttributes.TRACE_NAME,
+        LangfuseOtelSpanAttributes.TRACE_SESSION_ID,
+        LangfuseOtelSpanAttributes.ENVIRONMENT,
+        LangfuseOtelSpanAttributes.RELEASE,
+        LangfuseOtelSpanAttributes.AS_ROOT,
+        LangfuseOtelSpanAttributes.IS_APP_ROOT,
+        LangfuseOtelSpanAttributes.OBSERVATION_TYPE,
+        LangfuseOtelSpanAttributes.OBSERVATION_LEVEL,
+        LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE,
+        LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME,
+        LangfuseOtelSpanAttributes.OBSERVATION_MODEL,
+        LangfuseOtelSpanAttributes.OBSERVATION_MODEL_PARAMETERS,
+        LangfuseOtelSpanAttributes.OBSERVATION_USAGE_DETAILS,
+        LangfuseOtelSpanAttributes.OBSERVATION_COST_DETAILS,
+    }
+)
+"""All that leaves of a job's trace (ADR 0050, amended 17 Dec 2026). An attribute a later Langfuse
+adds is left out until someone puts it here. The status message is an error's type."""
 
 # The most traces open, or ended and waiting for their top span to be exported, at once. Past it a
 # new trace is not sent at all, and no open trace is forgotten to make room.
@@ -79,12 +101,14 @@ class _MaskedError(Exception):
 
 
 class _Callbacks(CallbackHandler):
-    def __init__(self, masker: Masker, public_key: str) -> None:
+    def __init__(self, masker: Masker, public_key: str, *, words: bool) -> None:
         super().__init__(public_key=public_key)
         self._masker = masker
+        self._words = words
 
     def _masked(self, error: BaseException) -> _MaskedError:
-        return _MaskedError(self._masker.mask(f"{type(error).__name__}: {error}"))
+        kind = type(error).__name__
+        return _MaskedError(self._masker.mask(f"{kind}: {error}") if self._words else kind)
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> Any:
         return super().on_llm_error(self._masked(error), run_id=run_id, **kwargs)
@@ -128,10 +152,11 @@ class _Turn(_Trace):
 
 @dataclass
 class _Open:
-    """One trace this adapter sends: the secrets its calls were handed, the id of its top span
-    once it started, and when it ended."""
+    """One trace this adapter sends: the secrets its calls were handed, whether it may carry
+    words, the id of its top span once it started, and when it ended."""
 
     held: Held
+    words: bool
     top: str | None = None
     ended_at: float | None = None
 
@@ -140,8 +165,8 @@ class LangfuseTracing:
     """Masks in two places. Each span's input, output and metadata are masked as they are set,
     while the trace's secrets are held. At export every attribute is masked again, and a span of
     a trace this adapter no longer tracks is dropped, so nothing leaves unmasked whenever the
-    exporter runs. A trace is tracked from before its top span starts until that span has been
-    exported."""
+    exporter runs. A job's spans lose everything but KEPT_WITHOUT_WORDS there too. A trace is
+    tracked from before its top span starts until that span has been exported."""
 
     def __init__(
         self,
@@ -181,29 +206,40 @@ class LangfuseTracing:
     @contextmanager
     def turn(self, request: AnswerRequest) -> Generator[TracedTurn]:
         trace_id = request.trace.id if request.trace else Langfuse.create_trace_id()
-        with self._tracking(trace_id, request.model.api_key) as tracked, ExitStack() as stack:
+        with (
+            self._tracking(trace_id, (request.model.api_key,), words=True) as tracked,
+            ExitStack() as stack,
+        ):
             started = (
                 self._started_or_none(self._turn(request, trace_id), stack) if tracked else None
             )
-            if started is None:
-                with NoTracing().turn(request) as untraced:
-                    yield untraced
-                return
-            yield started
+            yield started or Untraced()
+
+    def run(self, request: TaskRequest) -> AbstractContextManager[Traced]:
+        secrets = (request.callback.token, request.model.api_key if request.model else None)
+        return self._work(RUN_NAME, secrets, request.run_id, request.instruction)
+
+    def job(
+        self, name: JobName, *secrets: str, session: str | None = None
+    ) -> AbstractContextManager[Traced]:
+        return self._work(name, secrets, session, None)
 
     @contextmanager
-    def run(self, request: TaskRequest) -> Generator[Traced]:
+    def _work(
+        self, name: str, secrets: Sequence[str | None], session: str | None, asked: str | None
+    ) -> Generator[Traced]:
+        """`asked` is what the work was asked to do, or None when its trace carries no words."""
         trace_id = Langfuse.create_trace_id()
-        secrets = (request.callback.token, request.model.api_key if request.model else None)
-        with self._tracking(trace_id, *secrets) as tracked, ExitStack() as stack:
+        with (
+            self._tracking(trace_id, secrets, words=asked is not None) as tracked,
+            ExitStack() as stack,
+        ):
             started = (
-                self._started_or_none(self._run(request, trace_id), stack) if tracked else None
+                self._started_or_none(self._worked(name, session, asked, trace_id), stack)
+                if tracked
+                else None
             )
-            if started is None:
-                with NoTracing().run(request) as untraced:
-                    yield untraced
-                return
-            yield started
+            yield started or Untraced()
 
     def flush(self) -> None:
         self._client.flush()
@@ -221,8 +257,10 @@ class LangfuseTracing:
         self._client.shutdown()
 
     @contextmanager
-    def _tracking(self, trace_id: str, *secrets: str | None) -> Generator[bool]:
-        if not self._track(trace_id, secrets):
+    def _tracking(
+        self, trace_id: str, secrets: Sequence[str | None], *, words: bool
+    ) -> Generator[bool]:
+        if not self._track(trace_id, secrets, words):
             log.warning("Not traced: %d traces are already tracked", self.tracked)
             yield False
             return
@@ -231,7 +269,7 @@ class LangfuseTracing:
         finally:
             self._ended(trace_id)
 
-    def _track(self, trace_id: str, secrets: Sequence[str | None]) -> bool:
+    def _track(self, trace_id: str, secrets: Sequence[str | None], words: bool) -> bool:
         with self._lock:
             if trace_id in self._open:
                 return False
@@ -239,7 +277,7 @@ class LangfuseTracing:
                 self._forget_long_ended()
             if len(self._open) >= self._limit:
                 return False
-            self._open[trace_id] = _Open(self._masker.hold(*secrets))
+            self._open[trace_id] = _Open(self._masker.hold(*secrets), words)
             return True
 
     def _started(self, trace_id: str, top: str) -> None:
@@ -313,7 +351,7 @@ class LangfuseTracing:
                     )
 
             try:
-                yield _Turn(self._callbacks(), finish)
+                yield _Turn(self._callbacks(words=True), finish)
             except BaseException as error:
                 raised = error
                 span.update(level="ERROR", status_message=type(error).__name__)
@@ -322,28 +360,30 @@ class LangfuseTracing:
             raise raised
 
     @contextmanager
-    def _run(self, request: TaskRequest, trace_id: str) -> Generator[Traced]:
+    def _worked(
+        self, name: str, session: str | None, asked: str | None, trace_id: str
+    ) -> Generator[Traced]:
         raised: BaseException | None = None
         with (
             self._client.start_as_current_observation(
-                name=RUN_NAME,
+                name=name,
                 as_type="span",
-                input=request.instruction,
+                input=asked,
                 trace_context={"trace_id": trace_id},
             ) as span,
-            propagate_attributes(trace_name=RUN_NAME, session_id=request.run_id),
+            propagate_attributes(trace_name=name, session_id=session),
         ):
             self._started(trace_id, span.id)
             try:
-                yield _Trace(self._callbacks())
+                yield _Trace(self._callbacks(words=asked is not None))
             except BaseException as error:
                 raised = error
                 span.update(level="ERROR", status_message=type(error).__name__)
         if raised is not None:
             raise raised
 
-    def _callbacks(self) -> _Callbacks:
-        return _Callbacks(self._masker, self._public_key)
+    def _callbacks(self, *, words: bool) -> _Callbacks:
+        return _Callbacks(self._masker, self._public_key, words=words)
 
     def _mask_data(self, *, data: Any, **_: Any) -> Any:
         return self._masker.mask_data(data)
@@ -360,13 +400,20 @@ class LangfuseTracing:
                     continue
                 if span.span_id == trace.top:
                     exported.append(span.trace_id)
+                left_out = [
+                    key
+                    for key in span.attributes
+                    if not trace.words and key not in KEPT_WITHOUT_WORDS
+                ]
                 changed = {
                     key: masked
                     for key, value in span.attributes.items()
-                    if (masked := self._masked_attribute(value)) != value
+                    if key not in left_out and (masked := self._masked_attribute(value)) != value
                 }
-                if changed:
-                    patches[identifier] = OtelSpanPatch(set_attributes=changed)
+                if changed or left_out:
+                    patches[identifier] = OtelSpanPatch(
+                        set_attributes=changed, delete_attributes=left_out
+                    )
             # A top span ends after every other span of its trace, so all of them are masked now.
             for trace_id in exported:
                 self._forget(trace_id)

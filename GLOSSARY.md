@@ -586,7 +586,7 @@ One running instance of a platform service, such as platform-api in Container Ap
 _Avoid_: Pod, node
 
 **Trace**:
-The record of one Planner turn or one agent step, kept 60 days in Langfuse, which we host ourselves (ADR 0050). It names the person only by a pseudonymous id.
+The record of one Planner turn, one agent run or one other job a model did, such as drafting a workflow, kept 60 days in Langfuse, which we host ourselves (ADR 0050). It names the person only by a pseudonymous id. Only a turn's and a run's trace holds words.
 _Avoid_: Log (the activity log is a different record), transcript
 
 **Rating**:
