@@ -56,6 +56,7 @@ from platform_api.orchestration import (
     never_proposes,
     workflow_digest,
 )
+from platform_api.request_cause import apart
 
 log = logging.getLogger(__name__)
 
@@ -313,7 +314,7 @@ class Simulations:
             if (older := self._running.get(digest)) is not None:
                 older[0].cancel()
             run = self._run(driver, digest, dict(claimed.document), claimed.started_at)
-            task = asyncio.create_task(run)
+            task = asyncio.create_task(run, context=apart())
             self._running[digest] = (task, claimed.started_at)
             task.add_done_callback(lambda _: self._forget(digest, task))
         except Exception as error:

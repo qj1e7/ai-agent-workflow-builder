@@ -649,3 +649,31 @@ def test_tell_email_domains_are_lower_case_domains_with_none_by_default():
 def test_a_tell_email_domain_that_is_not_a_domain_refuses_to_start(bad: str):
     with pytest.raises(ConfigError, match="TELL_EMAIL_DOMAINS"):
         settings_from_env({**LOCAL_ENV, "TELL_EMAIL_DOMAINS": bad})
+
+
+@pytest.mark.parametrize(
+    ("name", "given"),
+    [
+        ("N8N_KEY_GITHUB_URL", {"N8N_KEY_GITHUB_TOKEN": "a"}),
+        ("N8N_KEY_JIRA_URL", {"N8N_KEY_JIRA_TOKEN": "b"}),
+        ("SLACK_API_URL", {"N8N_KEY_SLACK_TOKEN": "c"}),
+        (
+            "CONFLUENCE_BASE_URL",
+            {"CONFLUENCE_API_TOKEN": "d", "CONFLUENCE_PAGES": "1=Inventory"},
+        ),
+    ],
+)
+def test_a_system_s_key_goes_over_plain_http_only_on_a_test_stack(name: str, given: dict[str, str]):
+    """ADR 0078, section 1."""
+    env = {**LOCAL_ENV, **given, name: "http://mock-system:8200"}
+    assert settings_from_env(env)
+
+    real = {
+        **OIDC,
+        "PUBLIC_BASE_URL": "https://portal.example.test",
+        **given,
+        name: "http://mock-system:8200",
+    }
+    with pytest.raises(ConfigError, match=f"{name} must be an https address"):
+        settings_from_env(real)
+    assert settings_from_env({**real, name: "https://system.example"})

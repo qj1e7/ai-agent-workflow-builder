@@ -17,6 +17,9 @@ changed, moved, or deleted and made again by someone else, and is deleted and ma
 System key signs in yet, so no key n8n refreshes by itself is made (spike DG-S1, Q5): the
 sign-in systems need setup.
 
+A key of the platform's own (`stays_here`) is kept here too and never goes into n8n: our own
+blocks alone call its system, from platform-api (ADR 0078).
+
 The sweep lists every key in n8n as its owner every minute, and deletes each one the platform
 did not make: n8n loads every built-in block (ADR 0051), so a key of anyone else's could run with
 another operation, which no grade sees. The one kind it keeps is a member's key that n8n moved
@@ -31,9 +34,9 @@ import hmac
 import json
 import logging
 import secrets
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
 from urllib.parse import quote, quote_plus
@@ -55,12 +58,14 @@ from platform_api.orchestration.key_tests import (
 from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
 from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
 from platform_api.orchestration.people import DEPLOY
+from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.platform_keys import MadeKey, made_key, name_in_n8n
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     host_in,
     outside_ssrf,
     platform_fields,
+    stays_here,
 )
 from platform_api.orchestration.systems_history import LineKind, PointsTo, systems_line
 from platform_api.settings import KeySystem, N8nKey
@@ -103,6 +108,11 @@ NOTHING_CHANGED: Final = (
 SILENT_FOR = timedelta(minutes=1)
 """How long PostgreSQL leaves the key lock with a copy it hears nothing from, twice as long as n8n
 has to answer a call. A copy slower than that loses the lock and changes nothing more."""
+
+ANSWERS_WITHIN = timedelta(seconds=10)
+"""How long the connection that holds the key lock has to say it still does, and to let it go. A
+network that drops the connection without a word answers nothing, ever. Cut off here, psycopg
+gives PostgreSQL up to ten seconds more and then closes the connection."""
 
 
 class Vault(Protocol):
@@ -216,9 +226,11 @@ class Putting:
     data: Mapping[str, Any]
     address: str
     account: str | None
+    """Who the form says the key signs in as. For a key of our own, its test says it instead."""
     by: str
     by_real: UserId | None = None
     """The person really signed in while they acted as by (ADR 0069, section 5)."""
+    account_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -228,12 +240,14 @@ class Put:
 
 _ROW = (
     "SELECT id, system, kind, fingerprint, n8n_created_at, n8n_updated_at, refused, checked_at,"
-    " source, sealed, address, account, tested_at, bound FROM orchestration.system_keys"
+    " source, sealed, address, account, account_name, tested_at, bound"
+    " FROM orchestration.system_keys"
 )
 
 
 class LockLost(Exception):
-    """The connection that took the key lock is gone, so another copy may hold the lock by now."""
+    """The connection that took the key lock is gone or silent, so another copy may hold the lock
+    by now."""
 
 
 @dataclass(frozen=True)
@@ -248,8 +262,9 @@ class _Held:
 
     async def still(self) -> None:
         try:
-            await self._lock.execute("SELECT 1")
-        except psycopg.Error as error:
+            async with asyncio.timeout(ANSWERS_WITHIN.total_seconds()):
+                await self._lock.execute("SELECT 1")
+        except (psycopg.Error, TimeoutError) as error:
             raise LockLost from error
 
     async def create_credential(
@@ -281,6 +296,7 @@ class PlatformKeys:
         home: Callable[[], Awaitable[str | None]] | None = None,
         *,
         outside: httpx.AsyncClient,
+        addresses: PlatformAddresses,
     ) -> None:
         self._db = db
         self._api = api
@@ -295,6 +311,7 @@ class PlatformKeys:
         self._outside = outside
         """Where our own connection tests call a system from, so it must vet each address as it
         connects (`VettedTransport`)."""
+        self._addresses = addresses
 
     async def close(self) -> None:
         await self._outside.aclose()
@@ -317,14 +334,23 @@ class PlatformKeys:
         Callers wait their turn in this process before they take a connection, so a copy has one
         at most that waits for the lock or holds it, whatever n8n takes to answer. PostgreSQL
         frees the lock as soon as that connection ends, and after SILENT_FOR when a copy hangs or
-        its network goes."""
-        async with self._turn, self._db.transaction("orchestration") as uow:
+        its network goes. Letting go takes at most ANSWERS_WITHIN, so a silent network never keeps
+        the turn."""
+        async with (
+            self._turn,
+            asyncio.timeout(None) as limit,
+            self._db.transaction("orchestration") as uow,
+        ):
             await uow.conn.execute(
                 "SELECT set_config('idle_in_transaction_session_timeout', %s, true)",
                 (f"{SILENT_FOR // timedelta(milliseconds=1)}ms",),
             )
             await uow.conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('n8n-keys', 0))")
-            yield uow
+            try:
+                yield uow
+            finally:
+                now = asyncio.get_running_loop().time()
+                limit.reschedule(now + ANSWERS_WITHIN.total_seconds())
 
     @asynccontextmanager
     async def _holding(self) -> AsyncGenerator[_Held]:
@@ -336,7 +362,7 @@ class PlatformKeys:
             async with self._alone() as uow:
                 yield _Held(uow.conn, self._db, self._api)
                 done = True
-        except psycopg.Error:
+        except psycopg.Error, TimeoutError:
             if not done:
                 raise
             log.warning("the key lock was lost after the last change made under it")
@@ -344,11 +370,23 @@ class PlatformKeys:
     async def made(self) -> dict[str, MadeKey]:
         """Each key the platform made and n8n holds as it was made, by id. Only these pass the
         checker."""
+        return _by_id(row for row in await self._not_refused() if _in_n8n(row))
+
+    async def ours(self) -> dict[str, MadeKey]:
+        """The keys `made` gives, and each one the platform has yet to put in n8n, by id. n8n is
+        without a key while a save renews it, and until a sweep makes it when the platform or n8n
+        stopped halfway. It is still the platform's, so no live workflow goes off for it. One n8n
+        refused, or whose data the platform can't open, is not on its way, and neither is one n8n
+        never gets (`stays_here`)."""
+        return _by_id(
+            row
+            for row in await self._not_refused()
+            if not stays_here(row["system"]) and (_in_n8n(row) or self._data_of(row) is not None)
+        )
+
+    async def _not_refused(self) -> list[dict[str, Any]]:
         async with self._db.connection("orchestration") as conn:
-            rows = await (
-                await conn.execute(_ROW + " WHERE refused IS NULL AND n8n_created_at IS NOT NULL")
-            ).fetchall()
-        return {row["id"]: made_key(row["system"], row["kind"], row["bound"]) for row in rows}
+            return await (await conn.execute(_ROW + " WHERE refused IS NULL")).fetchall()
 
     async def sweep(self) -> list[KeyRemoved]:
         """One look at every key in n8n: deletes each the platform did not make, or no longer
@@ -388,11 +426,14 @@ class PlatformKeys:
         tried = await self._try(held, putting, home)
         if isinstance(tried, NotPassed | TryLater):
             return Put(tried)
+        if isinstance(tried, Passed) and (whose := tried.account) is not None:
+            putting = replace(putting, account=whose.id, account_name=whose.name)
         async with self._db.connection("orchestration") as conn:
             row = await (
                 await conn.execute(_ROW + " WHERE system = %s", (putting.system,))
             ).fetchone()
         key = key_id() if row is None else row["id"]
+        stays = stays_here(putting.system)
         sealed = vault.seal(json.dumps(dict(putting.data)))
         state, words = state_of(tried) or ("not_tested", None)
         print_ = fingerprint(putting.kind, putting.data, secrets.token_hex(8), self._mark)
@@ -401,15 +442,16 @@ class PlatformKeys:
                 "INSERT INTO orchestration.system_keys (id, system, kind, fingerprint,"
                 " n8n_created_at, n8n_updated_at, refused, checked_at, source, sealed,"
                 " address, account, added_by, connected_by, added_at, state, state_words,"
-                " tested_at, bound)"
+                " tested_at, bound, account_name)"
                 " VALUES (%s, %s, %s, %s, NULL, NULL, NULL, %s, 'operator', %s, %s, %s, %s, %s,"
-                " %s, %s, %s, %s, %s)"
+                " %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, bound = EXCLUDED.bound,"
                 " fingerprint = EXCLUDED.fingerprint, n8n_created_at = EXCLUDED.n8n_created_at,"
                 " n8n_updated_at = EXCLUDED.n8n_updated_at, refused = NULL,"
                 " checked_at = EXCLUDED.checked_at, source = 'operator',"
                 " sealed = EXCLUDED.sealed, address = EXCLUDED.address,"
-                " account = EXCLUDED.account, updated_by = EXCLUDED.added_by,"
+                " account = EXCLUDED.account, account_name = EXCLUDED.account_name,"
+                " updated_by = EXCLUDED.added_by,"
                 # A new place starts the list again. At the same one, whoever saves the key
                 # joins those before: the platform can't always see whose account a key is.
                 " connected_by = CASE WHEN (system_keys.address, system_keys.account)"
@@ -435,27 +477,32 @@ class PlatformKeys:
                     state,
                     words,
                     uow.now,
-                    self._bound(putting.name, putting.data),
+                    not stays and self._bound(putting.name, putting.data),
+                    putting.account_name,
                 ),
             )
             verb = "added" if row is None else "updated"
-            now = PointsTo(putting.address, putting.account).words
+            now = PointsTo(putting.address, putting.account, putting.account_name).words
             line = (
                 systems_line(LineKind.KEY_ADDED, system=putting.name, now=now)
                 if row is None
                 else systems_line(
                     LineKind.KEY_RENEWED,
                     system=putting.name,
-                    was=PointsTo(row["address"], row["account"]).words,
+                    was=PointsTo(row["address"], row["account"], row["account_name"]).words,
                     now=now,
                 )
             )
             await _history.record_systems_change(
                 uow, UserId(putting.by), line, changed_by_real=putting.by_real
             )
+        if stays:
+            log.info("an Admin %s %s's key, which stays in platform-api", verb, putting.name)
+            return Put(tried)
         # The record comes first, with n8n's stamps empty, so n8n never holds the new key
         # under the record of the old (the Fable review of DG9, minor 5). Until it is stamped,
-        # no check counts the key as made, and a sweep makes it again from the record.
+        # no check counts the key as made, a sweep makes it again from the record, and no live
+        # workflow goes off for want of it (`ours`).
         try:
             await held.delete_credential(key)
             made = await held.create_credential(key, putting.name, putting.kind, putting.data, home)
@@ -483,16 +530,18 @@ class PlatformKeys:
             async with self._holding() as held:
                 async with self._db.connection("orchestration") as conn:
                     row = await (
-                        await conn.execute(
-                            _ROW + " WHERE system = %s AND n8n_created_at IS NOT NULL", (system,)
-                        )
+                        await conn.execute(_ROW + " WHERE system = %s", (system,))
                     ).fetchone()
-                return None if row is None else await self._test_again(held, row)
+                if row is None or not (row["n8n_created_at"] is not None or stays_here(system)):
+                    return None
+                return await self._test_again(held, row)
         except LockLost:
             return TryLater(NOTHING_CHANGED)
 
     async def _try(self, held: _Held, putting: Putting, home: str) -> Tested:
         assert self._api is not None
+        if stays_here(putting.system):
+            return await self._tested("", putting.system, putting.address, putting.data)
         trial = f"{TRYING}{secrets.token_hex(5)}"
         try:
             await held.create_credential(trial, putting.name, putting.kind, putting.data, home)
@@ -552,12 +601,13 @@ class PlatformKeys:
 
     async def _test_again(self, held: _Held, row: Mapping[str, Any]) -> Tested:
         try:
-            tested = await self._tested(
+            tested = await self._refused_now(row) or await self._tested(
                 row["id"], row["system"], row["address"], self._data_of(row)
             )
         except (N8nError, httpx.HTTPError) as error:
             tested = TryLater(f"{CANT_TEST_NOW} ({answered(error)})")
         found = state_of(tested)
+        whose = tested.account if isinstance(tested, Passed) else None
         async with held.transaction() as uow:
             if found is None:
                 await uow.conn.execute(
@@ -567,10 +617,30 @@ class PlatformKeys:
             else:
                 await uow.conn.execute(
                     "UPDATE orchestration.system_keys SET state = %s, state_words = %s,"
-                    " tested_at = %s WHERE id = %s",
-                    (*found, uow.now, row["id"]),
+                    " tested_at = %s, account = %s, account_name = %s WHERE id = %s",
+                    (
+                        *found,
+                        uow.now,
+                        row["account"] if whose is None else whose.id,
+                        row["account_name"] if whose is None else whose.name,
+                        row["id"],
+                    ),
                 )
         return tested
+
+    async def _refused_now(self, row: Mapping[str, Any]) -> NotPassed | None:
+        """Why Settings, Systems would refuse a kept key's address today, for a name that leads
+        elsewhere since the save, or a key saved before the rule. The platform team chose an
+        address the settings give, and a database's key holds the address that was checked."""
+        address, given = row["address"], self.given(row["system"])
+        chosen = row["source"] == "settings" or (given is not None and given.asks == address)
+        if address is None or chosen or outside_ssrf(row["system"]):
+            return None
+        host = host_of(address)
+        if host is None:
+            return None
+        why = self._addresses.refusal(address, host, await self._addresses.vetted(host))
+        return None if why is None else NotPassed(why)
 
     async def adopt(self) -> None:
         """Each key Key Vault gives through the platform's settings becomes its system's System
@@ -700,6 +770,9 @@ class PlatformKeys:
                 await self._forget(held, row["id"])
                 continue
             try:
+                if stays_here(row["system"]):
+                    await self._test_if_due(held, row)
+                    continue
                 data = await self._full_data(row)
                 if data is None:
                     log.warning("the platform can't open %s's key, so it is not made", row["id"])
@@ -710,10 +783,7 @@ class PlatformKeys:
                 same = compared == "same"
                 if same and present:
                     await self._tell_apart(held, row, data)
-                    now, last = self._db.clock(), row["tested_at"]
-                    due = last is None or now - last >= TEST_DAILY
-                    if due and now - row["checked_at"] >= TEST_AGAIN:
-                        await self._test_again(held, row)
+                    await self._test_if_due(held, row)
                     continue
                 if (
                     same
@@ -727,6 +797,12 @@ class PlatformKeys:
                 await self._make(held, row, data, home, noted)
             except (N8nError, httpx.HTTPError) as error:
                 log.warning("could not make %s's key in n8n: %s", row["system"], answered(error))
+
+    async def _test_if_due(self, held: _Held, row: Mapping[str, Any]) -> None:
+        now, last = self._db.clock(), row["tested_at"]
+        due = last is None or now - last >= TEST_DAILY
+        if due and now - row["checked_at"] >= TEST_AGAIN:
+            await self._test_again(held, row)
 
     async def _full_data(self, row: Mapping[str, Any]) -> dict[str, Any] | None:
         """What n8n is given for the key. A key from the settings gains what the platform sets in
@@ -966,6 +1042,15 @@ def key_test_line(last: tuple[datetime, datetime | None] | None, now: datetime) 
         f"the key planted at {planted.isoformat()} is still in n8n, so a key a member adds may "
         "stay too"
     )
+
+
+def _in_n8n(record: Mapping[str, Any]) -> bool:
+    """n8n took the platform's create, and no sweep has found the key changed since."""
+    return record["n8n_created_at"] is not None
+
+
+def _by_id(records: Iterable[Mapping[str, Any]]) -> dict[str, MadeKey]:
+    return {r["id"]: made_key(r["system"], r["kind"], r["bound"]) for r in records}
 
 
 def _vouched(record: Mapping[str, Any], credential: N8nCredential, home: str) -> bool:

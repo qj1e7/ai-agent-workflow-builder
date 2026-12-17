@@ -14,7 +14,7 @@ from platform_api.builder.place_links import Named, NotAdded, Unreached
 from platform_api.key_places import KEPT_FOR, KeyPlaces
 from platform_api.orchestration.confluence_rest import ConfluenceUnavailable
 from platform_api.orchestration.jira import JiraProject, JiraUnavailable
-from platform_api.orchestration.keys_in_use import KeyUnusable, SettingsKeys
+from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable, SettingsKeys
 from platform_api.orchestration.n8n_calls import NodeOption
 from platform_api.orchestration.platform_addresses import (
     IpAddress,
@@ -22,6 +22,7 @@ from platform_api.orchestration.platform_addresses import (
     VettedTransport,
 )
 from platform_api.orchestration.slack_channels import SlackChannels
+from platform_api.orchestration.system_catalogue import N8N_CANT_REACH_CONFLUENCE
 from platform_api.orchestration.system_github import (
     GitHubNotRead,
     GitHubRepositories,
@@ -65,6 +66,11 @@ class GitHub:
         self, repo: str, waits: float | None = None
     ) -> GitHubNotRead | GitHubRepository:
         return self.one or GitHubRepository(full_name=repo, moved=False)
+
+    key: KeyInUse | KeyUnusable | None = None
+
+    async def key_now(self) -> KeyInUse | KeyUnusable | None:
+        return self.key
 
     async def repositories(self) -> GitHubRepositories | GitHubNotRead:
         self.asked += 1
@@ -157,7 +163,7 @@ async def test_each_system_is_added_and_working_or_names_the_form_that_adds_it()
     assert now["Jira"] == SystemNow("working", None)
     assert now["GitHub"] == SystemNow("working", None)
     assert now["Slack"] == SystemNow("not_added", "slack")
-    assert now["Confluence"] == SystemNow("not_added", None), "set up by the platform team"
+    assert now["Confluence"] == SystemNow("not_added", "confluence", N8N_CANT_REACH_CONFLUENCE)
 
 
 async def test_github_s_repositories_are_asked_once_in_half_a_minute_and_none_with_no_key():
@@ -207,6 +213,17 @@ async def test_a_repository_github_will_not_read_says_what_to_do_and_never_a_cod
     lab.clock.now += KEPT_FOR + 1
     lab.github.one = GitHubNotRead(failure="unavailable", code=503)
     assert await places.find("repository", "a/b") == Unreached("GitHub had a problem.")
+
+
+async def test_a_github_whose_key_can_t_be_used_is_never_said_to_be_not_added():
+    lab = Lab()
+    places = lab.places()
+    lab.github.key = KeyUnusable("github")
+    lab.github.answer = lab.github.one = GitHubNotRead(failure="no_key", code=None)
+    says = "GitHub has a key on Settings, Systems that the platform can’t use now."
+
+    assert await places.listed("repository") == Unreached(says)
+    assert await places.find("repository", "a/b") == Unreached(says, answered=True)
 
 
 async def test_a_name_github_gives_that_is_no_repository_is_never_shown():

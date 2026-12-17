@@ -1394,7 +1394,7 @@ label.ap-opt { cursor: pointer; }
   </section>
 
   <section class="read" aria-labelledby="h-keys">
-    <h2 id="h-keys">Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078, not built yet)</h2>
+    <h2 id="h-keys">Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078, Google Sheets not built yet)</h2>
     <ul>
       <li>In Settings, Connections, press “Fix Confluence” and type wiki.codesparks.example as the address. The form asks for an access token. Type an address that starts with http://, and it asks for https. Until ADR 0071 is built, the form also refuses an address at atlassian.net.</li>
       <li>Press “Add a system” and pick Google Sheets. It asks for a service account’s email and its private key, with no sign-in window.</li>
@@ -1474,7 +1474,7 @@ label.ap-opt { cursor: pointer; }
     <h2 id="h-deploy">Deploy to live and the approval switch, 3 Dec 2026 (proposed, ADR 0061)</h2>
     <ul>
       <li>A draft card’s main action is “Deploy to live”. While approval is on, it goes to an Approver who didn’t make it. Play “Draft a workflow”, then “Bob approves a draft”.</li>
-      <li>The Approver’s page and the Teams card lead with what the workflow reads and changes, then what looks risky, then “Approve and deploy”. Nothing needs a tick.</li>
+      <li>The Approver’s page and the Teams card lead with what the workflow reads and changes, then what looks risky. The page then has “Approve and deploy”, and the Teams card has a link to the page. Nothing needs a tick.</li>
       <li>Set “Approval” to Off. A quiet banner says approval is off, and “Deploy to live” puts a draft live at once.</li>
       <li>Systems rows say what workflows can read and change. Nothing there mentions an approval on each run.</li>
       <li>The checker’s findings are plain notes under “What looks risky”. None of them blocks anything.</li>

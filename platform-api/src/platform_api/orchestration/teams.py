@@ -1,38 +1,49 @@
-"""The approval request as an Adaptive Card, and the two places it can go (ADR 0036).
+"""The decision card as an Adaptive Card, and the two places it can go (ADR 0036, ADR 0075).
 
-One function builds the card. The practice copy stores it, and the Workflows webhook posts it to a
-real Teams channel, so both show the same card. The card has one button, "Open in AI Workflow
-Builder", and the Approver decides on our approval page under their own sign-in (ADR 0009).
+One function draws the card from the lines the app shows too, and writes no sentence of its own.
+The practice copy stores it, and the Workflows webhook posts it to a real Teams channel, so both
+show the same card. The card has one button, "Open in AI Workflow Builder", and the Approver
+decides on our approval page under their own sign-in (ADR 0009).
 
 Text we did not write, such as the agents' summary, the workflow's name and people's names, goes
 only in a TextRun, which Teams shows as it is: a TextRun has no markdown. Its web addresses and
-markdown links are also broken, so none can become a link. Our own fixed words go in a
-TextBlock. The card holds only what the notice holds, so no token or key can reach a channel.
+markdown links are also broken, so none can become a link. Our own headings go in a TextBlock.
+The card holds only what the notice holds, so no token or key can reach a channel.
 """
 
 import re
 import unicodedata
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from json import dumps
 from typing import Annotated, Any, Final, Literal, cast
+from zoneinfo import ZoneInfo
 
 from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from platform_api.db import Database, json
+from platform_api.decision_card import (
+    CardState,
+    DecisionLine,
+    DecisionRow,
+    Request,
+    Waiting,
+    decision_card,
+    line,
+    own_work,
+    theirs,
+)
 from platform_api.orchestration.dispatch import (
     PRACTICE,
-    ApprovalNotice,
-    ApprovalOutcome,
-    AskedStep,
+    CardNotice,
     DispatchFailure,
     Identity,
     MessageRef,
-    SetUpNotice,
     StopNotice,
 )
 from platform_api.orchestration.write_actions import one_line
-from platform_api.shared import ApprovalId, RunId, listed, new_id, sentence
+from platform_api.shared import ApprovalId, RunId, new_id
 from platform_api.wire import WireModel
 
 CARD_VERSION = "1.4"
@@ -40,20 +51,21 @@ CARD_VERSION = "1.4"
 uses nothing newer than 1.2."""
 OPEN_IN = "Open in AI Workflow Builder"
 FALLBACK = "An approval request is waiting in AI Workflow Builder."
+SEE_ALL: Final = "Open the request to see them all."
+OUTCOME_FALLBACK = "An approval request was answered or ended. Open AI Workflow Builder to see it."
 STOP_FALLBACK = "A workflow stopped. Open AI Workflow Builder to see why."
 TEAMS_MESSAGE_LIMIT = 28 * 1024
 """Teams refuses a webhook message over 28 KB."""
 LINES_SHOWN = 10
 LINE_LIMIT = 300
 SUMMARY_LIMIT = 300
-OUTCOME_ID = "outcome"
-OUTCOME_NOTE_ID = "outcome_note"
-ASKING_ID = "ask"
-"""The start of the id of each part of a card that asks for a decision. A decided card drops
-them and keeps what was asked (walk 11, minor 10)."""
+CUTS: Final = ((LINES_SHOWN, 3 * LINE_LIMIT), (LINES_SHOWN, LINE_LIMIT), (5, 150), (3, 60))
+"""How much of a card Teams gets: the most lines of one row, and the most characters of one line.
+The first cut that fits under Teams' limit is the one sent."""
 
 type Weight = Literal["default", "bolder"]
 type Color = Literal["default", "good", "attention"]
+type Spacing = Literal["none"]
 
 
 class CardPart(WireModel):
@@ -78,6 +90,8 @@ class TextRun(CardPart):
 class RichTextBlock(CardPart):
     type: Literal["RichTextBlock"] = "RichTextBlock"
     id: str | None = None
+    """Only on a card the practice copy kept before ADR 0075."""
+    spacing: Spacing | None = None
     inlines: list[TextRun]
 
 
@@ -86,12 +100,21 @@ class TextBlock(CardPart):
 
     type: Literal["TextBlock"] = "TextBlock"
     id: str | None = None
+    """Only on a card the practice copy kept before ADR 0075."""
     text: str
     wrap: bool = True
     weight: Weight | None = None
 
 
-type CardElement = Annotated[RichTextBlock | TextBlock, Field(discriminator="type")]
+class Container(CardPart):
+    """A box of its own, for the AI summary."""
+
+    type: Literal["Container"] = "Container"
+    style: Literal["emphasis"] = "emphasis"
+    items: list[Annotated[RichTextBlock | TextBlock, Field(discriminator="type")]]
+
+
+type CardElement = Annotated[RichTextBlock | TextBlock | Container, Field(discriminator="type")]
 
 
 class OpenUrl(CardPart):
@@ -115,15 +138,6 @@ class AdaptiveCard(CardPart):
 
 def _runs(*runs: TextRun) -> RichTextBlock:
     return RichTextBlock(inlines=list(runs))
-
-
-def _asking(part: str, elements: list[CardElement]) -> list[CardElement]:
-    """The elements of one part that asks for a decision, each with an id of its own."""
-    return [e.model_copy(update={"id": f"{ASKING_ID}_{part}_{n}"}) for n, e in enumerate(elements)]
-
-
-def _asks(element: CardElement) -> bool:
-    return element.id is not None and element.id.startswith(f"{ASKING_ID}_")
 
 
 _IGNORABLE_MARKS = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0")
@@ -172,237 +186,98 @@ def _plain(
     return TextRun(text=one_line(inert(text), limit), weight=weight, color=color)
 
 
-def _either(names: tuple[str, ...]) -> str:
-    if len(names) <= 1:
-        return "".join(names)
-    return ", ".join(names[:-1]) + " or " + names[-1]
+TONES: Final[dict[CardState, Color | None]] = {
+    "waiting": None,
+    "approved": "good",
+    "declined": "attention",
+    "ended": None,
+    "invalid": "attention",
+}
 
 
-def _who(step: AskedStep) -> str:
-    return _either(step.who) if step.who else "Any Approver"
+def _drawn(
+    said: DecisionLine, room: int, *, weight: Weight | None = None, spacing: Spacing | None = None
+) -> RichTextBlock:
+    """One line of the decision card, cut to `room` characters. A piece we did not write is cut
+    alone first, so a long one never hides the next."""
+    runs: list[TextRun] = []
+    for piece in said:
+        if room < 1:
+            if not runs[-1].text.endswith("…"):
+                runs.append(TextRun(text="…", weight=weight))
+            break
+        text = piece.text if piece.ours else inert(piece.text)
+        limit = room if piece.ours else min(room, LINE_LIMIT)
+        if len(text) > limit:
+            text = text[: limit - 1].rstrip() + "…"
+        runs.append(TextRun(text=text, weight=weight))
+        room -= len(text)
+    return RichTextBlock(spacing=spacing, inlines=runs)
 
 
-def _changes(count: int) -> str:
-    return "1 change" if count == 1 else f"{count} changes"
-
-
-def _first_upper(text: str) -> str:
-    return text[:1].upper() + text[1:]
-
-
-def _listed_lines(lines: tuple[str, ...], total: int | None = None) -> list[CardElement]:
-    shown: list[CardElement] = [_runs(_plain(f"• {line}")) for line in lines[:LINES_SHOWN]]
-    more = (len(lines) if total is None else total) - min(len(lines), LINES_SHOWN)
-    if more > 0:
-        shown.append(_runs(TextRun(text=f"And {more} more. Open the request to see them all.")))
-    return shown
-
-
-def _what(notice: ApprovalNotice) -> list[CardElement]:
-    lines = notice.lines or tuple(_first_upper(a) for a in notice.actions)
-    owner: list[CardElement] = (
-        [_runs(TextRun(text="Set up by "), _plain(notice.owner_name))] if notice.owner_name else []
-    )
-    wants = f" wants to make {_changes(len(lines))}." if lines else " wants to carry on."
-    waits = (
-        "Nothing is written until an Approver approves it." if lines else "Waiting for an Approver."
-    )
+def _row(row: DecisionRow, lines: int, room: int) -> list[CardElement]:
+    more = len(row.lines) - lines
     return [
-        _runs(_plain(notice.use_case_name, weight="bolder"), TextRun(text=wants)),
-        *_asking("wait", [_runs(TextRun(text=waits))]),
-        *([_runs(_plain(notice.counted))] if notice.counted else []),
-        *owner,
-        *_listed_lines(lines),
+        TextBlock(text=row.label, weight="bolder"),
+        *(_drawn(one, room, spacing="none") for one in row.lines[:lines]),
+        *([_drawn(line(f"And {more} more. {SEE_ALL}"), room, spacing="none")] if more > 0 else []),
     ]
 
 
-def _next_steps(notice: ApprovalNotice) -> list[CardElement]:
-    """The steps an Ask an Approver step guards (DG-ASK). Their names are the maker's words."""
-    if not notice.guards:
-        return []
-    return [TextBlock(text="Next steps", weight="bolder"), *_listed_lines(notice.guards)]
-
-
-def _read(notice: ApprovalNotice) -> list[CardElement]:
-    """The first few items the run brought to the step, each cut to a line. They are the run's
-    data. The Approver decides on the approval page, which shows every item in full."""
-    if not notice.read_count:
-        return []
-    count = "1 item" if notice.read_count == 1 else f"{notice.read_count} items"
-    return _asking(
-        "read",
-        [
-            TextBlock(text="What the run read", weight="bolder"),
-            _runs(TextRun(text=f"{count}. Approving passes them on to the next steps.")),
-            *(_runs(_plain(f"• {line}")) for line in notice.read),
-            _runs(TextRun(text=SEE_ALL)),
-        ],
-    )
-
-
-SEE_ALL: Final = "See all on the approval page, in full, before you decide."
-
-
-def _found(notice: ApprovalNotice) -> list[CardElement]:
-    said = one_line(notice.summary, SUMMARY_LIMIT)
-    if not said:
-        return []
-    return [
-        TextBlock(text="What the agents found", weight="bolder"),
-        _runs(_plain(notice.summary, SUMMARY_LIMIT)),
-    ]
-
-
-def _deciders(notice: ApprovalNotice) -> list[CardElement]:
-    steps = notice.steps
-    if not steps:
-        return [
-            TextBlock(text="Who can decide", weight="bolder"),
-            _runs(TextRun(text="Any Approver who is not part of this run")),
-        ]
-    if len(steps) == 1:
-        who: list[CardElement] = [
-            TextBlock(text="Who can decide", weight="bolder"),
-            _runs(_plain(_who(steps[0]))),
-        ]
-    else:
-        who = [
-            TextBlock(text="Who can decide, one after the other", weight="bolder"),
-            *(_runs(_plain(f"{n}. {s.label}: {_who(s)}")) for n, s in enumerate(steps, 1)),
-        ]
-    if notice.not_deciding:
-        who.append(
-            _runs(
-                _plain(
-                    _first_upper(
-                        f"{listed(notice.not_deciding)} can’t decide, "
-                        "because this run is their own work."
-                    )
-                )
-            )
-        )
-    return who
-
-
-def approval_card(notice: ApprovalNotice) -> AdaptiveCard:
+def _card(notice: CardNotice, lines: int, room: int) -> AdaptiveCard:
+    card = notice.card
+    found = card.ai_summary
     return AdaptiveCard(
         body=[
-            *_what(notice),
-            *_next_steps(notice),
-            *_read(notice),
-            *_found(notice),
-            *_asking("who", _deciders(notice)),
-        ],
-        actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
-    )
-
-
-def _decided(outcome: ApprovalOutcome) -> str:
-    if outcome.verdict == "approved":
-        return f"Approved by {listed(outcome.by)}"
-    if outcome.approved_first and outcome.verdict != "declined":
-        # The first of two Approvers said yes, and it ended before the second one did.
-        ended = _decided(replace(outcome, approved_first=()))
-        ended = ended.removesuffix(" before an answer").replace("Nobody", "Nobody else")
-        first = ", then ".join(outcome.approved_first)
-        return f"Approved by {first}, then {ended[0].lower()}{ended[1:]}"
-    if outcome.verdict == "cancelled":
-        return "Deleted before an answer"
-    if outcome.verdict == "closed":
-        return "Closed by an update before an answer"
-    if outcome.verdict == "replaced":
-        return "Changed before an answer"
-    if outcome.verdict == "expired":
-        return "Nobody answered in time"
-    if outcome.verdict == "withdrawn":
-        return "Withdrawn before an answer"
-    if outcome.verdict == "ended":
-        return "Cancelled before an answer"
-    by = listed(outcome.by)
-    if outcome.approved_first:
-        return f"Approved by {', then '.join(outcome.approved_first)}, then declined by {by}"
-    return f"Declined by {by}"
-
-
-def _declined_note(outcome: ApprovalOutcome) -> str:
-    """What the declined record says after who decided, the same words the Portal shows."""
-    reason = f" Reason: {sentence(outcome.reason)}" if outcome.reason else ""
-    return f"{outcome.nothing}{reason}"
-
-
-def _outcome_blocks(outcome: ApprovalOutcome) -> list[CardElement]:
-    color: Color = "good" if outcome.verdict == "approved" else "attention"
-    decided = RichTextBlock(
-        id=OUTCOME_ID,
-        inlines=[_plain(_decided(outcome), weight="bolder", color=color)],
-    )
-    if outcome.verdict == "approved":
-        if outcome.after is None:
-            return [decided]
-        return [decided, RichTextBlock(id=OUTCOME_NOTE_ID, inlines=[_plain(outcome.after)])]
-    return [decided, RichTextBlock(id=OUTCOME_NOTE_ID, inlines=[_plain(_declined_note(outcome))])]
-
-
-WHO_CAN_DECIDE: Final = "Any Approver who is not part of this workflow"
-ONE_DECIDES: Final = "Nothing goes live until an Approver approves it."
-TWO_DECIDE: Final = (
-    "It deletes something or changes who has access, so two different Approvers decide, one after"
-    " the other. Nothing goes live until both approve it."
-)
-
-
-def _who_decides(notice: SetUpNotice) -> str:
-    if notice.approvers == 1:
-        return ONE_DECIDES
-    if not notice.approved_first:
-        return TWO_DECIDE
-    return f"{listed(notice.approved_first)} approved it. {TWO_DECIDE}"
-
-
-def deploy_card(notice: SetUpNotice) -> AdaptiveCard:
-    """A deploy approval: how many Approvers decide, code's own In short, then who can. Nothing
-    goes live until they approve it on the page the button opens."""
-    not_deciding: list[CardElement] = (
-        [
-            _runs(
-                _plain(
-                    _first_upper(
-                        f"{listed(notice.not_deciding)} can’t decide, because it is their own work."
-                    )
-                )
-            )
-        ]
-        if notice.not_deciding
-        else []
-    )
-    return AdaptiveCard(
-        body=[
-            _runs(
-                TextRun(text="Deploy to live: "),
-                _plain(notice.name, weight="bolder"),
-                TextRun(text=", from "),
-                _plain(notice.sent_by, weight="bolder"),
-                TextRun(text="."),
+            _drawn(card.title, room, weight="bolder"),
+            RichTextBlock(
+                spacing="none",
+                inlines=[TextRun(text=card.tag, weight="bolder", color=TONES[card.state])],
             ),
-            *_asking("wait", [_runs(_plain(_who_decides(notice)))]),
-            _runs(_plain(notice.in_short, SUMMARY_LIMIT)),
-            *_asking(
-                "who",
+            *(element for row in card.rows for element in _row(row, lines, room)),
+            *(
                 [
-                    TextBlock(text="Who can decide", weight="bolder"),
-                    _runs(TextRun(text=WHO_CAN_DECIDE)),
-                    *not_deciding,
-                ],
+                    Container(
+                        items=[
+                            TextBlock(text=found.label, weight="bolder"),
+                            _drawn([theirs(found.text)], room, spacing="none"),
+                        ]
+                    )
+                ]
+                if found is not None
+                else []
             ),
+            *([_drawn(card.stands, room)] if card.stands else []),
         ],
         actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
     )
 
 
-def practice_deploy_text(notice: SetUpNotice) -> str:
-    return (
-        f"Deploy to live: {notice.name}, from {notice.sent_by}. "
-        f"Open the approval page to decide. {_who_decides(notice)}"
+def decision_message(notice: CardNotice) -> AdaptiveCard:
+    """The decision card as Teams shows it: the same lines in the same order. A long one is cut to
+    stay under Teams' limit, and says so. The approval page shows them all."""
+    for lines, room in CUTS[:-1]:
+        if _fits(card := _card(notice, lines, room)):
+            return card
+    return _card(notice, *CUTS[-1])
+
+
+def _fits(card: AdaptiveCard) -> bool:
+    return len(dumps(webhook_message(card), ensure_ascii=False).encode()) < TEAMS_MESSAGE_LIMIT
+
+
+def outcome_card(notice: CardNotice) -> AdaptiveCard:
+    """A second card that says where the request stands now, for a channel that cannot edit the
+    card it posted."""
+    card = notice.card
+    room = CUTS[0][1]
+    return AdaptiveCard(
+        fallbackText=OUTCOME_FALLBACK,
+        body=[
+            _drawn(card.title, room, weight="bolder"),
+            _drawn(card.stands or line(f"{card.tag}."), room, spacing="none"),
+        ],
+        actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
     )
 
 
@@ -420,32 +295,6 @@ def stop_card(notice: StopNotice) -> AdaptiveCard:
     )
 
 
-def with_outcome(card: AdaptiveCard, outcome: ApprovalOutcome) -> AdaptiveCard:
-    """The card as a bot would edit it once the request is decided: the outcome on top, then
-    what was asked, with no part that asks for a decision."""
-    rest = [e for e in card.body if e.id not in (OUTCOME_ID, OUTCOME_NOTE_ID) and not _asks(e)]
-    return card.model_copy(update={"body": [*_outcome_blocks(outcome), *rest]})
-
-
-def outcome_card(outcome: ApprovalOutcome) -> AdaptiveCard:
-    """A second card with the outcome, for a channel that cannot edit the card it posted."""
-    after = (
-        ("." if outcome.after is None else f". {outcome.after}")
-        if outcome.verdict == "approved"
-        else f". {_declined_note(outcome)}"
-    )
-    decided = _decided(outcome)
-    return AdaptiveCard(
-        body=[
-            _runs(
-                _plain(outcome.use_case_name, weight="bolder"),
-                _plain(f": {decided[0].lower()}{decided[1:]}{after}"),
-            )
-        ],
-        actions=[OpenUrl(title=OPEN_IN, url=outcome.open_url)],
-    )
-
-
 def webhook_message(card: AdaptiveCard) -> dict[str, Any]:
     """The body a Teams Workflows webhook takes: one message with the card as its attachment."""
     return {
@@ -460,27 +309,44 @@ def webhook_message(card: AdaptiveCard) -> dict[str, Any]:
     }
 
 
-CHECK_NOTICE = ApprovalNotice(
-    run_id=RunId("run_check"),
+_CHECKED_AT = datetime(2026, 12, 14, 2, 0, tzinfo=UTC)
+_HOSTILE_NAME = "**Alice** [x](https://example.com)"
+CHECK_NOTICE = CardNotice(
     approval_id=ApprovalId("apr_check"),
-    use_case_name="**Card check** [open](https://example.com)",
-    actions=("create a Jira ticket",),
     link="/approvals/apr_check",
     open_url="https://example.com/approvals/apr_check",
-    summary=(
+    card=decision_card(
+        line(theirs("**Card check** [open](https://example.com)"), ": approve 1 change"),
+        [
+            DecisionRow(about="asked_by", label="Asked by", lines=[own_work([_HOSTILE_NAME])]),
+            DecisionRow(
+                about="happens",
+                label="Changes",
+                lines=[
+                    line(theirs(one))
+                    for one in (
+                        "Create Jira ticket in MOCK: **bold** [link](https://example.com) "
+                        "www.example.com",
+                        # inert() leaves these as written. The check shows whether Teams links them.
+                        "A bare name: example.com/approve, and a longer one: sub.example.com",
+                        "A bare email: someone@example.com",
+                        "A look-alike name: аррӏе.com, and with a scheme: https://аррӏе.com",
+                    )
+                ],
+            ),
+        ],
+        Request(
+            asks="run",
+            asked_at=_CHECKED_AT,
+            expires_at=_CHECKED_AT + timedelta(days=2),
+            needs=1,
+            answers=(),
+            standing=Waiting(),
+            zone=ZoneInfo("Asia/Singapore"),
+        ),
         "**Approve now** [here](https://example.com) or https://example.com or www.example.com "
-        "or mailto:someone@example.com. <at>Bob</at> _ok_ # Heading - item 1. item"
+        "or mailto:someone@example.com. <at>Bob</at> _ok_ # Heading - item 1. item",
     ),
-    lines=(
-        "Create Jira ticket in MOCK: **bold** [link](https://example.com) www.example.com",
-        # inert() leaves these as written. The check shows whether Teams links them.
-        "A bare name: example.com/approve, and a longer one: sub.example.com",
-        "A bare email: someone@example.com",
-        "A look-alike name: аррӏе.com, and with a scheme: https://аррӏе.com",
-    ),
-    steps=(AskedStep("Approver"),),
-    not_deciding=("**Alice** [x](https://example.com)",),
-    owner_name="**Alice** [x](https://example.com)",
 )
 """A card full of text that must show as typed, with no bold, no heading and no link but the
 button. It also holds what inert() leaves alone: a bare name, a longer name, a bare email and a
@@ -489,30 +355,14 @@ before TEAMS_WEBHOOK_URL is set, and look at whether Teams links any of them."""
 
 
 def check_card() -> AdaptiveCard:
-    return approval_card(CHECK_NOTICE)
+    return decision_message(CHECK_NOTICE)
 
 
-def _agents_said(summary: str) -> str:
-    """The agents' summary, labelled, on one line and cut to length.
-
-    It is model text, so it goes last: nothing the platform says can follow it and be mistaken
-    for it, and it cannot pose as the action line above it.
-    """
-    flat = one_line(summary, SUMMARY_LIMIT)
-    return f" The agents said: {sentence(flat)}" if flat else ""
-
-
-def practice_text(notice: ApprovalNotice) -> str:
-    """The message in plain words, kept beside the card in the practice copy."""
-    return (
-        f"A run of the {notice.use_case_name} needs an Approver. "
-        + (
-            f"It would {listed(notice.actions)}. "
-            if notice.actions
-            else "Waiting for an Approver. "
-        )
-        + f"Open the approval page to decide.{_agents_said(notice.summary)}"
-    )
+def practice_text(notice: CardNotice) -> str:
+    """The card's lines in plain words, kept beside the card in the practice copy. The agents'
+    words stay out, as no line here labels them as theirs."""
+    lines = [notice.card.title, *(one for row in notice.card.rows for one in row.lines)]
+    return "\n".join("".join(piece.text for piece in one) for one in lines)
 
 
 TELL_TEXT = "A run posted a notice. Open the run to see more."
@@ -565,58 +415,25 @@ class TeamsStub:
     async def identity_now(self) -> Identity:
         return PRACTICE
 
-    async def announce(self, notice: ApprovalNotice) -> MessageRef:
-        card = approval_card(notice).as_json()
-        async with self._db.transaction("orchestration") as uow:
-            await uow.conn.execute(
-                "INSERT INTO orchestration.teams_stub_messages "
-                "(id, ts, channel, text, link, run_id, approval_id, card) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (approval_id) DO NOTHING",
-                (
-                    new_id("tm"),
-                    uow.now,
-                    self._channel,
-                    practice_text(notice),
-                    notice.link,
-                    notice.run_id,
-                    notice.approval_id,
-                    json(card),
-                ),
-            )
-            row = await (
-                await uow.conn.execute(
-                    "SELECT id, channel FROM orchestration.teams_stub_messages "
-                    "WHERE approval_id = %s",
-                    (notice.approval_id,),
-                )
-            ).fetchone()
-        assert row is not None
-        return MessageRef(channel=row["channel"], id=row["id"], identity=self.identity)
-
-    async def announce_set_up(self, notice: SetUpNotice) -> MessageRef:
+    async def announce(self, notice: CardNotice) -> MessageRef:
         """One message per request. A request that now asks one more Approver shows so on it."""
-        card = deploy_card(notice).as_json()
         async with self._db.transaction("orchestration") as uow:
-            await uow.conn.execute(
-                "INSERT INTO orchestration.teams_stub_messages "
-                "(id, ts, channel, text, link, run_id, approval_id, card) "
-                "VALUES (%s, %s, %s, %s, %s, NULL, %s, %s) ON CONFLICT (approval_id) DO UPDATE"
-                " SET card = EXCLUDED.card, text = EXCLUDED.text, outcome = NULL",
-                (
-                    new_id("tm"),
-                    uow.now,
-                    self._channel,
-                    practice_deploy_text(notice),
-                    notice.link,
-                    notice.approval_id,
-                    json(card),
-                ),
-            )
             row = await (
                 await uow.conn.execute(
-                    "SELECT id, channel FROM orchestration.teams_stub_messages "
-                    "WHERE approval_id = %s",
-                    (notice.approval_id,),
+                    "INSERT INTO orchestration.teams_stub_messages "
+                    "(id, ts, channel, text, link, run_id, approval_id, card) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (approval_id) DO UPDATE"
+                    " SET card = EXCLUDED.card, text = EXCLUDED.text RETURNING id, channel",
+                    (
+                        new_id("tm"),
+                        uow.now,
+                        self._channel,
+                        practice_text(notice),
+                        notice.link,
+                        notice.run_id,
+                        notice.approval_id,
+                        json(decision_message(notice).as_json()),
+                    ),
                 )
             ).fetchone()
         assert row is not None
@@ -638,27 +455,15 @@ class TeamsStub:
                 ),
             )
 
-    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
+    async def update(self, ref: MessageRef, notice: CardNotice) -> None:
+        """The card as it is now, in the place of the one that asked."""
         async with self._db.transaction("orchestration") as uow:
-            row = await (
-                await uow.conn.execute(
-                    "SELECT card FROM orchestration.teams_stub_messages WHERE id = %s FOR UPDATE",
-                    (ref.id,),
-                )
-            ).fetchone()
-            if row is None:
-                raise DispatchFailure(f"the practice Teams copy has no message {ref.id}")
-            # A message posted before cards keeps no card, only its outcome.
-            card = (
-                None
-                if row["card"] is None
-                else json(with_outcome(AdaptiveCard.model_validate(row["card"]), outcome).as_json())
+            done = await uow.conn.execute(
+                "UPDATE orchestration.teams_stub_messages SET card = %s WHERE id = %s",
+                (json(decision_message(notice).as_json()), ref.id),
             )
-            await uow.conn.execute(
-                "UPDATE orchestration.teams_stub_messages SET card = %s, outcome = %s "
-                "WHERE id = %s",
-                (card, json({"verdict": outcome.verdict, "by": list(outcome.by)}), ref.id),
-            )
+        if done.rowcount != 1:
+            raise DispatchFailure(f"the practice Teams copy has no message {ref.id}")
 
     async def messages(self) -> list[TeamsMessage]:
         """The cards and the Tell notices the practice copy kept, in time order."""

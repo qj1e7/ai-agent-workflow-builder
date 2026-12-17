@@ -521,9 +521,7 @@ class PlannerApprovals:
     def owns(self, drafted_id: str) -> bool:
         return drafted_id.startswith(OURS)
 
-    async def approval(
-        self, state: SetUpState, viewer: Principal, reworded: bool
-    ) -> SideApproval | None:
+    async def approval(self, state: SetUpState, reworded: bool) -> SideApproval | None:
         async with self._db.connection("builder") as conn:
             layout = await _layout(conn, state.request.drafted_id, deleted_too=True)
         if layout is None:

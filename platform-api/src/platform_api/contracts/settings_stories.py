@@ -254,7 +254,7 @@ def connections_view() -> ConnectionsView:
                 problem="Confluence is not connected.",
                 key_ends_in=None,
                 expires_at=None,
-                fix="Ask whoever set up the platform to connect Confluence.",
+                fix="An Admin can add one your company hosts under Settings, Systems.",
             ),
             ConnectionOut(
                 id="model",
@@ -351,11 +351,13 @@ def system_row(
     state: KeyState = "working",
     state_words: str | None = None,
     updated: Principal | None = None,
+    account_name: str | None = None,
 ) -> SystemRow:
     return SystemRow(
         CATALOGUE[system],
         address=address,
         account=account,
+        account_name=account_name,
         from_settings=from_settings,
         state=state,
         state_words=state_words,
@@ -380,6 +382,13 @@ JIRA_ROW = system_row(
 ZENDESK_ROW = system_row("zendesk", "https://codesparks.zendesk.com", "ops@codesparks.example")
 PAGERDUTY_ROW = system_row(
     "pagerduty", "https://api.pagerduty.com", state_words=OWN_TESTS["pagerduty"].worked
+)
+CONFLUENCE_ROW = system_row(
+    "confluence",
+    "https://wiki.codesparks.example",
+    "8a7f808a5c1d2e3f015c1d2e4a5b0001",
+    account_name="Workflow reader",
+    state_words=OWN_TESTS["confluence"].worked,
 )
 ADDED = (
     JIRA_ROW,
@@ -513,11 +522,15 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/systems.carol.json": systems_view(CAROL),
         "settings/system.form.zendesk.json": form_out(system_form("zendesk")),
         "settings/system.form.postgres.json": form_out(system_form("postgres")),
+        "settings/system.form.confluence.json": form_out(system_form("confluence")),
         "settings/system.form.pagerduty.json": form_out(system_form("pagerduty")),
         "settings/system.in.json": SystemIn(
             fields={"subdomain": "codesparks", "email": "ops@codesparks.example", "apiToken": "…"}
         ),
         "settings/system.saved.json": SystemSavedOut(system=system_out(ZENDESK_ROW), test="passed"),
+        "settings/system.saved.confluence.json": SystemSavedOut(
+            system=system_out(CONFLUENCE_ROW), test="passed"
+        ),
         "settings/system.saved.not_available.json": SystemSavedOut(
             system=system_out(
                 system_row("airtable", "https://api.airtable.com", state="not_tested")
