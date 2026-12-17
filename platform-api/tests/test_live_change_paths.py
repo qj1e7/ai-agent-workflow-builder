@@ -6,7 +6,8 @@ or not, whatever object it is read from (mentions.py): one that changes a workfl
 platform's n8n, which version of it is live, where it sits, the keys there, or who has an account
 there, or that starts a run there. Only an object on NOT_N8N, which reaches no n8n, and a value on
 VALUES are left out. The helpers in in_n8n.py that wrap the writes count too, and any other
-wrapper must have the name of a write. A new mention fails this test until it is classified here,
+wrapper must be a method with the name of a write. Every method of the n8n clients is named as a
+write, a read or left out. A new mention fails this test until it is classified here,
 so a change to a live workflow never reaches the platform's n8n without a decision. The n8n
 clients, and every raw HTTP client, are held to where they are built, so no other way into n8n can
 be added unseen.
@@ -41,8 +42,89 @@ WRITES: Final = frozenset(
         "retry",
         "run_by_hand",
         "create_credential",
+        "create_header_credential",
+        "invite",
     }
 )
+READS: Final = frozenset(
+    {
+        "as_held",
+        "as_run",
+        "carrying",
+        "close",
+        "credential",
+        "credential_fields",
+        "credential_types",
+        "credentials",
+        "credentials_named",
+        "draft",
+        "ended",
+        "ended_well",
+        "error_workflow_id",
+        "execution",
+        "execution_as_held",
+        "executions",
+        "failure",
+        "history",
+        "holds",
+        "home_project",
+        "in_place",
+        "kept",
+        "landed",
+        "look",
+        "n8n_version",
+        "node_types",
+        "own_workflow_ids",
+        "personal_project",
+        "personal_spaces",
+        "platform_project",
+        "platform_user",
+        "platform_workflows",
+        "project",
+        "projects",
+        "publication_status",
+        "publish_timeline",
+        "published",
+        "ran",
+        "read_back",
+        "read_kept_from",
+        "reads",
+        "recorded_error_workflow_id",
+        "settings",
+        "started_by",
+        "test_credential",
+        "timeline",
+        "user",
+        "version",
+        "wait_healthy",
+        "wait_published",
+        "workflow",
+        "workflows_in",
+        "workflows_named",
+    }
+)
+"""What the n8n clients do that changes nothing in n8n."""
+LEFT_OUT: Final[dict[str, frozenset[str]]] = {
+    "stops or removes, and changes no document": frozenset(
+        {
+            "archive",
+            "delete",
+            "delete_archived",
+            "delete_credential",
+            "delete_execution",
+            "delete_workflow",
+            "go_off",
+            "remove",
+            "remove_for_good",
+            "stop",
+            "unpublish",
+        }
+    ),
+    "the platform's own sign-in to n8n": frozenset(
+        {"ensure_owner", "fresh_api_key", "remove_api_keys"}
+    ),
+}
+"""What else the n8n clients change that PATHS doesn't list, with why."""
 NOT_N8N: Final[dict[tuple[str, str], str]] = {
     ("builder/moves.py", "self"): "its own method, whose calls to n8n are scanned where it makes "
     "them",
@@ -72,35 +154,47 @@ NOT_N8N: Final[dict[tuple[str, str], str]] = {
     ("builder/team_defaults_http.py", "defaults"): "the team's defaults in PostgreSQL (DG14)",
 }
 """Objects that reach no n8n, by module and the last name of the receiver, with why."""
-VALUES: Final[dict[str, frozenset[str]]] = {
-    # What a version changed, or the change a setting, a person or a practice ticket is asked for.
-    "change": frozenset(
-        {
-            "version",
-            "shown",
-            "ready",
-            "versions[0]",
-            "target",
-            "newest",
-            "_version_of(row)",
-            "confirmation",
-            "waiting",
-            "line",
-            "body",
-            "self",
-        }
-    ),
+VALUES: Final[dict[tuple[str, str], str]] = {
+    # What a version changed.
+    ("builder/drafted_workflows.py", "shown"): "change",
+    ("builder/drafted_workflows.py", "version"): "change",
+    ("builder/fixes.py", "ready"): "change",
+    ("builder/service.py", "versions[0]"): "change",
+    ("builder/versions.py", "_version_of(row)"): "change",
+    ("builder/versions.py", "newest"): "change",
+    ("builder/versions.py", "target"): "change",
+    ("builder/versions.py", "version"): "change",
+    # The change to a setting, a risk label, a person or a practice ticket.
+    ("orchestration/approval_control.py", "confirmation"): "change",
+    ("orchestration/confirmations.py", "confirmation"): "change",
+    ("orchestration/confirmations.py", "self"): "change",
+    ("orchestration/model_settings.py", "waiting"): "change",
+    ("orchestration/node_risks.py", "self"): "change",
+    ("orchestration/people_http.py", "line"): "change",
+    ("practice_jira/http.py", "body"): "change",
     # Which write a step makes.
-    "write": frozenset({"s", "step", "admitted"}),
+    ("builder/drafted_workflows.py", "s"): "write",
+    ("builder/n8n_draft.py", "step"): "write",
+    ("builder/planner_deploys.py", "s"): "write",
+    ("builder/service.py", "step"): "write",
+    ("contracts/drafted_stories.py", "step"): "write",
+    ("contracts/lifecycle_stories.py", "step"): "write",
+    ("orchestration/n8n_call_service.py", "admitted"): "write",
     # Whether a stopped run can be retried, or which start is a retry.
-    "retry": frozenset({"stop", "detail", "self", "run", "start", "page"}),
-    # The version a draft puts back.
-    "put_back": frozenset({"draft"}),
-    # The move a version's record names.
-    "move": frozenset({"recorded"}),
+    ("builder/home.py", "stop"): "retry",
+    ("orchestration/http.py", "detail"): "retry",
+    ("orchestration/person_runs.py", "run"): "retry",
+    ("orchestration/person_runs.py", "self"): "retry",
+    ("orchestration/run_gist.py", "detail"): "retry",
+    ("orchestration/service.py", "detail"): "retry",
+    ("orchestration/service.py", "start"): "retry",
+    ("orchestration/stop_cards.py", "page"): "retry",
+    # The version a draft puts back, and the move a version's record names.
+    ("builder/drafts.py", "draft"): "put_back",
+    ("builder/service.py", "recorded"): "move",
 }
-"""Records with a field that has the name of a write, by the last name of the receiver. The field
-is read and never called: a call on one of them still counts."""
+"""Records with a field that has the name of a write, by module and the last name of the receiver,
+and the field. It is read and never called: a call on one of them still counts."""
 HELPERS: Final = frozenset({"write_in_n8n", "put_back"})
 NOT_THE_PLATFORMS: Final = frozenset(
     {
@@ -271,7 +365,7 @@ def writes_in(code: list[Parsed]) -> list[Mention]:
         for parsed in code
         for m in mentions(parsed, WRITES | HELPERS, HELPERS)
         if (m.module, m.receiver) not in NOT_N8N
-        and (m.called or m.receiver not in VALUES.get(m.name, ()))
+        and (m.called or VALUES.get((m.module, m.receiver or "")) != m.name)
     ]
 
 
@@ -287,8 +381,26 @@ def test_every_write_to_the_platform_s_n8n_is_classified():
 
 def test_a_function_that_wraps_a_write_has_the_name_of_one():
     code = list(modules())
-    assert hidden_wrappers(code, writes_in(code), WRITES | HELPERS) == set(), (
-        "nothing scans its callers: give it the name of the write it wraps"
+    assert hidden_wrappers(code, writes_in(code), WRITES | HELPERS, HELPERS) == set(), (
+        "nothing scans its callers: give a method the name of the write it wraps, and add a plain "
+        "function to HELPERS"
+    )
+
+
+def unnamed_in(client: ast.Module) -> set[str]:
+    named = WRITES | READS | frozenset().union(*LEFT_OUT.values())
+    methods = [f for c in client.body if isinstance(c, ast.ClassDef) for f in c.body]
+    functions = [f for f in client.body if isinstance(f, ast.AsyncFunctionDef)]
+    return {
+        f.name
+        for f in [*methods, *functions]
+        if isinstance(f, ast.FunctionDef | ast.AsyncFunctionDef) and not f.name.startswith("_")
+    } - named
+
+
+def test_every_method_of_the_n8n_clients_is_named_as_a_write_or_a_read():
+    assert unnamed_in(dict(modules())["orchestration/n8n.py"]) == set(), (
+        "a new method on an n8n client: put it on WRITES if it changes n8n, or on READS"
     )
 
 
@@ -299,9 +411,10 @@ def test_each_object_and_value_left_out_is_still_there():
         if parsed[0] not in NOT_THE_PLATFORMS
         for m in mentions(parsed, WRITES | HELPERS, HELPERS)
     }
-    assert NOT_N8N.keys() - {(m.module, m.receiver) for m in used} == set()
-    values = {(name, receiver) for name, receivers in VALUES.items() for receiver in receivers}
-    assert values - {(m.name, m.receiver) for m in used if not m.called} == set()
+    gone = "nothing has it any more: take it off the list"
+    assert NOT_N8N.keys() - {(m.module, m.receiver) for m in used} == set(), gone
+    read = {((m.module, m.receiver), m.name) for m in used if not m.called}
+    assert VALUES.items() - read == set(), gone
 
 
 def test_a_change_or_a_fix_reaches_the_builder_only_through_its_deploy_s_steps():

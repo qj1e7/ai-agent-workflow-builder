@@ -50,6 +50,7 @@ class Mention:
     passes_on: bool
     """A call made only from what the function around it was given: that function is the maker
     under another name."""
+    in_method: bool
 
     @property
     def place(self) -> tuple[str, str, str]:
@@ -71,19 +72,25 @@ def mentions(
     found: list[Mention] = []
 
     def visit(
-        node: ast.AST, inside: tuple[str, ...], scope: ast.AST, call: ast.Call | None
+        node: ast.AST,
+        inside: tuple[str, ...],
+        scope: ast.AST,
+        in_method: bool,
+        call: ast.Call | None,
     ) -> None:
         def add(name: str, receiver: ast.expr | None = None) -> None:
             last = None if receiver is None else ast.unparse(receiver).split(".")[-1]
             passes_on = call is not None and _only_its_own(call, scope)
             where = ".".join(inside)
             text = ast.unparse(node)
-            found.append(Mention(module, where, name, last, text, call is not None, passes_on))
+            called = call is not None
+            found.append(Mention(module, where, name, last, text, called, passes_on, in_method))
 
         skipped = {"annotation", "returns"}
         match node:
             case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
                 inside = (*inside, node.name)
+                in_method = isinstance(scope, ast.ClassDef)
                 scope = node
             case ast.Attribute(value=value, attr=name, ctx=ast.Load()) if name in attributes:
                 add(name, value)
@@ -112,9 +119,9 @@ def mentions(
             calling = node if isinstance(node, ast.Call) and field == "func" else None
             for child in value if isinstance(value, list) else [value]:
                 if isinstance(child, ast.AST):
-                    visit(child, inside, scope, calling)
+                    visit(child, inside, scope, in_method, calling)
 
-    visit(tree, (), tree, None)
+    visit(tree, (), tree, False, None)
     return found
 
 
@@ -132,16 +139,21 @@ def _only_its_own(call: ast.Call, scope: ast.AST) -> bool:
 
 
 def hidden_wrappers(
-    code: list[Parsed], makers: list[Mention], watched: Collection[str]
+    code: list[Parsed],
+    makers: list[Mention],
+    attributes: Collection[str],
+    bare: Collection[str],
 ) -> set[str]:
-    """Each function that only passes what it was given to a maker, under a name not `watched`,
-    and that something other than its own object uses. Its callers make what the maker makes,
-    unseen: give it the maker's name, as `_Held.create_credential` has. Only its own module can
-    reach one whose name starts with an underscore, which pyright holds everywhere."""
+    """Each function that only passes what it was given to a maker, that the scan of `attributes`
+    and `bare` doesn't see by its own name, and that something other than its own object uses. Its
+    callers make what the maker makes, unseen. A method is seen when its name is in `attributes`,
+    and a plain function, which is called by its bare name, only when it is in `bare`. Only its
+    own module can reach one whose name starts with an underscore, which pyright holds
+    everywhere."""
     found: set[str] = set()
     for maker in makers:
         name = maker.inside.split(".")[-1]
-        if not maker.passes_on or name in watched:
+        if not maker.passes_on or name in (attributes if maker.in_method else bare):
             continue
         near = [p for p in code if p[0] == maker.module or not name.startswith("_")]
         if any(use.receiver != "self" for p in near for use in mentions(p, {name}, {name})):

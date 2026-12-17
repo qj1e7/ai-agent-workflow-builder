@@ -132,7 +132,7 @@ def test_the_only_credential_the_platform_makes_in_the_sandbox_is_a_mock_key():
     assert makes_a_credential(code) == set(MAKES_A_CREDENTIAL), (
         "a new place makes a credential: say where it goes"
     )
-    assert hidden_wrappers(code, _makers(code), CREDENTIAL_MAKERS) == set(), (
+    assert hidden_wrappers(code, _makers(code), CREDENTIAL_MAKERS, CREDENTIAL_MAKERS) == set(), (
         "nothing scans its callers: give it the name of the maker it wraps"
     )
     gateway = (PACKAGE / "orchestration" / "simulation_gateway.py").read_text(encoding="utf-8")

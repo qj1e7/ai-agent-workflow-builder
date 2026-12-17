@@ -14,6 +14,7 @@ from tests.test_live_change_paths import (
     builds_http_clients,
     builds_n8n_clients,
     platform_writes,
+    unnamed_in,
     writes_in,
 )
 
@@ -86,10 +87,11 @@ def test_a_use_that_is_not_a_call_is_never_the_listed_call():
         "def hidden(n8n): return in_n8n.write_in_n8n(n8n)",
         "def hidden(n8n): return n8n.change",
         "def hidden(moves): return moves.move('id')",
+        "def hidden(version): return version.change",
     ],
 )
 def test_a_roundabout_use_of_a_write_is_on_the_live_change_list(source: str):
-    """The last takes a name that NOT_N8N leaves out in another module."""
+    """The last two take a name that NOT_N8N or VALUES leaves out in another module."""
     assert len(platform_writes([made_up(source)])) == 1
 
 
@@ -107,16 +109,45 @@ WRAPPER = """
 def test_a_wrapper_under_another_name_is_found(name: str):
     code = [made_up(WRAPPER.format(name=name))]
     makers = [m for parsed in code for m in mentions(parsed, CREDENTIAL_MAKERS)]
-    assert hidden_wrappers(code, makers, CREDENTIAL_MAKERS) == {f"made_up.py:Held.{name}"}
+    assert hidden_wrappers(code, makers, CREDENTIAL_MAKERS, CREDENTIAL_MAKERS) == {
+        f"made_up.py:Held.{name}"
+    }
 
 
 def test_a_wrapper_with_the_maker_s_name_has_its_callers_listed():
     code = [made_up(WRAPPER.format(name="create_credential"))]
-    assert hidden_wrappers(code, writes_in(code), WRITES | HELPERS) == set()
+    assert hidden_wrappers(code, writes_in(code), WRITES | HELPERS, HELPERS) == set()
     assert makes_a_credential(code) == {
         "made_up.py:Held.create_credential",
         "made_up.py:hidden",
     }
+
+
+def test_a_plain_function_with_a_write_s_name_still_hides_its_callers():
+    """Its callers use its bare name, which the scan looks for only when it is in HELPERS."""
+    code = [
+        made_up(
+            """
+            async def publish(n8n, workflow_id): await n8n.go_live(workflow_id)
+            async def hidden(n8n): await publish(n8n, "id")
+            """
+        )
+    ]
+    assert hidden_wrappers(code, writes_in(code), WRITES | HELPERS, HELPERS) == {
+        "made_up.py:publish"
+    }
+
+
+def test_a_new_method_on_an_n8n_client_is_found():
+    client = made_up(
+        """
+        class N8nApi:
+            async def workflow(self): ...
+            async def overwrite(self): ...
+        async def overwrite_all(api): ...
+        """
+    )
+    assert unnamed_in(client[1]) == {"overwrite", "overwrite_all"}
 
 
 @pytest.mark.parametrize(
