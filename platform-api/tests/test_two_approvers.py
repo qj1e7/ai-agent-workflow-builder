@@ -2,7 +2,9 @@
 (ADR 0070, sections 3 and 4). Carol makes and sends each draft here, so only Alice and Bob could
 approve it."""
 
-from datetime import timedelta
+import re
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -15,10 +17,11 @@ from platform_api.builder.deploys import (
     how_live,
 )
 from platform_api.db import json
+from platform_api.decision_card import moment
 from platform_api.orchestration import Reason, Risk, WorkflowPlan
-from platform_api.shared import ApprovalId
+from platform_api.shared import TEAM_TIME_ZONE, ApprovalId
 from tests.conftest import PostgresUrls
-from tests.support import BOB, NOW
+from tests.support import BOB, NOW, card_lines, line_text
 from tests.test_deploys import record, turned_off
 from tests.test_drafted_layout import block, release_check, wire
 from tests.test_drafted_workflows import Lab, drafted, lab
@@ -95,6 +98,72 @@ async def test_a_version_that_deletes_goes_live_only_after_two_different_approve
 
     done = await record(lab, view["drafted_id"])
     assert (done.state, done.approvers, done.approved_by) == ("on", ("bob", "alice"), "alice")
+
+
+async def test_the_card_says_where_a_request_for_two_stands_and_keeps_its_lines(lab: Lab):
+    view = await sent(lab, deletes())
+    approval = await approval_of(lab, view)
+
+    async def page() -> dict[str, Any]:
+        shown = await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval}")
+        assert shown.status_code == 200, shown.text
+        return shown.json()
+
+    def timeless(said: Sequence[Mapping[str, str]]) -> str:
+        return re.sub(r"(at|on \w+ \d+ \w+ at) \d\d:\d\d", "then", line_text(said))
+
+    asked = await page()
+    sent_at = datetime.fromisoformat(asked["approval"]["sent_at"])
+    assert line_text(asked["card"]["title"]) == "Deploy to live: Release check"
+    assert card_lines(asked, "asked_by") == [
+        f"Carol asked on {moment(sent_at, TEAM_TIME_ZONE)}.",
+        "It is Carol’s workflow.",
+        "Carol can’t decide, because it is their own work.",
+    ]
+    jira = "Jira, for approved changes: https://jira.example.test as bot@example.test."
+    assert jira in card_lines(asked, "happens"), "from the deploy record, as ADR 0061 asks"
+    assert card_lines(asked, "risk")[:2] == ["High risk.", f"“{REMOVES}” deletes something."]
+    assert (asked["card"]["state"], asked["card"]["stands"]) == ("waiting", [])
+
+    assert (await lab.approve(approval, "bob")).status_code == 201
+    one = await page()
+    assert timeless(one["card"]["stands"]) == (
+        "Bob approved it first, then. It needs a second Approver."
+    )
+    assert one["card"]["rows"] == asked["card"]["rows"], (
+        "the first yes is said once, where it stands"
+    )
+    assert one["digest"] == asked["digest"]
+
+    assert (await lab.approve(approval, "alice")).status_code == 201
+    await lab.work()
+    done = await page()
+    assert done["card"]["state"] == "approved"
+    assert timeless(done["card"]["stands"]) == (
+        "Approved by Bob then, then by Alice then."
+        " Deployed to live. The check passed, so it’s live."
+    )
+    kept = [row for row in done["card"]["rows"] if row["about"] != "until"]
+    assert kept == [row for row in asked["card"]["rows"] if row["about"] != "until"]
+
+
+async def test_the_card_of_a_request_whose_yes_cant_count_never_says_it_waits(
+    lab: Lab, postgres: PostgresUrls
+):
+    view = await sent(lab, deletes())
+    approval = await approval_of(lab, view)
+    assert (await lab.approve(approval, "bob")).status_code == 201
+    with psycopg.connect(postgres.owner) as conn:
+        conn.execute('UPDATE orchestration.setup_requests SET parties = \'["bob", "carol"]\'')
+
+    shown = await lab.call("alice", "GET", f"/api/v1/deploy-approvals/{approval}")
+
+    card = shown.json()["card"]
+    assert (card["state"], card["tag"]) == ("invalid", "Can’t be approved")
+    assert line_text(card["stands"]) == (
+        "It can’t be approved. Someone answered it who can’t decide, because it is their own"
+        " work. Ask a maintainer."
+    )
 
 
 async def test_any_other_version_still_needs_one(lab: Lab):

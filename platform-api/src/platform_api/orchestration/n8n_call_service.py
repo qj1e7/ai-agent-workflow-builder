@@ -488,6 +488,11 @@ class NodeCalls:
         """How many sweeps in a row could not link each start's execution, by its nonce."""
         self._live: RunStartChecks | None = None
 
+    @property
+    def can_write(self) -> bool:
+        """Whether there is a write gateway, without which no change is ever made."""
+        return self._gateway is not None
+
     def check_writes_with(self, live: RunStartChecks) -> None:
         """The live check at a run's first call (ADR 0067, section 5), bound once the use case
         builder's deploy records are built (wiring.py). Without it, no first call asks."""
@@ -1902,16 +1907,7 @@ class NodeCalls:
             await self._watch.record_review(uow, record, Reviewed((), tickets), proposal)
         record = await self._commit(uow, record, moved)
         if isinstance(moved.state, AwaitingApproval) and request is not None:
-            await enqueue_announcement(
-                uow,
-                self._store,
-                record,
-                request,
-                proposal,
-                moved.state.summary,
-                self._sites,
-                asked,
-            )
+            await enqueue_announcement(uow, self._store, record.run_id, request.id)
         return result
 
     async def _count(

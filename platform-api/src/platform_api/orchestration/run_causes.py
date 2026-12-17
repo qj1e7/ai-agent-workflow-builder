@@ -36,6 +36,7 @@ from platform_api.orchestration.agents import (
 )
 from platform_api.orchestration.n8n_run_view import RunInN8n
 from platform_api.orchestration.service import ActiveModel
+from platform_api.request_cause import outside_call
 from platform_api.shared import RunId
 
 log = logging.getLogger(__name__)
@@ -87,7 +88,8 @@ class RunCauses:
         if asking is None:
             asking = asyncio.create_task(self._ask_once(key, asked, self._clock() + asked.seconds))
             self._asking[key] = asking
-        return await asyncio.shield(asking)
+        with outside_call():
+            return await asyncio.shield(asking)
 
     async def _ask_once(
         self, key: StopKey, asked: AskedCause, deadline: float

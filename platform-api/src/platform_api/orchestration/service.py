@@ -9,6 +9,7 @@ from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork
+from platform_api.decision_card import DecisionCard, GateAnswer
 from platform_api.monitoring import (
     PLATFORM,
     SAFETY_CHECKER,
@@ -71,16 +72,14 @@ from platform_api.orchestration.dispatch import (
     RETRY_POLICY,
     WAKE_POLICY,
     ApprovalChannel,
-    ApprovalNotice,
-    ApprovalOutcome,
     AskedStep,
+    CardNotice,
     Delivered,
     DispatchFailure,
     DispatchRefused,
     Gone,
     HeldWait,
     MessageRef,
-    OutcomeVerdict,
     RetryPolicy,
     WakeDecision,
     WakeLanding,
@@ -96,7 +95,6 @@ from platform_api.orchestration.n8n_calls import (
     Asked,
     FromTheStop,
     FromTheTrigger,
-    GuardedStep,
     RetryFrom,
     StartKind,
     unless_uncounted,
@@ -127,6 +125,7 @@ from platform_api.orchestration.questions import (
     requester_of,
     save_answer,
 )
+from platform_api.orchestration.run_decision import RunAsked, run_card
 from platform_api.orchestration.run_gist import RunGist, gist_of
 from platform_api.orchestration.runs import (
     PLANNER,
@@ -203,7 +202,6 @@ from platform_api.orchestration.write_actions import (
     OnTheSharedEngine,
     Proposal,
     ProposedIntent,
-    Sites,
     UnboundIntent,
     WriteGateway,
     WritingRun,
@@ -213,7 +211,6 @@ from platform_api.orchestration.write_actions import (
     describe,
     describe_at,
     digest,
-    intents,
     site_name,
 )
 from platform_api.shared import (
@@ -355,10 +352,34 @@ class ApprovalDetail:
     """Where each action writes, as people read it, in the order of the proposal's actions."""
     questions: tuple[Question, ...]
     requester: UserId
-    post: Post | None = None
-    asked: Asked = Asked()
+    post: Post | None
+    asked: Asked
     """What an Ask an Approver step showed beside the proposal: the steps it guards, and what
     the run brought to it (DG-ASK)."""
+    card: DecisionCard
+
+
+@dataclass(frozen=True)
+class AskedOnRecord:
+    """A run's request with all its decision card is made from, read at one moment."""
+
+    request: ApprovalRequest
+    proposal: Proposal
+    record: RunRecord
+    decisions: tuple[Decision, ...]
+    asked: Asked
+    names: Mapping[UserId, str]
+
+    @property
+    def found(self) -> str:
+        """What the agents wrote, while the request waits."""
+        match self.record.state:
+            case AwaitingApproval(approval_id=waiting, summary=summary) if (
+                waiting == self.request.id
+            ):
+                return summary
+            case _:
+                return ""
 
 
 @dataclass(frozen=True)
@@ -513,16 +534,16 @@ async def _through_channel[T](call: Awaitable[T]) -> T:
         raise DispatchFailure(f"the Teams adapter failed ({type(error).__name__})") from None
 
 
-def _asked_steps(request: ApprovalRequest, names: Mapping[UserId, str]) -> list[dict[str, Any]]:
-    steps: list[dict[str, Any]] = []
+def _asked_steps(request: ApprovalRequest, names: Mapping[UserId, str]) -> tuple[AskedStep, ...]:
+    steps: list[AskedStep] = []
     for step in request.policy.steps:
         match step.eligible:
             case approvals.AnyApprover():
                 who: list[str] = []
             case approvals.OneOf(users):
                 who = sorted({names[u] for u in users})
-        steps.append({"label": step.label, "who": who})
-    return steps
+        steps.append(AskedStep(step.label, tuple(who)))
+    return tuple(steps)
 
 
 def _notice_people(request: ApprovalRequest) -> set[UserId]:
@@ -571,53 +592,11 @@ def request_for(
     )
 
 
-NOTHING_ASKED = Asked()
-READ_SHOWN = 3
-"""The items a Teams card shows of what the run read. The approval page shows them all."""
-
-
-def guard_line(step: GuardedStep) -> str:
-    """One step an Ask an Approver step guards, as the card and the page say it."""
-    return f"“{step.block}”: {step.words}"
-
-
 async def enqueue_announcement(
-    uow: UnitOfWork,
-    store: Store,
-    record: RunRecord,
-    request: ApprovalRequest,
-    proposal: Proposal,
-    summary: str,
-    sites: Sites,
-    asked: Asked = NOTHING_ASKED,
+    uow: UnitOfWork, store: Store, run_id: RunId, approval_id: ApprovalId
 ) -> None:
-    """The Teams card that asks for a yes, sent by the tick, with the steps an Ask an Approver
-    step guards and the first few items the run brought to it."""
-    names = await store.names(uow, _notice_people(request))
-    link = approval_link(request.id)
-    await store.enqueue(
-        uow,
-        record.run_id,
-        ANNOUNCE,
-        {
-            "run_id": record.run_id,
-            "approval_id": request.id,
-            "use_case_name": record.spec.use_case_name,
-            "actions": list(intents(proposal.actions)),
-            "link": link,
-            "summary": summary,
-            "lines": [describe_at(a, sites).line for a in proposal.actions],
-            "digest": request.digest,
-            "steps": _asked_steps(request, names),
-            "not_deciding": sorted({names[p] for p in request.parties}),
-            "owner_name": names[record.spec.owner],
-            "guards": [guard_line(g) for g in asked.guards],
-            "read": list(asked.item_lines[:READ_SHOWN]),
-            "read_count": len(asked.items),
-            "counted": "" if asked.counted is None else asked.counted.why,
-        },
-        uow.now,
-    )
+    """The Teams card that asks for a yes. The tick draws it when it sends it."""
+    await store.enqueue(uow, run_id, ANNOUNCE, {"approval_id": approval_id}, uow.now)
 
 
 ENDED_STEPS: Mapping[Ended, ApprovalStepStatus] = {
@@ -1124,9 +1103,7 @@ class Orchestrator:
             link = approval_link(request.id)
             moved = proposed.open_approval(request.id, steps_view(request, ()), link)
             record = await self._commit(uow, record, moved)
-            await enqueue_announcement(
-                uow, self._store, record, request, proposal, proposed.summary, self._gateway.sites
-            )
+            await enqueue_announcement(uow, self._store, run_id, request.id)
         self.nudge()
         return StepReply(False, "approval_opened", f"Approval {request.id} opened")
 
@@ -1199,34 +1176,76 @@ class Orchestrator:
         self, approval_id: ApprovalId, principal: Principal
     ) -> ApprovalDetail | None:
         async with self._db.transaction("orchestration") as uow:
-            request = await self._store.load_approval(uow, approval_id)
-            if request is None:
+            on_record = await self._asked_on_record(uow, approval_id)
+            if on_record is None:
                 return None
-            proposal = await self._store.load_proposal(uow, request.proposal_id)
-            record = await self._store.load_run(uow, request.run_id)
-            assert proposal is not None and record is not None
-            decisions = await self._store.load_decisions(uow, approval_id)
             asked = await load_questions_for(uow, [approval_id])
             post = await self._posts(uow, [approval_id])
-            step = await self._store.load_asked(uow, approval_id)
-        match record.state:
-            case AwaitingApproval(approval_id=waiting, summary=summary) if waiting == approval_id:
-                found = summary
-            case _:
-                found = ""
+        request, proposal, record = on_record.request, on_record.proposal, on_record.record
+        decisions, sites = on_record.decisions, self._gateway.sites
         return ApprovalDetail(
             request,
             proposal,
             decisions,
             approvals.why_not(request, decisions, principal),
             record,
-            found,
+            on_record.found,
             unread_in(record.state),
-            tuple(site_name(action, self._gateway.sites) for action in proposal.actions),
+            tuple(site_name(action, sites) for action in proposal.actions),
             asked.get(approval_id, ()),
             requester_of(record.spec, record.started_by),
             post.get(approval_id),
-            step,
+            on_record.asked,
+            self._card(on_record),
+        )
+
+    async def _asked_on_record(
+        self, uow: UnitOfWork, approval_id: ApprovalId
+    ) -> AskedOnRecord | None:
+        request = await self._store.load_approval(uow, approval_id)
+        if request is None:
+            return None
+        proposal = await self._store.load_proposal(uow, request.proposal_id)
+        record = await self._store.load_run(uow, request.run_id)
+        assert proposal is not None and record is not None
+        decisions = await self._store.load_decisions(uow, approval_id)
+        asked = await self._store.load_asked(uow, approval_id)
+        people = {
+            *_notice_people(request),
+            record.started_by,
+            record.spec.owner,
+            *(d.by for d in decisions),
+        }
+        names = await self._store.names(uow, people)
+        return AskedOnRecord(request, proposal, record, decisions, asked, names)
+
+    def _card(self, on_record: AskedOnRecord, kept: bool = False) -> DecisionCard:
+        request, record, names = on_record.request, on_record.record, on_record.names
+        scheduled = record.spec.trigger == "schedule"
+        return run_card(
+            RunAsked(
+                name=record.spec.use_case_name,
+                whose=names[record.spec.owner],
+                started_by=None if scheduled else names[record.started_by],
+                started_at=record.started_at,
+                parties=tuple(sorted({names[p] for p in request.parties})),
+                changes=tuple(
+                    describe_at(a, self._gateway.sites).line for a in on_record.proposal.actions
+                ),
+                asked=on_record.asked,
+                not_checked=unread_in(record.state),
+                found=on_record.found,
+                steps=_asked_steps(request, names),
+                answers=tuple(
+                    GateAnswer(names[d.by], d.verdict is Verdict.APPROVE, d.at, d.reason)
+                    for d in on_record.decisions
+                ),
+                expires_at=request.expires_at,
+                status=approval_status(request, on_record.decisions),
+                run=record.state,
+                zone=self._time_zone,
+                kept=kept,
+            )
         )
 
     async def decide(
@@ -1324,7 +1343,7 @@ class Orchestrator:
             await self._activity.append(uow, record.run_id, [decided])
             return Decided(status, decision, False)
         if isinstance(status, Approved | Declined):
-            await self._enqueue_outcome(uow, record, request, all_decisions, status, principal)
+            await self._show_outcome(uow, record.run_id, request.id)
         held = await self._store.held_wait(uow, request.id)
         wake = wake_decision(request, all_decisions)
         if held is not None and wake is not None:
@@ -1937,27 +1956,8 @@ class Orchestrator:
         return f"{self._public_base_url}{approval_link(approval_id)}"
 
     async def _dispatch_announcement(self, row: OutboxRow) -> None:
-        payload = row.payload
-        approval_id = ApprovalId(payload["approval_id"])
-        # A notice queued before a field was added has none of it.
-        notice = ApprovalNotice(
-            run_id=RunId(payload["run_id"]),
-            approval_id=approval_id,
-            use_case_name=payload["use_case_name"],
-            actions=tuple(payload["actions"]),
-            link=payload["link"],
-            open_url=self.approval_url(approval_id),
-            summary=payload.get("summary", ""),
-            lines=tuple(payload.get("lines", ())),
-            digest=payload.get("digest", ""),
-            steps=tuple(AskedStep(s["label"], tuple(s["who"])) for s in payload.get("steps", ())),
-            not_deciding=tuple(payload.get("not_deciding", ())),
-            owner_name=payload.get("owner_name", ""),
-            guards=tuple(payload.get("guards", ())),
-            read=tuple(payload.get("read", ())),
-            read_count=payload.get("read_count", 0),
-            counted=payload.get("counted", ""),
-        )
+        approval_id = ApprovalId(row.payload["approval_id"])
+        notice = await self._card_notice(approval_id)
         ref = await _through_channel(self._channel.announce(notice))
         async with self._db.transaction("orchestration") as uow:
             await self._store.save_message_ref(uow, approval_id, ref)
@@ -1986,45 +1986,23 @@ class Orchestrator:
                 ],
             )
 
-    async def _enqueue_outcome(
-        self,
-        uow: UnitOfWork,
-        record: RunRecord,
-        request: ApprovalRequest,
-        decisions: tuple[Decision, ...],
-        status: Approved | Declined,
-        decider: Principal,
-    ) -> None:
-        approved_first: tuple[UserId, ...] = ()
-        reason: str | None = None
-        match status:
-            case Approved(approvers):
-                verdict: OutcomeVerdict = "approved"
-                deciders = approvers
-            case Declined(by, step):
-                verdict = "declined"
-                deciders = (by,)
-                steps = sorted(decisions, key=lambda d: d.step_index)
-                approved_first = tuple(d.by for d in steps if d.step_index < step)
-                reason = next(d.reason for d in steps if d.step_index == step)
-        names = {
-            **await self._store.names(uow, (*approved_first, *deciders)),
-            decider.user_id: decider.display,
-        }
-        await self._store.enqueue(
-            uow,
-            record.run_id,
-            SHOW_OUTCOME,
-            {
-                "approval_id": request.id,
-                "verdict": verdict,
-                "by": [names[d] for d in deciders],
-                "approved_first": [names[d] for d in approved_first],
-                "reason": reason,
-                "use_case_name": record.spec.use_case_name,
-            },
-            uow.now,
+    async def _card_notice(self, approval_id: ApprovalId) -> CardNotice:
+        """The request's decision card as it stands now, for Teams to keep (ADR 0075)."""
+        async with self._db.transaction("orchestration") as uow:
+            asked = await self._asked_on_record(uow, approval_id)
+        if asked is None:
+            raise DispatchFailure("the approval request is not on record")
+        return CardNotice(
+            approval_id,
+            approval_link(approval_id),
+            self.approval_url(approval_id),
+            self._card(asked, kept=True),
+            asked.record.run_id,
         )
+
+    async def _show_outcome(self, uow: UnitOfWork, run_id: RunId, approval_id: ApprovalId) -> None:
+        """Once a request is decided or ended, its card in Teams says so."""
+        await self._store.enqueue(uow, run_id, SHOW_OUTCOME, {"approval_id": approval_id}, uow.now)
 
     async def _dispatch_stopped(self, row: OutboxRow) -> None:
         """The stop as it stands now. A run that goes on again has nothing to tell. While n8n
@@ -2076,15 +2054,7 @@ class Orchestrator:
                     ],
                 )
             return
-        outcome = ApprovalOutcome(
-            verdict=row.payload["verdict"],
-            by=tuple(row.payload["by"]),
-            use_case_name=row.payload["use_case_name"],
-            open_url=self.approval_url(approval_id),
-            approved_first=tuple(row.payload.get("approved_first", ())),
-            reason=row.payload.get("reason"),
-        )
-        await _through_channel(self._channel.update(ref, outcome))
+        await _through_channel(self._channel.update(ref, await self._card_notice(approval_id)))
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_sent(uow, row.id)
 
@@ -2324,6 +2294,7 @@ class Orchestrator:
                 return
             await self._store.end_request(uow, request.id, Ended.EXPIRED)
             await self._commit(uow, record, record.state.expire())
+            await self._show_outcome(uow, run_id, request.id)
             wake = wake_decision(replace(request, ended=Ended.EXPIRED), decisions)
             if wake is not None and await self._store.held_wait(uow, request.id) is not None:
                 await self._enqueue_wake(uow, run_id, request.id, wake)
@@ -2350,18 +2321,7 @@ class Orchestrator:
                     case Open():
                         await self._store.end_request(uow, request.id, Ended.CANCELLED)
                         await self._commit(uow, record, record.state.cancel())
-                        await self._store.enqueue(
-                            uow,
-                            run_id,
-                            SHOW_OUTCOME,
-                            {
-                                "approval_id": request.id,
-                                "verdict": "cancelled",
-                                "by": [],
-                                "use_case_name": record.spec.use_case_name,
-                            },
-                            uow.now,
-                        )
+                        await self._show_outcome(uow, run_id, request.id)
                         ended += 1
                     case Approved():
                         why = "its workflow was deleted before n8n took the approval."
@@ -2390,18 +2350,7 @@ class Orchestrator:
                     case AwaitingApproval() as state:
                         await self._store.end_request(uow, state.approval_id, Ended.CLOSED)
                         await self._commit(uow, record, state.stop_for_update())
-                        await self._store.enqueue(
-                            uow,
-                            run_id,
-                            SHOW_OUTCOME,
-                            {
-                                "approval_id": state.approval_id,
-                                "verdict": "closed",
-                                "by": [],
-                                "use_case_name": record.spec.use_case_name,
-                            },
-                            uow.now,
-                        )
+                        await self._show_outcome(uow, run_id, state.approval_id)
                     case _:
                         continue
                 await self._store.cancel_outbox(uow, run_id)

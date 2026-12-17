@@ -646,6 +646,10 @@ _Avoid_: Owner, superuser
 An Admin, on a test environment only, using the app as another person on the People list without signing out. Every screen says so, the rules see the chosen person, and records name both people, as "Alice, acting as Carol" (ADR 0069).
 _Avoid_: Impersonate, log in as, view as
 
+**Help and tour**:
+A short tour of the app for each role, opened from the person menu. A small card says one step, a ring marks the real button or box, and a step ticks off when the person does it. It never asks anyone to send, approve, change or delete. How far a person got is kept on their own device only.
+_Avoid_: Onboarding, walkthrough, quest
+
 **People list**:
 The platform's own record of who may use it and which roles they hold. Sign-in only says who someone is; the People list gives them their roles. Someone who signs in but is not on it is told to ask an Admin.
 _Avoid_: Users, accounts, app roles

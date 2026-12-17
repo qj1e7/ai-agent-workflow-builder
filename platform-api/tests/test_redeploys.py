@@ -25,6 +25,7 @@ from tests.support import (
     BOB,
     PRESSES_AT_ONCE,
     RESENT,
+    card_lines,
     deploy_requests,
     deploys_of,
     pressed_at_once,
@@ -161,6 +162,9 @@ async def test_with_approval_on_an_author_of_the_version_never_approves_it(
     moved = page.json()["again"]["moved"]
     assert [(m["system"], m["address"]) for m in moved] == [("Jira", ELSEWHERE)]
     assert page.json()["approvers"] == 1, "W12a: who approves each run shows on this page too"
+    moved_to, same = card_lines(page.json(), "changed")
+    assert moved_to.endswith(f", now {ELSEWHERE} as {held['Jira'].account}.")
+    assert same == "The workflow itself didn’t change."
     alice = await v.own.planner.approve(approval_id, user="alice")
     assert alice.status_code == 403, alice.text
     assert (await v.view(use_case_id))["state"] == "changed_outside"

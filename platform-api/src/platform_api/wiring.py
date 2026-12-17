@@ -215,6 +215,7 @@ from platform_api.practice_jira import (
     practice_reader_token,
     practice_token,
 )
+from platform_api.request_cause import OutsideClient
 from platform_api.settings import GITHUB_API, KeySystem, N8nKey, Settings
 from platform_api.shared import N8nExecutionId, Principal, RunId, TaskId, UseCaseId, UserId
 
@@ -387,7 +388,7 @@ def typed_address_client(settings: Settings, timeout: float) -> httpx.AsyncClien
     host needs its name in PRIVATE_SYSTEM_HOSTS, also one the settings give another system's key."""
     addresses = replace(platform_addresses(settings), settings_hosts=frozenset[str]())
     transport = VettedTransport(addresses)
-    return httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False)
+    return OutsideClient(transport=transport, timeout=timeout, follow_redirects=False)
 
 
 def system_jira(
@@ -398,8 +399,8 @@ def system_jira(
 ) -> SystemJira:
     """Where our blocks read Jira: Jira's System key, or with no n8n, the key the settings give
     n8n. With neither, the writer, which never leaves platform-api."""
-    client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
-    vetted = httpx.AsyncClient(
+    client = OutsideClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
+    vetted = OutsideClient(
         transport=VettedTransport(addresses), timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False
     )
     given = n8n_keys(settings).get("jira")
@@ -782,7 +783,7 @@ class N8nParts:
 def _n8n_http() -> httpx.AsyncClient:
     """A client for the platform's n8n webhooks: starts, legs and wake-ups. Only wiring builds
     one, so tests/test_live_change_paths.py can hold every way into the platform's n8n."""
-    return httpx.AsyncClient(timeout=10.0, follow_redirects=False)
+    return OutsideClient(timeout=10.0, follow_redirects=False)
 
 
 def n8n_api_of(settings: Settings) -> N8nApi | None:
@@ -821,8 +822,8 @@ def system_github(
     """The GitHub our Read block and the agents read (DG13): GitHub's System key, or with no
     n8n, the settings' key, or none. Nothing writes to GitHub, so it is the key n8n's GitHub
     block holds too."""
-    client = httpx.AsyncClient(timeout=GITHUB_TIMEOUT_SECONDS, follow_redirects=False)
-    vetted = httpx.AsyncClient(
+    client = OutsideClient(timeout=GITHUB_TIMEOUT_SECONDS, follow_redirects=False)
+    vetted = OutsideClient(
         transport=VettedTransport(addresses), timeout=GITHUB_TIMEOUT_SECONDS, follow_redirects=False
     )
     given = settings.n8n_keys.get("github")
@@ -1041,7 +1042,7 @@ async def build(settings: Settings) -> Services:
     await people.seed_admins(settings.first_admins)
     if not await people.has_admin():
         raise ConfigError(NO_ADMIN)
-    jira_client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
+    jira_client = OutsideClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
     jira, practice_jira = jira_for(settings, db, jira_client)
     site = jira_site(settings.jira.base_url)
 
@@ -1076,7 +1077,7 @@ async def build(settings: Settings) -> Services:
             n8n_api,
             n8n_keys(settings),
             box,
-            outside=httpx.AsyncClient(
+            outside=OutsideClient(
                 transport=VettedTransport(platform_addresses(settings)),
                 timeout=KEY_TEST_WAITS,
                 follow_redirects=False,
@@ -1174,8 +1175,8 @@ async def build(settings: Settings) -> Services:
     )
     slack_channels = SlackChannels(
         slack_keys,
-        httpx.AsyncClient(timeout=SLACK_WAITS, follow_redirects=False),
-        httpx.AsyncClient(
+        OutsideClient(timeout=SLACK_WAITS, follow_redirects=False),
+        OutsideClient(
             transport=VettedTransport(platform_addresses(settings)),
             timeout=SLACK_WAITS,
             follow_redirects=False,

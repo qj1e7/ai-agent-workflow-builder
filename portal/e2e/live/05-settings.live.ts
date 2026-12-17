@@ -156,7 +156,7 @@ test('an Admin connects a Confluence the company hosts: a refused token saves no
 
   await token.fill('mock-confluence-access-token')
   await page.getByRole('button', { name: 'Test connection' }).click()
-  await expect(page.getByText('Confluence knows this token. Which pages it can read wasn’t checked.')).toBeVisible()
+  await expect(page.getByLabel('Add or fix Confluence').getByText('Confluence knows this token. Which pages it can read wasn’t checked.')).toBeVisible()
   await page.getByRole('button', { name: 'Done' }).click()
   await expect(card).toContainText('http://mock-confluence:8400/wiki')
   await expect(card).toContainText('Workflow reader')
@@ -302,7 +302,7 @@ test('an Admin downloads who approved what, the history names them, and nobody e
     expect(download.suggestedFilename()).toBe(name)
     await expect(form.getByRole('status')).toHaveText(`Downloaded ${name}.`)
     const lines = (await readFile(await download.path(), 'utf8')).trimEnd().split('\r\n')
-    expect(lines[0]).toContain('What kind,Workflow or setting,Version,Risk level,Asked by')
+    expect(lines[0]).toContain('"What kind","Workflow or setting","Version","Risk level","Asked by"')
     expect(lines.at(-1)).toMatch(/^"End of file\. \d+ rows?, .*Downloaded by Alice \(alice@example\.test\)/)
     const history = page.getByRole('group').filter({ hasText: 'Downloads of who approved what' })
     await history.getByText(/^Downloads of who approved what/).click()

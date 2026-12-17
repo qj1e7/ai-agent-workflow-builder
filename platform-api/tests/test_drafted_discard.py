@@ -11,6 +11,7 @@ import psycopg
 import pytest
 
 from platform_api.shared import Principal, Role, UserId
+from tests.support import stands
 from tests.test_drafted_list import listed
 from tests.test_drafted_set_up_recovery import decide, page, retried
 from tests.test_drafted_workflows import Lab, lab
@@ -91,7 +92,8 @@ async def test_discarding_a_draft_waiting_for_approval_withdraws_it_so_no_approv
     assert yes.status_code == 403, yes.text
     assert await lab.approvals.waiting_for(BOB) == []
     await lab.approvals.work_once()
-    assert [o.verdict for o in lab.channel.updated] == ["withdrawn"]
+    [told] = lab.channel.updated
+    assert stands(told) == "Withdrawn before an answer. Nothing went live."
     assert lab.n8n.saved == [] and await lab.use_cases() == []
 
 

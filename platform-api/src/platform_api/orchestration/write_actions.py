@@ -357,7 +357,6 @@ def one_line(text: str, limit: int) -> str:
 
 
 TITLE_LIMIT = 120
-TITLES_SHOWN = 5
 
 
 def shown_title(action: WriteAction) -> str:
@@ -391,50 +390,6 @@ def describe(action: WriteAction) -> ActionLine:
 def describe_at(action: WriteAction, sites: Sites) -> ActionLine:
     """describe()'s line with the Jira named, for the Approver to read before saying yes."""
     return _line(action, f" on {site_name(action, sites)}")
-
-
-def _ticket_phrase(project: str, title: str) -> str:
-    return f'create a Jira ticket in {project} titled "{title}"'
-
-
-def intent(action: WriteAction) -> str:
-    if _is_ticket(action):
-        return _ticket_phrase(str(action.target.get("project", "?")), shown_title(action))
-    return f"{action.operation} on {action.connector}"
-
-
-def listed(items: Sequence[str]) -> str:
-    """Items as English reads them: "a", "a and b", "a, b and c"."""
-    if len(items) <= 1:
-        return "".join(items)
-    return ", ".join(items[:-1]) + " and " + items[-1]
-
-
-def intents(actions: Sequence[WriteAction]) -> tuple[str, ...]:
-    """One phrase per kind of write. Tickets for one project become one phrase that names each
-    title, so a check with many tickets still reads as one sentence."""
-    phrases: list[str] = []
-    titles: dict[str, list[str]] = {}
-    slot: dict[str, int] = {}
-    for action in actions:
-        if not _is_ticket(action):
-            phrases.append(intent(action))
-            continue
-        project = str(action.target.get("project", "?"))
-        if project not in titles:
-            slot[project] = len(phrases)
-            phrases.append("")
-            titles[project] = []
-        titles[project].append(shown_title(action))
-    for project, group in titles.items():
-        if len(group) == 1:
-            phrases[slot[project]] = _ticket_phrase(project, group[0])
-            continue
-        quoted = [f'"{title}"' for title in group[:TITLES_SHOWN]]
-        more = len(group) - len(quoted)
-        shown = listed(quoted) if more == 0 else f"{', '.join(quoted)} and {more} more"
-        phrases[slot[project]] = f"create {len(group)} Jira tickets in {project}: {shown}"
-    return tuple(phrases)
 
 
 class WriteFailed(Exception):

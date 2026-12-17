@@ -41,6 +41,7 @@ from platform_api.orchestration.workflow_check import (
     pin_for_tests,
     skipped_in_tests,
 )
+from platform_api.request_cause import OutsideClient
 from platform_api.settings import N8nOwner
 from platform_api.shared import N8nExecutionId, UserId
 
@@ -1246,7 +1247,7 @@ class N8nApi:
         wall: Callable[[], datetime] = lambda: datetime.now(UTC),
         scopes: Sequence[str] = PLATFORM_API_SCOPES,
     ) -> None:
-        self._http = client or httpx.AsyncClient(base_url=base_url, timeout=30)
+        self._http = client or OutsideClient(base_url=base_url, timeout=30)
         self._owner = owner
         self._scopes = tuple(scopes)
         self._sleep = sleep
