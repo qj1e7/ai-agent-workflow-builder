@@ -94,7 +94,7 @@ class MoveOut(WireModel):
     was_address: str | None
     was_account: str | None
     pauses: int = Field(
-        description="How many live workflows a yes pauses until they are deployed again."
+        description="How many live workflows pause until deployed again, if the Admin agrees."
     )
 
 
