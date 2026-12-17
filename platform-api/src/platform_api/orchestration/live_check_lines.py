@@ -305,6 +305,21 @@ def _custom_fields(value: object) -> Iterable[str | None]:
             yield _located(found.get("fieldId"))
 
 
+def changes_confluence(block: Mapping[str, Any]) -> bool | None:
+    """Whether n8n's Confluence block changes something as it is written. None for any other block,
+    or when the run picks what it does."""
+    if block.get("type") != CONFLUENCE:
+        return None
+    parameters = json_object(block.get("parameters"))
+    resource = parameters.get("resource", "page")
+    if not isinstance(resource, str) or _expression(resource):
+        return None
+    operation = parameters.get("operation", CONFLUENCE_DEFAULTS.get(resource))
+    if not isinstance(operation, str) or _expression(operation):
+        return None
+    return (resource, operation) not in CONFLUENCE_READS
+
+
 def _confluence(block: Block) -> WriteLine | None:
     resource = block.parameters.get("resource", "page")
     if not isinstance(resource, str):

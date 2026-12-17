@@ -2076,3 +2076,32 @@ def test_builder_migration_0069_names_who_made_each_change_from_before(postgres:
         finally:
             upgrade("builder", postgres.owner)
             conn.execute("DELETE FROM builder.team_default_changes")
+
+
+def test_orchestration_migration_0059_keeps_a_day_for_an_end_on_a_day_alone(
+    postgres: PostgresUrls,
+):
+    """ADR 0071, build step 6. A key saved before the form asked says nothing about its end, and
+    going back keeps the key."""
+    said = "SELECT token_ends, token_ends_on FROM orchestration.system_keys WHERE id = 'key-0059'"
+    tell = "UPDATE orchestration.system_keys SET token_ends = %s, token_ends_on = %s"
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("orchestration", postgres.owner, "0058")
+            conn.execute(
+                "INSERT INTO orchestration.system_keys (id, system, kind, checked_at, source,"
+                " sealed, added_at, state, bound) VALUES ('key-0059', 'confluence',"
+                " 'confluenceServerToken', now(), 'operator', 'sealed', now(), 'working', false)"
+            )
+            upgrade("orchestration", postgres.owner)
+            assert conn.execute(said).fetchall() == [(None, None)]
+            for ends, on in (("day", None), ("never", "2027-01-31"), (None, "2027-01-31")):
+                with pytest.raises(psycopg.errors.CheckViolation):
+                    conn.execute(tell, (ends, on))
+            conn.execute(tell, ("day", "2027-01-31"))
+            downgrade("orchestration", postgres.owner, "0058")
+            found = conn.execute("SELECT id FROM orchestration.system_keys").fetchall()
+            assert found == [("key-0059",)]
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.system_keys WHERE id = 'key-0059'")

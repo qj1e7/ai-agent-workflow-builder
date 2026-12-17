@@ -9041,7 +9041,8 @@
           "secret",
           "number",
           "switch",
-          "choice"
+          "choice",
+          "date"
         ],
         "type": "string"
       },
@@ -20134,6 +20135,41 @@
             "title": "From Settings",
             "type": "boolean"
           },
+          "key_ends": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "never",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an Admin said about the day its key ends. Null where the form doesn't ask, or for a key saved before it did.",
+            "title": "Key Ends"
+          },
+          "key_ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That day, when they gave one.",
+            "title": "Key Ends On"
+          },
+          "key_ends_soon": {
+            "description": "That day is 14 days away or less, as Home says it, or has passed.",
+            "title": "Key Ends Soon",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -20232,6 +20268,9 @@
           "from_settings",
           "state",
           "state_words",
+          "key_ends",
+          "key_ends_on",
+          "key_ends_soon",
           "tested_at",
           "added_by",
           "added_by_name",

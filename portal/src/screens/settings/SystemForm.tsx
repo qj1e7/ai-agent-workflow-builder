@@ -91,7 +91,7 @@ function Field({ field, id, value, onChange }: FieldProps) {
       ) : (
         <input
           {...common}
-          type={field.kind === 'number' ? 'number' : 'text'}
+          type={field.kind === 'number' || field.kind === 'date' ? field.kind : 'text'}
           inputMode={field.kind === 'number' ? 'decimal' : undefined}
           autoComplete="off"
           spellCheck={false}
@@ -224,7 +224,7 @@ export function SystemFormView({ form, values, phase, problem, checked, found = 
                   {way.label ? <b>{way.label}</b> : null}
                   {way.about ? <span className={styles['small']}>{way.about}</span> : null}
                   <Notes lines={way.notes} />
-                  {asks('How it connects', way.fields)}
+                  {asks('How it connects', shownFields(way.fields, values))}
                 </>
               ) : (
                 <span className={own['need']}>{form.fields[0] ? fillInWords(form.fields[0]) : null}</span>

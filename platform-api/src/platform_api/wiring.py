@@ -648,6 +648,7 @@ async def system_keys_of(
         named_in_settings=frozenset[SystemId](
             () if settings.confluence.base_url is None else ("confluence",)
         ),
+        time_zone=settings.team_time_zone,
     )
 
 
@@ -921,7 +922,9 @@ def confluence_entry(settings: Settings, confluence: ConfluenceChecker | None) -
         "confluence",
         "Confluence",
         system_identity("confluence", confluence, without_key, None),
-        Checked(confluence_probe(confluence, key_hint(given.token), key_hint)),
+        Checked(
+            confluence_probe(confluence, key_hint(given.token), key_hint, settings.team_time_zone)
+        ),
         known_as={NO_CONFLUENCE: unset},
     )
 
@@ -1260,6 +1263,7 @@ async def build(settings: Settings) -> Services:
         nudge=orchestrator.nudge,
         pinned=facts,
         stop_cards=stop_cards,
+        refusals=keys,
     )
     orchestrator.serve_retries(node_calls)
     sandbox_lists = sandbox_lists_for(catalog, simulation_client, editing)

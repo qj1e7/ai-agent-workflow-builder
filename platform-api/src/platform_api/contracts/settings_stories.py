@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime
 
 from platform_api.auth import ApprovalChange, Me, RealPerson
 from platform_api.builder.drafted_settings import ANY_APPROVER, TWO_APPROVERS
@@ -34,6 +35,7 @@ from platform_api.orchestration.confirmations import (
     digest_of,
 )
 from platform_api.orchestration.key_tests import OWN_TESTS
+from platform_api.orchestration.keys_in_use import TokenEnd
 from platform_api.orchestration.model_settings import (
     ModelChange,
     SettingsState,
@@ -390,12 +392,15 @@ ZENDESK_ROW = system_row("zendesk", "https://codesparks.zendesk.com", "ops@codes
 PAGERDUTY_ROW = system_row(
     "pagerduty", "https://api.pagerduty.com", state_words=OWN_TESTS["pagerduty"].worked
 )
-CONFLUENCE_ROW = system_row(
-    "confluence",
-    "https://wiki.codesparks.example",
-    "8a7f808a5c1d2e3f015c1d2e4a5b0001",
-    account_name="Workflow reader",
-    state_words=OWN_TESTS["confluence"].worked,
+CONFLUENCE_ROW = replace(
+    system_row(
+        "confluence",
+        "https://wiki.codesparks.example",
+        "8a7f808a5c1d2e3f015c1d2e4a5b0001",
+        account_name="Workflow reader",
+        state_words=OWN_TESTS["confluence"].worked,
+    ),
+    ends=TokenEnd("day", date(2027, 6, 30)),
 )
 CONFLUENCE_CLOUD_ROW = system_row(
     "confluence",

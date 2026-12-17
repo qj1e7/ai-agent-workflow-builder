@@ -18,6 +18,7 @@ Pure."""
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date
 from typing import Any, Final, Literal, cast
 from urllib.parse import urlsplit
 
@@ -85,7 +86,7 @@ class Database:
 
 type Address = UrlField | Subdomain | Fixed | Database
 
-type FieldKind = Literal["text", "secret", "number", "switch", "choice"]
+type FieldKind = Literal["text", "secret", "number", "switch", "choice", "date"]
 type Value = str | float | bool
 
 
@@ -194,6 +195,29 @@ Operator who builds a workflow, even a place they can't see themselves (the lead
 review of DG13)."""
 
 
+TOKEN_ENDS: Final = "tokenEnds"
+TOKEN_ENDS_ON: Final = "tokenEndsOn"
+TOKEN_END: Final = (
+    FormField(
+        TOKEN_ENDS,
+        "Token end date",
+        "choice",
+        True,
+        None,
+        None,
+        (
+            Choice("day", "Pick a day"),
+            Choice("never", "It has none"),
+            Choice("unknown", "I don’t know"),
+        ),
+    ),
+    FormField(
+        TOKEN_ENDS_ON, "Day it ends", "date", True, None, None, shown_when={TOKEN_ENDS: ("day",)}
+    ),
+)
+"""Asked of a token nobody can ask for its end (ADR 0071, build step 6). Nothing is picked for the
+person, and neither answer is part of the key."""
+
 CONFLUENCE_CLOUD: Final = SignInForm(
     "confluenceCloudOAuth2Api",
     api="api.atlassian.com",
@@ -284,6 +308,7 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
                         "address", "Web address", "text", True, None, "wiki.codesparks.example"
                     ),
                     FormField("accessToken", "Access token", "secret", True, None, None),
+                    *TOKEN_END,
                 ),
                 reads=("Read Confluence pages",),
                 n8n_cant=N8N_CANT_REACH_CONFLUENCE,
@@ -612,12 +637,28 @@ def _parsed(f: FormField, raw: object) -> Value | None:
             return raw if isinstance(raw, bool) else None
         case "choice":
             return raw if isinstance(raw, str) and raw in {c.value for c in f.choices} else None
+        case "date":
+            return raw.strip() if isinstance(raw, str) and day_of(raw.strip()) else None
+
+
+def day_of(text: str) -> date | None:
+    """A day written as 2027-01-31, and nothing else Python reads as one."""
+    try:
+        return date.fromisoformat(text) if _DAY.fullmatch(text) else None
+    except ValueError:
+        return None
+
+
+_DAY: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def _kind_words(f: FormField) -> str:
-    return {"number": "number", "switch": "yes or no", "choice": "choice n8n offers"}.get(
-        f.kind, "text"
-    )
+    return {
+        "number": "number",
+        "switch": "yes or no",
+        "choice": "choice n8n offers",
+        "date": "day",
+    }.get(f.kind, "text")
 
 
 def _is_shown(f: FormField, values: Mapping[str, Value], by_name: Mapping[str, FormField]) -> bool:

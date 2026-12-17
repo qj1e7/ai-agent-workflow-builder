@@ -16,7 +16,7 @@ from platform_api.orchestration.sign_ins import SignIns, Token
 from platform_api.orchestration.systems_history import read_systems_line
 from platform_api.wiring import SystemsHeld
 from tests.fake_atlassian import ACCOUNT, API, CLOUD_ID, READ, SIGN_IN, FakeAtlassian, a_site
-from tests.test_own_confluence import USER, WIKI, a_day_passes, a_token
+from tests.test_own_confluence import USER, WIKI, a_day_passes, a_token, filled
 from tests.test_system_keys import Lab, sk
 
 __all__ = ["sk"]
@@ -75,7 +75,11 @@ async def test_the_address_decides_what_the_form_asks(sk: Lab):
     ]
     assert cloud["notes"][-1] == "Tested against a stand-in, not yet a real Atlassian site."
     assert own["at"] is None
-    assert [f["label"] for f in own["fields"]] == ["Access token"]
+    assert [f["label"] for f in own["fields"]] == [
+        "Access token",
+        "Token end date",
+        "Day it ends",
+    ]
     assert "n8n’s Confluence block can’t reach this server." in own["notes"][0]
 
 
@@ -480,7 +484,7 @@ async def test_one_confluence_is_connected_at_a_time_either_way(sk: Lab, atlassi
         return httpx.Response(200, json=USER)
 
     sk.outside.answer = own_server
-    row = await saved(sk, {"address": WIKI, "accessToken": a_token()})
+    row = await saved(sk, filled(a_token()))
     assert (row["address"], row["ours_only"]) == (WIKI, True)
     assert await stored(sk, "system_sign_ins") == [], "the old secret is gone"
 

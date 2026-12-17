@@ -79,6 +79,10 @@ def a_token() -> str:
     return f"made-up-{secrets.token_hex(12)}"
 
 
+def filled(token: str, address: str = WIKI) -> dict[str, str]:
+    return {"address": address, "accessToken": token, "tokenEnds": "never"}
+
+
 async def add(
     sk: Lab, token: str, address: str = WIKI, user: str = "alice", **changed: str
 ) -> httpx.Response:
@@ -86,7 +90,7 @@ async def add(
         return httpx.Response(200, json={**USER, **changed})
 
     sk.outside.answer = answer
-    return await sk.put("confluence", {"address": address, "accessToken": token}, user=user)
+    return await sk.put("confluence", filled(token, address), user=user)
 
 
 def pages_of(
@@ -162,13 +166,15 @@ async def test_a_key_kept_here_under_its_id_in_n8n_is_deleted_there(sk: Lab):
     assert sk.n8n.credentials == {}
 
 
-async def test_the_form_asks_for_an_address_and_a_token_and_needs_no_n8n(sk: Lab):
+async def test_the_form_asks_for_an_address_a_token_and_its_end_and_needs_no_n8n(sk: Lab):
     form = (await sk.call("bob", "GET", "/api/v1/settings/systems/confluence/form")).json()
 
     fields = [*form["fields"], *form["ways"][1]["fields"]]
     assert [(f["label"], f["kind"], f["required"]) for f in fields] == [
         ("Web address", "text", True),
         ("Access token", "secret", True),
+        ("Token end date", "choice", True),
+        ("Day it ends", "date", True),
     ]
     assert form["ours_only"] is True
     assert sk.n8n.calls == []
@@ -576,7 +582,7 @@ async def test_a_certificate_the_platform_doesn_t_trust_is_said_as_such(sk: Lab)
         raise refused from ssl.SSLCertVerificationError("self-signed certificate")
 
     sk.outside.answer = untrusted
-    tried = await sk.put("confluence", {"address": WIKI, "accessToken": a_token()})
+    tried = await sk.put("confluence", filled(a_token()))
 
     assert (tried.status_code, tried.json()["detail"]) == (
         503,

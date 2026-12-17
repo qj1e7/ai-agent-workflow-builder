@@ -69,6 +69,20 @@ describe('the Systems tab', () => {
     for (const note of wiki.notes) expect(card).toContain(note)
   })
 
+  it.each([
+    ['day', '2027-06-30', false, 'The token ends on Wed 30 Jun 2027.'],
+    ['day', '2026-12-14', true, 'The token ends on Mon 14 Dec. Add a new one before then.'],
+    ['day', '2026-12-03', true, 'The token ends today. Add a new one now.'],
+    ['day', '2026-12-01', true, 'The token’s end date was Tue 1 Dec. Add a new one now.'],
+    ['never', null, false, 'The token has no end date.'],
+    ['unknown', null, false, 'Nobody said when the token ends, so no warning comes first.'],
+  ] as const)('says when a token ends as an Admin gave it, and warns when it is soon: %s %s', (key_ends, key_ends_on, key_ends_soon, words) => {
+    const wiki = { ...(confluenceSaved.system as SystemOut), key_ends, key_ends_on, key_ends_soon }
+    const card = cardOf(render({ systems: { ...ALICE_SYSTEMS, added: [wiki] } }), 'confluence')
+    expect(text(card)).toContain(words)
+    expect(card.includes('callout')).toBe(key_ends_soon)
+  })
+
   const html = render({ systems: ALICE_SYSTEMS })
   const UNTESTED = render({ systems: withSystem('pagerduty', { state: 'not_tested', state_words: null, tested_at: null }) })
 

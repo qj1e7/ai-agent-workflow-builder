@@ -43,6 +43,8 @@ from platform_api.orchestration.agents import (
 )
 from platform_api.orchestration.cards import ReviewedCards, bind_cards, review_cards
 from platform_api.orchestration.dispatch import HeldWait, Sealer
+from platform_api.orchestration.keys_in_use import KeyRefusals
+from platform_api.orchestration.live_check_lines import changes_confluence
 from platform_api.orchestration.live_check_run_start import RunStartChecks, StartChecked
 from platform_api.orchestration.n8n_call_book import (
     CLAIM_LEASE,
@@ -457,8 +459,10 @@ class NodeCalls:
         nudge: Callable[[], None] | None = None,
         pinned: PinnedReads | None = None,
         stop_cards: StopCards | None = None,
+        refusals: KeyRefusals | None = None,
     ) -> None:
         self._stop_cards = stop_cards
+        self._refusals = refusals
         self._pinned = pinned
         """GitHub read by each repository's id (ADR 0065). With none, every read is by name."""
         self._db = db
@@ -560,6 +564,7 @@ class NodeCalls:
         its failure, as its first call would have linked it, so the Portal shows the run that
         stopped."""
         execution = failed.execution_id
+        key_refused = await self._why_refused(failed)
         async with self._db.nesting("orchestration") as uow:
             await self._book.hold_execution(uow, execution)
             run_id = await self._book.linked_run(uow, execution) or await self._book.claimed_run(
@@ -578,7 +583,12 @@ class NodeCalls:
             read = await self._book.results_in_run(uow, run_id)
             refused = await self._book.refused_read(uow, execution, failed.node)
             read_anything = bool(read) or failed.may_have_read
-            failure = block_failure(failed, read_anything=read_anything, refused_read=refused)
+            failure = block_failure(
+                failed,
+                read_anything=read_anything,
+                refused_read=refused,
+                key_refused=key_refused,
+            )
             writing = await self._book.writing(uow, execution)
             moved = fail_by_report(record.state, execution, failure, writing)
             if moved is None and writing and isinstance(record.state, Acting):
@@ -588,6 +598,28 @@ class NodeCalls:
             await self._commit(uow, record, moved)
             await self._store.cancel_outbox(uow, run_id)
         return FailedRun(run_id)
+
+    async def _why_refused(self, failed: FailedExecution) -> str | None:
+        """Why a system that signs in refused the step, in the words of the stop. It asks the
+        provider, so it runs before any transaction."""
+        if self._refusals is None or not failed.refused_keys:
+            return None
+        found = await self._refusals.why_refused(failed.refused_keys)
+        if found is None:
+            return None
+        match found.found:
+            case "over":
+                said = live_check_words.KEY_REFUSED
+            case "cant_tell":
+                said = live_check_words.CANT_TELL_WHY
+            case "works":
+                only_reads = not found.may_change and changes_confluence(failed.block or {})
+                said = (
+                    live_check_words.READ_ONLY_SIGN_IN
+                    if only_reads
+                    else live_check_words.SIGN_IN_WORKS
+                )
+        return said.format(system=found.system)
 
     async def retry_from(
         self,

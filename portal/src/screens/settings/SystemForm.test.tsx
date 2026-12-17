@@ -58,6 +58,21 @@ describe('a system whose address decides how it connects', () => {
     expect(own).not.toMatch(/<label[^>]*>Client/)
   })
 
+  it('asks when an access token ends with nothing picked, and for the day only when there is one', () => {
+    const asked = at('https://wiki.codesparks.example', { accessToken: 'a-token' })
+    const first = draw(WAYS, { values: asked })
+    expect(text(first)).toContain('Fill in Token end date first')
+    expect(first).toContain('<option value="" selected="">Pick one</option>')
+    expect(first).not.toContain('type="date"')
+
+    const day = draw(WAYS, { values: { ...asked, tokenEnds: 'day' } })
+    expect(day).toContain('type="date"')
+    expect(text(day)).toContain('Fill in Day it ends first')
+    for (const said of [{ tokenEnds: 'never' }, { tokenEnds: 'unknown' }, { tokenEnds: 'day', tokenEndsOn: '2027-06-30' }]) {
+      expect(buttonsIn(draw(WAYS, { values: { ...asked, ...said } }))).toContain('Test connection')
+    }
+  })
+
   it('offers the test once its own fields are filled in, and then says the site, the account and the access', () => {
     const values = at('codesparks.atlassian.net', { clientId: 'an-id', clientSecret: 'a-secret' })
     expect(buttonsIn(draw(WAYS, { values }))).toContain('Test connection')
