@@ -1,0 +1,68 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+}
+
+.bar p {
+  flex: 1 1 360px;
+  margin: 0;
+}
+
+.month {
+  display: grid;
+  gap: 4px;
+  font-weight: var(--fw-semi);
+}
+
+.scroll {
+  overflow-x: auto;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 12px 16px;
+  text-align: end;
+  vertical-align: top;
+}
+
+.table th:first-child {
+  text-align: start;
+}
+
+.table tbody th {
+  font-weight: var(--fw-semi);
+}
+
+.table thead th {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semi);
+  vertical-align: bottom;
+}
+
+.table tbody tr,
+.table tfoot tr {
+  border-top: 1px solid var(--hair);
+}
+
+.table tfoot {
+  background: var(--sunk);
+  font-weight: var(--fw-bold);
+}
+
+.table td > span {
+  display: block;
+  font-weight: var(--fw-regular);
+}

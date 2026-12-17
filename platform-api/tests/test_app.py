@@ -172,6 +172,7 @@ ROUTES = {
     ("GET", "/api/v1/place-choices/{kind}"),
     ("GET", "/api/v1/settings/team-defaults"),
     ("PUT", "/api/v1/settings/team-defaults/{key}"),
+    ("GET", "/api/v1/settings/ai-usage"),
     ("GET", "/api/v1/settings/teams"),
     ("PUT", "/api/v1/settings/teams/{kind}"),
     ("DELETE", "/api/v1/settings/teams/{kind}"),
