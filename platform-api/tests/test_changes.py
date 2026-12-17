@@ -87,8 +87,10 @@ from tests.support import (
     RESENT,
     TEAM_ZONE,
     approval_off,
+    card_lines,
     deploy_requests,
     deploys_of,
+    line_text,
     pressed_at_once,
     stopped_before_it_was_kept,
 )
@@ -754,6 +756,9 @@ async def test_the_teams_card_leads_with_what_changed_as_the_approval_page_does(
     await c.approvals.work_once()
 
     assert page["change"]["changes"] == ["Now runs every day at 7:30."]
+    assert card_lines(page, "changed") == ["Now runs every day at 7:30."]
+    assert line_text(page["card"]["title"]) == f"Deploy to live: {c.channel.posted[-1].name}"
+    assert card_lines(page, "asked_by")[1] == "Alice made the change in n8n."
     summary = (
         "Reads releases of GitHub repo “langchain-ai/langgraph” and Jira “MOCK”. It can create "
         "Jira tickets in “MOCK”, each after approval. It changes nothing else."

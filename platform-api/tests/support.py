@@ -1,7 +1,7 @@
 import asyncio
 import json
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -245,3 +245,13 @@ async def deploys_of(db: Database, subject: str) -> int:
         ).fetchone()
     assert row is not None
     return row["n"]
+
+
+def card_lines(view: Mapping[str, Any], about: str) -> list[str]:
+    """What an approval view's decision card says about one thing, as a reader sees it."""
+    rows = [row for row in view["card"]["rows"] if row["about"] == about]
+    return [line_text(said) for row in rows for said in row["lines"]]
+
+
+def line_text(said: Sequence[Mapping[str, str]]) -> str:
+    return "".join(piece["text"] for piece in said)

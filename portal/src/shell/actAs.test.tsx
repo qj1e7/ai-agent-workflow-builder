@@ -37,8 +37,8 @@ const BOB = { id: 'bob', display: 'Bob', operator: false, approver: true, admin:
 const CAROL = { id: 'carol', display: 'Carol', operator: true, approver: false, admin: false }
 const ALICE_ROW = { id: 'alice', display: 'Alice', operator: true, approver: false, admin: true }
 
-const menu = (person: Me, people: readonly (typeof BOB)[] | null = [ALICE_ROW, BOB, CAROL], onSignOut: (() => void) | null = () => undefined, onWhatItCanDo: (() => void) | null = null) =>
-  renderToStaticMarkup(<PersonMenu id="m" person={person} people={people} failed={false} onActAs={() => undefined} onWhatItCanDo={onWhatItCanDo} onSignOut={onSignOut} />)
+const menu = (person: Me, people: readonly (typeof BOB)[] | null = [ALICE_ROW, BOB, CAROL], onSignOut: (() => void) | null = () => undefined, onWhatItCanDo: (() => void) | null = null, onTour: (() => void) | null = null) =>
+  renderToStaticMarkup(<PersonMenu id="m" person={person} people={people} failed={false} onActAs={() => undefined} onWhatItCanDo={onWhatItCanDo} onTour={onTour} onSignOut={onSignOut} />)
 
 describe('Act as in the tab', () => {
   it('keeps the chosen person in the tab’s storage and drops it on Back to me', () => {
@@ -189,10 +189,16 @@ describe('the person menu', () => {
     expect(html.match(/role="menuitem"/g)).toHaveLength(2)
   })
 
-  it('leaves out what is not built: My notifications and Help and tour', () => {
-    const html = menu(ALICE)
-    expect(html).not.toContain('My notifications')
-    expect(html).not.toContain('Help and tour')
+  it('leaves out what is not built: My notifications', () => {
+    expect(menu(ALICE)).not.toContain('My notifications')
+  })
+
+  it('offers Help and tour after Act as and just before Sign out, when there is a tour for the person', () => {
+    const html = menu(ALICE, undefined, undefined, undefined, () => undefined)
+    expect(text(html)).toContain('Act as Bob, Approver Carol, Operator Help and tour Sign out')
+    expect(html.match(/role="menuitem"/g)).toHaveLength(4)
+    expect(text(menu(CAROL_ME, null, null, null, () => undefined))).toMatch(/Help and tour$/)
+    expect(menu(ALICE)).not.toContain('Help and tour')
   })
 
   it('offers What it can do as a menu item before Act as and Sign out, when the person may open it', () => {
