@@ -16,6 +16,9 @@ from platform_api.monitoring import old_traces_line
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/checks/p14.sh"
 _, NOT_SET = asyncio.run(old_traces_line(cast(UnitOfWork, None), environment=None))
 """What platform-api itself says, so the script can't go on looking for old words."""
+pytestmark = pytest.mark.skipif(
+    not SCRIPT.exists(), reason="the test image holds no scripts/ folder, so CI runs this beside it"
+)
 FAKE_CURL = """#!/usr/bin/env bash
 while [ $# -gt 0 ]; do [ "$1" = -o ] && cp "$ANSWER" "$2"; shift; done
 printf 200
