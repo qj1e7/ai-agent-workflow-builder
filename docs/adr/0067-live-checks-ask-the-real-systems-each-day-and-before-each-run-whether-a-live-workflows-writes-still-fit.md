@@ -1,5 +1,5 @@
 ---
-status: accepted, amended by ADR 0066's 13 Dec amendment
+status: accepted, amended by ADR 0066's 13 Dec amendment and ADR 0071
 ---
 
 # Live checks ask the real systems, each day and before each run, whether a live workflow's writes still fit
@@ -45,6 +45,7 @@ The team lead chose on 13 Dec 2026 to check a live workflow's writes against the
    - The run is recorded, and it stops with a new stop reason, a live check. Its line gives the result's words, such as "Stopped before anything ran. Jira project SUP now needs Component on new tickets."
    - Nothing was read or written, so the run can be started again. The new run is checked again.
    - A held schedule still ends its slot quietly, as before. That rule runs first.
+   - **Amended by ADR 0071 on 17 Dec 2026.** For each system the deploy record names that signs in, the call will also look up whether its sign-in is over, for reads as well as writes. If it is over, or no lent token is left, the run stops here. ADR 0071's step 4 builds it.
 
    A Fits reading from the last 10 minutes answers it, keyed by the system's address, a fingerprint of the key, the project and the issue type, as connection checks key their readings. So ten workflows that start at 8:00 and write to one project ask Jira once, across every replica. The whole check has one time limit of 8 seconds. Systems are asked side by side, each for up to 3 seconds, with a short wait and one more try. It reads outside the database transaction that holds the run.
 

@@ -313,6 +313,8 @@ from platform_api.orchestration.platform_keys import (
     made_key,
     name_in_n8n,
     named_as_n8n_holds_them,
+    signs_in_another_way,
+    systems_keyed,
 )
 from platform_api.orchestration.recorded_samples import Sample, made_up_like
 from platform_api.orchestration.reminders import NOBODY_ELSE
@@ -709,6 +711,8 @@ __all__ = [
     "KeyRemoved",
     "KeySpec",
     "attach_keys",
+    "signs_in_another_way",
+    "systems_keyed",
     "MadeKey",
     "made_key",
     "name_in_n8n",
