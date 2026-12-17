@@ -272,7 +272,11 @@ def test_what_n8n_doesn_t_have_or_won_t_take_goes_back_named(
         (block("X", "CUSTOM.wabStartFromPortal", 1), "platform_adds", "Start from the Portal"),
         (block("X", "CUSTOM.wabRecordTheRun", 1), "platform_adds", "Record the run"),
         (block("X", "n8n-nodes-base.n8n", 1), "cant_run", "n8n's own API"),
-        (block("X", "n8n-nodes-base.microsoftTeams", 2), "cant_run", "a person's own sign-in"),
+        (
+            block("X", "n8n-nodes-base.microsoftTeams", 2),
+            "cant_run",
+            "is added in n8n, not from the chat",
+        ),
     ],
 )
 def test_what_can_t_run_on_this_platform_goes_back_with_its_reason(
