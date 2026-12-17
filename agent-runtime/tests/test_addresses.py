@@ -1,8 +1,12 @@
+import json
 from collections.abc import Iterable
+from pathlib import Path
 
 import pytest
 
-from agent_runtime.addresses import AddressPolicy, AddressRefused
+from agent_runtime.addresses import BLOCKED, AddressPolicy, AddressRefused
+
+CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
 
 
 def resolving_to(*addresses: str):
@@ -56,6 +60,12 @@ def test_anything_but_a_plain_https_address_is_refused(url: str):
         "fe80::1",
         "::ffff:10.0.0.1",
         "224.0.0.1",
+        "168.63.129.16",
+        "64:ff9b::a00:1",
+        "2002:a00:1::",
+        "::a00:1",
+        "::ffff:0:a00:1",
+        "fec0::1",
     ],
 )
 def test_an_address_inside_a_private_network_is_refused(resolved: str):
@@ -63,6 +73,13 @@ def test_an_address_inside_a_private_network_is_refused(resolved: str):
     assert isinstance(refused, AddressRefused)
     assert refused.reason == "address_not_allowed"
     assert "sneaky.example" in refused.message
+
+
+def test_the_runtime_refuses_every_range_platform_api_refuses_for_a_typed_address():
+    """platform-api writes its list to contracts/, and its CI fails while that file is out of
+    date. CI mounts contracts/ into the test image, where it is /contracts."""
+    theirs = json.loads((CONTRACTS / "blocked-address-ranges.json").read_text())
+    assert sorted(str(network) for network in BLOCKED) == theirs
 
 
 def test_one_private_answer_among_public_ones_is_enough_to_refuse():

@@ -8,6 +8,7 @@ Every shape that crosses a process boundary, plus recorded example runs. The Por
 |---|---|---|
 | `openapi.json` | platform-api | `platform_api.contracts` |
 | `activity-event.schema.json` | platform-api, run monitoring context | `platform_api.contracts` |
+| `blocked-address-ranges.json` | platform-api, orchestration context | `platform_api.contracts`, from `platform_addresses.BLOCKED`. agent-runtime's `test_addresses.py` holds its own list to it |
 | `agent-api.schema.json` | agent-runtime | `agent_runtime.contracts` |
 | `fixtures/runs/*.json` | platform-api, run monitoring context | `platform_api.contracts` |
 | `fixtures/views/*.json`, `fixtures/approvals/*.json`, `fixtures/internal/*.json`, `fixtures/stubs/*.json` | platform-api, orchestration context | `platform_api.contracts` |
