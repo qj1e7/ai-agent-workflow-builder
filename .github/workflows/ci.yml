@@ -308,6 +308,12 @@ jobs:
         working-directory: .
         run: node --test deploy/n8n/metrics.test.mjs
 
+      # ADR 0078, on the same image. n8n's own Google Sheets block runs against a stand-in for
+      # Google on a closed network, with a service account made up at the start.
+      - name: A Google service account's key reads and writes a sheet, and no other block can use it
+        working-directory: platform-api
+        run: uv run python ../scripts/google-sheets-key/check.py
+
       # The drafter's knowledge tools (ADR 0060) describe the blocks and versions in the catalogue
       # above, so a mismatch fails here, not in a draft.
       - name: n8n-mcp's database holds the blocks and versions of our n8n
