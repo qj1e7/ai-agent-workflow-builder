@@ -31,9 +31,8 @@ from platform_api.orchestration.dispatch import (
     SetUpNotice,
     StopNotice,
 )
-from platform_api.orchestration.runs import sentence
-from platform_api.orchestration.write_actions import listed, one_line
-from platform_api.shared import ApprovalId, RunId, new_id
+from platform_api.orchestration.write_actions import one_line
+from platform_api.shared import ApprovalId, RunId, listed, new_id, sentence
 from platform_api.wire import WireModel
 
 CARD_VERSION = "1.4"

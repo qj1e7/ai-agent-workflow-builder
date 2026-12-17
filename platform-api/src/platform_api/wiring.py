@@ -82,6 +82,7 @@ from platform_api.orchestration import (
     RunStarted,
     SystemGitHub,
     TryAgain,
+    Unanswered,
     self_test,
 )
 from platform_api.orchestration.agents import HttpAgentRuntime, ModelAccess, PlatformReady
@@ -1244,7 +1245,14 @@ async def build(settings: Settings) -> Services:
     )
     teams_setup.counts_deploys(deploy_approvals.waiting)
     home = Home(
-        builder, orchestrator, people, team_requests, connections, watchlist, deploy_approvals
+        builder,
+        orchestrator,
+        people,
+        team_requests,
+        connections,
+        watchlist,
+        deploy_approvals,
+        Unanswered(db),
     )
     trace_scores = trace_scores_for(settings)
     # One fact for the card, the capabilities and the Planner's prompts (ADR 0054, PR 7).
@@ -1277,7 +1285,7 @@ async def build(settings: Settings) -> Services:
     deploy_approvals.serve(drafted)
     home.counts_drafted(drafted.how_many_listed)
     home.reads_subjects(drafted.subjects)
-    builder.reads_deciding(home.deciding)
+    builder.reads_deploys_needing(home.deploys_needing)
     approval_control = ApprovalControl(db, people)
     deploys = Deploys(
         db,
@@ -1291,6 +1299,7 @@ async def build(settings: Settings) -> Services:
         writes=places,
     )
     drafted.serve_deploys(deploys)
+    home.reads_deploys(deploys.unanswered)
     live_check_rows = LiveCheckRows(db, deploys)
     live_check_daily = DailyLiveChecks(live_checks, live_check_rows, db.clock)
     # ADR 0067, sections 5 and 6: a run's first call, Run now before its start goes, and an

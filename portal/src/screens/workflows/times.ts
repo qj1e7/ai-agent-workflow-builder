@@ -98,6 +98,9 @@ export function firstRunWhen(iso: string, now: Date, zone = team): string {
   return `${dayWords(moment, today)}, ${moment.clock}`
 }
 
+/** When a waiting request ends, after "ends": "today at 16:00", "Tuesday at 16:00", in the team's zone. */
+export const endsWhen = (iso: string, now: Date): string => firstRunWhen(iso, now).replace(', ', ' at ')
+
 /** "Mon 23 Nov, 9:00", the Software page's form, which never says Today. In the zone, or in the team's when the browser cannot read it. */
 export function dateAndClock(iso: string, zone = team): string {
   const at = new Date(iso)

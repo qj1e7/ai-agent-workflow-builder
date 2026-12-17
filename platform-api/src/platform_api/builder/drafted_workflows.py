@@ -45,6 +45,7 @@ from platform_api.builder.checks_before_deploy import (
     refusal,
     version_checks,
 )
+from platform_api.builder.deploy_decision import DeployAsked, with_card
 from platform_api.builder.deploys import (
     AGAIN,
     NOT_AS_DRAWN,
@@ -103,6 +104,7 @@ from platform_api.builder.drafted_views import (
     AfterYesView,
     AgainEvidenceView,
     ChangeEvidenceView,
+    DeployApprovalFacts,
     DeployApprovalView,
     DeployDecisionIn,
     DeployNeedsView,
@@ -182,8 +184,10 @@ from platform_api.builder.workflow_report import (
     workflow_report,
 )
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
+from platform_api.decision_card import GateAnswer
 from platform_api.legacy_words import BUILT_IN_N8N_BEFORE
 from platform_api.orchestration import (
+    CANT_COUNT,
     CONFLUENCE_PAGE,
     DECLINE_REASONS,
     GITHUB_RELEASES,
@@ -203,6 +207,7 @@ from platform_api.orchestration import (
     DrafterFacts,
     Ended,
     HeldCopyOut,
+    Invalid,
     KeyPasted,
     KnownOptions,
     ListedWorkflow,
@@ -1956,7 +1961,7 @@ class DraftedWorkflows:
         described = None if deploy is None else deploy.described
         renewals: Mapping[str, Renewal] = {} if deploys is None else await deploys.renewals()
         when = version_asks_when(revision.document)
-        return DeployApprovalView(
+        facts = DeployApprovalFacts(
             approval_id=state.request.id,
             drafted_id=kept.drafted_id,
             revision=revision.number,
@@ -1981,6 +1986,7 @@ class DraftedWorkflows:
             asks_above=when.above,
             asks_note=when.note,
         )
+        return await self._with_card(facts, state, kept.owner)
 
     async def _side_approval(
         self, side: ApprovalSide, state: SetUpState, viewer: Principal, reworded: bool
@@ -2006,7 +2012,7 @@ class DraftedWorkflows:
         described = None if deploy is None else deploy.described
         renewals: Mapping[str, Renewal] = {} if deploys is None else await deploys.renewals()
         when = ON_EACH_RUN if shown.document is None else version_asks_when(shown.document)
-        return DeployApprovalView(
+        facts = DeployApprovalFacts(
             approval_id=state.request.id,
             drafted_id=state.request.drafted_id,
             revision=state.request.revision,
@@ -2031,6 +2037,34 @@ class DraftedWorkflows:
             asks_on_each_run=shown.document is None or asks_on_each_run(shown.document),
             asks_above=when.above,
             asks_note=when.note,
+        )
+        owners = await self.makers([shown.use_case_id])
+        return await self._with_card(facts, state, owners.get(shown.use_case_id))
+
+    async def _with_card(
+        self, facts: DeployApprovalFacts, state: SetUpState, owner: UserId | None
+    ) -> DeployApprovalView:
+        """The decision card beside its facts (ADR 0075), with everyone on it by name."""
+        request = state.request
+        owners = () if owner is None else (owner,)
+        names = await self._approvals.names(
+            {*request.parties, *owners, *(d.by for d in state.decisions)}
+        )
+        return with_card(
+            facts,
+            DeployAsked(
+                name=request.name,
+                whose=None if owner is None else names[owner],
+                parties=tuple(sorted({names[p] for p in request.parties})),
+                answers=tuple(
+                    GateAnswer(names[d.by], d.verdict is Verdict.APPROVE, d.at, d.reason)
+                    for d in state.decisions
+                ),
+                zone=ZoneInfo(self._zone),
+                cant_count=CANT_COUNT[state.status.fault]
+                if isinstance(state.status, Invalid)
+                else None,
+            ),
         )
 
     async def makers(self, subject_ids: Sequence[str]) -> dict[str, UserId]:

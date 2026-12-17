@@ -4,9 +4,10 @@ the chat counts it as Home does (ADR 0053, item 3)."""
 from datetime import UTC, datetime
 
 from platform_api.builder.drafted_workflows import CHANGED
-from platform_api.builder.home import DeployApprovalItem
+from platform_api.builder.home import DeployApprovalItem, UnansweredItem
 from platform_api.builder.planner_facts import needs_you_fact
 from platform_api.contracts.home_stories import DAY_ONE
+from platform_api.shared import ApprovalId
 
 CHECK = DeployApprovalItem(
     approval_id="apr_01JDRAFTRELEASE",
@@ -15,7 +16,16 @@ CHECK = DeployApprovalItem(
     kind="draft",
     sent_by_name="Carol",
     sent_at=datetime(2026, 11, 17, 1, 3, tzinfo=UTC),
+    expires_at=None,
     link="/deploy-approvals/apr_01JDRAFTRELEASE",
+)
+
+UNANSWERED = UnansweredItem(
+    approval_id=ApprovalId("apr_01JDRAFTRELEASE"),
+    kind="draft",
+    name="Release check",
+    use_case_id="uc_01JDRAFTRELEASE",
+    ended_at=datetime(2026, 11, 19, 1, 3, tzinfo=UTC),
 )
 
 
@@ -33,3 +43,9 @@ def test_a_version_changed_after_the_check_names_the_button_beside_it():
         "It changed since Deploy to live was pressed, so nothing went live. Press Deploy to live "
         "again."
     )
+
+
+def test_the_chat_s_total_counts_a_request_nobody_answered_as_home_does():
+    """The agent runtime's facts have no part for it yet, so only the total holds it (ADR 0076)."""
+    fact = needs_you_fact(DAY_ONE.model_copy(update={"unanswered": [UNANSWERED]}))
+    assert fact.total == needs_you_fact(DAY_ONE).total + 1

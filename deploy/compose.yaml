@@ -265,6 +265,9 @@ services:
       # http://n8n-mcp:3000/mcp with the knowledge profile on. The token follows it (ADR 0060).
       DRAFTER_KNOWLEDGE_URL: ${DRAFTER_KNOWLEDGE_URL:-}
       DRAFTER_KNOWLEDGE_TOKEN: ${DRAFTER_KNOWLEDGE_URL:+${N8N_MCP_AUTH_TOKEN:-}}
+      # With this key set, agent-runtime also answers its metrics on port 9464, for Prometheus alone
+      # (ADR 0073). Empty, that port stays shut. It is never published to the host.
+      WAB_METRICS_KEY: ${WAB_METRICS_KEY:-}
     networks: [default, knowledge]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/healthz', timeout=2)"]

@@ -88,6 +88,7 @@ After the decision the card keeps its lines, loses its buttons, and says what ha
 | Declined | "Declined by Bob at 10:12: Wrong project or channel. Nothing went live." |
 | Expired | "Nobody answered in time. Nothing went live." |
 | Ended another way | What ended it, such as "Changed before an answer." or "Withdrawn before an answer.", then that nothing went live |
+| Can't be approved | "It can't be approved." Then why, such as "The same person answered twice.", and who to ask. For a request whose recorded answers can't count, so the gate refuses every press |
 | Already answered | "Bob approved this at 10:12. Your press changed nothing." For a press on a page or a drawer left open |
 
 A run's card says "Nothing was written." in place of "Nothing went live."

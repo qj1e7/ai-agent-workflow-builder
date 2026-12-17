@@ -195,5 +195,216 @@
       ]
     }
   ],
-  "counted": null
+  "expires_at": "2026-11-05T02:14:00Z",
+  "counted": null,
+  "card": {
+    "title": [
+      {
+        "text": "Quarterly access review",
+        "ours": false
+      },
+      {
+        "text": ": approve its next steps",
+        "ours": true
+      }
+    ],
+    "state": "waiting",
+    "tag": "Waiting for approval",
+    "rows": [
+      {
+        "about": "asked_by",
+        "label": "Asked by",
+        "lines": [
+          [
+            {
+              "text": "Alice",
+              "ours": false
+            },
+            {
+              "text": " started it on Tuesday 3 Nov at 10:14.",
+              "ours": true
+            }
+          ],
+          [
+            {
+              "text": "Alice",
+              "ours": false
+            },
+            {
+              "text": " set it up.",
+              "ours": true
+            }
+          ],
+          [
+            {
+              "text": "Alice",
+              "ours": false
+            },
+            {
+              "text": " can\u2019t decide, because it is their own work.",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
+        "about": "happens",
+        "label": "Next steps",
+        "lines": [
+          [
+            {
+              "text": "\u201c",
+              "ours": true
+            },
+            {
+              "text": "Remove from group",
+              "ours": false
+            },
+            {
+              "text": "\u201d: ",
+              "ours": true
+            },
+            {
+              "text": "Could change data in Microsoft Entra",
+              "ours": false
+            }
+          ],
+          [
+            {
+              "text": "\u201c",
+              "ours": true
+            },
+            {
+              "text": "Tell the team",
+              "ours": false
+            },
+            {
+              "text": "\u201d: ",
+              "ours": true
+            },
+            {
+              "text": "Tells the team",
+              "ours": false
+            }
+          ]
+        ]
+      },
+      {
+        "about": "read",
+        "label": "What the run read",
+        "lines": [
+          [
+            {
+              "text": "2 items. Approving passes them on to the next steps.",
+              "ours": true
+            }
+          ],
+          [
+            {
+              "text": "Id: u-7f3a \u00b7 User principal name: alee@codesparks.example \u00b7 Display name: Ann Lee \u00b7 Days since sign in: 112 \u00b7 Member of: Group id: grp-entra-admins, Display name: Entra admins, Roles: [\"Owner\"]; Group\u2026",
+              "ours": false
+            }
+          ],
+          [
+            {
+              "text": "Id: u-91c2 \u00b7 User principal name: bko@codesparks.example \u00b7 Display name: Ben Ko \u00b7 Days since sign in: 112 \u00b7 Member of: []",
+              "ours": false
+            }
+          ],
+          [
+            {
+              "text": "The approval page shows each one in full.",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
+        "about": "records",
+        "label": "Records",
+        "lines": [
+          [
+            {
+              "text": "2 records.",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
+        "about": "who_decides",
+        "label": "Who decides",
+        "lines": [
+          [
+            {
+              "text": "Two different Approvers decide, one after the other.",
+              "ours": true
+            }
+          ],
+          [
+            {
+              "text": "1. ",
+              "ours": true
+            },
+            {
+              "text": "Team approver",
+              "ours": false
+            },
+            {
+              "text": ": any Approver.",
+              "ours": true
+            }
+          ],
+          [
+            {
+              "text": "2. ",
+              "ours": true
+            },
+            {
+              "text": "Second approver",
+              "ours": false
+            },
+            {
+              "text": ": any Approver.",
+              "ours": true
+            }
+          ],
+          [
+            {
+              "text": "Bob",
+              "ours": false
+            },
+            {
+              "text": " approved it first, at 10:14.",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
+        "about": "until",
+        "label": "Until",
+        "lines": [
+          [
+            {
+              "text": "Thursday 5 Nov at 10:14. If nobody answers by then, nothing is written.",
+              "ours": true
+            }
+          ]
+        ]
+      }
+    ],
+    "ai_summary": null,
+    "stands": [
+      {
+        "text": "Bob",
+        "ours": false
+      },
+      {
+        "text": " approved it first, at 10:14. It needs a second Approver.",
+        "ours": true
+      }
+    ],
+    "late_press": null
+  }
 }

@@ -24,6 +24,7 @@ ROUTES = {
     ("GET", "/api/v1/me"),
     ("GET", "/api/v1/home"),
     ("GET", "/api/v1/home/needs"),
+    ("POST", "/api/v1/home/unanswered/{approval_id}/put-away"),
     ("GET", "/api/v1/home/waiting-on-others"),
     ("GET", "/api/v1/home/following-up"),
     ("GET", "/api/v1/templates"),

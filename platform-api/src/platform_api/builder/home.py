@@ -1,7 +1,7 @@
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import Field
 
@@ -39,6 +39,8 @@ from platform_api.orchestration import (
     QuestionForYou,
     SetUpState,
     Stopped,
+    UnansweredDeploy,
+    UnansweredRun,
     Waiting,
     confirmation_summary,
     deploy_link,
@@ -54,6 +56,10 @@ LISTED = 50
 NAME_SHOWN = 80
 NEEDS_LISTS = ("approvals", "stopped", "declined", "questions_for_me")
 WAITING_LIST = "waiting_on_others"
+ENDS = (
+    "When the request ends if nobody answers, two working days after it was sent (ADR 0076). "
+    "Nothing is written and nothing goes live then."
+)
 NEXT = "Pass it as `after` to read the next page. Null when every row has been sent."
 
 
@@ -79,6 +85,9 @@ class ApprovalItem(WireModel):
     step_label: str
     changes: int = Field(description="How many changes the run would write.")
     first_changes: list[ChangeLine] = Field(description="The first few of them.")
+    expires_at: datetime | None = Field(
+        description=f"{ENDS} Null for a request made before requests could end."
+    )
 
 
 class ConfirmationItem(WireModel):
@@ -131,6 +140,19 @@ class WaitingItem(WireModel):
         description="Why this person cannot approve: they started, retried or own the run, "
         "or they approved an earlier step."
     )
+
+
+class UnansweredItem(WireModel):
+    """A request this person made that ended with no answer (ADR 0076)."""
+
+    approval_id: ApprovalId
+    kind: Literal["run"] | DeployKind = Field(
+        description="What the request was about: a run's next steps, or Deploy to live of a "
+        "draft, a change, a fix, or a workflow a system change turned off."
+    )
+    name: str = Field(description="The workflow, or the change or the fix to it.")
+    use_case_id: str
+    ended_at: datetime
 
 
 class DeclinedItem(WireModel):
@@ -188,6 +210,7 @@ class DeployApprovalItem(WireModel):
         default=None, description="The workflow it belongs to. Null when it is not known."
     )
     sent_at: datetime
+    expires_at: datetime | None = Field(description=ENDS)
     link: str = Field(description="Its approval page, as the Teams card opens it.")
 
 
@@ -419,6 +442,12 @@ class HomeOut(WireModel):
         description="Drafted workflows' deploy approvals this person may decide now, the newest "
         "first. They are part of Needs you, and the Teams button counts them with the runs."
     )
+    unanswered: list[UnansweredItem] = Field(
+        description="This person's own requests that ended with no answer, the newest first and "
+        "only the newest of each workflow's runs and of its deploys: a run they started or whose "
+        "schedule they own, and a Deploy to live they pressed. Part of Needs you. One leaves once "
+        "they ask again or put it away."
+    )
     drafts: list[DraftItem] = Field(description="An Operator's own drafts, the last saved first.")
     following_up: list[FollowingUpItem] = Field(
         description="This person's own requests to the team, Ask the team and Report to "
@@ -477,6 +506,16 @@ class RunsForPerson(Protocol):
 class SetUpsForHome(Protocol):
     async def waiting_for(self, principal: Principal) -> list[SetUpState]: ...
 
+
+class UnansweredForHome(Protocol):
+    async def deploys(self, sent: Collection[ApprovalId]) -> list[UnansweredDeploy]: ...
+
+    async def put_away(self, approval_id: ApprovalId, person: Principal) -> bool: ...
+
+
+type SentUnanswered = Callable[[UserId], Awaitable[Mapping[ApprovalId, str]]]
+"""A person's deploy requests nobody answered that they haven't asked again, each with its
+workflow (`Deploys.unanswered`)."""
 
 type Subjects = Callable[[Sequence[str]], Awaitable[Mapping[str, DeploySubject]]]
 """Whose draft each deploy approval asks about, by the id it is filed under."""
@@ -540,6 +579,7 @@ def _approval(ask: Ask, names: dict[UserId, str]) -> ApprovalItem:
         step_label=ask.step_label,
         changes=ask.changes,
         first_changes=[_change(c) for c in ask.first_changes],
+        expires_at=ask.expires_at,
     )
 
 
@@ -616,6 +656,16 @@ def _confirmation(row: ConfirmationRow) -> ConfirmationItem:
     )
 
 
+def _unanswered_run(row: UnansweredRun) -> UnansweredItem:
+    return UnansweredItem(
+        approval_id=row.approval_id,
+        kind="run",
+        name=row.run.use_case_name,
+        use_case_id=row.run.use_case_id,
+        ended_at=row.ended_at,
+    )
+
+
 def _set_up(
     state: SetUpState, subject: DeploySubject | None, maker: str | None
 ) -> DeployApprovalItem:
@@ -629,6 +679,7 @@ def _set_up(
         made_by_name=maker,
         use_case_id=None if subject is None else subject.use_case_id,
         sent_at=request.created_at,
+        expires_at=request.expires_at,
         link=deploy_link(request.id),
     )
 
@@ -740,6 +791,7 @@ class Home:
         connections: ConnectionsForHome,
         addresses: AddressesForHome,
         setups: SetUpsForHome | None = None,
+        unanswered: UnansweredForHome | None = None,
     ) -> None:
         self._builder = builder
         self._runs = runs
@@ -748,6 +800,8 @@ class Home:
         self._connections = connections
         self._addresses = addresses
         self._setups = setups
+        self._unanswered = unanswered
+        self._sent: SentUnanswered | None = None
         self._drafted: Callable[[Principal], Awaitable[int]] | None = None
         self._subjects: Subjects | None = None
 
@@ -759,6 +813,38 @@ class Home:
         """What each deploy approval asks about, and whose it is, bound once drafted workflows are
         built."""
         self._subjects = subjects
+
+    def reads_deploys(self, sent: SentUnanswered) -> None:
+        """Which of a person's deploy requests nobody answered, bound once deploys are built."""
+        self._sent = sent
+
+    async def put_away(self, approval_id: ApprovalId, person: Principal) -> bool:
+        """Takes a request nobody answered off this person's Needs you. False when it isn't
+        theirs, or it didn't end that way."""
+        return self._unanswered is not None and await self._unanswered.put_away(approval_id, person)
+
+    async def _unanswered_deploys(self, viewer: Principal) -> list[UnansweredItem]:
+        if self._sent is None or self._unanswered is None:
+            return []
+        sent = await self._sent(viewer.user_id)
+        if not sent:
+            return []
+        ended = await self._unanswered.deploys(sent)
+        subjects: Mapping[str, DeploySubject] = (
+            {}
+            if self._subjects is None or not ended
+            else await self._subjects([deploy.subject_id for deploy in ended])
+        )
+        return [
+            UnansweredItem(
+                approval_id=deploy.approval_id,
+                kind="draft" if (of := subjects.get(deploy.subject_id)) is None else of.kind,
+                name=deploy.name,
+                use_case_id=sent[deploy.approval_id],
+                ended_at=deploy.ended_at,
+            )
+            for deploy in ended
+        ]
 
     async def _deploy_approvals(
         self, viewer: Principal, names: Mapping[UserId, str]
@@ -781,14 +867,18 @@ class Home:
             for state in states
         ]
 
-    async def deciding(self, viewer: Principal) -> set[str]:
-        """The workflows this person may decide a deploy approval for now, so a workflow's pill
-        says Needs you for exactly the people whose Home has its row."""
-        return {
-            item.use_case_id
-            for item in await self._deploy_approvals(viewer, await self._names())
-            if item.use_case_id is not None
+    async def deploys_needing(
+        self, viewer: Principal
+    ) -> dict[str, Literal["approval", "unanswered"]]:
+        """The workflows whose Deploy to live this person may decide now, or asked for and nobody
+        answered, so a workflow needs them exactly when their Home has its row."""
+        found: dict[str, Literal["approval", "unanswered"]] = {
+            item.use_case_id: "unanswered" for item in await self._unanswered_deploys(viewer)
         }
+        for item in await self._deploy_approvals(viewer, await self._names()):
+            if item.use_case_id is not None:
+                found[item.use_case_id] = "approval"
+        return found
 
     async def _names(self) -> dict[UserId, str]:
         return {p.user_id: p.display for p in await self._people.listed()}
@@ -836,18 +926,23 @@ class Home:
         )
         use_cases = (await self._builder.list_use_cases()).use_cases
         operator = Role.OPERATOR in viewer.roles
+        live = {u.use_case_id for u in use_cases}
         shown = without_stops_of(runs, stops_wait_in(use_cases))
         in_rows = stops_in_rows(use_cases, shown, operator)
         needs = await self._tested_again(
             _needs_page(
                 without_runs(shown, in_rows),
-                {u.use_case_id for u in use_cases},
+                live,
                 names,
                 None,
             ),
             use_cases,
         )
         waiting = _waiting_page(runs, None)
+        unanswered = [
+            *(_unanswered_run(u) for u in runs.unanswered if u.run.use_case_id in live),
+            *await self._unanswered_deploys(viewer),
+        ]
         drafts = (await self._builder.list_drafts(viewer)).drafts if operator else []
         following = await self._requests.following_up(viewer, None)
         # Only an Admin can fix a connection in Settings (ADR 0069), so only an Admin is asked to.
@@ -872,6 +967,7 @@ class Home:
             waiting_on_others_total=waiting.waiting_on_others_total,
             waiting_on_others_next=waiting.next,
             deploy_approvals=await self._deploy_approvals(viewer, names),
+            unanswered=sorted(unanswered, key=lambda u: (u.ended_at, u.approval_id), reverse=True),
             drafts=[_draft(d) for d in drafts],
             following_up=following.following_up,
             following_up_total=following.following_up_total,

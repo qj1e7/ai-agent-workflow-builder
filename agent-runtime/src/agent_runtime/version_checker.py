@@ -10,7 +10,7 @@ from agent_runtime.release_source import (
     ReleaseSource,
     RetryPolicy,
 )
-from agent_runtime.summary import Summarizer
+from agent_runtime.summary import ModelSummarizer, Recorder, Summarizer
 from agent_runtime.vulnerabilities import AdvisoryReader
 from agent_runtime.watchlist import NothingChecked, WatchlistChecker
 
@@ -46,6 +46,16 @@ class VersionChecker:
             advisories=self._advisories,
             clock=self._clock,
         )
+
+    @property
+    def asks_a_model(self) -> bool:
+        return isinstance(self._summarizer, ModelSummarizer)
+
+    def recorded(self, record: Recorder) -> VersionChecker:
+        summarizer = self._summarizer
+        if not isinstance(summarizer, ModelSummarizer):
+            return self
+        return self.with_summarizer(summarizer.recorded(record))
 
     def check_watchlist(
         self, request: TaskRequest, inputs: WatchlistInputs, emit: Callable[[Draft], None]
