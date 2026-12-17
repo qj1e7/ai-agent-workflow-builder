@@ -143,7 +143,7 @@ test('an Admin connects a Confluence the company hosts: a refused token saves no
     await page.getByRole('searchbox', { name: 'Find a system' }).fill('conf')
     await page.getByRole('button', { name: 'Confluence' }).click()
   }
-  await expect(page.getByText('Where is your Confluence?')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Where is your Confluence?' })).toBeVisible()
   const address = page.getByLabel(/^Web address/)
   const token = page.getByLabel(/^Access token/)
 
