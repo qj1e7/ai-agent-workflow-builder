@@ -33,6 +33,7 @@ from platform_api.orchestration.confirmations import (
     SettingsChange,
     digest_of,
 )
+from platform_api.orchestration.key_tests import OWN_TESTS
 from platform_api.orchestration.model_settings import (
     ModelChange,
     SettingsState,
@@ -53,7 +54,6 @@ from platform_api.orchestration.settings_http import (
 )
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
-    Form,
     NeedsSetup,
     SystemForm,
     SystemId,
@@ -378,10 +378,17 @@ JIRA_ROW = system_row(
     updated=CAROL,
 )
 ZENDESK_ROW = system_row("zendesk", "https://codesparks.zendesk.com", "ops@codesparks.example")
-PAGERDUTY_ROW = system_row("pagerduty", "https://api.pagerduty.com", state="not_tested")
+PAGERDUTY_ROW = system_row(
+    "pagerduty", "https://api.pagerduty.com", state_words=OWN_TESTS["pagerduty"].worked
+)
 ADDED = (
     JIRA_ROW,
-    system_row("slack", "https://slack.com/api", from_settings=True),
+    system_row(
+        "slack",
+        "https://slack.com/api",
+        from_settings=True,
+        state_words=OWN_TESTS["slack"].worked,
+    ),
     ZENDESK_ROW,
     PAGERDUTY_ROW,
 )
@@ -397,7 +404,6 @@ def systems_view(principal: Principal) -> SystemsView:
                 name=system.name,
                 added=system.id in added,
                 needs_setup=system.setup.why if isinstance(system.setup, NeedsSetup) else None,
-                tested=isinstance(system.setup, Form) and system.setup.tested,
             )
             for system in CATALOGUE.values()
         ],
@@ -513,7 +519,10 @@ def settings_fixtures() -> dict[str, WireModel]:
         ),
         "settings/system.saved.json": SystemSavedOut(system=system_out(ZENDESK_ROW), test="passed"),
         "settings/system.saved.not_available.json": SystemSavedOut(
-            system=system_out(PAGERDUTY_ROW), test="not_available"
+            system=system_out(
+                system_row("airtable", "https://api.airtable.com", state="not_tested")
+            ),
+            test="not_available",
         ),
         "settings/system.not_working.json": system_out(
             system_row(

@@ -6,3 +6,5 @@
 !n8n-node-pack/tsconfig.build.json
 !n8n-node-pack/src
 !deploy/n8n/request-limit.mjs
+!deploy/n8n/metrics-page.cjs
+!deploy/n8n/metrics-port.mjs

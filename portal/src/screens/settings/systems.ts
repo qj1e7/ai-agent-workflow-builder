@@ -88,7 +88,6 @@ export const CHECK_READS_WORDS = 'A check only reads, so it never changes anythi
 export const VAULT_WORDS = 'It goes straight to the platform’s vault. Nobody sees it again, not even you.'
 export const STOP_ANYTIME_WORDS = 'You can stop at any step. Nothing changes until the test passes.'
 export const PICK_WORDS = 'Pick the one you want workflows to use. n8n tells us what it needs.'
-export const NOT_TESTABLE_WORDS = 'Not available for this system'
 export const NOTHING_YET = 'Nothing yet'
 export const SET_IN_SETTINGS_WORDS = 'Set in the platform’s settings, not here.'
 export const APPROVED_CHANGES_WORDS = 'The account our Make the approved changes block writes with.'
@@ -125,7 +124,7 @@ export function healthWords(added: readonly Pick<SystemOut, 'state'>[]): string 
   return `${added.filter((system) => system.state === 'working').length} of ${added.length} working.`
 }
 
-/** A system that wants someone is one that does not work. One that has no test is not a problem to fix. */
+/** A system that wants someone is one that does not work. One not tested is not a problem to fix. */
 export const systemsNeedYou = (added: readonly Pick<SystemOut, 'state'>[] | undefined): boolean => (added ?? []).some((system) => system.state === 'not_working')
 
 export interface PickerRow {
@@ -202,7 +201,7 @@ export type Standing = 'new' | 'working' | 'not_working' | 'not_tested'
 
 export const standingOf = (system: SystemOut | undefined): Standing => (system ? system.state : 'new')
 
-/** The line after Done. It never says Working for a system n8n could not test. */
+/** The line after Done. It never says Working for a system nothing could test. */
 export function doneWords(name: string, before: Standing, test: 'passed' | 'not_available'): string {
   const state = test === 'passed' ? 'It is Working.' : 'It is Not tested.'
   if (before === 'new') return `${name} is added. ${state}`
@@ -212,7 +211,7 @@ export function doneWords(name: string, before: Standing, test: 'passed' | 'not_
 
 export function checkedWords(found: SystemOut): string {
   if (found.state === 'working') return `Checked just now. ${found.name} answered.`
-  if (found.state === 'not_tested') return `${found.name} has no test in n8n, so it stays Not tested.`
+  if (found.state === 'not_tested') return `${found.name} has no test now, so it is Not tested.`
   return `Checked just now. ${found.state_words ?? `${found.name} is not working.`}`
 }
 

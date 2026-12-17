@@ -284,7 +284,7 @@ class FakeN8n:
             if "n8n-auth=owner" not in request.headers.get("cookie", ""):
                 return httpx.Response(401, json={"message": "Unauthorized"})
             described = [
-                {k: v for k, v in t.items() if k != "_sendable"} for t in self.credential_types
+                {k: v for k, v in t.items() if not k.startswith("_")} for t in self.credential_types
             ]
             return httpx.Response(200, json=described)
         if path.startswith("/rest/"):
@@ -642,6 +642,9 @@ class FakeN8n:
                     if isinstance(found, int):
                         return httpx.Response(found, json={"message": "Internal server error"})
                     answer = found
+                untested = {t["name"] for t in self.credential_types if not t["_tested"]}
+                if answer is None and self.credentials[key]["type"] in untested:
+                    answer = "Error", "No testing function found for this credential."
                 status, message = answer or ("OK", "Connection successful!")
                 return httpx.Response(200, json={"status": status, "message": message})
             case "GET", ["credentials", "schema", kind]:

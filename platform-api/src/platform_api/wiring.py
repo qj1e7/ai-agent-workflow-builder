@@ -62,6 +62,7 @@ from platform_api.builder.team_defaults import TeamDefaults
 from platform_api.builder.tell_records import DeployTellRecords
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
+from platform_api.builder.what_changed_reads import WhatChangedSince
 from platform_api.builder.workflow_report import TellReach
 from platform_api.db import Database
 from platform_api.key_places import KeyPlaces, LiveWrites
@@ -125,6 +126,7 @@ from platform_api.orchestration.ended_tests import EndedTestRuns, KeptExecutions
 from platform_api.orchestration.jira import JiraUnavailable, JiraWriteConnector, jira_site
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
+from platform_api.orchestration.key_tests import WAITS_SECONDS as KEY_TEST_WAITS
 from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, SettingsKeys
 from platform_api.orchestration.live_check_daily import DailyLiveChecks
 from platform_api.orchestration.live_check_run_start import RunStartChecks
@@ -183,6 +185,7 @@ from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.simulation_driver import SimulationClient, SimulationDriver
 from platform_api.orchestration.simulation_model import SimulationModel, connected_model
+from platform_api.orchestration.since_it_worked import SinceItWorked
 from platform_api.orchestration.slack_channels import WAITS as SLACK_WAITS
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.stop_cards import StopCards
@@ -255,6 +258,7 @@ class Services:
     """The live check (ADR 0067): checks before deploy and the daily check call it."""
     live_check_daily: DailyLiveChecks
     """Once a day for each live workflow (ADR 0067, section 4), beside the connection checks."""
+    what_changed: WhatChangedSince
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
     waker: N8nWaker | None = None
@@ -429,6 +433,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.in_n8n = services.in_n8n
     app.state.fix_parts = services.fix_parts
     app.state.fixes = services.fixes
+    app.state.what_changed = services.what_changed
     app.state.changes = services.changes
     app.state.refine_parts = services.refine_parts
     app.state.refinements = services.refinements
@@ -655,6 +660,11 @@ class SystemsHeld:
     async def connectors(self) -> Mapping[str, frozenset[UserId]]:
         return await self.keys.connectors()
 
+    async def settings_only(self) -> frozenset[str]:
+        """A System key is never one: its save or the key sweep notes a new one. GitHub with no
+        System key is read with no key at all."""
+        return frozenset(self.settings_hold) - (await self.keys.places()).keys() - {"GitHub"}
+
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
 """The systems the workflow report names for a Tell (builder/workflow_report.py, TELL_PLACES)."""
@@ -708,6 +718,11 @@ class WithTell:
             for said in TELL_SYSTEMS:
                 connectors[said] = tell.chosen_by
         return connectors
+
+    async def settings_only(self) -> frozenset[str]:
+        only = await self.systems.settings_only()
+        tell = await self._tell()
+        return only | set(TELL_SYSTEMS) if tell is not None and tell.from_settings else only
 
 
 class NoN8nReads:
@@ -1029,7 +1044,21 @@ async def build(settings: Settings) -> Services:
     teams = TeamsStub(db, settings.teams_channel, shows_notices=PracticeShows(teams_setup))
     channel = teams_channel = approval_channel(teams_setup, teams)
     n8n_api = n8n_api_of(settings)
-    keys = None if n8n_api is None else PlatformKeys(db, n8n_api, n8n_keys(settings), box)
+    keys = (
+        None
+        if n8n_api is None
+        else PlatformKeys(
+            db,
+            n8n_api,
+            n8n_keys(settings),
+            box,
+            outside=httpx.AsyncClient(
+                transport=VettedTransport(platform_addresses(settings)),
+                timeout=KEY_TEST_WAITS,
+                follow_redirects=False,
+            ),
+        )
+    )
     jira_reads = system_jira(settings, keys, jira, platform_addresses(settings))
     editing = n8n_editing_of(settings)
     in_sandbox = editing == "sandbox"
@@ -1448,6 +1477,9 @@ async def build(settings: Settings) -> Services:
         redeploys=redeploys,
         live_checks=live_checks,
         live_check_daily=live_check_daily,
+        what_changed=WhatChangedSince(
+            db, SinceItWorked(db, n8n.landing), deploy_approvals, systems
+        ),
         copier=copier,
         cosmos=cosmos,
         waker=waker,

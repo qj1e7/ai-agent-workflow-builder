@@ -1,8 +1,8 @@
 {
   "system": {
-    "system": "pagerduty",
-    "name": "PagerDuty",
-    "address": "https://api.pagerduty.com",
+    "system": "airtable",
+    "name": "Airtable",
+    "address": "https://api.airtable.com",
     "account": null,
     "from_settings": false,
     "state": "not_tested",

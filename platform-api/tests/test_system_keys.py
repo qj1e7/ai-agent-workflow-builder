@@ -6,7 +6,7 @@ reaches only its own host, and the sweep keeps System keys and deletes every oth
 import base64
 import hashlib
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from ipaddress import ip_address
@@ -19,7 +19,7 @@ from fastapi import FastAPI
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
-from platform_api.builder.deploys import Renewal
+from platform_api.builder.deploys import APPROVED_JIRA, Renewal, SystemPlace
 from platform_api.db import Database
 from platform_api.orchestration import n8n_credentials
 from platform_api.orchestration.model_settings import KeyBox
@@ -59,6 +59,8 @@ NAMES: Mapping[str, str] = {
     "jira.example.test": "203.0.113.11",
     "slack.com": "203.0.113.12",
     "api.pagerduty.com": "203.0.113.13",
+    "api.datadoghq.eu": "203.0.113.17",
+    "api.linear.app": "203.0.113.18",
     "gitlab.example.test": "203.0.113.14",
     "db.devnet.example": "10.20.0.8",
     "sneaky.example.test": "172.18.0.4",
@@ -98,6 +100,34 @@ ADDRESSES = PlatformAddresses(
 """The platform's own hosts, and the one private host the team named (PRIVATE_SYSTEM_HOSTS)."""
 
 
+WORKS: Mapping[str, dict[str, Any]] = {
+    "/abilities": {"abilities": ["teams"]},
+    "/api/auth.test": {"ok": True, "team": "Acme", "user": "bot"},
+    "/api/v1/validate": {"valid": True},
+    "/api/v2/validate_keys": {"status": "ok"},
+    "/graphql": {"data": {"viewer": {"id": "made-up-id"}}},
+}
+"""What each read of our own connection tests answers for a key that works."""
+
+
+@dataclass
+class Outside:
+    """The systems the platform tests itself, at the far end of its own calls. Each answers as
+    for a key that works, unless a test says otherwise."""
+
+    answer: Callable[[httpx.Request], Awaitable[httpx.Response | None]] | None = None
+    """What a test makes of a call, or None to let it work."""
+    seen: list[httpx.Request] = field(default_factory=list[httpx.Request])
+
+    async def _answered(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        said = None if self.answer is None else await self.answer(request)
+        return said or httpx.Response(200, json=WORKS[request.url.path])
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self._answered))
+
+
 @dataclass
 class Lab:
     db: Database
@@ -106,6 +136,7 @@ class Lab:
     systems: SystemKeys
     client: httpx.AsyncClient
     app: FastAPI
+    outside: Outside
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -130,7 +161,9 @@ class Lab:
         return [(c["by"], c["summary"]) for c in reversed(changes) if c["area"] == "systems"]
 
 
-def system_keys_lab(db: Database, people: People) -> tuple[SystemKeys, PlatformKeys, FakeN8n]:
+def system_keys_lab(
+    db: Database, people: People, outside: Outside | None = None
+) -> tuple[SystemKeys, PlatformKeys, FakeN8n]:
     n8n = FakeN8n()
     api = api_for(n8n)
 
@@ -140,7 +173,14 @@ def system_keys_lab(db: Database, people: People) -> tuple[SystemKeys, PlatformK
     async def pin() -> str:
         return "2.42.6"
 
-    keys = PlatformKeys(db, api, GIVEN, KeyBox("a-test-sealing-secret"), home)
+    keys = PlatformKeys(
+        db,
+        api,
+        GIVEN,
+        KeyBox("a-test-sealing-secret"),
+        home,
+        outside=(outside or Outside()).client(),
+    )
     return SystemKeys(db, keys, api, ADDRESSES, people, pin), keys, n8n
 
 
@@ -148,13 +188,14 @@ def system_keys_lab(db: Database, people: People) -> tuple[SystemKeys, PlatformK
 async def sk(db: Database) -> AsyncIterator[Lab]:
     people = People(db)
     assert await people.seed_dev(DEV_PEOPLE)
-    systems, keys, n8n = system_keys_lab(db, people)
+    outside = Outside()
+    systems, keys, n8n = system_keys_lab(db, people, outside)
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.system_keys = systems
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield Lab(db, n8n, keys, systems, client, app)
+        yield Lab(db, n8n, keys, systems, client, app, outside)
 
 
 async def test_any_operator_adds_a_system_whose_test_passes_and_the_row_names_who(sk: Lab):
@@ -198,6 +239,8 @@ async def test_the_history_says_where_each_key_pointed_before_a_renewal_and_wher
     await sk.put("pagerduty", {"apiToken": "pd-token-1234"})
 
     assert await sk.history() == [
+        ("deploy", "Slack’s key was added in the platform’s settings."),
+        ("deploy", "GitHub’s key was added in the platform’s settings."),
         ("alice", "Zendesk was added at https://acme.zendesk.com, as ops@example.test."),
         (
             "bob",
@@ -246,6 +289,43 @@ async def test_the_systems_port_names_who_last_saved_each_key(sk: Lab):
     assert await held.key_savers() == {"Zendesk": "alice"}
     await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="bob")
     assert await held.key_savers() == {"Zendesk": "bob"}
+
+
+async def test_the_systems_port_names_each_key_only_the_platform_s_settings_hold(sk: Lab):
+    """Nothing notes a new one of those. A System key is noted, the settings' own by the sweep and
+    an Operator's by the save. GitHub with no key is read with none."""
+    places = {
+        said: SystemPlace(said, "https://a.example.test", None)
+        for said in (APPROVED_JIRA, "Jira", "Confluence", "GitHub")
+    }
+    unnoted = frozenset({APPROVED_JIRA, "Confluence"})
+    given: dict[KeySystem, N8nKey] = {
+        "jira": N8nKey(
+            "jiraSoftwareServerPatApi",
+            {"domain": "https://jira.example.test", "personalAccessToken": "a-test-token"},
+            "https://jira.example.test",
+        )
+    }
+
+    bare = platform_keys(sk, {})
+    await bare.adopt()
+    assert await SystemsHeld(wired(sk, bare), places).settings_only() == unnoted | {"Jira"}
+
+    keyed = platform_keys(sk, given)
+    await keyed.adopt()
+    assert await SystemsHeld(wired(sk, keyed), places).settings_only() == unnoted
+
+
+async def test_a_jira_key_an_operator_saved_is_not_one_only_the_settings_hold(sk: Lab):
+    places = {"Jira": SystemPlace("Jira", "https://a.example.test", None)}
+    held = SystemsHeld(sk.systems, places)
+    assert await held.settings_only() == {"Jira"}
+    saved = await sk.put(
+        "jira",
+        {"domain": "https://jira.example.test", "email": "a@example.test", "apiToken": "t-1"},
+    )
+    assert saved.status_code == 200, saved.text
+    assert await held.settings_only() == frozenset()
 
 
 async def test_a_renewal_by_someone_else_never_hides_who_chose_the_place(sk: Lab):
@@ -384,15 +464,15 @@ async def test_sign_in_systems_need_setup_and_draw_no_form(sk: Lab):
     assert [o["system"] for o in listed["offered"]] == list(CATALOGUE), "in the sketch's order"
 
 
-async def test_pagerduty_is_offered_and_kept_with_no_test(sk: Lab):
-    form = await sk.call("alice", "GET", "/api/v1/settings/systems/pagerduty/form")
-    added = await sk.put("pagerduty", {"apiToken": "pd-token-1234"})
+async def test_a_system_whose_test_n8n_lost_is_kept_and_never_said_to_work(sk: Lab):
+    """An upgrade of n8n can drop a test the platform counts on."""
+    sk.n8n.test_answer = lambda _: ("Error", "No testing function found for this credential.")
 
-    assert form.json()["tested"] is False
+    added = await sk.put("zendesk", ZENDESK)
+
     assert added.status_code == 200, added.text
     assert added.json()["test"] == "not_available"
     assert added.json()["system"]["state"] == "not_tested"
-    assert not [c for c in sk.n8n.calls if c.endswith("/test")], "n8n has no test to run"
 
 
 async def test_the_form_is_drawn_from_n8n_with_every_field_it_shows_with_no_default_required(
@@ -685,13 +765,22 @@ def wired(
     return systems
 
 
-def platform_keys(sk: Lab, given: Mapping[KeySystem, N8nKey]) -> PlatformKeys:
+def platform_keys(
+    sk: Lab, given: Mapping[KeySystem, N8nKey], outside: httpx.AsyncClient | None = None
+) -> PlatformKeys:
     """platform-api's keys after a restart, with what the settings give then."""
 
     async def home() -> str:
         return PLATFORM_PROJECT
 
-    return PlatformKeys(sk.db, api_for(sk.n8n), given, KeyBox("a-test-sealing-secret"), home)
+    return PlatformKeys(
+        sk.db,
+        api_for(sk.n8n),
+        given,
+        KeyBox("a-test-sealing-secret"),
+        home,
+        outside=outside or sk.outside.client(),
+    )
 
 
 async def test_github_is_added_on_systems_and_the_next_read_goes_to_the_operator_s_place(sk: Lab):
@@ -1088,7 +1177,7 @@ async def test_a_renewal_whose_record_can_t_be_written_leaves_n8n_s_key_as_it_wa
     async def fails(*_: object, **__: object) -> None:
         raise RuntimeError("the database went away")
 
-    monkeypatch.setattr(n8n_credentials._history, "record_change", fails)
+    monkeypatch.setattr(n8n_credentials._history, "record_systems_change", fails)
     with pytest.raises(RuntimeError):
         await sk.keys.put(
             Putting(
@@ -1098,7 +1187,6 @@ async def test_a_renewal_whose_record_can_t_be_written_leaves_n8n_s_key_as_it_wa
                 {**ZENDESK, "apiToken": "zen-new-5678"},
                 "https://acme.zendesk.com",
                 "ops@example.test",
-                True,
                 "carol",
             )
         )
@@ -1120,9 +1208,11 @@ async def test_the_fingerprint_can_t_confirm_a_guessed_key_without_the_sealing_s
     [key] = list(sk.n8n.credentials.values())
     salt = row["fingerprint"].partition(":")[0]
     body = json.dumps({"kind": row["kind"], "data": key["data"]}, sort_keys=True)
-    guessed = f"{salt}:{hashlib.sha256((salt + body).encode()).hexdigest()}"
+    alone = json.dumps(secrets_in(key["data"]))
+    kept = row["fingerprint"].split(":")
 
-    assert row["fingerprint"] != guessed
+    for guess in (body, alone):
+        assert hashlib.sha256((salt + guess).encode()).hexdigest() not in kept
 
 
 async def test_n8n_s_words_never_repeat_a_secret_however_it_is_written(sk: Lab):
