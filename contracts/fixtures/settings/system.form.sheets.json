@@ -1,0 +1,34 @@
+{
+  "system": "sheets",
+  "name": "Google Sheets",
+  "notes": [
+    "Make a service account for this alone. Give it no roles and no domain-wide delegation. Its key has no end date, and can do all the account can.",
+    "Share only the sheets workflows need with its email. Viewer lets them read a sheet, and Editor lets them change it.",
+    "Workflows can use any sheet shared with this account, for anyone who builds them.",
+    "The test only signs in. It opens no sheet.",
+    "Tested against a stand-in, not yet real Google."
+  ],
+  "ours_only": false,
+  "fields": [
+    {
+      "name": "email",
+      "label": "Service account email",
+      "kind": "text",
+      "required": true,
+      "default": null,
+      "placeholder": "workflows@your-project.iam.gserviceaccount.com",
+      "choices": [],
+      "shown_when": []
+    },
+    {
+      "name": "privateKey",
+      "label": "Private key",
+      "kind": "secret",
+      "required": true,
+      "default": null,
+      "placeholder": null,
+      "choices": [],
+      "shown_when": []
+    }
+  ]
+}

@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Final, cast
 
 from platform_api.orchestration.node_classes import On
-from platform_api.orchestration.system_catalogue import CATALOGUE
+from platform_api.orchestration.system_catalogue import CATALOGUE, Form
 from platform_api.settings import KeySystem
 
 
@@ -34,11 +34,14 @@ class MadeKey:
     bound: bool
     """n8n holds it to its system's host, by its allowed domains, so a generic block such as HTTP
     Request can send it nowhere else (spike DG-S1, Q6)."""
+    shared: bool = False
+    """Many products share its type (`Form.shared`). Their blocks in n8n ignore the allowed
+    domains, so `bound` doesn't hold it to its own system (ADR 0078, section 2, point 3)."""
 
     def goes_to(self, node_type: str) -> bool:
         """A key goes to a block outside its own system's only when it is bound (the Fable review
-        of DG9, M3)."""
-        return node_type in self.blocks or self.bound
+        of DG9, M3), and never when many products share its type."""
+        return node_type in self.blocks or (self.bound and not self.shared)
 
 
 def name_in_n8n(system: str) -> str:
@@ -51,7 +54,8 @@ def name_in_n8n(system: str) -> str:
 def made_key(system: str, kind: str, bound: bool) -> MadeKey:
     found = CATALOGUE.get(cast(Any, system))
     blocks = frozenset(() if found is None else found.blocks)
-    return MadeKey(kind, name_in_n8n(system), blocks, bound)
+    shared = found is not None and isinstance(found.setup, Form) and found.setup.shared
+    return MadeKey(kind, name_in_n8n(system), blocks, bound, shared)
 
 
 @dataclass(frozen=True)
@@ -109,6 +113,48 @@ KEYS: Mapping[KeySystem, KeySpec] = {
     ),
 }
 KEY_FOR_TYPE: Mapping[str, KeySpec] = {spec.node_type: spec for spec in KEYS.values()}
+
+
+@dataclass(frozen=True)
+class Picks:
+    """Which of n8n's credential types a block may take, and the parameter that picks one."""
+
+    parameter: str
+    default: str | None
+    """n8n's default for it, or None when that differs between the block's versions."""
+    by_kind: Mapping[str, str]
+    then: str | None = None
+    """For a block n8n starts on another way to sign in (`Form.signs_in_by`), what a person does
+    once it has the key. It runs only with the key, so it is asked for one whatever it does."""
+
+
+_BY_FORM: Final[Mapping[str, Picks]] = {
+    block: Picks(by.parameter, None, {system.setup.kind: by.value}, by.then)
+    for system in CATALOGUE.values()
+    if isinstance(system.setup, Form) and (by := system.setup.signs_in_by) is not None
+    for block in system.blocks
+}
+
+
+def picks_of(node_type: str) -> Picks | None:
+    spec = KEY_FOR_TYPE.get(node_type)
+    if spec is not None:
+        return Picks(spec.picks, spec.picked, spec.by_kind)
+    return _BY_FORM.get(node_type)
+
+
+def systems_keyed(document: Mapping[str, Any]) -> list[str]:
+    """Each system whose key one of the document's blocks names, by the name the workflow report
+    gives it, whatever the report can say of what the block does."""
+    nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    kinds = {k for node in nodes for k in cast(Mapping[str, Any], node.get("credentials") or {})}
+    said = {
+        **{kind: spec.said for spec in KEYS.values() for kind in spec.by_kind},
+        **{s.setup.kind: s.said for s in CATALOGUE.values() if isinstance(s.setup, Form)},
+    }
+    return sorted({said[kind] for kind in kinds if kind in said})
+
+
 NO_KEY: frozenset[str] = frozenset({"n8n-nodes-base.hackerNews", "n8n-nodes-base.rssFeedRead"})
 """n8n's own blocks for a system that reach it with no key at all, as a public API or feed takes
 none. The platform makes none for them, and they name none (ADR 0059)."""
@@ -117,31 +163,32 @@ none. The platform makes none for them, and they name none (ADR 0059)."""
 def attach_keys(document: Mapping[str, Any], made: Mapping[str, MadeKey]) -> dict[str, Any]:
     """The document with each block for a system naming the System key of a credential type it
     takes, and every other key taken off. `made` is each key the platform made, by id. A block
-    takes the types its KeySpec names, or else the types it names itself, as the sandbox's mock
+    takes the types `picks_of` names, or else the types it names itself, as the sandbox's mock
     keys leave them, and a key goes to a block outside its own system's only when it is bound to
-    its host. A block with no such key names none, so it cannot run. Since ADR 0061 a key may
-    write, so a block gets its key whatever it is set to do, and the checker says what it does."""
+    its host and no other product shares its type. A block with no such key names none, so it
+    cannot run. Since ADR 0061 a key may write, so a block gets its key whatever it is set to do,
+    and the checker says what it does."""
     by_kind = {key.kind: (key_id, key) for key_id, key in made.items()}
     attached: dict[str, Any] = deepcopy(dict(document))
     for node in cast(list[dict[str, Any]], attached.get("nodes") or []):
         node_type = str(node.get("type"))
-        spec = KEY_FOR_TYPE.get(node_type)
+        picks = picks_of(node_type)
         named = cast(Mapping[str, Any], node.get("credentials") or {})
-        takes = list(spec.by_kind) if spec is not None else list(named)
+        takes = list(picks.by_kind) if picks is not None else list(named)
         kind = next((k for k in takes if k in by_kind and by_kind[k][1].goes_to(node_type)), None)
         if kind is None:
             node.pop("credentials", None)
             continue
         key_id, key = by_kind[kind]
         node["credentials"] = {kind: {"id": key_id, "name": key.name}}
-        if spec is None:
+        if picks is None:
             continue
         parameters = node.setdefault("parameters", {})
         # Safe to change without a finding: it picks only which credential type the block asks
-        # for, such as Jira Cloud or Data Center. What the block does, its resource and
-        # operation, stays as it is.
-        if parameters.get(spec.picks, spec.picked) != spec.by_kind[kind]:
-            parameters[spec.picks] = spec.by_kind[kind]
+        # for, such as Jira Cloud or Data Center, or a Google service account. What the block
+        # does, its resource and operation, stays as it is.
+        if parameters.get(picks.parameter, picks.default) != picks.by_kind[kind]:
+            parameters[picks.parameter] = picks.by_kind[kind]
     return attached
 
 
