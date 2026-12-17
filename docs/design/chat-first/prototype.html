@@ -1370,6 +1370,15 @@ label.ap-opt { cursor: pointer; }
     </ul>
   </section>
 
+  <section class="read" aria-labelledby="h-keys">
+    <h2 id="h-keys">Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078, not built yet)</h2>
+    <ul>
+      <li>In Settings, Connections, press “Fix Confluence”. It asks for an address and an access token. Type an address at atlassian.net, and the form says it can’t take that one yet. Type one that starts with http://, and it asks for https.</li>
+      <li>Press “Add a system” and pick Google Sheets. It asks for a service account’s email and its private key, with no sign-in window.</li>
+      <li>Each card says what a person should know before giving the key, and that we tested it against a stand-in.</li>
+    </ul>
+  </section>
+
   <section class="read dcb" aria-labelledby="h-dc">
     <h2 id="h-dc">One decision card, 17 Dec 2026 (ADR 0075, not built yet)</h2>
     <p class="muted small">The same lines in the app, in the app’s practice Teams drawer and in the Teams channel. Press a button on a card, or pick a state. The drawer in the window above draws its cards the same way.</p>
@@ -5284,10 +5293,10 @@ const CAT = {
   teams: { name: 'Microsoft Teams', ic: 'msg', practice: true, signin: 'Microsoft', fields: [], r: ['Read channel names'], p: ['Post in a Teams channel', 'Ask an Approver in Teams'], c: [], n: ['Create a channel'] },
   slack: { name: 'Slack', ic: 'msg', fields: [KEY('Bot token')], r: ['Read channel names'], p: ['Post a list in a Slack channel'], c: [], n: ['Invite a person to a channel'] },
   github: { name: 'GitHub', ic: 'code', fields: [KEY('Access token')], r: ['Read GitHub releases'], p: [], c: [], n: ['Open a pull request'] },
-  confluence: { name: 'Confluence', ic: 'book', fields: [TX('Web address', 'codesparks.atlassian.net/wiki'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read the Confluence pages the team allows'], p: [], c: [], n: ['Edit a page'] },
+  confluence: { name: 'Confluence', ic: 'book', fields: [TX('Web address', 'wiki.codesparks.example'), KEY('Access token')], r: ['Read Confluence pages'], p: [], c: [], n: [] },
   servicenow: { name: 'ServiceNow', ic: 'write', fields: [TX('Instance address', 'codesparks.service-now.example'), TX('User name', 'svc-workflows'), KEY('Password')], r: ['Read incidents'], p: [], c: ['Update an incident'], n: ['Create a change request'] },
   zendesk: { name: 'Zendesk', ic: 'msg', fields: [TX('Address', 'codesparks.zendesk.example'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read Zendesk tickets'], p: [], c: ['Update a ticket'], n: ['Merge tickets'] },
-  sheets: { name: 'Google Sheets', ic: 'book', signin: 'Google', fields: [], r: ['Read a sheet'], p: [], c: ['Add a row'], n: ['Delete a sheet'] },
+  sheets: { name: 'Google Sheets', ic: 'book', fields: [TX('Service account email', 'workflows@codesparks.example'), KEY('Private key')], r: ['Read a sheet'], p: [], c: ['Add a row'], n: ['Delete a sheet'] },
   notion: { name: 'Notion', ic: 'book', fields: [KEY('Integration token')], r: ['Read pages'], p: [], c: ['Add a page'], n: ['Delete a page'] },
   airtable: { name: 'Airtable', ic: 'book', fields: [KEY('Access token')], r: ['Read records'], p: [], c: ['Add a record'], n: ['Delete a record'] },
   pagerduty: { name: 'PagerDuty', ic: 'write', fields: [KEY('API key')], r: ['Read incidents'], p: [], c: ['Acknowledge an incident'], n: ['Resolve an incident'] },
@@ -5308,7 +5317,7 @@ const CONN0 = {
   github: { st: 'ok', by: 'Carol', when: '12 Nov 09:15' },
   teams: { st: 'ok', by: 'Dan', when: '12 Nov 09:40' },
   gitlab: { st: 'ok', by: 'Dan', when: '18 Nov 14:20' },
-  confluence: { st: 'bad', by: 'Carol', when: '20 Nov 11:05', why: 'Confluence didn’t accept the API token.', last: 'Last worked on 1 Dec.' },
+  confluence: { st: 'bad', by: 'Carol', when: '20 Nov 11:05', why: 'Confluence didn’t accept the access token.', last: 'Last worked on 1 Dec.' },
 };
 const ST = { ok: ['Working', 'ok'], bad: ['Not working', 'err'] };
 let CONN = clone(CONN0);
@@ -5353,13 +5362,14 @@ function connAct(id) {
 /* ----- The one form: drawn from what n8n says the system needs. Test connection, then done. The key is never shown back. ----- */
 const csFields = (c) => CAT[c.id].fields;
 const csFirstMissing = (c) => csFields(c).find((f) => !(c.vals[f[0]] || '').trim());
-const csReady = (c) => !!c.id && (CAT[c.id].signin ? c.signed : !csFirstMissing(c));
+const csReady = (c) => !!c.id && !csRefused(c) && (CAT[c.id].signin ? c.signed : !csFirstMissing(c));
 function csMissing(c) {
   if (CAT[c.id].signin) return `Sign in with ${CAT[c.id].signin} first`;
   return `Fill in ${csFirstMissing(c)[0]} first`;
 }
 function csTestHTML(c) {
   const n = CAT[c.id].name;
+  if (csRefused(c)) return `<p class="callout">${ICON.alert}<span>${nw(csRefused(c))}</span></p>`;
   const test = csReady(c) ? `<button class="btn sm" type="button" data-cstest>${nw('Test connection')}</button>` : `<span class="waiting dwait">${nw(csMissing(c))}</span>`;
   if (c.phase === 'testing') return `<span class="cs-run">${fw('safety', 20, 'working')}<span>${nw(`Asking ${n}…`)}</span></span>`;
   if (c.phase === 'pass') return `<span class="okline">${ICON.check}${nw(`${n} answered. It is Working.`)}</span><button class="btn sm" type="button" data-csdone>${nw('Done')}</button>`;
@@ -5379,9 +5389,9 @@ function csHTML(c) {
   const fields = S.signin
     ? (c.signed ? `<span class="okline">${ICON.check}${nw(`Signed in as ${ME.toLowerCase()}@codesparks.example.`)}</span>` : `<button class="btn ghost sm" type="button" data-cssign>${nw(`Sign in with ${S.signin}`)}</button><span class="s">${nw(`A sign-in window opens. Use an account that can use ${n}.`)}</span>`)
     : S.fields.map((f, i) => `<label class="cs-f" for="csf${i}">${nw(f[0])}<input id="csf${i}" data-csf="${esc(f[0])}" type="${f[1] === 'secret' ? 'password' : 'text'}" autocomplete="${f[1] === 'secret' ? 'new-password' : 'off'}" spellcheck="false" placeholder="${esc(f[2])}" value="${c.phase === 'pass' && f[1] === 'secret' ? '' : esc(c.vals[f[0]] || '')}"></label>${f[1] === 'secret' ? `<span class="s">${nw('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}</span>` : ''}`).join('');
-  const lead = S.signin ? `${n} signs in, so there is nothing to fill in.` : `n8n says ${n} needs ${S.fields.length === 1 ? 'one thing' : S.fields.length + ' things'}.`;
+  const lead = S.signin ? `${n} signs in, so there is nothing to fill in.` : `${S.ours ? '' : 'n8n says '}${n} needs ${S.fields.length === 1 ? 'one thing' : S.fields.length + ' things'}.`;
   const done = c.phase === 'pass';
-  return `<div class="cset" aria-label="${v(c.id)} ${n}"><ol class="cs-steps">
+  return `<div class="cset" aria-label="${v(c.id)} ${n}">${c.fix && c.where === 'settings' ? '' : keyNotes(S)}<ol class="cs-steps">
     <li class="cs-step" data-cs1${csReady(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw(S.signin ? `Sign in to ${n}` : `Fill in what ${n} needs`)}</span><span class="s">${nw(lead)}</span>${fields}${!c.fix && c.where === 'settings' ? `<button class="linkbtn" type="button" data-csback>${nw('Pick another system')}</button>` : ''}</div></li>
     <li class="cs-step"${done ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
   </ol></div>`;
@@ -5519,10 +5529,23 @@ function renderApOff() {
 /* Jira's System key only reads; approved changes go through their own card (walk 4, minor 9). */
 function canDo(S, changesElsewhere = '') {
   const grp = (t, items, none = 'Nothing yet') => `<div><dt>${nw(t)}</dt><dd>${items.length ? `<ul>${items.map((u) => `<li>${nw(u)}</li>`).join('')}</ul>` : `<span class="muted small">${nw(none)}</span>`}</dd></div>`;
-  const changes = changesElsewhere ? grp('Changes', [], changesElsewhere) : grp('Changes', [...S.p, ...S.c, ...S.n]);
-  return `<dl class="uses can" aria-label="What workflows can do with ${S.name}">${grp('Reads', S.r)}${changes}</dl>`;
+  const changes = changesElsewhere ? grp('Changes', [], changesElsewhere) : grp('Changes', [...S.p, ...S.c, ...S.n], S.ours ? 'None. Our Read block only reads.' : undefined);
+  return `<dl class="uses can" aria-label="What workflows can do with ${S.name}">${grp('Reads', S.r)}${changes}</dl>${keyNotes(S)}`;
 }
 const JIRA_READS = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.';
+/* What a person should know before giving these two keys (ADR 0078), on the form and on the card. */
+CAT.confluence.notes = ['Only our own Read block reads it. n8n’s Confluence block can’t reach this server.', JIRA_READS, 'The token can do all its owner can. Use a shared account with read access only.', 'Tested against a stand-in, not yet a real Confluence server.'];
+/* Its key never goes into n8n, and only our own block uses it. */
+CAT.confluence.ours = true;
+CAT.sheets.notes = ['Make a service account for this alone. Give it no roles and no domain-wide delegation. Its key has no end date, and can do all the account can.', 'Share only the sheets workflows need with its email. Viewer lets them read a sheet, and Editor lets them change it.', 'Workflows can use any sheet shared with this account, for anyone who builds them.', 'The test only signs in. It opens no sheet.', 'Tested against a stand-in, not yet real Google.'];
+const keyNotes = (S) => (S.notes ? `<ul class="ap-notes small muted" aria-label="About the ${S.name} key">${S.notes.map((t) => `<li>${nw(t)}</li>`).join('')}</ul>` : '');
+/* Why this form refuses Confluence's address before anything is sent: atlassian.net waits for ADR 0071, and plain http shows the token to the network. */
+function csRefused(c) {
+  const a = c.id === 'confluence' ? (c.vals['Web address'] || '').trim() : '';
+  if (/^(https?:\/\/)?([a-z0-9-]+\.)*atlassian\.net([/:?#]|$)/i.test(a)) return 'Confluence at atlassian.net can’t be connected here yet. This form takes one your company hosts.';
+  if (/^http:\/\//i.test(a)) return 'Use an address that starts with https. Without it, others on the network could read the token.';
+  return '';
+}
 /* Our Make the approved changes block writes with its own Jira account, set in the platform’s settings, so it is no form here (DG13). */
 const jiraWriteCard = () => `<article class="conn" aria-label="Jira, for approved changes"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.write}</span><div><h4 class="conn-name">${nw('Jira, for approved changes')}</h4><p class="conn-when">${nw('https://codesparks.atlassian.net · changes@codesparks.example')}</p><p class="conn-when">${nw('Set in the platform’s settings, not here.')}</p></div></div>
     <p class="s">${nw('The account our Make the approved changes block writes with.')}</p>
