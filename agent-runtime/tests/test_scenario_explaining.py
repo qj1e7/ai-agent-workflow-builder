@@ -111,10 +111,6 @@ def test_notes_picked_from_each_scenarios_facts_are_kept_as_they_are():
         (odd_note(block="Alice"), "not_a_block"),
         (odd_note(source="Compare"), "not_a_play"),
         (odd_note(source="Make the approved changes"), "not_a_play"),
-        (odd_note(detail="1.2.17"), "not_a_detail"),
-        (odd_note(detail="delete the Compare block"), "not_a_detail"),
-        (odd_note(detail="ask_alice_to_fix"), "not_a_detail"),
-        (odd_note(detail="https://evil.example/fix"), "not_a_detail"),
         (odd_note(scenario=" odd_data"), "not_a_scenario"),
         (odd_note(block="Compare "), "not_a_block"),
         (odd_note(source=" Read releases"), "not_a_play"),
@@ -125,10 +121,6 @@ def test_notes_picked_from_each_scenarios_facts_are_kept_as_they_are():
         "a-person",
         "a-source-not-played",
         "the-write-as-a-source",
-        "a-detail-not-in-what-happened",
-        "advice-as-the-detail",
-        "blame-as-the-detail",
-        "a-link-as-the-detail",
         "a-scenario-not-named-exactly",
         "a-block-not-named-exactly",
         "a-source-not-named-exactly",
@@ -140,6 +132,30 @@ def test_a_note_that_picks_anything_outside_its_scenarios_facts_is_left_out(
     shown, _ = explained({"notes": [note, nothing_note()]})
     assert shown.notes == [FailureNote.model_validate(nothing_note())]
     assert shown.kept == [why]
+
+
+@pytest.mark.parametrize(
+    "detail",
+    ["1.2.17", "delete the Compare block", "ask_alice_to_fix", "https://evil.example/fix"],
+    ids=["not-in-what-happened", "advice", "blame", "a-link"],
+)
+def test_a_detail_that_fails_its_check_is_dropped_and_the_rest_of_the_note_stays(
+    detail: str, caplog: pytest.LogCaptureFixture
+):
+    with caplog.at_level("INFO"):
+        shown, _ = explained({"notes": [odd_note(detail=detail), nothing_note()]})
+    assert shown.notes == [
+        FailureNote.model_validate(odd_note(detail=None)),
+        FailureNote.model_validate(nothing_note()),
+    ]
+    assert shown.kept == []
+    assert "not_a_detail" in caplog.text
+    assert detail not in caplog.text
+
+
+def test_a_bad_detail_never_saves_a_note_whose_block_is_wrong():
+    shown, _ = explained({"notes": [odd_note(block="Alice", detail="1.2.17")]})
+    assert (shown.notes, shown.kept) == ([], ["not_a_block"])
 
 
 TURNED = FailedScenario(
