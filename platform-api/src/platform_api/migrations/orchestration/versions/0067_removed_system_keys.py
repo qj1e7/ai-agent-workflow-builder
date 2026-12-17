@@ -5,7 +5,7 @@ Neither is secret."""
 from alembic import op
 
 revision = "0067"
-down_revision = "0065"
+down_revision = "0066"
 
 
 def upgrade() -> None:
