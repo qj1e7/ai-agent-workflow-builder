@@ -1830,6 +1830,13 @@
         "title": "AnswerView",
         "type": "object"
       },
+      "AnsweredIn": {
+        "enum": [
+          "app",
+          "practice_drawer"
+        ],
+        "type": "string"
+      },
       "Answers": {
         "additionalProperties": false,
         "properties": {
@@ -6124,6 +6131,11 @@
       "DecisionIn": {
         "additionalProperties": false,
         "properties": {
+          "answered_in": {
+            "$ref": "#/components/schemas/AnsweredIn",
+            "default": "app",
+            "description": "Where the person answered: the app, or the Teams practice copy. It is a note for the record and decides nothing."
+          },
           "digest": {
             "title": "Digest",
             "type": "string"
@@ -13834,7 +13846,7 @@
             "title": "Less"
           },
           "pauses": {
-            "description": "The live workflows a yes pauses until each is deployed again.",
+            "description": "The live workflows that pause until deployed again, if the Admin agrees.",
             "items": {
               "type": "string"
             },
@@ -21244,7 +21256,7 @@
                 "type": "null"
               }
             ],
-            "description": "The Admin's yes to the question the last save asked, as that answer gave it. It answers no other question.",
+            "description": "What the last save gave back with its question, sent when the Admin agrees. It answers no other question.",
             "title": "Yes"
           }
         },
@@ -24743,6 +24755,14 @@
             "title": "In Short",
             "type": "array"
           },
+          "keys_not_checked": {
+            "description": "One sentence naming each step that needs a key the platform can't check, or empty. It only informs, and stops nothing.",
+            "items": {
+              "$ref": "#/components/schemas/Segment"
+            },
+            "title": "Keys Not Checked",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -24841,6 +24861,7 @@
           "approves",
           "settings",
           "set_for_you",
+          "keys_not_checked",
           "approval",
           "needs_an_answer"
         ],

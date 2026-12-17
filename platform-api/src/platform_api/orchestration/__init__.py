@@ -431,7 +431,7 @@ from platform_api.orchestration.spec import (
     WatchedSoftware,
     WatchlistTask,
 )
-from platform_api.orchestration.system_catalogue import CATALOGUE, kept_from
+from platform_api.orchestration.system_catalogue import CATALOGUE, kept_from, system_called
 from platform_api.orchestration.system_github import (
     GitHubNotRead,
     GitHubReleases,
@@ -487,6 +487,7 @@ from platform_api.orchestration.workflow_check import (
     KNOWN_WRITES_RULE,
     NODE_TYPES,
     NOTHING_TO_CHANGE_BLOCK,
+    OPEN_AND_DONE,
     PLATFORM_SHAPES,
     TYPE_OF,
     Block,
@@ -519,6 +520,7 @@ from platform_api.orchestration.workflow_check import (
     free_name,
     grade,
     holds_a_key,
+    keys_not_checked,
     known_options,
     never_proposes,
     pin_for_tests,
@@ -538,6 +540,7 @@ from platform_api.orchestration.write_actions import Binding
 from platform_api.shared import listed
 
 __all__ = [
+    "keys_not_checked",
     "CARD_SUMMARY_LIMIT",
     "NOT_RECORDED",
     "ApprovalWasOff",
@@ -706,6 +709,7 @@ __all__ = [
     "NODE_CLASSES",
     "OURS",
     "NeedsAnAnswer",
+    "OPEN_AND_DONE",
     "NeedsASetting",
     "RuleId",
     "Runs",
@@ -722,6 +726,7 @@ __all__ = [
     "KeySpec",
     "attach_keys",
     "signs_in_another_way",
+    "system_called",
     "systems_keyed",
     "ADDS_AND_EDITS_PAGES",
     "SignedInSite",

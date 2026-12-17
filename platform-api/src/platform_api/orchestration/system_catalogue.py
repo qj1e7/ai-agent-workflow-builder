@@ -520,6 +520,19 @@ def kept_from(block_type: str) -> str | None:
     )
 
 
+def system_called(block_type: str) -> str | None:
+    """The system one of n8n's own blocks needs a key for in n8n, by the name the workflow report
+    gives it, or None. Confluence, whose key n8n may never get, is `kept_from`'s."""
+    return next(
+        (
+            s.said
+            for s in CATALOGUE.values()
+            if block_type in s.blocks and not isinstance(s.setup, OurForm)
+        ),
+        None,
+    )
+
+
 def outside_ssrf(system_id: str) -> bool:
     """n8n reaches the system by no web address, outside its SSRF protection, as a database."""
     system = CATALOGUE.get(cast(SystemId, system_id))

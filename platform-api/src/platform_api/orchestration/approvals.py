@@ -2,7 +2,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Protocol
+from typing import Literal, Protocol
 
 from platform_api.shared import ApprovalId, Digest, Principal, ProposalId, Role, RunId, UserId
 
@@ -90,6 +90,9 @@ class Verdict(Enum):
     DECLINE = "decline"
 
 
+type AnsweredIn = Literal["app", "practice_drawer"]
+
+
 @dataclass(frozen=True)
 class Decision:
     approval_id: ApprovalId
@@ -100,6 +103,9 @@ class Decision:
     at: datetime
     reason: str | None = None
     """Why the Approver declined, when they gave a reason. Only a decline has one, and no rule
+    reads it."""
+    answered_in: AnsweredIn = "app"
+    """Where the Portal says it was given (ADR 0075, section 5). Nothing proves it, so no rule
     reads it."""
 
 

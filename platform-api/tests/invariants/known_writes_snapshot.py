@@ -50,9 +50,10 @@ TEAM: Final = Team(
 )
 NEW_NOTES: Final = frozenset({"not_checked_in_practice"})
 """The risk note the amendment adds. The report may gain it, and nothing else."""
-LATER_FIELDS: Final = frozenset({"when"})
+LATER_FIELDS: Final = frozenset({"when", "keys_not_checked"})
 """Report fields added after the snapshot, which say nothing of the writes it guards: I2's When
-row for the Approver's page."""
+row for the Approver's page, and the steps whose key the platform can't check, which only
+informs."""
 EVERY_TIME: Final = {"because": None, "asks": "every_time"}
 
 type Answers = dict[str, Any]
