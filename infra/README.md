@@ -132,6 +132,8 @@ The old platform-api keeps running on the new schema until the new revision take
 - Add things: a table, an index, or a column that is nullable or has a default.
 - Do not drop or rename a table or a column, or add a `NOT NULL` column without a default, in the same deploy as the code that stops using it or starts filling it. Do that in a later deploy, once no running code needs the old shape.
 
+**Going back to a platform-api from before migration 0055** needs that migration's downgrade first. Older code doesn't know that the token of a Confluence the company hosts stays out of n8n, and its key sweep would offer the token to n8n. The downgrade deletes that key, so an Admin adds Confluence again afterwards (ADR 0078).
+
 Compose starts platform-api only after its bootstrap has migrated the database, so the gap exists only on Azure.
 
 ## Backups

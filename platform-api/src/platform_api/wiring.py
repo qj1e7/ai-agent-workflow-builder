@@ -643,6 +643,9 @@ async def system_keys_of(
         workflows.n8n_version,
         ApprovedChanges(APPROVED_JIRA, jira_address(settings), jira_account(settings)),
         jira_writer_token(settings),
+        named_in_settings=frozenset[SystemId](
+            () if settings.confluence.base_url is None else ("confluence",)
+        ),
     )
 
 

@@ -17,6 +17,8 @@ import pytest
 from platform_api import wiring
 from platform_api.builder.deploys import Described, SystemPlace, moved_places, place_json
 from platform_api.builder.redeploys import _moved  # pyright: ignore[reportPrivateUsage]
+from platform_api.builder.sweep import Drifted, what_moved
+from platform_api.db import json as jsonb
 from platform_api.orchestration.confluence_rest import (
     CANT_READ,
     NAME_IT_BY_ID,
@@ -46,10 +48,13 @@ from platform_api.wiring import SystemsHeld
 from tests.fake_n8n import FakeN8n
 from tests.practice import no_wait
 from tests.support import LOCAL_ENV
+from tests.test_n8n_lifecycle import made
+from tests.test_n8n_versions import Versions, lab
 from tests.test_platform_addresses import Network
+from tests.test_sweep_takes_off import moving, sweep_of
 from tests.test_system_keys import ADDRESSES, ZENDESK, Lab, platform_keys, resolve, sk
 
-__all__ = ["sk"]
+__all__ = ["lab", "moving", "sk"]
 
 pytestmark = pytest.mark.anyio
 
@@ -316,6 +321,52 @@ async def test_another_account_or_address_pauses_what_uses_it_and_a_new_token_or
     await add(sk, a_token(), "https://wiki-b.codesparks.example")
     [(was, now)] = moved_places(deployed, await held(sk))
     assert (was.address, now.address) == (WIKI, "https://wiki-b.codesparks.example")
+
+
+async def test_a_token_that_becomes_another_user_s_by_the_daily_test_pauses_the_live_workflow(
+    sk: Lab, moving: tuple[Versions, dict[str, SystemPlace]]
+):
+    """Nobody saved anything, so only the test each day sees whose token it is now."""
+    v, places = moving
+    use_case_id, workflow_id = await made(v.own, on=True)
+    await add(sk, a_token())
+    places["Confluence"] = (await held(sk))["Confluence"]
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET systems = systems || %s WHERE systems IS NOT NULL",
+            (jsonb([place_json(places["Confluence"])]),),
+        )
+    assert await sweep_of(v.builder.sweep).sweep() == []
+
+    async def someone_else(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={**USER, "userKey": "another-user"})
+
+    sk.outside.answer = someone_else
+    await a_day_passes(sk)
+    await sk.keys.sweep()
+    places["Confluence"] = (await held(sk))["Confluence"]
+
+    assert await sweep_of(v.builder.sweep).sweep() == [
+        Drifted(use_case_id, (what_moved(["Confluence"]),))
+    ]
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
+
+
+async def test_the_form_says_what_adding_pauses_only_where_the_settings_name_a_confluence(sk: Lab):
+    async def notes() -> list[str]:
+        form = await sk.call("alice", "GET", "/api/v1/settings/systems/confluence/form")
+        return form.json()["notes"]
+
+    plain = await notes()
+    sk.systems._named_in_settings = frozenset({"confluence"})  # pyright: ignore[reportPrivateUsage]
+    assert await notes() == [
+        "The platform’s settings name a Confluence already. Adding one here pauses the live "
+        "workflows that read it, until they are deployed again.",
+        *plain,
+    ]
+
+    await add(sk, a_token())
+    assert await notes() == plain, "once added, an update pauses nothing by itself"
 
 
 def test_a_paused_workflow_names_each_account_and_two_of_one_name_by_their_ids():

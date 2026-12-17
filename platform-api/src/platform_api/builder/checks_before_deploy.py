@@ -320,10 +320,16 @@ def _other_repo(asked: str, now: str) -> bool:
     return asked.casefold() != now.casefold()
 
 
+NO_KEY_IN_N8N: Final = "n8n has no {name} key here. Our Read block reads {name}."
+"""For a system no key was added for and n8n never gets one (ADR 0078). Adding one wouldn't help
+n8n's own block, so the words don't ask for it."""
+
+
 def system_check(name: str, system: SystemNow) -> Check:
     """What one of n8n's own blocks gets from the system."""
-    if system.n8n_cant is not None and system.state != "not_added":
-        return Check("doesnt_fit", system.n8n_cant, name, None, None, says_the_change=True)
+    if system.n8n_cant is not None:
+        words = NO_KEY_IN_N8N.format(name=name) if system.state == "not_added" else system.n8n_cant
+        return Check("doesnt_fit", words, name, None, None, says_the_change=True)
     match system.state:
         case "working":
             return Check("passed", f"{name} is added and working", name, None, None)
@@ -332,8 +338,7 @@ def system_check(name: str, system: SystemNow) -> Check:
             return Check("not_working", words, name, system.system_id, None)
         case "not_added":
             words = f"{name} isn’t added yet, so the workflow can’t reach it."
-            fixes = None if system.n8n_cant is not None else system.system_id
-            return Check("not_added", words, name, fixes, None)
+            return Check("not_added", words, name, system.system_id, None)
 
 
 def _fixes(system: SystemNow | None) -> str | None:

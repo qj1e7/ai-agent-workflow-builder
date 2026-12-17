@@ -1007,4 +1007,4 @@ Both get the key form the other systems have, on Settings, Connections and in th
 
 Where to click: Settings, Connections, then "Fix Confluence", or "Add a system" and Google Sheets. Set "Test connection" to Fails to see a refused key.
 
-New words: "Access token", "Service account email", "Private key", "None. Our Read block only reads." and the lines about each key.
+New words: "Access token", "Service account email", "Private key", "None. Our Read block only reads.", "n8n has no Confluence key here. Our Read block reads Confluence.", "The platform’s settings name a Confluence already. Adding one here pauses the live workflows that read it, until they are deployed again." and the lines about each key.

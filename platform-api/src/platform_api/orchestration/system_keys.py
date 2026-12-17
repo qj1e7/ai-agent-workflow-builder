@@ -67,6 +67,10 @@ NOT_FOUND: Final = (
     "The platform can’t find {host}, or it leads to one of the platform’s own addresses. Check "
     "the address."
 )
+PAUSES_WHAT_READS_IT: Final = (
+    "The platform’s settings name a {name} already. Adding one here pauses the live workflows "
+    "that read it, until they are deployed again."
+)
 ONLY_ADMINS: Final = "Only an Admin can change Settings."
 NOT_DESCRIBED: Final = "n8n doesn’t describe {name}, so it can’t be added here."
 N8N_DOWN: Final = "The platform can’t read what n8n asks for now. Try again in a minute."
@@ -174,6 +178,8 @@ class SystemKeys:
         pin: Callable[[], Awaitable[str | None]],
         approved_changes: ApprovedChanges | None = None,
         jira_writer_token: str | None = None,
+        *,
+        named_in_settings: frozenset[SystemId] = frozenset(),
     ) -> None:
         self._db = db
         self._approved_changes = approved_changes
@@ -181,6 +187,9 @@ class SystemKeys:
         """The token the write connector signs in to Jira with, which no Jira key in n8n may hold,
         as the settings refuse it for N8N_KEY_JIRA_TOKEN (the Fable review of walk 4's fixes,
         minor 2)."""
+        self._named_in_settings = named_in_settings
+        """The systems of our own form (`OurForm`) that the platform's settings connect. A key
+        added here is another account's, so it pauses the live workflows that read there."""
         self._keys = keys
         self._n8n = n8n
         self._addresses = addresses
@@ -280,8 +289,13 @@ class SystemKeys:
         update keeps them unless the person changes them. A secret is never filled in."""
         drawn = await self.form(system_id)
         row = await self._row(system_id) if isinstance(drawn, SystemForm) else None
-        if not isinstance(drawn, SystemForm) or row is None:
+        if not isinstance(drawn, SystemForm):
             return drawn
+        if row is None:
+            if drawn.system.id not in self._named_in_settings:
+                return drawn
+            first = PAUSES_WHAT_READS_IT.format(name=drawn.system.name)
+            return replace(drawn, system=replace(drawn.system, notes=(first, *drawn.system.notes)))
         now: dict[str, str] = {}
         if isinstance(drawn.form.address, UrlField) and row.address:
             now[drawn.form.address.name] = row.address

@@ -636,7 +636,12 @@ def test_n8n_s_own_block_for_a_system_n8n_gets_no_key_for_is_told_so_and_which_b
     assert as_it_is([added]), "only a change to the workflow clears it"
 
     none = system_check("Confluence", SystemNow("not_added", "confluence", cant))
-    assert (none.passed, none.system_id) == (False, None), "adding one wouldn't help the block"
+    assert (none.passed, none.words, none.system_id) == (
+        False,
+        "n8n has no Confluence key here. Our Read block reads Confluence.",
+        None,
+    ), "adding one wouldn't help the block"
+    assert as_it_is([none])
 
 
 async def test_a_page_our_read_block_finds_hides_no_line_about_n8n_s_own_block():
