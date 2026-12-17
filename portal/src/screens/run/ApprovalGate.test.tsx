@@ -252,8 +252,8 @@ describe('the troubleshooter’s words', () => {
     expect(withCurrentNames('The use case names a repository that does not exist. Check the token in the use case.')).toBe(
       'The workflow names a repository that does not exist. Check the token in the workflow.',
     )
-    expect(withCurrentNames('The template has no connector binding. Ask a maintainer to add the binding to the template.')).toBe(
-      'The workflow has no connector binding. Ask a maintainer to add the binding to the workflow.',
+    expect(withCurrentNames('The template has no connector binding. Ask an Admin to add the binding to the template.')).toBe(
+      'The workflow has no connector binding. Ask an Admin to add the binding to the workflow.',
     )
     expect(withCurrentNames('The agents proposed an action this use case cannot carry out.')).toBe('The agents proposed an action this workflow cannot carry out.')
     expect(withCurrentNames('the room lead and the Release checker')).toBe('the Planner and the Version checker')

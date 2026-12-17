@@ -2,11 +2,12 @@ import asyncio
 import hashlib
 import weakref
 from collections.abc import AsyncGenerator, Callable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from psycopg import AsyncConnection, sql
+from psycopg import AsyncConnection, Notify, OperationalError, sql
+from psycopg.abc import PQGen
 from psycopg.rows import DictRow, dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
@@ -24,6 +25,48 @@ PLATFORM_DATABASE = "platform"
 type Clock = Callable[[], datetime]
 type Connection = AsyncConnection[DictRow]
 
+ANSWERS_WITHIN = 600.0
+"""Seconds. No real call comes near it, not even one that waits for a lock."""
+KEPT_ALIVE = {
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+    "tcp_user_timeout": 60_000,
+}
+"""When the network drops a connection without a word, the operating system finds out within about
+a minute, for a connection that only listens too. Left alone, Linux takes two hours for a quiet one
+and a quarter of an hour for a call under way."""
+
+
+class Answered(AsyncConnection[DictRow]):
+    """A connection whose every call ends within `answers_within`, even when the network keeps the
+    connection open and delivers nothing. Listening has no end."""
+
+    answers_within: float | None = ANSWERS_WITHIN
+
+    async def wait[T](
+        self, gen: PQGen[T], interval: float = 0.1, timeout: float | None = None
+    ) -> T:
+        limit = asyncio.timeout(self.answers_within)
+        try:
+            async with limit:
+                return await super().wait(gen, interval=interval, timeout=timeout)
+        except TimeoutError as error:
+            if not limit.expired():
+                raise
+            raise OperationalError("The database didn’t answer in time.") from error
+
+    async def notifies(
+        self, *, timeout: float | None = None, stop_after: int | None = None
+    ) -> AsyncGenerator[Notify]:
+        within, self.answers_within = self.answers_within, None
+        try:
+            async with aclosing(super().notifies(timeout=timeout, stop_after=stop_after)) as heard:
+                async for notice in heard:
+                    yield notice
+        finally:
+            self.answers_within = within
+
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
@@ -40,9 +83,16 @@ class UnitOfWork:
 
 
 class Database:
-    def __init__(self, urls: DatabaseUrls, clock: Clock = utcnow, pool_size: int = 8) -> None:
+    def __init__(
+        self,
+        urls: DatabaseUrls,
+        clock: Clock = utcnow,
+        pool_size: int = 8,
+        answers_within: float = ANSWERS_WITHIN,
+    ) -> None:
         self._urls = urls
         self._pool_size = pool_size
+        self._answers_within = answers_within
         self._clock = clock
         self._pools: dict[Context, AsyncConnectionPool[Connection]] = {}
         self._turns: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
@@ -52,6 +102,10 @@ class Database:
     def clock(self) -> Clock:
         return self._clock
 
+    async def _limit(self, conn: Connection) -> None:
+        assert isinstance(conn, Answered)
+        conn.answers_within = self._answers_within
+
     async def open(self) -> None:
         for context in CONTEXTS:
             pool: AsyncConnectionPool[Connection] = AsyncConnectionPool(
@@ -59,7 +113,9 @@ class Database:
                 open=False,
                 min_size=1,
                 max_size=self._pool_size,
-                kwargs={"row_factory": dict_row},
+                connection_class=Answered,
+                configure=self._limit,
+                kwargs={"row_factory": dict_row, **KEPT_ALIVE},
             )
             await pool.open(wait=True, timeout=30)
             self._pools[context] = pool

@@ -7,7 +7,7 @@ import { canDecideNow, standingOf, type Decision } from './decision'
 import { decidesLine, previewOf, wantsLine, type Tense } from './happened'
 import { QuestionThread } from './QuestionThread'
 import { useFocusAfter, type Questions } from './questions'
-import type { NameOf, Party, StageFacts } from './words'
+import { lockWords, type NameOf, type Party, type StageFacts } from './words'
 import styles from './RunDecision.module.css'
 import panels from './panels.module.css'
 
@@ -64,6 +64,8 @@ export function RunDecision({ approval, found, tense, decision, facts, reasons, 
   const canDecide = canDecideNow(approval, decision)
   // Once this person's decision is recorded, the request offers them nothing more, though the next read may take a while to say so.
   const whyNot = decision.recorded === null ? approval.why_not : 'decided_earlier_step'
+  // Its answers can't count, so no step of it is open or approved, whatever the steps say.
+  const stuck = whyNot === 'invalid_decisions'
   const thread = useFocusAfter<HTMLHeadingElement>()
   const turn = turnWords(standing, nameOf)
   const record = recordWords(standing, facts, nameOf, reasons, now)
@@ -85,8 +87,10 @@ export function RunDecision({ approval, found, tense, decision, facts, reasons, 
       {/* Approving passes the items on with a proposal too, so the Approver sees them either way. */}
       <AskDetails approval={approval} />
       <div className={styles['who']}>
-        {turn ? <p>{turn}</p> : null}
-        {record !== null ? (
+        {turn && !stuck ? <p>{turn}</p> : null}
+        {stuck ? (
+          <p>{lockWords(whyNot, party)}</p>
+        ) : record !== null ? (
           <Record standing={standing} words={record} facts={facts} next={next} />
         ) : (
           <>

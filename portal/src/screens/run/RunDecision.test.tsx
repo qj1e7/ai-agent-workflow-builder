@@ -6,6 +6,7 @@ import bob from '@contracts/fixtures/approvals/apr_01JB8.bob.json'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
+import { refusalLabel } from '../../api/labels'
 import type { ApprovalStepView, ApprovalView, ReadFieldView, ReadRowView } from '../../api/types'
 import { declineReasons, partyOf, stepsAfter } from './decision'
 import { WhatItRead } from './ApprovalAsk'
@@ -207,6 +208,16 @@ describe('a request nobody decided in time, or that the platform lost', () => {
     expect(text(html)).toContain('No one approved in time. Nothing was written, and it can’t be decided now.')
     expect(text(html)).not.toMatch(/\byes\b/i)
     expect(buttons(html)).toEqual([])
+  })
+
+  it('says a request whose answers can’t count can’t be decided, never that an Approver decides it or approved it', () => {
+    for (const status of ['open', 'approved'] as const) {
+      const stuck: ApprovalView = { ...BOB, you_can_decide: false, why_not: 'invalid_decisions', steps: BOB.steps.map((step) => ({ ...step, status, decided_by: status === 'approved' ? 'bob' : null })) }
+      const html = draw(stuck)
+      expect(text(html)).toContain(refusalLabel.invalid_decisions)
+      expect(text(html)).not.toMatch(/An Approver decides|Approved by|already decided/)
+      expect(buttons(html)).toEqual([])
+    }
   })
 
   it('keeps the questions on a lost run’s request', () => {

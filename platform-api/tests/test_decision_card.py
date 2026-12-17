@@ -40,7 +40,7 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.run_decision import run_card
 from platform_api.orchestration.runs import Counted
-from platform_api.shared import UserId
+from platform_api.shared import ASK_WHO_RUNS_IT, UserId
 
 KINDS = ("draft", "change", "fix", "again", "run")
 BOB, DAN = UserId("bob"), UserId("dan")
@@ -226,7 +226,7 @@ def test_a_request_whose_answers_cant_count_never_reads_as_waiting(fault: Decisi
     deploy = replace(asked, cant_count=CANT_COUNT[fault])
     for card in (run_card(run), deploy_card(facts, deploy)):
         assert (card.state, card.tag) == ("invalid", "Can’t be approved")
-        said = f"It can’t be approved. {CANT_COUNT[fault]} Ask a maintainer."
+        said = f"It can’t be approved. {CANT_COUNT[fault]} {ASK_WHO_RUNS_IT}"
         assert text(card.stands) == said
         assert card.late_press is not None
         assert text(card.late_press) == f"{said} Your press changed nothing."

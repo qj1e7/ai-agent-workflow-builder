@@ -243,6 +243,8 @@ def _refusal(
 def why_not(request: Gated, decisions: Iterable[Decision], principal: Principal) -> Refusal | None:
     recorded = _recorded(request, decisions)
     status = approval_status(request, recorded)
+    if isinstance(status, Invalid):
+        return Refusal.INVALID_DECISIONS
     if not isinstance(status, Open):
         return Refusal.NOT_OPEN
     return _refusal(request, recorded, status, principal, status.next_step)

@@ -2,7 +2,7 @@ import failure from '@contracts/fixtures/runs/failure.json'
 import success from '@contracts/fixtures/runs/success.json'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runId } from './brand'
-import { runFeed, type Connection, type FeedClock, type FeedItem, type FeedOptions, type FetchLike } from './feed'
+import { IDLE_RECHECK_MS, runFeed, type Connection, type FeedClock, type FeedItem, type FeedOptions, type FetchLike } from './feed'
 
 const SUCCESS = runId('run_01JB8')
 const FAILURE = runId('run_01JB9')
@@ -287,6 +287,44 @@ describe('runFeed', () => {
     expect(await feed.next()).toEqual({ done: true, value: undefined })
     expect(api.requests).toHaveLength(2)
     expect(api.streams[0]?.cancelled).toBe(true)
+  })
+
+  it('settles after run_skipped, which nothing follows', async () => {
+    const recording = [...success.slice(0, 2), { ...raw(success, 3), kind: 'run_skipped', data: { waiting_run_id: 'run_00' } }]
+    const api = fakeApi(recording, 2)
+    const feed = start(api)
+    await take(feed, 3)
+    api.emitted = 3
+    api.streams[0]?.push(raw(recording, 3))
+    const items = await take(feed, 2)
+    expect(seqs(items[0] as FeedItem)).toEqual([3])
+    expect(items[1]).toEqual(connection({ is: 'settled' }))
+    expect(await feed.next()).toEqual({ done: true, value: undefined })
+    expect(api.requests).toHaveLength(2)
+  })
+
+  it.each([
+    ['run_lost', { approval_id: 'apr_01', why: 'n8n lost it' }, ['execution_resumed', 'run_succeeded']],
+    ['run_expired', { approval_id: 'apr_01' }, ['told']],
+  ])('checks back 30 s after %s, not every few seconds, and shows what follows it', async (kind, data, later) => {
+    const after: Record<string, object> = {
+      execution_resumed: { execution_id: '101' },
+      run_succeeded: { outcome: 'written' },
+      told: { block: 'Tell the team', line: 'Posted to Ops.', status: 'sent' },
+    }
+    const following = later.map((name, i) => ({ ...raw(success, 4 + i), kind: name, data: after[name] }))
+    const recording = [...success.slice(0, 2), { ...raw(success, 3), kind, data }, ...following]
+    const api = fakeApi(recording, 3)
+    const feed = start(api)
+    await take(feed, 3)
+    api.streams[0]?.close()
+    expect(await next(feed)).toEqual(connection({ is: 'idle', inMs: IDLE_RECHECK_MS }))
+    api.emitted = recording.length
+    const woke = pull(feed)
+    await vi.advanceTimersByTimeAsync(IDLE_RECHECK_MS - 1)
+    expect(woke.settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(seqs(await woke.result)).toEqual(later.map((_, i) => 4 + i))
   })
 
   it('settles straight after a backlog that already ends the run, without opening a stream', async () => {
