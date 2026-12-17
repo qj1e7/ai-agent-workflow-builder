@@ -365,6 +365,11 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
           <Words segments={said} />
         </p>
       ))}
+      {report && report.keys_not_checked.length > 0 ? (
+        <p className={styles['note']} data-keys-not-checked>
+          <Words segments={report.keys_not_checked} />
+        </p>
+      ) : null}
       <ApprovalSteps view={view} onProblem={setProblem} />
       <RiskNotes view={view} />
       <WayOut view={view} />

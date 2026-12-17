@@ -497,6 +497,7 @@
       }
     ],
     "set_for_you": [],
+    "keys_not_checked": [],
     "approval": "It goes live only through Deploy to live.",
     "needs_an_answer": 1
   },

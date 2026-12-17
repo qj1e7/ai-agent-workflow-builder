@@ -57,6 +57,7 @@ from platform_api.orchestration import (
     fewest_approvers,
     grade,
     guarded_by_asks,
+    keys_not_checked,
     read_flow,
     records_words,
     sites_we_set,
@@ -286,6 +287,9 @@ class WorkflowReport:
     set_for_you: tuple[Words, ...] = ()
     """What code set on a block where nobody had, such as Confluence's Site, for the person and
     the Approver to see."""
+    keys_not_checked: Words = ()
+    """The steps whose key the platform can't check, in one sentence. Empty for a version with
+    none. It only informs: no grade, risk or count reads it."""
 
     @property
     def stops(self) -> tuple[Flag, ...]:
@@ -553,7 +557,15 @@ def _report(
             ("The platform set the Site in ", _quote(block), " to ", _quote(site), ".")
             for block, site in sites_we_set(document)
         ),
+        _keys_not_checked([n for n in keys_not_checked(flow) if n not in loose]),
     )
+
+
+def _keys_not_checked(names: Sequence[str]) -> Words:
+    if not names:
+        return ()
+    needs = " needs" if len(names) == 1 else " need"
+    return (*_joined([(_quote(n),) for n in names]), needs, " a key the platform can’t check.")
 
 
 def _a_note(finding: Finding) -> bool:

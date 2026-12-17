@@ -519,6 +519,7 @@ from platform_api.orchestration.workflow_check import (
     free_name,
     grade,
     holds_a_key,
+    keys_not_checked,
     known_options,
     never_proposes,
     pin_for_tests,
@@ -538,6 +539,7 @@ from platform_api.orchestration.write_actions import Binding
 from platform_api.shared import listed
 
 __all__ = [
+    "keys_not_checked",
     "CARD_SUMMARY_LIMIT",
     "NOT_RECORDED",
     "ApprovalWasOff",

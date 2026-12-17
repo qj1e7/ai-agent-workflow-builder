@@ -1298,11 +1298,8 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
     say what it does, as Zendesk's (ADR 0061, section 5)."""
     for block in flow.blocks.values():
         picks = picks_of(block.type)
-        runs = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
-        system = block.spec is not None and block.spec.kind == "system"
         then = None if picks is None else picks.then
-        listed = picks is not None or system_called(block.type) is not None
-        if listed or (system and block.type not in NO_KEY and isinstance(runs, Runs)):
+        if _asked_for_its_key(block):
             takes = () if picks is None else tuple(picks.by_kind)
             ours = {key for key, made in keys.items() if made.kind in takes}
             if not ours:
@@ -1349,6 +1346,26 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
                     f"“{block.name}” uses a platform key made for another block.",
                     runs_anyway=True,
                 )
+
+
+def _asked_for_its_key(block: Block) -> bool:
+    if picks_of(block.type) is not None or system_called(block.type) is not None:
+        return True
+    runs = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
+    system = block.spec is not None and block.spec.kind == "system"
+    return system and block.type not in NO_KEY and isinstance(runs, Runs)
+
+
+def keys_not_checked(flow: Flow) -> list[str]:
+    """Each block that can't run without a key, names none, and is for a system the platform
+    makes no key for, so no rule speaks of it. It says what the platform can't check, and stops
+    nothing."""
+    return [
+        block.name
+        for block in flow.blocks.values()
+        if block.type in n8n_blocks.NEEDS_KEY
+        and not (block.disabled or block.credentials or _asked_for_its_key(block))
+    ]
 
 
 def _off_words(block: Block, off: Off) -> str:

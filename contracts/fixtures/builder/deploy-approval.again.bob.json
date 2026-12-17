@@ -444,6 +444,7 @@
       }
     ],
     "set_for_you": [],
+    "keys_not_checked": [],
     "approval": "None needed. An Operator with n8n access set it up.",
     "needs_an_answer": 0
   },
