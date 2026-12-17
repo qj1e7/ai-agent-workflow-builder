@@ -145,6 +145,7 @@ from platform_api.orchestration.simulated_calls import (
     Unsealed,
 )
 from platform_api.orchestration.simulations import Simulation, SimulationRefused, Simulations
+from platform_api.request_cause import OutsideClient
 from platform_api.settings import MAX_BODY_BYTES_DEFAULT, SHORTEST_START_SECRET, N8nOwner
 from platform_api.wire import WireIn, WireModel, error_response
 
@@ -1264,7 +1265,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
         settings.n8n_base_url,
         settings.node_key,
         Unsealed(),
-        httpx.AsyncClient(timeout=10.0, follow_redirects=False),
+        OutsideClient(timeout=10.0, follow_redirects=False),
     )
     github = (
         None

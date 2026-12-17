@@ -228,6 +228,16 @@ def _the_workflows(run: LiteralString) -> LiteralString:
     return f"({run}.state = 'Succeeded' OR NOT COALESCE(({run}.spec ->> 'beside')::boolean, false))"
 
 
+def not_a_test(run: LiteralString) -> LiteralString:
+    """Holds for a run that isn't a test run: not an Operator's, not Deploy to live's own test run
+    of a draft, and not one beside the version in use (I17)."""
+    return (
+        f"NOT COALESCE(({run}.spec ->> 'test')::boolean, false) "
+        f"AND NOT COALESCE(({run}.spec ->> 'stops_at_gate')::boolean, false) "
+        f"AND NOT COALESCE(({run}.spec ->> 'beside')::boolean, false)"
+    )
+
+
 class Store:
     async def insert_run(
         self, uow: UnitOfWork, record: RunRecord, idempotency_key: str
@@ -364,11 +374,9 @@ class Store:
         after Deploy to live would search only what was created that day."""
         row = await (
             await uow.conn.execute(
-                "SELECT run_id, started_at FROM orchestration.runs "
+                "SELECT run_id, started_at FROM orchestration.runs r "
                 "WHERE use_case_id = %s AND state = 'Succeeded' AND run_id <> %s "
-                "AND NOT COALESCE((spec ->> 'test')::boolean, false) "
-                "AND NOT COALESCE((spec ->> 'stops_at_gate')::boolean, false) "
-                "AND NOT COALESCE((spec ->> 'beside')::boolean, false) "
+                f"AND {not_a_test('r')} "
                 "AND started_at < (SELECT started_at FROM orchestration.runs WHERE run_id = %s) "
                 "ORDER BY started_at DESC, run_id DESC LIMIT 1",
                 (use_case_id, before, before),

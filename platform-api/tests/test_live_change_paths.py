@@ -14,12 +14,15 @@ Turn off stay instant (decision 5). The client itself, and the modules that reac
 sandbox n8n through the simulation gateway, are left out too."""
 
 import ast
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal
 
+import pytest
+
 import platform_api
+from tests.http_client_support import http_uses, platform_sources
 
 ROOT: Final = Path(platform_api.__file__).parent
 WRITES: Final = frozenset(
@@ -370,15 +373,42 @@ def _uses(names: set[str]) -> set[tuple[str, str, str]]:
 def test_the_n8n_clients_are_built_only_where_the_platform_is_wired():
     built = {module for module, node in _nodes(ast.Call) if _called_name(node) in N8N_CLIENTS}
     assert built <= BUILDS_N8N_CLIENTS, "an n8n client built elsewhere: build it in wiring.py"
-    http = {
-        module
-        for module, node in _nodes(ast.Call)
-        if _called_name(node) in {"AsyncClient", "Client"}
-        and (not isinstance(node.func, ast.Attribute) or ast.unparse(node.func.value) == "httpx")
-    }
-    assert http - BUILDS_N8N_CLIENTS == HTTP_CLIENTS.keys(), (
+    assert _with_a_client(platform_sources()) - BUILDS_N8N_CLIENTS == HTTP_CLIENTS.keys(), (
         "a raw HTTP client built elsewhere: say what it reaches in HTTP_CLIENTS, and never n8n"
     )
+
+
+def _with_a_client(sources: Mapping[str, str]) -> set[str]:
+    """The modules that build an HTTP client or pass its class on. One that only makes a class from
+    it builds nothing yet: the new class counts wherever it is used."""
+    return {
+        use.module for use in http_uses(sources) if use.through != "no client" and not use.defines
+    }
+
+
+QUIET = "from platform_api.request_cause import OutsideClient\nclass Quiet(OutsideClient): ...\n"
+
+
+@pytest.mark.parametrize(
+    "sources",
+    [
+        {"new.py": "import httpx\nhttpx.AsyncClient()"},
+        {"new.py": "import httpx\nhttpx.Client()"},
+        {"new.py": "from elsewhere import Client\nClient()"},
+        {"new.py": "from platform_api.request_cause import OutsideClient\nOutsideClient()"},
+        {"new.py": "from platform_api import request_cause\nrequest_cause.OutsideClient()"},
+        {"new.py": "import httpx as hx\nhx.AsyncClient()"},
+        {"new.py": "from httpx import AsyncClient as Http\nHttp()"},
+        {"new.py": "from platform_api.request_cause import OutsideClient as Http\nHttp()"},
+        {"new.py": "from platform_api.wiring import Http\nHttp()", "wiring.py": "Http = Client"},
+        {"new.py": QUIET + "Quiet()"},
+        {"new.py": "from platform_api import wiring\nwiring.Quiet()", "wiring.py": QUIET},
+        {"new.py": "import httpx\nkeep(httpx.AsyncClient)"},
+        {"new.py": "def route(http: Annotated[object, Depends(OutsideClient)]): ..."},
+    ],
+)
+def test_a_client_is_seen_in_any_form(sources: dict[str, str]):
+    assert "new.py" in _with_a_client(sources)
 
 
 def _called_name(node: ast.Call) -> str | None:

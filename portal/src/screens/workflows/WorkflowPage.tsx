@@ -12,6 +12,7 @@ import type { Me, UseCaseView } from '../../api/types'
 import { useDeleteWorkflow, useMoveWorkflow, useRereadWorkflow, useRollback, useSaveWorkflowSchedule, useSweepOnFocus } from '../../api/workflowQueries'
 import { OperatorsNote } from '../../shell/OperatorsNote'
 import { PageHead } from '../../shell/PageHead'
+import { tourMark } from '../../tour/mark'
 import { ActionMenu, type MenuItem } from '../../ui/ActionMenu'
 import { Button, ButtonLink } from '../../ui/Button'
 import { changePath } from '../home/edit'
@@ -455,7 +456,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       {draft?.problem}
       <FlowDiagram flow={flow} />
       {listed ? <SoftwareRoute now={now} rowId={null} /> : null}
-      <details className={styles['fold']} ref={history}>
+      <details className={styles['fold']} ref={history} {...tourMark('workflow-history')}>
         <summary>
           History
           {howLive ? <span className={styles['foldNote']}> · {howLive}</span> : null}

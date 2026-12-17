@@ -282,7 +282,7 @@ test('an Admin downloads who approved what, the history names them, and nobody e
     expect(download.suggestedFilename()).toBe(name)
     await expect(form.getByRole('status')).toHaveText(`Downloaded ${name}.`)
     const lines = (await readFile(await download.path(), 'utf8')).trimEnd().split('\r\n')
-    expect(lines[0]).toContain('What kind,Workflow or setting,Version,Risk level,Asked by')
+    expect(lines[0]).toContain('"What kind","Workflow or setting","Version","Risk level","Asked by"')
     expect(lines.at(-1)).toMatch(/^"End of file\. \d+ rows?, .*Downloaded by Alice \(alice@example\.test\)/)
     const history = page.getByRole('group').filter({ hasText: 'Downloads of who approved what' })
     await history.getByText(/^Downloads of who approved what/).click()

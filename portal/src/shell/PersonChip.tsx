@@ -8,6 +8,8 @@ import type { Me, PersonOut, Role } from '../api/types'
 import type { OidcSession } from '../api/session'
 import { WHAT_IT_CAN_DO_PATH } from '../screens/agents/agents'
 import { focusAfter } from '../ui/ActionMenu'
+import { tourMark } from '../tour/mark'
+import { useStartTour } from '../tour/TourProvider'
 import { cx } from '../ui/cx'
 import { personTone } from '../ui/personTone'
 import styles from './PersonChip.module.css'
@@ -69,11 +71,13 @@ interface PanelProps {
   readonly onActAs: (id: string | null) => void
   /** What it can do, for an Operator only. */
   readonly onWhatItCanDo: (() => void) | null
+  /** Help and tour, when there is a tour for this person. */
+  readonly onTour: (() => void) | null
   readonly onSignOut: (() => void) | null
 }
 
-/** The person menu: who you are, What it can do for an Operator, Act as for an Admin, then Sign out. My notifications and the tour join when they are built. */
-export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo, onSignOut }: PanelProps) {
+/** The person menu: who you are, What it can do for an Operator, Act as for an Admin, Help and tour, then Sign out. My notifications joins when it is built. */
+export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo, onTour, onSignOut }: PanelProps) {
   const groupLabel = `${id}-act-as`
   const acting = person.real_person != null
   const others = (people ?? []).filter((one) => one.id !== person.id)
@@ -90,7 +94,7 @@ export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo,
       {onWhatItCanDo ? (
         <>
           <span className={styles['sep']} role="separator" />
-          <button type="button" role="menuitem" className={styles['item']} onClick={onWhatItCanDo}>
+          <button type="button" role="menuitem" className={styles['item']} onClick={onWhatItCanDo} {...tourMark('what-it-can-do')}>
             What it can do
           </button>
         </>
@@ -116,6 +120,14 @@ export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo,
               ))
             )}
           </div>
+        </>
+      ) : null}
+      {onTour ? (
+        <>
+          <span className={styles['sep']} role="separator" />
+          <button type="button" role="menuitem" className={styles['item']} onClick={onTour}>
+            Help and tour
+          </button>
         </>
       ) : null}
       {onSignOut ? (
@@ -144,17 +156,21 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
   const panelId = useId()
   const act = useActAs()
   const navigate = useNavigate()
+  const openTour = useStartTour()
   const canActAs = person.can_act_as === true
   // Only an Admin's menu reads the People list, and only while the menu is open.
   const people = usePeopleList({ staleTime: 30_000, enabled: open && canActAs && person.real_person == null })
+
+  // The People list goes above Help and tour, so until it is read the first entry isn't there yet.
+  const firstToCome = canActAs && person.real_person == null && !isOperator(person) && people.isPending
 
   useEffect(() => {
     if (!open) return
     const menu = root.current?.querySelector<HTMLElement>('[role="menu"]')
     // The list arriving later never pulls focus away from an item the person already reached.
-    if (menu?.contains(document.activeElement)) return
-    ;(menu?.querySelector<HTMLElement>('[role="menuitem"]') ?? menu)?.focus()
-  }, [open, people.data])
+    if (menu !== document.activeElement && menu?.contains(document.activeElement)) return
+    ;((firstToCome ? null : menu?.querySelector<HTMLElement>('[role="menuitem"]')) ?? menu)?.focus()
+  }, [open, firstToCome])
 
   useEffect(() => {
     if (!open) return
@@ -175,8 +191,10 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
     const items = [...(root.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
     if (items.length === 0) return
     event.preventDefault()
-    const at = Math.max(0, items.indexOf(document.activeElement as HTMLElement))
-    items[focusAfter(event.key as 'ArrowDown' | 'ArrowUp' | 'Home' | 'End', at, items.length)]?.focus()
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    const key = event.key as 'ArrowDown' | 'ArrowUp' | 'Home' | 'End'
+    // With focus still on the menu itself, up goes to the last entry, and down to the first.
+    items[focusAfter(at < 0 && key === 'ArrowUp' ? 'End' : key, at, items.length)]?.focus()
   }
 
   function signOut() {
@@ -187,6 +205,12 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
   function openWhatItCanDo() {
     setOpen(false)
     void navigate(WHAT_IT_CAN_DO_PATH)
+  }
+
+  function startTour() {
+    setOpen(false)
+    button.current?.focus()
+    openTour?.()
   }
 
   function chooseActAs(id: string | null) {
@@ -216,11 +240,12 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((value) => !value)}
+        {...tourMark('person-menu')}
       >
         <Initial name={person.display} />
         <span className={styles['who']}>{chipName(person)}</span>
       </button>
-      {open ? <PersonMenu id={panelId} person={person} people={people.data ?? null} failed={failed} onActAs={chooseActAs} onWhatItCanDo={isOperator(person) ? openWhatItCanDo : null} onSignOut={session ? signOut : null} /> : null}
+      {open ? <PersonMenu id={panelId} person={person} people={people.data ?? null} failed={failed} onActAs={chooseActAs} onWhatItCanDo={isOperator(person) ? openWhatItCanDo : null} onTour={openTour ? startTour : null} onSignOut={session ? signOut : null} /> : null}
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Pager } from '../api/homeQueries'
 import { Button } from './Button'
+import { hasMovedOn } from './focus'
 import styles from './ShowMore.module.css'
 
 /** The line under a list that is longer than what it shows, read out each time it changes. */
@@ -37,13 +38,14 @@ interface ShowMoreProps {
 /**
  * Show more under a list the platform sends a page at a time (principles 7 and 9): the next rows join the same list, the line
  * above the button says how many show of how many, and a screen reader hears it change. Focus stays on the button while there
- * is more. When the last rows arrive the button goes, and focus moves to the first of them.
+ * is more. When the last rows arrive the button goes, and focus moves to the first of them, unless the person has gone elsewhere meanwhile.
  */
 export function ShowMore({ shown, total, pager, keys, rowAttr }: ShowMoreProps) {
   const lineId = useId()
   const line = useRef<HTMLParagraphElement>(null)
   const before = useRef<ReadonlySet<string> | null>(null)
   const read = useRef(false)
+  const pressedFrom = useRef<Element | null>(null)
   const [pressed, setPressed] = useState(false)
   const more = shown < total
 
@@ -55,7 +57,7 @@ export function ShowMore({ shown, total, pager, keys, rowAttr }: ShowMoreProps) 
     if (next === 'waiting') return
     before.current = null
     read.current = false
-    if (next === 'kept') return
+    if (next === 'kept' || hasMovedOn(pressedFrom.current)) return
     const row = next === 'line' ? null : line.current?.parentElement?.parentElement?.querySelector(`[${rowAttr}="${CSS.escape(next.row)}"]`)
     const target = row?.querySelector<HTMLElement>('a[href], button:not([aria-disabled="true"])') ?? line.current
     target?.focus()
@@ -73,6 +75,7 @@ export function ShowMore({ shown, total, pager, keys, rowAttr }: ShowMoreProps) 
           loading={pager.busy}
           onClick={() => {
             before.current = new Set(keys)
+            pressedFrom.current = document.activeElement
             read.current = false
             setPressed(true)
             pager.showMore()
