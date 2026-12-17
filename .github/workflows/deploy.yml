@@ -113,6 +113,11 @@ jobs:
       TF_VAR_langfuse_owner_email: ${{ secrets.LANGFUSE_OWNER_EMAIL }}
       TF_VAR_langfuse_allowed_ips: ${{ secrets.LANGFUSE_ALLOWED_IPS }}
       TF_VAR_langfuse_alert_email: ${{ secrets.LANGFUSE_ALERT_EMAIL }}
+      # Prometheus and Grafana (ADR 0073), off unless the variable says true. infra/README.md has the steps and the cost.
+      TF_VAR_service_health_enabled: ${{ vars.SERVICE_HEALTH_ENABLED || 'false' }}
+      TF_VAR_service_health_entra_client_id: ${{ secrets.SERVICE_HEALTH_ENTRA_CLIENT_ID }}
+      TF_VAR_service_health_allowed_ips: ${{ secrets.SERVICE_HEALTH_ALLOWED_IPS }}
+      TF_VAR_service_health_alert_email: ${{ secrets.SERVICE_HEALTH_ALERT_EMAIL }}
       TF_VAR_enable_simulation: ${{ vars.ENABLE_SIMULATION || 'false' }}
       # Optional, for a subscription that refuses Cosmos DB's free tier or its region (ADR 0031).
       TF_VAR_cosmos_location: ${{ vars.COSMOS_LOCATION }}
@@ -138,6 +143,10 @@ jobs:
             echo "::error::Set the FIRST_ADMINS secret on azure-dev to two work emails, separated by a comma. infra/README.md says how."
             exit 1
           fi
+
+      # The folder's own hash, so a deploy that leaves it alone doesn't restart Prometheus and lose its numbers.
+      - name: Name the Prometheus and Grafana images
+        run: echo "TF_VAR_service_health_image_tag=$(git rev-parse HEAD:deploy/service-health)" >>"$GITHUB_ENV"
 
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
@@ -205,6 +214,15 @@ jobs:
             retry "Pushing $image" docker push --quiet "$server/$image:$GITHUB_SHA" >/dev/null
             echo "Pushed $image"
           done
+          if [ "$TF_VAR_service_health_enabled" = true ]; then
+            for image in prometheus grafana; do
+              tagged="$image:$TF_VAR_service_health_image_tag"
+              docker build --file "deploy/service-health/$image/Dockerfile" --tag "wab/$tagged" deploy/service-health
+              docker tag "wab/$tagged" "$server/$tagged"
+              retry "Pushing $image" docker push --quiet "$server/$tagged" >/dev/null
+              echo "Pushed $image"
+            done
+          fi
 
       # Each wait is twice the job's own timeout_seconds in main.tf, because pulling the image on a
       # cold start counts against the wait but not against the job's timeout. The job reaches the
@@ -257,5 +275,10 @@ jobs:
             if [ -n "$editor" ]; then
               echo
               echo "n8n's editor is at $editor"
+            fi
+            grafana=$(terraform output -raw grafana_url)
+            if [ -n "$grafana" ]; then
+              echo
+              echo "Grafana is at $grafana"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

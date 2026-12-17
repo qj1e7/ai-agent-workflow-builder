@@ -52,3 +52,8 @@ output "langfuse_vm_name" {
   description = "The Langfuse VM's name, for az vm run-command. Empty while langfuse_enabled is false."
   value       = var.langfuse_enabled ? module.langfuse_vm[0].vm_name : ""
 }
+
+output "grafana_url" {
+  description = "Grafana's address while service_health_enabled is true. Its Entra app's redirect URI is this address plus /login/azuread. Empty while it is off."
+  value       = var.service_health_enabled ? local.url["service-health"] : ""
+}
