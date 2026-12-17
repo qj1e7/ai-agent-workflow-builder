@@ -100,7 +100,9 @@ describe('AI usage on Settings, Advanced', () => {
     const said = text(month(DECEMBER))
     expect(said).toContain('What AI calls cost each month, in US dollars. Costs are estimates from list prices, not the bill.')
     expect(said).toContain('Some AI calls aren’t counted yet')
-    expect(said).toContain('Drafting, explaining, practising or fixing a workflow')
+    expect(said).toContain('AI blocks n8n runs itself')
+    expect(said).toContain('Prompt experiments the team runs inside Langfuse')
+    expect(said).not.toContain('Drafting')
   })
 
   it('says a month is still going, and which day the numbers start', () => {

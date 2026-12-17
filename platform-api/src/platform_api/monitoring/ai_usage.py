@@ -21,8 +21,9 @@ from platform_api.shared import RunId, UseCaseId
 
 log = logging.getLogger(__name__)
 
-RUN_TRACE: Final = "agent-run"
-"""The agent runtime's trace of an agent's step in a run. Its session is the run's id."""
+RUN_TRACES: Final = frozenset({"agent-run", "fix"})
+"""The agent runtime's traces of an agent's step in a run, and of a fix for a stopped run. Their
+session is the run's id."""
 CHAT_TRACE: Final = "planner-turn"
 """The agent runtime's trace of one Planner answer. Its session is the chat's id."""
 KEPT_FOR: Final = timedelta(minutes=1)
@@ -150,7 +151,7 @@ class AiUsage:
             return UsageNotRead()
         starts = None if first is None else first.astimezone(self._zone).date()
         known = await self._workflows.workflows_of(
-            {RunId(group.session) for group in ours if group.trace == RUN_TRACE and group.session}
+            {RunId(group.session) for group in ours if group.trace in RUN_TRACES and group.session}
         )
         lines = _lines(ours, known)
         if judges:
@@ -202,7 +203,7 @@ def _lines(
     lines: dict[Line, Tally] = {}
     for group, tally in ours.items():
         line: Line = "planner_chat" if group.trace == CHAT_TRACE else "untied"
-        if group.trace == RUN_TRACE and group.session:
+        if group.trace in RUN_TRACES and group.session:
             line = known.get(RunId(group.session), line)
         lines[line] = lines.get(line, Tally()) + tally
     return lines

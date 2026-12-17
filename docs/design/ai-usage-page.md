@@ -43,30 +43,25 @@ No new trace field is needed. Each call carries its trace's name and session.
 
 | Trace name | Session | What the page shows |
 |---|---|---|
-| `agent-run` | Our run id | The workflow. The platform looks the run up in its own database. |
+| `agent-run` | Our run id | The workflow. The platform looks the run up in its own database. The Software watchlist's summary is one of these. |
+| `fix` | The id of the stopped run it mends | The workflow, the same way |
 | `planner-turn` | The chat's id | "Planner chat", a line of its own. Most chats happen before a workflow exists. |
 | `Execute evaluator: …`, in Langfuse's environment `langfuse-llm-as-a-judge` | None | "Checking the Planner's answers", a line of its own |
-| Anything else | | "Not tied to a workflow", a line of its own |
+| Anything else: `workflow-draft`, `workflow-explain`, `agent-draft`, `agent-choice`, `practice-cases`, `practice-explain`, `stop-cause`, `refinement`, `model-test`, and any name added later | None, or a draft's id for `refinement` | "Not tied to a workflow", a line of its own |
 
-A run the platform doesn't know, such as one from before a restore, also goes under "Not tied to a workflow". Nothing is spread across the workflows, and the total is the sum of the lines.
+These jobs mostly happen before a workflow exists, or carry no id that names one. A run the platform doesn't know, such as one from before a restore, also goes under "Not tied to a workflow". Nothing is spread across the workflows, and the total is the sum of the lines.
 
 The judge scores a share of the Planner's answers, and ADR 0050 expects it to cost about as much as the Planner's chat. Langfuse makes those calls itself and traces them in an environment of its own. It prices them like any other call, and its price list has the judge's model, `claude-opus-5-5`. A Langfuse project has one judge, so when several environments share the project, the line holds the judge's calls for all of them. The judge isn't set up yet. Until it is, the page has no such line.
 
 ## What Langfuse never sees
 
-The agent runtime traces the Planner's chat and the AI steps of a run. These model calls have no trace today, so neither Langfuse nor the page has them:
-
-- drafting a workflow, choosing its agents and drafting an agent card
-- explaining a workflow
-- practising a workflow, and explaining the result
-- finding a fix, a refinement, or the cause of a failed run
-- the Software watchlist's summaries
-- the test when an Admin saves a model
-- n8n's own AI blocks, which call the model without the agent runtime
+Since #583 the agent runtime traces every model call it makes (ADR 0050, amended 17 Dec 2026). n8n's own AI blocks call the model without the agent runtime, so neither Langfuse nor the page has those calls.
 
 Langfuse also traces what a teammate tries inside Langfuse itself, such as a prompt experiment, in other environments of its own. Those calls aren't the platform's, so the page leaves them out and says so in the same list.
 
-Drafting is likely to cost more than chatting, so the real spend is higher than the page shows. The page says this under the table. To count these calls, the agent runtime must trace them. That change starts a paid check, so it is left to its own issue.
+The page lists both under the table, so nobody takes its total for the whole spend.
+
+Two smaller gaps have no line on the page. The calls #583 began to trace count only from the day a platform runs it, so an earlier month shows less than was spent. And when a fix runs out of time with a model call still going, Langfuse misses that call.
 
 ## How the page stays honest
 

@@ -103,6 +103,43 @@ async def test_every_call_is_on_one_line_and_the_total_is_the_sum_of_the_lines()
     assert month.total == Tally(7, 7000, 700, Decimal("0.495"), 0)
 
 
+async def test_a_fix_counts_for_the_workflow_whose_run_it_mends():
+    month = await counted(
+        FakeLangfuse(
+            [
+                step(at(2), "run_1", cost="0.02"),
+                Call(at(3), "fix", "run_1", cost="0.30"),
+                Call(at(3), "fix", "run_gone", cost="0.10"),
+            ]
+        )
+    )
+    assert [(line.workflow, line.tally) for line in month.workflows] == [
+        (RELEASES, Tally(2, 2000, 200, Decimal("0.32"), 0))
+    ]
+    assert month.untied == Tally(1, 1000, 100, Decimal("0.1"), 0)
+    assert month.total == Tally(3, 3000, 300, Decimal("0.42"), 0)
+
+
+@pytest.mark.parametrize(
+    ("trace", "session"),
+    [
+        ("workflow-draft", None),
+        ("refinement", "draft_1"),
+        ("a-job-added-next-year", None),
+        ("a-job-added-next-year", "run_1"),
+        (None, None),
+    ],
+)
+async def test_calls_the_page_does_not_know_still_show_and_count_in_the_total(
+    trace: str | None, session: str | None
+):
+    month = await counted(
+        FakeLangfuse([step(at(2), "run_1", cost="0.02"), Call(at(3), trace, session, cost="0.30")])
+    )
+    assert month.untied == Tally(1, 1000, 100, Decimal("0.3"), 0)
+    assert month.total == Tally(2, 2000, 200, Decimal("0.32"), 0)
+
+
 async def test_calls_langfuse_gave_no_cost_are_counted_as_not_known_and_their_model_is_named():
     month = await counted(
         FakeLangfuse(
