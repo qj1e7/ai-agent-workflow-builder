@@ -554,9 +554,7 @@ class AgainApprovals:
     def owns(self, drafted_id: str) -> bool:
         return drafted_id.startswith(AGAIN)
 
-    async def approval(
-        self, state: SetUpState, viewer: Principal, reworded: bool
-    ) -> SideApproval | None:
+    async def approval(self, state: SetUpState, reworded: bool) -> SideApproval | None:
         use_case_id = state.request.drafted_id.removeprefix(AGAIN)
         in_use = await self._redeploys.in_use(use_case_id)
         if in_use is None:

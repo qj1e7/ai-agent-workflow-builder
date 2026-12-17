@@ -32,8 +32,7 @@ from platform_api.orchestration.confluence_rest import ConfluenceReach, access_t
 from platform_api.orchestration.dispatch import (
     PRACTICE,
     ApprovalChannel,
-    ApprovalNotice,
-    ApprovalOutcome,
+    CardNotice,
     Identity,
     MessageRef,
     identity_of,
@@ -787,11 +786,11 @@ class WatchedChannel:
     async def identity_now(self) -> Identity:
         return await self._channel.identity_now()
 
-    async def announce(self, notice: ApprovalNotice) -> MessageRef:
+    async def announce(self, notice: CardNotice) -> MessageRef:
         return await self._watched(self._channel.announce(notice))
 
-    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
-        await self._watched(self._channel.update(ref, outcome))
+    async def update(self, ref: MessageRef, notice: CardNotice) -> None:
+        await self._watched(self._channel.update(ref, notice))
 
     async def _watched[T](self, post: Awaitable[T]) -> T:
         identity = await self._channel.identity_now()

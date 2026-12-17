@@ -13,6 +13,7 @@ from platform_api.orchestration.people_store import People
 from platform_api.orchestration.runs import AwaitingApproval, Rejected
 from platform_api.orchestration.service import Retried
 from platform_api.orchestration.spec import RunSpec
+from platform_api.orchestration.teams import AdaptiveCard
 from platform_api.shared import ApprovalId, N8nExecutionId, Principal, UserId
 from tests.conftest import PostgresUrls
 from tests.oidc_support import (
@@ -263,10 +264,15 @@ async def test_a_decision_with_a_reason_it_cannot_take_is_refused_and_decides_no
     assert (view["you_can_decide"], view["why_not"]) == (True, None)
 
 
+def last_line(card: AdaptiveCard) -> str:
+    return "".join(run["text"] for run in card.as_json()["body"][-1]["inlines"])
+
+
 @pytest.mark.anyio
 async def test_a_decline_keeps_its_reason_on_the_request_the_run_and_the_teams_card(
     harness: Harness, client: httpx.AsyncClient
 ):
+    assert await People(harness.db).seed_dev(DEV_PEOPLE)
     run_id, _, approval_id = await work_leg_to_approval(harness, by=OIDC_ALICE)
     bob = bearer(token(claims=BOB_CLAIMS))
     digest = (await client.get(f"/api/v1/approvals/{approval_id}", headers=bob)).json()["digest"]
@@ -293,17 +299,16 @@ async def test_a_decline_keeps_its_reason_on_the_request_the_run_and_the_teams_c
     await harness.orchestrator.tick()
     [message] = await harness.teams.messages()
     assert message.card is not None
-    body = message.card.as_json()["body"]
-    assert [run["text"] for block in body[:2] for run in block["inlines"]] == [
-        "Declined by Bob",
-        "Nothing was written. Reason: Wrong version.",
-    ]
+    assert last_line(message.card) == (
+        "Declined by Bob at 10:14: Wrong version. Nothing was written."
+    )
 
 
 @pytest.mark.anyio
 async def test_a_decline_with_no_reason_says_nothing_was_written_and_gives_no_reason(
     harness: Harness, client: httpx.AsyncClient
 ):
+    assert await People(harness.db).seed_dev(DEV_PEOPLE)
     run_id, _, approval_id = await work_leg_to_approval(harness, by=OIDC_ALICE)
     bob = bearer(token(claims=BOB_CLAIMS))
     digest = (await client.get(f"/api/v1/approvals/{approval_id}", headers=bob)).json()["digest"]
@@ -315,7 +320,7 @@ async def test_a_decline_with_no_reason_says_nothing_was_written_and_gives_no_re
     await harness.orchestrator.tick()
     [message] = await harness.teams.messages()
     assert message.card is not None
-    assert message.card.as_json()["body"][1]["inlines"][0]["text"] == "Nothing was written."
+    assert last_line(message.card) == "Declined by Bob at 10:14. Nothing was written."
 
 
 @pytest.mark.anyio
@@ -336,11 +341,10 @@ async def test_when_the_second_approver_declines_the_teams_card_says_who_said_ye
     await harness.orchestrator.tick()
     [message] = await harness.teams.messages()
     assert message.card is not None
-    body = message.card.as_json()["body"]
-    assert [run["text"] for block in body[:2] for run in block["inlines"]] == [
-        "Approved by Bob, then declined by Alice",
-        "Nothing was written. Reason: Needs testing first.",
-    ]
+    assert last_line(message.card) == (
+        "Approved by Bob at 10:14, then declined by Alice at 10:14: Needs testing first. "
+        "Nothing was written."
+    )
 
 
 def test_the_mock_identity_provider_issues_the_dev_people_and_two_more():

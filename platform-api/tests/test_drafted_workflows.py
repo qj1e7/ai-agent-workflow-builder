@@ -77,7 +77,7 @@ from platform_api.orchestration.simulation_gateway import DocumentOut
 from platform_api.orchestration.slack_channels import ChannelList
 from platform_api.shared import TEAM_TIME_ZONE, Principal, UserId
 from tests.conftest import PostgresUrls
-from tests.support import ALICE, BOB, CAROL, LOCAL_ENV
+from tests.support import ALICE, BOB, CAROL, LOCAL_ENV, said_on, stands
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import hacker_news, release_check
 
@@ -983,7 +983,8 @@ async def test_a_sent_revision_waits_for_an_approver_who_is_not_a_party(lab: Lab
     approval = sent.json()["approval"]
     assert approval["link"] == f"/deploy-approvals/{approval['approval_id']}"
     [notice] = lab.channel.posted
-    assert sorted(notice.not_deciding) == ["Alice", "Carol"]
+    own_work = "Alice and Carol can’t decide, because it is their own work."
+    assert own_work in said_on(notice, "asked_by")
     page = await lab.call("alice", "GET", f"/api/v1/deploy-approvals/{approval['approval_id']}")
     assert page.json()["you_can_decide"] is False
     assert page.json()["why_not"] == "Waiting for an Approver. You can’t approve your own draft."
@@ -1019,7 +1020,8 @@ async def test_bob_s_yes_moves_the_approved_digest_into_n8n_and_deploys_it(lab: 
         "on",
         use_case["use_case_id"],
     )
-    assert [o.verdict for o in lab.channel.updated] == ["approved"]
+    [told] = lab.channel.updated
+    assert told.card.state == "approved" and stands(told).startswith("Approved by Bob ")
 
 
 async def test_a_workflow_n8n_holds_otherwise_than_approved_never_goes_live(lab: Lab):

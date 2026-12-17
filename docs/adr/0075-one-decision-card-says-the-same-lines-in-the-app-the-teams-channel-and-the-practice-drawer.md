@@ -44,7 +44,7 @@ Platform-api builds one `DecisionCard` for every approval request, a deploy's or
 | Risk | The level and each reason, then each risk note | `risk_level.py` and the safety checker |
 | Records | How many records the run holds, or the number above which the workflow asks on a run | Our API's count (ADR 0070, section 5) |
 | Not checked | What the run couldn't check, by name | The run (`not_checked`) |
-| Who decides | How many Approvers, who approved first and when | The request |
+| Who decides | How many Approvers, and who may approve. Since 17 Dec 2026, who approved first is said only where the request stands (section 4), so the card says it once | The request |
 | Until | The day and time it ends, and that nothing happens if nobody answers | `expires_at` |
 | AI summary | What the agents wrote, if anything | Section 2 |
 

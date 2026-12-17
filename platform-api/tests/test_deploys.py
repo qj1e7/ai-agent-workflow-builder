@@ -65,7 +65,7 @@ from platform_api.settings import GITHUB_API, settings_from_env
 from platform_api.shared import ApprovalId, UserId
 from platform_api.wiring import TELL_SYSTEMS, deploy_systems
 from tests.conftest import PostgresUrls
-from tests.support import ALICE, BOB, LOCAL_ENV, NOW, TEAM_ZONE, approval_off
+from tests.support import ALICE, BOB, LOCAL_ENV, NOW, TEAM_ZONE, approval_off, said_on, stands
 from tests.test_access_review import access_review
 from tests.test_drafted_layout import block, release_check
 from tests.test_drafted_workflows import HELD, WORDS, Lab, Rules, drafted, lab, without_an_ask
@@ -108,7 +108,8 @@ async def test_with_approval_on_a_press_waits_for_an_approver_who_is_not_a_party
     )
     await lab.approvals.work_once()
     [notice] = lab.channel.posted
-    assert sorted(notice.not_deciding) == ["Alice", "Carol"]
+    own_work = "Alice and Carol can’t decide, because it is their own work."
+    assert own_work in said_on(notice, "asked_by")
     assert lab.n8n.saved == [], "nothing is in the platform's n8n before the yes"
     again = await lab.deploy(view["drafted_id"], view["revision"], user="carol")
     assert again.status_code == 409, "a second press while it waits, with approval on"
@@ -486,8 +487,8 @@ async def test_a_failed_test_after_a_yes_says_on_the_teams_card_that_nothing_wen
     await lab.deployed(view, user="carol")
 
     last = lab.channel.updated[-1]
-    assert (last.verdict, last.by) == ("approved", ("Bob",))
-    assert last.after == never_live(TEST_FAILED)
+    assert stands(last).startswith("Approved by Bob ")
+    assert stands(last).endswith(never_live(TEST_FAILED))
 
 
 async def test_a_card_a_restart_left_untold_says_after_it_that_nothing_went_live(
@@ -504,15 +505,15 @@ async def test_a_card_a_restart_left_untold_says_after_it_that_nothing_went_live
 
     monkeypatch.setattr(lab.approvals, "deploy_ended", stopped)
     await lab.deployed(view, user="carol")
-    assert lab.channel.updated[-1].after is None
+    assert "never went live" not in stands(lab.channel.updated[-1])
     monkeypatch.undo()
 
     restarted(lab, db)
     await lab.work()
 
     last = lab.channel.updated[-1]
-    assert (last.verdict, last.by) == ("approved", ("Bob",))
-    assert last.after == never_live(TEST_FAILED)
+    assert stands(last).startswith("Approved by Bob ")
+    assert stands(last).endswith(never_live(TEST_FAILED))
 
 
 async def test_pressing_again_after_a_failed_test_takes_the_same_workflow_and_tries_again(lab: Lab):
@@ -1140,7 +1141,9 @@ async def test_a_set_up_request_waiting_before_the_migration_is_sent_again_as_a_
         ended.request.digest,
     )
     assert new.request.policy == ApprovalPolicy(ASK_STEPS[1])
-    assert "replaced" in [o.verdict for o in lab.channel.updated], "its Teams card says so"
+    assert any(
+        stands(o) == "Changed before an answer. Nothing went live." for o in lab.channel.updated
+    ), "its Teams card says so"
     with psycopg.connect(postgres.owner) as conn:
         first = conn.execute(
             "SELECT state, by, migration FROM builder.deploy_steps WHERE deploy_id = %s"
