@@ -30,10 +30,10 @@ from typing import Any, Final, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
 
+from platform_api.key_shapes import KEY_SHAPE, all_texts
 from platform_api.orchestration import n8n_blocks, n8n_schedule, node_classes, pack_defaults
 from platform_api.orchestration.agents import CardInput
 from platform_api.orchestration.block_sources import written_host
-from platform_api.orchestration.key_shapes import KEY_SHAPE, all_texts
 from platform_api.orchestration.n8n_calls import (
     WRITE_TARGETS,
     Grade,

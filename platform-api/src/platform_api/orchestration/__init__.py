@@ -1,3 +1,10 @@
+from platform_api.key_shapes import (
+    HIDDEN,
+    KEY_SHAPE,
+    KEY_SHAPE_SOURCES,
+    RUNTIME_KEY_SHAPES,
+    shaped_like_a_key,
+)
 from platform_api.orchestration.agents import (
     EVENT_SUMMARY_LIMIT,
     MOST_EVENTS,
@@ -183,13 +190,6 @@ from platform_api.orchestration.deploy_approvals import (
 from platform_api.orchestration.deploy_approvals import Decided as SetUpDecided
 from platform_api.orchestration.deploy_approvals import DecisionRefused as SetUpRefused
 from platform_api.orchestration.dispatch import RETRY_POLICY, RetryPolicy
-from platform_api.orchestration.key_shapes import (
-    HIDDEN,
-    KEY_SHAPE,
-    KEY_SHAPE_SOURCES,
-    RUNTIME_KEY_SHAPES,
-    shaped_like_a_key,
-)
 from platform_api.orchestration.live_check_daily import (
     LiveCheckDue,
     LiveCheckFixBy,
@@ -294,6 +294,7 @@ from platform_api.orchestration.platform_keys import (
     attach_keys,
     made_key,
     name_in_n8n,
+    named_as_n8n_holds_them,
 )
 from platform_api.orchestration.recorded_samples import Sample, made_up_like
 from platform_api.orchestration.repository_pins import (
@@ -666,6 +667,7 @@ __all__ = [
     "MadeKey",
     "made_key",
     "name_in_n8n",
+    "named_as_n8n_holds_them",
     "PlatformKeys",
     "answered",
     "credentials_named",

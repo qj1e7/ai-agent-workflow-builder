@@ -2,9 +2,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
+from pydantic import AfterValidator
+
+from platform_api.key_shapes import keys_hidden
 from platform_api.monitoring import (
     PLATFORM,
     WORKFLOW,
@@ -134,7 +137,8 @@ workflow it would carry on in is made of blocks the allow list turns off."""
 @dataclass(frozen=True)
 class Failure:
     reason: FailureReason
-    message: str
+    message: Annotated[str, AfterValidator(keys_hidden)]
+    """Hidden again as a run is read: one that stopped before 17 Dec 2026 may hold a key."""
     retryable: bool
     block: str | None = None
     """The block the run stopped at, by its name in n8n, when a block's call was refused or
