@@ -8,9 +8,9 @@ from a fixed list, and at most one detail copied from the stop. Code checks each
 refuses anything else, and platform-api writes the sentence people see from the fields. So no
 words the model writes reach anyone. The one name copied from the stop must have the shape its
 kind takes, as a repository, a project's key, a field or a version, of at most two joined words a
-part and three in all, so it can't carry a sentence. A kind the stop shows no sign of is shown as
-unknown. A failed call or a failed check keeps the rule table's answer, which the platform
-gives."""
+part and three in all, so it can't carry a sentence. A name that doesn't is dropped, and the
+cause stays. A kind the stop shows no sign of is shown as unknown. A failed call, a wrong part or
+a wrong system keeps the rule table's answer, which the platform gives."""
 
 import logging
 import re
@@ -187,8 +187,9 @@ def _is_detail(detail: str, kind: FailureKind, request: CauseRequest) -> bool:
 
 
 def checked(asked: ModelCause, request: CauseRequest) -> CauseFound | CauseCheck:
-    """The cause when every field passes, or the first check a field fails. A kind the stop
-    shows no sign of becomes unknown."""
+    """The cause, or the first check its part or system fails. A kind the stop shows no sign of
+    becomes unknown, and a detail that fails its check is dropped: the cause is right without
+    it."""
     part = list(dict.fromkeys(name.strip() for name in asked.failed_part))
     if failed := part_check(part, request):
         return failed
@@ -199,7 +200,7 @@ def checked(asked: ModelCause, request: CauseRequest) -> CauseFound | CauseCheck
     kind = shown_kind(asked.failure_kind, request)
     detail = (asked.detail or "").strip() or None
     if detail is not None and not _is_detail(detail, kind, request):
-        return "not_a_detail"
+        detail = None
     return CauseFound(
         failed_part=part,
         system=named[0] if named else None,
@@ -277,9 +278,11 @@ def find_cause(request: CauseRequest, chat_for: ChatFor) -> CauseFound | CauseKe
     if isinstance(asked, ModelProblem):
         return _kept(answer_id, "call")
     found = checked(asked, request)
-    if isinstance(found, CauseFound):
-        return found
-    return _kept(answer_id, found)
+    if not isinstance(found, CauseFound):
+        return _kept(answer_id, found)
+    if found.detail is None and (asked.detail or "").strip():
+        log.warning("The troubleshooter's cause %s lost its detail: not_a_detail", answer_id)
+    return found
 
 
 def _kept(answer_id: str, why: CauseCheck) -> CauseKept:
