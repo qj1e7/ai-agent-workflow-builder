@@ -270,6 +270,26 @@ describe('right after this person decides, before the run’s own events say so'
     expect(statusWords(liveAt({ state: 'acting' }))).toBe('')
   })
 
+  const lostAt = (phase: Phase): LiveRun => ({ ...liveAt(phase), connection: { is: 'reconnecting', attempt: 1, inMs: 500 } })
+  it('says the connection was lost while a run is still going, and again on a later loss', () => {
+    expect(statusWords(lostAt({ state: 'working' }))).toBe('Lost the live connection. Trying again.')
+    expect(statusWords(liveAt({ state: 'working' }))).toBe('')
+    expect(statusWords(lostAt({ state: 'awaiting_approval' }))).toBe('Lost the live connection. Trying again.')
+  })
+
+  it('never says the connection was lost once the run is over, or while a stopped run waits to be checked again', () => {
+    const over: Phase[] = [
+      { state: 'failed', stage: 'working', reason: 'AgentError', retryable: true, message: 'x' },
+      { state: 'succeeded', outcome: 'written' },
+      { state: 'skipped' },
+      { state: 'expired' },
+    ]
+    for (const phase of over) {
+      expect(statusWords(lostAt(phase))).toBe('')
+      expect(statusWords({ ...liveAt(phase), connection: { is: 'idle', inMs: 30_000 } })).toBe('')
+    }
+  })
+
   it('still shows the question thread to the person who decided', () => {
     const steps = stepsAfter(BOB.steps, { step: 0, by: 'bob', verdict: 'decline', at: AT, reason: null })
     const bobDecided = text(draw({ ...BOB, questions: ASKED.questions }, { decision: { ...idle, recorded: 'decline', steps } }))
