@@ -6,6 +6,7 @@ the stack of any code that walks it. Neither may reach a route, and the 422 neve
 
 import re
 from collections.abc import AsyncIterator, Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -26,6 +27,8 @@ from platform_api.builder import Builder, Watchlist
 from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.db import Database
 from platform_api.orchestration import ScheduleBook
+from platform_api.orchestration.sign_in_attempts import PROVIDERS
+from platform_api.orchestration.sign_in_http import current_provider
 from platform_api.settings import settings_from_env
 from platform_api.wire import BROKEN_TEXT_MESSAGE
 from tests.declared import ALICE, NODE_KEY, NODE_KEY_ENV, STEP_KEY, app_with
@@ -71,6 +74,8 @@ async def client() -> AsyncIterator[httpx.AsyncClient]:
     app.state.team_defaults = None
     app.state.nobody_answers = None
     app.state.planner_deploys = object()
+    app.state.sign_in_attempts = SimpleNamespace(offered=True)  # for the same reason
+    app.dependency_overrides[current_provider] = lambda: PROVIDERS["atlassian"]
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c

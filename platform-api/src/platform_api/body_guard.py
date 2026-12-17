@@ -168,10 +168,14 @@ def _safe_problem(error: Mapping[str, Any]) -> Any:
     return problem
 
 
-SECRET_BODIES: Final = ("/api/v1/settings/teams/", "/api/v1/settings/systems/")
-"""Bodies that carry a secret, such as a Teams flow's address or a System key. A 422 for one names
-each problem's kind and the platform's own field, and never sends back what was sent, wherever it
-sat, a field's name included (ADR 0063, section 8)."""
+SECRET_BODIES: Final = (
+    "/api/v1/settings/teams/",
+    "/api/v1/settings/systems/",
+    "/api/v1/settings/sign-in/",
+)
+"""Bodies that carry a secret, such as a Teams flow's address, a System key or a sign-in's code. A
+422 for one names each problem's kind and the platform's own field, and never sends back what was
+sent, wherever it sat, a field's name included (ADR 0063, section 8)."""
 
 
 def _without_input(problem: Mapping[str, Any]) -> dict[str, Any]:

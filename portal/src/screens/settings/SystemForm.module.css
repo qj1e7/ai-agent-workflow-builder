@@ -109,6 +109,20 @@
   margin-top: 3px;
 }
 
+.address {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.ways {
+  display: grid;
+}
+
+.ways input {
+  width: 20px;
+  height: 20px;
+}
+
 .link {
   justify-self: start;
   min-height: 44px;

@@ -66,6 +66,7 @@ FILLED = {
     "emails": "Added: ana@example.test.",
     "access": ", with a service account that can read pages and spaces",
     "had": ", with a service account that can read pages and spaces",
+    "way": "with a person’s sign-in",
 }
 
 
@@ -414,8 +415,12 @@ async def test_every_kind_of_line_a_save_can_write_is_read_back(ts: Lab, kind: L
         await ConfirmationStore().record_systems_change(
             uow, UserId("carol"), line, changed_by_real=None
         )
-    if kind is LineKind.SIGN_IN_REFUSED:
-        assert await said(ts.db) == [], "it changed nothing"
+    if kind in (
+        LineKind.SIGN_IN_REFUSED,
+        LineKind.SIGN_IN_APP_SET_UP,
+        LineKind.SIGN_IN_APP_CHANGED,
+    ):
+        assert await said(ts.db) == [], "it changed nothing a run uses"
         return
     [(connection, parts, by)] = await said(ts.db)
     assert by == "Carol"

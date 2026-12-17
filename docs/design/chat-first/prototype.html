@@ -1422,6 +1422,21 @@ label.ap-opt { cursor: pointer; }
     </ul>
   </section>
 
+  <section class="read dcb" aria-labelledby="h-si">
+    <h2 id="h-si">Sign in to Confluence, 18 Dec 2026 (ADR 0071, build steps 8 and 9)</h2>
+    <p class="muted small">At atlassian.net, the form offers a second way after the service account. Pick a state. The other tab is the small page Atlassian sends the person back to.</p>
+    <div class="demo">
+      <div class="ctl"><span class="lbl" id="sis-l">State</span><div class="seg" id="siState" role="group" aria-labelledby="sis-l"><button type="button" data-si="app">No app yet</button><button type="button" data-si="ready">Ready</button><button type="button" data-si="waiting">Waiting</button><button type="button" data-si="asks">Another account</button><button type="button" data-si="done">Connected</button><button type="button" data-si="bad">Refused</button><button type="button" data-si="ended">Ended later</button></div></div>
+    </div>
+    <div class="cols" id="siCols"></div>
+    <ul>
+      <li>Nothing changes until the sign-in passes the same test as a key. Another account than before asks first, and says how many live workflows it pauses.</li>
+      <li>The other tab closes by itself. If the browser keeps it open, or nothing waits for it, it says so in one line.</li>
+      <li>A sign-in nobody finishes ends after 10 minutes.</li>
+      <li>It renews itself each half hour. Only Atlassian’s clear refusal ends it. Then each run that uses it stops before it starts, and an Admin signs in again. Nothing pauses when the account is the same.</li>
+    </ul>
+  </section>
+
   <section class="read dcb" aria-labelledby="h-dc">
     <h2 id="h-dc">One decision card, 17 Dec 2026 (ADR 0075)</h2>
     <p class="muted small">The same lines in the app, in the app’s practice Teams drawer and in the Teams channel. Press a button on a card, or pick a state. The drawer in the window above draws its cards the same way.</p>
@@ -6979,6 +6994,32 @@ function dcBoard() {
 /* A press on one card moves them all, as one record does. The focus goes to what the same card now says. */
 const DC_CARDS = '#dcCols .col';
 function dcTo(state, col) { DCS = { ...DCS, state }; dcBoard(); if (col >= 0) $('.dc-now', $$(DC_CARDS)[col])?.focus(); }
+/* Signing in to Confluence (ADR 0071, build step 8). */
+let SI = 'app';
+function siBoard() {
+  press($('#siState'), 'data-si', SI);
+  const btn = (t, ghost = false) => `<button class="btn${ghost ? ' ghost' : ''} sm" type="button">${nw(t)}</button>`;
+  const line = (t) => `<span class="s">${nw(t)}</span>`;
+  const start = `${btn('Sign in with Atlassian')}${line('A new tab opens. The app was set up by Alice, today 10:02.')}<button class="linkbtn" type="button">${nw('Change the app')}</button>`;
+  const step3 = {
+    app: `${line('Make an app at Atlassian once, give it this address, then copy its client ID and secret here.')}<code>https://workflows.codesparks.example/connect/atlassian</code><label class="cs-f" for="siId">${nw('Client ID')}<input id="siId" type="text" autocomplete="off"></label><label class="cs-f" for="siSecret">${nw('Client secret')}<input id="siSecret" type="password" autocomplete="new-password"></label>${line('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}${btn('Save the app')}`,
+    ready: start,
+    waiting: `${line('Waiting for you to sign in, in the other tab.')}<button class="linkbtn" type="button">${nw('Open the sign-in page again')}</button>${btn('Stop waiting', true)}`,
+    asks: `<div class="ap-ask" role="group" aria-labelledby="siAskH"><p><b id="siAskH">${nw('Use Support bot at https://codesparks.atlassian.net instead of Workflow builder?')}</b> ${nw('This pauses 2 live workflows until each is deployed again.')}</p><div class="c-act">${btn('Keep the old one', true)}${btn('Use Support bot')}</div></div>`,
+    done: `<span class="okline">${ICON.check}${nw('Confluence answered. It is Working.')}</span><ul class="small muted"><li>Site: https://codesparks.atlassian.net</li><li>Account: Support bot</li><li>Can read pages and spaces. Can’t change anything.</li></ul>${btn('Done')}`,
+    bad: `<p class="callout">${ICON.alert}<span>${nw('This sign-in can’t be used. Start again.')}</span></p>${start}`,
+  }[SI];
+  const ended = `<div class="col"><h3>The card on Settings, Systems</h3><p><b>Confluence</b>, not working</p><p>${nw('The sign-in has ended. Sign in again.')}</p>${btn('Fix Confluence')}</div>`;
+  if (SI === 'ended') { $('#siCols').innerHTML = ended; return; }
+  const tab = { waiting: 'Atlassian’s own page. The platform never sees a password.', asks: 'You can close this tab. The platform carries on in the other one.', done: 'You can close this tab. The platform carries on in the other one.', bad: 'Nothing is waiting for this sign-in. Start again on Settings, Systems.' }[SI] || 'Not open yet.';
+  $('#siCols').innerHTML = `<div class="col"><h3>Settings, Systems</h3><div class="cset"><ol class="cs-steps">
+    <li class="cs-step" data-done><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw('Where is your Confluence?')}</span><span>codesparks.atlassian.net</span></div></li>
+    <li class="cs-step" data-done><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('How it connects')}</span><label><input type="radio" name="siway" style="width:auto;min-height:0"> ${nw('With a service account')}</label><label><input type="radio" name="siway" checked style="width:auto;min-height:0"> ${nw('By signing in')}</label>${line('Use an account the team shares, such as a support bot, and never your own.')}${line('Tested against a stand-in, not yet a real Atlassian site.')}</div></li>
+    <li class="cs-step"${SI === 'done' ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">3</span><div class="cs-body"><span class="cs-l">${nw('Sign in')}</span>${step3}</div></li></ol></div></div>
+    <div class="col"><h3>The other tab</h3><p>${nw(tab)}</p></div>`;
+}
+$('#siState').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { SI = b.dataset.si; siBoard(); } });
+siBoard();
 $('#dcKind').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { DCS = { kind: b.dataset.dck, state: 'waiting' }; dcBoard(); } });
 $('#dcState').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) dcTo(b.dataset.dcs); });
 $('#dcCols').addEventListener('click', (e) => {

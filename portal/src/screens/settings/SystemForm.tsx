@@ -5,6 +5,7 @@ import { useLatch } from '../../api/latch'
 import type { FieldOut, SystemFormOut, SystemId, SystemOut } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { AlertMark, CheckMark } from './marks'
+import { SigningIn } from './SigningIn'
 import {
   answeredWords,
   askedFields,
@@ -18,7 +19,7 @@ import {
   shownFields,
   STOP_ANYTIME_WORDS,
   VAULT_WORDS,
-  wayOf,
+  waysOf,
   whereWords,
   type FieldValue,
   type FieldValues,
@@ -119,6 +120,10 @@ interface ViewProps {
   readonly onCancel: () => void
   readonly onBack: (() => void) | undefined
   readonly firstField: Ref<HTMLDivElement>
+  /** True once a person picked signing in over the way that asks for a key. */
+  readonly signsIn?: boolean
+  readonly onSignsIn?: (signsIn: boolean) => void
+  readonly onSignedIn?: (system: SystemOut) => void
 }
 
 interface StepProps {
@@ -145,12 +150,14 @@ function Step({ n, label, done, body, live = false, children }: StepProps) {
 }
 
 /** The steps, drawn from what the platform says the system needs. Nothing in it is written for one system. */
-export function SystemFormView({ form, values, phase, problem, checked, found = null, onChange, onTest, onDone, onCancel, onBack, firstField }: ViewProps) {
+export function SystemFormView({ form, values, phase, problem, checked, found = null, onChange, onTest, onDone, onCancel, onBack, firstField, signsIn = false, onSignsIn, onSignedIn }: ViewProps) {
   const base = useId()
   const missing = nextMissing(form, values)
   const name = form.name
   const hasWays = form.ways.length > 0
-  const way = hasWays ? wayOf(form, values) : null
+  const ways = hasWays ? waysOf(form, values) : []
+  const way = ways.find((one) => (one.signs_in !== null) === signsIn) ?? ways[0] ?? null
+  const signingIn = way?.signs_in ?? null
   const asks = (legend: string, fields: readonly FieldOut[]) => (
     <fieldset className={own['fields']} disabled={phase !== 'edit'}>
       <legend className="visually-hidden">{legend}</legend>
@@ -218,13 +225,25 @@ export function SystemFormView({ form, values, phase, problem, checked, found = 
               {asks(whereWords(name), shown)}
               {back}
             </Step>
-            <Step n={2} label="How it connects" done={missing === undefined}>
+            <Step n={2} label="How it connects" done={signingIn !== null || missing === undefined}>
               {way ? (
                 <>
-                  {way.label ? <b>{way.label}</b> : null}
+                  {ways.length > 1 ? (
+                    <fieldset className={`${own['fields']} ${own['ways']}`} disabled={phase !== 'edit'}>
+                      <legend className="visually-hidden">How it connects</legend>
+                      {ways.map((one) => (
+                        <label key={one.label} className={own['check']}>
+                          <input type="radio" name={`${base}-way`} checked={one === way} onChange={() => onSignsIn?.(one.signs_in !== null)} />
+                          <span>{one.label}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  ) : way.label ? (
+                    <b>{way.label}</b>
+                  ) : null}
                   {way.about ? <span className={styles['small']}>{way.about}</span> : null}
                   <Notes lines={way.notes} />
-                  {asks('How it connects', shownFields(way.fields, values))}
+                  {way.fields.length > 0 ? asks('How it connects', shownFields(way.fields, values)) : null}
                 </>
               ) : (
                 <span className={own['need']}>{form.fields[0] ? fillInWords(form.fields[0]) : null}</span>
@@ -238,8 +257,12 @@ export function SystemFormView({ form, values, phase, problem, checked, found = 
             {back}
           </Step>
         )}
-        <Step n={hasWays ? 3 : 2} label="Test connection" done={phase === 'pass'} live>
-          {test}
+        <Step n={hasWays ? 3 : 2} label={signingIn ? 'Sign in' : 'Test connection'} done={phase === 'pass'} live>
+          {signingIn && phase !== 'pass' ? (
+            <SigningIn key={String(values[form.fields[0]?.name ?? ''])} way={signingIn} systemName={name} address={String(values[form.fields[0]?.name ?? ''])} onSaved={(system) => onSignedIn?.(system)} />
+          ) : (
+            test
+          )}
         </Step>
       </ol>
       <div className={own['foot']}>
@@ -266,6 +289,7 @@ function Loaded({ form, onDone, onCancel, onBack }: LoadedProps) {
   const [phase, setPhase] = useState<FormPhase>('edit')
   const [problem, setProblem] = useState<string | null>(null)
   const [saved, setSaved] = useState<SavedSystem | null>(null)
+  const [signsIn, setSignsIn] = useState(false)
   const save = useSaveSystem(form.system)
   const latch = useLatch()
   const words = useErrorWords()
@@ -314,6 +338,12 @@ function Loaded({ form, onDone, onCancel, onBack }: LoadedProps) {
       onCancel={onCancel}
       onBack={onBack}
       firstField={top}
+      signsIn={signsIn}
+      onSignsIn={setSignsIn}
+      onSignedIn={(system) => {
+        setSaved({ system, test: 'passed' })
+        setPhase('pass')
+      }}
     />
   )
 }

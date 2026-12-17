@@ -670,6 +670,10 @@ _Avoid_: Owner, superuser
 An Admin, on a test environment only, using the app as another person on the People list without signing out. Every screen says so, the rules see the chosen person, and records name both people, as "Alice, acting as Carol" (ADR 0069).
 _Avoid_: Impersonate, log in as, view as
 
+**Sign-in attempt**:
+One Admin's try at signing in to a system, from the press of "Sign in with Atlassian" to the save (ADR 0071). It works once, for the person who started it, and ends after 10 minutes. Nothing in use changes until its connection test passes.
+_Avoid_: Session, connection request
+
 **Help and tour**:
 A short tour of the app for each role, opened from the person menu. A small card says one step, a ring marks the real button or box, and a step ticks off when the person does it. It never asks anyone to send, approve, change or delete. How far a person got is kept on their own device only.
 _Avoid_: Onboarding, walkthrough, quest

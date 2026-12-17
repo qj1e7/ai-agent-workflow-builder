@@ -24,10 +24,10 @@ class LineKind(Enum):
     KEY_RENEWED = "{system}’s key was renewed. Before: {was}. Now: {now}."
     SIGN_IN_ADDED = "{system} was connected at {now}{access}."
     SIGN_IN_RENEWED = "{system}’s sign-in was renewed. Before: {was}{had}. Now: {now}{access}."
-    SIGN_IN_REFUSED = (
-        "{system}’s sign-in at {now}, with a service account, wasn’t accepted. Nothing changed."
-    )
-    SIGN_IN_ENDED = "{system} no longer accepts the sign-in at {now}, with a service account."
+    SIGN_IN_REFUSED = "{system}’s sign-in at {now}, {way}, wasn’t accepted. Nothing changed."
+    SIGN_IN_ENDED = "{system} no longer accepts the sign-in at {now}, {way}."
+    SIGN_IN_APP_SET_UP = "{system}’s sign-in app was set up."
+    SIGN_IN_APP_CHANGED = "{system}’s sign-in app was changed."
     KEY_GIVEN = "{system}’s key was added in the platform’s settings."
     KEY_RENEWED_IN_SETTINGS = "{system}’s key was renewed in the platform’s settings."
     KEY_REMOVED = "{system}’s key was removed from the platform’s settings."
@@ -57,9 +57,9 @@ def systems_line(kind: LineKind, **said: str) -> SystemsLine:
     return SystemsLine(kind, said)
 
 
-def signed_in_to(can: str) -> str:
+def signed_in_to(way: str, can: str) -> str:
     """The way a sign-in connects and what it may do, for the `had` and `access` of its lines."""
-    return f", with a service account that can {can}"
+    return f", {way} that can {can}"
 
 
 def read_systems_line(words: str) -> SystemsLine | None:
@@ -74,13 +74,15 @@ def _one_of(names: Iterable[str]) -> str:
     return "|".join(re.escape(name) for name in names)
 
 
+_WAY: Final = "with a (?:service account|person’s sign-in)"
 _FIELDS: Final[Mapping[str, str]] = {
     "system": _one_of(system.name for system in CATALOGUE.values()),
     "posts": _one_of(LABELS.values()),
     "where": "(?:, in .+)?",
     "effect": "(?: .+)?",
-    "access": ", with a service account that can .+",
-    "had": "(?:, with a service account that can .+?)?",
+    "way": _WAY,
+    "access": f", {_WAY} that can .+",
+    "had": f"(?:, {_WAY} that can .+?)?",
 }
 
 

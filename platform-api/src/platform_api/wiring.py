@@ -59,7 +59,7 @@ from platform_api.builder.service import (
 from platform_api.builder.simulations import Simulations
 from platform_api.builder.stopped_reads import StoppedReads
 from platform_api.builder.team_defaults import TeamDefaults
-from platform_api.builder.tell_records import DeployTellRecords
+from platform_api.builder.tell_records import DeployTellRecords, would_pause_at
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
 from platform_api.builder.what_changed_reads import WhatChangedSince
@@ -191,6 +191,7 @@ from platform_api.orchestration.sandbox_lists import Catalog, ListsGateway, Sand
 from platform_api.orchestration.sandbox_staff import SandboxStaff
 from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.orchestration.service import Orchestrator
+from platform_api.orchestration.sign_in_attempts import SignInAttempts
 from platform_api.orchestration.simulation_driver import SimulationClient, SimulationDriver
 from platform_api.orchestration.simulation_model import SimulationModel, connected_model
 from platform_api.orchestration.since_it_worked import SinceItWorked
@@ -280,6 +281,7 @@ class Services:
     in_n8n: InN8nViews | None = None
     keys: PlatformKeys | None = None
     system_keys: SystemKeys | None = None
+    sign_in_attempts: SignInAttempts | None = None
     key_sweep: KeySweep | None = None
     ended_tests: EndedTestRuns | None = None
     legacy_drain: LegacyN8nDrain | None = None
@@ -444,6 +446,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.nobody_answers = services.nobody_answers
     app.state.decision_records = services.decision_records
     app.state.system_keys = services.system_keys
+    app.state.sign_in_attempts = services.sign_in_attempts
     app.state.team_defaults = services.team_defaults
     app.state.ai_usage = services.ai_usage
     app.state.deploys = services.deploys
@@ -659,6 +662,15 @@ async def system_keys_of(
         ),
         time_zone=settings.team_time_zone,
     )
+
+
+def sign_in_attempts_for(
+    settings: Settings, db: Database, keys: PlatformKeys, box: KeyBox | None, people: People
+) -> SignInAttempts:
+    async def would_pause(said: str, address: str, account: str) -> int:
+        return await would_pause_at(db, SystemPlace(said, address, account))
+
+    return SignInAttempts(db, keys, box, people, settings.auth.public_base_url, would_pause)
 
 
 @dataclass(frozen=True)
@@ -1564,6 +1576,9 @@ async def build(settings: Settings) -> Services:
         in_n8n=(None if n8n.drafts is None else InN8nViews(db, people, RunsInN8n(db, n8n.landing))),
         keys=keys,
         system_keys=system_keys,
+        sign_in_attempts=None
+        if keys is None
+        else sign_in_attempts_for(settings, db, keys, box, people),
         team_defaults=team_defaults,
         key_sweep=key_sweep,
         ended_tests=(
@@ -1616,6 +1631,8 @@ class Runner:
             self._tasks.append(asyncio.create_task(moves.move_forever(self._stop)))
         if (key_sweep := self._services.key_sweep) is not None:
             self._tasks.append(asyncio.create_task(key_sweep.sweep_forever(self._stop)))
+        if (sign_ins := self._services.sign_in_attempts) is not None:
+            self._tasks.append(asyncio.create_task(sign_ins.sweep_forever(self._stop)))
         if (ended_tests := self._services.ended_tests) is not None:
             self._tasks.append(asyncio.create_task(ended_tests.sweep_forever(self._stop)))
         if (drain := self._services.legacy_drain) is not None:
