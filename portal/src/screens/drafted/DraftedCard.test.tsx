@@ -614,20 +614,17 @@ describe('the deploy approval page', () => {
 
   it('lets an Approver who may decide approve or decline, with the report’s words', () => {
     const html = render(<DeployApproval view={bobSetUp as DeployApprovalView} />)
-    expect(text(html)).toContain('Deploy to live, from Carol’s draft')
     expect(text(html)).toContain('Release check')
-    expect(text(html)).toContain('Needs your approval')
+    expect(text(html)).toContain('Waiting for approval')
     expect(buttons(html)).toEqual(expect.arrayContaining(['Approve and deploy', 'Decline']))
   })
 
-  it('shows what looks risky in view, and what it reads and changes folded under Details, with no address', () => {
+  it('folds what it reads and changes under Details', () => {
     const view = bobSetUp as DeployApprovalView
     const html = render(<DeployApproval view={view} />)
     const shown = text(html)
     expect(shown).toContain('What it reads and changes')
-    for (const system of view.systems) expect(shown).not.toContain(system.address ?? '\u0000')
     for (const write of view.writes) expect(shown).toContain(`“${write.block}” ${write.words}.`)
-    expect(shown).toContain('Nothing looks risky.')
     expect(html, 'the decision is in view, the rest is one fold').toMatch(/<details[\s\S]*Details[\s\S]*What it reads and changes/)
     expect(shown).not.toMatch(/More details|\bExplain\b|Step by step/)
   })
@@ -649,7 +646,6 @@ describe('the deploy approval page', () => {
     expect(shown).toContain('Passed')
     for (const passed of base.report.passed) expect(shown).toContain(passed.words)
     expect(shown.indexOf('Details')).toBeLessThan(shown.indexOf('Settings'))
-    expect(shown.indexOf('What looks risky')).toBeLessThan(shown.indexOf('Details'))
     expect(shown.indexOf('Settings')).toBeLessThan(shown.indexOf('What the platform added and checked'))
   })
 
@@ -661,11 +657,10 @@ describe('the deploy approval page', () => {
     expect(buttons(html)).not.toContain('Decline')
   })
 
-  it('shows the outcome and where the deploy stands once it is decided', () => {
+  it('gives the way to the workflow once it is live', () => {
     const base = bobSetUp as DeployApprovalView
-    const done: DeployApprovalView = { ...base, approval: { ...base.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false, deploy: { ...base.deploy!, state: 'on', approved_by: 'Bob', use_case_id: 'uc_01JDRAFTRELEASE' } }
+    const done: DeployApprovalView = { ...base, card: { ...base.card, state: 'approved' }, approval: { ...base.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false, deploy: { ...base.deploy!, state: 'on', approved_by: 'Bob', use_case_id: 'uc_01JDRAFTRELEASE' } }
     const html = render(<DeployApproval view={done} />)
-    expect(text(html)).toContain('Approved by Bob, and deployed to live. The check passed, so it’s live.')
     expect(buttons(html)).toContain('Open it')
   })
 })

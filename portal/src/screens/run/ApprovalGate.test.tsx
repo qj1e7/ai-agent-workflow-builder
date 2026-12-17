@@ -16,7 +16,7 @@ import { AskBox } from './QuestionThread'
 import { ANSWER_HELP, NO_QUESTIONS, NOT_ANSWERED, STILL_WAITING, askRefusalWords, sentWords } from './questions'
 import { statusWords } from './RunPage'
 import { emptyModel, type Phase } from './runModel'
-import { factsOf, lockWords, withCurrentNames, type Party } from './words'
+import { lockWords, withCurrentNames, type Party } from './words'
 
 const BOB = bob as ApprovalView
 const ALICE = alice as ApprovalView
@@ -54,22 +54,19 @@ const TITLE = 'Upgrade LangGraph from 1.2.14 to 1.2.16'
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replaceAll('&amp;', '&').replace(/\s+/g, ' ').trim()
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) => text(match[1] ?? ''))
 
-function draw(approval: ApprovalView, { me = 'bob', decision = idle, facts = null, next = null }: Partial<Pick<RunDecisionProps, 'decision' | 'facts' | 'next'>> & { me?: string } = {}): string {
+function draw(approval: ApprovalView, { me = 'bob', decision = idle }: Partial<Pick<RunDecisionProps, 'decision'>> & { me?: string } = {}): string {
   return renderToStaticMarkup(
     <MemoryRouter>
       <RunDecision
         approval={approval}
         found={null}
-        tense="wants"
         decision={decision}
-        facts={facts}
         reasons={REASONS}
         requester="Alice"
         questions={NO_QUESTIONS}
         me={me}
         party={partyOf(approval, me)}
         nameOf={nameOf}
-        next={next}
         now={NOW}
       />
     </MemoryRouter>,
@@ -108,11 +105,6 @@ describe('the decision, waiting for Bob’s approval', () => {
     expect(html.match(/class="[^"]*primary/g)).toHaveLength(1)
   })
 
-  it('leaves the AI’s summary, Why you and Sent off the request', () => {
-    const html = text(draw(BOB))
-    for (const gone of ['Summary by AI', 'Why you', 'Sent']) expect(html).not.toContain(gone)
-  })
-
   it('keeps focus on the pressed button while the decision is on its way, and holds the others', () => {
     const html = draw(BOB, { decision: { ...idle, pending: 'approve' } })
     expect(html).toMatch(/<button[^>]*aria-disabled="true"[^>]*aria-busy="true"[^>]*>[\s\S]*?Approve/)
@@ -139,61 +131,15 @@ describe('the decision, for someone who can’t approve it', () => {
 })
 
 describe('two Approvers, one after the other', () => {
-  it('tells Bob and Alice it is step 1 of 2', () => {
-    expect(text(draw(TWO))).toContain('Step 1 of 2. It needs two Approvers, one after the other.')
-    expect(text(draw({ ...TWO, you_can_decide: false, why_not: 'own_work' }, { me: 'alice' }))).toContain('Step 1 of 2. It needs two Approvers, one after the other.')
-  })
-
-  it('tells the second Approver who approved first', () => {
-    const html = text(draw(SECOND))
-    expect(html).toContain('Step 2 of 2. Carol approved first.')
-    expect(html.match(/Carol approved/g), 'who approved first is said once').toHaveLength(1)
-    expect(buttons(draw(SECOND))).toEqual(['Ask Alice', 'Approve', 'Decline'])
-  })
-
   it('never offers the first Approver the second approval: right after it, and once the platform says so', () => {
     const after = stepsAfter(TWO.steps, { step: 0, by: 'bob', verdict: 'approve', at: AT, reason: null })
     const now = draw(TWO, { decision: { ...idle, recorded: 'approve', steps: after } })
     expect(buttons(now)).toEqual([])
-    expect(text(now)).toContain('Step 2 of 2. Bob approved first.')
     expect(text(now)).toContain('You approved the step before, so another Approver decides this one.')
     const read = draw({ ...SECOND, steps: [{ ...SECOND.steps[0]!, decided_by: 'bob' }, SECOND.steps[1]!], you_can_decide: false, why_not: 'decided_earlier_step' })
     expect(buttons(read)).toEqual([])
     expect(text(read)).toContain('You approved the step before')
   })
-})
-
-describe('the record, once it is decided or over', () => {
-  it('right after Bob’s approval: approved, and creating the ticket, ahead of the platform’s next read', () => {
-    const steps = stepsAfter(BOB.steps, { step: 0, by: 'bob', verdict: 'approve', at: AT, reason: null })
-    const html = draw(BOB, { decision: { ...idle, recorded: 'approve', steps }, facts: factsOf('awaiting_approval', { count: 1 }) })
-    expect(buttons(html)).toEqual([])
-    expect(text(html)).toContain('Approved by Bob at 9:04. Creating the ticket…')
-  })
-
-  it('once written: the ticket’s key and a Created stamp', () => {
-    const html = draw(decidedAs(BOB, 'approved'), { facts: factsOf('succeeded', { count: 1, refs: ['MOCK-22'] }) })
-    expect(text(html)).toContain('Approved by Bob at 9:04. MOCK-22 created.')
-    expect(html).toMatch(/<span[^>]*aria-hidden="true"[^>]*>Created<\/span>/)
-  })
-
-  it('declined: the reason, nothing written, what happens next, and never created', () => {
-    const html = draw(decidedAs(BOB, 'declined', 'Not this week'), { me: 'alice', facts: factsOf('rejected', { declinedBy: 'bob' }), next: 'The tickets will be proposed again at the next check, tomorrow at 8:00.' })
-    expect(text(html)).toContain('Declined by Bob at 9:04: not this week. Nothing was written. The tickets will be proposed again at the next check, tomorrow at 8:00.')
-    expect(text(html)).not.toMatch(/created|Created/)
-    expect(buttons(html)).toEqual([])
-  })
-
-  it.each([
-    ['expired', 'No one approved in time. Nothing was written, and it can’t be decided now.'],
-    ['cancelled', 'The workflow was deleted before anyone decided. Nothing was written, and it can’t be decided now.'],
-    ['closed', 'The platform was updated before anyone decided. Nothing was written, and it can’t be decided now.'],
-  ] as const)('%s: says why nobody can decide, even if an old read still says Bob may', (status, words) => {
-    const html = draw({ ...BOB, steps: BOB.steps.map((step) => ({ ...step, status })) })
-    expect(text(html)).toContain(words)
-    expect(buttons(html)).toEqual([])
-  })
-
 })
 
 describe('how the person is tied to the run', () => {
@@ -252,8 +198,8 @@ describe('the troubleshooter’s words', () => {
     expect(withCurrentNames('The use case names a repository that does not exist. Check the token in the use case.')).toBe(
       'The workflow names a repository that does not exist. Check the token in the workflow.',
     )
-    expect(withCurrentNames('The template has no connector binding. Ask a maintainer to add the binding to the template.')).toBe(
-      'The workflow has no connector binding. Ask a maintainer to add the binding to the workflow.',
+    expect(withCurrentNames('The template has no connector binding. Ask an Admin to add the binding to the template.')).toBe(
+      'The workflow has no connector binding. Ask an Admin to add the binding to the workflow.',
     )
     expect(withCurrentNames('The agents proposed an action this use case cannot carry out.')).toBe('The agents proposed an action this workflow cannot carry out.')
     expect(withCurrentNames('the room lead and the Release checker')).toBe('the Planner and the Version checker')

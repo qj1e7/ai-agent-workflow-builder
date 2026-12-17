@@ -16,6 +16,7 @@ from platform_api.builder.home import (
     HomeOut,
     LiveCheckItem,
     QuestionItem,
+    SettingsNewsItem,
     StoppedItem,
     UnansweredItem,
     WaitingItem,
@@ -116,6 +117,7 @@ def home_for_bob() -> HomeOut:
             )
         ],
         unanswered=[],
+        settings_news=[],
         waiting_on_others=[],
         waiting_on_others_total=0,
         waiting_on_others_next=None,
@@ -179,6 +181,7 @@ def home_for_alice(failure: Timeline) -> HomeOut:
         needs_next=None,
         deploy_approvals=[],
         unanswered=[],
+        settings_news=[],
         waiting_on_others=[
             WaitingItem(
                 run_id=SUCCESS.run_id,
@@ -266,6 +269,7 @@ DAY_ONE = HomeOut(
     needs_next=None,
     deploy_approvals=[],
     unanswered=[],
+    settings_news=[],
     waiting_on_others=[],
     waiting_on_others_total=0,
     waiting_on_others_next=None,
@@ -344,6 +348,20 @@ NO_ANSWER_FOR_ALICE = DAY_ONE.model_copy(
 )
 
 
+# Bob, another Admin, marked a backup Approver (ADR 0076).
+NEWS_FOR_ALICE = DAY_ONE.model_copy(
+    update={
+        "settings_news": [
+            SettingsNewsItem(
+                id=7,
+                said="Bob made Dave a backup Approver.",
+                changed_at=SUCCESS.t0,
+            )
+        ]
+    }
+)
+
+
 # The daily live check found, and a second reading 5 minutes later confirmed, that Jira project
 # SUP now needs a Component on new tickets. It then stopped the workflow's next run at its start,
 # which shows as part of the workflow's one row, not as a stopped run too (ADR 0067, section 4).
@@ -377,6 +395,7 @@ def home_fixtures() -> dict[str, WireModel]:
         "builder/home.alice.declined-test.json": DECLINED_TEST,
         "builder/home.alice.question.json": QUESTION_FOR_ALICE,
         "builder/home.alice.no-answer.json": NO_ANSWER_FOR_ALICE,
+        "builder/home.alice.settings-news.json": NEWS_FOR_ALICE,
         "builder/home.alice.live-check.json": LIVE_CHECK_STOPPED,
         "builder/home.day-one.json": DAY_ONE,
     }

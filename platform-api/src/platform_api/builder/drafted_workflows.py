@@ -121,6 +121,7 @@ from platform_api.builder.drafted_views import (
     FixEvidenceView,
     ListedState,
     RefinementView,
+    RemindedOut,
     SandboxState,
     check_views,
     report_settings,
@@ -3361,6 +3362,7 @@ def _approval_view(state: SetUpState) -> DraftedApprovalView:
         decided_at=None if decided is None else decided.at,
         reason=None if decided is None else decided.reason,
         posted=state.post,
+        reminded=[RemindedOut(at=r.at, said=r.said) for r in state.reminded],
     )
 
 

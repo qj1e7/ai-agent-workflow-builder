@@ -162,7 +162,7 @@ async def test_the_card_of_a_request_whose_yes_cant_count_never_says_it_waits(
     assert (card["state"], card["tag"]) == ("invalid", "Can’t be approved")
     assert line_text(card["stands"]) == (
         "It can’t be approved. Someone answered it who can’t decide, because it is their own"
-        " work. Ask a maintainer."
+        " work. Ask an Admin to contact whoever runs the platform."
     )
 
 

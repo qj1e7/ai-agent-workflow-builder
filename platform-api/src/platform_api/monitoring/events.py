@@ -167,6 +167,14 @@ class ApprovalRemindedData(WireModel):
     )
 
 
+class ApprovalAdminsToldData(WireModel):
+    approval_id: ApprovalId
+    step: int
+    channel: str
+    link: str
+    admins: list[ApproverRef]
+
+
 class ApprovalReminderFailedData(WireModel):
     approval_id: ApprovalId
     step: int
@@ -442,6 +450,14 @@ class ApprovalReminded(_Envelope):
     data: ApprovalRemindedData
 
 
+class ApprovalAdminsTold(_Envelope):
+    """Fewer people may decide the request than it needs, so the Admins were told, on the card
+    that asked or on a reminder (ADR 0076, section 4)."""
+
+    kind: Literal["approval_admins_told"] = "approval_admins_told"
+    data: ApprovalAdminsToldData
+
+
 class ApprovalReminderFailed(_Envelope):
     kind: Literal["approval_reminder_failed"] = "approval_reminder_failed"
     data: ApprovalReminderFailedData
@@ -608,6 +624,7 @@ type ActivityEvent = Annotated[
     | ApprovalAnnounceFailed
     | ApprovalDecided
     | ApprovalReminded
+    | ApprovalAdminsTold
     | ApprovalReminderFailed
     | ApprovalOutcomeNotPosted
     | WriteActionDenied

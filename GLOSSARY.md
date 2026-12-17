@@ -486,11 +486,11 @@ Asking a step's backup because the first Approver has not answered in time. It c
 _Avoid_: Reassignment, handover
 
 **Backup Approver**:
-An Approver whom an Admin marks to be asked only when nobody else has answered. They may decide from the start like any Approver, and are never asked about their own work (ADR 0076, not built yet).
+An Approver whom an Admin marks to be asked only when nobody else has answered. They may decide from the start like any Approver, and are never asked about their own work (ADR 0076).
 _Avoid_: Deputy, delegate, stand-in
 
 **Reminder**:
-A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076). At most two for each step: one after 4 working hours, and one when 4 working hours are left.
+A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076). At most two for each step: one after 4 working hours, and one when 4 working hours are left. When fewer people may decide the request than it needs, it tells the Admins too.
 _Avoid_: Nudge, chaser, escalation
 
 **Expired request**:

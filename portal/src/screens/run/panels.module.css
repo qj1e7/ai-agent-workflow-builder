@@ -26,6 +26,7 @@
 }
 
 .decide {
+  flex: 1 1 100%;
   display: grid;
   gap: 12px;
 }
@@ -223,6 +224,7 @@
 }
 
 .askbox {
+  flex: 1 1 100%;
   display: grid;
   gap: 12px;
   min-width: 0;
@@ -480,28 +482,12 @@
   color: var(--ink);
 }
 
-.apprFoot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 44px;
-  padding-top: 14px;
-  border-top: 1px solid var(--rule);
-}
-
-.apprFoot > :is(.decide, .askbox, .record, .muted, .waitLine) {
-  flex: 1 1 100%;
-}
-
 .end {
   justify-content: flex-end;
   margin-left: auto;
 }
 
-.waitLine,
-.record {
+.waitLine {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -510,32 +496,9 @@
   font-weight: var(--fw-semi);
 }
 
-.waitLine svg,
-.record svg {
+.waitLine svg {
   flex: none;
   margin-top: 2px;
-}
-
-.okRecord {
-  color: var(--green-ink);
-}
-
-.stamped {
-  position: relative;
-  padding-right: 82px;
-}
-
-.stamp {
-  position: absolute;
-  top: 50%;
-  right: 4px;
-  padding: 1px 7px;
-  border: 2px solid var(--green);
-  border-radius: 4px;
-  color: var(--green-ink);
-  font-size: var(--fs-tiny);
-  font-weight: var(--fw-bold);
-  transform: translateY(-50%) rotate(-8deg);
 }
 
 /* The troubleshooter's answer: the cause, then what to do, two plain sentences. */

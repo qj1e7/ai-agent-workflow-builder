@@ -383,6 +383,7 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "approval_announce_failed": ByThePlatform(PLATFORM),
     "approval_outcome_not_posted": ByThePlatform(PLATFORM),
     "approval_reminded": ByThePlatform("the clock: nobody had answered yet"),
+    "approval_admins_told": ByThePlatform("the People list: too few may decide"),
     "approval_reminder_failed": ByThePlatform("the clock: nobody had answered yet"),
     "write_action_denied": ByThePlatform("the safety checker's refusal"),
     "run_succeeded": ByThePlatform(PLATFORM),
