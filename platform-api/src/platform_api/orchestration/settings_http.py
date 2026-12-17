@@ -11,6 +11,7 @@ from platform_api.auth import (
     CurrentPrincipal,
     SettingsEditor,
 )
+from platform_api.orchestration import nobody_answers
 from platform_api.orchestration.agents import ConnectResult, ModelProblem, ModelStyle
 from platform_api.orchestration.approval_control import (
     AlreadyAsked,
@@ -48,6 +49,8 @@ from platform_api.orchestration.model_settings import (
     SettingsState,
     StoredModel,
 )
+from platform_api.orchestration.nobody_answers import NobodyAnswers, NobodyAnswersNow
+from platform_api.orchestration.reminders import RemindAfter
 from platform_api.orchestration.teams_setup import Connected, TeamsSetup
 from platform_api.settings import Settings
 from platform_api.shared import Principal, UserId, may_change_settings
@@ -481,6 +484,34 @@ class ApprovalControlView(WireModel):
     )
 
 
+class AskedApproverOut(WireModel):
+    id: UserId
+    display: str
+    backup: bool = Field(
+        description="A backup: the reminder asks them by name when nobody else has answered. They "
+        "may decide from the first minute, as any Approver may."
+    )
+
+
+class NobodyAnswersView(WireModel):
+    """What happens when nobody answers a request (ADR 0076, section 7)."""
+
+    remind_after: RemindAfter = Field(
+        description="How long a request waits with no answer before its first reminder, in working "
+        "hours. A change counts from the next request."
+    )
+    approvers: list[AskedApproverOut] = Field(description="Everyone who is an Approver now.")
+    you_can_change: bool = Field(description="True for an Admin.")
+
+
+class RemindAfterIn(WireIn):
+    remind_after: RemindAfter
+
+
+class BackupIn(WireIn):
+    backup: bool
+
+
 class ApprovalChoiceIn(WireIn):
     choice: ApprovalChoice
     confirmed: bool = Field(
@@ -496,6 +527,14 @@ def current_approval_control(request: Request) -> ApprovalControl:
 
 
 CurrentApprovalControl = Annotated[ApprovalControl, Depends(current_approval_control)]
+
+
+def current_nobody_answers(request: Request) -> NobodyAnswers:
+    settings: NobodyAnswers = request.app.state.nobody_answers
+    return settings
+
+
+CurrentNobodyAnswers = Annotated[NobodyAnswers, Depends(current_nobody_answers)]
 
 
 def approval_view(now: ControlNow, principal: Principal) -> ApprovalControlView:
@@ -572,3 +611,74 @@ async def set_approval(
             raise HTTPException(status_code=409, detail=changed.message)
         case now:
             return approval_view(now, principal)
+
+
+def nobody_answers_view(now: NobodyAnswersNow, principal: Principal) -> NobodyAnswersView:
+    return NobodyAnswersView(
+        remind_after=now.remind_after,
+        approvers=[
+            AskedApproverOut(id=a.id, display=a.display, backup=a.id in now.backups)
+            for a in now.approvers
+        ],
+        you_can_change=may_change_settings(principal.roles),
+    )
+
+
+@router.get(
+    "/api/v1/settings/unanswered",
+    tags=["settings"],
+    description="When nobody answers a request: how long before its first reminder, and which "
+    "Approvers are backups (ADR 0076).",
+    responses=SIGNED_IN,
+)
+async def get_nobody_answers(
+    principal: CurrentPrincipal, settings: CurrentNobodyAnswers
+) -> NobodyAnswersView:
+    return nobody_answers_view(await settings.view(), principal)
+
+
+TOLD = (
+    "It is in the settings history, the other Admins are told in Needs you, and a repeat changes "
+    "nothing. It changes nothing about who may decide a request."
+)
+
+
+@router.put(
+    "/api/v1/settings/unanswered/remind-after",
+    tags=["settings"],
+    description="An Admin sets how long a request waits before its first reminder. It counts from "
+    f"the next request. {TOLD}",
+    responses=SETTINGS_EDITORS_ONLY,
+)
+async def set_remind_after(
+    body: RemindAfterIn, principal: SettingsEditor, settings: CurrentNobodyAnswers
+) -> NobodyAnswersView:
+    changed = await settings.set_remind_after(principal, body.remind_after)
+    if isinstance(changed, nobody_answers.OnlyAnAdmin):
+        raise HTTPException(status_code=403, detail=changed.message)
+    return nobody_answers_view(changed, principal)
+
+
+@router.put(
+    "/api/v1/settings/unanswered/backups/{person_id}",
+    tags=["settings"],
+    description="An Admin marks an Approver as a backup, or takes the mark off. It counts from "
+    f"the next message of any request. {TOLD}",
+    responses={
+        **SETTINGS_EDITORS_ONLY,
+        404: error_response("No such person on the list"),
+        409: error_response("They aren't an Approver"),
+    },
+)
+async def set_backup(
+    person_id: str, body: BackupIn, principal: SettingsEditor, settings: CurrentNobodyAnswers
+) -> NobodyAnswersView:
+    match await settings.set_backup(principal, person_id, body.backup):
+        case nobody_answers.OnlyAnAdmin(message):
+            raise HTTPException(status_code=403, detail=message)
+        case nobody_answers.NotOnTheList():
+            raise HTTPException(status_code=404, detail="No such person on the list")
+        case nobody_answers.NotAnApprover(message):
+            raise HTTPException(status_code=409, detail=message)
+        case now:
+            return nobody_answers_view(now, principal)

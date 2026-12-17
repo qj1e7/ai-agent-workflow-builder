@@ -157,6 +157,31 @@ class ApprovalAnnounceFailedData(WireModel):
     message: str
 
 
+class ApprovalRemindedData(WireModel):
+    approval_id: ApprovalId
+    step: int
+    channel: str
+    link: str
+    sent_to: list[ApproverRef] = Field(
+        description="Who it named: everyone who could decide the step as it went."
+    )
+
+
+class ApprovalAdminsToldData(WireModel):
+    approval_id: ApprovalId
+    step: int
+    channel: str
+    link: str
+    admins: list[ApproverRef]
+
+
+class ApprovalReminderFailedData(WireModel):
+    approval_id: ApprovalId
+    step: int
+    channel: str
+    message: str
+
+
 class ApprovalOutcomeNotPostedData(WireModel):
     approval_id: ApprovalId
     channel: str
@@ -420,6 +445,24 @@ class ApprovalDecided(_Envelope):
     data: ApprovalDecidedData
 
 
+class ApprovalReminded(_Envelope):
+    kind: Literal["approval_reminded"] = "approval_reminded"
+    data: ApprovalRemindedData
+
+
+class ApprovalAdminsTold(_Envelope):
+    """Fewer people may decide the request than it needs, so the Admins were told, on the card
+    that asked or on a reminder (ADR 0076, section 4)."""
+
+    kind: Literal["approval_admins_told"] = "approval_admins_told"
+    data: ApprovalAdminsToldData
+
+
+class ApprovalReminderFailed(_Envelope):
+    kind: Literal["approval_reminder_failed"] = "approval_reminder_failed"
+    data: ApprovalReminderFailedData
+
+
 class ApprovalOutcomeNotPosted(_Envelope):
     kind: Literal["approval_outcome_not_posted"] = "approval_outcome_not_posted"
     data: ApprovalOutcomeNotPostedData
@@ -580,6 +623,9 @@ type ActivityEvent = Annotated[
     | ApprovalAnnounced
     | ApprovalAnnounceFailed
     | ApprovalDecided
+    | ApprovalReminded
+    | ApprovalAdminsTold
+    | ApprovalReminderFailed
     | ApprovalOutcomeNotPosted
     | WriteActionDenied
     | WriteActionDone

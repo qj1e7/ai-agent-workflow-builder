@@ -1842,7 +1842,7 @@ test.describe('bob asks the Planner questions only', () => {
     await shot(page, info, 'r16-bob-panel')
     await panel(page).getByRole('button', { name: 'Approve', exact: true }).click()
     await expect(panel(page).getByRole('button', { name: 'Approve', exact: true }), 'the decision is made in the panel').toHaveCount(0, { timeout: 30_000 })
-    await expect(panel(page), 'the panel keeps the request, with its record').toContainText(/Approved by Bob (at|on \w{3} \d{1,2} \w{3} at) \d{1,2}:\d{2}\. MOCK-\d+ created\./, { timeout: 30_000 })
+    await expect(panel(page), 'the panel keeps the request, with its record').toContainText(/Approved by Bob (at|on \w+ \d{1,2} \w{3} at) \d{1,2}:\d{2}\. MOCK-\d+ created\./, { timeout: 30_000 })
     await panel(page).getByRole('button', { name: 'Close' }).click()
     if (cards) {
       const card = newest(page).locator('section', { has: page.locator(`[data-opens="approval:${runId}"]`) })

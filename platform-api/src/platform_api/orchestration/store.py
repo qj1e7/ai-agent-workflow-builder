@@ -18,6 +18,7 @@ from platform_api.orchestration.approvals import (
 from platform_api.orchestration.dispatch import RETRY_POLICY, HeldWait, Identity, MessageRef
 from platform_api.orchestration.n8n_calls import Asked, GuardedStep
 from platform_api.orchestration.questions import asked_by
+from platform_api.orchestration.reminders import REMIND_AFTER_NOW, RemindAfter
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
@@ -158,6 +159,8 @@ so cancelling a run's outbox leaves these rows."""
 TELL_STOPPED = "tell_stopped"
 """The card that tells the team a live run stopped. The stop cancels the run's other rows, not
 this one, and the post itself leaves out a run that goes on again."""
+REMIND = "remind"
+"""A reminder of a request nobody answered (ADR 0076). It is read again just before it goes."""
 WAKE = "wake"
 """Tells the n8n execution that waits for a request what the records decided. One per request."""
 START = "start"
@@ -224,6 +227,16 @@ def _the_workflows(run: LiteralString) -> LiteralString:
     """Holds for a run of the workflow itself: any run but a new version's test run beside the
     one in use, until it passed and so put that version live."""
     return f"({run}.state = 'Succeeded' OR NOT COALESCE(({run}.spec ->> 'beside')::boolean, false))"
+
+
+def not_a_test(run: LiteralString) -> LiteralString:
+    """Holds for a run that isn't a test run: not an Operator's, not Deploy to live's own test run
+    of a draft, and not one beside the version in use (I17)."""
+    return (
+        f"NOT COALESCE(({run}.spec ->> 'test')::boolean, false) "
+        f"AND NOT COALESCE(({run}.spec ->> 'stops_at_gate')::boolean, false) "
+        f"AND NOT COALESCE(({run}.spec ->> 'beside')::boolean, false)"
+    )
 
 
 class Store:
@@ -362,11 +375,9 @@ class Store:
         after Deploy to live would search only what was created that day."""
         row = await (
             await uow.conn.execute(
-                "SELECT run_id, started_at FROM orchestration.runs "
+                "SELECT run_id, started_at FROM orchestration.runs r "
                 "WHERE use_case_id = %s AND state = 'Succeeded' AND run_id <> %s "
-                "AND NOT COALESCE((spec ->> 'test')::boolean, false) "
-                "AND NOT COALESCE((spec ->> 'stops_at_gate')::boolean, false) "
-                "AND NOT COALESCE((spec ->> 'beside')::boolean, false) "
+                f"AND {not_a_test('r')} "
                 "AND started_at < (SELECT started_at FROM orchestration.runs WHERE run_id = %s) "
                 "ORDER BY started_at DESC, run_id DESC LIMIT 1",
                 (use_case_id, before, before),
@@ -483,8 +494,9 @@ class Store:
     ) -> None:
         await uow.conn.execute(
             "INSERT INTO orchestration.approval_requests (approval_id, run_id, proposal_id, "
-            "digest, policy, parties, created_at, expires_at, execution_id, resume_url) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "digest, policy, parties, created_at, expires_at, execution_id, resume_url, "
+            "remind_after) "
+            f"VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, {REMIND_AFTER_NOW})",
             (
                 request.id,
                 request.run_id,
@@ -581,6 +593,30 @@ class Store:
             )
         ).fetchall()
         return [RunId(row["run_id"]) for row in rows]
+
+    async def waiting_requests(
+        self, uow: UnitOfWork, now: datetime, only: ApprovalId | None = None
+    ) -> dict[ApprovalId, tuple[RunId, datetime, RemindAfter]]:
+        """Each request a run waits at now, or only this one, with its run, when it was asked and
+        how long it waits before its first reminder."""
+        rows = await (
+            await uow.conn.execute(
+                "SELECT a.approval_id, a.run_id, a.created_at, a.remind_after "
+                "FROM orchestration.approval_requests a "
+                "JOIN orchestration.runs r ON r.run_id = a.run_id "
+                "WHERE a.ended IS NULL AND a.expires_at > %s AND r.state = 'AwaitingApproval' "
+                "AND a.approval_id = COALESCE(%s, a.approval_id)",
+                (now, only),
+            )
+        ).fetchall()
+        return {
+            ApprovalId(row["approval_id"]): (
+                RunId(row["run_id"]),
+                row["created_at"],
+                row["remind_after"],
+            )
+            for row in rows
+        }
 
     async def load_approval(
         self, uow: UnitOfWork, approval_id: ApprovalId
@@ -697,6 +733,17 @@ class Store:
             for row in rows
         )
         return DecidedPage(decided, int(rows[0]["total"]) if rows else 0)
+
+    async def use_cases_of(
+        self, uow: UnitOfWork, run_ids: Collection[RunId]
+    ) -> dict[RunId, UseCaseId]:
+        rows = await (
+            await uow.conn.execute(
+                "SELECT run_id, use_case_id FROM orchestration.runs WHERE run_id = ANY(%s)",
+                (list(run_ids),),
+            )
+        ).fetchall()
+        return {RunId(row["run_id"]): UseCaseId(row["use_case_id"]) for row in rows}
 
     async def load_runs(self, uow: UnitOfWork, run_ids: Collection[RunId]) -> list[RunRecord]:
         if not run_ids:

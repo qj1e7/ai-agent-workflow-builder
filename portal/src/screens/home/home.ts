@@ -1,6 +1,6 @@
 import { andList, crossedWords, upperFirst, type Left } from './card'
 import { connectorLabel, starterName } from '../../api/labels'
-import type { AddressItem, CapabilitiesView, FixItem, LiveCheckItem, RepositoryMovedItem, PlannerAnswerIn, ApprovalItem, ConfirmationItem, ConnectionItem, DeclinedItem, DraftItem, FollowingUpItem, HomeOut, QuestionItem, DeployApprovalItem, StoppedItem, UnansweredItem, WaitingItem } from '../../api/types'
+import type { AddressItem, CapabilitiesView, FixItem, LiveCheckItem, RepositoryMovedItem, PlannerAnswerIn, ApprovalItem, ConfirmationItem, ConnectionItem, DeclinedItem, DraftItem, FollowingUpItem, HomeOut, QuestionItem, DeployApprovalItem, StoppedItem, SettingsNewsItem, UnansweredItem, WaitingItem } from '../../api/types'
 import { deployTitle } from '../drafted/drafted'
 import { count, declineTail, factsOf, stageWords, withCurrentNames } from '../run/words'
 import { requestKindWords, requestPath } from '../workflows/requests'
@@ -25,6 +25,7 @@ export type Need =
   | { readonly kind: 'stopped'; readonly key: string; readonly at: string; readonly item: StoppedItem }
   | { readonly kind: 'declined'; readonly key: string; readonly at: string; readonly item: DeclinedItem }
   | { readonly kind: 'unanswered'; readonly key: string; readonly at: string; readonly item: UnansweredItem }
+  | { readonly kind: 'news'; readonly key: string; readonly at: string; readonly item: SettingsNewsItem }
   | { readonly kind: 'question'; readonly key: string; readonly at: string; readonly item: QuestionItem }
   | { readonly kind: 'reply'; readonly key: string; readonly at: string; readonly item: FollowingUpItem }
 
@@ -33,7 +34,7 @@ export interface Needs {
   readonly total: number
 }
 
-const KIND_ORDER: Record<Need['kind'], number> = { stopped: 0, approval: 1, deploy: 1, question: 2, fix: 2, live_check: 2, declined: 3, unanswered: 3, connection: 4, address: 5, moved: 5, confirmation: 6, reply: 7 }
+const KIND_ORDER: Record<Need['kind'], number> = { stopped: 0, approval: 1, deploy: 1, question: 2, fix: 2, live_check: 2, declined: 3, unanswered: 3, connection: 4, address: 5, moved: 5, confirmation: 6, news: 6, reply: 7 }
 
 /** Needs you is one list with no headings (ADR 0066, point 5). Inside it, what to act on comes before what to set up. */
 export type NeedGroup = 'now' | 'set'
@@ -59,6 +60,7 @@ export function groupOf(need: Need): NeedGroup {
     case 'address':
     case 'moved':
     case 'confirmation':
+    case 'news':
       return 'set'
   }
 }
@@ -82,6 +84,7 @@ export const needsTotal = (home: HomeOut) =>
   home.fixes.length +
   home.declined_total +
   home.unanswered.length +
+  home.settings_news.length +
   home.questions_for_me_total +
   home.connections.length +
   home.addresses.length +
@@ -107,6 +110,7 @@ export function needsOf(home: HomeOut, limit = Infinity): Needs {
     ...home.stopped.map((item): Need => ({ kind: 'stopped', key: `stopped:${item.run_id}`, at: item.stopped_at, item })),
     ...home.declined.map((item): Need => ({ kind: 'declined', key: `declined:${item.run_id}`, at: item.declined_at, item })),
     ...home.unanswered.map((item): Need => ({ kind: 'unanswered', key: `unanswered:${item.approval_id}`, at: item.ended_at, item })),
+    ...home.settings_news.map((item): Need => ({ kind: 'news', key: `news:${item.id}`, at: item.changed_at, item })),
     ...home.questions_for_me.map((item): Need => ({ kind: 'question', key: `question:${item.question_id}`, at: item.asked_at, item })),
     ...home.replied.map((item): Need => ({ kind: 'reply', key: `reply:${item.request_id}`, at: item.latest_reply?.replied_at ?? item.asked_at, item })),
   ].sort(urgentFirst)
@@ -366,6 +370,11 @@ function unansweredWords(item: UnansweredItem, now: Date): ItemWords {
   return { tone: 'off', title: 'Nobody answered in time', meta: `${startsAWord(item.name)} · ${runWhen(item.ended_at, now)}`, lines: [], note: ASK_AGAIN[item.kind], why: null }
 }
 
+/** Another Admin's change to the reminders or the backup Approvers (ADR 0076). Nothing to decide, so it only says what changed. */
+function newsWords(item: SettingsNewsItem, now: Date): ItemWords {
+  return { tone: 'info', title: 'The approval settings changed', meta: runWhen(item.changed_at, now), lines: [], note: item.said, why: null }
+}
+
 /** An Approver's question on a request this person made, which waits for their answer (spec 10.4). */
 function questionWords(item: QuestionItem): ItemWords {
   return {
@@ -417,6 +426,8 @@ export function wordsOf(need: Need, now: Date, modelOff = false, mayOpenN8n = fa
       return declinedWords(need.item, now, modelOff)
     case 'unanswered':
       return unansweredWords(need.item, now)
+    case 'news':
+      return newsWords(need.item, now)
     case 'question':
       return questionWords(need.item)
     case 'reply':
@@ -464,8 +475,14 @@ function confirmationLine(item: ConfirmationItem): NeedLine {
   return line('wait', 'A new AI model address', 'waits to be confirmed')
 }
 
+/** When a key that still works ends. A day that passed is only what was said of it, so it never reads as expired. */
+export const keyEndWords = (expiresAt: string, now: Date): string => {
+  const day = onDay(expiresAt, now)
+  return day !== 'today' && new Date(expiresAt) < now ? `end date was ${day}` : `expires ${day}`
+}
+
 function connectionLine(item: ConnectionItem, now: Date): NeedLine {
-  if (item.state === 'working' && item.expires_at) return line('wait', `${item.name} key`, `expires ${onDay(item.expires_at, now)}`)
+  if (item.state === 'working' && item.expires_at) return line('wait', `${item.name} key`, keyEndWords(item.expires_at, now))
   return line(item.state === 'working' ? 'wait' : 'err', item.name, CONNECTION_STATE[item.state])
 }
 
@@ -502,6 +519,8 @@ export function lineOf(need: Need, now: Date): NeedLine {
       return line('wait', need.item.declined_by_name ?? 'An Approver', `declined your check of ${need.item.use_case_name}`, 'declined your check')
     case 'unanswered':
       return line('wait', 'Nobody answered in time', `for ${need.item.name}`, 'nobody answered in time')
+    case 'news':
+      return line('wait', 'The approval settings', 'changed')
     case 'question':
       return line('wait', need.item.asked_by_name ?? 'An Approver', `asked you about ${need.item.use_case_name}`, 'asked you a question')
     case 'reply':
@@ -545,6 +564,8 @@ export function actionsOf(need: Need, modelOff = false, moved: string = TURN_IT_
       return [{ kind: 'open', label: fixLabel(need.item.why, moved), to: `/workflows/${need.item.use_case_id}` }]
     case 'confirmation':
       return [{ kind: 'open', label: 'Review in Settings', to: confirmationPath(need.item.kind) }]
+    case 'news':
+      return [{ kind: 'open', label: 'See it in Settings', to: '/settings?tab=approval' }]
     case 'stopped':
       return stoppedActions(need.item.run_id, need.item.retryable, modelOff, need.item.reason === 'LiveCheck')
     case 'declined':
@@ -587,6 +608,7 @@ export function panelItemOf(need: Need): PanelItem | null {
     case 'live_check':
     case 'deploy':
     case 'unanswered':
+    case 'news':
     case 'reply':
       return null
   }

@@ -2,6 +2,19 @@
   margin: 0;
 }
 
+/* Takes back the card's gap, so a line sits under its heading as in Teams. */
+.block[data-spacing='none'] {
+  margin-top: -8px;
+}
+
+.box {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-ctl);
+  background: var(--sunk);
+}
+
 .heading {
   margin-top: 4px;
   font-size: var(--fs-small);

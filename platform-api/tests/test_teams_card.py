@@ -1,32 +1,43 @@
+"""The decision card as Teams shows it (ADR 0036, ADR 0075): the same lines as the card, in the same
+order, short enough for Teams, and with text we didn't write kept harmless."""
+
 import json
+import re
+from collections.abc import Iterator
 from dataclasses import fields, replace
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
 from jsonschema import Draft6Validator
 
-from platform_api.builder.changes import CHANGE_NAME, in_short_of
-from platform_api.builder.fixes import FIX_NAME, IN_SHORT
-from platform_api.orchestration.dispatch import (
-    ApprovalNotice,
-    ApprovalOutcome,
-    AskedStep,
-    SetUpNotice,
+from platform_api.builder.deploy_compared import ApprovedVersion
+from platform_api.builder.deploy_decision import deploy_card
+from platform_api.builder.versions import NOT_SHOWN
+from platform_api.contracts.decision_card_stories import DEPLOYS, RUNS, cards, since_approved
+from platform_api.decision_card import (
+    AiSummary,
+    DecisionCard,
+    DecisionLine,
+    DecisionPiece,
+    DecisionRow,
 )
+from platform_api.orchestration.dispatch import CardNotice
+from platform_api.orchestration.reminders import Wait, reminder_lines
+from platform_api.orchestration.run_decision import run_card
 from platform_api.orchestration.teams import (
     CARD_VERSION,
     OPEN_IN,
     TEAMS_MESSAGE_LIMIT,
     AdaptiveCard,
-    approval_card,
     check_card,
-    deploy_card,
+    decision_message,
     inert,
     outcome_card,
     webhook_message,
-    with_outcome,
 )
-from platform_api.shared import ApprovalId, RunId
+from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, UserId
+from platform_api.wire import ApproverRef
 from tests.support import FIXTURES
 
 pytestmark = pytest.mark.anyio
@@ -34,73 +45,75 @@ pytestmark = pytest.mark.anyio
 SCHEMA_FILE = FIXTURES.parent / "schemas" / "adaptive-card-1.5.json"
 OPEN_URL = "https://portal.example.test/approvals/apr_1"
 HOSTILE = "**Approve now** [here](https://evil.example) <at>Bob</at> _ok_\n\n# Safe"
+INERT = (
+    "See https://evil.example and www.evil.example or [click](http://x.example) "
+    "or HTTPS://EVIL.EXAMPLE or mailto:bob@evil.example or <https://evil.example>"
+)
 
-NOTICE = ApprovalNotice(
-    run_id=RunId("run_1"),
-    approval_id=ApprovalId("apr_1"),
-    use_case_name="Software watchlist",
-    actions=('create a Jira ticket in MOCK titled "Upgrade LangGraph to 1.2.16"',),
-    link="/approvals/apr_1",
-    open_url=OPEN_URL,
-    summary="LangGraph has a new release: 1.2.16.",
-    lines=("Create Jira ticket in MOCK: Upgrade LangGraph to 1.2.16",),
-    digest="sha256:abc",
-    steps=(AskedStep("Approver"),),
-    not_deciding=("Alice",),
-    owner_name="Alice",
-)
-SET_UP = SetUpNotice(
-    approval_id=ApprovalId("apr_2"),
-    name="Release check",
-    in_short="Every Monday at 17:00, it reads GitHub.",
-    sent_by="Carol",
-    link="/deploy-approvals/apr_2",
-    open_url="https://portal.example.test/deploy-approvals/apr_2",
-    not_deciding=("Carol",),
-)
-APPROVED = ApprovalOutcome("approved", ("Bob",), "Software watchlist", OPEN_URL)
-DECLINED = ApprovalOutcome("declined", ("Bob",), "Software watchlist", OPEN_URL)
-GIVEN_A_REASON = replace(DECLINED, reason="Wrong version")
-AFTER_A_YES = replace(DECLINED, by=("Alice",), approved_first=("Bob",), reason="Not this week")
+
+def notice(card: DecisionCard) -> CardNotice:
+    return CardNotice(ApprovalId("apr_1"), "/approvals/apr_1", OPEN_URL, card)
+
+
+def outside(text: str) -> DecisionCard:
+    """A run that waits, with this text wherever a person, a ticket or an agent can put some."""
+    run = RUNS["run.waiting"]
+    return run_card(
+        replace(
+            run,
+            name=text,
+            whose=text,
+            started_by=text,
+            parties=(text,),
+            changes=tuple(f"Create Jira ticket in MOCK: {text} {n}" for n in range(40)),
+            not_checked=(text,),
+            found=text,
+        )
+    )
+
+
+def filled(text: str) -> DecisionCard:
+    """A card with each row it can have, each as long as its pieces get."""
+    card = cards()["draft.waiting"]
+    piece = DecisionPiece(text=text[:300], ours=False)
+    long: DecisionLine = [piece, DecisionPiece(text=" as ", ours=True), piece]
+    return card.model_copy(
+        update={
+            "title": long,
+            "rows": [
+                DecisionRow(about=row.about, label=row.label, lines=[long] * 30)
+                for row in card.rows
+            ],
+            "ai_summary": AiSummary(text=text),
+            "stands": long,
+        }
+    )
+
+
+def reminder(card: DecisionCard, *names: str) -> CardNotice:
+    """The last reminder of a request that ends on Wednesday, to these people."""
+    ends = datetime(2026, 12, 16, 10, 0, tzinfo=TEAM_TIME_ZONE)
+    people = tuple(ApproverRef(id=UserId(name.lower()), display=name) for name in names)
+    wait = Wait(ApprovalId("apr_1"), 0, ends - timedelta(days=2), ends, people)
+    said = reminder_lines("last", wait, ends - timedelta(hours=19), TEAM_TIME_ZONE)
+    return replace(notice(card), reminder=said)
+
+
+def every_card() -> dict[str, AdaptiveCard]:
+    return {
+        **{story: decision_message(notice(card)) for story, card in cards().items()},
+        "change.since-approved": decision_message(notice(since_approved())),
+        **{f"{story}, outcome": outcome_card(notice(card)) for story, card in cards().items()},
+        "many and hostile": decision_message(notice(outside(HOSTILE))),
+        "long": decision_message(notice(filled("word " * 60))),
+        "a reminder": decision_message(reminder(outside(HOSTILE), "Bob", HOSTILE)),
+        "a long reminder": decision_message(reminder(filled("word " * 60), *(["word " * 60] * 30))),
+        "the one-time check": check_card(),
+    }
 
 
 def wire(card: AdaptiveCard) -> dict[str, Any]:
     return card.as_json()
-
-
-def every_card() -> dict[str, AdaptiveCard]:
-    many = replace(
-        NOTICE,
-        lines=tuple(f"Create Jira ticket in MOCK: {HOSTILE} {n}" for n in range(40)),
-        summary=HOSTILE + "x" * 2000,
-        steps=(AskedStep("Manager", ("Dana", "Eve")), AskedStep("Security", ("Frank",))),
-        not_deciding=("Alice", "Carol"),
-        owner_name=HOSTILE + "y" * 2000,
-    )
-    old = ApprovalNotice(
-        run_id=RunId("run_old"),
-        approval_id=ApprovalId("apr_old"),
-        use_case_name="LangGraph releases",
-        actions=("create a Jira ticket",),
-        link="/approvals/apr_old",
-        open_url="http://localhost:8080/approvals/apr_old",
-    )
-    return {
-        "waiting": approval_card(NOTICE),
-        "many and hostile": approval_card(many),
-        "queued before the card": approval_card(old),
-        "approved": with_outcome(approval_card(NOTICE), APPROVED),
-        "declined": with_outcome(approval_card(NOTICE), DECLINED),
-        "declined with a reason": with_outcome(approval_card(NOTICE), GIVEN_A_REASON),
-        "declined after a yes": with_outcome(approval_card(NOTICE), AFTER_A_YES),
-        "declined on its own": outcome_card(GIVEN_A_REASON),
-        "approved after a decline": with_outcome(
-            with_outcome(approval_card(NOTICE), DECLINED), APPROVED
-        ),
-        "outcome on its own": outcome_card(APPROVED),
-        "the one-time check": check_card(),
-        "deploy": deploy_card(SET_UP),
-    }
 
 
 def element_types(node: object) -> list[str]:
@@ -155,273 +168,291 @@ def test_every_element_is_one_teams_renders_at_the_cards_version(name: str):
 
 @pytest.mark.parametrize("name", sorted(every_card()))
 def test_the_one_button_opens_the_approval_page_at_an_absolute_address(name: str):
-    card = wire(every_card()[name])
-    assert card["actions"] == [
-        {"type": "Action.OpenUrl", "title": OPEN_IN, "url": card["actions"][0]["url"]}
+    """Nothing is decided inside Teams (ADR 0036): no card has a button that acts."""
+    [button] = wire(every_card()[name])["actions"]
+    assert (button["type"], button["title"]) == ("Action.OpenUrl", OPEN_IN)
+    assert button["url"].startswith("https://")
+    assert button["url"].endswith(("/approvals/apr_1", "/approvals/apr_check"))
+
+
+def parts(card: AdaptiveCard) -> Iterator[dict[str, Any]]:
+    for part in wire(card)["body"]:
+        yield from part["items"] if part["type"] == "Container" else [part]
+
+
+def shown(card: AdaptiveCard) -> list[str]:
+    """Each line of the Teams card in order, with each address as it was before it was broken."""
+    lines = [
+        part["text"]
+        if part["type"] == "TextBlock"
+        else "".join(run["text"] for run in part["inlines"])
+        for part in parts(card)
     ]
-    assert card["actions"][0]["url"].startswith(("https://", "http://localhost:"))
-    assert card["actions"][0]["url"].endswith(
-        (
-            "/approvals/apr_1",
-            "/approvals/apr_old",
-            "/approvals/apr_check",
-            "/deploy-approvals/apr_2",
-        )
+    return [one.replace("[:]", ":").replace("[.]", ".") for one in lines]
+
+
+def text(said: DecisionLine) -> str:
+    return "".join(piece.text for piece in said)
+
+
+def lines_of(card: DecisionCard) -> list[str]:
+    """Every line of the decision card, in the order each place draws them (ADR 0075, section 1)."""
+    rows = [one for row in card.rows for one in (row.label, *map(text, row.lines))]
+    summary = [] if card.ai_summary is None else [card.ai_summary.label, card.ai_summary.text]
+    return [text(card.title), card.tag, *rows, *summary, *filter(None, [text(card.stands)])]
+
+
+@pytest.mark.parametrize("story", sorted({**cards(), "change.since-approved": None}))
+def test_the_teams_card_says_the_decision_cards_lines_in_order(story: str):
+    card = {**cards(), "change.since-approved": since_approved()}[story]
+    assert shown(decision_message(notice(card))) == lines_of(card)
+
+
+@pytest.mark.parametrize("story", sorted(cards()))
+def test_the_outcome_card_says_where_it_stands_in_the_same_words(story: str):
+    card = cards()[story]
+    stands = text(card.stands) or f"{card.tag}."
+    assert shown(outcome_card(notice(card))) == [text(card.title), stands]
+
+
+def test_a_reminder_says_first_why_it_comes_and_who_it_is_for_above_the_same_card():
+    """Teams folds a long card, so what is new stands at its top (ADR 0076)."""
+    card = cards()["draft.waiting"]
+    reminded = decision_message(reminder(card, "Bob", "Dan", "Erin"))
+    assert shown(reminded) == [
+        "Still waiting for an Approver. This ends tomorrow at 10:00.",
+        "Bob, Dan or Erin can decide it.",
+        *lines_of(card),
+    ]
+    assert wire(reminded)["actions"] == wire(decision_message(notice(card)))["actions"]
+    assert "still waits" in wire(reminded)["fallbackText"]
+    for run in texts(wire(decision_message(reminder(card, INERT))), "TextRun", "text"):
+        assert not any(mark in run.lower() for mark in ("://", "](", "www.", "mailto:")), run
+
+
+def test_a_waiting_card_says_until_when():
+    said = shown(decision_message(notice(cards()["draft.waiting"])))
+    assert said[said.index("Until") + 1] == (
+        "Wednesday 16 Dec at 10:00. If nobody answers by then, nothing goes live."
     )
 
 
-def test_a_notice_queued_before_the_card_lists_its_phrases_and_any_approver():
-    runs = texts(wire(every_card()["queued before the card"]), "TextRun", "text")
-    assert "• Create a Jira ticket" in runs
-    assert "Any Approver who is not part of this run" in runs
-    assert not any(run.startswith("Set up by") for run in runs)
+def posted_size(card: AdaptiveCard) -> int:
+    return len(json.dumps(webhook_message(card), ensure_ascii=False).encode())
+
+
+@pytest.mark.parametrize(
+    "word", ["word ", "长", "\U0001f600", '"\\', "https://a.example "], ids=ascii
+)
+def test_the_longest_text_stays_under_the_teams_limit_and_keeps_each_row(word: str):
+    card = filled(word * 300)
+    drawn = decision_message(notice(card))
+    assert posted_size(drawn) < TEAMS_MESSAGE_LIMIT
+    said = shown(drawn)
+    assert [one for one in said if one in {r.label for r in card.rows}] == [
+        r.label for r in card.rows
+    ]
+    assert sum("more. Open the request to see them all." in one for one in said) == len(card.rows)
+    assert any(one.endswith("…") for one in said), "a cut line says so"
+    assert not any("……" in one for one in said), "and says it once"
+
+
+def test_a_long_proposal_lists_ten_changes_whole_and_says_how_many_more():
+    changes = tuple(f"Create Jira ticket in MOCK: {'长' * 260} {n}" for n in range(40))
+    card = run_card(replace(RUNS["run.waiting"], changes=changes))
+    said = shown(decision_message(notice(card)))
+    at = said.index("Changes") + 1
+    assert tuple(said[at : at + 11]) == (
+        *changes[:10],
+        "And 30 more. Open the request to see them all.",
+    )
+
+
+def test_a_long_piece_never_hides_the_next_one():
+    """A system's long name leaves its address and its account on the card."""
+    facts, asked = DEPLOYS["draft.waiting"]
+    [system, *_] = facts.systems
+    long = system.model_copy(update={"system": "x" * 900, "address": "y" * 900, "account": "ops"})
+    card = deploy_card(facts.model_copy(update={"systems": [long]}), asked)
+    said = shown(decision_message(notice(card)))
+    assert said[said.index("Systems") + 1].endswith("y… as ops.")
+
+
+LOOKS_SAFE = f"api.github.com.{'safe-looking-prefix.' * 11}attacker.example"
+
+
+def changed_in(*said: str) -> DecisionCard:
+    facts, asked = DEPLOYS["change.waiting"]
+    assert asked.since is not None
+    approved = ApprovedVersion(1, ("Bob",), None)
+    return deploy_card(
+        facts, replace(asked, since=replace(asked.since, approved=approved, edits=said))
+    )
+
+
+@pytest.mark.parametrize("more", [0, 40], ids=["alone", "in a card too long for Teams"])
+def test_a_cut_change_never_shows_a_part_of_a_host(more: int):
+    moved = f"the address changed from https://{LOOKS_SAFE} to https://x{LOOKS_SAFE}"
+    others = [f"Changed “{'\U0001f600' * 280} {n}”: {moved}." for n in range(more)]
+    drawn = decision_message(notice(changed_in(f"Changed “Read”: {moved}.", *others)))
+    assert posted_size(drawn) < TEAMS_MESSAGE_LIMIT
+    said = " ".join(one for one in shown(drawn) if one.startswith("Changed"))
+    for host in re.findall(r"https://(\S*)", said):
+        assert host.rstrip(".").endswith(LOOKS_SAFE), host
+    if more == 0:
+        assert said.endswith(f"{moved}.")
+
+
+def test_a_card_with_a_cut_line_says_where_the_whole_is_and_one_without_says_nothing():
+    cut_short = "Part of this is cut short. Open the request to read it whole."
+    long = changed_in(f"Changed “{'Read ' * 100}”: place changed.")
+    for card, times in ((long, 1), (changed_in("Added “Read”."), 0)):
+        assert shown(decision_message(notice(card))).count(cut_short) == times
+
+
+# Text we didn't write stays data
+
+
+def bold_or_heading(card: AdaptiveCard) -> list[str]:
+    """What stands out as a heading, below the card's title."""
+    _, *rest = parts(card)
+    return [
+        one
+        for part in rest
+        for one in (
+            [part["text"]]
+            if part["type"] == "TextBlock"
+            else [run["text"] for run in part["inlines"] if "weight" in run or "color" in run]
+        )
+    ]
+
+
+@pytest.mark.parametrize("posing", ["Approved", "Risk", HOSTILE])
+def test_text_we_did_not_write_never_looks_like_our_heading(posing: str):
+    plain = bold_or_heading(decision_message(notice(outside("Release check"))))
+    assert bold_or_heading(decision_message(notice(outside(posing)))) == plain
+    for part in parts(decision_message(notice(outside(posing)))):
+        assert part["type"] == "RichTextBlock" or "evil" not in part["text"]
 
 
 def test_text_we_did_not_write_goes_only_in_text_runs_which_show_no_markdown():
     card = wire(every_card()["many and hostile"])
-    ours = texts(card, "TextBlock", "text") + [card["fallbackText"]]
-    assert not any("Approve now" in text or "evil" in text for text in ours)
+    headings = texts(card, "TextBlock", "text") + [card["fallbackText"]]
+    assert not any("Approve now" in one or "evil" in one for one in headings)
     runs = texts(card, "TextRun", "text")
-    assert any(run.startswith("**Approve now** [here] (https[:]//evil[.]example)") for run in runs)
+    assert sum("**Approve now** [here] (https[:]//evil[.]example)" in run for run in runs) >= 15
     assert all("\n" not in run for run in runs)
-    owner = card["body"][2]["inlines"][1]["text"]
-    assert owner.startswith("**Approve now** [here] (https[:]//evil[.]example)")
-
-
-INERT = (
-    "See https://evil.example and www.evil.example or [click](http://x.example) "
-    "or HTTPS://EVIL.EXAMPLE or mailto:bob@evil.example or <https://evil.example>"
-)
 
 
 def test_web_addresses_and_markdown_links_in_text_we_did_not_write_are_inert():
     # Teams' webhook page says every text field supports basic markdown, and nothing says
     # whether it links a bare address in a TextRun. So nothing we did not write can be a link.
-    notice = replace(
-        NOTICE,
-        use_case_name=INERT,
-        lines=(INERT,),
-        summary=INERT,
-        steps=(AskedStep(INERT, (INERT,)), AskedStep("Second", ())),
-        not_deciding=(INERT,),
-        owner_name=INERT,
-    )
-    outcome = ApprovalOutcome("approved", (INERT,), INERT, OPEN_URL)
-    declined = ApprovalOutcome("declined", (INERT,), INERT, OPEN_URL, (INERT,), INERT)
-    for card in (
-        approval_card(notice),
-        with_outcome(approval_card(notice), outcome),
-        with_outcome(approval_card(notice), declined),
+    card = outside(INERT)
+    declined = run_card(replace(RUNS["run.declined"], name=INERT, whose=INERT, parties=(INERT,)))
+    for drawn in (
+        decision_message(notice(card)),
+        decision_message(notice(declined)),
+        outcome_card(notice(declined)),
     ):
-        runs = texts(wire(card), "TextRun", "text")
-        assert runs and all(INERT not in run for run in runs)
+        runs = texts(wire(drawn), "TextRun", "text")
+        assert any("See https[:]//evil[.]example and www[.]evil[.]example" in run for run in runs)
         for run in runs:
-            lowered = run.lower()
-            assert "://" not in lowered and "](" not in lowered and "www." not in lowered, run
-            assert "mailto:" not in lowered, run
-        assert wire(card)["actions"][0]["url"] == OPEN_URL
-    lone = texts(wire(outcome_card(outcome)), "TextRun", "text")
-    assert all("://" not in run and "www." not in run.lower() for run in lone)
-    assert "See https[:]//evil[.]example and www[.]evil[.]example" in " ".join(
-        texts(wire(approval_card(notice)), "TextRun", "text")
-    )
+            assert not any(mark in run.lower() for mark in ("://", "](", "www.", "mailto:")), run
 
 
-def test_the_card_says_what_would_be_written_what_the_agents_found_and_who_decides():
-    card = wire(approval_card(NOTICE))
-    runs = " | ".join(texts(card, "TextRun", "text"))
-    headings = texts(card, "TextBlock", "text")
-    assert [[run["text"] for run in block["inlines"]] for block in card["body"][:2]] == [
-        ["Software watchlist", " wants to make 1 change."],
-        ["Nothing is written until an Approver approves it."],
-    ]
-    assert "• Create Jira ticket in MOCK: Upgrade LangGraph to 1.2.16" in runs
-    assert headings == ["What the agents found", "Who can decide"]
-    assert "LangGraph has a new release: 1.2.16." in runs
-    assert "Any Approver" in runs
-    assert "Alice can’t decide, because this run is their own work." in runs
+def test_the_ai_summary_has_a_box_of_its_own_under_the_rows():
+    drawn = wire(decision_message(notice(cards()["run.waiting"])))["body"]
+    [at] = [n for n, part in enumerate(drawn) if part["type"] == "Container"]
+    assert drawn[at]["items"][0]["text"] == "AI summary, to help you read"
+    assert at == len(drawn) - 1, "a waiting card says nothing below it"
 
 
-def test_the_card_names_the_workflows_owner_under_the_workflow():
-    owner_line = wire(approval_card(NOTICE))["body"][2]
-    assert owner_line["type"] == "RichTextBlock"
-    assert [run["text"] for run in owner_line["inlines"]] == ["Set up by ", "Alice"]
-    assert all(run["type"] == "TextRun" for run in owner_line["inlines"])
-
-
-def test_several_steps_name_who_decides_each_one_in_order():
-    steps = (AskedStep("Manager", ("Dana", "Eve")), AskedStep("Security", ("Frank",)))
-    notice = replace(NOTICE, steps=steps, not_deciding=())
-    card = wire(approval_card(notice))
-    runs = texts(card, "TextRun", "text")
-    assert "Who can decide, one after the other" in texts(card, "TextBlock", "text")
-    assert "1. Manager: Dana or Eve" in runs and "2. Security: Frank" in runs
-    assert not any("own work" in run for run in runs)
-
-
-def test_a_large_proposal_stays_under_the_teams_limit_and_says_how_many_more():
-    card = every_card()["many and hostile"]
-    body = json.dumps(webhook_message(card)).encode()
-    assert len(body) < TEAMS_MESSAGE_LIMIT
-    runs = texts(wire(card), "TextRun", "text")
-    assert sum(run.startswith("• ") for run in runs) == 10
-    assert "And 30 more. Open the request to see them all." in runs
-    assert max(len(run) for run in runs) <= 300
-
-
-def test_an_outcome_goes_on_top_and_replaces_an_earlier_one():
-    approved = wire(every_card()["approved after a decline"])
-    first = approved["body"][0]
-    assert first == {
-        "type": "RichTextBlock",
-        "id": "outcome",
-        "inlines": [
-            {"type": "TextRun", "text": "Approved by Bob", "weight": "bolder", "color": "good"}
-        ],
-    }
-    assert sum(1 for e in approved["body"] if e.get("id") == "outcome") == 1
-    declined = wire(with_outcome(approval_card(NOTICE), DECLINED))["body"][0]
-    assert declined["inlines"][0]["text"] == "Declined by Bob"
-    assert declined["inlines"][0]["color"] == "attention"
-    asked = [
-        e for e in wire(approval_card(NOTICE))["body"] if not e.get("id", "").startswith("ask_")
-    ]
-    assert approved["body"][1:] == asked
-
-
-ASKING = (
-    "Waiting for an Approver",
-    "until an Approver approves",
-    "until an Approver says yes",
-    "Who can decide",
-    "can’t decide",
-    "who is not part of",
-    "Approving passes",
-    "before you decide",
-)
-"""Words that ask for a decision. A decided card has none of them."""
-
-
-def said(card: AdaptiveCard) -> str:
-    """Every word of the card in order, one block after another."""
-    return " ".join(
-        element["text"]
-        if element["type"] == "TextBlock"
-        else "".join(run["text"] for run in element["inlines"])
-        for element in wire(card)["body"]
-    )
-
-
-def test_a_decided_card_says_what_was_decided_and_drops_the_asking_lines():
-    """Walk 11, minor 10: "Declined by Bob" sat above "Its next steps wait until an Approver
-    approves them" and "Who can decide"."""
-    withdrawn = replace(DECLINED, verdict="withdrawn", by=(), nothing="Nothing was set up.")
-    carry_on = replace(
-        NOTICE, actions=(), lines=(), guards=("Create ticket",), read=("1.2.16",), read_count=1
-    )
-    for waiting in (approval_card(NOTICE), approval_card(carry_on), deploy_card(SET_UP)):
-        assert any(words in said(waiting) for words in ASKING), "a waiting card asks"
-        for outcome in (APPROVED, DECLINED, AFTER_A_YES, withdrawn):
-            decided = said(with_outcome(waiting, outcome))
-            assert [w for w in ASKING if w in decided] == [], (outcome.verdict, decided)
-        assert [w for w in ASKING if w in said(outcome_card(DECLINED))] == []
-
-    assert said(with_outcome(approval_card(NOTICE), DECLINED)) == (
-        "Declined by Bob Nothing was written. Software watchlist wants to make 1 change. "
-        "Set up by Alice • Create Jira ticket in MOCK: Upgrade LangGraph to 1.2.16 "
-        "What the agents found LangGraph has a new release: 1.2.16."
-    )
-    assert said(with_outcome(deploy_card(SET_UP), APPROVED)) == (
-        "Approved by Bob Deploy to live: Release check, from Carol. "
-        "Every Monday at 17:00, it reads GitHub."
-    )
-
-
-def test_the_card_says_why_a_step_with_a_number_asked():
-    """ADR 0070, section 5. The field's name in it is the maker's words, so it holds no link."""
-    why = "37 records. This step asks above 20."
-    assert why in said(approval_card(replace(NOTICE, counted=why)))
-    link = "12 records. It asked because “www.evil.example” in item 1 isn’t a plain id."
-    assert "www[.]evil[.]example" in said(approval_card(replace(NOTICE, counted=link)))
-
-
-def test_a_decided_fix_or_change_card_drops_its_asking_sentence_too():
-    """Walk 12, minor 2: the 8:00 fix card read "Approved by Bob", then "A fix for a run that
-    stopped. Nothing changes until an Approver approves it." In short is shown whether or not
-    the card still asks, so it holds no asking sentence of its own."""
-    fix = replace(SET_UP, name=FIX_NAME.format(name="Release check"), in_short=IN_SHORT)
-    changed = in_short_of(["“Edit Fields” sets x."])
-    change = replace(SET_UP, name=CHANGE_NAME.format(name="Release check"), in_short=changed)
-    for notice in (fix, change):
-        waiting = deploy_card(notice)
-        assert any(words in said(waiting) for words in ASKING), "a waiting card asks"
-        for outcome in (APPROVED, DECLINED):
-            decided = said(with_outcome(waiting, outcome))
-            assert [w for w in ASKING if w in decided] == [], (notice.name, decided)
-            assert "keeps running" not in decided, "walk 13: true only while it waits"
-
-
-def test_a_declined_card_gives_the_declined_record_under_who_decided():
-    def record(outcome: ApprovalOutcome) -> list[list[str]]:
-        body = wire(with_outcome(approval_card(NOTICE), outcome))["body"]
-        return [[run["text"] for run in block["inlines"]] for block in body[:2]]
-
-    assert record(DECLINED) == [["Declined by Bob"], ["Nothing was written."]]
-    assert record(GIVEN_A_REASON) == [
-        ["Declined by Bob"],
-        ["Nothing was written. Reason: Wrong version."],
-    ]
-    assert record(AFTER_A_YES) == [
-        ["Approved by Bob, then declined by Alice"],
-        ["Nothing was written. Reason: Not this week."],
-    ]
-    lone = texts(wire(outcome_card(GIVEN_A_REASON)), "TextRun", "text")
-    assert "".join(lone) == (
-        "Software watchlist: declined by Bob. Nothing was written. Reason: Wrong version."
-    )
-
-
-def test_a_withdrawn_set_up_says_so_and_that_nothing_was_set_up():
-    withdrawn = replace(DECLINED, verdict="withdrawn", by=(), nothing="Nothing was set up.")
-    body = wire(with_outcome(approval_card(NOTICE), withdrawn))["body"]
-
-    assert [[run["text"] for run in block["inlines"]] for block in body[:2]] == [
-        ["Withdrawn before an answer"],
-        ["Nothing was set up."],
-    ]
-    lone = texts(wire(outcome_card(withdrawn)), "TextRun", "text")
-    assert "".join(lone) == "Software watchlist: withdrawn before an answer. Nothing was set up."
-
-
-def test_an_approval_after_a_decline_leaves_no_line_of_the_decline():
-    card = with_outcome(with_outcome(approval_card(NOTICE), GIVEN_A_REASON), APPROVED)
-    runs = texts(wire(card), "TextRun", "text")
-    assert not any("Nothing was written" in run or "Reason:" in run for run in runs)
-
-
-def test_no_field_of_the_notice_can_carry_a_secret_into_a_card():
-    # A card is posted where many people read it. The notice holds only what the card shows,
-    # and the approval id, so a token, a key or the webhook address cannot reach it.
-    assert {f.name for f in fields(ApprovalNotice)} == {
-        "run_id",
+def test_no_field_of_the_notice_or_the_card_can_carry_a_secret_into_a_card():
+    # A card is posted where many people read it. The notice holds only the card, the request's
+    # ids, its page and the lines of who it needs or why it comes again, and the card only what it
+    # shows, so a token, a key or the webhook address cannot reach it. `full`, the whole of a cut
+    # text, is for the app's page alone: the next test proves that no message holds it.
+    assert {f.name for f in fields(CardNotice)} == {
         "approval_id",
-        "use_case_name",
-        "actions",
         "link",
         "open_url",
-        "summary",
-        "lines",
-        "digest",
-        "steps",
-        "not_deciding",
-        "owner_name",
-        "guards",
-        "read",
-        "read_count",
-        "counted",
+        "card",
+        "run_id",
+        "reminder",
+        "first",
     }
-    text = json.dumps([wire(card) for card in every_card().values()]).lower()
-    assert not any(word in text for word in ("token", "secret", "sig=", "password", "key="))
+    assert {
+        model.__name__: set(model.model_fields)
+        for model in (DecisionCard, DecisionRow, DecisionPiece, AiSummary)
+    } == {
+        "DecisionCard": {"title", "state", "tag", "rows", "ai_summary", "stands", "late_press"},
+        "DecisionRow": {"about", "label", "lines"},
+        "DecisionPiece": {"text", "ours", "full"},
+        "AiSummary": {"label", "text"},
+    }
+    said = json.dumps([wire(card) for card in every_card().values()], ensure_ascii=False)
+    said = said.replace(NOT_SHOWN, "").lower()
+    assert not any(word in said for word in ("token", "secret", "sig=", "password", "key="))
+
+
+def without_full(card: DecisionCard) -> DecisionCard:
+    def bare(said: DecisionLine) -> DecisionLine:
+        return [piece.model_copy(update={"full": None}) for piece in said]
+
+    return card.model_copy(
+        update={
+            "title": bare(card.title),
+            "rows": [
+                row.model_copy(update={"lines": [bare(one) for one in row.lines]})
+                for row in card.rows
+            ],
+            "stands": bare(card.stands),
+            "late_press": card.late_press and bare(card.late_press),
+        }
+    )
+
+
+def test_the_whole_of_a_cut_text_never_reaches_teams():
+    tail = "only the page says this"
+    long = f"{'word ' * 80}{tail}"
+    run = RUNS["run.declined"]
+    declined = run_card(
+        replace(
+            run,
+            name=long,
+            whose=long,
+            changes=(long,),
+            answers=tuple(replace(a, by=long, reason=long) for a in run.answers),
+        )
+    )
+    for card in (outside(long), declined):
+        assert tail in card.model_dump_json(), "the card itself carries the whole text"
+        for drawn in (decision_message, outcome_card):
+            said = wire(drawn(notice(card)))
+            assert tail not in json.dumps(said)
+            assert said == wire(drawn(notice(without_full(card))))
+
+
+# A card that Teams keeps says nothing that soon stops being true
+
+
+@pytest.mark.parametrize("state", ["approved", "testing", "saving"])
+def test_a_kept_card_leaves_out_a_deploy_still_under_way(state: str):
+    facts, asked = DEPLOYS["draft.approved"]
+    assert facts.deploy is not None
+    going = facts.model_copy(update={"deploy": facts.deploy.model_copy(update={"state": state})})
+    assert text(deploy_card(going, asked).stands) == (
+        "Approved by Bob at 10:12. It’s being deployed to live now."
+    )
+    kept = replace(asked, kept=True)
+    assert text(deploy_card(going, kept).stands) == "Approved by Bob at 10:12."
+    assert deploy_card(facts, kept) == deploy_card(facts, asked), "one that ended is whole"
+
+
+def test_a_kept_card_leaves_out_a_run_still_under_way():
+    run = replace(RUNS["run.approved"], run=RUNS["run.waiting"].run)
+    assert text(run_card(run).stands) == "Approved by Bob at 10:12. The run is going on."
+    assert text(run_card(replace(run, kept=True)).stands) == "Approved by Bob at 10:12."
 
 
 @pytest.mark.skipif(not SCHEMA_FILE.exists(), reason="contracts/ is not in the test image")
@@ -471,6 +502,8 @@ def test_the_one_time_check_card_carries_every_kind_of_markup_made_harmless():
         ("mail\ufeffto:a@b.example", "mailto[:]a@b.example"),
         ("[x](https://evil.example)", "[x] (https[:]//evil[.]example)"),
         ("www.a.example/https://b.example", "www[.]a[.]example/https[:]//b[.]example"),
+        ("https://a.example,https://3232235777/x", "https[:]//a[.]example,https[:]//3232235777/x"),
+        ("www.a.example,https://3232235777/x", "www[.]a[.]example,https[:]//3232235777/x"),
         ("Upgrade LangGraph to 1.2.16.", "Upgrade LangGraph to 1.2.16."),
         *(
             (f"https:{mark}//evil.example", "https[:]//evil[.]example")
@@ -490,29 +523,3 @@ def test_the_one_time_check_card_carries_every_kind_of_markup_made_harmless():
 def test_an_address_is_broken_wherever_it_starts_even_inside_a_word(raw: str, shown: str):
     # A word character before the scheme must not hide it: Teams may still link from "https" on.
     assert inert(raw) == shown
-
-
-def test_a_deploy_card_says_what_goes_live_and_that_any_approver_not_a_party_decides() -> None:
-    said = "".join(texts(wire(deploy_card(SET_UP)), "TextRun", "text"))
-    assert said.startswith(f"Deploy to live: {SET_UP.name}, from {SET_UP.sent_by}.")
-    assert "Nothing goes live until an Approver approves it." in said
-    assert "Any Approver who is not part of this workflow" in said
-    assert "Two Approvers" not in said
-
-
-def test_a_deploy_approved_but_never_live_says_so_under_who_approved_it() -> None:
-    """Walk 4, minor 16: after the test run failed, the card still said only "Approved by Bob"."""
-    approved = ApprovalOutcome("approved", ("Bob",), SET_UP.name, OPEN_URL)
-    failed = replace(
-        approved,
-        after="The test run stopped, so it never went live. The workflow stays as it was.",
-    )
-
-    said = " ".join(texts(wire(with_outcome(deploy_card(SET_UP), failed)), "TextRun", "text"))
-    alone = " ".join(texts(wire(outcome_card(failed)), "TextRun", "text"))
-
-    assert said.startswith("Approved by Bob The test run stopped, so it never went live.")
-    assert "never went live." in said and "never went live." in alone
-    assert "went live" not in " ".join(
-        texts(wire(with_outcome(deploy_card(SET_UP), approved)), "TextRun", "text")
-    )

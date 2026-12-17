@@ -8,14 +8,19 @@
   margin: 0;
 }
 
+/* Beside each other while they fit. An open question or the reasons to decline take the whole row. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 .found {
   font-size: var(--fs-head);
   font-weight: var(--fw-bold);
   line-height: 1.35;
-}
-
-.wants {
-  color: var(--muted);
 }
 
 /* The ticket as a preview: the title, a one-line gist and Show full text. The whole text opens in place. */
@@ -78,11 +83,6 @@
   padding: 0 14px 14px;
 }
 
-.who {
-  display: grid;
-  gap: 8px;
-}
-
 /* Next steps and what the run read, on a request that proposes nothing. Values wrap whole and are never cut. */
 .ask {
   display: grid;
@@ -90,7 +90,7 @@
   min-width: 0;
 }
 
-.ask h4 {
+.ask h3 {
   margin: 0;
   font-size: var(--fs-body);
   font-weight: var(--fw-bold);
@@ -112,6 +112,11 @@
   gap: 12px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* The tag keeps its words on one line, so in a narrow column the step's words wrap beside it. */
+.guards li > * + * {
+  flex: none;
 }
 
 .system {

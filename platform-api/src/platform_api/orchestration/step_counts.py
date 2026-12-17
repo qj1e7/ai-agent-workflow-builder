@@ -8,19 +8,23 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from platform_api.db import UnitOfWork
-from platform_api.orchestration.n8n_calls import Above, AskStep, EveryTime, IdField
+from platform_api.orchestration.n8n_calls import Above, AskStep, EveryTime, GuardedStep, IdField
 from platform_api.orchestration.one_record import plain_id
 from platform_api.orchestration.runs import Counted
 from platform_api.orchestration.write_actions import Json, OnCount
 from platform_api.shared import CountId, Digest, N8nExecutionId, RunId, new_id
 
 
-def records_at(step: AskStep, changes: int, items: int) -> int:
-    """What a run holds at the step: each change it proposed that is still to make, and each item
-    when one of n8n's own blocks after the step could change something, or nothing was proposed.
-    An item counts as one, even with a list inside it."""
-    counts_items = not changes or any(guarded.changes for guarded in step.guards)
+def records_held(guards: Sequence[GuardedStep], changes: int, items: int) -> int:
+    """What a run holds at a step that guards these blocks: each change it proposed that is still
+    to make, and each item when one of n8n's own blocks after the step could change something, or
+    nothing was proposed. An item counts as one, even with a list inside it."""
+    counts_items = not changes or any(guarded.changes for guarded in guards)
     return changes + (items if counts_items else 0)
+
+
+def records_at(step: AskStep, changes: int, items: int) -> int:
+    return records_held(step.guards, changes, items)
 
 
 @dataclass(frozen=True)

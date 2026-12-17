@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import systemsAlice from '../../../../contracts/fixtures/settings/systems.alice.json'
 import systemsCarol from '../../../../contracts/fixtures/settings/systems.carol.json'
 import confluenceSaved from '../../../../contracts/fixtures/settings/system.saved.confluence.json'
+import sheetsSaved from '../../../../contracts/fixtures/settings/system.saved.sheets.json'
 import zendeskForm from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
@@ -67,6 +68,29 @@ describe('the Systems tab', () => {
     expect(card).toContain('None. Our Read block only reads.')
     expect(wiki.notes).toHaveLength(4)
     for (const note of wiki.notes) expect(card).toContain(note)
+  })
+
+  it.each([
+    ['day', '2027-06-30', false, 'The token ends on Wed 30 Jun 2027.'],
+    ['day', '2026-12-14', true, 'The token ends on Mon 14 Dec. Add a new one before then.'],
+    ['day', '2026-12-03', true, 'The token ends today. Add a new one now.'],
+    ['day', '2026-12-01', true, 'The token’s end date was Tue 1 Dec. Add a new one now.'],
+    ['never', null, false, 'The token has no end date.'],
+    ['unknown', null, false, 'Nobody said when the token ends, so no warning comes first.'],
+  ] as const)('says when a token ends as an Admin gave it, and warns when it is soon: %s %s', (key_ends, key_ends_on, key_ends_soon, words) => {
+    const wiki = { ...(confluenceSaved.system as SystemOut), key_ends, key_ends_on, key_ends_soon }
+    const card = cardOf(render({ systems: { ...ALICE_SYSTEMS, added: [wiki] } }), 'confluence')
+    expect(text(card)).toContain(words)
+    expect(card.includes('callout')).toBe(key_ends_soon)
+  })
+
+  it('says on Google Sheets’ card which account it signs in as, and each line to know about its key', () => {
+    const sheets = sheetsSaved.system as SystemOut
+    const card = text(cardOf(render({ systems: { ...ALICE_SYSTEMS, added: [sheets] } }), 'sheets'))
+    expect(card).toContain('workflows@codesparks-made-up.iam.gserviceaccount.com')
+    expect(card).toContain('Reads rows in Google Sheets')
+    expect(sheets.notes).toHaveLength(5)
+    for (const note of sheets.notes) expect(card).toContain(note)
   })
 
   const html = render({ systems: ALICE_SYSTEMS })

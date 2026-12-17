@@ -12,7 +12,6 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.db import Database
 from platform_api.orchestration import Verdict, WorkflowPlan
-from platform_api.orchestration.decision_csv import safe
 from platform_api.orchestration.n8n_calls import Waiting
 from platform_api.orchestration.people_store import People
 from platform_api.shared import ApprovalId, Digest, Principal, UserId
@@ -597,8 +596,3 @@ async def test_a_download_is_not_itself_a_decision_in_the_file(db: Database):
     await people_in(db)
     await download(db)
     assert (await download(db)).rows == []
-
-
-@pytest.mark.parametrize("text", ["\t=1+1", "\r=1+1", "  =1+1", "＝1+1", "=cmd|' /C calc'!A0"])
-def test_safety_every_way_to_start_a_formula_becomes_plain_text(text: str):
-    assert safe(text) == f"'{text}"

@@ -72,6 +72,7 @@ async def client() -> AsyncIterator[httpx.AsyncClient]:
     app.state.approval_control = None
     app.state.system_keys = object()  # connected, so the body is read before the route runs
     app.state.team_defaults = None
+    app.state.nobody_answers = None
     app.state.planner_deploys = object()
     app.state.sign_in_attempts = SimpleNamespace(offered=True)  # for the same reason
     app.dependency_overrides[current_provider] = lambda: PROVIDERS["atlassian"]

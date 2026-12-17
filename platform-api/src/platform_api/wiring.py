@@ -64,13 +64,16 @@ from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
 from platform_api.builder.what_changed_reads import WhatChangedSince
 from platform_api.builder.workflow_report import TellReach
+from platform_api.builder.workflows_by_run import WorkflowsByRun
 from platform_api.db import Database
 from platform_api.key_places import KeyPlaces, LiveWrites
 from platform_api.legacy_n8n_drain import LegacyN8nDrain
 from platform_api.monitoring import (
     ActivityLog,
+    AiUsage,
     Copier,
     CosmosEvents,
+    LangfuseCalls,
     LangfuseScores,
     NoTraceScores,
     TraceScores,
@@ -79,6 +82,7 @@ from platform_api.monitoring import (
 from platform_api.orchestration import (
     KEYS,
     GitHubRepositoryIds,
+    NobodyAnswers,
     RunStarted,
     SystemGitHub,
     TryAgain,
@@ -216,6 +220,7 @@ from platform_api.practice_jira import (
     practice_reader_token,
     practice_token,
 )
+from platform_api.request_cause import OutsideClient
 from platform_api.settings import GITHUB_API, KeySystem, N8nKey, Settings
 from platform_api.shared import N8nExecutionId, Principal, RunId, TaskId, UseCaseId, UserId
 
@@ -255,7 +260,9 @@ class Services:
     sandbox_staff: SandboxStaff
     sandbox_lists: SandboxLists | None
     trace_scores: TraceScores
+    ai_usage: AiUsage
     approval_control: ApprovalControl
+    nobody_answers: NobodyAnswers
     decision_records: DecisionRecords
     deploys: Deploys
     planner_deploys: PlannerDeploys
@@ -389,7 +396,7 @@ def typed_address_client(settings: Settings, timeout: float) -> httpx.AsyncClien
     host needs its name in PRIVATE_SYSTEM_HOSTS, also one the settings give another system's key."""
     addresses = replace(platform_addresses(settings), settings_hosts=frozenset[str]())
     transport = VettedTransport(addresses)
-    return httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False)
+    return OutsideClient(transport=transport, timeout=timeout, follow_redirects=False)
 
 
 def system_jira(
@@ -400,8 +407,8 @@ def system_jira(
 ) -> SystemJira:
     """Where our blocks read Jira: Jira's System key, or with no n8n, the key the settings give
     n8n. With neither, the writer, which never leaves platform-api."""
-    client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
-    vetted = httpx.AsyncClient(
+    client = OutsideClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
+    vetted = OutsideClient(
         transport=VettedTransport(addresses), timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False
     )
     given = n8n_keys(settings).get("jira")
@@ -436,10 +443,12 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.connections = services.connections
     app.state.people = services.people
     app.state.approval_control = services.approval_control
+    app.state.nobody_answers = services.nobody_answers
     app.state.decision_records = services.decision_records
     app.state.system_keys = services.system_keys
     app.state.sign_in_attempts = services.sign_in_attempts
     app.state.team_defaults = services.team_defaults
+    app.state.ai_usage = services.ai_usage
     app.state.deploys = services.deploys
     app.state.planner_deploys = services.planner_deploys
     app.state.redeploys = services.redeploys
@@ -651,6 +660,7 @@ async def system_keys_of(
         named_in_settings=frozenset[SystemId](
             () if settings.confluence.base_url is None else ("confluence",)
         ),
+        time_zone=settings.team_time_zone,
     )
 
 
@@ -690,9 +700,13 @@ class SystemsHeld:
         return await self.keys.connectors()
 
     async def settings_only(self) -> frozenset[str]:
-        """A System key is never one: its save or the key sweep notes a new one. GitHub with no
-        System key is read with no key at all."""
-        return frozenset(self.settings_hold) - (await self.keys.places()).keys() - {"GitHub"}
+        """A System key is never one: its save or the key sweep notes a new one."""
+        added = (await self.keys.places()).keys()
+        return frozenset(self.settings_hold) - added - {"GitHub"}
+
+    async def without_key(self) -> frozenset[str]:
+        """GitHub with no System key is read as anyone can read it (`deploy_systems`)."""
+        return frozenset({"GitHub"}) - (await self.keys.places()).keys()
 
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
@@ -753,6 +767,9 @@ class WithTell:
         tell = await self._tell()
         return only | set(TELL_SYSTEMS) if tell is not None and tell.from_settings else only
 
+    async def without_key(self) -> frozenset[str]:
+        return await self.systems.without_key()
+
 
 class NoN8nReads:
     """Without n8n's owner sign-in the platform cannot read n8n, so it vouches for no execution,
@@ -794,7 +811,7 @@ class N8nParts:
 def _n8n_http() -> httpx.AsyncClient:
     """A client for the platform's n8n webhooks: starts, legs and wake-ups. Only wiring builds
     one, so tests/test_live_change_paths.py can hold every way into the platform's n8n."""
-    return httpx.AsyncClient(timeout=10.0, follow_redirects=False)
+    return OutsideClient(timeout=10.0, follow_redirects=False)
 
 
 def n8n_api_of(settings: Settings) -> N8nApi | None:
@@ -833,8 +850,8 @@ def system_github(
     """The GitHub our Read block and the agents read (DG13): GitHub's System key, or with no
     n8n, the settings' key, or none. Nothing writes to GitHub, so it is the key n8n's GitHub
     block holds too."""
-    client = httpx.AsyncClient(timeout=GITHUB_TIMEOUT_SECONDS, follow_redirects=False)
-    vetted = httpx.AsyncClient(
+    client = OutsideClient(timeout=GITHUB_TIMEOUT_SECONDS, follow_redirects=False)
+    vetted = OutsideClient(
         transport=VettedTransport(addresses), timeout=GITHUB_TIMEOUT_SECONDS, follow_redirects=False
     )
     given = settings.n8n_keys.get("github")
@@ -915,6 +932,16 @@ def trace_scores_for(settings: Settings) -> TraceScores:
     )
 
 
+def ai_calls_for(settings: Settings) -> LangfuseCalls | None:
+    """Where the platform reads its AI calls for AI usage, under the same three settings."""
+    langfuse = settings.langfuse
+    if langfuse is None:
+        return None
+    return LangfuseCalls(
+        langfuse.base_url, langfuse.public_key, langfuse.secret_key, langfuse.environment
+    )
+
+
 CONFLUENCE_UNSET = "Confluence is not connected."
 
 
@@ -933,7 +960,9 @@ def confluence_entry(settings: Settings, confluence: ConfluenceChecker | None) -
         "confluence",
         "Confluence",
         system_identity("confluence", confluence, without_key, None),
-        Checked(confluence_probe(confluence, key_hint(given.token), key_hint)),
+        Checked(
+            confluence_probe(confluence, key_hint(given.token), key_hint, settings.team_time_zone)
+        ),
         known_as={NO_CONFLUENCE: unset},
     )
 
@@ -1053,7 +1082,7 @@ async def build(settings: Settings) -> Services:
     await people.seed_admins(settings.first_admins)
     if not await people.has_admin():
         raise ConfigError(NO_ADMIN)
-    jira_client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
+    jira_client = OutsideClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
     jira, practice_jira = jira_for(settings, db, jira_client)
     site = jira_site(settings.jira.base_url)
 
@@ -1088,7 +1117,7 @@ async def build(settings: Settings) -> Services:
             n8n_api,
             n8n_keys(settings),
             box,
-            outside=httpx.AsyncClient(
+            outside=OutsideClient(
                 transport=VettedTransport(platform_addresses(settings)),
                 timeout=KEY_TEST_WAITS,
                 follow_redirects=False,
@@ -1186,8 +1215,8 @@ async def build(settings: Settings) -> Services:
     )
     slack_channels = SlackChannels(
         slack_keys,
-        httpx.AsyncClient(timeout=SLACK_WAITS, follow_redirects=False),
-        httpx.AsyncClient(
+        OutsideClient(timeout=SLACK_WAITS, follow_redirects=False),
+        OutsideClient(
             transport=VettedTransport(platform_addresses(settings)),
             timeout=SLACK_WAITS,
             follow_redirects=False,
@@ -1272,6 +1301,7 @@ async def build(settings: Settings) -> Services:
         nudge=orchestrator.nudge,
         pinned=facts,
         stop_cards=stop_cards,
+        refusals=keys,
     )
     orchestrator.serve_retries(node_calls)
     sandbox_lists = sandbox_lists_for(catalog, simulation_client, editing)
@@ -1283,6 +1313,7 @@ async def build(settings: Settings) -> Services:
         db, teams_channel, people, settings.public_base_url, settings.team_time_zone
     )
     teams_setup.counts_deploys(deploy_approvals.waiting)
+    nobody_answers = NobodyAnswers(db)
     home = Home(
         builder,
         orchestrator,
@@ -1292,6 +1323,7 @@ async def build(settings: Settings) -> Services:
         watchlist,
         deploy_approvals,
         Unanswered(db),
+        nobody_answers,
     )
     trace_scores = trace_scores_for(settings)
     # One fact for the card, the capabilities and the Planner's prompts (ADR 0054, PR 7).
@@ -1338,6 +1370,8 @@ async def build(settings: Settings) -> Services:
         writes=places,
     )
     drafted.serve_deploys(deploys)
+    since_it_worked = SinceItWorked(db, n8n.landing)
+    drafted.serve_key_history(since_it_worked)
     home.reads_deploys(deploys.unanswered)
     live_check_rows = LiveCheckRows(db, deploys)
     live_check_daily = DailyLiveChecks(live_checks, live_check_rows, db.clock)
@@ -1517,7 +1551,14 @@ async def build(settings: Settings) -> Services:
         sandbox_staff=sandbox_staff,
         sandbox_lists=sandbox_lists,
         trace_scores=trace_scores,
+        ai_usage=AiUsage(
+            ai_calls_for(settings),
+            WorkflowsByRun(db, orchestrator),
+            settings.team_time_zone,
+            db.clock,
+        ),
         approval_control=approval_control,
+        nobody_answers=nobody_answers,
         decision_records=DecisionRecords(
             db, activity, DeployDecisions(db), settings.team_time_zone
         ),
@@ -1526,9 +1567,7 @@ async def build(settings: Settings) -> Services:
         redeploys=redeploys,
         live_checks=live_checks,
         live_check_daily=live_check_daily,
-        what_changed=WhatChangedSince(
-            db, SinceItWorked(db, n8n.landing), deploy_approvals, systems
-        ),
+        what_changed=WhatChangedSince(db, since_it_worked, deploy_approvals, systems),
         copier=copier,
         cosmos=cosmos,
         waker=waker,
@@ -1642,6 +1681,7 @@ class Runner:
         if self._services.simulation_client is not None:
             await self._services.simulation_client.close()
         await self._services.trace_scores.close()
+        await self._services.ai_usage.close()
         if self._services.copier is not None:
             await self._services.copier.stop()
         await self._services.activity_log.stop()

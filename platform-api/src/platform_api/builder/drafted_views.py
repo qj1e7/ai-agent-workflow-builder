@@ -34,6 +34,7 @@ from platform_api.builder.workflow_report import (
     Words,
     quoted,
 )
+from platform_api.decision_card import DecisionCard
 from platform_api.orchestration import HIDDEN, KEY_SHAPE, DeployDeclineReason, DrafterFacts
 from platform_api.shared import UserId
 from platform_api.wire import WireIn, WireModel
@@ -42,6 +43,11 @@ type DraftedState = Literal[
     "drafting", "not_drafted", "draft", "waiting", "deploying", "deployed", "declined", "discarded"
 ]
 type ListedState = Literal["drafting", "draft", "waiting", "deploying", "declined"]
+
+
+class RemindedOut(WireModel):
+    at: datetime
+    said: str = Field(description="Who it asked, such as: Reminded Bob. Asked Dan, the backup.")
 
 
 class DraftedApprovalView(WireModel):
@@ -72,6 +78,9 @@ class DraftedApprovalView(WireModel):
     reason: str | None = Field(description="Why it was declined, from the short list.")
     posted: Literal["waiting", "sent", "failed"] = Field(
         description="Whether the request is in the Teams channel yet."
+    )
+    reminded: list[RemindedOut] = Field(
+        description="The reminders that went to the channel, in order (ADR 0076, section 8)."
     )
 
 
@@ -689,7 +698,25 @@ class AgainEvidenceView(WireModel):
     moved: list[MovedSystemView]
 
 
-class DeployApprovalView(WireModel):
+class ComparedView(WireModel):
+    """What the version is compared with, in a part of its own on the approval page (ADR 0074).
+    All of it is code's, from the stored versions and the deploy records."""
+
+    in_use: int = Field(description="The version in use when somebody pressed Deploy to live.")
+    changes: list[str] = Field(
+        description="What differs from it, in plain words. One line says so when nothing does, or "
+        "when the two can't be compared."
+    )
+    last_approved: str = Field(
+        description="Which version an Approver approved last, who did and when, as the request "
+        "kept it, or that none was approved before."
+    )
+    last_approval_id: str | None = Field(
+        description="That version's own approval, whose page it links to. Null when there is none."
+    )
+
+
+class DeployApprovalFacts(WireModel):
     """A deploy approval as its page shows it: code's report of the exact version the digest
     binds, what the deploy record says it reaches and whether each write waits for an Approver, and
     when, and whether this person may decide it now, by the run gate's own rule."""
@@ -745,6 +772,12 @@ class DeployApprovalView(WireModel):
         description="For Deploy to live again, after a system's address or account changed: "
         "the version in use and each system that moved. Null otherwise.",
     )
+    compared: ComparedView | None = Field(
+        default=None,
+        description="For a workflow with a version in use: what differs from it, and the last "
+        "approved version. Null for a new workflow, and for a request from before the platform "
+        "kept the last approved version.",
+    )
     simulation: SimulationView | None = Field(
         default=None,
         description="For a drafted workflow's deploy or a Planner layout's: the version tried "
@@ -774,6 +807,15 @@ class DeployApprovalView(WireModel):
         description="For a step with a number, the sentence to show after who approves: what a run "
         "at or under the number does, or why the number isn't used. Null otherwise.",
     )
+
+
+class DeployApprovalView(DeployApprovalFacts):
+    """A deploy approval: code's report of the exact version the digest binds, what the deploy
+    record says it reaches and whether each write waits for an Approver, and when, and whether
+    this person may decide it now, by the run gate's own rule. The card says the same, in the
+    lines every place draws (ADR 0075)."""
+
+    card: DecisionCard
 
 
 class DraftWorkflowIn(WireIn):

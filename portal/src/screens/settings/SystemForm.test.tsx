@@ -5,6 +5,7 @@ import confluence from '../../../../contracts/fixtures/settings/system.form.conf
 import confluenceCloud from '../../../../contracts/fixtures/settings/system.saved.confluence-cloud.json'
 import pagerduty from '../../../../contracts/fixtures/settings/system.form.pagerduty.json'
 import postgres from '../../../../contracts/fixtures/settings/system.form.postgres.json'
+import sheets from '../../../../contracts/fixtures/settings/system.form.sheets.json'
 import zendesk from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
@@ -14,6 +15,7 @@ import { initialValues, type FieldValues } from './systems'
 
 const ZEN = zendesk as SystemFormOut
 const WAYS = confluence as SystemFormOut
+const SHEETS = sheets as SystemFormOut
 const PG = postgres as SystemFormOut
 const PD = pagerduty as SystemFormOut
 
@@ -58,6 +60,21 @@ describe('a system whose address decides how it connects', () => {
     expect(own).not.toMatch(/<label[^>]*>Client/)
   })
 
+  it('asks when an access token ends with nothing picked, and for the day only when there is one', () => {
+    const asked = at('https://wiki.codesparks.example', { accessToken: 'a-token' })
+    const first = draw(WAYS, { values: asked })
+    expect(text(first)).toContain('Fill in Token end date first')
+    expect(first).toContain('<option value="" selected="">Pick one</option>')
+    expect(first).not.toContain('type="date"')
+
+    const day = draw(WAYS, { values: { ...asked, tokenEnds: 'day' } })
+    expect(day).toContain('type="date"')
+    expect(text(day)).toContain('Fill in Day it ends first')
+    for (const said of [{ tokenEnds: 'never' }, { tokenEnds: 'unknown' }, { tokenEnds: 'day', tokenEndsOn: '2027-06-30' }]) {
+      expect(buttonsIn(draw(WAYS, { values: { ...asked, ...said } }))).toContain('Test connection')
+    }
+  })
+
   it('offers the test once its own fields are filled in, and then says the site, the account and the access', () => {
     const values = at('codesparks.atlassian.net', { clientId: 'an-id', clientSecret: 'a-secret' })
     expect(buttonsIn(draw(WAYS, { values }))).toContain('Test connection')
@@ -86,6 +103,15 @@ describe('the system form, step 1', () => {
     expect(notes).toHaveLength(4)
     expect(html).toMatch(/<label[^>]*>Web address/)
     expect(html.match(/type="password"/g)).toHaveLength(1)
+  })
+
+  it('asks for a Google service account’s email and key alone, with each line to know first, and hides the key', () => {
+    const html = draw(SHEETS)
+    expect(text(html)).toContain('Google Sheets needs 2 things.')
+    expect([...html.matchAll(/<label[^>]*>([^<]+)/g)].map((m) => m[1])).toEqual(['Service account email', 'Private key'])
+    expect(html).toMatch(/<input[^>]*type="password"/)
+    expect(SHEETS.notes).toHaveLength(5)
+    for (const note of SHEETS.notes) expect(html).toContain(`<li>${note}</li>`)
   })
 
   it('says what n8n says the system needs, and draws one box for each', () => {

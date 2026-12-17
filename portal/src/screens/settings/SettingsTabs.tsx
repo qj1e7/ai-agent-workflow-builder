@@ -1,10 +1,11 @@
 import { useEffect } from 'react'
 import { Navigate, useSearchParams } from 'react-router'
-import { isOperator } from '../../api/me'
+import { canChangeSettings, isOperator } from '../../api/me'
 import { useMe, useModelSettings } from '../../api/queries'
 import { useSystems } from '../../api/capabilityQueries'
 import { useApprovalControlReady, useConfirmations } from '../../api/settingsQueries'
 import { whatItCanDoPath } from '../agents/agents'
+import { AiUsageSection } from './AiUsageSection'
 import { ApprovalTab } from './ApprovalTab'
 import { ModelTab } from './ModelTab'
 import { PeopleTab } from './PeopleTab'
@@ -85,6 +86,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
           <div id="settings-model">
             <ModelTab now={now} />
           </div>
+          {canChangeSettings(me) ? <AiUsageSection /> : null}
           <div id="settings-defaults">
             <TeamDefaultsTab />
           </div>

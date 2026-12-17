@@ -41,6 +41,7 @@ from platform_api.orchestration.workflow_check import (
     pin_for_tests,
     skipped_in_tests,
 )
+from platform_api.request_cause import OutsideClient
 from platform_api.settings import N8nOwner
 from platform_api.shared import N8nExecutionId, UserId
 
@@ -727,6 +728,11 @@ class NodeRun:
     """Whether any of its tries ended well, as a block in a loop may before its last one fails."""
 
 
+NO_REFRESH_TOKEN: Final = "no refresh token is available"
+"""n8n 2.42.6's words when a system answers 401 to a key that holds only a lent token: "OAuth
+access token expired and no refresh token is available"."""
+
+
 def _http_status(code: object) -> str | None:
     """An HTTP status, only when n8n's httpCode is a three-digit number. n8n puts a Node error
     code there too, such as ECONNREFUSED, when nothing answered, and that is no answer."""
@@ -1275,7 +1281,7 @@ class N8nApi:
         wall: Callable[[], datetime] = lambda: datetime.now(UTC),
         scopes: Sequence[str] = PLATFORM_API_SCOPES,
     ) -> None:
-        self._http = client or httpx.AsyncClient(base_url=base_url, timeout=30)
+        self._http = client or OutsideClient(base_url=base_url, timeout=30)
         self._owner = owner
         self._scopes = tuple(scopes)
         self._sleep = sleep
@@ -1914,7 +1920,22 @@ def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExec
         end,
         own,
         _may_have_read(record, end == "error"),
+        _refused_keys(record) if end == "error" else (),
     )
+
+
+def _refused_keys(record: ExecutionRecord) -> tuple[str, ...]:
+    """The keys of a block whose system refused its key. n8n 2.42.6 then says the sign-in expired,
+    for a missing access too (ADR 0071, What n8n can do), or keeps the 401."""
+    error = record.failed_with or {}
+    said = (error.get("message"), error.get("description"))
+    if _http_status(error.get("httpCode")) != "401" and not any(
+        isinstance(words, str) and NO_REFRESH_TOKEN in words for words in said
+    ):
+        return ()
+    keys = _fields((record.failed_block or {}).get("credentials"))
+    ids = [_fields(key).get("id") for key in keys.values()]
+    return tuple(id_ for id_ in ids if isinstance(id_, str))
 
 
 def _may_have_read(record: ExecutionRecord, in_error: bool) -> bool:

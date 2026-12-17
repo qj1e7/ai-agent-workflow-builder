@@ -12,14 +12,24 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.builder.deploys import Deploy, still_in_place
+from platform_api.builder.explain import view_of
 from platform_api.builder.live_check_rows import LiveCheckRows
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
+from platform_api.builder.risk_since import (
+    KeySaves,
+    SystemsThen,
+    Was,
+    comparison,
+    read_version,
+    risk_since,
+)
 from platform_api.builder.sweep import moved_systems
-from platform_api.orchestration import RanWith, WorkflowPlan
+from platform_api.orchestration import RanWith, WorkflowPlan, risks_of_blocks
 from platform_api.orchestration.live_check_run_start import RunStartChecks
 from platform_api.orchestration.n8n_calls import Publisher, RanVersion, Refused
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.platform_keys import systems_keyed
+from platform_api.orchestration.since_it_worked import SinceItWorked
 from platform_api.shared import UserId
 from platform_api.wiring import SystemsHeld
 from tests import test_n8n_calls
@@ -31,7 +41,7 @@ from tests.test_confluence_cloud import SITE, atlassian, saved
 from tests.test_drafted_layout import block, release_check, wire
 from tests.test_drafted_workflows import HELD, drafted, lab
 from tests.test_drafted_workflows import Lab as DraftLab
-from tests.test_lent_tokens import KIND, time_passes
+from tests.test_lent_tokens import KIND, lent, time_passes
 from tests.test_live_check_daily import Asked
 from tests.test_live_checks import checks
 from tests.test_n8n_calls import Calls, t
@@ -170,6 +180,60 @@ async def test_another_site_or_account_pauses_a_workflow_with_n8n_s_block(
     assert await runs(lab, sk, record)
     await saved(sk, {**atlassian.fields, "address": "https://another.atlassian.net"})
     assert await moved(sk, record) == ["Confluence"] and not await runs(lab, sk, record)
+
+
+async def confluence_s_risk(lab: DraftLab, sk: Lab, approved: Deploy) -> list[Was]:
+    """What the decision card says of each risk of the Confluence step, for a change to another
+    step sent now."""
+    assert lab.deploys is not None and approved.described is not None
+    before = lab.n8n.saved[0]
+    after = {**before, "nodes": [dict(node) for node in before["nodes"]]}
+    [step] = [n for n in after["nodes"] if n["name"] == "Read the page"]
+    step["parameters"] = {**step["parameters"], "pageId": {"mode": "id", "value": "4822"}}
+    held = SystemsHeld(sk.systems, HELD)
+    saves = KeySaves(
+        await SinceItWorked(lab.db, None).saves(approved.pressed_at),
+        await held.settings_only(),
+        await held.without_key(),
+    )
+    places = SystemsThen(
+        approved.described,
+        await lab.deploys._describe(after),  # pyright: ignore[reportPrivateUsage]
+        saves,
+    )
+    old = view_of(await lab.deploys.report_of(before), "any", "any")
+    new = view_of(await lab.deploys.report_of(after), "any", "any")
+    compared = comparison(
+        read_version(before, old.touches, approved.described),
+        read_version(after, new.touches, places.now),
+        places,
+        approved,
+    )
+    reasons = [r for r in risks_of_blocks(after) if r.about == "Read the page"]
+    notes = [flag for flag in new.flags if flag.block == "Read the page"]
+    found = risk_since(compared, before, old.flags, reasons, notes)
+    said = [each for each in (*found.reasons, *found.notes) if isinstance(each, Was)]
+    assert reasons and len(said) == len(reasons) + len(notes)
+    return said
+
+
+async def test_the_hourly_token_is_no_changed_key_and_no_doubt_on_the_card(
+    sk: Lab, atlassian: FakeAtlassian, lab: DraftLab
+):
+    await saved(sk, atlassian.fields)
+    approved = await deployed(lab, sk)
+    token = lent(sk.n8n.credentials)
+    for _ in range(2):
+        await time_passes(lab.db, timedelta(minutes=31))
+        await sk.keys.sweep()
+    assert lent(sk.n8n.credentials) != token
+
+    for was in await confluence_s_risk(lab, sk, approved):
+        assert (was.moved, was.unsure) == ((), ())
+
+    await saved(sk, atlassian.fields)
+    for was in await confluence_s_risk(lab, sk, approved):
+        assert (was.moved, was.unsure) == ((("Confluence", "key"),), ())
 
 
 async def test_a_confluence_the_company_hosts_pauses_one_with_n8n_s_block_the_same_way(

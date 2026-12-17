@@ -18,6 +18,7 @@ from typing import Final, Literal, Protocol
 
 import httpx
 
+from platform_api.request_cause import OutsideClient, apart
 from platform_api.shared import UserId
 
 log = logging.getLogger(__name__)
@@ -129,11 +130,11 @@ class LangfuseScores:
         self._url = f"{base_url}/api/public/scores"
         self._auth = httpx.BasicAuth(public_key, secret_key)
         self._environment = environment
-        self._client = client or httpx.AsyncClient(timeout=SCORE_TIMEOUT_SECONDS)
+        self._client = client or OutsideClient(timeout=SCORE_TIMEOUT_SECONDS)
         self._writes: set[asyncio.Task[None]] = set()
 
     def send(self, flag: TraceFlag) -> None:
-        write = asyncio.create_task(self._write(flag))
+        write = asyncio.create_task(self._write(flag), context=apart())
         self._writes.add(write)
         write.add_done_callback(self._writes.discard)
 

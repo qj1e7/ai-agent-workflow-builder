@@ -2,7 +2,7 @@
 Any Admin (ADR 0069) adds, renews or fixes one, with no approval. A key is sent once and never
 sent back."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -38,6 +38,7 @@ from platform_api.orchestration.system_keys import (
     SystemKeys,
     SystemRow,
 )
+from platform_api.request_cause import not_set_up
 from platform_api.shared import UserId, may_change_settings
 from platform_api.wire import WireIn, WireModel, error_response
 
@@ -64,6 +65,14 @@ class SystemOut(WireModel):
     state_words: str | None = Field(
         description="What its last test said, in plain words: why it isn't working, or, for one "
         "that works, what the test did and didn't check. Null when there is nothing to add."
+    )
+    key_ends: Literal["day", "never", "unknown"] | None = Field(
+        description="What an Admin said about the day its key ends. Null where the form doesn't "
+        "ask, or for a key saved before it did."
+    )
+    key_ends_on: date | None = Field(description="That day, when they gave one.")
+    key_ends_soon: bool = Field(
+        description="That day is 14 days away or less, as Home says it, or has passed."
     )
     tested_at: datetime | None
     added_by: UserId | None
@@ -202,7 +211,7 @@ class SavedOut(WireModel):
 def current_system_keys(request: Request) -> SystemKeys:
     keys: SystemKeys | None = getattr(request.app.state, "system_keys", None)
     if keys is None:
-        raise HTTPException(status_code=503, detail=NOT_CONNECTED)
+        raise HTTPException(status_code=503, detail=not_set_up(NOT_CONNECTED))
     return keys
 
 
@@ -223,6 +232,9 @@ def system_out(row: SystemRow) -> SystemOut:
         from_settings=row.from_settings,
         state=row.state,
         state_words=row.state_words,
+        key_ends=None if row.ends is None else row.ends.said,
+        key_ends_on=None if row.ends is None else row.ends.on,
+        key_ends_soon=row.ends_soon,
         tested_at=row.tested_at,
         added_by=row.added_by,
         added_by_name=row.added_by_name,

@@ -1606,6 +1606,8 @@ class FailedExecution:
     may_have_read: bool = False
     """Whether one of n8n's own blocks may have read something before the stop. Our own blocks'
     reads are in the platform's record of their calls."""
+    refused_keys: tuple[str, ...] = ()
+    """The ids of the keys in n8n on `block`, when the system it called refused its key."""
 
 
 @dataclass(frozen=True)
@@ -1702,13 +1704,19 @@ class N8nFailures(Protocol):
         ...
 
 
-def failure_words(failed: FailedExecution, read_anything: bool) -> str:
+def failure_words(
+    failed: FailedExecution, read_anything: bool, key_refused: str | None = None
+) -> str:
     """A source that gave no usable answer is named with the block and the likely cause (ADR
     0056). One of our blocks that stopped on its own error stops in our platform's words, which
     it shows in n8n (W16c). Any other failure is the block and n8n's own words, with anything shaped
-    like a key hidden, since n8n quotes values the run read."""
+    like a key hidden, since n8n quotes values the run read. `key_refused` says why a sign-in was
+    refused, as the platform found by trying it, and takes the place of n8n's words, which say it
+    expired whatever the cause (ADR 0071, section 7)."""
     stop = source_stop(failed.node, failed.block, failed.message)
-    if stop is not None:
+    if key_refused is not None and failed.node:
+        words = our_block_words(failed.node, key_refused)
+    elif stop is not None:
         words = stop_words(stop)
     elif failed.node and failed.message and speaks_for_us(failed):
         words = our_block_words(failed.node, one_line(failed.message, MESSAGE_LIMIT))
@@ -1728,16 +1736,21 @@ def speaks_for_us(failed: FailedExecution) -> bool:
     return ours and failed.end == "error" and failed.own_error is None
 
 
-def block_failure(failed: FailedExecution, read_anything: bool, refused_read: bool) -> Failure:
+def block_failure(
+    failed: FailedExecution,
+    read_anything: bool,
+    refused_read: bool,
+    key_refused: str | None = None,
+) -> Failure:
     """How a failed block fails its run. A place its source doesn't have, or a read our platform
     refused (`refused_read`, as when the source refused the query), stops a retry the same way,
     so that run can't be retried, and every screen reads it from this one fact. Whether the
     cause is inside the workflow is n8n's account of the block's own error, apart from that: a
     block whose code or setting broke may still be retried."""
-    stop = source_stop(failed.node, failed.block, failed.message)
+    stop = source_stop(failed.node, failed.block, failed.message) if key_refused is None else None
     retryable = not refused_read and (stop is None or stop.delay != "not_found")
-    words = failure_words(failed, read_anything)
-    own = failed.own_error if stop is None else None
+    words = failure_words(failed, read_anything, key_refused)
+    own = failed.own_error if stop is None and key_refused is None else None
     return Failure(FailureReason.WORKFLOW_NODE_ERROR, words, retryable, failed.node, own)
 
 

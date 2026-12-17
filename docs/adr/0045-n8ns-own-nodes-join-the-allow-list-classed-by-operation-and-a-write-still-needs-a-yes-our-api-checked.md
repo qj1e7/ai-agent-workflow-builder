@@ -126,6 +126,9 @@ this ADR gives, or makes it stronger.
    that differs from that record in any way, or sits outside the platform's project, is deleted
    and made anew from Key Vault. A new secret also makes the key anew. A key is never changed or
    moved in place.
+   **Amended by ADR 0071 on 17 Dec 2026, with the team lead's yes.** The one exception is a key
+   that holds only a lent token, which lasts about an hour. platform-api may replace its data, and
+   it records the changed time n8n answers. Every other key is still deleted and made anew.
 5. **Every key is checked against what reading or posting needs, so anything unknown is a
    refusal.** Jira lists every permission it has; the account must hold none but browsing
    projects and seeing workflows, development links, voters, watchers and users. A Slack bot may

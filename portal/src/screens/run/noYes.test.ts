@@ -4,9 +4,9 @@ import rejected from '@contracts/fixtures/runs/rejected.json'
 import success from '@contracts/fixtures/runs/success.json'
 import { describe, expect, it } from 'vitest'
 import type { ApprovalStepView, Refusal } from '../../api/types'
-import { leadWords, recordWords, turnWords, waitingWords } from './approvalWords'
+import { leadWords, turnWords, waitingWords } from './approvalWords'
 import { standingOf, type Standing } from './decision'
-import { decidesLine, statusOf, workingLine } from './happened'
+import { noticeLine, statusOf, whyNotYou, workingLine } from './happened'
 import { STEP_STATE_WORDS } from '../../ui/StepLine'
 import { emptyModel, foldWire, type RunModel } from './runModel'
 import { stageAnswers } from './stageAnswers'
@@ -66,16 +66,15 @@ function everyRunWord(): string[] {
     standingOf([{ ...step('approved', 'sent'), index: 0 }, { ...step('open', 'sent'), index: 1, decided_by: null }]),
   ]
   for (const standing of standings) {
-    for (const one of facts) words.push(recordWords(standing, one, named, QUICK, NOW) ?? '')
     words.push(turnWords(standing, named) ?? '')
   }
   for (const refusal of REFUSALS) {
     words.push(waitingWords(refusal), waitingWords(refusal, false))
     for (const party of PARTIES) {
-      words.push(lockWords(refusal, party))
-      for (const post of ['sent', 'failed', 'waiting'] as const) words.push(decidesLine({ steps: [step('open', post)], canDecide: false, whyNot: refusal, party, now: NOW }))
+      words.push(lockWords(refusal, party), whyNotYou(refusal, party) ?? '')
     }
   }
+  for (const post of ['sent', 'failed', 'waiting'] as const) words.push(noticeLine([step('open', post)], NOW) ?? '')
   for (const [requests, yours, waiting] of [[1, true, []], [2, true, []], [1, false, []], [2, false, []], [1, false, ['Bob']], [1, false, ['Bob', 'Carol']]] as const) words.push(leadWords(requests, yours, waiting))
   for (const state of ['proposed', 'handed_back', null] as const) words.push(fixWords({ ended: state, endsBy: 0 } as Parameters<typeof fixWords>[0], 0))
   words.push(...Object.values(STEP_STATE_WORDS), GATE_STEP)

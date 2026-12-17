@@ -70,7 +70,14 @@ from platform_api.orchestration.key_tests import (
     TryLater,
     run_own_test,
 )
-from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable, SignedInAt, SignInOver
+from platform_api.orchestration.keys_in_use import (
+    KeyInUse,
+    KeyRefusal,
+    KeyUnusable,
+    SignedInAt,
+    SignInOver,
+    TokenEnd,
+)
 from platform_api.orchestration.n8n import LentToken, N8nCredential, N8nError, platform_project
 from platform_api.orchestration.people import DEPLOY
 from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
@@ -119,6 +126,9 @@ TEST_DAILY = timedelta(days=1)
 NO_LONGER_GIVEN: Final = "The platform’s settings no longer give this key."
 """Why the platform holds none, from the start that finds it until the next sweep."""
 TEST_AGAIN = timedelta(hours=1)
+WHY_REFUSED_SECONDS: Final = 20.0
+"""How long a run that stopped waits to hear why its key was refused. Report a failure waits 60
+seconds for the platform (n8n-node-pack/src/api.ts)."""
 """How soon the sweep tests a key again when its last test found nothing out, so a system that
 goes on giving an answer the platform can't read isn't asked every minute."""
 TRYING = "wab-t-"
@@ -268,6 +278,7 @@ class Putting:
     by_real: UserId | None = None
     """The person really signed in while they acted as by (ADR 0069, section 5)."""
     account_name: str | None = None
+    ends: TokenEnd | None = None
 
 
 @dataclass(frozen=True)
@@ -322,12 +333,13 @@ class _Keeping:
     state_words: str | None
     stamps: tuple[datetime | None, datetime | None] = (None, None)
     """When n8n made and last changed the key this row names, while n8n still holds it."""
+    ends: TokenEnd | None = None
 
 
 _ROW = (
     "SELECT id, system, kind, fingerprint, n8n_created_at, n8n_updated_at, refused, checked_at,"
-    " source, sealed, address, account, account_name, tested_at, bound, state, state_words"
-    " FROM orchestration.system_keys"
+    " source, sealed, address, account, account_name, tested_at, bound, state, state_words,"
+    " token_ends_on FROM orchestration.system_keys"
 )
 _SIGN_INS = (
     "SELECT k.id, k.system, k.address, k.account, k.account_name, k.state, k.state_words,"
@@ -563,6 +575,7 @@ class PlatformKeys:
             putting.by_real,
             state,
             words,
+            ends=putting.ends,
         )
         async with held.transaction() as uow:
             await _keep(uow, key, putting.system, keeping)
@@ -1013,7 +1026,13 @@ class PlatformKeys:
             return KeyUnusable(system)
         from_settings = row["source"] == "settings"
         return KeyInUse(
-            row["system"], row["kind"], data, row["address"], row["account"], from_settings
+            row["system"],
+            row["kind"],
+            data,
+            row["address"],
+            row["account"],
+            from_settings,
+            ends_on=row["token_ends_on"],
         )
 
     async def _signed_in(self, row: Mapping[str, Any]) -> KeyInUse | KeyUnusable:
@@ -1059,6 +1078,32 @@ class PlatformKeys:
             if row["lent_ends_at"] is None or row["lent_ends_at"] <= now:
                 return name, "not_lent" if row["token_ends_at"] > now else "no_answer"
         return None
+
+    async def why_refused(self, keys: Collection[str]) -> KeyRefusal | None:
+        """Tries the sign-in one of these keys was lent from, as Check now does, so the card and
+        Needs you say what the run says. It only reads."""
+        async with self._db.connection("orchestration") as conn:
+            row = await (
+                await conn.execute(_SIGN_INS + " WHERE k.id = ANY(%s)", (list(keys),))
+            ).fetchone()
+        if row is None:
+            return None
+        system = CATALOGUE[row["system"]].said
+        try:
+            async with asyncio.timeout(WHY_REFUSED_SECONDS):
+                tested = await self._test_sign_in(row)
+        except TimeoutError:
+            return KeyRefusal(system, "cant_tell")
+        match tested:
+            case NotPassed():
+                return KeyRefusal(system, "over")
+            case Passed():
+                token = await self._sign_ins.kept(row["id"])
+                if token is None:
+                    return KeyRefusal(system, "cant_tell")
+                return KeyRefusal(system, "works", may_change=CHANGES in token.scopes)
+            case _:
+                return KeyRefusal(system, "cant_tell")
 
     async def _seed(self, uow: UnitOfWork, system: KeySystem) -> None:
         key = self._keys[system]
@@ -1221,9 +1266,9 @@ class PlatformKeys:
             return data
         system = CATALOGUE.get(row["system"])
         host = None if system is None else host_in(system, data)
-        if host is None:
+        if system is None or host is None:
             return data
-        return {**data, **platform_fields(host, await self._fields(row["kind"]))}
+        return {**data, **platform_fields(system.setup, host, await self._fields(row["kind"]))}
 
     def _data_of(self, row: Mapping[str, Any]) -> dict[str, Any] | None:
         if row["source"] == "settings":
@@ -1394,8 +1439,9 @@ def secrets_in(data: Mapping[str, Any]) -> tuple[str, ...]:
 
 def _scrubbed(words: str, hidden: Sequence[str]) -> str:
     """n8n's words with every secret taken out, as written, URL-encoded or in base64, short and on
-    one line."""
-    forms = {form for value in hidden if len(value) >= 4 for form in _written(value)}
+    one line. A secret of many lines, such as a private key, also goes line by line."""
+    lines = {line for value in hidden if "\n" in value for line in value.splitlines()}
+    forms = {form for value in {*hidden, *lines} if len(value) >= 4 for form in _written(value)}
     for form in sorted(forms, key=len, reverse=True):
         words = words.replace(form, "…")
     return " ".join(words.split())[:400]
@@ -1419,9 +1465,9 @@ async def _keep(uow: UnitOfWork, key: str, system: str, keeping: _Keeping) -> No
         "INSERT INTO orchestration.system_keys (id, system, kind, fingerprint,"
         " n8n_created_at, n8n_updated_at, refused, checked_at, source, sealed,"
         " address, account, added_by, connected_by, added_at, state, state_words,"
-        " tested_at, bound, account_name)"
+        " tested_at, bound, account_name, token_ends, token_ends_on)"
         " VALUES (%s, %s, %s, %s, %s, %s, NULL, %s, %s, %s, %s, %s, %s, %s,"
-        " %s, %s, %s, %s, %s, %s)"
+        " %s, %s, %s, %s, %s, %s, %s, %s)"
         " ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, bound = EXCLUDED.bound,"
         " fingerprint = EXCLUDED.fingerprint, n8n_created_at = EXCLUDED.n8n_created_at,"
         " n8n_updated_at = EXCLUDED.n8n_updated_at, refused = NULL,"
@@ -1438,7 +1484,8 @@ async def _keep(uow: UnitOfWork, key: str, system: str, keeping: _Keeping) -> No
         "ARRAY[system_keys.added_by, system_keys.updated_by], NULL))"
         " || EXCLUDED.connected_by END,"
         " updated_at = EXCLUDED.added_at, state = EXCLUDED.state,"
-        " state_words = EXCLUDED.state_words, tested_at = EXCLUDED.tested_at",
+        " state_words = EXCLUDED.state_words, tested_at = EXCLUDED.tested_at,"
+        " token_ends = EXCLUDED.token_ends, token_ends_on = EXCLUDED.token_ends_on",
         (
             key,
             system,
@@ -1458,6 +1505,8 @@ async def _keep(uow: UnitOfWork, key: str, system: str, keeping: _Keeping) -> No
             uow.now,
             keeping.bound,
             keeping.account_name,
+            None if keeping.ends is None else keeping.ends.said,
+            None if keeping.ends is None else keeping.ends.on,
         ),
     )
 

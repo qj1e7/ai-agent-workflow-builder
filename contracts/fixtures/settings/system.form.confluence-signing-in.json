@@ -85,6 +85,46 @@
           "placeholder": null,
           "choices": [],
           "shown_when": []
+        },
+        {
+          "name": "tokenEnds",
+          "label": "Token end date",
+          "kind": "choice",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [
+            {
+              "value": "day",
+              "label": "Pick a day"
+            },
+            {
+              "value": "never",
+              "label": "It has none"
+            },
+            {
+              "value": "unknown",
+              "label": "I don\u2019t know"
+            }
+          ],
+          "shown_when": []
+        },
+        {
+          "name": "tokenEndsOn",
+          "label": "Day it ends",
+          "kind": "date",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [],
+          "shown_when": [
+            {
+              "field": "tokenEnds",
+              "values": [
+                "day"
+              ]
+            }
+          ]
         }
       ],
       "signs_in": null

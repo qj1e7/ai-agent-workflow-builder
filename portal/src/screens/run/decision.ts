@@ -3,6 +3,7 @@ import { useCacheScope, useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
 import { isConflict, liveCheckRefusalOf, refusalOf, useDecide } from '../../api/queries'
 import type { ApprovalStepView, ApprovalView, DecisionIn, DecisionView, Verdict } from '../../api/types'
+import { lineText, pressedLate } from '../decision/card'
 import type { Declined } from './runModel'
 import { CONFLICT_WORDS, declinedOfSteps, lockWords, type Party } from './words'
 
@@ -132,7 +133,9 @@ export function useDecision(approval: ApprovalView | undefined, party: Party | n
   if (mine && mutation.isError) {
     const refusal = refusalOf(mutation.error)
     const checked = liveCheckRefusalOf(mutation.error)
-    if (refusal) error = lockWords(refusal.refusal, party)
+    const late = approval ? pressedLate(approval.card, mutation.error) : null
+    if (late) error = lineText(late)
+    else if (refusal) error = lockWords(refusal.refusal, party)
     else if (checked) error = `${checked.message} ${REQUEST_STAYS_OPEN}`
     else if (isConflict(mutation.error)) error = CONFLICT_WORDS
     else error = errorWords(mutation.error)

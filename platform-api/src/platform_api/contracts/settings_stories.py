@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime
 
 from platform_api.auth import ApprovalChange, Me, RealPerson
 from platform_api.builder.drafted_settings import ANY_APPROVER, TWO_APPROVERS
@@ -34,12 +35,14 @@ from platform_api.orchestration.confirmations import (
     digest_of,
 )
 from platform_api.orchestration.key_tests import OWN_TESTS
+from platform_api.orchestration.keys_in_use import TokenEnd
 from platform_api.orchestration.model_settings import (
     ModelChange,
     SettingsState,
     StoredModel,
 )
 from platform_api.orchestration.n8n_credentials import KeyState
+from platform_api.orchestration.nobody_answers import NobodyAnswersNow
 from platform_api.orchestration.people_http import history_out
 from platform_api.orchestration.people_store import HistoryLine
 from platform_api.orchestration.settings_http import (
@@ -50,6 +53,7 @@ from platform_api.orchestration.settings_http import (
     SavedOut,
     TellSetupOut,
     approval_view,
+    nobody_answers_view,
     view_of,
 )
 from platform_api.orchestration.sign_in_attempts import PROVIDERS, AppNow
@@ -78,7 +82,7 @@ from platform_api.orchestration.systems_http import (
 )
 from platform_api.orchestration.systems_http import SavedOut as SystemSavedOut
 from platform_api.shared import Principal, Role, UserId, may_change_settings
-from platform_api.wire import WireModel
+from platform_api.wire import ApproverRef, WireModel
 
 # As the dev seed has them (ADR 0069): Alice and Bob are Admins, and Carol is an Operator who is
 # no Admin, so she reads Settings only.
@@ -159,6 +163,14 @@ BY_RISK_ASKED = Confirmation(
 )
 """Bob asked to move to Ask by risk (ADR 0070)."""
 BOB_MOVED_BY_RISK = BOB_TURNED_IT_OFF
+
+
+NOBODY_ANSWERS = NobodyAnswersNow(
+    "4_hours",
+    tuple(ApproverRef(id=UserId(name.lower()), display=name) for name in ("Alice", "Bob", "Dave")),
+    frozenset({UserId("dave")}),
+)
+"""When nobody answers: the usual wait, and Dave as the backup (ADR 0076, section 7)."""
 
 
 def approval_history() -> list[HistoryLine]:
@@ -298,6 +310,20 @@ DESCRIBED: dict[str, dict[str, object]] = {
             | SECRET,
         ],
     },
+    "googleApi": {
+        "name": "googleApi",
+        "properties": [
+            {"displayName": "Region", "name": "region", "type": "options", "default": "global"},
+            {"displayName": "Service Account Email", "name": "email", "type": "string"},
+            {"displayName": "Private Key", "name": "privateKey", "type": "string"} | SECRET,
+            {
+                "displayName": "Impersonate a User",
+                "name": "inpersonate",
+                "type": "boolean",
+                "default": False,
+            },
+        ],
+    },
     "postgres": {
         "name": "postgres",
         "properties": [
@@ -341,7 +367,7 @@ DESCRIBED: dict[str, dict[str, object]] = {
         ],
     },
 }
-"""n8n 2.42.6's own descriptions of three types, as spike DG-S1 read them."""
+"""n8n 2.42.6's own descriptions of four types, in short."""
 
 
 def system_form(system: SystemId) -> SystemForm:
@@ -393,12 +419,15 @@ ZENDESK_ROW = system_row("zendesk", "https://codesparks.zendesk.com", "ops@codes
 PAGERDUTY_ROW = system_row(
     "pagerduty", "https://api.pagerduty.com", state_words=OWN_TESTS["pagerduty"].worked
 )
-CONFLUENCE_ROW = system_row(
-    "confluence",
-    "https://wiki.codesparks.example",
-    "8a7f808a5c1d2e3f015c1d2e4a5b0001",
-    account_name="Workflow reader",
-    state_words=OWN_TESTS["confluence"].worked,
+CONFLUENCE_ROW = replace(
+    system_row(
+        "confluence",
+        "https://wiki.codesparks.example",
+        "8a7f808a5c1d2e3f015c1d2e4a5b0001",
+        account_name="Workflow reader",
+        state_words=OWN_TESTS["confluence"].worked,
+    ),
+    ends=TokenEnd("day", date(2027, 6, 30)),
 )
 SIGNING_IN_FORM = with_signing_in(
     form_out(system_form("confluence")),
@@ -414,6 +443,11 @@ CONFLUENCE_CLOUD_ROW = system_row(
     account_name="Workflow builder",
     state_words="Can read pages and spaces. Can’t change anything.",
     signs_in=CONFLUENCE_CLOUD,
+)
+SHEETS_ROW = system_row(
+    "sheets",
+    "https://sheets.googleapis.com",
+    "workflows@codesparks-made-up.iam.gserviceaccount.com",
 )
 ADDED = (
     JIRA_ROW,
@@ -559,6 +593,7 @@ def settings_fixtures() -> dict[str, WireModel]:
                 pauses=2,
             ),
         ),
+        "settings/system.form.sheets.json": form_out(system_form("sheets")),
         "settings/system.form.pagerduty.json": form_out(system_form("pagerduty")),
         "settings/system.in.json": SystemIn(
             fields={"subdomain": "codesparks", "email": "ops@codesparks.example", "apiToken": "…"}
@@ -569,6 +604,9 @@ def settings_fixtures() -> dict[str, WireModel]:
         ),
         "settings/system.saved.confluence-cloud.json": SystemSavedOut(
             system=system_out(CONFLUENCE_CLOUD_ROW), test="passed"
+        ),
+        "settings/system.saved.sheets.json": SystemSavedOut(
+            system=system_out(SHEETS_ROW), test="passed"
         ),
         "settings/system.saved.not_available.json": SystemSavedOut(
             system=system_out(
@@ -624,6 +662,8 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/approval.off.in.json": ApprovalChoiceIn(choice="off", confirmed=True),
         "settings/approval.by-risk.in.json": ApprovalChoiceIn(choice="ask_by_risk", confirmed=True),
         "settings/approval.always.in.json": ApprovalChoiceIn(choice="always_ask"),
+        "settings/unanswered.alice.json": nobody_answers_view(NOBODY_ANSWERS, ALICE),
+        "settings/unanswered.carol.json": nobody_answers_view(NOBODY_ANSWERS, CAROL),
         "settings/history.approval.json": history_out(approval_history()),
         "settings/me.approval_off.json": Me(
             id=ALICE.user_id,

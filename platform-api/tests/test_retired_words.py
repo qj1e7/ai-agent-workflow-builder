@@ -34,10 +34,12 @@ RETIRED = (
     "practice system",
     "test run",
     "Do now",
+    "a maintainer",
 )
-"""Matched in any case, so a sentence that says "a set-up approval" counts. The last one, from
+"""Matched in any case, so a sentence that says "a set-up approval" counts. "Do now", from
 W10e, is the step that changes a live workflow: it is a sandbox copy, in every sentence and on
-every button (principle 7)."""
+every button (principle 7). The app has no maintainer role, so a message names an Admin (17 Dec
+2026)."""
 LABELS = ("Ask for approval", "In n8n", "Summary")
 """Matched as written: the block's old name. A sentence may still ask for approval."""
 PLUMBING = ("Tell flow",)

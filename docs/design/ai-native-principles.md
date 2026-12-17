@@ -63,7 +63,7 @@ These are the product's safety rules, and no design may weaken them (AGENTS.md, 
 - A workflow goes live only through Deploy to live. Code sets the version's risk level, and Admins choose Always ask, the default, Ask by risk or Off (ADR 0070). An Approver who is not a party approves that exact version first, and a version that deletes or changes access needs two. Only Ask by risk lets a version go live without one, when code can show it only reads and reports, and the page says why. Moving to Ask by risk or Off waits for a second Admin (ADR 0069). While approval is off, every screen says so.
 - A run waits for an Approver only at an Ask an Approver step the workflow has. The Operator chooses the step, and the approval control never turns it off.
 - Nobody approves their own work, a deploy included. Two Approvers, one after the other, come at a high-risk deploy, and through the step, as in the access review.
-- A deploy may be decided in Teams. Approve and deploy shows only to an Approver who may decide, and posts the same decision as the approval page. Any other Teams card only carries the request, and its button opens the approval page.
+- Every card in real Teams has one button, which opens the app, so nobody decides there (ADR 0077). In the app's own practice Teams drawer, a run's card has Approve and Decline for an Approver who may decide, and they post the same decision as the approval page. A deploy's card there has only the link, because a deploy is decided on its page (ADR 0075).
 - The deploy approval page shows what the workflow reads, what it changes and what looks risky, in code's words. A run's approval page shows exactly what will be written, taken from the server.
 - **The AI's summary is help for the reader, never the check.** A person approves only what they can judge.
 
@@ -120,7 +120,7 @@ A design is better when people finish tasks more easily, not when the screenshot
 
 Each of these breaks a principle above. None of them ships:
 
-- a version live without Deploy to live, self-approval, or a decision inside Teams on anything but a deploy;
+- a version live without Deploy to live, self-approval, or a decision inside real Teams;
 - an unbuilt feature shown as working, or a "Sent" or "all" the system can't back;
 - part of a request dropped silently;
 - the AI's summary used as the check;

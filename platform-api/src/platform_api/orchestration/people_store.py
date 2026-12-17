@@ -48,7 +48,7 @@ A_COLLEAGUE = "a colleague"
 
 _COLUMNS = (
     "id, entra_oid, email, display, is_operator, is_approver, is_admin, added_by, added_at, "
-    "bound_at, removed_at, n8n_access"
+    "bound_at, removed_at, n8n_access, is_backup"
 )
 
 
@@ -66,6 +66,7 @@ def _person(row: Mapping[str, Any]) -> Person:
         bound_at=row["bound_at"],
         removed_at=row["removed_at"],
         n8n_access=row["n8n_access"],
+        is_backup=row["is_backup"],
     )
 
 
@@ -112,8 +113,8 @@ class PeopleStore:
     async def insert(self, uow: UnitOfWork, person: Person) -> None:
         await uow.conn.execute(
             "INSERT INTO orchestration.people (id, entra_oid, email, display, is_operator, "
-            "is_approver, is_admin, added_by, added_at, bound_at, removed_at, n8n_access) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "is_approver, is_admin, added_by, added_at, bound_at, removed_at, n8n_access, "
+            "is_backup) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 person.id,
                 person.entra_oid,
@@ -127,6 +128,7 @@ class PeopleStore:
                 person.bound_at,
                 person.removed_at,
                 person.n8n_access,
+                person.is_backup,
             ),
         )
 
@@ -134,7 +136,7 @@ class PeopleStore:
         await uow.conn.execute(
             "UPDATE orchestration.people SET email = %s, display = %s, is_operator = %s, "
             "is_approver = %s, is_admin = %s, added_by = %s, added_at = %s, entra_oid = %s, "
-            "bound_at = %s, removed_at = %s, n8n_access = %s WHERE id = %s",
+            "bound_at = %s, removed_at = %s, n8n_access = %s, is_backup = %s WHERE id = %s",
             (
                 person.email,
                 person.display,
@@ -147,6 +149,7 @@ class PeopleStore:
                 person.bound_at,
                 person.removed_at,
                 person.n8n_access,
+                person.is_backup,
                 person.id,
             ),
         )

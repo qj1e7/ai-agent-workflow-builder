@@ -674,7 +674,8 @@
     "decided_by": "Bob",
     "decided_at": "2026-11-17T01:12:00Z",
     "reason": null,
-    "posted": "sent"
+    "posted": "sent",
+    "reminded": []
   },
   "deploy": {
     "deploy_id": "dep_01JDRAFTRELEASE",

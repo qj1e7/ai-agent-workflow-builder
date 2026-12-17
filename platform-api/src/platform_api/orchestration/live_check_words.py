@@ -20,6 +20,17 @@ KEY_REFUSED: Final = "{system} refused the key. An Admin checks it on Settings, 
 _ADDRESS_REFUSED: Final = "The platform can’t use {system}’s address"
 _SEE_HOW: Final = "An Admin presses Check now on Settings, Systems to see how to fix it."
 NO_ANSWER: Final = "{system} didn’t answer, so nothing ran."
+READ_ONLY_SIGN_IN: Final = (
+    "{system} can only be read with this sign-in. An Admin can give it more access on Settings, "
+    "Systems."
+)
+SIGN_IN_WORKS: Final = (
+    "{system} refused the key, but the sign-in works now. If it happens again, an Admin checks it "
+    "on Settings, Systems."
+)
+CANT_TELL_WHY: Final = "{system} refused the key. The platform couldn’t find out why."
+"""A run whose step was refused halfway (ADR 0071, section 7): KEY_REFUSED when the sign-in is
+over, or one of these."""
 CONFLUENCE_KEY_REFUSED: Final = (
     "Confluence refused the key. Ask whoever set up the platform to check it."
 )

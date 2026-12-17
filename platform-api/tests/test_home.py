@@ -21,6 +21,7 @@ from platform_api.orchestration import (
     AnyApprover,
     ApprovalPolicy,
     ApprovalStep,
+    NobodyAnswers,
     ScheduleBook,
     TeamsPost,
     Unanswered,
@@ -94,6 +95,7 @@ EMPTY = {
     "needs_next": None,
     "deploy_approvals": [],
     "unanswered": [],
+    "settings_news": [],
     "waiting_on_others": [],
     "waiting_on_others_total": 0,
     "waiting_on_others_next": None,
@@ -219,6 +221,7 @@ async def lab(postgres: PostgresUrls) -> AsyncIterator[Lab]:
             watchlist,
             setups,
             Unanswered(h.db),
+            NobodyAnswers(h.db),
         )
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -879,6 +882,21 @@ async def test_whoever_started_a_run_hears_that_nobody_answered_its_request_and_
         assert (await lab.home(other))["unanswered"] == [], other
     assert await lab.h.orchestrator.needing_you(CAROL, ()) == {use_case_id: "unanswered"}
     assert await lab.h.orchestrator.needing_you(BOB, ()) == {}
+
+
+async def test_the_other_admins_hear_of_a_new_backup_until_each_puts_it_away(lab: Lab):
+    """ADR 0076, build step 7."""
+    await NobodyAnswers(lab.h.db).set_backup(BOB, "alice", True)
+
+    (item,) = (await lab.home("alice"))["settings_news"]
+
+    assert item["said"] == "Bob made Alice a backup Approver."
+    for other in ("bob", "carol", "dave"):
+        assert (await lab.home(other))["settings_news"] == [], other
+    path = f"/api/v1/home/settings-news/{item['id']}/put-away"
+    assert (await lab.call("carol", "POST", path)).status_code == 404
+    assert (await lab.call("alice", "POST", path)).status_code == 204
+    assert (await lab.home("alice"))["settings_news"] == []
 
 
 async def test_a_run_its_schedule_started_tells_the_workflows_owner(lab: Lab):

@@ -107,8 +107,12 @@ _Avoid_: Put back (which writes the same record back), Resume
 A version of a workflow that went live through Deploy to live, or that one of the platform's own paths, such as Save schedule, made from such a version. Only a deployed version runs in the platform's n8n, and it stops counting once a system it uses changes its address or account (ADR 0061).
 _Avoid_: Approved version (approval may be off), live version, stored version
 
+**Last approved version**:
+The version of a workflow with the latest yes, of those that an Approver approved and that went live. After an approved roll back it is what was rolled back to, not the highest number. Each request to deploy the workflow again keeps which one it was when somebody pressed Deploy to live, and its approval page links to that approval. A version that went live while approval was off, or with nobody needed, is never it (ADR 0074).
+_Avoid_: Version in use (it may never have had an Approver), live version, last draft
+
 **Deploy approval**:
-An Approver's approval of one Deploy to live, bound to that exact version. An Approver who is not a party decides it, and a high-risk version needs two different ones, one after the other (ADR 0070). Each decides on its approval page, after reading what the workflow reads, what it changes and its risk notes (ADR 0061). Approve and deploy on a Teams card isn't built (ADR 0077, proposed).
+An Approver's approval of one Deploy to live, bound to that exact version. An Approver who is not a party decides it, and a high-risk version needs two different ones, one after the other (ADR 0070). Each decides on its approval page, after reading what the workflow reads, what it changes and its risk notes (ADR 0061). A card in real Teams only opens that page (ADR 0077).
 _Avoid_: Set-up approval, one-time check, sign-off
 
 **Approval control**:
@@ -429,8 +433,24 @@ _Avoid_: blocked node, disabled node
 Retired on 3 Dec 2026 (ADR 0061). It was a key the platform made in its own n8n that could only read or post. A System key took its place, and it may write.
 
 **System key**:
-The key for one system, such as Jira, GitLab or Slack, that any Admin adds on Settings, Systems, with no approval. It is kept sealed in the platform's database, or in Key Vault when the platform's settings give it, and in the platform's own n8n, never in the sandbox n8n, and only a deployed version runs where it is. The one for a Confluence the company hosts never goes into n8n at all: only our own page reads use it (ADR 0078). It decides what a workflow can read and change in that system. A change to its address or account pauses each live workflow that uses it until that workflow is deployed again (ADR 0061).
+The key for one system, such as Jira, GitLab or Slack, that any Admin adds on Settings, Systems, with no approval. It is kept sealed in the platform's database, or in Key Vault when the platform's settings give it, and in the platform's own n8n, never in the sandbox n8n, and only a deployed version runs where it is. The one for a Confluence the company hosts never goes into n8n at all: only our own page reads use it (ADR 0078). Google's, a service account's key, goes on the Google Sheets block alone, since one Google key type serves many products (ADR 0078). It decides what a workflow can read and change in that system. A change to its address or account pauses each live workflow that uses it until that workflow is deployed again (ADR 0061). A system with a system sign-in has a lent token in n8n instead (ADR 0071).
 _Avoid_: Platform key, write key, connection, credential, token
+
+**System sign-in**:
+The platform's lasting permission to use one system as one account, for a system that gives no plain key, such as Confluence Cloud. It comes from a person who signs in and agrees, or from a service account. Only platform-api holds it and refreshes it, and n8n gets a lent token. Signing in again with the same account, by the provider's own id for it, at the same address and for the same access or more is a renewal and pauses nothing (ADR 0071).
+_Avoid_: connection, OAuth, login, session
+
+**Sign-in app**:
+The platform's registration with one provider, such as Atlassian or Microsoft, which a person needs before signing in to its systems. It has a client ID, a secret and a redirect address. Each environment has its own, and the team that runs the platform owns it, never one person (ADR 0071).
+_Avoid_: OAuth app, client, integration
+
+**Service account**:
+An account at a provider made for a program, not a person. It keeps working when a person leaves, and it has its own access. A system sign-in uses one wherever the provider offers it (ADR 0071).
+_Avoid_: bot, robot user, technical user
+
+**Lent token**:
+The short-lived access token platform-api puts in n8n for a system sign-in, and replaces before it ends, usually within the hour. It is all n8n ever holds of a system sign-in, and the sandbox n8n gets none of it (ADR 0071).
+_Avoid_: credential, key, access token
 
 **Credential sweep**:
 The platform's look at every key in n8n, every minute, whenever a workflow opens in n8n and whenever one comes back. It deletes each key the platform did not make, makes one of its own keys anew when it was changed or moved, marks a workflow its holder added a key for, and takes off a workflow in the platform's project that would run with someone else's key. A key it plants each day proves it (ENGINE-PLAN E17).
@@ -443,7 +463,7 @@ The card on Settings, Systems where any Operator sets where the platform's own c
 _Avoid_: Teams webhook, Teams connection (Microsoft Teams is n8n's own Teams block, a separate system)
 
 **Approval card**:
-The Adaptive Card the platform posts in Teams for each approval request: what would be written, what the agents found, and who can decide. Its button, Open in AI Workflow Builder, opens the approval page, where the Approver decides. Once decided, the practice copy's card shows who approved or declined, and a real channel gets an outcome card. In the practice copy, an Approver who may decide a run's request also gets Approve and Decline under its card (ADR 0036). Approve and deploy on a deploy approval's card isn't built (ADR 0061, ADR 0077).
+The Adaptive Card the platform posts in Teams for each approval request: what would be written, what the agents found, and who can decide. Its button, Open in AI Workflow Builder, opens the approval page, where the Approver decides. Once decided, the practice copy's card shows who approved or declined, and a real channel gets an outcome card. In the practice copy, an Approver who may decide a run's request also gets Approve and Decline under its card (ADR 0036). A deploy is never approved from a card in real Teams (ADR 0077).
 _Avoid_: Teams message, notification
 
 **Decision card**:
@@ -486,11 +506,11 @@ Asking a step's backup because the first Approver has not answered in time. It c
 _Avoid_: Reassignment, handover
 
 **Backup Approver**:
-An Approver whom an Admin marks to be asked only when nobody else has answered. They may decide from the start like any Approver, and are never asked about their own work (ADR 0076, not built yet).
+An Approver whom an Admin marks to be asked only when nobody else has answered. They may decide from the start like any Approver, and are never asked about their own work (ADR 0076).
 _Avoid_: Deputy, delegate, stand-in
 
 **Reminder**:
-A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076, not built yet).
+A message that an approval request still waits, sent in working hours to the people who may decide it. It stops when someone answers, and it never changes who may decide or approves anything (ADR 0076). At most two for each step: one after 4 working hours, and one when 4 working hours are left. When fewer people may decide the request than it needs, it tells the Admins too.
 _Avoid_: Nudge, chaser, escalation
 
 **Expired request**:
@@ -589,6 +609,10 @@ _Avoid_: Pod, node
 The record of one Planner turn, one agent run or one other job a model did, such as drafting a workflow, kept 60 days in Langfuse, which we host ourselves (ADR 0050). It names the person only by a pseudonymous id. Only a turn's and a run's trace holds words.
 _Avoid_: Log (the activity log is a different record), transcript
 
+**AI usage**:
+The AI calls each workflow made in a month, with their tokens and estimated cost, on Settings, Advanced, for an Admin. The Planner's chat and the judge's calls have lines of their own. Langfuse counts them from the traces, and the platform only reads the numbers. A cost is an estimate in US dollars from list prices, and a call with no known cost is counted as such, never as 0.
+_Avoid_: AI bill, AI spend (some AI calls have no trace, so it is never all of them)
+
 **Rating**:
 The thumbs up or down a person gives a Planner answer on Home. It is stored on the answer's trace and nowhere else.
 _Avoid_: Feedback, vote, like
@@ -649,6 +673,10 @@ _Avoid_: Impersonate, log in as, view as
 **Sign-in attempt**:
 One Admin's try at signing in to a system, from the press of "Sign in with Atlassian" to the save (ADR 0071). It works once, for the person who started it, and ends after 10 minutes. Nothing in use changes until its connection test passes.
 _Avoid_: Session, connection request
+
+**Help and tour**:
+A short tour of the app for each role, opened from the person menu. A small card says one step, a ring marks the real button or box, and a step ticks off when the person does it. It never asks anyone to send, approve, change or delete. How far a person got is kept on their own device only.
+_Avoid_: Onboarding, walkthrough, quest
 
 **People list**:
 The platform's own record of who may use it and which roles they hold. Sign-in only says who someone is; the People list gives them their roles. Someone who signs in but is not on it is told to ask an Admin.

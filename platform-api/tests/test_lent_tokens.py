@@ -31,7 +31,7 @@ from tests.fake_atlassian import SIGN_IN, FakeAtlassian, a_site
 from tests.test_confluence_cloud import SITE, atlassian, check, saved, stored
 from tests.test_key_lock import Copies
 from tests.test_n8n_access import PLATFORM_PROJECT
-from tests.test_own_confluence import USER, WIKI, a_token
+from tests.test_own_confluence import USER, a_token, filled
 from tests.test_system_keys import Lab, sk
 
 __all__ = ["atlassian", "sk"]
@@ -308,7 +308,7 @@ async def test_a_confluence_the_company_hosts_takes_the_lent_token_out_of_n8n_at
         return httpx.Response(200, json=USER)
 
     sk.outside.answer = own_server
-    await saved(sk, {"address": WIKI, "accessToken": a_token()})
+    await saved(sk, filled(a_token()))
     assert sk.n8n.credentials == {}
 
 
