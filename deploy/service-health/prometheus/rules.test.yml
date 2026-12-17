@@ -132,3 +132,29 @@ tests:
       - expr: service_alert:check{check="self_test"}
         eval_time: 6m
         exp_samples: [{labels: 'service_alert:check{check="self_test"}', value: 1}]
+
+  - name: Old traces alert for one hour, also after a day with everything off, and again only after they went
+    interval: 5m
+    input_series:
+      # Quiet before the first try, then Langfuse is stopped, a day with no samples, and still stopped.
+      # Then the traces go, and Langfuse stops again.
+      - {series: 'wab_check_ok{service="platform-api",check="old_traces"}', values: '0x36 _x288 0x24 1x24 0x24'}
+      - {series: 'wab_check_not_run_yet{service="platform-api",check="old_traces"}', values: '1x11 0x24 _x288 0x24 0x24 0x24'}
+    promql_expr_test:
+      - {expr: service_alert:old_traces, eval_time: 30m, exp_samples: [{labels: 'service_alert:old_traces', value: 0}]}
+      - {expr: service_alert:old_traces, eval_time: 65m, exp_samples: [{labels: 'service_alert:old_traces', value: 1}]}
+      - {expr: service_alert:old_traces, eval_time: 110m, exp_samples: [{labels: 'service_alert:old_traces', value: 1}]}
+      - {expr: service_alert:old_traces, eval_time: 130m, exp_samples: [{labels: 'service_alert:old_traces', value: 0}]}
+      - {expr: service_alert:old_traces, eval_time: 12h, exp_samples: [{labels: 'service_alert:old_traces', value: 0}]}
+      - {expr: service_alert:old_traces, eval_time: 1645m, exp_samples: [{labels: 'service_alert:old_traces', value: 0}]}
+      - {expr: service_alert:old_traces, eval_time: 1740m, exp_samples: [{labels: 'service_alert:old_traces', value: 0}]}
+      - {expr: service_alert:old_traces, eval_time: 1890m, exp_samples: [{labels: 'service_alert:old_traces', value: 1}]}
+      - {expr: service_alert:old_traces, eval_time: 1960m, exp_samples: [{labels: 'service_alert:old_traces', value: 0}]}
+
+  - name: Old traces alert at once on a new Prometheus, and never without Langfuse
+    interval: 30s
+    input_series:
+      - {series: 'wab_check_ok{service="platform-api",check="old_traces"}', values: _x10 0x20}
+    promql_expr_test:
+      - {expr: service_alert:old_traces, eval_time: 2m, exp_samples: [{labels: 'service_alert:old_traces', value: 0}]}
+      - {expr: service_alert:old_traces, eval_time: 10m, exp_samples: [{labels: 'service_alert:old_traces', value: 1}]}

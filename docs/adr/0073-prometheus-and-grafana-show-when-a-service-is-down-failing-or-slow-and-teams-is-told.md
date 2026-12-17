@@ -85,7 +85,7 @@ We tried the n8n and Portal changes on 17 Dec 2026. Each page answered on 9464 w
 - **Run numbers come from our own records,** so they match the app. They leave out test runs, by the marks a run already carries. n8n's own count isn't used, because it includes the daily self-test, which fails on purpose.
 - **A stream isn't timed.** The live activity view stays open for minutes, so its minutes never count. platform-api counts a stream when it starts. The Portal counts one when it ends, as `outside` and with no time of its own, because nginx knows a request only once it is over. So a stream that is still open isn't on the Portal's page yet. No alert needs it there.
 
-### 4. Five service alerts
+### 4. Six service alerts
 
 We call these service alerts, so nobody mixes them up with a Tell or a Stop card, which are about a workflow.
 
@@ -95,7 +95,8 @@ We call these service alerts, so nobody mixes them up with a Tell or a Stop card
 | **Prometheus down** | Critical | Grafana can't read Prometheus, or `up` has no data. `up` goes stale after 5 minutes without a sample, and the rule counts no data as firing | 2 minutes |
 | **Errors** | Warning | Over 10 minutes, more than 5% of a service's requests got a `5xx`, and at least 5 did. Only `ours` counts | 5 minutes |
 | **Slow** | Warning | Over 10 minutes, more than 5% of requests spent longer than 2 seconds of their own time on platform-api or 1 second on the Portal, and at least 5 did. Own time is the request's time less what it waited on outside calls. Only `ours` counts. For n8n, its event loop runs more than 1 second late | 5 minutes |
-| **Platform check failing** | Warning | One of platform-api's own checks fails, such as the daily self-test, the sealing key, the write gateway or finishing its start | 10 minutes |
+| **Platform check failing** | Warning | One of platform-api's own checks fails, such as the daily self-test, the sealing key, the write gateway or finishing its start. Old AI traces have their own alert | 10 minutes |
+| **Old AI traces stay** | Warning | The check `old_traces` fails: platform-api didn't delete the traces older than 60 days (ADR 0050). Added 18 Dec 2026 | 10 minutes |
 
 - **Slow leaves out agent-runtime,** whose time is the AI provider's. Langfuse already marks each slow Planner answer (ADR 0050). In the load test, the slowest measured route took 87 ms for 19 in 20 requests (`docs/evidence/load-test/2026-12-stress/`). So 2 seconds means something is wrong. The apps on Azure have less CPU than that test had, so we look at these limits again after the first week of real numbers.
 - **A stopped run or a silent outside system fires nothing here.** The Stop card already tells Teams about the run and names the system. Settings and an Admin's Needs you show which connection fails.
@@ -103,6 +104,7 @@ We call these service alerts, so nobody mixes them up with a Tell or a Stop card
 - **The flow's address is a deploy setting in Key Vault, not a row on Settings.** Grafana must be able to post when platform-api and its database are down. A Viewer can read Grafana's contact points ([roles][graf-roles]), and Grafana's code doesn't mark a Teams address as secret. So this flow may do nothing but post to this channel.
 - **No email from Grafana.** It needs a mail server, and we have none. Section 6 has the one email.
 - **Keeping it quiet.** Each service gets one post when it starts, one when it is over, and a reminder every 12 hours. Errors and Slow stay quiet while the service behind them is down. Before planned work, a person silences the alerts in Grafana.
+- **Old AI traces stay is posted once.** On Azure, Langfuse is often stopped on purpose, and nothing else depends on it. So the alert fires for the first hour only. It has no reminder and no "back to normal" post, and its words say that the app and every workflow keep working. The dashboard of platform-api shows the check for as long as it fails.
 - **The words are plain,** such as "n8n is down. Live workflows don't start until it is back." They hold a service's name and numbers, nothing else.
 
 **What we measured.** With this setup on a laptop, each container held to 0.25 CPU and 512 MB, the post came 3 minutes 9 seconds after we stopped a service. The "back to normal" post came too, but we had just restarted Grafana, so we have no fair time for it. Grafana waits up to 5 minutes between posts about one service. We also froze Prometheus. With one rule for everything, Grafana said all three services were down, which was false. With Prometheus down as its own rule, it sent that one post, 5½ minutes after the freeze. So the other rules keep their last state when Grafana can't read Prometheus.

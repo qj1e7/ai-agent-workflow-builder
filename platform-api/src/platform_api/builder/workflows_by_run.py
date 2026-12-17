@@ -19,6 +19,12 @@ class WorkflowsByRun:
 
     async def workflows_of(self, run_ids: Collection[RunId]) -> Mapping[RunId, RanWorkflow]:
         ran = await self._runs.use_cases_of(run_ids)
+        workflows = await self.workflows_called(set(ran.values()))
+        return {run: workflows[use_case] for run, use_case in ran.items() if use_case in workflows}
+
+    async def workflows_called(
+        self, use_case_ids: Collection[UseCaseId]
+    ) -> Mapping[UseCaseId, RanWorkflow]:
         async with self._db.connection("builder") as conn:
             rows = await (
                 await conn.execute(
@@ -26,13 +32,12 @@ class WorkflowsByRun:
                     " FROM builder.use_cases u JOIN builder.use_case_versions v"
                     " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
                     " WHERE u.use_case_id = ANY(%s)",
-                    (list(set(ran.values())),),
+                    (list(use_case_ids),),
                 )
             ).fetchall()
-        workflows = {
+        return {
             UseCaseId(row["use_case_id"]): RanWorkflow(
                 UseCaseId(row["use_case_id"]), row["name"], row["deleted"]
             )
             for row in rows
         }
-        return {run: workflows[use_case] for run, use_case in ran.items() if use_case in workflows}

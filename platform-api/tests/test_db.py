@@ -14,7 +14,7 @@ def test_each_context_has_a_version_table_in_its_own_schema(postgres: PostgresUr
         for context, head in (
             ("builder", "0070"),
             ("orchestration", "0064"),
-            ("monitoring", "0002"),
+            ("monitoring", "0003"),
         ):
             table = sql.Identifier(context, "alembic_version")
             row = conn.execute(sql.SQL("SELECT version_num FROM {}").format(table)).fetchone()

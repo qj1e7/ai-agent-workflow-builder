@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 
 import httpx
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError
@@ -15,9 +15,12 @@ from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 from platform_api.request_cause import OutsideClient
 
 READ_SECONDS: Final = 10.0
+LANGFUSE_STARTS: Final = datetime(2020, 1, 1, tzinfo=UTC)
+"""Langfuse looks no further back than this for a list of observations."""
 MOST_ROWS: Final = 1000
 """The most rows Langfuse's metrics API returns for one question."""
 SHORTEST_SPAN: Final = timedelta(minutes=1)
+A_MONTH: Final = timedelta(days=31)
 JUDGE_ENVIRONMENT: Final = "langfuse-llm-as-a-judge"
 """Where Langfuse traces the judge's own calls (ADR 0050). Its other environments hold what a
 person tries inside Langfuse, such as a prompt experiment."""
@@ -147,9 +150,29 @@ class LangfuseCalls:
 
     async def first_day(self, start: datetime, end: datetime) -> datetime | None:
         """When the UTC day of the platform's first call from `start` until `end` began."""
-        asked = {"metrics": [COUNT], "timeDimension": {"granularity": "day"}}
-        rows = await self._rows(_Answer[_DayRow], self._ours, start, end, asked)
-        # Langfuse sends a row for each day, and one with no calls counts 0.
+        return await self._first(self._ours, start, end, "day")
+
+    async def first_call(self, end: datetime) -> datetime | None:
+        """When the UTC day of the first call before `end` began, the judge's calls included."""
+        firsts: list[datetime] = []
+        for filters in (self._ours, self._judges):
+            # By month first: a question by day for every year would be more rows than it returns.
+            month = await self._first(filters, LANGFUSE_STARTS, end, "month")
+            if month is not None:
+                day = await self._first(filters, month, min(end, month + A_MONTH), "day")
+                firsts.append(day or month)
+        return min(firsts, default=None)
+
+    async def _first(
+        self,
+        filters: Filters,
+        start: datetime,
+        end: datetime,
+        granularity: Literal["day", "month"],
+    ) -> datetime | None:
+        asked = {"metrics": [COUNT], "timeDimension": {"granularity": granularity}}
+        rows = await self._rows(_Answer[_DayRow], filters, start, end, asked)
+        # Langfuse sends a row for each day or month, and one with no calls counts 0.
         days = [row.day for row in rows if row.calls]
         return datetime.combine(min(days), datetime.min.time(), UTC) if days else None
 
@@ -214,9 +237,9 @@ class LangfuseCalls:
         query = {
             "view": "observations",
             "filters": filters,
-            "fromTimestamp": _stamp(start),
+            "fromTimestamp": stamp(start),
             # Langfuse counts a call made at the very end of the range too.
-            "toTimestamp": _stamp(end - timedelta(milliseconds=1)),
+            "toTimestamp": stamp(end - timedelta(milliseconds=1)),
             "config": {"row_limit": MOST_ROWS},
             **asked,
         }
@@ -253,5 +276,5 @@ def _top(metrics: list[dict[str, str]], by: str, *also: str) -> Asked:
     }
 
 
-def _stamp(at: datetime) -> str:
+def stamp(at: datetime) -> str:
     return at.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
