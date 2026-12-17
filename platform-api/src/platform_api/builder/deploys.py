@@ -44,6 +44,7 @@ from platform_api.builder.workflow_report import (
 from platform_api.db import Connection, Database, UnitOfWork, json
 from platform_api.orchestration import (
     NOBODY_ELSE,
+    NOT_RECORDED,
     RETRY_POLICY,
     TYPE_OF,
     ApprovalChoice,
@@ -56,6 +57,7 @@ from platform_api.orchestration import (
     DeployApprovals,
     DeployAsk,
     Ended,
+    Kept,
     Linked,
     LiveCheckRow,
     RanWith,
@@ -78,6 +80,7 @@ from platform_api.orchestration import (
     press_of,
     request_of,
     risk_of,
+    systems_keyed,
     workflow_digest,
 )
 from platform_api.shared import ApprovalId, Principal, Role, UserId, new_id
@@ -367,6 +370,10 @@ class Deploy:
     risk: Risk | None = None
     """The version's level and why, as code worked it out then (ADR 0070, section 6). A record
     from before the three choices has one only when it was high. None for any other."""
+    last_approved: Kept[str | None] = NOT_RECORDED
+    """The deploy of the workflow's last approved version, as the press found it (ADR 0074,
+    section 1), which nothing changes later. None when no version was approved before. Not
+    recorded for a press from before it was kept, and for a carried record, which asks nobody."""
 
 
 @dataclass(frozen=True)
@@ -500,6 +507,10 @@ class Systems(Protocol):
         name. Nothing notes a new one, so a stopped run's page can't tell if it was renewed."""
         ...
 
+    async def without_key(self) -> frozenset[str]:
+        """Each system the platform reads with no key, so it signs in as no account."""
+        ...
+
 
 @dataclass(frozen=True)
 class HeldNow:
@@ -523,6 +534,9 @@ class HeldNow:
 
     async def settings_only(self) -> frozenset[str]:
         return frozenset(self.places) - self.savers.keys()
+
+    async def without_key(self) -> frozenset[str]:
+        return frozenset()
 
 
 class RepositoryIds(Protocol):
@@ -715,7 +729,8 @@ class Deploys:
                 lines = (
                     None if self._writes is None else self._writes.write_lines(pressing.document)
                 )
-                await _insert(uow, deploy_id, pressing, person, described, lines, needs)
+                before = await last_approved(uow.conn, pressing.use_case_id)
+                await _insert(uow, deploy_id, pressing, person, described, lines, needs, before)
             elif going.gave_up or going.held_for_a_press:
                 await _again(uow.conn, going, person.user_id, uow.now)
         self.nudge()
@@ -1259,16 +1274,32 @@ class Deploys:
             row = await (await conn.execute(query, (deploy.use_case_id, value))).fetchone()
         return None if row is None else row["document"]
 
-    async def _describe(self, document: Mapping[str, Any]) -> Described:
+    async def report_of(self, document: Mapping[str, Any]) -> WorkflowReport:
+        """A version's report by today's rules."""
         cards = {c.card_id: c for c in await self._cards.list()}
-        report = workflow_report(SetUp("n8n", document, cards), await self._rules.todays_rules())
+        return workflow_report(SetUp("n8n", document, cards), await self._rules.todays_rules())
+
+    async def settings_only(self) -> frozenset[str]:
+        """Each system whose new key nothing notes (`Systems.settings_only`)."""
+        return await self._systems.settings_only()
+
+    async def without_key(self) -> frozenset[str]:
+        """Each system the platform reads with no key (`Systems.without_key`)."""
+        return await self._systems.without_key()
+
+    async def _describe(self, document: Mapping[str, Any]) -> Described:
+        report = await self.report_of(document)
         writes = described_writes(document, report)
         ours = {w.block for w in writes if w.ours}
         named = (
             APPROVED_JIRA if t.action == "writes" and t.block.text in ours else t.system
             for t in report.touches
         )
-        systems = dict.fromkeys(name for name in named if name is not None)
+        # A block the class file doesn't know reads as no system in the report, such as n8n's own
+        # Confluence block. Its key or the block still says where it goes (ADR 0061, section 4).
+        systems = dict.fromkeys(
+            [*(name for name in named if name is not None), *systems_keyed(document)]
+        )
         repositories = dict.fromkeys(
             p.value.casefold() for p in places_named(report.touches) if p.kind == "repository"
         )
@@ -1568,6 +1599,78 @@ async def counted_before(conn: Connection, deploy: Deploy) -> Deploy | None:
         )
     ).fetchone()
     return None if row is None else _deploy(row)
+
+
+def approved_and_live(deploy: Deploy) -> bool:
+    """Every Approver the deploy was sent to said yes, and it went live (ADR 0074, section 1). A
+    carried record keeps its source's approval, and nobody approved what it changed, so it is
+    never one."""
+    return (
+        deploy.state == "on"
+        and deploy.approval == "asked"
+        and len(deploy.approvers) >= (deploy.needs or 1)
+    )
+
+
+async def last_approved(conn: Connection, use_case_id: str) -> Deploy | None:
+    """The deploy of the workflow's last approved version: of those an Approver approved and that
+    went live, the one whose last yes came latest, never the highest version number."""
+    return next(iter(await _approved_deploys(conn, use_case_id)), None)
+
+
+async def _approved_deploys(conn: Connection, use_case_id: str) -> list[Deploy]:
+    """Each deploy of the workflow an Approver approved and that went live, the latest yes first.
+    A record from before Deploy to live keeps no time for its yes, so its version's time stands
+    in."""
+    rows = await (
+        await conn.execute(
+            "SELECT d.* FROM builder.deploys d LEFT JOIN LATERAL ("
+            " SELECT max(s.at) AS at FROM builder.deploy_steps s"
+            " WHERE s.deploy_id = d.deploy_id AND s.state = 'approved') yes ON true"
+            " WHERE d.use_case_id = %s AND d.state = 'on'"
+            " ORDER BY coalesce(yes.at, d.pressed_at) DESC, d.pressed_at DESC, d.deploy_id DESC",
+            (use_case_id,),
+        )
+    ).fetchall()
+    return [d for d in map(_deploy, rows) if approved_and_live(d)]
+
+
+async def version_approved(conn: Connection, use_case_id: str, version: int) -> Deploy | None:
+    """The newest deploy an Approver approved that put this version live, or None when nobody
+    approved it."""
+    return next(
+        (d for d in await _approved_deploys(conn, use_case_id) if d.version == version), None
+    )
+
+
+async def never_approved(
+    conn: Connection, use_case_id: str, after: int, in_use: int
+) -> tuple[int, ...]:
+    """Each version after `after`, up to the version in use, that went live with no Approver's
+    yes (ADR 0074, section 1). The version in use counts also when no record says how it did."""
+    rows = await (
+        await conn.execute(
+            "SELECT DISTINCT version FROM builder.deploys WHERE use_case_id = %s"
+            " AND state IN ('on', 'carried') AND version > %s AND version <= %s",
+            (use_case_id, after, in_use),
+        )
+    ).fetchall()
+    live = {row["version"] for row in rows} | ({in_use} if in_use > after else set[int]())
+    approved = {d.version for d in await _approved_deploys(conn, use_case_id)}
+    return tuple(sorted(live - approved))
+
+
+async def last_yes_at(conn: Connection, deploy_id: str) -> datetime | None:
+    """When the last Approver said yes to the deploy. None when only a migration wrote the step,
+    with a time that isn't the yes's."""
+    row = await (
+        await conn.execute(
+            "SELECT max(at) AS at FROM builder.deploy_steps"
+            " WHERE deploy_id = %s AND state = 'approved' AND migration IS NULL",
+            (deploy_id,),
+        )
+    ).fetchone()
+    return None if row is None else row["at"]
 
 
 _LIVE: Final = """
@@ -2010,6 +2113,16 @@ def tell_connectors(described: Described | None, savers: Mapping[str, UserId]) -
     return frozenset(found | {savers[p.system] for p in nones if p.system in savers})
 
 
+def tell_mark(place: SystemPlace) -> str | None:
+    """The flow a Tell's place goes by, or TELL_NONE when it goes by none. None when the record
+    names a place that is no flow, as one from before ADR 0063 may."""
+    if (named := flow_of(place)) is not None:
+        return named
+    if place.first is not None:
+        return place.first.mark
+    return TELL_NONE if place.address == TELL_NONE else None
+
+
 def tell_words(place: SystemPlace) -> str:
     """A Tell's place in words, by the flow it goes by, never by its mark or an address."""
     end = place.end if flow_of(place) is not None else None
@@ -2222,6 +2335,7 @@ async def _insert(
     described: Described,
     live_lines: Sequence[LiveLine] | None,
     needs: Needs,
+    before: Deploy | None,
 ) -> None:
     off = needs.off
     state: DeployState = (
@@ -2235,8 +2349,9 @@ async def _insert(
         "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, revision,"
         " digest, state, pressed_by, pressed_at, approval, approval_off_by,"
         " approval_off_at, systems, writes, asks, next_at, live_lines, needs, choice, level,"
-        " reasons)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        " reasons, last_approved, last_approved_kept)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+        " %s, true)",
         (
             deploy_id,
             pressing.use_case_id,
@@ -2258,6 +2373,7 @@ async def _insert(
             needs.choice,
             needs.risk.level,
             json(reasons_json(needs.risk.reasons)),
+            None if before is None else before.deploy_id,
         ),
     )
     await _log(uow.conn, deploy_id, "pressed", person.user_id, uow.now)
@@ -2508,6 +2624,7 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
             row["level"],
             tuple(Reason(r["because"], r["about"]) for r in row["reasons"] or ()),
         ),
+        last_approved=row["last_approved"] if row["last_approved_kept"] else NOT_RECORDED,
     )
 
 

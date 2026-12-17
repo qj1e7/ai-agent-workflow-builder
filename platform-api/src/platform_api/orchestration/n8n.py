@@ -469,6 +469,7 @@ PLATFORM_API_SCOPES = (
     "user:delete",
     "credential:create",
     "credential:read",
+    "credential:update",
     "credential:delete",
     "credential:list",
 )
@@ -481,7 +482,9 @@ execution, once it kept n8n's record of it, so n8n has no Retry to press (ADR 00
 2026, B1). The user scopes make and
 end people's accounts in the sandbox n8n (ADR 0058, point 7). The credential scopes make the
 platform's own keys, test them, and remove every key the platform did not make (ADR 0045). A key
-is never changed or moved: one that must change is deleted and made anew."""
+is never changed or moved: one that must change is deleted and made anew. The one exception is a
+key that holds only a lent token, which `replace_lent_token` alone changes (ADR 0071). n8n can't
+limit credential:update to such keys."""
 KEY_LIFETIME = timedelta(days=3)
 """A key that leaks stops working within days. When n8n refuses it, the platform makes another."""
 STALE_KEY_AGE = timedelta(days=1)
@@ -607,6 +610,32 @@ class N8nCredential:
 
 
 @dataclass(frozen=True)
+class LentToken:
+    """All n8n gets for a system that signs in (ADR 0071, section 1): an access token that ends
+    within the hour, the one host it may be sent to, and when it ends. It has no place for a
+    refresh token or a secret."""
+
+    access: str = field(repr=False)
+    ends_at: datetime
+    host: str
+
+    @property
+    def data(self) -> dict[str, Any]:
+        """The key's whole data. With no refresh token and no sign-in app, n8n can't ask for a
+        token of its own. Without `n8n_expires_at`, n8n's Confluence block takes a missing page
+        for an ended token."""
+        return {
+            "oauthTokenData": {
+                "access_token": self.access,
+                "token_type": "Bearer",
+                "n8n_expires_at": str(int(self.ends_at.timestamp() * 1000)),
+            },
+            "allowedHttpRequestDomains": "domains",
+            "allowedDomains": self.host,
+        }
+
+
+@dataclass(frozen=True)
 class N8nProject:
     id: str
     type: str
@@ -697,6 +726,11 @@ class NodeRun:
     answer the record keeps."""
     worked: bool = False
     """Whether any of its tries ended well, as a block in a loop may before its last one fails."""
+
+
+NO_REFRESH_TOKEN: Final = "no refresh token is available"
+"""n8n 2.42.6's words when a system answers 401 to a key that holds only a lent token: "OAuth
+access token expired and no refresh token is available"."""
 
 
 def _http_status(code: object) -> str | None:
@@ -1542,6 +1576,14 @@ class N8nApi:
         created = _expect(await self._public("POST", "/credentials", body))
         return _credential(_parse(_CredentialOut, created))
 
+    async def replace_lent_token(self, credential_id: str, lent: LentToken) -> N8nCredential:
+        """Changes a key in place, which only a key that holds a lent token may have (ADR 0071).
+        It sends no type, so n8n refuses it for a key of any other type, whose fields differ. The
+        whole data goes: n8n keeps the old token after a partial change, and still answers 200."""
+        body = {"data": lent.data, "isPartialData": False}
+        changed = _expect(await self._public("PATCH", f"/credentials/{credential_id}", body))
+        return _credential(_parse(_CredentialOut, changed))
+
     async def test_credential(self, credential_id: str) -> tuple[bool, str]:
         """n8n's own connection test of a stored key: whether n8n reached the system with it, and
         what n8n said."""
@@ -1878,7 +1920,22 @@ def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExec
         end,
         own,
         _may_have_read(record, end == "error"),
+        _refused_keys(record) if end == "error" else (),
     )
+
+
+def _refused_keys(record: ExecutionRecord) -> tuple[str, ...]:
+    """The keys of a block whose system refused its key. n8n 2.42.6 then says the sign-in expired,
+    for a missing access too (ADR 0071, What n8n can do), or keeps the 401."""
+    error = record.failed_with or {}
+    said = (error.get("message"), error.get("description"))
+    if _http_status(error.get("httpCode")) != "401" and not any(
+        isinstance(words, str) and NO_REFRESH_TOKEN in words for words in said
+    ):
+        return ()
+    keys = _fields((record.failed_block or {}).get("credentials"))
+    ids = [_fields(key).get("id") for key in keys.values()]
+    return tuple(id_ for id_ in ids if isinstance(id_, str))
 
 
 def _may_have_read(record: ExecutionRecord, in_error: bool) -> bool:

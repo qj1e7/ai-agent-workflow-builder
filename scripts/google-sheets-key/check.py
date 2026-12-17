@@ -1,16 +1,24 @@
-"""Proves, on a real n8n 2.42.6, what ADR 0078 says about a Google service account's key.
+"""Runs n8n's own Google Sheets block with a service account's key, as the platform makes it and
+puts it on the block (ADR 0078, section 2). CI runs it on the n8n image the pack smoke built.
 
-It starts three containers of its own from images already on the machine: n8n and PostgreSQL, and
-google.py in place of Google. n8n sits on a network with no way out. The key is saved, tested and
-swept by platform-api's own code, with the Google Sheets entry the ADR proposes put in the
-catalogue here. At the end it removes each container with this run's label, by id, with its
-volumes, and its network. That counts a container Docker made and couldn't start.
+It starts three containers of its own: our n8n and PostgreSQL, and stand_in.py in place of Google.
+n8n sits on a network with no way out, so nothing here can reach Google. The key is made up, and
+saved, tested, put on and swept by platform-api's own code. The steps that name a key by hand, or
+hold a looser one, are controls: they show what n8n would allow if that code didn't hold it. At
+the end it removes each container with this run's label, by id, with its volumes, and its network.
 
-    cd platform-api && uv run python ../docs/evidence/2026-12-17-google-sheets-key/prove.py
-"""
+    cd platform-api && uv run python ../scripts/google-sheets-key/check.py
+
+N8N_IMAGE names another build of that image.
+
+What a person may paste, what the form asks and which blocks get the key are plain tests:
+tests/test_google_key.py, tests/test_google_sheets.py and tests/invariants/
+test_keys_reach_only_their_system.py. The first run, as the ADR's proof, is in
+docs/evidence/2026-12-17-google-sheets-key/."""
 
 import asyncio
 import json
+import os
 import secrets
 import signal
 import subprocess
@@ -19,6 +27,7 @@ import tempfile
 import time
 import uuid
 from ipaddress import ip_address
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -28,23 +37,25 @@ import psycopg
 from platform_api.auth import DEV_PEOPLE
 from platform_api.db import ROLE_OWNER, ROLES, Database, create_roles_sql
 from platform_api.migrations import upgrade_all
-from platform_api.orchestration import system_catalogue
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n import START_NAME, N8nApi, N8nClient, N8nError
 from platform_api.orchestration.n8n_credentials import PlatformKeys, _vouched
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.platform_addresses import PlatformAddresses
-from platform_api.orchestration.platform_keys import MadeKey, attach_keys
-from platform_api.orchestration.system_catalogue import Fixed, Form, System, form_of, values_of
+from platform_api.orchestration.platform_keys import attach_keys
+from platform_api.orchestration.system_catalogue import CATALOGUE, form_of
 from platform_api.orchestration.system_keys import Saved, SystemKeys
 from platform_api.settings import CONTEXTS, DatabaseUrls, N8nOwner
 from platform_api.shared import Principal
 
 HERE = Path(__file__).resolve().parent
-OUT = HERE / "output"
-POSTGRES = "postgres:17"
-N8N = "n8nio/n8n:2.42.6"
-STAND_IN = "python:3.12-slim"
+N8N = os.environ.get("N8N_IMAGE", "wab/n8n:pack-smoke")
+POSTGRES = "postgres:17@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3"
+PYTHON = os.environ.get(
+    "PYTHON_IMAGE",
+    "python:3.14-slim-bookworm"
+    "@sha256:48b13b003dda20b16f9442b8475aa05fe21bf6579a8c881db92ffb4d8fd20f83",
+)
 GOOGLE = (
     "oauth2.googleapis.com",
     "sheets.googleapis.com",
@@ -66,24 +77,21 @@ def run(*args: str, check: bool = True) -> str:
 
 
 class Told:
-    """Each check with what was seen, printed as it goes and kept in output/."""
+    """Each check with what was seen, printed as it goes."""
 
     def __init__(self) -> None:
-        self.lines: list[dict[str, Any]] = []
+        self.held: list[bool] = []
         self.secrets: list[str] = []
 
     def __call__(self, what: str, holds: bool, seen: object) -> None:
         text = json.dumps(seen, default=str)
         assert not any(s in text for s in self.secrets), "a secret would reach the output"
-        self.lines.append({"check": what, "holds": holds, "seen": json.loads(text)})
-        print(f"{'yes' if holds else 'NO '}  {what}\n       {text[:600]}", flush=True)
+        self.held.append(holds)
+        print(f"{'yes' if holds else 'NO '}  {what}\n       {text[:1500]}", flush=True)
 
-    def save(self) -> bool:
-        OUT.mkdir(exist_ok=True)
-        (OUT / "checks.json").write_text(json.dumps(self.lines, indent=2) + "\n")
-        held = sum(line["holds"] for line in self.lines)
-        print(f"{held} of {len(self.lines)} hold")
-        return held == len(self.lines)
+    def all_hold(self) -> bool:
+        print(f"{sum(self.held)} of {len(self.held)} hold")
+        return all(self.held)
 
 
 class Stack:
@@ -95,24 +103,64 @@ class Stack:
 
     def keys_and_certificate(self) -> str:
         p = self.probe
-        made = ("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2")
-        run(*made, "-subj", "/CN=Made-up CA", "-keyout", f"{p}/ca.key", "-out", f"{p}/ca.pem")
+        made = (
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "2",
+        )
+        run(
+            *made,
+            "-subj",
+            "/CN=Made-up CA",
+            "-keyout",
+            f"{p}/ca.key",
+            "-out",
+            f"{p}/ca.pem",
+        )
         run(
             *("openssl", "req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=google"),
             *("-keyout", f"{p}/google.key", "-out", f"{p}/google.csr"),
         )
         (p / "names").write_text("subjectAltName=" + ",".join(f"DNS:{n}" for n in GOOGLE))
         run(
-            *("openssl", "x509", "-req", "-in", f"{p}/google.csr", "-CA", f"{p}/ca.pem"),
+            *(
+                "openssl",
+                "x509",
+                "-req",
+                "-in",
+                f"{p}/google.csr",
+                "-CA",
+                f"{p}/ca.pem",
+            ),
             *("-CAkey", f"{p}/ca.key", "-CAcreateserial", "-days", "2"),
             *("-extfile", f"{p}/names", "-out", f"{p}/google.pem"),
         )
-        pkey = ("openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048")
+        pkey = (
+            "openssl",
+            "genpkey",
+            "-algorithm",
+            "RSA",
+            "-pkeyopt",
+            "rsa_keygen_bits:2048",
+        )
         key = run(*pkey) + "\n"
         (p / "account.key").write_text(key)
-        run("openssl", "pkey", "-in", f"{p}/account.key", "-pubout", "-out", f"{p}/account.pub")
+        run(
+            "openssl",
+            "pkey",
+            "-in",
+            f"{p}/account.key",
+            "-pubout",
+            "-out",
+            f"{p}/account.pub",
+        )
         (p / "account.key").unlink()
-        (p / "google.py").write_text((HERE / "google.py").read_text())
+        (p / "stand_in.py").write_text((HERE / "stand_in.py").read_text())
         return key
 
     def start(self) -> tuple[str, str, str]:
@@ -120,13 +168,25 @@ class Stack:
         self.network = run("docker", "network", "create", "--internal", self.name)
         alias = [a for n in GOOGLE for a in ("--alias", n)]
         postgres = self._run(
-            *("--env", "POSTGRES_PASSWORD=test", "--publish", "127.0.0.1:0:5432", "--memory"),
+            *(
+                "--env",
+                "POSTGRES_PASSWORD=test",
+                "--publish",
+                "127.0.0.1:0:5432",
+                "--memory",
+            ),
             *("300m", "--tmpfs", "/var/lib/postgresql/data", POSTGRES),
         )
         run("docker", "network", "connect", "--alias", "db", self.network, postgres)
         google = self._run(
             *("--publish", "127.0.0.1:0:5678", "--publish", "127.0.0.1:0:8080"),
-            *("--volume", f"{self.probe}:/probe:ro", STAND_IN, "python", "/probe/google.py"),
+            *(
+                "--volume",
+                f"{self.probe}:/probe:ro",
+                PYTHON,
+                "python",
+                "/probe/stand_in.py",
+            ),
         )
         run("docker", "network", "connect", *alias, self.network, google)
         database = f"postgresql://postgres:test@{self._port(postgres, 5432)}"
@@ -158,14 +218,19 @@ class Stack:
         # Its own memory limit, so a full machine stops this n8n and nobody else's container.
         self.n8n = self._run(
             *("--network", self.network, "--network-alias", "n8n", "--memory", "900m"),
-            *("--oom-score-adj", "900", "--volume", f"{self.probe}/ca.pem:/probe/ca.pem:ro"),
+            *(
+                "--oom-score-adj",
+                "900",
+                "--volume",
+                f"{self.probe}/ca.pem:/probe/ca.pem:ro",
+            ),
             *(*env, N8N),
         )
         doors = (self._port(google, 5678), self._port(google, 8080))
         return f"http://{doors[0]}", database, f"http://{doors[1]}"
 
     def _run(self, *args: str) -> str:
-        return run("docker", "run", "--detach", "--pull", "never", "--label", self.name, *args)
+        return run("docker", "run", "--detach", "--label", self.name, *args)
 
     @staticmethod
     def _port(container: str, port: int) -> str:
@@ -209,21 +274,18 @@ async def platform_database(superuser: str) -> Database:
     return db
 
 
-def as_the_adr_proposes() -> System:
-    """The Google Sheets entry and the two switches of ADR 0078, section 2, put in place here."""
-    blocks = ("n8n-nodes-base.googleSheets",)
-    form = Form("googleApi", Fixed("https://sheets.googleapis.com"), "email")
-    sheets = System("sheets", "Google Sheets", "Google Sheets", blocks, form)
-    system_catalogue.CATALOGUE["sheets"] = sheets  # type: ignore[index]
-    switches = {"inpersonate": False, "httpNode": False}
-    system_catalogue.PLATFORM_SETS.update(switches)  # type: ignore[attr-defined]
-    never = system_catalogue.NEVER_DRAWN | {*switches, "region"}
-    system_catalogue.NEVER_DRAWN = never  # type: ignore[misc]
-    return sheets
-
-
-def node(name: str, kind: str, version: float, parameters: dict[str, Any], key: str | None = None):
-    made: dict[str, Any] = {"id": str(uuid.uuid4()), "name": name, "type": f"n8n-nodes-base.{kind}"}
+def node(
+    name: str,
+    kind: str,
+    version: float,
+    parameters: dict[str, Any],
+    key: str | None = None,
+):
+    made: dict[str, Any] = {
+        "id": str(uuid.uuid4()),
+        "name": name,
+        "type": f"n8n-nodes-base.{kind}",
+    }
     made |= {"typeVersion": version, "position": [0, 0], "parameters": parameters}
     if key is not None:
         made["credentials"] = {"googleApi": {"id": key, "name": "Google Sheets"}}
@@ -247,7 +309,10 @@ def sheet_step(name: str, operation: str, key: str | None, **more: Any) -> dict[
 
 
 def web_step(name: str, url: str, key: str) -> dict[str, Any]:
-    signs_in = {"authentication": "predefinedCredentialType", "nodeCredentialType": "googleApi"}
+    signs_in = {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+    }
     return node(name, "httpRequest", 4.2, {"url": url, **signs_in, "options": {}}, key)
 
 
@@ -267,7 +332,7 @@ def workflow(first: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, An
     chain = [first, *steps]
     links = {
         a["name"]: {"main": [[{"node": b["name"], "type": "main", "index": 0}]]}
-        for a, b in zip(chain, chain[1:], strict=False)
+        for a, b in pairwise(chain)
     }
     return {
         "name": f"Proof {secrets.token_hex(3)}",
@@ -279,7 +344,13 @@ def workflow(first: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, An
 
 class Proof:
     def __init__(self, told: Told, api: N8nApi, log_at: str, db: Database, address: str) -> None:
-        self.told, self.api, self.log_at, self.db, self.address = told, api, log_at, db, address
+        self.told, self.api, self.log_at, self.db, self.address = (
+            told,
+            api,
+            log_at,
+            db,
+            address,
+        )
         self.read = 0
 
     async def google_saw(self) -> list[dict[str, Any]]:
@@ -299,7 +370,11 @@ class Proof:
     async def ended(self, execution: str) -> dict[str, str]:
         for _ in range(240):
             held = await self.api.execution_as_held(execution)
-            if held is not None and held.get("status") not in ("new", "running", "waiting"):
+            if held is not None and held.get("status") not in (
+                "new",
+                "running",
+                "waiting",
+            ):
                 break
             await asyncio.sleep(0.5)
         assert held is not None
@@ -323,7 +398,10 @@ class Proof:
         """Publishes the workflow and starts it from outside, as a live workflow runs."""
         path = f"proof-{secrets.token_hex(4)}"
         settings = {"path": path, "responseMode": "lastNode", "options": {}}
-        first = {**node("Start", "webhook", 2, settings), "webhookId": str(uuid.uuid4())}
+        first = {
+            **node("Start", "webhook", 2, settings),
+            "webhookId": str(uuid.uuid4()),
+        }
         made = await self.api.create(workflow(first, steps))
         await self.api.publish(made.id, made.version_id)
         async with httpx.AsyncClient(timeout=60) as client:
@@ -355,20 +433,31 @@ async def prove(told: Told, stack: Stack, key_text: str) -> None:
         return "2.42.6"
 
     async def resolves(host: str):
-        return frozenset({ip_address("203.0.113.9" if "google" in host else "10.0.0.9")})
+        return frozenset({ip_address("93.184.216.19" if "google" in host else "10.0.0.9")})
 
     people = People(db)
     await people.seed_dev(DEV_PEOPLE)
-    keys = PlatformKeys(db, api, {}, KeyBox(secrets.token_hex(16)), project)
     addresses = PlatformAddresses(frozenset({"platform-api"}), resolve=resolves)
+    # The platform's own tests of other systems' keys go through it. None runs here.
+    outside = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(599)))
+    box = KeyBox(secrets.token_hex(16))
+    keys = PlatformKeys(db, api, {}, box, project, outside=outside, addresses=addresses)
     systems = SystemKeys(db, keys, api, addresses, people, pin)
     admin = Principal(ADMIN.id, ADMIN.roles, ADMIN.display)
-    out = run("docker", "exec", stack.n8n, "wget", "-T", "5", "-qO-", "http://1.1.1.1", check=False)
+    out = run(
+        "docker",
+        "exec",
+        stack.n8n,
+        "wget",
+        "-T",
+        "5",
+        "-qO-",
+        "http://1.1.1.1",
+        check=False,
+    )
     told("n8n has no way out to the internet", out == "", out[:80])
     try:
         await the_form(told, api)
-        sheets = as_the_adr_proposes()
-        await the_platform_s_form(told, api, sheets)
         await a_save(proof, systems, admin, key_text)
         await the_changed_time(proof, keys, home)
         await web_requests(proof, home, key_text)
@@ -376,6 +465,7 @@ async def prove(told: Told, stack: Stack, key_text: str) -> None:
         await acting_as_somebody(proof, home, key_text)
         await the_sweep_still_bites(proof, keys)
     finally:
+        await outside.aclose()
         await api.close()
         await db.close()
         first.close()
@@ -384,25 +474,17 @@ async def prove(told: Told, stack: Stack, key_text: str) -> None:
 async def the_form(told: Told, api: N8nApi) -> None:
     fields = await api.credential_fields("googleApi")
     told(
-        "n8n takes allowed domains for this kind of key, so our code calls it bound to its host",
-        {"allowedHttpRequestDomains", "allowedDomains"} <= fields,
+        "n8n takes every field the platform sets in this kind of key",
+        {"allowedHttpRequestDomains", "allowedDomains", "inpersonate", "httpNode"} <= fields,
         sorted(fields),
     )
-
-
-async def the_platform_s_form(told: Told, api: N8nApi, sheets: System) -> None:
     types = {str(t["name"]): t for t in await api.credential_types()}
-    drawn = form_of(sheets, types)
-    assert drawn is not None
+    drawn = form_of(CATALOGUE["sheets"], types)
     told(
-        "with the two switches kept off, the form asks for the account's email and key alone",
-        [f.name for f in drawn.fields] == ["email", "privateKey"],
-        [{"field": f.name, "label": f.label, "kind": f.kind} for f in drawn.fields],
+        "the form asks for the account's email and key alone",
+        drawn is not None and [f.name for f in drawn.fields] == ["email", "privateKey"],
+        None if drawn is None else [{"field": f.name, "kind": f.kind} for f in drawn.fields],
     )
-    given = {"email": ACCOUNT, "privateKey": "made up"}
-    tried = {"inpersonate": True, "delegatedEmail": SOMEONE, "httpNode": True, "scopes": "x"}
-    said = {n: getattr(values_of(drawn, {**given, n: v}), "words", None) for n, v in tried.items()}
-    told("a request that names a field the form doesn't draw is refused", all(said.values()), said)
 
 
 async def a_save(proof: Proof, systems: SystemKeys, admin: Principal, key_text: str) -> None:
@@ -427,13 +509,6 @@ async def a_save(proof: Proof, systems: SystemKeys, admin: Principal, key_text: 
                 "asked": seen,
             },
         )
-    assert isinstance(saved, Saved)
-    places = await systems.places()
-    proof.told(
-        "the deploy record's place for it names the service account",
-        places["Google Sheets"] == ("https://sheets.googleapis.com", ACCOUNT),
-        places,
-    )
 
 
 async def ours(proof: Proof) -> tuple[dict[str, Any], Any]:
@@ -471,7 +546,11 @@ async def the_changed_time(proof: Proof, keys: PlatformKeys, home: str) -> None:
         proof.told(
             f"the key's changed time did not move after the {what}, so the sweep's rule keeps it",
             held is not None and _vouched(record, held, home),
-            {"made": held.created_at, "changed": held.updated_at, "ours": row["n8n_updated_at"]},
+            {
+                "made": held.created_at,
+                "changed": held.updated_at,
+                "ours": row["n8n_updated_at"],
+            },
         )
     removed = await keys.sweep()
     await keys.check("sheets")
@@ -480,7 +559,11 @@ async def the_changed_time(proof: Proof, keys: PlatformKeys, home: str) -> None:
     proof.told(
         "two sweeps and one more test leave the key as it was made",
         not removed and not again and held.created_at == row["n8n_created_at"],
-        {"removed": len(removed) + len(again), "made": held.created_at, "changed": held.updated_at},
+        {
+            "removed": len(removed) + len(again),
+            "made": held.created_at,
+            "changed": held.updated_at,
+        },
     )
 
 
@@ -498,7 +581,12 @@ async def web_requests(proof: Proof, home: str, key_text: str) -> None:
         "worked" not in ran["Ask elsewhere"] and all(s["carried"] == "no sign-in" for s in seen),
         {"steps": ran, "asked": seen},
     )
-    loose = {"email": ACCOUNT, "privateKey": key_text, "inpersonate": False, "httpNode": True}
+    loose = {
+        "email": ACCOUNT,
+        "privateKey": key_text,
+        "inpersonate": False,
+        "httpNode": True,
+    }
     loose["scopes"] = "https://www.googleapis.com/auth/drive"
     other = await proof.api.create_credential("loose-key", "Loose", "googleApi", loose, home)
     ran = await proof.by_hand([web_step(n, u, other.id) for n, u in urls.items()])
@@ -512,21 +600,6 @@ async def web_requests(proof: Proof, home: str, key_text: str) -> None:
         {"steps": ran, "asked": seen},
     )
     await proof.api.delete_credential(other.id)
-
-
-async def can_name_the_key(api: N8nApi) -> list[str]:
-    """Every block type this n8n serves that can name a googleApi key, from its own block list: a
-    type that lists the key, or one that lets a person pick any kind, as HTTP Request does."""
-    await api.credential_types()  # signs in
-    served = (await api._http.get("/types/nodes.json")).raise_for_status().json()
-    return sorted(
-        {
-            t["name"]
-            for t in served
-            if any(c["name"] == "googleApi" for c in t.get("credentials") or [])
-            or any(p.get("type") == "credentialsSelect" for p in t.get("properties") or [])
-        }
-    )
 
 
 def holding(document: dict[str, Any]) -> dict[str, bool]:
@@ -548,51 +621,32 @@ async def other_google_blocks(proof: Proof, keys: PlatformKeys) -> None:
         and any("bigquery" in x for s in seen for x in s.get("scopes", [])),
         {"steps": ran, "asked": seen},
     )
-    made = (await keys.made())[row["id"]]
-    tool = {**named[0], "name": "A sheet tool", "type": "n8n-nodes-base.googleSheetsTool"}
-    steps = {"nodes": [*named, tool]}
-    attached = attach_keys(steps, {row["id"]: made})
+    tool = {
+        **named[0],
+        "name": "A sheet tool",
+        "type": "n8n-nodes-base.googleSheetsTool",
+    }
+    drafted = {
+        **named[0],
+        "credentials": {"googleSheetsOAuth2Api": {"id": "x", "name": "x"}},
+    }
+    drafted["parameters"] = {**drafted["parameters"], "authentication": "oAuth2"}
+    laid = attach_keys({"nodes": [drafted, *named[1:], tool]}, await keys.made())
     proof.told(
-        "today's rule gives a key bound to its host to every block, n8n's other Google ones too",
-        made.bound and all("credentials" in n for n in attached["nodes"]),
-        {"bound": made.bound, "holds the key": holding(attached)},
+        "the platform puts the key on the Google Sheets block alone, drafted as a Google sign-in",
+        [n for n, held in holding(laid).items() if held] == ["Read the sheet"],
+        {"holds the key": holding(laid)},
     )
-    own_block_alone = MadeKey(made.kind, made.name, made.blocks, bound=False)
-    attached = attach_keys(steps, {row["id"]: own_block_alone})
-    proof.told(
-        "the ADR's rule puts the key on the Google Sheets block alone",
-        [n for n, held in holding(attached).items() if held] == ["Read the sheet"],
-        {"holds the key": holding(attached)},
-    )
-    types = await can_name_the_key(proof.api)
-    one_each = {"nodes": [{**named[0], "name": t, "type": t} for t in types]}
-    today, proposed = (
-        [n for n, held in holding(attach_keys(one_each, {row["id"]: key})).items() if held]
-        for key in (made, own_block_alone)
-    )
-    proof.told(
-        "of every block type in n8n's own list that can name the key, the ADR's rule gives it to "
-        "the Google Sheets block alone",
-        {n["type"] for n in steps["nodes"]} <= set(types)
-        and today == types
-        and proposed == ["n8n-nodes-base.googleSheets"],
-        {"types": len(types), "today": today, "with the ADR's rule": proposed},
-    )
-    ran = await proof.by_hand(attached["nodes"][:-1])
+    ran = await proof.by_hand(laid["nodes"][:-1])
     seen = await proof.google_saw()
     asked = {s["host"] for s in seen if s["carried"] != "no sign-in"}
     scopes = {x for s in seen for x in s.get("scopes", [])}
     proof.told(
-        "run as the ADR's rule attaches it, the key reaches the sheet and nothing else",
-        asked == {"sheets.googleapis.com"} and not any("bigquery" in x for x in scopes),
+        "run as the platform lays it out, the key reads the sheet and reaches nothing else",
+        ran["Read the sheet"] == "worked"
+        and asked == {"sheets.googleapis.com"}
+        and not any("bigquery" in x for x in scopes),
         {"steps": ran, "asked": seen},
-    )
-    signs_in = {**named[0], "credentials": {"googleSheetsOAuth2Api": {"id": "x", "name": "x"}}}
-    bare = attach_keys({"nodes": [signs_in]}, {row["id"]: made})["nodes"][0]
-    proof.told(
-        "today's rule leaves a Sheets block drafted with a Google sign-in without a key",
-        "credentials" not in bare,
-        {"credentials": bare.get("credentials"), "asks for": bare["parameters"]["authentication"]},
     )
 
 
@@ -600,7 +654,10 @@ async def acting_as_somebody(proof: Proof, home: str, key_text: str) -> None:
     base = {"email": ACCOUNT, "privateKey": key_text, "httpNode": False}
     tries = {
         "the switch on": {"inpersonate": True, "delegatedEmail": SOMEONE},
-        "the switch off, a name still given": {"inpersonate": False, "delegatedEmail": SOMEONE},
+        "the switch off, a name still given": {
+            "inpersonate": False,
+            "delegatedEmail": SOMEONE,
+        },
         "as the platform makes it": {"inpersonate": False},
     }
     for how, more in tries.items():
@@ -609,7 +666,11 @@ async def acting_as_somebody(proof: Proof, home: str, key_text: str) -> None:
                 "acting-key", "Acting", "googleApi", {**base, **more}, home
             )
         except N8nError as error:
-            proof.told(f"acting as somebody, {how}: n8n refuses the key", True, str(error)[:200])
+            proof.told(
+                f"acting as somebody, {how}: n8n refuses the key",
+                True,
+                str(error)[:200],
+            )
             continue
         ran = await proof.by_hand([sheet_step("Read the sheet", "read", key.id, options={})])
         seen = [s["acts as"] for s in await proof.google_saw() if "acts as" in s]
@@ -626,7 +687,10 @@ async def the_sweep_still_bites(proof: Proof, keys: PlatformKeys) -> None:
     """A control: the checks above would have seen a changed time move."""
     row, held = await ours(proof)
     await asyncio.sleep(1)
-    changed = {"data": {"inpersonate": True, "delegatedEmail": SOMEONE}, "isPartialData": True}
+    changed = {
+        "data": {"inpersonate": True, "delegatedEmail": SOMEONE},
+        "isPartialData": True,
+    }
     api = N8nApi(proof.address, proof.api._owner, scopes=("credential:update", "credential:read"))
     answered = await api._public("PATCH", f"/credentials/{row['id']}", changed)
     _, after = await ours(proof)
@@ -647,7 +711,9 @@ async def the_sweep_still_bites(proof: Proof, keys: PlatformKeys) -> None:
     ran = await proof.by_hand([sheet_step("Read the sheet", "read", row["id"], options={})])
     acts = {s["acts as"] for s in await proof.google_saw() if "acts as" in s}
     proof.told(
-        "the key made anew acts as the account again", acts == {ACCOUNT}, [ran, sorted(acts)]
+        "the key made anew acts as the account again",
+        acts == {ACCOUNT},
+        [ran, sorted(acts)],
     )
 
 
@@ -662,7 +728,7 @@ def main() -> int:
             asyncio.run(prove(told, stack, key_text))
         finally:
             stack.remove()
-    return 0 if told.save() else 1
+    return 0 if told.all_hold() else 1
 
 
 if __name__ == "__main__":

@@ -276,11 +276,14 @@ N8N_TESTS_WELL: Final[frozenset[SystemId]] = frozenset(
         "sentry",
         "postgres",
         "github",
+        "sheets",
     }
 )
 """The systems whose test in n8n 2.42.6 fails for any key the system refuses, read in n8n's own
-code in the review of #572. Slack's fails on one error code of four, Datadog's never uses the
-APP Key, and Linear's passes on every error but one, so those three are ours."""
+code in the review of #572, and for Google Sheets with its form (ADR 0078): its test signs a
+request with the key and passes only when Google gives a token. Slack's fails on one error code of
+four, Datadog's never uses the APP Key, and Linear's passes on every error but one, so those three
+are ours."""
 
 
 @dataclass

@@ -336,12 +336,12 @@ async def run_own_test(
                     return said
                 account = said.account or account
     except (TimeoutError, httpx.HTTPError, httpx.InvalidURL) as error:
-        words = CERTIFICATE if _untrusted(error) else NO_ANSWER
+        words = CERTIFICATE if untrusted(error) else NO_ANSWER
         return TryLater(words.format(name=name))
     return Passed(test.worked, account)
 
 
-def _untrusted(error: BaseException | None) -> bool:
+def untrusted(error: BaseException | None) -> bool:
     """The server's certificate is why nothing answered."""
     while error is not None:
         if isinstance(error, ssl.SSLCertVerificationError):
@@ -370,7 +370,7 @@ async def _asked(
             request = client.build_request("POST", url, headers=headers, json=body)
     answer = await client.send(request, stream=True, follow_redirects=False)
     try:
-        said = await _json(answer)
+        said = await json_of(answer)
     finally:
         await answer.aclose()
     for documented in read.answers:
@@ -390,7 +390,7 @@ async def _asked(
     return TryLater(UNCLEAR.format(name=name, address=address))
 
 
-async def _json(answer: httpx.Response) -> object:
+async def json_of(answer: httpx.Response) -> object:
     """The answer's JSON, or None when it holds none, is packed, or is longer than any a row
     names."""
     if answer.headers.get("Content-Encoding", "identity").lower() != "identity":

@@ -475,8 +475,14 @@ function confirmationLine(item: ConfirmationItem): NeedLine {
   return line('wait', 'A new AI model address', 'waits to be confirmed')
 }
 
+/** When a key that still works ends. A day that passed is only what was said of it, so it never reads as expired. */
+export const keyEndWords = (expiresAt: string, now: Date): string => {
+  const day = onDay(expiresAt, now)
+  return day !== 'today' && new Date(expiresAt) < now ? `end date was ${day}` : `expires ${day}`
+}
+
 function connectionLine(item: ConnectionItem, now: Date): NeedLine {
-  if (item.state === 'working' && item.expires_at) return line('wait', `${item.name} key`, `expires ${onDay(item.expires_at, now)}`)
+  if (item.state === 'working' && item.expires_at) return line('wait', `${item.name} key`, keyEndWords(item.expires_at, now))
   return line(item.state === 'working' ? 'wait' : 'err', item.name, CONNECTION_STATE[item.state])
 }
 

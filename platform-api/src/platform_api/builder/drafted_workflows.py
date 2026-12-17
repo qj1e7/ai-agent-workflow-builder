@@ -45,6 +45,17 @@ from platform_api.builder.checks_before_deploy import (
     refusal,
     version_checks,
 )
+from platform_api.builder.deploy_compared import (
+    SAME_VERSION,
+    ApprovedVersion,
+    BackTo,
+    Since,
+    compared_view,
+    differs,
+    edits_between,
+    systems_since,
+    version_document,
+)
 from platform_api.builder.deploy_decision import DeployAsked, with_card
 from platform_api.builder.deploys import (
     AGAIN,
@@ -58,8 +69,11 @@ from platform_api.builder.deploys import (
     Pressing,
     Renewal,
     Stop,
+    last_yes_at,
+    never_approved,
     never_live,
     tell_said,
+    version_approved,
     write_words,
 )
 from platform_api.builder.drafted_in_n8n import (
@@ -68,6 +82,7 @@ from platform_api.builder.drafted_in_n8n import (
     not_kept,
     read_back,
     read_back_any,
+    sign_ins_not_kept,
     zone_not_kept,
 )
 from platform_api.builder.drafted_sandbox import (
@@ -104,6 +119,7 @@ from platform_api.builder.drafted_views import (
     AfterYesView,
     AgainEvidenceView,
     ChangeEvidenceView,
+    ComparedView,
     DeployApprovalFacts,
     DeployApprovalView,
     DeployDecisionIn,
@@ -142,6 +158,13 @@ from platform_api.builder.place_links import (
     ours_first,
 )
 from platform_api.builder.planning import MODEL_REFUSED, REFUSED_REASONS
+from platform_api.builder.risk_since import (
+    KeySaves,
+    SystemsThen,
+    comparison,
+    read_version,
+    risk_since,
+)
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import (
     NO_SIMULATION,
@@ -193,6 +216,7 @@ from platform_api.orchestration import (
     DECLINE_REASONS,
     GITHUB_RELEASES,
     KEY_SHAPE,
+    NOT_RECORDED,
     SANDBOX_NOT_MADE,
     TYPE_OF,
     Approved,
@@ -230,6 +254,7 @@ from platform_api.orchestration import (
     SandboxDown,
     SandboxEditing,
     SandboxRefused,
+    Save,
     SavedDraft,
     SetUpDecided,
     SetUpFinished,
@@ -345,7 +370,8 @@ def nothing_kept(copy: Mapping[str, Any], kept: Mapping[str, Any], team_zone: st
     """Why Done kept nothing of a copy that runs as `kept` does: nothing changed, or only what the
     platform doesn't keep, named (I28)."""
     unkept = not_kept(copy, kept, team_zone)
-    return NOTHING_CHANGED if unkept is None else f"{NOTHING_TO_SAVE} {unkept}"
+    said = [*([] if unkept is None else [unkept]), *sign_ins_not_kept(copy, kept)]
+    return " ".join([NOTHING_TO_SAVE, *said]) if said else NOTHING_CHANGED
 
 
 FROM_NOTHING: Final = WorkflowPlan(
@@ -747,6 +773,11 @@ class SideApproval:
     simulation: SimulationView | None = None
     """A Planner layout's try on practice systems, by the version's digest, as a drafted
     workflow's page shows its own (I2). None for a side with its own evidence."""
+    in_use: int | None = None
+    """The version in use it goes live in place of, or again as. None for a draft, which has
+    none."""
+    back_to: int | None = None
+    """The earlier version a roll back goes to. None for anything else."""
     owner: UserId | None = None
     """Whose draft it is, for the line its card says to a person who can't decide it: a Planner
     layout's owner. None for a side that isn't a draft, whose page keeps the gate's words."""
@@ -772,6 +803,12 @@ _SUBJECT_QUERIES: Final[tuple[tuple[DeployKind, str], ...]] = (
     ),
 )
 """Where each kind of deploy approval's subject is kept, with whose it is."""
+
+
+class KeyHistory(Protocol):
+    async def saves(self, since: datetime) -> Sequence[Save]:
+        """Each save of a connection since then, from the settings history."""
+        ...
 
 
 class ApprovalSide(Protocol):
@@ -851,6 +888,7 @@ class DraftedWorkflows:
         self._sides: list[ApprovalSide] = []
         self._deploys: Deploys | None = None
         self._refinements: RefineSide | None = None
+        self._key_history: KeyHistory | None = None
         self._copies = SandboxCopies(db, sandbox)
         self._copies.serve(self._sandbox_refused)
 
@@ -864,6 +902,10 @@ class DraftedWorkflows:
         are built."""
         self._deploys = deploys
         deploys.serve(self)
+
+    def serve_key_history(self, history: KeyHistory) -> None:
+        """Without one, the decision card says it can't tell if a key is the same."""
+        self._key_history = history
 
     def serve_side(self, side: ApprovalSide) -> None:
         """A fix's or a change's side, bound once both are built."""
@@ -1682,7 +1724,7 @@ class DraftedWorkflows:
                     plan,
                     sources,
                     opened.catalogue,
-                    (*read.notes, *zone),
+                    (*read.notes, *zone, *sign_ins_not_kept(back, laid.document)),
                 ),
                 laid,
                 uow.now,
@@ -1999,6 +2041,9 @@ class DraftedWorkflows:
         described = None if deploy is None else deploy.described
         renewals: Mapping[str, Renewal] = {} if deploys is None else await deploys.renewals()
         when = ON_EACH_RUN if shown.document is None else version_asks_when(shown.document)
+        compared, since = (
+            (None, None) if deploy is None else await self._compared(deploy, shown, state)
+        )
         facts = DeployApprovalFacts(
             approval_id=state.request.id,
             drafted_id=state.request.drafted_id,
@@ -2019,6 +2064,7 @@ class DraftedWorkflows:
             fix=shown.fix,
             change=shown.change,
             again=shown.again,
+            compared=compared,
             simulation=shown.simulation,
             approvers=None if shown.document is None else asked_approvers(shown.document),
             asks_on_each_run=shown.document is None or asks_on_each_run(shown.document),
@@ -2026,7 +2072,111 @@ class DraftedWorkflows:
             asks_note=when.note,
         )
         owners = await self.makers([shown.use_case_id])
-        return await self._with_card(facts, state, owners.get(shown.use_case_id), viewer)
+        return await self._with_card(facts, state, owners.get(shown.use_case_id), viewer, since)
+
+    async def _compared(
+        self, deploy: Deploy, shown: SideApproval, state: SetUpState
+    ) -> tuple[ComparedView, Since] | tuple[None, None]:
+        """What the page and the card compare the version with. None for a request from before the
+        platform kept the last approved version, which draws as it did."""
+        assert self._deploys is not None
+        kept = deploy.last_approved
+        if kept is NOT_RECORDED or shown.in_use is None or shown.document is None:
+            return None, None
+        before = None if kept is None else await self._deploys.get(kept)
+        if before is not None and before.version is None:
+            before = None
+        use_case_id, in_use, document = shown.use_case_id, shown.in_use, shown.document
+        approved = edits = then = None
+        async with self._db.connection("builder") as conn:
+            if before is not None:
+                approved = await self._approved_version(conn, before)
+                then = await version_document(conn, use_case_id, approved.version)
+                edits = edits_between(then, document)
+            if shown.again is not None:
+                changes, count = [SAME_VERSION], 0
+            else:
+                found = edits_between(await version_document(conn, use_case_id, in_use), document)
+                changes, count = differs(in_use, found), None if found is None else len(found)
+            no_approver = await never_approved(
+                conn, use_case_id, 0 if approved is None else approved.version, in_use
+            )
+            back_to = None
+            if shown.back_to is not None:
+                was = await version_approved(conn, use_case_id, shown.back_to)
+                back_to = BackTo(
+                    shown.back_to,
+                    None if was is None else await self._approved_version(conn, was),
+                )
+        since = Since(approved, edits, in_use, count, no_approver, back_to)
+        if before is not None:
+            since = await self._with_places(since, deploy, before, shown, state, then)
+        view = compared_view(
+            in_use,
+            changes,
+            before,
+            () if approved is None else approved.by,
+            None if approved is None else approved.at,
+            ZoneInfo(self._zone),
+        )
+        return view, since
+
+    async def _with_places(
+        self,
+        since: Since,
+        deploy: Deploy,
+        before: Deploy,
+        shown: SideApproval,
+        state: SetUpState,
+        document: Mapping[str, Any] | None,
+    ) -> Since:
+        """With where each system was in the last approved version, whose deploy is `before` and
+        which is `document`, and what each risk was then."""
+        assert self._deploys is not None and shown.document is not None
+        places = SystemsThen(
+            before.described, deploy.described, await self._keys_since(before, state)
+        )
+        used = () if deploy.described is None else deploy.described.systems
+        since = replace(
+            since,
+            systems=systems_since(before.described, deploy.described, self._practice_jira),
+            same_places=deploy.described is not None
+            and all(places.of(place.system) == ([], []) for place in used),
+        )
+        if since.edits is None or document is None:
+            return since
+        old = view_of(await self._deploys.report_of(document), shown.use_case_id, shown.name)
+        compared = comparison(
+            read_version(document, old.touches, before.described),
+            read_version(shown.document, shown.report.touches, deploy.described),
+            places,
+            before,
+        )
+        reasons = () if deploy.risk is None else deploy.risk.reasons
+        notes = [flag for flag in shown.report.flags if flag.clears == "note"]
+        return replace(since, risk=risk_since(compared, document, old.flags, reasons, notes))
+
+    async def _keys_since(self, before: Deploy, state: SetUpState) -> KeySaves | None:
+        """Each key saved since the last approved version was pressed, up to the last answer once
+        the request is decided."""
+        if self._key_history is None or self._deploys is None:
+            return None
+        saves = KeySaves(
+            await self._key_history.saves(before.pressed_at),
+            await self._deploys.settings_only(),
+            await self._deploys.without_key(),
+        )
+        over = isinstance(state.status, Approved | Declined) and state.decisions
+        return saves.until(state.decisions[-1].at if over else None)
+
+    async def _approved_version(self, conn: Connection, deploy: Deploy) -> ApprovedVersion:
+        assert deploy.version is not None
+        names = await self._approvals.names(deploy.approvers)
+        return ApprovedVersion(
+            deploy.version,
+            tuple(names[a] for a in deploy.approvers),
+            await last_yes_at(conn, deploy.deploy_id),
+        )
 
     async def _why_not(
         self,
@@ -2052,6 +2202,7 @@ class DraftedWorkflows:
         state: SetUpState,
         owner: UserId | None,
         viewer: Principal | None,
+        since: Since | None = None,
     ) -> DeployApprovalView:
         """The decision card beside its facts (ADR 0075), with everyone on it by name."""
         request = state.request
@@ -2074,6 +2225,7 @@ class DraftedWorkflows:
                 if isinstance(state.status, Invalid)
                 else None,
                 kept=viewer is None,
+                since=since,
             ),
         )
 

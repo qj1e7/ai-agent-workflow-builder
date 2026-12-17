@@ -629,6 +629,17 @@ class FakeN8n:
             case "GET", ["credentials", key] if key in self.credentials:
                 return httpx.Response(200, json=self._credential_out(self.credentials[key]))
             case "PATCH", ["credentials", key] if key in self.credentials:
+                asked_with = request.headers.get("X-N8N-API-KEY", "")
+                if "credential:update" not in self.scopes.get(asked_with, {"credential:update"}):
+                    return httpx.Response(403, json={"message": "Forbidden"})
+                known = {t["name"]: t["_sendable"] for t in self.credential_types}
+                sendable = known.get(self.credentials[key]["type"])
+                if sendable is not None and (more := set(body["data"]) - set(sendable)):
+                    # Seen on n8n 2.42.6 on 17 Dec 2026: the data is held to the key's own type.
+                    message = f'data is not allowed to have the additional property "{min(more)}"'
+                    return httpx.Response(400, json={"message": message})
+                if body.get("isPartialData"):
+                    raise AssertionError("n8n keeps the old token after a partial change")
                 self.credentials[key]["data"] = dict(body["data"])
                 self.credentials[key]["updatedAt"] = self._now()
                 return httpx.Response(200, json=self._credential_out(self.credentials[key]))

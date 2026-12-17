@@ -66,6 +66,7 @@ NAMES: Mapping[str, str] = {
     "api.pagerduty.com": "93.184.216.13",
     "api.datadoghq.eu": "93.184.216.17",
     "api.linear.app": "93.184.216.18",
+    "sheets.googleapis.com": "93.184.216.19",
     "gitlab.example.test": "93.184.216.14",
     "db.devnet.example": "10.20.0.8",
     "git.devnet.example": "10.20.0.5",
@@ -309,6 +310,13 @@ async def test_the_systems_port_names_who_last_saved_each_key(sk: Lab):
     assert await held.key_savers() == {"Zendesk": "alice"}
     await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="bob")
     assert await held.key_savers() == {"Zendesk": "bob"}
+
+
+async def test_the_systems_port_says_github_has_no_key_only_while_none_is_added(sk: Lab):
+    held = SystemsHeld(sk.systems, {})
+    assert await held.without_key() == {"GitHub"}
+    await sk.put("github", {"server": "https://api.github.com", "accessToken": "gh" + "-made-up"})
+    assert await held.without_key() == frozenset(), "its key may name no account"
 
 
 async def test_the_systems_port_names_each_key_only_the_platform_s_settings_hold(sk: Lab):
@@ -574,7 +582,7 @@ async def test_sign_in_systems_need_setup_and_draw_no_form(sk: Lab):
     assert (form.status_code, form.json()["detail"]) == (409, why)
     assert (put.status_code, put.json()["detail"]) == (422, why)
     needs = {o["system"]: o["needs_setup"] for o in listed["offered"] if o["needs_setup"]}
-    assert set(needs) == {"teams", "outlook", "sheets", "salesforce"}
+    assert set(needs) == {"teams", "outlook", "salesforce"}
     assert [o["system"] for o in listed["offered"]] == list(CATALOGUE), "in the sketch's order"
 
 
@@ -662,7 +670,7 @@ async def test_a_required_field_left_empty_or_one_n8n_doesn_t_name_is_refused(sk
 
     assert (empty.status_code, empty.json()["detail"]) == (422, "Fill in Email first.")
     assert unknown.status_code == 422
-    assert unknown.json()["detail"] == "n8n names no field allowedDomains for Slack."
+    assert unknown.json()["detail"] == "The form for Slack doesn’t ask for a field you sent."
 
 
 async def test_a_subdomain_holds_one_label_so_the_key_can_t_be_sent_elsewhere(sk: Lab):

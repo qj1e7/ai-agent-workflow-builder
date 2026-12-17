@@ -48,6 +48,7 @@ class Copies:
 
     postgres: PostgresUrls
     n8n: FakeN8n = field(default_factory=FakeN8n)
+    outside: Outside = field(default_factory=Outside)
     opened: list[tuple[Database, PlatformKeys]] = field(
         default_factory=list[tuple[Database, PlatformKeys]]
     )
@@ -70,7 +71,7 @@ class Copies:
             given or {},
             KeyBox("a-test-sealing-secret"),
             home,
-            outside=Outside().client(),
+            outside=self.outside.client(),
             addresses=ADDRESSES,
         )
         self.opened.append((db, keys))

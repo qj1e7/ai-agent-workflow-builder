@@ -844,7 +844,8 @@ async def test_a_fix_of_a_workflow_whose_write_waits_for_two_approvers_goes_live
     )
     said = card_lines(page, "changed")
     assert said[0] == "A fix for a run that stopped."
-    assert set(page["fix"]["changes"]) <= set(said)
+    listed = " ".join(page["compared"]["changes"])
+    assert all(changed in listed for changed in page["fix"]["changes"])
     assert line_text(page["card"]["title"]).startswith("Deploy to live: a fix for ")
     assert (await fix_lab.decide(pressed.json()["approval_id"], "bob")).status_code == 201
 
@@ -1183,6 +1184,8 @@ async def test_a_hand_back_asks_for_the_setting_a_fix_may_not_change(fix_lab: Fi
     assert page["fix"]["changes"] == [
         f"Changed “{READ}”: place from “langchain-ai/langgraph” to “langchain-ai/langgraph-py”."
     ]
+    assert page["compared"]["in_use"] == 1
+    assert page["compared"]["changes"] == page["fix"]["changes"]
 
     assert page["fix"]["read_list"] == (
         "Once it is deployed to live, “langchain-ai/langgraph-py” joins the team’s list of "

@@ -661,6 +661,7 @@ async def system_keys_of(
         named_in_settings=frozenset[SystemId](
             () if settings.confluence.base_url is None else ("confluence",)
         ),
+        time_zone=settings.team_time_zone,
     )
 
 
@@ -691,9 +692,13 @@ class SystemsHeld:
         return await self.keys.connectors()
 
     async def settings_only(self) -> frozenset[str]:
-        """A System key is never one: its save or the key sweep notes a new one. GitHub with no
-        System key is read with no key at all."""
-        return frozenset(self.settings_hold) - (await self.keys.places()).keys() - {"GitHub"}
+        """A System key is never one: its save or the key sweep notes a new one."""
+        added = (await self.keys.places()).keys()
+        return frozenset(self.settings_hold) - added - {"GitHub"}
+
+    async def without_key(self) -> frozenset[str]:
+        """GitHub with no System key is read as anyone can read it (`deploy_systems`)."""
+        return frozenset({"GitHub"}) - (await self.keys.places()).keys()
 
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
@@ -753,6 +758,9 @@ class WithTell:
         only = await self.systems.settings_only()
         tell = await self._tell()
         return only | set(TELL_SYSTEMS) if tell is not None and tell.from_settings else only
+
+    async def without_key(self) -> frozenset[str]:
+        return await self.systems.without_key()
 
 
 class NoN8nReads:
@@ -956,7 +964,9 @@ def confluence_entry(settings: Settings, confluence: ConfluenceChecker | None) -
         "confluence",
         "Confluence",
         system_identity("confluence", confluence, without_key, None),
-        Checked(confluence_probe(confluence, key_hint(given.token), key_hint)),
+        Checked(
+            confluence_probe(confluence, key_hint(given.token), key_hint, settings.team_time_zone)
+        ),
         known_as={NO_CONFLUENCE: unset},
     )
 
@@ -1295,6 +1305,7 @@ async def build(settings: Settings) -> Services:
         nudge=orchestrator.nudge,
         pinned=facts,
         stop_cards=stop_cards,
+        refusals=keys,
     )
     orchestrator.serve_retries(node_calls)
     sandbox_lists = sandbox_lists_for(catalog, simulation_client, editing)
@@ -1363,12 +1374,14 @@ async def build(settings: Settings) -> Services:
         writes=places,
     )
     drafted.serve_deploys(deploys)
+    since_it_worked = SinceItWorked(db, n8n.landing)
+    drafted.serve_key_history(since_it_worked)
     home.reads_deploys(deploys.unanswered)
     live_check_rows = LiveCheckRows(db, deploys)
     live_check_daily = DailyLiveChecks(live_checks, live_check_rows, db.clock)
     # ADR 0067, sections 5 and 6: a run's first call, Run now before its start goes, and an
     # Approver's yes on a waiting run ask the live check of the record the run runs under.
-    run_start_checks = RunStartChecks(live_checks, live_check_rows, db.clock)
+    run_start_checks = RunStartChecks(live_checks, live_check_rows, db.clock, sign_ins=keys)
     node_calls.check_writes_with(run_start_checks)
     if starts is not None:
         starts.check_writes_with(run_start_checks)
@@ -1560,9 +1573,7 @@ async def build(settings: Settings) -> Services:
         redeploys=redeploys,
         live_checks=live_checks,
         live_check_daily=live_check_daily,
-        what_changed=WhatChangedSince(
-            db, SinceItWorked(db, n8n.landing), deploy_approvals, systems
-        ),
+        what_changed=WhatChangedSince(db, since_it_worked, deploy_approvals, systems),
         copier=copier,
         cosmos=cosmos,
         waker=waker,

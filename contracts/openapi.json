@@ -5059,6 +5059,50 @@
         "title": "ComingUp",
         "type": "object"
       },
+      "ComparedView": {
+        "additionalProperties": false,
+        "description": "What the version is compared with, in a part of its own on the approval page (ADR 0074).\nAll of it is code's, from the stored versions and the deploy records.",
+        "properties": {
+          "changes": {
+            "description": "What differs from it, in plain words. One line says so when nothing does, or when the two can't be compared.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "in_use": {
+            "description": "The version in use when somebody pressed Deploy to live.",
+            "title": "In Use",
+            "type": "integer"
+          },
+          "last_approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That version's own approval, whose page it links to. Null when there is none.",
+            "title": "Last Approval Id"
+          },
+          "last_approved": {
+            "description": "Which version an Approver approved last, who did and when, as the request kept it, or that none was approved before.",
+            "title": "Last Approved",
+            "type": "string"
+          }
+        },
+        "required": [
+          "in_use",
+          "changes",
+          "last_approved",
+          "last_approval_id"
+        ],
+        "title": "ComparedView",
+        "type": "object"
+      },
       "ConfirmationDecidedOut": {
         "additionalProperties": false,
         "properties": {
@@ -6712,6 +6756,17 @@
               }
             ],
             "description": "For a change to a live workflow made in n8n (ADR 0058): what differs from the live version, then code's checks and scenarios. Null otherwise."
+          },
+          "compared": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparedView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a workflow with a version in use: what differs from it, and the last approved version. Null for a new workflow, and for a request from before the platform kept the last approved version."
           },
           "decline_reasons": {
             "items": {
@@ -9717,7 +9772,8 @@
           "secret",
           "number",
           "switch",
-          "choice"
+          "choice",
+          "date"
         ],
         "type": "string"
       },
@@ -20801,6 +20857,14 @@
           },
           "system": {
             "$ref": "#/components/schemas/SystemId"
+          },
+          "ways": {
+            "description": "The ways to connect it, for a system whose address decides what its form asks next. The fields above are then only the address. Empty for any other system.",
+            "items": {
+              "$ref": "#/components/schemas/WayOut"
+            },
+            "title": "Ways",
+            "type": "array"
           }
         },
         "required": [
@@ -20808,7 +20872,8 @@
           "name",
           "notes",
           "ours_only",
-          "fields"
+          "fields",
+          "ways"
         ],
         "title": "SystemFormOut",
         "type": "object"
@@ -20937,6 +21002,41 @@
             "title": "From Settings",
             "type": "boolean"
           },
+          "key_ends": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "never",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an Admin said about the day its key ends. Null where the form doesn't ask, or for a key saved before it did.",
+            "title": "Key Ends"
+          },
+          "key_ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That day, when they gave one.",
+            "title": "Key Ends On"
+          },
+          "key_ends_soon": {
+            "description": "That day is 14 days away or less, as Home says it, or has passed.",
+            "title": "Key Ends Soon",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -21035,6 +21135,9 @@
           "from_settings",
           "state",
           "state_words",
+          "key_ends",
+          "key_ends_on",
+          "key_ends_soon",
           "tested_at",
           "added_by",
           "added_by_name",
@@ -23917,6 +24020,72 @@
           "schedule"
         ],
         "title": "WatchlistView",
+        "type": "object"
+      },
+      "WayOut": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is, in a line, when it has a name.",
+            "title": "About"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The domain whose addresses connect this way, or null for any other address.",
+            "title": "At"
+          },
+          "fields": {
+            "description": "What this way asks besides the address.",
+            "items": {
+              "$ref": "#/components/schemas/FieldOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What this way is called, when it has a name.",
+            "title": "Label"
+          },
+          "notes": {
+            "description": "What to know before connecting this way.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "at",
+          "label",
+          "about",
+          "notes",
+          "fields"
+        ],
+        "title": "WayOut",
         "type": "object"
       },
       "Weight": {

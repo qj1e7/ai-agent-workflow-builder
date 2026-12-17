@@ -395,7 +395,7 @@ async def test_not_set_up_it_says_so_tries_nothing_and_home_does_not_raise_it(db
         None,
     )
     assert confluence.problem == "Confluence is not connected."
-    assert confluence.fix == ("An Admin can add one your company hosts under Settings, Systems.")
+    assert confluence.fix == ("An Admin can add it under Settings, Systems.")
     checked = await made.check_now("confluence")
     assert checked is not None and checked.state == "not_set_up"
     await made.check_due()

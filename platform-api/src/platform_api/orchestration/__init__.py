@@ -313,6 +313,8 @@ from platform_api.orchestration.platform_keys import (
     made_key,
     name_in_n8n,
     named_as_n8n_holds_them,
+    signs_in_another_way,
+    systems_keyed,
 )
 from platform_api.orchestration.recorded_samples import Sample, made_up_like
 from platform_api.orchestration.reminders import NOBODY_ELSE
@@ -332,6 +334,7 @@ from platform_api.orchestration.risk_level import (
     RiskLevel,
     high_risk,
     risk_of,
+    risks_of_blocks,
 )
 from platform_api.orchestration.run_decision import CANT_COUNT
 from platform_api.orchestration.run_gist import RunGist
@@ -581,6 +584,7 @@ __all__ = [
     "RiskLevel",
     "choice_of",
     "risk_of",
+    "risks_of_blocks",
     "NOTHING_WENT_LIVE",
     "ended_words",
     "asked_before_writes",
@@ -709,6 +713,8 @@ __all__ = [
     "KeyRemoved",
     "KeySpec",
     "attach_keys",
+    "signs_in_another_way",
+    "systems_keyed",
     "MadeKey",
     "made_key",
     "name_in_n8n",

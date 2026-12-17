@@ -6,7 +6,7 @@ is no sandbox n8n, nothing is offered. Built from the same layout, report and wo
 use."""
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from platform_api.builder.change_refinements import FIXING_SAID, OFFERED, fixed_said
@@ -30,12 +30,21 @@ from platform_api.builder.changes import (
     flagged,
 )
 from platform_api.builder.checks_before_deploy import fix_first
+from platform_api.builder.deploy_compared import (
+    NEVER_APPROVED,
+    SAME_VERSION,
+    ApprovedVersion,
+    Since,
+    SystemSince,
+    Where,
+)
 from platform_api.builder.deploys import again_of
 from platform_api.builder.drafted_views import (
     AgainEvidenceView,
     ChangeCheckView,
     ChangeEvidenceView,
     CheckView,
+    ComparedView,
     DeployApprovalFacts,
     DeploySystemView,
     DraftedApprovalView,
@@ -45,6 +54,7 @@ from platform_api.builder.drafted_views import (
 )
 from platform_api.builder.explain import view_of
 from platform_api.builder.lifecycle import On
+from platform_api.builder.risk_since import RiskSince, Was
 from platform_api.builder.simulations import SIMULATING
 from platform_api.builder.versions import changes_between
 from platform_api.builder.workflow_report import SetUp, Team, workflow_report
@@ -181,6 +191,12 @@ def change_page() -> DeployApprovalFacts:
             ],
             simulation=SIMULATED,
         ),
+        compared=ComparedView(
+            in_use=1,
+            changes=changes_between(live, changed),
+            last_approved=NEVER_APPROVED,
+            last_approval_id=None,
+        ),
     )
 
 
@@ -202,7 +218,42 @@ def again_page() -> DeployApprovalFacts:
             "change": None,
             "systems": [DeploySystemView(system="Jira", address=JIRA_NOW, account=JIRA_ACCOUNT)],
             "again": AgainEvidenceView(use_case_id=USE_CASE_ID, version=1, moved=[JIRA_MOVED]),
+            "compared": ComparedView(
+                in_use=1,
+                changes=[SAME_VERSION],
+                last_approved="The last version an Approver approved is version 1. Bob approved it "
+                "on 12 Oct 2026.",
+                last_approval_id="apr_01JFIRSTYES",
+            ),
         }
+    )
+
+
+def change_since() -> Since:
+    """What the change's card starts from: nobody approved the version in use."""
+    live, changed = _documents()
+    return Since(None, None, 1, len(changes_between(live, changed)), (1,))
+
+
+def again_since(facts: DeployApprovalFacts) -> Since:
+    """Bob approved the version in use while its Jira was at the old address."""
+    moved = Was(moved=(("Jira", "address"),))
+    reasons = () if facts.needs is None else facts.needs.reasons
+    notes = [flag for flag in facts.report.flags if flag.clears == "note"]
+    return Since(
+        ApprovedVersion(1, ("Bob",), datetime(2026, 10, 12, 2, tzinfo=UTC)),
+        (),
+        1,
+        0,
+        (),
+        systems=(
+            SystemSince(
+                "Jira",
+                Where(JIRA_MOVED.was_address, JIRA_MOVED.was_account),
+                Where(JIRA_MOVED.address, JIRA_MOVED.account),
+            ),
+        ),
+        risk=RiskSince("normal", "normal", (moved,) * len(reasons), (moved,) * len(notes)),
     )
 
 
@@ -396,9 +447,11 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.approval-off.json": approval_off,
         "builder/change.deploying-approval-off.json": deploying_off,
         "builder/deploy-approval.change.bob.json": carded(
-            change_page(), CHANGE_NAME.format(name=NAME)
+            change_page(), CHANGE_NAME.format(name=NAME), change_since()
         ),
-        "builder/deploy-approval.again.bob.json": carded(again_page()),
+        "builder/deploy-approval.again.bob.json": carded(
+            again_page(), since=again_since(again_page())
+        ),
         "builder/change.live.json": waiting.model_copy(
             update={**over, "state": "live", "said": LIVE.format(live=2), "live_version": 2}
         ),

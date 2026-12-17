@@ -4,6 +4,9 @@ the write lines of the deploy record the run runs under are asked of the real sy
 - A run's first call asks it before the transaction that links the run, and Run now asks it
   before the start is posted to n8n, so no database connection, transaction or lock is held while
   a system is asked (`RunStartChecks.check`).
+- Before it asks any system, it looks up in our own database each system the record names. One
+  whose sign-in is over, or whose token in n8n ended, stops the run too, even a run that only
+  reads (ADR 0071, section 7).
 - Only Fits, or lines that all say Not checked, let the run go on. Doesn't fit, Key refused and No
   answer stop it, and so does a check that broke or ran out of time on our side: a failure never
   passes.
@@ -18,7 +21,7 @@ It only reads, calls no AI model, and asks as the account that makes each write 
 
 import asyncio
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Protocol
@@ -31,6 +34,7 @@ from platform_api.monitoring import (
     PendingEvent,
 )
 from platform_api.orchestration import live_check_words as words
+from platform_api.orchestration.keys_in_use import SignInOver
 from platform_api.orchestration.live_check_daily import Checks, LiveCheckFound
 from platform_api.orchestration.live_check_lines import JiraNewTicket, line_of
 from platform_api.orchestration.live_checks import (
@@ -102,8 +106,16 @@ class StartChecked:
         return said
 
 
+class SignInsNow(Protocol):
+    async def over(self, systems: Collection[str]) -> tuple[str, SignInOver] | None: ...
+
+
 class RunStartRecords(Protocol):
     """The use case builder's deploy records, which orchestration may not import."""
+
+    async def systems(self, record: str) -> Collection[str]:
+        """The names of the systems the record says its version uses."""
+        ...
 
     async def lines(self, record: str) -> Sequence[Mapping[str, Any]] | None:
         """The record's write lines, as it keeps them (`live_check_lines.lines_json`). None when
@@ -122,11 +134,13 @@ class RunStartChecks:
         records: RunStartRecords,
         clock: Clock,
         *,
+        sign_ins: SignInsNow | None,
         limit_seconds: float = LIMITS.total_seconds + OVERRUN_SECONDS,
     ) -> None:
         self._checks = checks
         self._records = records
         self._clock = clock
+        self._sign_ins = sign_ins
         self._limit = limit_seconds
 
     async def check(self, record: str, *, fresh: bool = False) -> StartChecked:
@@ -139,6 +153,8 @@ class RunStartChecks:
                 kept = await self._records.lines(record)
                 if kept is None:
                     raise LookupError("no such deploy record")
+                if (over := await self._signed_out(record)) is not None:
+                    return StartChecked(record, over)
                 checked = await self._checks.check([line_of(line) for line in kept], fresh=fresh)
         except Exception as error:
             log.warning(
@@ -170,6 +186,21 @@ class RunStartChecks:
                     type(error).__name__,
                 )
         return StartChecked(record, None, asked, tickets)
+
+    async def _signed_out(self, record: str) -> Stopping | None:
+        if self._sign_ins is None:
+            return None
+        match await self._sign_ins.over(await self._records.systems(record)):
+            case None:
+                return None
+            case system, "refused":
+                said = words.KEY_REFUSED.format(system=system)
+                return Stopping("key_refused", said, system=system)
+            case system, "no_answer":
+                said = words.NO_ANSWER.format(system=system)
+                return Stopping("no_answer", said, system=system)
+            case _:
+                return Stopping("no_answer", words.CHECK_FAILED)
 
     async def stopped(self, record: str, run_id: str) -> None:
         """Names the run the check stopped on its record, so Home shows the row and the run as

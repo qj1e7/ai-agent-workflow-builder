@@ -1,0 +1,340 @@
+{
+  "title": [
+    {
+      "text": "Deploy to live: ",
+      "ours": true
+    },
+    {
+      "text": "a change to Access review",
+      "ours": false
+    }
+  ],
+  "state": "waiting",
+  "tag": "Waiting for approval",
+  "rows": [
+    {
+      "about": "asked_by",
+      "label": "Asked by",
+      "lines": [
+        [
+          {
+            "text": "Carol",
+            "ours": false
+          },
+          {
+            "text": " asked on Monday 14 Dec at 10:00.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Carol",
+            "ours": false
+          },
+          {
+            "text": " made the change in n8n.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "It is ",
+            "ours": true
+          },
+          {
+            "text": "Carol",
+            "ours": false
+          },
+          {
+            "text": "\u2019s workflow.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Carol",
+            "ours": false
+          },
+          {
+            "text": " can\u2019t decide, because it is their own work.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "When",
+      "lines": [
+        [
+          {
+            "text": "Every Monday at 17:00",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "Does",
+      "lines": [
+        [
+          {
+            "text": "Reads releases of GitHub repo ",
+            "ours": true
+          },
+          {
+            "text": "langchain-ai/langgraph",
+            "ours": false
+          },
+          {
+            "text": ".",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "Changes",
+      "lines": [
+        [
+          {
+            "text": "Can create Jira tickets in ",
+            "ours": true
+          },
+          {
+            "text": "MOCK",
+            "ours": false
+          },
+          {
+            "text": ", each after approval. Nothing else.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "happens",
+      "label": "Systems",
+      "lines": [
+        [
+          {
+            "text": "GitLab",
+            "ours": false
+          },
+          {
+            "text": ": ",
+            "ours": true
+          },
+          {
+            "text": "https://gitlab.codesparks.example",
+            "ours": false
+          },
+          {
+            "text": " as ",
+            "ours": true
+          },
+          {
+            "text": "gitlab-admin",
+            "ours": false
+          },
+          {
+            "text": ".",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "changed",
+      "label": "What changed",
+      "lines": [
+        [
+          {
+            "text": "Since version 4, approved by ",
+            "ours": true
+          },
+          {
+            "text": "Bob",
+            "ours": false
+          },
+          {
+            "text": " and ",
+            "ours": true
+          },
+          {
+            "text": "Dan",
+            "ours": false
+          },
+          {
+            "text": " on 3 Nov:",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "GitLab",
+            "ours": false
+          },
+          {
+            "text": ": was ",
+            "ours": true
+          },
+          {
+            "text": "https://git.old.example",
+            "ours": false
+          },
+          {
+            "text": " as ",
+            "ours": true
+          },
+          {
+            "text": "gitlab-admin",
+            "ours": false
+          },
+          {
+            "text": ", now ",
+            "ours": true
+          },
+          {
+            "text": "https://gitlab.codesparks.example",
+            "ours": false
+          },
+          {
+            "text": " as ",
+            "ours": true
+          },
+          {
+            "text": "gitlab-admin",
+            "ours": false
+          },
+          {
+            "text": ".",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Changed \u201cOnly leavers\u201d: conditions changed. The new value isn\u2019t shown, because it may hold a secret.",
+            "ours": false
+          }
+        ],
+        [
+          {
+            "text": "Added \u201cRemove the group\u201d.",
+            "ours": false
+          }
+        ],
+        [
+          {
+            "text": "Versions 5 and 6 went live without an Approver. 2 differences from version 6 are on the page.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "risk",
+      "label": "Risk",
+      "lines": [
+        [
+          {
+            "text": "High risk.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "New: \u201c",
+            "ours": true
+          },
+          {
+            "text": "Remove the group",
+            "ours": false
+          },
+          {
+            "text": "\u201d deletes something.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "\u201c",
+            "ours": true
+          },
+          {
+            "text": "Remove from GitLab",
+            "ours": false
+          },
+          {
+            "text": "\u201d changes who has access. It was in version 4 too, but ",
+            "ours": true
+          },
+          {
+            "text": "GitLab\u2019s",
+            "ours": false
+          },
+          {
+            "text": " address and a step before it changed.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "records",
+      "label": "Records",
+      "lines": [
+        [
+          {
+            "text": "Every run asks 1 Approver, whatever the number.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "who_decides",
+      "label": "Who decides",
+      "lines": [
+        [
+          {
+            "text": "It deletes something or changes who has access, so two different Approvers decide, one after the other. Nothing goes live until both approve it.",
+            "ours": true
+          }
+        ],
+        [
+          {
+            "text": "Any Approver who is not part of this workflow.",
+            "ours": true
+          }
+        ]
+      ]
+    },
+    {
+      "about": "until",
+      "label": "Until",
+      "lines": [
+        [
+          {
+            "text": "Wednesday 16 Dec at 10:00. If nobody answers by then, nothing goes live.",
+            "ours": true
+          }
+        ]
+      ]
+    }
+  ],
+  "ai_summary": null,
+  "stands": [
+    {
+      "text": "Bob",
+      "ours": false
+    },
+    {
+      "text": " approved it first, at 10:12. It needs a second Approver.",
+      "ours": true
+    }
+  ],
+  "late_press": null
+}

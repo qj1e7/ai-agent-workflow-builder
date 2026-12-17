@@ -6,7 +6,7 @@ from platform_api.app import create_app
 from platform_api.contracts.ai_usage_stories import ai_usage_fixtures
 from platform_api.contracts.cards_stories import card_fixtures
 from platform_api.contracts.change_stories import change_fixtures
-from platform_api.contracts.decision_card_stories import decision_card_fixtures
+from platform_api.contracts.decision_card_stories import decision_card_fixtures, since_approved_page
 from platform_api.contracts.decisions_stories import decisions_fixtures
 from platform_api.contracts.drafted_stories import drafted_fixtures
 from platform_api.contracts.explain_stories import explain_fixtures
@@ -95,6 +95,7 @@ def write_all(root: Path) -> list[Path]:
         **drafted_fixtures(),
         **change_fixtures(),
         **decision_card_fixtures(),
+        "builder/deploy-approval.since-approved.json": since_approved_page(),
         **what_changed_fixtures(),
         **planner_fixtures(root),
     }.items():

@@ -8,16 +8,29 @@ from datetime import UTC, datetime, timedelta
 from typing import Final, Literal, get_args
 
 from platform_api.builder.changes import CHANGE_NAME
-from platform_api.builder.deploy_decision import DeployAsked, deploy_card
+from platform_api.builder.deploy_compared import ApprovedVersion, Since, SystemSince, Where
+from platform_api.builder.deploy_decision import DeployAsked, deploy_card, with_card
 from platform_api.builder.deploys import NOT_AS_PRESSED
 from platform_api.builder.drafted_views import (
     AfterYesView,
+    ComparedView,
     DeployApprovalFacts,
+    DeployApprovalView,
+    DeployNeedsView,
     DeploySystemView,
     FixEvidenceView,
 )
+from platform_api.builder.drafted_workflows import RISK_WORDS
 from platform_api.builder.fixes import FIX_NAME
-from platform_api.contracts.change_stories import again_page, change_page
+from platform_api.builder.models import RiskReasonView
+from platform_api.builder.risk_since import New, RiskSince, Was
+from platform_api.builder.versions import NOT_SHOWN
+from platform_api.contracts.change_stories import (
+    again_page,
+    again_since,
+    change_page,
+    change_since,
+)
 from platform_api.contracts.drafted_stories import (
     NEEDS_ONE,
     NEEDS_TWO,
@@ -60,6 +73,7 @@ def fix_page() -> DeployApprovalFacts:
         update={
             "drafted_id": "fix_01JFIXRELEASE",
             "change": None,
+            "compared": None,
             "fix": FixEvidenceView(
                 fix_id="fix_01JFIXRELEASE",
                 run_id=SUCCESS.run_id,
@@ -122,14 +136,17 @@ def _standing(facts: DeployApprovalFacts, state: CardStory) -> DeployApprovalFac
 def _deploys() -> dict[str, tuple[DeployApprovalFacts, DeployAsked]]:
     draft, change, fix, again = draft_page(), change_page(), fix_page(), again_page()
     pages = {
-        "draft": (draft, draft.name),
-        "change": (change, CHANGE_NAME.format(name=change.name)),
-        "fix": (fix, FIX_NAME.format(name=fix.name)),
-        "again": (again, again.name),
+        "draft": (draft, draft.name, None),
+        "change": (change, CHANGE_NAME.format(name=change.name), change_since()),
+        "fix": (fix, FIX_NAME.format(name=fix.name), None),
+        "again": (again, again.name, None),
     }
     return {
-        f"{kind}.{state}": (facts, asked_by_carol(facts, name))
-        for kind, (page, name) in pages.items()
+        f"{kind}.{state}": (
+            facts,
+            asked_by_carol(facts, name, since or (again_since(facts) if facts.again else None)),
+        )
+        for kind, (page, name, since) in pages.items()
         for state in STATES
         for facts in [_standing(page, state)]
     }
@@ -181,5 +198,66 @@ def cards() -> dict[str, DecisionCard]:
     }
 
 
+def since_approved() -> DecisionCard:
+    return since_approved_page().card
+
+
+def since_approved_page() -> DeployApprovalView:
+    """The sketch's change of an access review, two versions after the last approved one (ADR
+    0074): GitLab moved, the filter before the delete changed and a post is new."""
+    facts, asked = DEPLOYS["change.one-of-two"]
+    removes = "Remove from GitLab"
+    gitlab = Where("https://gitlab.codesparks.example", "gitlab-admin")
+    needs = DeployNeedsView(
+        approvers=2,
+        choice="always_ask",
+        level="high",
+        reasons=[
+            RiskReasonView(about=removes, because="access", words=RISK_WORDS["access"]),
+            RiskReasonView(about="Remove the group", because="delete", words=RISK_WORDS["delete"]),
+        ],
+    )
+    gone = Was(moved=(("GitLab", "address"),), step_before=True)
+    edits = (
+        f"Changed “Only leavers”: conditions changed. {NOT_SHOWN}",
+        "Added “Remove the group”.",
+    )
+    since = Since(
+        ApprovedVersion(4, ("Bob", "Dan"), datetime(2026, 11, 3, 2, tzinfo=UTC)),
+        edits,
+        6,
+        2,
+        (5, 6),
+        systems=(SystemSince("GitLab", Where("https://git.old.example", "gitlab-admin"), gitlab),),
+        risk=RiskSince(
+            "high",
+            "high",
+            (gone, New()),
+            (gone,) * sum(flag.clears == "note" for flag in facts.report.flags),
+        ),
+    )
+    gitlab_view = DeploySystemView(system="GitLab", address=gitlab.address, account=gitlab.account)
+    assert facts.change is not None
+    changes = [edit.removesuffix(f" {NOT_SHOWN}") for edit in edits]
+    page = facts.model_copy(
+        update={
+            "needs": needs,
+            "systems": [gitlab_view],
+            "change": facts.change.model_copy(
+                update={"base_version": since.in_use, "changes": changes}
+            ),
+            "compared": ComparedView(
+                in_use=since.in_use,
+                changes=changes,
+                last_approved="The last version an Approver approved is version 4. Bob and Dan"
+                " approved it on 3 Nov 2026.",
+                last_approval_id="apr_01JFIRSTYES",
+            ),
+        }
+    )
+    return with_card(page, replace(asked, name="a change to Access review", since=since))
+
+
 def decision_card_fixtures() -> dict[str, WireModel]:
-    return {f"decision-cards/{story}.json": card for story, card in cards().items()}
+    stories = {**cards(), "change.since-approved": since_approved()}
+    return {f"decision-cards/{story}.json": card for story, card in stories.items()}

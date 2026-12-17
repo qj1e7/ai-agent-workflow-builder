@@ -11,6 +11,7 @@ n8n then tries the key under an id of its own, and only a key that passes, or on
 becomes the system's key (`PlatformKeys.put`). For a system n8n has no test for, or too loose a
 one, our API tests it instead (orchestration/key_tests.py). The key is never shown back. A
 Confluence the company hosts has a form of our own, and its token never goes into n8n (ADR 0078).
+One at atlassian.net signs in with a service account that only platform-api holds (ADR 0071).
 
 `places` is each system's address and account as its key holds them, which deploy records keep.
 A change to either pauses the live workflows that use the system (builder/sweep.py), and their
@@ -22,40 +23,58 @@ import hmac
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Final, Literal, Protocol, cast
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from platform_api.db import Connection, Database
+from platform_api.orchestration.connections import ends_soon, noon_of
 from platform_api.orchestration.key_tests import NoTest, NotPassed, Passed, TryLater
+from platform_api.orchestration.keys_in_use import TokenEnd
 from platform_api.orchestration.n8n import N8nError
-from platform_api.orchestration.n8n_credentials import KeyState, PlatformKeys, Putting
+from platform_api.orchestration.n8n_credentials import (
+    KeyState,
+    PlatformKeys,
+    Put,
+    Putting,
+    SigningIn,
+)
 from platform_api.orchestration.platform_addresses import PlatformAddresses
 from platform_api.orchestration.service import RolesNow
+from platform_api.orchestration.sign_ins import CHANGES, ServiceAccount
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
+    TOKEN_ENDS,
+    TOKEN_ENDS_ON,
     NeedsSetup,
     OurForm,
     Place,
     Refused,
+    SignInForm,
     System,
     SystemForm,
     SystemId,
     UrlField,
     Uses,
+    Value,
+    at_its_address,
+    day_of,
     form_of,
     host_in,
-    ours_refused,
     place_of,
     platform_fields,
+    signs_in_with,
+    site_of,
+    stays_here,
     uses_of,
     values_of,
 )
 from platform_api.orchestration.system_catalogue import (
     Database as DatabaseAddress,
 )
-from platform_api.shared import Principal, UserId, may_change_settings, real_of
+from platform_api.shared import TEAM_TIME_ZONE, Principal, UserId, may_change_settings, real_of
 
 log = logging.getLogger(__name__)
 
@@ -71,6 +90,7 @@ PAUSES_WHAT_READS_IT: Final = (
     "The platform’s settings name a {name} already. Adding one here pauses the live workflows "
     "that read it, until they are deployed again."
 )
+DAY_PASSED: Final = "That day has passed. Give the day this token ends."
 ONLY_ADMINS: Final = "Only an Admin can change Settings."
 NOT_DESCRIBED: Final = "n8n doesn’t describe {name}, so it can’t be added here."
 N8N_DOWN: Final = "The platform can’t read what n8n asks for now. Try again in a minute."
@@ -106,6 +126,12 @@ class SystemRow:
     updated_by_name: str | None
     updated_at: datetime | None
     uses: Uses
+    notes: tuple[str, ...]
+    ours_only: bool
+    """Only our own blocks use it, since its key never goes into n8n (ADR 0078)."""
+    ends: TokenEnd | None = None
+    """When an Admin said its token ends. None where the form doesn't ask, or didn't yet."""
+    ends_soon: bool = False
 
 
 @dataclass(frozen=True)
@@ -158,10 +184,12 @@ type Saving = Saved | Refused | NotPassed | TryLater | NotAnAdmin | CantRead | C
 
 
 _ROWS = """
-    SELECT k.system, k.address, k.account, k.account_name, k.source, k.state, k.state_words,
+    SELECT k.system, k.kind, k.address, k.account, k.account_name, k.source, k.state, k.state_words,
         k.tested_at, k.added_by, a.display AS added_by_name, k.added_at, k.updated_by,
-        u.display AS updated_by_name, k.updated_at
+        u.display AS updated_by_name, k.updated_at, s.scopes,
+        k.token_ends, k.token_ends_on
     FROM orchestration.system_keys k
+    LEFT JOIN orchestration.system_sign_ins s ON s.key_id = k.id
     LEFT JOIN orchestration.people a ON a.id = k.added_by
     LEFT JOIN orchestration.people u ON u.id = k.updated_by
 """
@@ -180,7 +208,9 @@ class SystemKeys:
         jira_writer_token: str | None = None,
         *,
         named_in_settings: frozenset[SystemId] = frozenset(),
+        time_zone: ZoneInfo = TEAM_TIME_ZONE,
     ) -> None:
+        self._time_zone = time_zone
         self._db = db
         self._approved_changes = approved_changes
         self._jira_writer_token = jira_writer_token
@@ -295,7 +325,7 @@ class SystemKeys:
             if drawn.system.id not in self._named_in_settings:
                 return drawn
             first = PAUSES_WHAT_READS_IT.format(name=drawn.system.name)
-            return replace(drawn, system=replace(drawn.system, notes=(first, *drawn.system.notes)))
+            return replace(drawn, first=(first,))
         now: dict[str, str] = {}
         if isinstance(drawn.form.address, UrlField) and row.address:
             now[drawn.form.address.name] = row.address
@@ -338,6 +368,7 @@ class SystemKeys:
         drawn = await self.form(system_id)
         if not isinstance(drawn, SystemForm):
             return drawn
+        drawn = at_its_address(drawn, given)
         values = values_of(drawn, given)
         if isinstance(values, Refused):
             return values
@@ -346,10 +377,13 @@ class SystemKeys:
         place = place_of(drawn, values)
         if isinstance(place, Refused):
             return place
+        if isinstance(drawn.form, SignInForm):
+            return await self._signs_in(drawn, drawn.form, place, values, person)
         ours = isinstance(drawn.form, OurForm)
-        if ours and (refused := ours_refused(place)):
-            return refused
-        data: dict[str, Any] = dict(values)
+        ends = token_end_of(values)
+        if ends is not None and ends.on is not None and ends.on < self._today():
+            return Refused(DAY_PASSED)
+        data: dict[str, Any] = {k: v for k, v in values.items() if k not in _NOT_THE_KEY}
         reached_at = place.host
         field = drawn.form.address
         kept = self._kept(drawn.system, field, place) if isinstance(field, UrlField) else None
@@ -375,7 +409,7 @@ class SystemKeys:
                 sendable = await self._n8n.credential_fields(drawn.form.kind)
             except N8nError, httpx.HTTPError:
                 return CantRead()
-            data |= platform_fields(reached_at, sendable)
+            data |= platform_fields(drawn.form, reached_at, sendable)
         put = await self._keys.put(
             Putting(
                 system_id,
@@ -386,8 +420,37 @@ class SystemKeys:
                 place.account,
                 person.user_id,
                 real_of(person),
+                ends=ends,
             )
         )
+        return await self._saved(system_id, put)
+
+    def _today(self) -> date:
+        return self._db.clock().astimezone(self._time_zone).date()
+
+    async def _signs_in(
+        self,
+        drawn: SystemForm,
+        form: SignInForm,
+        place: Place,
+        values: Mapping[str, Value],
+        person: Principal,
+    ) -> Saving:
+        site = site_of(drawn, place)
+        if isinstance(site, Refused):
+            return site
+        signing = SigningIn(
+            drawn.system.id,
+            drawn.system.name,
+            form.kind,
+            ServiceAccount(str(values["clientId"]), str(values["clientSecret"])),
+            site.address,
+            person.user_id,
+            real_of(person),
+        )
+        return await self._saved(drawn.system.id, await self._keys.sign_in(signing))
+
+    async def _saved(self, system_id: str, put: Put) -> Saving:
         match put.tested:
             case NotPassed() | TryLater() as not_saved:
                 return not_saved
@@ -444,7 +507,27 @@ class SystemKeys:
     async def _rows(self) -> list[SystemRow]:
         async with self._db.connection("orchestration") as conn:
             rows = await (await conn.execute(_ROWS + " ORDER BY k.added_at, k.system")).fetchall()
-        return [_row(row) for row in rows if row["system"] in CATALOGUE]
+        found = [_row(row) for row in rows if row["system"] in CATALOGUE]
+        return [replace(row, ends_soon=self._ends_soon(row.ends)) for row in found]
+
+    def _ends_soon(self, ends: TokenEnd | None) -> bool:
+        if ends is None or ends.on is None:
+            return False
+        return ends_soon(noon_of(ends.on, self._time_zone), self._db.clock())
+
+
+_NOT_THE_KEY: Final = frozenset({TOKEN_ENDS, TOKEN_ENDS_ON})
+
+
+def token_end_of(values: Mapping[str, Value]) -> TokenEnd | None:
+    """What the form's answers say. A day left from another answer doesn't count."""
+    match values.get(TOKEN_ENDS):
+        case "day":
+            return TokenEnd("day", day_of(str(values[TOKEN_ENDS_ON])))
+        case "never" | "unknown" as said:
+            return TokenEnd(said)
+        case _:
+            return None
 
 
 async def renewals_in(conn: Connection) -> dict[str, tuple[str, datetime]]:
@@ -466,6 +549,7 @@ async def renewals_in(conn: Connection) -> dict[str, tuple[str, datetime]]:
 
 def _row(row: Mapping[str, Any]) -> SystemRow:
     system = CATALOGUE[row["system"]]
+    signs_in = signs_in_with(system, row["kind"])
     added = SystemRow(
         system,
         row["address"],
@@ -481,7 +565,12 @@ def _row(row: Mapping[str, Any]) -> SystemRow:
         row["updated_by"],
         row["updated_by_name"] if row["updated_by"] is not None else None,
         row["updated_at"],
-        uses_of(system),
+        uses_of(system)
+        if signs_in is None
+        else Uses(signs_in.reads, signs_in.changes if CHANGES in row["scopes"] else ()),
+        system.notes if signs_in is None else signs_in.notes,
+        stays_here(system.id, row["kind"]),
+        None if row["token_ends"] is None else TokenEnd(row["token_ends"], row["token_ends_on"]),
     )
     return replace(
         added,

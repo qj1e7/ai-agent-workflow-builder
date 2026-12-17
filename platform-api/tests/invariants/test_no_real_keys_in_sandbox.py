@@ -53,12 +53,16 @@ MAKES_A_CREDENTIAL = {
     "platform's n8n",
     "orchestration/n8n_credentials.py:PlatformKeys._put": "an Operator's System key, in the "
     "platform's n8n",
+    "orchestration/n8n_credentials.py:_Held.replace_lent_token": "a lent token in place of the "
+    "one before, in the platform's n8n, for its one caller below",
+    "orchestration/n8n_credentials.py:PlatformKeys._lend": "a key with a lent token alone "
+    "(ADR 0071), in the platform's n8n",
     "orchestration/n8n_credentials.py:PlatformKeys.plant": "the self-test's key, in the "
     "platform's n8n",
 }
-"""Every place that asks an n8n to make a credential, and what it makes where. Only the first
-reaches the sandbox: the simulation gateway, which alone talks to the sandbox n8n, builds
-MockSetups and never PlatformKeys."""
+"""Every place that asks an n8n to make a credential, or to change one in place, and what it makes
+where. Only the first reaches the sandbox: the simulation gateway, which alone talks to the sandbox
+n8n, builds MockSetups and never PlatformKeys."""
 
 
 def credential_refs(document: dict[str, Any]) -> list[str]:
@@ -125,7 +129,8 @@ def _calls_that_make_a_credential(path: Path) -> Iterator[str]:
             if (
                 isinstance(child, ast.Call)
                 and isinstance(child.func, ast.Attribute)
-                and child.func.attr in ("create_credential", "create_header_credential")
+                and child.func.attr
+                in ("create_credential", "create_header_credential", "replace_lent_token")
             ):
                 yield f"{path.relative_to(PACKAGE).as_posix()}:{'.'.join(where)}"
             yield from visit(child, where)

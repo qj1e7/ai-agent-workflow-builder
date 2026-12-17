@@ -107,6 +107,10 @@ _Avoid_: Put back (which writes the same record back), Resume
 A version of a workflow that went live through Deploy to live, or that one of the platform's own paths, such as Save schedule, made from such a version. Only a deployed version runs in the platform's n8n, and it stops counting once a system it uses changes its address or account (ADR 0061).
 _Avoid_: Approved version (approval may be off), live version, stored version
 
+**Last approved version**:
+The version of a workflow with the latest yes, of those that an Approver approved and that went live. After an approved roll back it is what was rolled back to, not the highest number. Each request to deploy the workflow again keeps which one it was when somebody pressed Deploy to live, and its approval page links to that approval. A version that went live while approval was off, or with nobody needed, is never it (ADR 0074).
+_Avoid_: Version in use (it may never have had an Approver), live version, last draft
+
 **Deploy approval**:
 An Approver's approval of one Deploy to live, bound to that exact version. An Approver who is not a party decides it, and a high-risk version needs two different ones, one after the other (ADR 0070). Each decides on its approval page, after reading what the workflow reads, what it changes and its risk notes (ADR 0061). A card in real Teams only opens that page (ADR 0077).
 _Avoid_: Set-up approval, one-time check, sign-off
@@ -429,7 +433,7 @@ _Avoid_: blocked node, disabled node
 Retired on 3 Dec 2026 (ADR 0061). It was a key the platform made in its own n8n that could only read or post. A System key took its place, and it may write.
 
 **System key**:
-The key for one system, such as Jira, GitLab or Slack, that any Admin adds on Settings, Systems, with no approval. It is kept sealed in the platform's database, or in Key Vault when the platform's settings give it, and in the platform's own n8n, never in the sandbox n8n, and only a deployed version runs where it is. The one for a Confluence the company hosts never goes into n8n at all: only our own page reads use it (ADR 0078). It decides what a workflow can read and change in that system. A change to its address or account pauses each live workflow that uses it until that workflow is deployed again (ADR 0061). A system with a system sign-in has a lent token in n8n instead (ADR 0071).
+The key for one system, such as Jira, GitLab or Slack, that any Admin adds on Settings, Systems, with no approval. It is kept sealed in the platform's database, or in Key Vault when the platform's settings give it, and in the platform's own n8n, never in the sandbox n8n, and only a deployed version runs where it is. The one for a Confluence the company hosts never goes into n8n at all: only our own page reads use it (ADR 0078). Google's, a service account's key, goes on the Google Sheets block alone, since one Google key type serves many products (ADR 0078). It decides what a workflow can read and change in that system. A change to its address or account pauses each live workflow that uses it until that workflow is deployed again (ADR 0061). A system with a system sign-in has a lent token in n8n instead (ADR 0071).
 _Avoid_: Platform key, write key, connection, credential, token
 
 **System sign-in**:

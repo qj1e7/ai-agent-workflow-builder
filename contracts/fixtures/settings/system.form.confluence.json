@@ -1,12 +1,7 @@
 {
   "system": "confluence",
   "name": "Confluence",
-  "notes": [
-    "Only our own Read block reads it. n8n\u2019s Confluence block can\u2019t reach this server.",
-    "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.",
-    "The token can do all its owner can. Use a shared account with read access only.",
-    "Tested against a stand-in, not yet a real Confluence server."
-  ],
+  "notes": [],
   "ours_only": true,
   "fields": [
     {
@@ -18,16 +13,102 @@
       "placeholder": "wiki.codesparks.example",
       "choices": [],
       "shown_when": []
+    }
+  ],
+  "ways": [
+    {
+      "at": "atlassian.net",
+      "label": "With a service account",
+      "about": "An Atlassian admin makes one for the platform. It keeps working when a person leaves.",
+      "notes": [
+        "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.",
+        "Tested against a stand-in, not yet a real Atlassian site."
+      ],
+      "fields": [
+        {
+          "name": "clientId",
+          "label": "Client ID",
+          "kind": "text",
+          "required": true,
+          "default": null,
+          "placeholder": "Paste it here",
+          "choices": [],
+          "shown_when": []
+        },
+        {
+          "name": "clientSecret",
+          "label": "Client secret",
+          "kind": "secret",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [],
+          "shown_when": []
+        }
+      ]
     },
     {
-      "name": "accessToken",
-      "label": "Access token",
-      "kind": "secret",
-      "required": true,
-      "default": null,
-      "placeholder": null,
-      "choices": [],
-      "shown_when": []
+      "at": null,
+      "label": null,
+      "about": null,
+      "notes": [
+        "Only our own Read block reads it. n8n\u2019s Confluence block can\u2019t reach this server.",
+        "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.",
+        "The token can do all its owner can. Use a shared account with read access only.",
+        "Tested against a stand-in, not yet a real Confluence server."
+      ],
+      "fields": [
+        {
+          "name": "accessToken",
+          "label": "Access token",
+          "kind": "secret",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [],
+          "shown_when": []
+        },
+        {
+          "name": "tokenEnds",
+          "label": "Token end date",
+          "kind": "choice",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [
+            {
+              "value": "day",
+              "label": "Pick a day"
+            },
+            {
+              "value": "never",
+              "label": "It has none"
+            },
+            {
+              "value": "unknown",
+              "label": "I don\u2019t know"
+            }
+          ],
+          "shown_when": []
+        },
+        {
+          "name": "tokenEndsOn",
+          "label": "Day it ends",
+          "kind": "date",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [],
+          "shown_when": [
+            {
+              "field": "tokenEnds",
+              "values": [
+                "day"
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

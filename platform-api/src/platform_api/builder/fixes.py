@@ -1736,6 +1736,7 @@ class Fixes:
             after_yes=after_yes(row, self._db.clock()),
             fix=await self._evidence(row, ran, laid),
             document=row.document,
+            in_use=row.stopped_version,
         )
 
     async def held_now(self, state: SetUpState) -> str | None:

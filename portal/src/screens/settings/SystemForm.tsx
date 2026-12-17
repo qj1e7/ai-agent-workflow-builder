@@ -1,4 +1,4 @@
-import { type Ref, useEffect, useId, useRef, useState } from 'react'
+import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react'
 import { useSaveSystem, useSystemForm } from '../../api/capabilityQueries'
 import { useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
@@ -7,16 +7,19 @@ import { Button } from '../../ui/Button'
 import { AlertMark, CheckMark } from './marks'
 import {
   answeredWords,
+  askedFields,
   askingWords,
-  firstMissing,
   fillInWords,
   initialValues,
   needsWords,
+  nextMissing,
   payloadOf,
   saveFailWords,
   shownFields,
   STOP_ANYTIME_WORDS,
   VAULT_WORDS,
+  wayOf,
+  whereWords,
   type FieldValue,
   type FieldValues,
 } from './systems'
@@ -88,7 +91,7 @@ function Field({ field, id, value, onChange }: FieldProps) {
       ) : (
         <input
           {...common}
-          type={field.kind === 'number' ? 'number' : 'text'}
+          type={field.kind === 'number' || field.kind === 'date' ? field.kind : 'text'}
           inputMode={field.kind === 'number' ? 'decimal' : undefined}
           autoComplete="off"
           spellCheck={false}
@@ -108,6 +111,8 @@ interface ViewProps {
   readonly problem: string | null
   /** What a test that passed did and did not check, when the platform can say. */
   readonly checked: string | null
+  /** The site and the account it found, for a system whose address decides how it connects. */
+  readonly found?: Pick<SystemOut, 'address' | 'account'> | null
   readonly onChange: (name: string, value: FieldValue) => void
   readonly onTest: () => void
   readonly onDone: () => void
@@ -116,78 +121,126 @@ interface ViewProps {
   readonly firstField: Ref<HTMLDivElement>
 }
 
-/** The two steps, drawn from what n8n says the system needs. Nothing in it is written for one system. */
-export function SystemFormView({ form, values, phase, problem, checked, onChange, onTest, onDone, onCancel, onBack, firstField }: ViewProps) {
+interface StepProps {
+  readonly n: number
+  readonly label: string
+  readonly done: boolean
+  readonly body?: Ref<HTMLDivElement>
+  readonly live?: boolean
+  readonly children: ReactNode
+}
+
+function Step({ n, label, done, body, live = false, children }: StepProps) {
+  return (
+    <li className={own['step']} data-done={done ? '' : undefined}>
+      <span className={own['n']} aria-hidden="true">
+        {n}
+      </span>
+      <div className={own['body']} ref={body} aria-live={live ? 'polite' : undefined}>
+        <span className={own['label']}>{label}</span>
+        {children}
+      </div>
+    </li>
+  )
+}
+
+/** The steps, drawn from what the platform says the system needs. Nothing in it is written for one system. */
+export function SystemFormView({ form, values, phase, problem, checked, found = null, onChange, onTest, onDone, onCancel, onBack, firstField }: ViewProps) {
   const base = useId()
-  const shown = shownFields(form.fields, values)
-  const missing = firstMissing(form.fields, values)
+  const missing = nextMissing(form, values)
   const name = form.name
+  const hasWays = form.ways.length > 0
+  const way = hasWays ? wayOf(form, values) : null
+  const asks = (legend: string, fields: readonly FieldOut[]) => (
+    <fieldset className={own['fields']} disabled={phase !== 'edit'}>
+      <legend className="visually-hidden">{legend}</legend>
+      {fields.map((field) => (
+        <Field key={field.name} field={field} id={`${base}-${field.name}`} value={values[field.name]} onChange={(value) => onChange(field.name, value)} />
+      ))}
+    </fieldset>
+  )
+  const shown = shownFields(form.fields, values)
+  const back = onBack ? (
+    <button type="button" className={own['link']} onClick={onBack}>
+      Pick another system
+    </button>
+  ) : null
+  const test =
+    phase === 'testing' ? (
+      <span className={own['running']}>{askingWords(name)}</span>
+    ) : phase === 'pass' ? (
+      <>
+        <span className={own['ok']}>
+          <CheckMark />
+          {answeredWords(name)}
+        </span>
+        {found ? (
+          <ul className={`${styles['small']} ${own['notes']}`} aria-label="What the test found">
+            <li>Site: {found.address}</li>
+            {found.account ? <li>Account: {found.account}</li> : null}
+            {checked ? <li>{checked}</li> : null}
+          </ul>
+        ) : checked ? (
+          <span className={styles['small']}>{checked}</span>
+        ) : null}
+        <div className={styles['buttons']}>
+          <Button small variant="primary" onClick={onDone}>
+            Done
+          </Button>
+        </div>
+      </>
+    ) : (
+      <>
+        {problem ? (
+          <p className={own['callout']} role="alert">
+            <AlertMark />
+            <span>{problem}</span>
+          </p>
+        ) : null}
+        {missing ? (
+          <span className={own['need']}>{fillInWords(missing)}</span>
+        ) : (
+          <div className={styles['buttons']}>
+            <Button small variant="primary" onClick={onTest}>
+              Test connection
+            </Button>
+          </div>
+        )}
+      </>
+    )
   return (
     <div className={own['form']} role="group" aria-label={`Add or fix ${name}`}>
       <Notes lines={form.notes} />
       <ol className={own['steps']}>
-        <li className={own['step']} data-done={missing === undefined ? '' : undefined}>
-          <span className={own['n']} aria-hidden="true">
-            1
-          </span>
-          <div className={own['body']} ref={firstField}>
-            <span className={own['label']}>Fill in what {name} needs</span>
+        {hasWays ? (
+          <>
+            <Step n={1} label={whereWords(name)} done={way !== null} body={firstField}>
+              {asks(whereWords(name), shown)}
+              {back}
+            </Step>
+            <Step n={2} label="How it connects" done={missing === undefined}>
+              {way ? (
+                <>
+                  {way.label ? <b>{way.label}</b> : null}
+                  {way.about ? <span className={styles['small']}>{way.about}</span> : null}
+                  <Notes lines={way.notes} />
+                  {asks('How it connects', shownFields(way.fields, values))}
+                </>
+              ) : (
+                <span className={own['need']}>{form.fields[0] ? fillInWords(form.fields[0]) : null}</span>
+              )}
+            </Step>
+          </>
+        ) : (
+          <Step n={1} label={`Fill in what ${name} needs`} done={missing === undefined} body={firstField}>
             <span className={styles['small']}>{needsWords(name, shown.length, form.ours_only)}</span>
-            <fieldset className={own['fields']} disabled={phase !== 'edit'}>
-              <legend className="visually-hidden">What {name} needs</legend>
-              {shown.map((field) => (
-                <Field key={field.name} field={field} id={`${base}-${field.name}`} value={values[field.name]} onChange={(value) => onChange(field.name, value)} />
-              ))}
-            </fieldset>
-            {onBack ? (
-              <button type="button" className={own['link']} onClick={onBack}>
-                Pick another system
-              </button>
-            ) : null}
-          </div>
-        </li>
-        <li className={own['step']} data-done={phase === 'pass' ? '' : undefined}>
-          <span className={own['n']} aria-hidden="true">
-            2
-          </span>
-          <div className={own['body']} aria-live="polite">
-            <span className={own['label']}>Test connection</span>
-            {phase === 'testing' ? (
-              <span className={own['running']}>{askingWords(name)}</span>
-            ) : phase === 'pass' ? (
-              <>
-                <span className={own['ok']}>
-                  <CheckMark />
-                  {answeredWords(name)}
-                </span>
-                {checked ? <span className={styles['small']}>{checked}</span> : null}
-                <div className={styles['buttons']}>
-                  <Button small variant="primary" onClick={onDone}>
-                    Done
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <>
-                {problem ? (
-                  <p className={own['callout']} role="alert">
-                    <AlertMark />
-                    <span>{problem}</span>
-                  </p>
-                ) : null}
-                {missing ? (
-                  <span className={own['need']}>{fillInWords(missing)}</span>
-                ) : (
-                  <div className={styles['buttons']}>
-                    <Button small variant="primary" onClick={onTest}>
-                      Test connection
-                    </Button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </li>
+            {asks(`What ${name} needs`, shown)}
+            {back}
+          </Step>
+        )}
+        <Step n={hasWays ? 3 : 2} label="Test connection" done={phase === 'pass'} live>
+          {test}
+        </Step>
       </ol>
       <div className={own['foot']}>
         <span>{STOP_ANYTIME_WORDS}</span>
@@ -222,16 +275,17 @@ function Loaded({ form, onDone, onCancel, onBack }: LoadedProps) {
   }, [])
 
   const test = () => {
+    const asked = askedFields(form, values)
     setProblem(null)
     setPhase('testing')
     latch.run((settled) =>
-      save.mutate(payloadOf(form.fields, values), {
+      save.mutate(payloadOf(asked, values), {
         onSuccess: (result) => {
           if (result.test === 'not_available') {
             onDone(result)
             return
           }
-          setValues((held) => Object.fromEntries(Object.entries(held).map(([name, value]) => [name, form.fields.find((f) => f.name === name)?.kind === 'secret' ? '' : value])))
+          setValues((held) => Object.fromEntries(Object.entries(held).map(([name, value]) => [name, asked.find((f) => f.name === name)?.kind === 'secret' ? '' : value])))
           setSaved(result)
           setPhase('pass')
         },
@@ -251,6 +305,7 @@ function Loaded({ form, onDone, onCancel, onBack }: LoadedProps) {
       phase={phase}
       problem={problem}
       checked={saved?.system.state_words ?? null}
+      found={form.ways.length > 0 ? (saved?.system ?? null) : null}
       onChange={(name, value) => setValues((held) => ({ ...held, [name]: value }))}
       onTest={test}
       onDone={() => {

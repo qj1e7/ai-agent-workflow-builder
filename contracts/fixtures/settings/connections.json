@@ -46,7 +46,7 @@
       "problem": "Confluence is not connected.",
       "key_ends_in": null,
       "expires_at": null,
-      "fix": "An Admin can add one your company hosts under Settings, Systems."
+      "fix": "An Admin can add it under Settings, Systems."
     },
     {
       "id": "model",

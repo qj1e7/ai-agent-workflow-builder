@@ -8,6 +8,9 @@ import { OUT, shot } from './support/ui'
 
 const ONLY_ADMINS = 'Only Admins change settings.'
 
+/** A day this many days from now, as a date box takes it. Far enough that Home warns of nothing. */
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
+
 let api: SettingsApi
 
 test.beforeAll(async () => {
@@ -139,17 +142,21 @@ test('an Admin connects a Confluence the company hosts: a refused token saves no
     await page.getByRole('button', { name: 'Add a system' }).click()
     await page.getByRole('searchbox', { name: 'Find a system' }).fill('conf')
     await page.getByRole('button', { name: 'Confluence' }).click()
-    await expect(page.getByText('Use a shared account with read access only.')).toBeVisible()
   }
-  await expect(page.getByText('Confluence needs 2 things.')).toBeVisible()
+  await expect(page.getByText('Where is your Confluence?')).toBeVisible()
   const address = page.getByLabel(/^Web address/)
   const token = page.getByLabel(/^Access token/)
 
-  await address.fill('https://codesparks.atlassian.net/wiki')
-  await token.fill('not-a-real-token')
-  await page.getByRole('button', { name: 'Test connection' }).click()
-  await expect(page.getByRole('alert')).toContainText('Confluence at atlassian.net can’t be connected here yet.')
+  // A site at atlassian.net signs in with a service account, and never asks for an access token (ADR 0071).
+  await address.fill('https://codesparks.atlassian.net')
+  await expect(page.getByLabel(/^Client secret/)).toBeVisible()
+  await expect(token).toHaveCount(0)
   await address.fill('http://mock-confluence:8400/wiki')
+  await token.fill('not-a-real-token')
+  // Nobody guesses when the token ends (ADR 0071, build step 6).
+  await expect(page.getByText('Fill in Token end date first')).toBeVisible()
+  await page.getByLabel(/^Token end date/).selectOption('Pick a day')
+  await page.getByLabel(/^Day it ends/).fill(inDays(40))
   await page.getByRole('button', { name: 'Test connection' }).click()
   await expect(page.getByRole('alert')).toContainText('Confluence didn’t accept this token.')
   await shot(page, info, 'k3-01-refused-token')
@@ -161,8 +168,29 @@ test('an Admin connects a Confluence the company hosts: a refused token saves no
   await expect(card).toContainText('http://mock-confluence:8400/wiki')
   await expect(card).toContainText('Workflow reader')
   await expect(card).toContainText('None. Our Read block only reads.')
+  await expect(card).toContainText('The token ends on')
   await shot(page, info, 'k3-02-card')
   expect(await everythingOnThePage(page)).not.toContain('mock-confluence-access-token')
+})
+
+test('an Admin reads what Google Sheets needs, and a whole key file pasted as the key saves nothing', async ({ page }, info) => {
+  await openSettings(page, 'systems')
+  await page.getByRole('button', { name: 'Add a system' }).click()
+  await page.getByRole('searchbox', { name: 'Find a system' }).fill('sheets')
+  await page.getByRole('button', { name: 'Google Sheets' }).click()
+  await expect(page.getByText('Workflows can use any sheet shared with this account, for anyone who builds them.')).toBeVisible()
+  await expect(page.getByText('Tested against a stand-in, not yet real Google.')).toBeVisible()
+
+  await page.getByLabel(/^Service account email/).fill('workflows@made-up-project.iam.gserviceaccount.com')
+  await page.getByLabel(/^Private key/).fill('{ "type": "service_account", "project_id": "a-made-up-file" }')
+  await page.getByRole('button', { name: 'Test connection' }).click()
+  await expect(page.getByRole('alert')).toContainText('Paste only the value of private_key, from BEGIN PRIVATE KEY to END PRIVATE KEY')
+  await shot(page, info, 'k8-01-whole-key-file')
+  await expect(page.getByRole('alert')).not.toContainText('a-made-up-file')
+
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.locator('[data-system="sheets"]')).toHaveCount(0)
+  expect(await everythingOnThePage(page)).not.toContain('a-made-up-file')
 })
 
 test('Team defaults lists the five defaults for an Admin, and gives an Operator who is no Admin no button to change them', async ({ page, browser }) => {
