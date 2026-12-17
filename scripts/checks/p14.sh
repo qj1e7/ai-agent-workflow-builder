@@ -172,6 +172,7 @@ lane3() {
   if [ "$code" = 200 ] && jq -e '
       .ready == true
       and (.checks | length > 0 and all(.ok or .counts_for_ready == false))
+      and all(.checks[]; .detail | contains("LANGFUSE_TRACING_ENVIRONMENT is not set") | not)
       and any(.checks[]; .name == "activity_copy")
       and any(.checks[]; .name == "workflows" and (.detail | test("run_failure_reporter active")))' \
     "$out/p14-ready.json" >/dev/null; then

@@ -85,7 +85,7 @@ Tokens written to Claude's cache count once. The trace has them twice, whole as 
 - It takes this month or one of the 12 before it, the months the picker can offer. Any other month gets a 422, and Langfuse isn't asked.
 - Reading a month takes five small questions to Langfuse and has 10 seconds in all. They are the first day, then the calls and the tokens, for the platform and for the judge. The answer is kept for a minute and shared, so ten Admins asking at once make one read.
 - Months follow the team's time zone.
-- It counts the calls of its own `LANGFUSE_TRACING_ENVIRONMENT`, and the judge's. On Azure, platform-api isn't given one, so it counts every environment but Langfuse's own, and the judge's.
+- It counts the calls of its own `LANGFUSE_TRACING_ENVIRONMENT`, and the judge's. On Azure that is `azure-dev`, the one agent-runtime sends. A platform without the setting counts every environment but Langfuse's own, and the judge's.
 
 Langfuse returns at most 1,000 rows. When a month has more than that, the platform splits the month in half and asks again, so it drops no run.
 

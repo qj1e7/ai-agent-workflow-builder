@@ -457,8 +457,11 @@ locals {
   secret = module.key_vault.secrets
 
   # Tracing (ADR 0050). Off, neither app gets any Langfuse setting, and tracing stays off.
+  # platform-api counts and deletes only the traces of the environment agent-runtime sends, so both
+  # take it from here.
   langfuse_env = var.langfuse_enabled ? {
-    LANGFUSE_BASE_URL = module.langfuse_vm[0].url
+    LANGFUSE_BASE_URL            = module.langfuse_vm[0].url
+    LANGFUSE_TRACING_ENVIRONMENT = "azure-${var.environment}"
   } : {}
   langfuse_keys = var.langfuse_enabled ? {
     LANGFUSE_PUBLIC_KEY = local.secret["langfuse-public-key"]
@@ -552,8 +555,7 @@ locals {
         },
         local.langfuse_env,
         var.langfuse_enabled ? {
-          LANGFUSE_TRACING_ENVIRONMENT = "azure-${var.environment}"
-          LANGFUSE_RELEASE             = var.image_tag
+          LANGFUSE_RELEASE = var.image_tag
         } : {},
       )
       secrets = merge(
