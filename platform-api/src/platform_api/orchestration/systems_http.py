@@ -251,7 +251,7 @@ class RemoveIn(WireIn):
     yes: str | None = Field(
         default=None,
         max_length=100,
-        description="The Admin's yes to the question the last press asked, as that answer gave it. "
+        description="What the last press asked the Admin to confirm, as that answer gave it. "
         "It answers no other question.",
     )
 
@@ -260,7 +260,7 @@ class RemoveAsksOut(WireModel):
     """Asked first, with nothing removed yet."""
 
     pauses: list[str] = Field(
-        description="The live workflows a yes pauses until each is deployed again: every one that "
+        description="The live workflows this pauses until each is deployed again: every one that "
         "uses the system."
     )
     notes: list[str] = Field(

@@ -17800,7 +17800,7 @@
             "type": "array"
           },
           "pauses": {
-            "description": "The live workflows a yes pauses until each is deployed again: every one that uses the system.",
+            "description": "The live workflows this pauses until each is deployed again: every one that uses the system.",
             "items": {
               "type": "string"
             },
@@ -17834,7 +17834,7 @@
                 "type": "null"
               }
             ],
-            "description": "The Admin's yes to the question the last press asked, as that answer gave it. It answers no other question.",
+            "description": "What the last press asked the Admin to confirm, as that answer gave it. It answers no other question.",
             "title": "Yes"
           }
         },
