@@ -335,9 +335,9 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   )
 }
 
-/** The page's status line: only what the live connection says, since the record and the status already say what was decided. */
+/** The page's status line: only what the live connection says, and nothing once the run is over, since the record and the status already say what was decided. */
 export function statusWords(live: LiveRun): string {
-  if (live.connection.is === 'reconnecting') return 'Lost the live connection. Trying again.'
+  if (live.connection.is === 'reconnecting' && !isFinished(live.shown.phase)) return 'Lost the live connection. Trying again.'
   if (live.connection.is === 'closed') return 'Stopped following this run. Reload the page to see what changed.'
   return ''
 }
