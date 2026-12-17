@@ -59,12 +59,15 @@ from platform_api.orchestration.reminders import (
     Moment,
     Reminders,
     Wait,
+    first_lines,
     names_of,
     next_try,
+    reminded_words,
+    team_now,
+    told_words,
     wait_of,
 )
 from platform_api.orchestration.service import RolesNow
-from platform_api.orchestration.store import Store
 from platform_api.orchestration.working_hours import EXPIRES_AFTER, after_working_time
 from platform_api.shared import ApprovalId, Digest, Principal, Role, UserId
 
@@ -609,12 +612,14 @@ class DeployApprovals:
                 (now, only),
             )
         ).fetchall()
-        approvers = await Store().approvers(uow) if rows else {}
+        if not rows:
+            return []
+        team = await team_now(uow)
         waits: list[Wait] = []
         for request in map(_row_request, rows):
             decided = await _decisions(uow, request.id)
             asked_at = request.asked_again_at or request.created_at
-            wait = wait_of(request, decided, asked_at, approvers, now)
+            wait = wait_of(request, decided, asked_at, team, now)
             if wait is not None:
                 waits.append(wait)
         return waits
@@ -641,7 +646,8 @@ class DeployApprovals:
             async with self._db.transaction("orchestration") as uow:
                 await self._reminders.came_of(uow, due, "sent", go.people, ref.channel)
                 await _settle(uow, due, tried, done_at=uow.now)
-            log.info("%s: reminded %s in %s", due.approval_id, names_of(go.people), ref.channel)
+            said = reminded_words(go.wait), told_words(go.wait)
+            log.info("%s: %s", due.approval_id, " ".join(filter(None, said)))
         except Exception as error:
             said = str(error) if isinstance(error, DispatchFailure) else type(error).__name__
             await self._remind_failed(due, tried, without_addresses(said), now)
@@ -685,7 +691,12 @@ class DeployApprovals:
             state = await self._state(uow, request)
         match kind:
             case "announce":
-                ref = await self._channel.announce(await self._card(request.id))
+                notice = await self._card(request.id)
+                async with self._db.transaction("orchestration") as uow:
+                    wait = next(iter(await self._waits(uow, uow.now, request.id)), None)
+                ref = await self._channel.announce(replace(notice, first=first_lines(wait)))
+                if wait is not None and wait.told:
+                    log.info("%s: %s", approval_id, told_words(wait))
                 async with self._db.transaction("orchestration") as uow:
                     await uow.conn.execute(
                         "UPDATE orchestration.setup_requests SET message = %s"

@@ -230,10 +230,10 @@ def _card(notice: CardNotice, lines: int, room: int) -> AdaptiveCard:
     found = card.ai_summary
     again = [
         _drawn(one, room, weight=None if at else "bolder", spacing="none" if at else None)
-        for at, one in enumerate(notice.reminder)
+        for at, one in enumerate(notice.reminder or notice.first)
     ]
     return AdaptiveCard(
-        fallbackText=REMINDER_FALLBACK if again else FALLBACK,
+        fallbackText=REMINDER_FALLBACK if notice.reminder else FALLBACK,
         body=[
             *again,
             _drawn(card.title, room, weight="bolder"),
@@ -369,7 +369,7 @@ def practice_text(notice: CardNotice) -> str:
     """The card's lines in plain words, kept beside the card in the practice copy. The agents'
     words stay out, as no line here labels them as theirs."""
     lines = [
-        *notice.reminder,
+        *(notice.reminder or notice.first),
         notice.card.title,
         *(one for row in notice.card.rows for one in row.lines),
     ]

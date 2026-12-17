@@ -11,7 +11,11 @@ import pytest
 
 from platform_api.auth import DEV_PEOPLE
 from platform_api.decision_card import DecisionLine
-from platform_api.monitoring.events import ApprovalReminded, ApprovalReminderFailed
+from platform_api.monitoring.events import (
+    ApprovalAdminsTold,
+    ApprovalReminded,
+    ApprovalReminderFailed,
+)
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.dispatch import CardNotice, DispatchFailure, MessageRef
 from platform_api.orchestration.people_store import People
@@ -30,7 +34,7 @@ from platform_api.shared import (
 )
 from platform_api.wire import ApproverRef
 from tests.conftest import PostgresUrls
-from tests.support import ALICE, BOB, SPEC
+from tests.support import ALICE, BOB, CAROL, SPEC
 from tests.test_home import TWO_STEPS
 from tests.test_orchestrator import (
     ASK_APPROVAL,
@@ -389,16 +393,75 @@ async def test_it_names_whoever_is_an_approver_as_it_goes(h: Harness, teams: Tea
     assert teams.reminders == [["Still waiting for an Approver.", "Bob or Carol can decide it."]]
 
 
-async def test_nobody_is_named_when_nobody_may_decide(h: Harness, teams: Teams):
-    """Telling the Admins so is ADR 0076's step 6."""
-    run_id, _ = await asked(h)
+NOBODY_ELSE = "Nobody else can approve this. Ask an Admin to add an Approver."
+THE_ADMINS = "The Admins are Alice and Bob."
+NOBODY_LEFT = "Nobody else can approve it, so the Admins were told: Alice and Bob."
+
+
+async def test_a_run_nobody_may_approve_tells_the_admins_at_once(h: Harness, teams: Teams):
+    """It waits, so an Approver added in time can still answer."""
+    await approver(h, "bob", False)
+    await approver(h, "dan", False)
+    run_id, approval_id = await asked(h)
+
+    (request,) = teams.announced
+    assert [said(one) for one in request.first] == [NOBODY_ELSE, THE_ADMINS]
+    assert not request.reminder, "the request's own card, not a reminder"
+    (told,) = [e for e in await h.log.read_after(run_id, 0) if isinstance(e, ApprovalAdminsTold)]
+    assert told.summary == NOBODY_LEFT
+    assert [p.id for p in told.data.admins] == ["alice", "bob"]
+
+    await approver(h, "dan", True)
+    await h.orchestrator.decide(
+        approval_id, DAN, 0, Verdict.APPROVE, await digest_of(h, approval_id)
+    )
+    assert not isinstance(await h.state(run_id), AwaitingApproval)
+
+
+async def test_a_run_that_needs_two_tells_the_admins_when_only_one_may_approve(
+    h: Harness, teams: Teams
+):
+    await approver(h, "dan", False)
+    await asked(h, two=True)
+
+    (request,) = teams.announced
+    assert [said(one) for one in request.first] == [
+        "This needs two Approvers, and only Bob can approve it. Ask an Admin to add an Approver.",
+        THE_ADMINS,
+    ]
+    await go_to(h, FIRST)
+    assert teams.reminders == [
+        [
+            "Still waiting for an Approver.",
+            "Bob can decide it.",
+            "This needs two Approvers, and only Bob can approve it."
+            " Ask an Admin to add an Approver.",
+            THE_ADMINS,
+        ]
+    ]
+
+
+async def test_the_next_reminder_goes_to_the_admins_once_nobody_is_left(h: Harness, teams: Teams):
+    run_id, approval_id = await asked(h)
+    assert teams.announced[0].first == ()
     await approver(h, "bob", False)
     await approver(h, "dan", False)
 
-    await run_until(h, ENDS)
+    await go_to(h, FIRST)
 
-    assert teams.reminders == []
+    assert teams.reminders == [["Still waiting for an Approver.", NOBODY_ELSE, THE_ADMINS]]
+    (told,) = [e for e in await h.log.read_after(run_id, 0) if isinstance(e, ApprovalAdminsTold)]
+    assert (told.summary, [p.id for p in told.data.admins]) == (NOBODY_LEFT, ["alice", "bob"])
     assert "approval_reminded" not in await h.kinds(run_id)
+
+    await approver(h, "carol", True)
+    await go_to(h, LAST)
+    assert teams.reminders[1][1:] == ["Carol can decide it."]
+    carol = replace(CAROL, roles=frozenset({Role.APPROVER}))
+    await h.orchestrator.decide(
+        approval_id, carol, 0, Verdict.APPROVE, await digest_of(h, approval_id)
+    )
+    assert not isinstance(await h.state(run_id), AwaitingApproval)
 
 
 async def test_one_teams_never_takes_is_tried_until_the_next_is_due_and_logged(

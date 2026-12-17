@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from platform_api.db import Database
-from platform_api.orchestration.approvals import Closed, Ended, Open, Verdict
+from platform_api.orchestration.approvals import Approved, Closed, Ended, Open, Verdict
 from platform_api.orchestration.deploy_approvals import DeployApprovals, SetUpRequest
 from platform_api.orchestration.dispatch import CardNotice, MessageRef
 from platform_api.orchestration.people_store import People
@@ -308,15 +308,38 @@ async def test_it_names_whoever_is_an_approver_as_it_goes(lab: Lab):
     assert lab.teams.reminders == [[WAITS, "Bob or Carol can decide it."]]
 
 
-async def test_nobody_is_named_when_nobody_may_decide(lab: Lab):
-    await lab.approvals.send(replace(ASK, parties=ASK.parties | {BOB.user_id}), PRESS)
+NOBODY_ELSE = "Nobody else can approve this. Ask an Admin to add an Approver."
+THE_ADMINS = "The Admins are Alice and Bob."
+
+
+async def test_the_admins_hear_when_nobody_may_decide_and_one_added_can_still_answer(lab: Lab):
+    request = await lab.approvals.send(replace(ASK, parties=ASK.parties | {BOB.user_id}), PRESS)
     await lab.approvals.work_once()
+    assert lab.teams.posted[0].first == ()
     await approver(lab, DAN, False)
 
-    await lab.run_until(ENDS)
+    await lab.go_to(FIRST)
 
-    assert lab.teams.reminders == []
-    assert [came_of for _, _, came_of, _ in await lab.rows()] == ["dropped", "dropped"]
+    assert lab.teams.reminders == [[WAITS, NOBODY_ELSE, THE_ADMINS]]
+    assert (await lab.rows())[0] == (0, "first", "sent", [ALICE.user_id, BOB.user_id])
+    await approver(lab, CAROL, True)
+    await lab.go_to(LAST)
+    assert lab.teams.reminders[1][1:] == ["Carol can decide it."]
+    await lab.answer(request, CAROL, Verdict.APPROVE)
+    state = await lab.approvals.get(request.id)
+    assert state is not None and isinstance(state.status, Approved)
+
+
+async def test_a_request_nobody_may_decide_as_it_is_posted_tells_the_admins(lab: Lab):
+    """Someone lost the role between the press and the post."""
+    await lab.approvals.send(replace(ASK, parties=ASK.parties | {BOB.user_id}), PRESS)
+    await approver(lab, DAN, False)
+
+    await lab.approvals.work_once()
+
+    (asked,) = lab.teams.posted
+    said = ["".join(piece.text for piece in one) for one in asked.first]
+    assert (said, asked.reminder) == ([NOBODY_ELSE, THE_ADMINS], ())
 
 
 async def approver(lab: Lab, who: Principal, on: bool) -> None:

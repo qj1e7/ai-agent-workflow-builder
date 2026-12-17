@@ -88,6 +88,7 @@ An approval request says the same lines in the same order in the app, in the app
 |---|---|---|
 | Waiting | "Waiting for approval", as its tag | As the list below says |
 | Reminder | Above the title: "Still waiting for an Approver." and "Bob or Dan can decide it." The last one adds "This ends tomorrow at 10:00." | Only "Open in AI Workflow Builder". The message that asked keeps its own |
+| Nobody can decide | Above the title, on the card that asks or on the next reminder: "Nobody else can approve this. Ask an Admin to add an Approver." and "The Admins are Alice and Bob." | Only "Open in AI Workflow Builder" |
 | One of two approved | "Dan approved it first, at 11:05. It needs a second Approver." | The same, for the second Approver |
 | Approved | Who approved, when, and what became of it | None |
 | Refused | Who declined, when, why, and that nothing went live | None |

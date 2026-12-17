@@ -333,7 +333,7 @@ def test_the_ai_summary_has_a_box_of_its_own_under_the_rows():
 
 def test_no_field_of_the_notice_or_the_card_can_carry_a_secret_into_a_card():
     # A card is posted where many people read it. The notice holds only the card, the request's
-    # ids, its page and a reminder's two lines (why it comes again and who may decide), and the
+    # ids, its page and the lines of who it needs or why it comes again, and the
     # card only what it shows, so a token, a key or the webhook address cannot reach it.
     assert {f.name for f in fields(CardNotice)} == {
         "approval_id",
@@ -342,6 +342,7 @@ def test_no_field_of_the_notice_or_the_card_can_carry_a_secret_into_a_card():
         "card",
         "run_id",
         "reminder",
+        "first",
     }
     assert {
         model.__name__: set(model.model_fields)

@@ -6,7 +6,6 @@ when its request ends. Each reminder has one row, which says once whether it was
 came of it, so a second platform-api, a restart or a late check never asks for it twice. The run
 outbox and the deploy jobs carry it from there. A reminder changes nothing about who may decide."""
 
-import logging
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -32,8 +31,6 @@ from platform_api.orchestration.working_hours import (
 from platform_api.shared import ApprovalId, Principal, Role, UserId, listed
 from platform_api.wire import ApproverRef
 
-log = logging.getLogger(__name__)
-
 REMIND_AFTER: Final = timedelta(hours=4)
 """Working hours with no answer before the first reminder. An Admin will set it (ADR 0076)."""
 BEFORE_THE_END: Final = timedelta(hours=4)
@@ -51,6 +48,8 @@ type CameOf = Literal["sent", "dropped", "gave_up"]
 """Teams took it, it no longer held when it was to go, or Teams never took it in time."""
 
 STILL_WAITING: Final = "Still waiting for an Approver"
+NOBODY_ELSE: Final = "Nobody else can approve this. Ask an Admin to add an Approver."
+"""Said wherever nobody may decide: at Deploy to live, on a run's request and on a reminder."""
 
 
 def reminder_times(
@@ -68,6 +67,31 @@ def reminder_times(
 
 
 @dataclass(frozen=True)
+class Team:
+    """Who holds the two roles a request asks, as the People list has them now."""
+
+    approvers: Mapping[UserId, str]
+    admins: tuple[ApproverRef, ...]
+
+
+async def team_now(uow: UnitOfWork) -> Team:
+    rows = await (
+        await uow.conn.execute(
+            "SELECT id, display, is_approver, is_admin FROM orchestration.people"
+            " WHERE removed_at IS NULL AND (is_approver OR is_admin) ORDER BY display, id"
+        )
+    ).fetchall()
+    return Team(
+        {UserId(row["id"]): str(row["display"]) for row in rows if row["is_approver"]},
+        tuple(_ref(UserId(row["id"]), str(row["display"])) for row in rows if row["is_admin"]),
+    )
+
+
+def _ref(user: UserId, name: str) -> ApproverRef:
+    return ApproverRef(id=user, display=name)
+
+
+@dataclass(frozen=True)
 class Wait:
     """One step of a request that waits for an Approver now."""
 
@@ -76,29 +100,62 @@ class Wait:
     began: datetime
     ends: datetime
     may_decide: tuple[ApproverRef, ...]
-    """Everyone the gate would let decide the step now, by name. The only people named."""
+    """Everyone the gate would let decide the step now, by name."""
+    still_needs: int = 1
+    """How many Approvers it needs yet, this step's included."""
+    admins: tuple[ApproverRef, ...] = ()
+
+    @property
+    def told(self) -> tuple[ApproverRef, ...]:
+        """The Admins, when fewer people may decide it than it still needs. Only they can add an
+        Approver."""
+        return self.admins if len(self.may_decide) < self.still_needs else ()
 
 
 def wait_of(
     request: Gated,
     decisions: Sequence[Decision],
     asked_at: datetime,
-    approvers: Mapping[UserId, str],
+    team: Team,
     now: datetime,
 ) -> Wait | None:
     """What the request waits for now, or None once it was answered or ended, or its time ran out.
-    A second step began to wait at the first Approver's yes. `approvers` is everyone who holds
-    the role now."""
+    A second step began to wait at the first Approver's yes."""
     status = approval_status(request, decisions)
     if not isinstance(status, Open) or request.expires_at is None or request.expires_at <= now:
         return None
     began = max((asked_at, *(d.at for d in decisions)))
     people = tuple(
-        ApproverRef(id=user, display=name)
-        for user, name in sorted(approvers.items(), key=lambda one: (one[1], one[0]))
+        _ref(user, name)
+        for user, name in sorted(team.approvers.items(), key=lambda one: (one[1], one[0]))
         if why_not(request, decisions, Principal(user, frozenset({Role.APPROVER}), name)) is None
     )
-    return Wait(request.id, status.next_step, began, request.expires_at, people)
+    still_needs = len(request.policy.steps) - status.next_step
+    return Wait(
+        request.id, status.next_step, began, request.expires_at, people, still_needs, team.admins
+    )
+
+
+def first_lines(wait: Wait | None) -> tuple[DecisionLine, ...]:
+    """What the card that asks says above its title, when too few may decide it. Empty for any
+    other request, whose card says who may decide in a row of its own."""
+    return () if wait is None else _too_few(wait)
+
+
+def _too_few(wait: Wait) -> tuple[DecisionLine, ...]:
+    if not wait.told:
+        return ()
+    could = [person.display for person in wait.may_decide]
+    why = (
+        line(
+            "This needs two Approvers, and only ",
+            *each(could),
+            " can approve it. Ask an Admin to add an Approver.",
+        )
+        if could
+        else line(NOBODY_ELSE)
+    )
+    return why, line("The Admins are ", *each([admin.display for admin in wait.told]), ".")
 
 
 def reminder_lines(
@@ -108,11 +165,28 @@ def reminder_lines(
     why = f"{STILL_WAITING}."
     if moment == "last":
         why = f"{why} This ends {_day_and_time(wait.ends, now, zone)}."
-    return line(why), line(*each([p.display for p in wait.may_decide], "or"), " can decide it.")
+    people = each([p.display for p in wait.may_decide], "or")
+    can = [line(*people, " can decide it.")] if people else []
+    return line(why), *can, *_too_few(wait)
 
 
 def names_of(people: Sequence[ApproverRef]) -> str:
     return listed([person.display for person in people])
+
+
+def told_words(wait: Wait) -> str:
+    """The log's sentence about the Admins. Empty when there was nothing to tell them."""
+    if not wait.told:
+        return ""
+    why = "It needs one more Approver" if wait.may_decide else "Nobody else can approve it"
+    return f"{why}, so the Admins were told: {names_of(wait.told)}."
+
+
+def reminded_words(wait: Wait) -> str:
+    """The log's sentence about who a reminder asked. Empty when nobody may decide."""
+    if not wait.may_decide:
+        return ""
+    return f"Reminded {names_of(wait.may_decide)} that the approval request still waits."
 
 
 def _day_and_time(at: datetime, now: datetime, zone: ZoneInfo) -> str:
@@ -145,8 +219,13 @@ class Go:
     end."""
 
     lines: tuple[DecisionLine, ...]
-    people: tuple[ApproverRef, ...]
+    wait: Wait
     until: datetime
+
+    @property
+    def people(self) -> tuple[ApproverRef, ...]:
+        """Everyone it names: who may decide it, and the Admins when they are told."""
+        return tuple({p.id: p for p in (*self.wait.may_decide, *self.wait.told)}.values())
 
 
 @dataclass(frozen=True)
@@ -242,19 +321,16 @@ class Reminders:
     ) -> Go | Later | None:
         """Whether a queued reminder still holds, read just before it goes. `wait` is what its
         request waits for now. One that holds no more is dropped here, for good: its request was
-        answered, ended, went on to another step or was given more time, the next reminder is
-        due or soon will be, or nobody may decide it."""
+        answered, ended, went on to another step or was given more time, or the next reminder is
+        due or soon will be. One that nobody may decide goes to the Admins."""
         stands = None if wait is None or wait.step != due.step else await self._of(uow, due, wait)
         if wait is not None and stands is not None and now < stands:
             if not in_working_hours(now, self._zone):
                 opens = next_working_moment(now, self._zone)
                 if opens < stands:
                     return Later(opens)
-            elif wait.may_decide:
-                lines = reminder_lines(due.moment, wait, now, self._zone)
-                return Go(lines, wait.may_decide, stands)
             else:
-                log.warning("%s: nobody may decide it now, so nobody is reminded", due.approval_id)
+                return Go(reminder_lines(due.moment, wait, now, self._zone), wait, stands)
         await self.came_of(uow, due, "dropped")
         return None
 
