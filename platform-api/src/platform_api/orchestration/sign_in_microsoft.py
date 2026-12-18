@@ -141,6 +141,8 @@ MICROSOFT: Final = Microsoft(
         "with a person’s sign-in",
         "The sign-in lacks {missing}. Add that permission to the app at Microsoft, then sign in "
         "again.",
+        "Microsoft still lets our app act as {account}. A Microsoft admin removes it in the Entra "
+        "admin center, under Enterprise apps.",
     ),
     app_refused=APP_REFUSED,
     secret_ends=True,

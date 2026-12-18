@@ -44,6 +44,7 @@ from platform_api.builder.deploys import (
     again_of,
     counted,
     counted_before,
+    key_removed,
     moved_places,
     tell_words,
 )
@@ -594,6 +595,7 @@ def _moved(was: SystemPlace, now: SystemPlace) -> MovedSystemView:
             address=tell_words(now),
             account=None,
             less_access=False,
+            key_removed=False,
         )
     was_account, account = was.account_said, now.account_said
     if was_account == account and was.account != now.account:
@@ -605,7 +607,8 @@ def _moved(was: SystemPlace, now: SystemPlace) -> MovedSystemView:
         was_account=was_account,
         address=now.address,
         account=account,
-        less_access=was == now,
+        less_access=was == now and not key_removed(was, now),
+        key_removed=key_removed(was, now),
     )
 
 

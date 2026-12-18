@@ -33,7 +33,13 @@ import httpx
 
 from platform_api.company_certificates import CompanyCertificate, end_warnings
 from platform_api.db import Connection, Database
-from platform_api.orchestration.asks_first import Asking, AsksFirst, LiveUses
+from platform_api.orchestration.asks_first import (
+    Asking,
+    AskingToRemove,
+    AsksFirst,
+    AsksToRemove,
+    LiveUses,
+)
 from platform_api.orchestration.connections import ends_soon, noon_of
 from platform_api.orchestration.key_tests import NoTest, NotPassed, Passed, TryLater
 from platform_api.orchestration.keys_in_use import TokenEnd
@@ -43,6 +49,7 @@ from platform_api.orchestration.n8n_credentials import (
     PlatformKeys,
     Put,
     Putting,
+    Removing,
     SigningIn,
 )
 from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
@@ -97,6 +104,13 @@ NOT_FOUND: Final = (
 PAUSES_WHAT_READS_IT: Final = (
     "The platform’s settings name a {name} already. Adding one here pauses the live workflows "
     "that read it, until they are deployed again."
+)
+SET_IN_SETTINGS: Final = (
+    "{name}’s key is set in the platform’s settings, so it can’t be removed here."
+)
+KEY_STILL_WORKS: Final = "The key still works at {name} until someone revokes it there."
+SETTINGS_TOO: Final = (
+    "The platform’s settings give {name} a key too. It is used again once this one is removed."
 )
 DAY_PASSED: Final = "That day has passed. Give the day this token ends."
 SIGN_IN_AS_A_PERSON: Final = "{name} connects when you sign in, so press the sign-in button."
@@ -182,6 +196,18 @@ class Saved:
 
 
 @dataclass(frozen=True)
+class Removed:
+    """Neither the platform nor n8n holds the key any more."""
+
+
+@dataclass(frozen=True)
+class AsksAboutRemoving:
+    asks: AsksToRemove
+    notes: tuple[str, ...]
+    """What to know before saying yes, one plain line each."""
+
+
+@dataclass(frozen=True)
 class NotAnAdmin:
     words: str = ONLY_ADMINS
 
@@ -211,6 +237,12 @@ _ROWS = """
     LEFT JOIN orchestration.people a ON a.id = k.added_by
     LEFT JOIN orchestration.people u ON u.id = k.updated_by
 """
+
+
+def who_tried(person: Principal) -> str:
+    """Who a log says made a try, with who was really acting (ADR 0069)."""
+    real = real_of(person)
+    return person.user_id if real is None else f"{real}, acting as {person.user_id},"
 
 
 class SystemKeys:
@@ -268,6 +300,19 @@ class SystemKeys:
             ).fetchall()
         return {
             CATALOGUE[row["system"]].said: (row["address"], row["account"])
+            for row in rows
+            if row["system"] in CATALOGUE
+        }
+
+    async def removals(self) -> dict[str, int]:
+        """How many times an Admin removed each system's key, by the name the workflow report gives
+        the system. One never removed isn't named."""
+        async with self._db.connection("orchestration") as conn:
+            rows = await (
+                await conn.execute("SELECT system, removals FROM orchestration.system_keys_removed")
+            ).fetchall()
+        return {
+            CATALOGUE[row["system"]].said: row["removals"]
             for row in rows
             if row["system"] in CATALOGUE
         }
@@ -384,11 +429,69 @@ class SystemKeys:
             case not_saved:
                 log.warning(
                     "%s tried to save %s's key, and nothing changed: %s",
-                    person.user_id,
+                    who_tried(person),
                     system_id,
                     not_saved.words,
                 )
         return saving
+
+    async def remove(
+        self, system_id: str, person: Principal, yes: str | None = None
+    ) -> Removed | AsksAboutRemoving | Refused | TryLater | NotAnAdmin | None:
+        """An Admin removes a system's key (ADR 0080). It always asks first, with the live
+        workflows that pause, and `yes` is the answer to that question. None for a system with no
+        key. Each try that changes nothing is logged with who made it."""
+        removing = await self._remove(system_id, person, yes)
+        if isinstance(removing, Refused | TryLater | NotAnAdmin):
+            log.warning(
+                "%s tried to remove %s's key, and nothing changed: %s",
+                who_tried(person),
+                system_id,
+                removing.words,
+            )
+        return removing
+
+    async def _remove(
+        self, system_id: str, person: Principal, yes: str | None
+    ) -> Removed | AsksAboutRemoving | Refused | TryLater | NotAnAdmin | None:
+        if not await self._is_admin(person):
+            return NotAnAdmin()
+        system = CATALOGUE.get(cast(SystemId, system_id))
+        if system is None:
+            return None
+        asking = AskingToRemove(self._uses, system, yes)
+        settings_too = (
+            self._keys.given(system.id) is not None or system.id in self._named_in_settings
+        )
+        notes: tuple[str, ...] = ()
+
+        async def may_remove(removing: Removing) -> bool:
+            nonlocal notes
+            notes = _before_removing(system, removing, settings_too=settings_too)
+            return await asking.may_remove(removing)
+
+        match await self._keys.remove(
+            system.id,
+            system.name,
+            person.user_id,
+            real_of(person),
+            may_remove,
+            settings_too=settings_too,
+        ):
+            case "removed":
+                return Removed()
+            case "asked":
+                assert asking.asks is not None
+                return AsksAboutRemoving(asking.asks, notes)
+            case "from_settings":
+                return Refused(SET_IN_SETTINGS.format(name=system.name))
+            case not_removed:
+                return not_removed
+
+    async def _is_admin(self, person: Principal) -> bool:
+        async with self._db.transaction("orchestration") as uow:
+            roles = await self._people.roles_now(uow, person.user_id)
+        return roles is not None and may_change_settings(roles)
 
     def _holds_the_writer_s_token(self, values: Iterable[object]) -> bool:
         writer = self._jira_writer_token
@@ -400,9 +503,7 @@ class SystemKeys:
     async def _save(
         self, system_id: str, given: Mapping[str, object], person: Principal, yes: str | None
     ) -> Saving:
-        async with self._db.transaction("orchestration") as uow:
-            roles = await self._people.roles_now(uow, person.user_id)
-        if roles is None or not may_change_settings(roles):
+        if not await self._is_admin(person):
             return NotAnAdmin()
         if not self._keys.keeps_keys:
             return CantKeep()
@@ -576,6 +677,16 @@ def token_end_of(values: Mapping[str, Value]) -> TokenEnd | None:
             return TokenEnd(said)
         case _:
             return None
+
+
+def _before_removing(system: System, removing: Removing, *, settings_too: bool) -> tuple[str, ...]:
+    points = removing.was.points
+    still = (
+        KEY_STILL_WORKS.format(name=system.name)
+        if removing.way is None
+        else removing.way.ends_there.format(account=points.account_name or points.account)
+    )
+    return (still, SETTINGS_TOO.format(name=system.name)) if settings_too else (still,)
 
 
 async def renewals_in(conn: Connection) -> dict[str, tuple[str, datetime]]:

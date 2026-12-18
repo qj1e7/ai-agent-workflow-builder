@@ -188,7 +188,7 @@ test('Alice acts as Bob from the person menu, and Bob can open Settings', async 
   await expect(heading(page)).toHaveText('Settings')
   // Settings opens on Systems. Bob is one of the seed's two Admins (ADR 0069), so it tells him he may change them. 05-settings checks
   // every tab is read-only for Carol, an Operator who is no Admin.
-  await expect(page.getByRole('main')).toContainText('Any Admin can add, update or fix a system.')
+  await expect(page.getByRole('main')).toContainText('Any Admin can add, update, fix or remove a system.')
   await shot(page, info, 'p1-06-settings-approver')
 })
 

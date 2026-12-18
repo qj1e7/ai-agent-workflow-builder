@@ -31,6 +31,7 @@ class LineKind(Enum):
     KEY_GIVEN = "{system}’s key was added in the platform’s settings."
     KEY_RENEWED_IN_SETTINGS = "{system}’s key was renewed in the platform’s settings."
     KEY_REMOVED = "{system}’s key was removed from the platform’s settings."
+    KEY_REMOVED_BY_ADMIN = "{system}’s key was removed. It was at {was}.{then}"
     KEY_UNSURE = (
         "{system}’s key was made again. We can’t tell if the platform’s settings renewed it."
     )
@@ -74,6 +75,7 @@ def _one_of(names: Iterable[str]) -> str:
     return "|".join(re.escape(name) for name in names)
 
 
+SETTINGS_KEY_AGAIN: Final = " The platform’s settings’ key is used again."
 _WAY: Final = "with a (?:service account|person’s sign-in)"
 _FIELDS: Final[Mapping[str, str]] = {
     "system": _one_of(system.name for system in CATALOGUE.values()),
@@ -82,6 +84,7 @@ _FIELDS: Final[Mapping[str, str]] = {
     "effect": "(?: .+)?",
     "way": _WAY,
     "access": f", {_WAY} that can .+",
+    "then": f"(?:{re.escape(SETTINGS_KEY_AGAIN)})?",
     "had": f"(?:, {_WAY} that can .+?)?",
 }
 

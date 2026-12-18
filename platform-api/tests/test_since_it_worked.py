@@ -67,6 +67,7 @@ FILLED = {
     "access": ", with a service account that can read pages and spaces",
     "had": ", with a service account that can read pages and spaces",
     "way": "with a person’s sign-in",
+    "then": " The platform’s settings’ key is used again.",
 }
 
 
@@ -426,6 +427,8 @@ async def test_every_kind_of_line_a_save_can_write_is_read_back(ts: Lab, kind: L
     assert by == "Carol"
     if kind is LineKind.FLOW_RENEWED:
         assert (connection, parts) == (TELL_POSTS, None)
+    elif kind is LineKind.KEY_REMOVED_BY_ADMIN:
+        assert (connection, parts) == ("Jira", ("removed",))
     elif kind in (LineKind.KEY_UNSURE, LineKind.SIGN_IN_ENDED):
         assert (connection, parts) == ("Jira", None)
     else:

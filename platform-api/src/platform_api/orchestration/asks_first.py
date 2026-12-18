@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from platform_api.orchestration.n8n_credentials import Moves
+from platform_api.orchestration.n8n_credentials import Moves, Removing, WasUsed
 from platform_api.orchestration.system_catalogue import System, SystemId
 
 
@@ -74,12 +74,49 @@ class Asking:
         return False
 
 
+@dataclass(frozen=True)
+class AsksToRemove:
+    """Nothing is removed until an Admin says yes (ADR 0080)."""
+
+    pauses: tuple[str, ...]
+    """The live workflows that pause until each is deployed again: every one that uses it."""
+    yes: str
+
+
+class AskingToRemove:
+    """Asks about one key each time, unless `yes` answers this very question."""
+
+    def __init__(self, uses: LiveUses | None, system: System, yes: str | None) -> None:
+        self._uses = uses
+        self._system = system
+        self._yes = yes
+        self.asks: AsksToRemove | None = None
+
+    async def may_remove(self, removing: Removing) -> bool:
+        pauses = [] if self._uses is None else await self._uses.using(self._system.said)
+        saved = removing.saved_at.isoformat()
+        question = _hashed(["remove", self._system.id, _was(removing.was), saved, pauses])
+        if self._yes is not None and hmac.compare_digest(self._yes.encode(), question.encode()):
+            return True
+        self.asks = AsksToRemove(tuple(pauses), question)
+        return False
+
+
 def _mark(system: str, moves: Moves, pauses: Sequence[str]) -> str:
     was, now = moves.was, moves.now
-    said = [
-        system,
-        None if was is None else [was.points.address, was.points.account, sorted(was.changes)],
-        [now.address, now.account, None if moves.gives is None else sorted(moves.gives)],
-        list(pauses),
-    ]
+    return _hashed(
+        [
+            system,
+            None if was is None else _was(was),
+            [now.address, now.account, None if moves.gives is None else sorted(moves.gives)],
+            list(pauses),
+        ]
+    )
+
+
+def _was(was: WasUsed) -> list[object]:
+    return [was.points.address, was.points.account, sorted(was.changes)]
+
+
+def _hashed(said: list[object]) -> str:
     return hashlib.sha256(json.dumps(said).encode()).hexdigest()

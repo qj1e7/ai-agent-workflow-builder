@@ -107,6 +107,9 @@ class SystemNow:
     """For a system that signs in, the one site a version may use (ADR 0071, section 5)."""
     hosted: bool = False
     """The company hosts it, so some of n8n's steps don't work there (ADR 0079, section 3)."""
+    reads_with: str | None = None
+    """What the platform's own reads go on with while the system isn't added, in words, or None
+    when nothing is left to read it with (ADR 0080). n8n's own block never has it."""
 
 
 class SystemsNow(Protocol):
@@ -309,14 +312,16 @@ def checks_wait(checks: Sequence[Check]) -> str | None:
 def place_check(place: PlaceToCheck, found: Found, system: SystemNow | None) -> Check:
     name = SYSTEM_OF[place.kind]
     noun = NOUN[place.kind]
+    way = "" if system is None or system.reads_with is None else f", read with {system.reads_with}"
     match found:
         case Named(name=title) if place.kind == "repository" and _other_repo(place.value, title):
             return Check("passed", f"{place.value} moved to {title}.", name, None, place.setting)
         case Named(name=title):
             said = title if place.kind == "confluence_page" else place.value
-            return Check("passed", f"{noun} {said} found", name, None, place.setting)
+            return Check("passed", f"{noun} {said} found{way}", name, None, place.setting)
         case None:
-            return Check("not_found", f"{noun} {place.value} not found.", name, None, place.setting)
+            words = f"{noun} {place.value} not found{way}."
+            return Check("not_found", words, name, None, place.setting)
         case NotAdded():
             words = f"{name} isn’t added yet, so I can’t check {place.value}."
             return Check("not_added", words, name, _fixes(system), place.setting)
@@ -348,7 +353,8 @@ def system_check(name: str, system: SystemNow) -> Check:
             words = f"{name} isn’t working, so the workflow can’t reach it."
             return Check("not_working", words, name, system.system_id, None)
         case "not_added":
-            words = f"{name} isn’t added yet, so the workflow can’t reach it."
+            who = "the workflow" if system.reads_with is None else f"n8n’s {name} block"
+            words = f"{name} isn’t added yet, so {who} can’t reach it."
             return Check("not_added", words, name, system.system_id, None)
 
 
@@ -364,7 +370,8 @@ async def checks_for(
     kept: Sequence[str] = (),
 ) -> tuple[Check, ...]:
     """Every check, each place looked up at once. `used` is the systems n8n's own blocks call,
-    which a place's line already covers for its own system. `kept` is the ones whose key
+    which a place's line already covers for its own system, unless the place was read with
+    something n8n's block doesn't have. `kept` is the ones whose key
     n8n may never get, where a place's line speaks only for our own block."""
     now = await systems.now()
     found = await asyncio.gather(*(_find(reach, place) for place in places))
@@ -372,7 +379,7 @@ async def checks_for(
         place_check(p, f, now.get(SYSTEM_OF[p.kind])) for p, f in zip(places, found, strict=True)
     ]
     placed = {SYSTEM_OF[p.kind] for p in places}
-    theirs = [n for n in used if n in now and n not in placed]
+    theirs = [n for n in used if n in now and (n not in placed or now[n].reads_with is not None)]
     # The settings' own Confluence has no id here, and says nothing of n8n's block.
     cant = [n for n in kept if n in now and now[n].n8n_cant is not None]
     signs_in = [n for n in kept if n in now and now[n].system_id is not None and n not in placed]

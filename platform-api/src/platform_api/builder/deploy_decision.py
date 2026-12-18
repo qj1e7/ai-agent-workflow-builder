@@ -372,6 +372,11 @@ def _practice_copy(system: str) -> DecisionLine:
 
 
 def _was_and_now(moved: MovedSystemView) -> DecisionLine:
+    if moved.key_removed and moved.address is None:
+        return line(theirs(moved.system), ": its key was removed.")
+    if moved.key_removed:
+        now = _place(moved.address, moved.account, "not known")
+        return line(theirs(moved.system), ": its key was removed. It is ", *now, " now.")
     if moved.less_access:
         return line(theirs(moved.system), ": its sign-in can do less now than this workflow needs.")
     return line(

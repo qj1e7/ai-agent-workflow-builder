@@ -5,7 +5,7 @@ import { movesWords, pausesWords, usedWords } from './signIn'
 import styles from './Settings.module.css'
 import own from './SystemForm.module.css'
 
-function Names({ names }: { names: readonly string[] }) {
+export function Names({ names }: { names: readonly string[] }) {
   return (
     <ul className={`${styles['small']} ${own['notes']}`}>
       {names.map((name, n) => (

@@ -5489,6 +5489,14 @@ const cfAppHTML = (c) => `<div class="cf-app" role="group" aria-labelledby="cfAp
 const USED_BY = { confluence: ['Release notes page', 'Weekly support summary'], jira: ['React release check'], gitlab: ['Quarterly access review'] };
 const liveList = (names) => `<ul class="small muted">${names.map((n) => `<li>${nw(n)}</li>`).join('')}</ul>`;
 const usedBy = (id) => (CONN[id] && USED_BY[id] ? `<div class="cf-app" role="group" aria-label="Live workflows that use ${CAT[id].name}"><p><b>${nw(`Live workflows that use ${CAT[id].name}`)}</b><span class="s">${nw('With the same address and account, they use the new key. With another, they pause until each is deployed again.')}</span></p>${liveList(USED_BY[id])}</div>` : '');
+/* Removing a key always asks first, last on its card, and names every live workflow that uses the system (ADR 0080, 18 Dec 2026). */
+let RMV = '';
+const stillWorks = (id) => (id === 'confluence' && !cfHosted(id, CONN[id]) ? `Atlassian still lists our app. The person who signed in as ${CONN[id].acct} removes it under Connected apps in their Atlassian account.` : `The key still works at ${CAT[id].name} until someone revokes it there.`);
+function removeAsk(id) {
+  const names = USED_BY[id] || [];
+  const pauses = names.length === 0 ? 'No live workflow pauses.' : names.length === 1 ? 'This pauses a live workflow until it is deployed again:' : 'This pauses these live workflows until each is deployed again:';
+  return `<div class="ap-ask" role="group" aria-labelledby="rmvH"><p><b id="rmvH">${nw(`Remove ${CAT[id].name}’s key?`)}</b> ${nw(pauses)}</p>${names.length ? liveList(names) : ''}<p class="small muted">${nw(stillWorks(id))}</p><div class="c-act"><button class="btn ghost sm" type="button" data-rmkeep="${id}">${nw('Keep the key')}</button><button class="btn danger sm" type="button" data-rmgo="${id}">${nw(`Remove ${CAT[id].name}’s key`)}</button></div></div>`;
+}
 /* Signing in happens in a new tab at Atlassian. This tab waits, and tests by itself once the person has agreed. */
 function cfSignHTML(c) {
   if (!ATAPP || c.app) return cfAppHTML(c);
@@ -5823,7 +5831,8 @@ function connCard(id) {
   const can = canEdit();
   const urgent = c.st === 'bad' || (jira && W.key);
   const fixBtn = can && !open ? `<button class="btn${urgent ? '' : ' ghost'} sm" type="button" data-csopen="${id}|settings">${nw(urgent ? `${verb(id)} ${n}` : `Update ${n}`)}</button>` : '';
-  const foot = `${c.st === 'ok' ? check : ''}${fixBtn}`;
+  const rmBtn = can && !open ? `<button class="btn danger sm" type="button" data-rmask="${id}">${nw('Remove key')}<span class="vh"> for ${n}</span></button>` : '';
+  const foot = can && !open && RMV === id ? removeAsk(id) : `${c.st === 'ok' ? check : ''}${fixBtn}${rmBtn}`;
   return `<article class="conn${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4>${c.place ? `<p class="conn-when">${nw(`${esc(c.place)} · ${c.acct}`)}</p>` : ''}<p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
     ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S, jira ? 'None with this key. See Jira, for approved changes.' : c.access === 'read' && !hosted ? 'None. This sign-in only reads.' : '')}${jira ? (c.place && !/\.atlassian\.net$/i.test(c.place) ? keyNotes(JIRA_HOSTED) : `<p class="small muted">${nw(JIRA_READS)}</p>`) : ''}${note}${c.st === 'ok' ? endLine(c) : ''}
     ${open ? `<div data-live="cset" data-id="${id}" data-where="settings"></div>` : ''}
@@ -5835,7 +5844,7 @@ function connHTML() {
   const adding = CSET && CSET.where === 'settings' && !CSET.fix;
   const can = canEdit();
   return `<p class="health"><span class="hdots" aria-hidden="true">${ids.map((i) => `<i class="${CONN[i].st === 'bad' ? 'bad' : ''}"></i>`).join('')}</span><span><b>${nw(`${ok} of ${ids.length} working.`)}</b> ${nw('A check only reads, so it never changes anything.')}</span>${can && !adding ? `<button class="btn sm" type="button" data-csopen="|settings" style="margin-inline-start:auto">${nw('Add a system')}</button>` : ''}</p>
-  <p class="small muted">${nw(can ? 'Any Admin can add, update or fix a system. Nobody sees a key after it is saved.' : 'Everyone can see if a system works. Admins add, update and fix them.')}</p>
+  <p class="small muted">${nw(can ? 'Any Admin can add, update, fix or remove a system. Nobody sees a key after it is saved.' : 'Everyone can see if a system works. Admins add, update, fix and remove them.')}</p>
   ${adding ? '<div data-live="cset" data-id="" data-where="settings"></div>' : ''}
   <div class="conn-grid">${ids.map((i) => connCard(i) + (i === 'jira' ? jiraWriteCard() : '')).join('')}</div>
   ${tpCard()}`;
@@ -6748,6 +6757,9 @@ app.addEventListener('click', (e) => {
   if (pick('[data-dq]')) { dAnswer(pick('[data-dq]')); return; }
   if (pick('[data-dpaste]')) { const [k, id] = pick('[data-dpaste]').dataset.dpaste.split('|'); const d = W.dw[k]; d.pasting = d.pasting === id ? null : id; d.pasteMiss = ''; refresh(); if (d.pasting) vis(`[data-dlf="${k}|${id}"] input`)?.focus(); return; }
   if (pick('[data-csopen]')) { const [id, where] = pick('[data-csopen]').dataset.csopen.split('|'); quiet(id ? csStart(id, where) : csStart('', where)); return; }
+  if (pick('[data-rmask]')) { RMV = pick('[data-rmask]').dataset.rmask; refresh(); vis('[data-rmkeep]')?.focus(); return; }
+  if (pick('[data-rmkeep]')) { const id = pick('[data-rmkeep]').dataset.rmkeep; RMV = ''; refresh(); vis(`[data-rmask="${id}"]`)?.focus(); return; }
+  if (pick('[data-rmgo]')) { const id = pick('[data-rmgo]').dataset.rmgo; RMV = ''; delete CONN[id]; refresh(); toast(`${CAT[id].name}’s key is removed.`); vis('[data-csopen="|settings"]')?.focus(); return; }
   if (pick('[data-cspick]')) { CSET.id = pick('[data-cspick]').dataset.cspick; refresh(); vis('[data-csf], [data-cssign]')?.focus(); return; }
   if (pick('[data-csback]')) { Object.assign(CSET, CF_START, { id: '', vals: {}, signed: false, phase: 'edit' }); refresh(); vis('#csQ')?.focus(); return; }
   if (pick('[data-cssign]')) { CSET.signed = true; refresh(); vis('[data-cstest]')?.focus(); return; }

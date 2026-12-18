@@ -70,6 +70,8 @@ BY_SERVICE_ACCOUNT: Final = SiteWay(
     "to Confluence there, then test again.",
     no_space="The service account sees no space at {host}. Give it the spaces workflows need, then "
     "test again.",
+    ends_there="The service account’s credential still works at Atlassian. An Atlassian admin "
+    "revokes it under Service accounts.",
 )
 BY_PERSON: Final = SiteWay(
     said="with a person’s sign-in",
@@ -81,6 +83,8 @@ BY_PERSON: Final = SiteWay(
     "use it.",
     no_space="This account sees no space at {host}. Give it the spaces workflows need, then sign "
     "in again.",
+    ends_there="Atlassian still lists our app. The person who signed in as {account} removes it "
+    "under Connected apps in their Atlassian account.",
 )
 _SITE_ID: Final = re.compile(r"[A-Za-z0-9-]{1,64}")
 _SCOPE: Final = re.compile(r"[a-z][a-z0-9.:_-]{0,79}")

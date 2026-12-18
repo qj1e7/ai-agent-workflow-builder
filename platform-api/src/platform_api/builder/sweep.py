@@ -51,6 +51,7 @@ from platform_api.builder.deploys import (
     Systems,
     counted,
     deploying_again,
+    key_removed,
     moved_places,
 )
 from platform_api.builder.lifecycle import (
@@ -249,11 +250,17 @@ TELL_MOVED: Final = "Teams posts go through another flow now."
 
 def moved_words(described: Described | None, held: Mapping[str, SystemPlace]) -> str | None:
     """What changed about the systems a deploy record names, or None when nothing did. The system
-    of a sign-in that only lost access is still where it was (ADR 0071, section 7)."""
-    moved = moved_places(described, held)
+    of a sign-in that only lost access is still where it was (ADR 0071, section 7). One whose key
+    was removed says that, wherever it is now (ADR 0080)."""
+    found = moved_places(described, held)
+    removed = [was.system for was, now in found if key_removed(was, now)]
+    moved = [(was, now) for was, now in found if not key_removed(was, now)]
     less = [was.system for was, now in moved if was == now]
     names = [was.system for was, now in moved if was != now]
-    said = [LESS_ACCESS.format(system=system) for system in less]
+    said = [
+        *(KEY_REMOVED.format(system=system) for system in removed),
+        *(LESS_ACCESS.format(system=system) for system in less),
+    ]
     return " ".join([*([what_moved(names)] if names else ()), *said]) or None
 
 
@@ -274,6 +281,7 @@ def _what_moved(names: Sequence[str]) -> str:
     return f"The address or account of {', '.join(names[:-1])} and {names[-1]} changed."
 
 
+KEY_REMOVED: Final = "{system}’s key was removed."
 LESS_ACCESS: Final = "{system}’s sign-in can do less now than this workflow needs."
 LOGGED: Final = 1000
 """The most characters of what changed that the log line holds. The workflow's mark keeps it all."""
@@ -581,7 +589,8 @@ class VersionsSweep:
     async def _systems_off(
         self, uow: UnitOfWork, row: Mapping[str, Any], words: str
     ) -> Drifted | None:
-        """A system the deployed version uses has another address or account now, or can do less,
+        """A system the deployed version uses has another address or account now, can do less, or
+        had its key removed,
         so the version is no longer deployed: its runs stop at their first call, and the workflow
         goes off with why, as one changed outside does. Resume and Pause change nothing then. A
         paused one keeps its pause for when it goes live again (ADR 0061, section 4). It keeps

@@ -1199,6 +1199,12 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
     expect(of(less, OPERATOR)).toMatchObject({ moved: ['Confluence: its sign-in can do less now than this workflow needs'] })
   })
 
+  it('says a system’s key was removed, and where it is now once it has one again', () => {
+    const removed = (address: string | null, account: string | null) => ({ ...(againReady as DeployAgainView), moved: againReady.moved.map((one) => ({ ...one, key_removed: true, address, account })) })
+    expect(of(removed(null, null), OPERATOR)).toMatchObject({ moved: ['Jira: its key was removed'] })
+    expect(of(removed('https://acme.atlassian.net', 'ops@acme.test'), OPERATOR)).toMatchObject({ moved: ['Jira: its key was removed. It is https://acme.atlassian.net as ops@acme.test now'] })
+  })
+
   it('draws no button for an Approver who is not an Operator, and still lists what moved', () => {
     expect(of(againReady, APPROVER)).toEqual({ tone: 'bad', text: SAY, action: null, moved: [LINE], notes: [], link: null })
   })

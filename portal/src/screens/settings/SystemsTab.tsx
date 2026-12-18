@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useCheckSystem, useSystems } from '../../api/capabilityQueries'
 import { useErrorWords } from '../../api/context'
@@ -23,6 +23,7 @@ import {
   PICK_WORDS,
   pickerRows,
   READ_ONLY_WORDS,
+  removedWords,
   saveFailWords,
   SET_IN_SETTINGS_WORDS,
   STATE_HEALTH,
@@ -33,6 +34,7 @@ import {
   whereLine,
   type Health,
 } from './systems'
+import { WithRemoveKey } from './RemoveKey'
 import { Notes } from './SystemField'
 import { type SavedSystem, SystemForm } from './SystemForm'
 import { TeamsPosts } from './TeamsPosts'
@@ -119,14 +121,26 @@ interface CardProps {
   readonly onOpen: () => void
   readonly onClose: () => void
   readonly onDone: (saved: SavedSystem) => void
+  /** Only Settings, Systems offers to remove a key. */
+  readonly onRemoved?: () => void
   /** The page keeps one primary button, so only the first broken system's Fix is one, and only while no form is open. */
   readonly primaryFix?: boolean
 }
 
-export function SystemCard({ system, approved = null, canChange, now, open, onOpen, onClose, onDone, primaryFix = true }: CardProps) {
+export function SystemCard({ system, approved = null, canChange, now, open, onOpen, onClose, onDone, onRemoved, primaryFix = true }: CardProps) {
   const where = whereLine(system)
   const broken = system.state === 'not_working'
   const end = tokenEndWords(system, now)
+  const buttons = canChange ? (
+    <>
+      <CheckNow system={system} />
+      {open ? null : (
+        <Button small variant={broken && primaryFix ? 'primary' : 'secondary'} onClick={onOpen}>
+          {broken ? `Fix ${system.name}` : `Update ${system.name}`}
+        </Button>
+      )}
+    </>
+  ) : null
   return (
     <article className={styles['connection']} data-system={system.system} data-state={system.state} aria-label={system.name}>
       <div className={styles['connectionTop']}>
@@ -163,14 +177,13 @@ export function SystemCard({ system, approved = null, canChange, now, open, onOp
       </dl>
       <Notes lines={system.notes} />
       {open ? <SystemForm system={system.system} onDone={onDone} onCancel={onClose} withNotes={false} /> : null}
-      <div className={styles['buttons']}>
-        {canChange ? <CheckNow system={system} /> : null}
-        {canChange && !open ? (
-          <Button small variant={broken && primaryFix ? 'primary' : 'secondary'} onClick={onOpen}>
-            {broken ? `Fix ${system.name}` : `Update ${system.name}`}
-          </Button>
-        ) : null}
-      </div>
+      {canChange && onRemoved && !open ? (
+        <WithRemoveKey system={system} onRemoved={onRemoved}>
+          {buttons}
+        </WithRemoveKey>
+      ) : (
+        <div className={styles['buttons']}>{buttons}</div>
+      )}
     </article>
   )
 }
@@ -243,6 +256,13 @@ export function SystemsTab({ now }: { now: Date }) {
   const [fixing, setFixing] = useState<SystemId | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [teamsFormOpen, setTeamsFormOpen] = useState(false)
+  const said = useRef<HTMLParagraphElement>(null)
+  const cardGone = useRef(false)
+  useEffect(() => {
+    if (!cardGone.current) return
+    cardGone.current = false
+    said.current?.focus()
+  }, [notice])
   if (systems.isPending) {
     return (
       <p className="muted" role="status">
@@ -300,7 +320,7 @@ export function SystemsTab({ now }: { now: Date }) {
         </p>
       ))}
       {notice ? (
-        <p className={styles['found']} role="status">
+        <p className={styles['found']} role="status" ref={said} tabIndex={-1}>
           {notice}
         </p>
       ) : null}
@@ -323,6 +343,10 @@ export function SystemsTab({ now }: { now: Date }) {
                 }}
                 onClose={() => setFixing(null)}
                 onDone={finished(system)}
+                onRemoved={() => {
+                  cardGone.current = true
+                  setNotice(removedWords(system.name))
+                }}
               />
               {beside ? <ApprovedChangesCard approved={beside} /> : null}
             </Fragment>

@@ -691,6 +691,10 @@ class MovedSystemView(WireModel):
     less_access: bool = Field(
         description="It is where it was, and its sign-in can do less now than the version needs."
     )
+    key_removed: bool = Field(
+        description="An Admin removed its key since. With an address, the system is connected "
+        "again, or is read with no key."
+    )
 
 
 class AgainEvidenceView(WireModel):

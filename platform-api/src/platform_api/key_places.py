@@ -8,7 +8,7 @@ outside both contexts."""
 
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final
 from urllib.parse import urlsplit
 
@@ -20,7 +20,15 @@ from platform_api.builder.checks_before_deploy import (
     WriteReading,
 )
 from platform_api.builder.deploys import SystemPlace
-from platform_api.builder.place_links import Found, LinkKind, Named, NotAdded, PlaceKind, Unreached
+from platform_api.builder.place_links import (
+    SYSTEM_OF,
+    Found,
+    LinkKind,
+    Named,
+    NotAdded,
+    PlaceKind,
+    Unreached,
+)
 from platform_api.orchestration.confluence_rest import ConfluenceError, ConfluencePages
 from platform_api.orchestration.jira import JiraError
 from platform_api.orchestration.live_check_lines import line_of, lines_json, write_lines
@@ -76,6 +84,11 @@ KEPT_FOR: Final = 30.0
 """How long a place found, or found missing, is kept, in seconds, so a card that refreshes
 doesn't ask each system each time. A system that didn't answer is asked again at once."""
 GITHUB_API: Final = "api.github.com"
+APPROVED_ACCOUNT: Final = "the account that makes approved changes"
+NO_KEY: Final = "no key"
+type _ReadAt = tuple[str | None, str | None, int] | None
+"""Where a system was read, and how many of its keys were removed by then, so a place one key saw
+is never said to be there once that key is gone."""
 
 
 @dataclass
@@ -88,11 +101,11 @@ class KeyPlaces:
     held: Callable[[], Awaitable[Mapping[str, SystemPlace]]]
     """Each system's address as the deploy record names it, keys from the settings included."""
     clock: Callable[[], float] = time.monotonic
-    _lists: dict[LinkKind, tuple[float, tuple[Named, ...] | NotAdded]] = field(
-        default_factory=dict[LinkKind, tuple[float, tuple[Named, ...] | NotAdded]]
+    _lists: dict[LinkKind, tuple[float, _ReadAt, tuple[Named, ...] | NotAdded]] = field(
+        default_factory=dict[LinkKind, tuple[float, _ReadAt, tuple[Named, ...] | NotAdded]]
     )
-    _kept: dict[tuple[str, str], tuple[float, Found]] = field(
-        default_factory=dict[tuple[str, str], tuple[float, Found]]
+    _kept: dict[tuple[str, str], tuple[float, _ReadAt, Found]] = field(
+        default_factory=dict[tuple[str, str], tuple[float, _ReadAt, Found]]
     )
     practice: Callable[[], Awaitable[frozenset[str] | None]] | None = field(
         default=None, kw_only=True
@@ -113,23 +126,30 @@ class KeyPlaces:
         return () if self.writes is None else await self.writes.check_writes(lines, fresh=fresh)
 
     async def host(self, kind: LinkKind) -> str | None:
-        name = {"jira_project": "Jira", "confluence_page": "Confluence", "repository": "GitHub"}
-        place = (await self.held()).get(name[kind])
-        if kind == "repository" and (place is None or place.address is None):
-            return "github.com"
-        if place is None or place.address is None:
-            return None
-        host = (urlsplit(place.address).hostname or "").lower()
+        address = await self._address(SYSTEM_OF[kind])
+        if address is None:
+            return "github.com" if kind == "repository" else None
+        host = (urlsplit(address).hostname or "").lower()
         return "github.com" if host == GITHUB_API else host or None
 
+    async def _address(self, said: str) -> str | None:
+        """Where the platform reads the system. None when nothing connects it: a system nobody
+        added may still be held, with no address, as one whose key was removed is (ADR 0080)."""
+        place = (await self.held()).get(said)
+        return None if place is None else place.address
+
+    async def _read_at(self, kind: PlaceKind) -> _ReadAt:
+        place = (await self.held()).get(SYSTEM_OF[kind])
+        return None if place is None else (place.address, place.account, place.removals)
+
     async def listed(self, kind: LinkKind) -> Sequence[Named] | Unreached | NotAdded:
-        now = self.clock()
+        now, at = self.clock(), await self._read_at(kind)
         kept = self._lists.get(kind)
-        if kept is not None and now - kept[0] < KEPT_FOR:
-            return kept[1]
+        if kept is not None and now - kept[0] < KEPT_FOR and kept[1] == at:
+            return kept[2]
         found = await self._list(kind)
         if not isinstance(found, Unreached):
-            self._lists[kind] = (now, found)
+            self._lists[kind] = (now, at, found)
         return found
 
     async def _list(self, kind: LinkKind) -> tuple[Named, ...] | Unreached | NotAdded:
@@ -148,7 +168,7 @@ class KeyPlaces:
                     return Unreached(not_read_words(answer))
                 return tuple(Named(repo, repo) for repo in answer.repositories)
             case "confluence_page":
-                if "Confluence" not in await self.held():
+                if await self._address("Confluence") is None:
                     return NotAdded()
                 try:
                     pages = await self.confluence.reached()
@@ -157,13 +177,13 @@ class KeyPlaces:
                 return tuple(Named(page.id, page.name) for page in pages)
 
     async def find(self, kind: PlaceKind, value: str) -> Found:
-        now = self.clock()
+        now, at = self.clock(), await self._read_at(kind)
         kept = self._kept.get((kind, value))
-        if kept is not None and now - kept[0] < KEPT_FOR:
-            return kept[1]
+        if kept is not None and now - kept[0] < KEPT_FOR and kept[1] == at:
+            return kept[2]
         found = await self._look(kind, value)
         if not isinstance(found, Unreached):
-            self._kept[(kind, value)] = (now, found)
+            self._kept[(kind, value)] = (now, at, found)
         return found
 
     async def _look(self, kind: PlaceKind, value: str) -> Found:
@@ -174,7 +194,7 @@ class KeyPlaces:
                     return projects
                 return next((p for p in projects if p.value == value), None)
             case "confluence_page":
-                if "Confluence" not in await self.held():
+                if await self._address("Confluence") is None:
                     return NotAdded()
                 try:
                     page = await self.confluence.read_page(value)
@@ -225,10 +245,25 @@ class KeyPlaces:
                 row.hosted,
             )
         added = {row.system.said for row in rows}
+        left = await self._reads_with_no_key_added()
         for name, place in (await self.held()).items():
-            if place.address is not None and name not in added:
+            if place.address is None or name in added:
+                continue
+            if name in left:
+                found[name] = replace(found[name], reads_with=left[name])
+            else:
                 found[name] = SystemNow("working", None)
         return found
+
+    async def _reads_with_no_key_added(self) -> Mapping[str, str]:
+        """What our own reads of Jira and of GitHub go on with while neither has a key (DG13):
+        the write connector's account, and GitHub's public API. n8n has neither."""
+        left: dict[str, str] = {}
+        if await self.jira.key_now() is None:
+            left["Jira"] = APPROVED_ACCOUNT
+        if await self.github.key_now() is None:
+            left["GitHub"] = NO_KEY
+        return left
 
 
 def _n8n_cant(system: System) -> str | None:

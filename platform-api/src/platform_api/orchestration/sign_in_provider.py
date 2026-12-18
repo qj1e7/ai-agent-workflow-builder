@@ -32,6 +32,8 @@ class Way:
     said: str
     """As the settings history names it (`systems_history`)."""
     access_missing: str
+    ends_there: str
+    """Where a person ends it at the provider, since nothing here can (ADR 0080)."""
 
 
 @dataclass(frozen=True)

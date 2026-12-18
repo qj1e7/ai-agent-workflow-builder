@@ -390,6 +390,7 @@ JIRA_MOVED = MovedSystemView(
     address="https://acme-new.atlassian.net",
     account="ops@acme.test",
     less_access=False,
+    key_removed=False,
 )
 READY_AGAIN = DeployAgainView(
     use_case_id=AGENT_USE_CASE.use_case_id,

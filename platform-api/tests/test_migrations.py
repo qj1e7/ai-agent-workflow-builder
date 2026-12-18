@@ -2186,3 +2186,31 @@ def test_orchestration_migration_0062_keeps_a_day_for_an_end_on_a_day_alone(
         finally:
             upgrade("orchestration", postgres.owner)
             conn.execute("DELETE FROM orchestration.system_keys WHERE id = 'key-0062'")
+
+
+def test_orchestration_migration_0067_goes_down_and_up_again(postgres: PostgresUrls):
+    """ADR 0080. Going back forgets which keys were removed, and leaves each key as it is."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+
+        def there() -> bool:
+            [row] = conn.execute(
+                "SELECT to_regclass('orchestration.system_keys_removed') IS NOT NULL"
+            ).fetchall()
+            return bool(row[0])
+
+        insert = "INSERT INTO orchestration.system_keys_removed VALUES ('jira', 'wab-s-1', %s)"
+        try:
+            assert there()
+            conn.execute(insert, (1,))
+            downgrade("orchestration", postgres.owner, "0066")
+            assert not there()
+            upgrade("orchestration", postgres.owner)
+            assert conn.execute("SELECT * FROM orchestration.system_keys_removed").fetchall() == []
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(insert, (0,))
+            with psycopg.connect(postgres.contexts.orchestration, autocommit=True) as ours:
+                ours.execute(insert, (1,))
+                ours.execute("UPDATE orchestration.system_keys_removed SET removals = 2")
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.system_keys_removed")

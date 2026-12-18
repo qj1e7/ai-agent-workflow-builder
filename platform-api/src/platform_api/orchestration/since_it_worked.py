@@ -268,6 +268,9 @@ def _saved(row: Mapping[str, Any], renewals: Mapping[datetime, PostsKind]) -> Sa
             return ConnectionSaved(
                 _SAID[said["system"]], ("removed",), by, at, moved, in_settings=True
             )
+        case LineKind.KEY_REMOVED_BY_ADMIN:
+            moved = Repointed(PointsTo.read(said["was"]), None)
+            return ConnectionSaved(_SAID[said["system"]], ("removed",), by, at, moved)
         case LineKind.KEY_UNSURE:
             return RenewalUnsure(_SAID[said["system"]], by, at)
         case LineKind.FLOW_CONNECTED:

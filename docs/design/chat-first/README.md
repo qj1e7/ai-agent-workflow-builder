@@ -1122,6 +1122,16 @@ New words: "Access token", "Service account email", "Private key", "None. Our Re
 - **Which live workflows it touches.** Changing any system's key first lists the live workflows that use it. No list shows when there are none.
 - **It asks before it pauses any.** When the test finds another account, another address, or a sign-in that may do less, the form names the live workflows that would pause. Nothing is saved until the Admin says yes.
 
+## An Admin removes a system's key, 18 Dec 2026 (ADR 0080, #514)
+
+- **Remove key** is last on each card on Settings, Connections, and only an Admin sees it. It isn't in the chat.
+- **It always asks first.** The question takes the place of the card's buttons. It names every live workflow that uses the system, and says where to end the key at the system itself.
+- **In the app only:** a key from the platform's settings has no Remove button, and the card says why. If another workflow went live meanwhile, the question comes back with the new list.
+
+Where to click: Settings, Connections, then "Remove key" on any card.
+
+New words: "Remove key", "Remove Jira’s key?", "Keep the key", "Remove Jira’s key", "Jira’s key is removed.", "No live workflow pauses.", "The key still works at Jira until someone revokes it there.", "Atlassian still lists our app. The person who signed in as Support bot removes it under Connected apps in their Atlassian account.", "The service account’s credential still works at Atlassian. An Atlassian admin revokes it under Service accounts.", "The platform’s settings give Jira a key too. It is used again once this one is removed.", "Jira’s key is set in the platform’s settings, so it can’t be removed here.", "Confluence’s key was removed after this was pressed. Press Deploy to live again.", "Confluence: its key was removed" and "Any Admin can add, update, fix or remove a system."
+
 ## A change is read against the last approved version, 17 Dec 2026 (ADR 0074)
 
 Built: the part of the app's page under the card, with what differs from the version in use and a link to the earlier approval. Built too: the decision card's What changed row starts from the last version an Approver approved, and not from the version in use. Its first line says which version that is, who approved it and when. Then come each edit, what can't be shown, and the versions that went live without an Approver since. Right after it comes each system that moved and each new one, on every kind of request. The Risk row says which risks are new.

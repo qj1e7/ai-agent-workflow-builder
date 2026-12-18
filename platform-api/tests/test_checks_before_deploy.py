@@ -426,6 +426,24 @@ def test_a_system_n8n_s_own_block_uses_is_checked_by_its_state():
     assert not system_check("GitLab", SystemNow("not_working", "gitlab")).passed
 
 
+async def test_a_place_our_own_read_found_never_covers_n8n_s_block_with_no_key():
+    """ADR 0080. Our reads go on as another account once Jira's key is gone. n8n's block can't."""
+    places = FakePlaces()
+    places.systems["Jira"] = SystemNow("not_added", "jira", reads_with="another account")
+    ops = PlaceToCheck("jira_project", "jira_project", "OPS")
+
+    ours = await checks_for(places, places, [ops], [])
+    with_n8n_s = await checks_for(places, places, [ops], ["Jira"])
+
+    assert [(c.passed, c.words) for c in ours] == [
+        (True, "Jira project OPS found, read with another account")
+    ]
+    assert with_n8n_s[0] == ours[0]
+    assert [(c.state, c.words, c.system_id) for c in with_n8n_s[1:]] == [
+        ("not_added", "Jira isn’t added yet, so n8n’s Jira block can’t reach it.", "jira")
+    ]
+
+
 async def test_each_place_and_each_other_system_gets_one_line():
     places = FakePlaces()
     places.systems["GitLab"] = SystemNow("not_added", "gitlab")
