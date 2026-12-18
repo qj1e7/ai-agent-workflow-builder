@@ -11,6 +11,7 @@ from platform_api.builder.models import (
     DraftView,
     FixReason,
     LiveCheckView,
+    RenamingView,
     RepositoryMoveView,
     UseCaseView,
     WatchedSoftwareView,
@@ -292,10 +293,10 @@ class RepositoryMovedItem(WireModel):
         description="The same moves by name, for the row's one action, Use react/react, which "
         "makes a new version for Deploy to live (ADR 0065, amended 18 Dec 2026)."
     )
-    renaming: str | None = Field(
-        description="The change that new version is, while it waits for Deploy to live. The row "
-        "then opens the workflow, where it is deployed, in place of Use react/react. Null "
-        "otherwise."
+    renaming: RenamingView | None = Field(
+        description="The change that new version is, while it is on its way to live, with its own "
+        "names and where it stands. The row then opens the workflow, where it is deployed, in "
+        "place of Use react/react. Null otherwise."
     )
 
 

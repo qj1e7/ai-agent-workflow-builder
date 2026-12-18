@@ -394,6 +394,23 @@ class RepositoryMoveView(WireModel):
     moved_to: str = Field(description="Its name on GitHub now, as a run read it.")
 
 
+class RenamingView(WireModel):
+    """The open change Use react/react made (ADR 0065, amended 18 Dec 2026), in its own words."""
+
+    change_id: str
+    renames: list[RepositoryMoveView] = Field(
+        description="Each repository the change reads by a new name, as the change holds it."
+    )
+    stage: Literal["to_deploy", "waiting", "deploying"] = Field(
+        description="to_deploy: nobody pressed Deploy to live yet, or it has to be pressed again. "
+        "waiting: it waits for an Approver. deploying: it is on its way to live."
+    )
+    moved_again: bool = Field(
+        description="The repository moved again since the change was made, so it can't go live. "
+        "It is discarded and made again."
+    )
+
+
 class UseCaseView(WireModel):
     use_case_id: str
     version: int
@@ -548,10 +565,10 @@ class UseCaseView(WireModel):
         description="The same moves as repositories_moved, by name, for Use react/react on Needs "
         "you (ADR 0065, amended 18 Dec 2026). Empty otherwise.",
     )
-    renaming: str | None = Field(
+    renaming: RenamingView | None = Field(
         default=None,
         description="While it is on, the open change that reads each moved repository by its new "
-        "name and waits for Deploy to live. Null otherwise.",
+        "name, on its way to live. Null otherwise.",
     )
     live_check: LiveCheckView | None = Field(
         default=None,

@@ -6,7 +6,7 @@ import { Button } from '../../ui/Button'
 import { useChatNavigate } from '../../ui/fromChat'
 import { IconInfo } from '../../ui/icons'
 import { Note } from './Banner'
-import { newNamesLabel, newNamesWords, repositoriesMoved } from './workflow'
+import { newNamesLabel, newNamesOffer, renamingWords, repositoriesMoved } from './workflow'
 import styles from './Workflows.module.css'
 
 /** Use react/react: opens the change that reads the new name, then its workflow, where Deploy to live is (ADR 0065, amended 18 Dec 2026). */
@@ -47,7 +47,7 @@ export function MovedRepositories({ useCase, operator }: { useCase: Pick<UseCase
       {operator && moves.length > 0 ? (
         <p className={styles['noteLine']}>
           <IconInfo size={16} />
-          <span>{newNamesWords(moves, renaming)}</span>
+          <span>{renaming === null ? newNamesOffer(moves) : renamingWords(renaming)}</span>
           {renaming === null ? <UseNewNamesButton useCaseId={useCase.use_case_id} label={newNamesLabel(moves)} primary={false} /> : null}
         </p>
       ) : null}

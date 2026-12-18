@@ -95,6 +95,7 @@ from platform_api.builder.models import (
     LiveCheckView,
     OffBecause,
     PlanOut,
+    RenamingView,
     RepositoryMoveView,
     RepublishIn,
     ScheduleIn,
@@ -138,6 +139,7 @@ from platform_api.builder.planning import (
     RuntimeNotAnswering,
     plan,
 )
+from platform_api.builder.repository_renames import Rename, renames_of
 from platform_api.builder.simulations import Claimed, Simulations
 from platform_api.builder.sweep import (
     OpenRequests,
@@ -437,17 +439,50 @@ def use_case_plan(
     ]
 
 
-async def _renaming(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, str]:
-    """Each workflow's open change that reads its moved repositories by their new names."""
+STAGES: Final[Mapping[str, Literal["waiting", "deploying"]]] = {
+    "pressed": "waiting",
+    "waiting": "waiting",
+    "approved": "deploying",
+    "approval_off": "deploying",
+    "approval_not_needed": "deploying",
+    "moved": "deploying",
+    "tested": "deploying",
+    "on": "deploying",
+}
+"""Where a rename change stands, by its newest deploy. Any other state needs a new press."""
+
+
+async def _renaming(
+    conn: Connection, use_case_ids: Sequence[str]
+) -> dict[str, tuple[str, tuple[Rename, ...], str | None]]:
+    """Each workflow's open change that reads its moved repositories by their new names, with
+    its names and its newest deploy's state."""
     rows = await (
         await conn.execute(
-            "SELECT use_case_id, change_id FROM builder.changes WHERE use_case_id = ANY(%s)"
-            " AND renames IS NOT NULL AND ended_at IS NULL AND live_at IS NULL"
-            " AND test_failed_at IS NULL",
+            "SELECT c.use_case_id, c.change_id, c.renames, d.state FROM builder.changes c"
+            " LEFT JOIN LATERAL (SELECT state FROM builder.deploys WHERE subject_id = c.change_id"
+            " ORDER BY pressed_at DESC LIMIT 1) d ON true WHERE c.use_case_id = ANY(%s)"
+            " AND c.renames IS NOT NULL AND c.ended_at IS NULL AND c.live_at IS NULL"
+            " AND c.test_failed_at IS NULL",
             (list(use_case_ids),),
         )
     ).fetchall()
-    return {row["use_case_id"]: row["change_id"] for row in rows}
+    return {
+        row["use_case_id"]: (row["change_id"], renames_of(row["renames"]), row["state"])
+        for row in rows
+    }
+
+
+def _renaming_view(
+    found: tuple[str, tuple[Rename, ...], str | None], moves: Sequence[tuple[str, str]]
+) -> RenamingView:
+    change_id, renames, state = found
+    return RenamingView(
+        change_id=change_id,
+        renames=[RepositoryMoveView(repository=r.repository, moved_to=r.moved_to) for r in renames],
+        stage=STAGES.get(state or "", "to_deploy"),
+        moved_again={(r.repository, r.moved_to) for r in renames} != set(moves),
+    )
 
 
 def _view(
@@ -466,7 +501,7 @@ def _view(
     deploy_waiting: bool = False,
     repos_moved: Sequence[tuple[str, str]] = (),
     live_check: LiveCheckRow | None = None,
-    renaming: str | None = None,
+    renaming: tuple[str, tuple[Rename, ...], str | None] | None = None,
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
     lifecycle = lifecycle_of(row)
@@ -530,7 +565,9 @@ def _view(
         repository_moves=[RepositoryMoveView(repository=n, moved_to=now) for n, now in repos_moved]
         if state == "on"
         else [],
-        renaming=renaming if state == "on" else None,
+        renaming=None
+        if renaming is None or state != "on"
+        else _renaming_view(renaming, repos_moved),
         live_check=_live_check(live_check) if state == "on" else None,
     )
 

@@ -40,7 +40,7 @@ from datetime import datetime, timedelta
 from typing import Any, Final, Literal, LiteralString, Protocol, cast
 from zoneinfo import ZoneInfo
 
-from pydantic import Field, TypeAdapter
+from pydantic import Field
 
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
 from platform_api.builder.card_store import CardLibrary
@@ -62,7 +62,7 @@ from platform_api.builder.deploys import (
     Pressing,
     Stop,
     counted,
-    repositories_moved,
+    moves_of,
 )
 from platform_api.builder.drafted_in_n8n import unheld_on_ours
 from platform_api.builder.drafted_sandbox import BackInSpace, Copying, back_in_space, findings_of
@@ -116,7 +116,11 @@ from platform_api.builder.repository_renames import (
     NOTHING_MOVED,
     RENAMED_SAID,
     RENAMES,
+    Rename,
+    moved_again,
     renamed,
+    renames_of,
+    stale,
 )
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import NOT_FINISHED, SIMULATING, Simulations
@@ -354,9 +358,6 @@ DISCARDS: Final[frozenset[ChangeState]] = frozenset({"open", "read_back", "check
 # One change, as it is kept
 
 
-MOVES: Final = TypeAdapter(list[RepositoryMoveView])
-
-
 @dataclass(frozen=True)
 class ChangeRow:
     change_id: str
@@ -395,7 +396,7 @@ class ChangeRow:
     (ADR 0070, section 4). None once an edit or a fix may have changed it."""
     started_from: int | None = None
     """The earlier version such a change started from. It stays, whatever changed since."""
-    renames: tuple[RepositoryMoveView, ...] = ()
+    renames: tuple[Rename, ...] = ()
     """Use react/react: each moved repository it reads by its new name, and nothing else changed
     (ADR 0065, amended 18 Dec 2026). Empty once someone opened it in n8n."""
     deploy: Deploy | None = None
@@ -1098,18 +1099,27 @@ class Changes:
             if live.draft:
                 return Refused(DRAFT_DEPLOYS_ITSELF)
             current = await _open_change(uow.conn, use_case_id, lock=True)
+            found = await moves_of(uow.conn, use_case_id)
             if current is not None:
                 if not current.renames:
                     current = await self._with_deploy(current)
                     return await self._not_yours(current, person) or Refused(CHANGE_OPEN_FIRST)
+                if (was := stale(current.renames, found)) is not None:
+                    return Refused(moved_again(was))
                 change_id, claimed = current.change_id, None
             else:
-                moves = dict(
-                    (await repositories_moved(uow.conn, [use_case_id])).get(use_case_id, [])
-                )
+                moves = {m.repository: m.moved_to for m in found}
                 if not moves:
                     return Refused(NOTHING_MOVED)
-                candidate = pin_for_tests(renamed(live.document, moves))
+                before = workflow_report(SetUp("n8n", live.document, cards), team)
+                reading = frozenset(
+                    t.block.text
+                    for t in before.touches
+                    if t.action == "reads"
+                    and t.place is not None
+                    and t.place.text.casefold() in moves
+                )
+                candidate = pin_for_tests(renamed(live.document, moves, reading))
                 report = workflow_report(SetUp("n8n", candidate, cards), team)
                 read = {p.value.casefold() for p in places_named(report.touches)}
                 if left := sorted(set(moves) & read):
@@ -1118,7 +1128,9 @@ class Changes:
                 if graded.grade != "can_run":
                     return Refused(" ".join([FLAGGED, *[f.text for f in graded.stops][:1]]))
                 change_id = new_id("chg")
-                renames = [{"repository": n, "moved_to": m} for n, m in sorted(moves.items())]
+                renames = [
+                    {"repository": m.repository, "moved_to": m.moved_to, "id": m.id} for m in found
+                ]
                 await uow.conn.execute(
                     "INSERT INTO builder.changes (change_id, use_case_id, name, base_version,"
                     " base_digest, opened_by, opened_at, renames, document, digest, grade,"
@@ -1385,6 +1397,10 @@ class Changes:
             why = await self._why_not_deploy(locked, state, checks, person, waits, at_once)
             if why is not None:
                 return Refused(why)
+            if locked.renames and (
+                was := stale(locked.renames, await moves_of(uow.conn, locked.use_case_id))
+            ):
+                return Refused(moved_again(was))
             assert locked.document is not None and locked.digest is not None
             if workflow_digest(locked.document) != locked.digest:
                 log.error("change %s no longer matches its digest", change_id)
@@ -2042,7 +2058,10 @@ class Changes:
             else deploy.approval_id,
             live_version=row.live_version,
             back_to=row.back_to,
-            renames=list(row.renames),
+            renames=[
+                RepositoryMoveView(repository=m.repository, moved_to=m.moved_to)
+                for m in row.renames
+            ],
             reason=row.reason if row.ended_why == "declined" else None,
             can_done=yours and state == "open",
             can_deploy=can_deploy,
@@ -2317,5 +2336,5 @@ def _from(r: Mapping[str, Any]) -> ChangeRow:
         copy_removed_at=r["copy_removed_at"],
         back_to=r["back_to"],
         started_from=r["started_from"],
-        renames=tuple(MOVES.validate_python(r["renames"] or [])),
+        renames=renames_of(r["renames"]),
     )

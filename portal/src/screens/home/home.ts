@@ -6,7 +6,7 @@ import { count, declineTail, factsOf, stageWords, withCurrentNames } from '../ru
 import { requestKindWords, requestPath } from '../workflows/requests'
 import { movedHeadline, notFoundHeadline, softwarePath } from '../software/software'
 import { liveCheckLine, START_AGAIN, stopLead } from '../liveCheckWords'
-import { endsWhen, lineWhen, newNamesLabel, newNamesWords, OPEN_IN_N8N, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
+import { endsWhen, lineWhen, newNamesLabel, newNamesOffer, OPEN_IN_N8N, renamingWords, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
 import type { PanelItem } from '../../ui/sidePanel'
 import { TEST_AGAIN } from '../run/testAgain'
 
@@ -304,9 +304,9 @@ function fixWords(item: FixItem): ItemWords {
 }
 
 function movedNote(item: RepositoryMovedItem): string {
-  if (item.renaming !== null) return newNamesWords(item.moves, item.renaming)
+  if (item.renaming !== null) return renamingWords(item.renaming)
   const still = item.moves.length > 1 ? STILL_READS.replace('repository', 'repositories') : STILL_READS
-  return `${still} ${newNamesWords(item.moves, null)}`
+  return `${still} ${newNamesOffer(item.moves)}`
 }
 
 function movedWords(item: RepositoryMovedItem): ItemWords {
