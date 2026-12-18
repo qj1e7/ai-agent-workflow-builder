@@ -35,7 +35,6 @@ jobs:
       group: ci-checks-${{ matrix.project }}-${{ github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
-    # The platform-api suite is the slow one. Its job took 24 to 39 minutes on 15 Dec 2026.
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -53,16 +52,6 @@ jobs:
           --health-interval 3s
           --health-timeout 3s
           --health-retries 20
-      # An empty image starts no service, so the other legs do not pull it.
-      cosmos:
-        image: ${{ matrix.project == 'platform-api' && 'mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview@sha256:db53613dae19d0a3d5ad50688d14aa6e957af082dafea56b52e1bd3a6b3f1406' || '' }}
-        env:
-          ENABLE_EXPLORER: "false"
-          ENABLE_TELEMETRY: "false"
-        ports:
-          - 8081:8081
-        # The emulator upgrades its own packages at each start unless this name goes nowhere.
-        options: --add-host packages.microsoft.com:127.0.0.1
     env:
       # The platform-api tests migrate a throwaway database and skip without one.
       PLATFORM_TEST_DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
@@ -149,17 +138,18 @@ jobs:
         working-directory: platform-api
         run: uv run pytest tests/test_azure_ready_lane.py
 
+      # The platform-api-tests job runs the suite in this many parts, one per matrix entry.
+      - name: Every platform-api test runs in exactly one part
+        if: matrix.project == 'platform-api'
+        working-directory: platform-api
+        run: uv run python -m tests.parts check 4
+
       - name: Unit tests in the image
-        if: matrix.project != 'e2e'
-        env:
-          COSMOS_ENDPOINT: ${{ matrix.project == 'platform-api' && 'http://127.0.0.1:8081' || '' }}
-          COSMOS_REQUIRED: ${{ matrix.project == 'platform-api' && '1' || '' }}
+        if: matrix.project == 'agent-runtime'
         run: |
           docker build --target test --tag ${{ matrix.project }}:test ${{ matrix.project }}
           docker run --rm --network host \
             --env PLATFORM_TEST_DATABASE_URL \
-            --env COSMOS_ENDPOINT \
-            --env COSMOS_REQUIRED \
             --env CONTRACT_FIXTURES=/contracts/fixtures \
             --volume "$PWD/contracts:/contracts:ro" \
             --env MOCK_OIDC_CONFIG=/mock-oidc/config.json \
@@ -169,17 +159,6 @@ jobs:
             --env MOCK_GITHUB_DIR=/mock-github \
             --volume "$PWD/e2e/mock_github:/mock-github:ro" \
             ${{ matrix.project }}:test
-
-      - name: The emulator kept the pinned image's packages
-        if: matrix.project == 'platform-api'
-        env:
-          EMULATOR: ${{ job.services.cosmos.id }}
-        run: |
-          docker exec "$EMULATOR" cat /logs/package-updates.log | tee package-updates.log
-          if grep -q Upgrading package-updates.log; then
-            echo "The emulator upgraded its own packages, so its digest no longer pins it." >&2
-            exit 1
-          fi
 
       # agent-runtime's image carries contracts/n8n/catalogue.json (ADR 0051). platform-api's
       # Dockerfile names no such context, so the flag changes nothing there.
@@ -204,6 +183,78 @@ jobs:
           docker run --rm mock-confluence:test
           docker build --target test --tag mock-slack:test e2e/mock_slack
           docker run --rm mock-slack:test
+
+  # The platform-api suite took 46 to 60 minutes in one job on 18 Dec 2026, so it runs in parts side
+  # by side, by test file (platform-api/tests/parts.py). Each part has its own databases.
+  platform-api-tests:
+    name: platform-api tests (${{ matrix.part }}/${{ strategy.job-total }})
+    concurrency:
+      group: ci-platform-api-tests-${{ matrix.part }}-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: postgres:17@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+      cosmos:
+        image: mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview@sha256:db53613dae19d0a3d5ad50688d14aa6e957af082dafea56b52e1bd3a6b3f1406
+        env:
+          ENABLE_EXPLORER: "false"
+          ENABLE_TELEMETRY: "false"
+        ports:
+          - 8081:8081
+        # The emulator upgrades its own packages at each start unless this name goes nowhere.
+        options: --add-host packages.microsoft.com:127.0.0.1
+    env:
+      PLATFORM_TEST_DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
+      PLATFORM_TEST_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+      COSMOS_ENDPOINT: http://127.0.0.1:8081
+      COSMOS_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Unit tests in the image, this part
+        run: |
+          docker build --target test --tag platform-api:test platform-api
+          docker run --rm --network host \
+            --env PLATFORM_TEST_DATABASE_URL \
+            --env PLATFORM_TEST_PART \
+            --env COSMOS_ENDPOINT \
+            --env COSMOS_REQUIRED \
+            --env CONTRACT_FIXTURES=/contracts/fixtures \
+            --volume "$PWD/contracts:/contracts:ro" \
+            --env MOCK_OIDC_CONFIG=/mock-oidc/config.json \
+            --volume "$PWD/deploy/mock-oidc:/mock-oidc:ro" \
+            --env DEPLOY_COMPOSE=/deploy/compose.yaml \
+            --volume "$PWD/deploy/compose.yaml:/deploy/compose.yaml:ro" \
+            --env MOCK_GITHUB_DIR=/mock-github \
+            --volume "$PWD/e2e/mock_github:/mock-github:ro" \
+            platform-api:test
+
+      - name: The emulator kept the pinned image's packages
+        env:
+          EMULATOR: ${{ job.services.cosmos.id }}
+        run: |
+          docker exec "$EMULATOR" cat /logs/package-updates.log | tee package-updates.log
+          if grep -q Upgrading package-updates.log; then
+            echo "The emulator upgraded its own packages, so its digest no longer pins it." >&2
+            exit 1
+          fi
 
   portal:
     concurrency:

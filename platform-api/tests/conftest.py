@@ -20,6 +20,7 @@ from platform_api.migrations import upgrade_all
 from platform_api.monitoring import ActivityLog, Copier, CosmosEvents
 from platform_api.monitoring.cosmos_log import CONTAINER, cosmos_client
 from platform_api.settings import CONTEXTS, CosmosSettings, DatabaseUrls
+from tests.parts import keep_this_part
 from tests.support import EVENT_LOOP
 
 POSTGRES_IMAGE = (
@@ -265,7 +266,8 @@ _cosmos_tests: set[str] = set()
 _cosmos_outcomes: dict[str, str] = {}
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    keep_this_part(config, items)
     _cosmos_tests.update(item.nodeid for item in items if item.get_closest_marker("cosmos"))
 
 
@@ -284,9 +286,15 @@ def _cosmos_counts() -> Counter[str]:
     return Counter(_cosmos_outcomes.values())
 
 
+def _cosmos_missed(counts: Counter[str]) -> bool:
+    """A part of the suite may hold no Cosmos DB test. `python -m tests.parts check` makes sure the
+    suite as a whole holds some."""
+    return bool(counts["skipped"] or (_cosmos_tests and not counts["passed"]))
+
+
 def pytest_sessionfinish(session: pytest.Session) -> None:
     counts = _cosmos_counts()
-    if os.environ.get("COSMOS_REQUIRED") and (counts["skipped"] or not counts["passed"]):
+    if os.environ.get("COSMOS_REQUIRED") and _cosmos_missed(counts):
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
@@ -296,7 +304,7 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
         f"Cosmos DB tests: {counts['passed']} passed, {counts['failed']} failed, "
         f"{counts['skipped']} skipped"
     )
-    if os.environ.get("COSMOS_REQUIRED") and (counts["skipped"] or not counts["passed"]):
+    if os.environ.get("COSMOS_REQUIRED") and _cosmos_missed(counts):
         terminalreporter.write_line(
             "FAIL: COSMOS_REQUIRED is set, so every Cosmos DB test must run and pass."
         )
