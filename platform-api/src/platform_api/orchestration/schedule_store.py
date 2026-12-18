@@ -37,6 +37,8 @@ class SavedSchedule:
     saved_at: datetime
     owner_roles: frozenset[Role] | None
     """The owner's roles on the People list now. None once they have left it."""
+    owner_operator_since: datetime | None = None
+    """When the owner last became an Operator on the People list, which ends a hold."""
 
     @property
     def starter(self) -> Principal | ScheduleHold:
@@ -51,6 +53,14 @@ class SavedSchedule:
         return Principal(self.owner, self.owner_roles, self.owner_name)
 
     @property
+    def runs_since(self) -> datetime:
+        """Since when its owner could start its runs: the save, or the end of a hold, when the
+        owner became an Operator on the list again. A held schedule starts no run, so it missed
+        none before then."""
+        since = self.owner_operator_since
+        return self.saved_at if since is None else max(self.saved_at, since)
+
+    @property
     def held(self) -> ScheduleHold | None:
         starter = self.starter
         return None if isinstance(starter, Principal) else starter
@@ -63,7 +73,7 @@ class SavedSchedule:
 
 _WITH_OWNER = (
     "SELECT s.*, p.is_operator AS owner_is_operator, p.is_approver AS owner_is_approver, "
-    "p.is_admin AS owner_is_admin "
+    "p.is_admin AS owner_is_admin, p.operator_since AS owner_operator_since "
     "FROM {source} s LEFT JOIN orchestration.people p "
     "ON p.id = s.owner_id AND p.removed_at IS NULL"
 )
@@ -83,6 +93,7 @@ def _saved(row: Mapping[str, Any]) -> SavedSchedule:
             if on_list
             else None
         ),
+        row["owner_operator_since"],
     )
 
 

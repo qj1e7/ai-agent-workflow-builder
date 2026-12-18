@@ -2214,3 +2214,30 @@ def test_orchestration_migration_0067_goes_down_and_up_again(postgres: PostgresU
         finally:
             upgrade("orchestration", postgres.owner)
             conn.execute("DELETE FROM orchestration.system_keys_removed")
+
+
+def test_orchestration_migration_0068_says_an_operator_on_the_list_is_one_since_they_were_added(
+    postgres: PostgresUrls,
+):
+    """Nothing earlier says when a hold ended, so an Operator on the list goes by when they were
+    added, and nobody else has a time."""
+    insert = (
+        "INSERT INTO orchestration.people (id, email, display, is_operator, is_approver, "
+        "added_by, added_at, removed_at) VALUES (%s, %s, %s, %s, true, 'deploy', %s, %s)"
+    )
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("DELETE FROM orchestration.people")
+        try:
+            downgrade("orchestration", postgres.owner, "0067")
+            conn.execute(insert, ("carol", "carol@example.test", "Carol", True, NOW, None))
+            conn.execute(insert, ("bob", "bob@example.test", "Bob", False, NOW, None))
+            gone = NOW + timedelta(days=1)
+            conn.execute(insert, ("dan", "dan@example.test", "Dan", True, NOW, gone))
+            upgrade("orchestration", postgres.owner)
+            rows = conn.execute(
+                "SELECT id, operator_since FROM orchestration.people ORDER BY id"
+            ).fetchall()
+            assert rows == [("bob", None), ("carol", NOW), ("dan", None)]
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.people")
