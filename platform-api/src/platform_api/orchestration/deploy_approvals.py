@@ -71,7 +71,7 @@ from platform_api.orchestration.reminders import (
     told_words,
     wait_of,
 )
-from platform_api.orchestration.service import RolesNow
+from platform_api.orchestration.service import RolesNow, approvers_among
 from platform_api.orchestration.working_hours import EXPIRES_AFTER, after_working_time
 from platform_api.shared import ApprovalId, Digest, Principal, Role, UserId
 
@@ -417,6 +417,11 @@ class DeployApprovals:
         """The person's roles on the People list now, or None once they are off it."""
         async with self._db.transaction("orchestration") as uow:
             return await self._people.roles_now(uow, person)
+
+    async def approvers_among(self, ids: Iterable[UserId]) -> frozenset[UserId]:
+        """Who of them is an Approver on the People list now."""
+        async with self._db.transaction("orchestration") as uow:
+            return await approvers_among(self._people, uow, ids)
 
     async def names(self, ids: Iterable[UserId]) -> dict[UserId, str]:
         """Each person's name on the People list, or "Someone" for one no longer on it."""

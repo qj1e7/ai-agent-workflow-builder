@@ -983,7 +983,7 @@ async def test_a_sent_revision_waits_for_an_approver_who_is_not_a_party(lab: Lab
     approval = sent.json()["approval"]
     assert approval["link"] == f"/deploy-approvals/{approval['approval_id']}"
     [notice] = lab.channel.posted
-    own_work = "Alice and Carol can’t decide, because it is their own work."
+    own_work = "Alice can’t decide, because it is their own work."
     assert own_work in said_on(notice, "asked_by")
     page = await lab.call("alice", "GET", f"/api/v1/deploy-approvals/{approval['approval_id']}")
     assert page.json()["you_can_decide"] is False

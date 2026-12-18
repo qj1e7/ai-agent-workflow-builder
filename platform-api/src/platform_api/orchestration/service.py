@@ -389,6 +389,8 @@ class AskedOnRecord:
     decisions: tuple[Decision, ...]
     asked: Asked
     names: Mapping[UserId, str]
+    approvers: frozenset[UserId]
+    """The request's parties who are Approvers now: only their own work keeps them from it."""
 
     @property
     def found(self) -> str:
@@ -763,6 +765,15 @@ class RolesNow(Protocol):
     """The People list, read inside the deciding transaction (ADR 0029)."""
 
     async def roles_now(self, uow: UnitOfWork, person_id: UserId) -> frozenset[Role] | None: ...
+
+
+async def approvers_among(
+    people: RolesNow | None, uow: UnitOfWork, ids: Iterable[UserId]
+) -> frozenset[UserId]:
+    """Who of them is an Approver on the People list now. All of them with no People list."""
+    if people is None:
+        return frozenset(ids)
+    return frozenset([p for p in ids if Role.APPROVER in (await people.roles_now(uow, p) or ())])
 
 
 def _answered(run_id: RunId, task: asyncio.Future[RetryCheck]) -> RetryCheck:
@@ -1239,7 +1250,8 @@ class Orchestrator:
             *(d.by for d in decisions),
         }
         names = await self._store.names(uow, people)
-        return AskedOnRecord(request, proposal, record, decisions, asked, names)
+        approvers = await approvers_among(self._people, uow, request.parties)
+        return AskedOnRecord(request, proposal, record, decisions, asked, names, approvers)
 
     def _card(self, on_record: AskedOnRecord, kept: bool = False) -> DecisionCard:
         request, record, names = on_record.request, on_record.record, on_record.names
@@ -1250,7 +1262,7 @@ class Orchestrator:
                 whose=names[record.spec.owner],
                 started_by=None if scheduled else names[record.started_by],
                 started_at=record.started_at,
-                parties=tuple(sorted({names[p] for p in request.parties})),
+                parties=tuple(sorted({names[p] for p in on_record.approvers})),
                 changes=tuple(
                     describe_at(a, self._gateway.sites).line for a in on_record.proposal.actions
                 ),

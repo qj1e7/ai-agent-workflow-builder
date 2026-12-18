@@ -85,8 +85,8 @@ async def test_the_card_of_a_run_says_its_change_who_may_not_decide_and_how_it_e
 
     asked = (await lab.call("bob", "GET", url)).json()
     assert line_text(asked["card"]["title"]) == f"{SPEC.use_case_name}: approve 1 change"
-    own = "Alice and Carol can’t decide, because it is their own work."
-    assert card_lines(asked, "asked_by")[-1] == own
+    own = "Alice can’t decide, because it is their own work."
+    assert card_lines(asked, "asked_by")[-1] == own, "Carol is no Approver, so she isn't named"
     assert card_lines(asked, "happens"), "each change it proposes"
     assert asked["card"]["ai_summary"]["text"] == asked["found"]
 

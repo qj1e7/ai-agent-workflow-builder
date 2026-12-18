@@ -111,7 +111,7 @@ class DeployAsked:
     whose: str | None
     """Whose workflow it is. None when nobody is on record for it."""
     parties: tuple[str, ...]
-    """Everyone whose own work it is, so who can't decide it."""
+    """Each Approver whose own work it is, so who can't decide it. Anyone else can't anyway."""
     answers: tuple[GateAnswer, ...]
     zone: ZoneInfo
     cant_count: str | None = None

@@ -118,8 +118,7 @@ async def test_the_card_says_where_a_request_for_two_stands_and_keeps_its_lines(
     assert card_lines(asked, "asked_by") == [
         f"Carol asked on {moment(sent_at, TEAM_TIME_ZONE)}.",
         "It is Carol’s workflow.",
-        "Carol can’t decide, because it is their own work.",
-    ]
+    ], "Carol is no Approver, so no line says she can’t decide"
     jira = "Jira, for approved changes: https://jira.example.test as bot@example.test."
     assert jira in card_lines(asked, "happens"), "from the deploy record, as ADR 0061 asks"
     assert card_lines(asked, "risk")[:2] == ["High risk.", f"“{REMOVES}” deletes something."]

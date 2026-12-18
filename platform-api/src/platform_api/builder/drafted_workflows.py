@@ -2250,12 +2250,13 @@ class DraftedWorkflows:
         names = await self._approvals.names(
             {*request.parties, *owners, *(d.by for d in state.decisions)}
         )
+        approvers = await self._approvals.approvers_among(request.parties)
         return with_card(
             facts,
             DeployAsked(
                 name=request.name,
                 whose=None if owner is None else names[owner],
-                parties=tuple(sorted({names[p] for p in request.parties})),
+                parties=tuple(sorted({names[p] for p in approvers})),
                 answers=tuple(
                     GateAnswer(names[d.by], d.verdict is Verdict.APPROVE, d.at, d.reason)
                     for d in state.decisions
@@ -3497,7 +3498,7 @@ RISK_WORDS: Final[Mapping[RiskBecause, str]] = {
     "change": "changes something",
     "post": "posts outside the team’s own channel",
     "cant_tell": "does something the platform can’t check",
-    "tell_not_connected": "Teams posts isn’t set up yet",
+    "tell_not_connected": "Where its Teams posts go isn’t known yet",
     "connected_by_a_party": "was connected by someone who worked on this",
 }
 """Why a version isn't one that only reads and reports. Each follows the quoted name it is about,

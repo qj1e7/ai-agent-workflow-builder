@@ -13,13 +13,16 @@ from pydantic import ValidationError
 
 from platform_api.builder.changes import CHANGE_NAME
 from platform_api.builder.deploy_decision import deploy_card
+from platform_api.builder.deploys import TELL_NONE, SystemPlace, tell_said
 from platform_api.builder.drafted_views import (
     DeploySystemView,
     FixApproversView,
     FixOfAChangeView,
 )
+from platform_api.builder.drafted_workflows import RISK_WORDS
 from platform_api.builder.explain import Segment
 from platform_api.builder.fixes import FIX_NAME, OF_A_CHANGE
+from platform_api.builder.models import DeployNeedsView, RiskReasonView
 from platform_api.contracts.decision_card_stories import ANSWERED, DEPLOYS, RUNS, STATES, cards
 from platform_api.contracts.drafted_stories import READS_ONLY
 from platform_api.decision_card import (
@@ -45,7 +48,7 @@ from platform_api.orchestration.approvals import (
 from platform_api.orchestration.run_decision import run_card
 from platform_api.orchestration.runs import Counted
 from platform_api.orchestration.teams import inert
-from platform_api.shared import ASK_WHO_RUNS_IT, UserId, shortened, shortened_apart
+from platform_api.shared import ASK_WHO_RUNS_IT, TEAM_TIME_ZONE, UserId, shortened, shortened_apart
 
 KINDS = ("draft", "change", "fix", "again", "run")
 BOB, DAN = UserId("bob"), UserId("dan")
@@ -862,3 +865,18 @@ def test_the_approver_reads_which_step_s_key_the_platform_can_t_check():
     card = deploy_card(facts.model_copy(update={"report": report}), asked)
     assert "Find the charge needs a key the platform can’t check." in lines(card, "happens")
     assert lines(card, "risk") == lines(deploy_card(facts, asked), "risk")
+
+
+def test_teams_not_connected_is_said_once_and_the_risk_row_says_why_it_counts():
+    # The walk on 18 Dec read "Teams isn't connected" under Systems and "Teams posts isn't set
+    # up yet" under Risk on one card.
+    facts, asked = DEPLOYS["draft.waiting"]
+    teams = tell_said(SystemPlace("Teams", TELL_NONE, None), TEAM_TIME_ZONE)
+    reason = RiskReasonView(
+        about=None, because="tell_not_connected", words=RISK_WORDS["tell_not_connected"]
+    )
+    needs = DeployNeedsView(approvers=1, choice="always_ask", level="normal", reasons=[reason])
+    systems = [DeploySystemView(system="Teams", address=None, account=None, said=teams)]
+    card = deploy_card(facts.model_copy(update={"needs": needs, "systems": systems}), asked)
+    assert lines(card, "risk") == ["Normal risk.", "Where its Teams posts go isn’t known yet."]
+    assert sum("connected" in said for said in lines(card)) == 1

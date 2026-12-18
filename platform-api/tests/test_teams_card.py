@@ -26,6 +26,7 @@ from platform_api.orchestration.dispatch import CardNotice
 from platform_api.orchestration.reminders import Wait, reminder_lines
 from platform_api.orchestration.run_decision import run_card
 from platform_api.orchestration.teams import (
+    ADDRESSES_BROKEN,
     CARD_VERSION,
     OPEN_IN,
     TEAMS_MESSAGE_LIMIT,
@@ -181,14 +182,15 @@ def parts(card: AdaptiveCard) -> Iterator[dict[str, Any]]:
 
 
 def shown(card: AdaptiveCard) -> list[str]:
-    """Each line of the Teams card in order, with each address as it was before it was broken."""
+    """Each line of the Teams card in order, with each address as it was before it was broken, and
+    without the line that says why they are broken."""
     lines = [
         part["text"]
         if part["type"] == "TextBlock"
         else "".join(run["text"] for run in part["inlines"])
         for part in parts(card)
     ]
-    return [one.replace("[:]", ":").replace("[.]", ".") for one in lines]
+    return [one.replace("[:]", ":").replace("[.]", ".") for one in lines if one != ADDRESSES_BROKEN]
 
 
 def text(said: DecisionLine) -> str:
@@ -308,6 +310,21 @@ def test_a_card_with_a_cut_line_says_where_the_whole_is_and_one_without_says_not
     long = changed_in(f"Changed “{'Read ' * 100}”: place changed.")
     for card, times in ((long, 1), (changed_in("Added “Read”."), 0)):
         assert shown(decision_message(notice(card))).count(cut_short) == times
+
+
+@pytest.mark.parametrize("story", sorted(cards()))
+def test_a_card_with_a_broken_address_says_why_once_and_one_without_says_nothing(story: str):
+    # The walk on 18 Dec read https[:]//api[.]github[.]com on the card and the address whole on
+    # the page, and nothing said why.
+    told = "Addresses show [.] so they can’t be opened from Teams. Open the request to see them."
+    assert told == ADDRESSES_BROKEN
+    card = cards()[story]
+    lines = [
+        "".join(run["text"] for run in part["inlines"])
+        for part in parts(decision_message(notice(card)))
+        if part["type"] == "RichTextBlock"
+    ]
+    assert lines.count(told) == (1 if "://" in " ".join(lines_of(card)) else 0)
 
 
 # Text we didn't write stays data
