@@ -174,13 +174,15 @@ VALUES: Final[dict[tuple[str, str], str]] = {
     ("builder/versions.py", "newest"): "change",
     ("builder/versions.py", "target"): "change",
     ("builder/versions.py", "version"): "change",
-    # The change to a setting, a risk label, a person or a practice ticket.
+    # The change to a setting, a risk label, a person or a practice ticket, or what a person's
+    # sign-in may change.
     ("orchestration/approval_control.py", "confirmation"): "change",
     ("orchestration/confirmations.py", "confirmation"): "change",
     ("orchestration/confirmations.py", "self"): "change",
     ("orchestration/model_settings.py", "waiting"): "change",
     ("orchestration/node_risks.py", "self"): "change",
     ("orchestration/people_http.py", "line"): "change",
+    ("orchestration/systems_http.py", "person"): "change",
     ("practice_jira/http.py", "body"): "change",
     # Which write a step makes.
     ("builder/drafted_workflows.py", "s"): "write",
