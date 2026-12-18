@@ -121,3 +121,26 @@ describe('a live workflow whose write no longer fits (ADR 0067)', () => {
     expect(controls(html)).toEqual([])
   })
 })
+
+describe('a workflow whose GitHub repository moved (ADR 0065, amended 18 Dec 2026)', () => {
+  const item = {
+    use_case_id: 'uc_react',
+    use_case_name: 'React release check',
+    lines: ['facebook/react moved to react/react.'],
+    moves: [{ repository: 'facebook/react', moved_to: 'react/react' }],
+    renaming: null,
+  }
+  const rowOf = (renaming: string | null) => needsOf({ ...ALICE, stopped: [], stopped_total: 0, repositories_moved: [{ ...item, renaming }] }).shown.find((n) => n.kind === 'moved') as Need
+
+  it('offers Use react/react as its one button, and says what it makes', () => {
+    const html = render(<NeedItem need={rowOf(null)} card now={NOW} motion={STILL} />)
+    expect(controls(html).map((c) => [c.tag, c.name])).toEqual([['button', 'Use react/react']])
+    expect(text(html)).toContain('Use react/react makes a new version for Deploy to live.')
+  })
+
+  it('while that version waits, opens the workflow instead, and never offers the button again', () => {
+    const html = render(<NeedItem need={rowOf('chg_01')} card now={NOW} motion={STILL} />)
+    expect(controls(html).map((c) => [c.tag, c.name])).toEqual([['a', 'Open the workflow']])
+    expect(text(html)).toContain('A new version that reads react/react waits for Deploy to live.')
+  })
+})

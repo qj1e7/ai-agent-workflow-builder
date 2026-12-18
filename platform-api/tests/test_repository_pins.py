@@ -11,7 +11,8 @@ import httpx
 import pytest
 
 from platform_api.builder.deploys import Deploys, repositories_moved
-from platform_api.builder.home import HomeOut
+from platform_api.builder.home import RepositoryMovedItem, moved_items
+from platform_api.builder.models import RepositoryMoveView, UseCaseView
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.orchestration import (
     GitHubRepositoryIds,
@@ -241,10 +242,29 @@ async def test_the_move_waits_until_the_ids_are_recorded_then_a_move_is_told(lab
     line = f"{repo} moved to new-owner/new-name."
     async with lab.db.connection("builder") as conn:
         moved = await repositories_moved(conn, [on.use_case_id])
-    assert moved == {on.use_case_id: [line]}, "the workflow's page says it"
-    assert "repositories_moved" not in HomeOut.model_fields, (
-        "walk Z1, W2: it still reads the approved repository, so Needs you asks nothing of anyone"
+    assert moved == {on.use_case_id: [(repo, "new-owner/new-name")]}, "the workflow's page says it"
+    move = RepositoryMoveView(repository=repo, moved_to="new-owner/new-name")
+    page = UseCaseView.model_construct(
+        use_case_id=on.use_case_id,
+        name="LangGraph check",
+        repositories_moved=[line],
+        repository_moves=[move],
+        renaming=None,
     )
+    assert moved_items([page], operator=True) == [
+        RepositoryMovedItem(
+            use_case_id=on.use_case_id,
+            use_case_name="LangGraph check",
+            lines=[line],
+            moves=[move],
+            renaming=None,
+        )
+    ], "so does an Operator's Needs you, with Use new-owner/new-name"
+    waiting = page.model_copy(update={"renaming": "chg_01"})
+    assert [i.renaming for i in moved_items([waiting], operator=True)] == ["chg_01"], (
+        "while its new version waits for Deploy to live, the row says so"
+    )
+    assert moved_items([page], operator=False) == [], "an Approver can't change it"
 
 
 async def test_a_record_from_before_gets_its_ids_from_the_worker(lab: Lab):

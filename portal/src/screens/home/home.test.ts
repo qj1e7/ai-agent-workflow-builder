@@ -726,6 +726,44 @@ describe('a deploy approval waiting for this person’s yes', () => {
   })
 })
 
+describe('a live workflow whose GitHub repository moved (ADR 0065, amended 18 Dec 2026)', () => {
+  const moved = {
+    use_case_id: 'uc_react',
+    use_case_name: 'React release check',
+    lines: ['facebook/react moved to react/react.'],
+    moves: [{ repository: 'facebook/react', moved_to: 'react/react' }],
+    renaming: null,
+  }
+  const home: HomeOut = { ...ALICE, repositories_moved: [moved] }
+
+  it('is one Set up row of Needs you whose one action, Use react/react, says it makes a new version for Deploy to live', () => {
+    const need = needsOf(home).shown.find((n) => n.key === 'moved:uc_react') as Need
+    expect(needsTotal(home)).toBe(needsTotal(ALICE) + 1)
+    expect(groupOf(need)).toBe('set')
+    expect(lineOf(need, NOW)).toEqual({ tone: 'wait', subject: 'React release check', rest: 'reads a repository that moved', short: 'repository moved' })
+    expect(wordsOf(need, NOW)).toMatchObject({
+      title: 'React release check reads a repository that moved',
+      lines: ['facebook/react moved to react/react.'],
+      note: 'It still reads the same repository. Use react/react makes a new version for Deploy to live.',
+    })
+    expect(actionsOf(need)).toEqual([{ kind: 'rename', label: 'Use react/react', useCaseId: 'uc_react' }])
+    expect(openPathOf(need), 'its line on Home opens the workflow, where the button is').toBe('/workflows/uc_react')
+  })
+
+  it('names no one repository when several moved', () => {
+    const two = { ...moved, moves: [...moved.moves, { repository: 'vercel/next.js', moved_to: 'vercel/nextjs' }] }
+    const need = needsOf({ ...ALICE, repositories_moved: [two] }).shown.find((n) => n.key === 'moved:uc_react') as Need
+    expect(actionsOf(need)).toEqual([{ kind: 'rename', label: 'Use the new names', useCaseId: 'uc_react' }])
+    expect(wordsOf(need, NOW).note).toBe('It still reads the same repositories. Use the new names makes a new version for Deploy to live.')
+  })
+
+  it('while that version waits, says so and opens the workflow, where it is deployed, in place of the button', () => {
+    const need = needsOf({ ...ALICE, repositories_moved: [{ ...moved, renaming: 'chg_01' }] }).shown.find((n) => n.key === 'moved:uc_react') as Need
+    expect(wordsOf(need, NOW).note).toBe('A new version that reads react/react waits for Deploy to live.')
+    expect(actionsOf(need)).toEqual([{ kind: 'open', label: 'Open the workflow', to: '/workflows/uc_react' }])
+  })
+})
+
 describe('a live workflow whose write no longer fits (ADR 0067)', () => {
   const check: LiveCheckItem['live_check'] = { words: 'Jira project SUP now needs Component on new tickets.', fields: ['Component'], fix_by: 'jira_admin', first_seen_at: '2026-12-14T01:00:00Z', confirmed_at: '2026-12-14T01:05:00Z', checked_at: '2026-12-14T01:05:00Z', stopped_run_id: null } as const
   const row = (over: Partial<LiveCheckItem> = {}): LiveCheckItem => ({ use_case_id: 'uc_react', use_case_name: 'React release check', live_check: check, run_stopped: false, ...over })

@@ -453,6 +453,7 @@ class FakeHome:
             declined_total=1,
             questions_for_me_total=1,
             unanswered=[],
+            repositories_moved=[1],
             live_checks=[1],
         )
         return cast(HomeOut, counts)
@@ -872,8 +873,8 @@ async def test_the_runtime_gets_the_facts_the_screens_show_for_the_signed_in_per
     needs = facts.needs_you
     assert needs is not None
     assert (needs.declined, needs.questions, needs.setups) == (1, 1, 1)
-    assert needs.live_checks == 1
-    assert needs.total == 8, "Home's whole count, a one-time check to give included"
+    assert (needs.repositories_moved, needs.live_checks) == (1, 1)
+    assert needs.total == 9, "Home's whole count, a one-time check to give included"
     parts = needs.model_dump(exclude={"total"})
     assert sum(parts.values()) == needs.total, f"every part of the total is named: {parts}"
     assert [u.name for u in (await front.builder.list_use_cases()).use_cases] == [
