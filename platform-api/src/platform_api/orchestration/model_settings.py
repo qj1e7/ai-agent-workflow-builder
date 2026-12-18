@@ -121,7 +121,9 @@ class SettingsState:
 
 @dataclass(frozen=True)
 class SettingsOff:
-    message: str = "Settings are off until SETTINGS_ENCRYPTION_KEY is set for platform-api."
+    message: str = (
+        "AI model settings are off. Ask whoever runs the platform to set its settings key."
+    )
 
 
 @dataclass(frozen=True)

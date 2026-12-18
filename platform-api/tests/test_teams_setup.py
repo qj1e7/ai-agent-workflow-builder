@@ -402,7 +402,7 @@ async def test_without_the_sealing_key_the_card_says_it_cant_be_saved(db: Databa
         view = await lab.view()
     assert (refused.status_code, refused.json()["detail"]) == (
         503,
-        "Teams posts can’t be saved until SETTINGS_ENCRYPTION_KEY is set for platform-api.",
+        "Teams posts can’t be saved yet. Ask whoever runs the platform to set its settings key.",
     )
     assert view["can_keep"] is False and found.posts == []
 

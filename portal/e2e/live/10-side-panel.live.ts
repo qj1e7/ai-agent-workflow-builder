@@ -413,16 +413,24 @@ test('narrowing the window to 900 px with the panel open moves focus from the ch
   await context.close()
 })
 
-/** Jira stops answering, so a connection needs Alice. The returned function puts it right again. */
-async function jiraDown(backend: Backend): Promise<() => Promise<void>> {
-  const answering = (on: boolean) => backend.post('alice', '/api/v1/dev/practice-jira/answering', { answering: on })
-  await answering(false)
+async function jiraAnswers(backend: Backend, on: boolean): Promise<void> {
+  await backend.post('alice', '/api/v1/dev/practice-jira/answering', { answering: on })
   await backend.post('alice', '/api/v1/settings/connections/jira/check')
-  return async () => {
-    await answering(true)
-    await backend.post('alice', '/api/v1/settings/connections/jira/check')
-  }
 }
+
+let jiraIsOff = false
+
+/** Jira stops answering, so a connection needs Alice. It answers again once the test ends. */
+async function jiraDown(backend: Backend): Promise<void> {
+  jiraIsOff = true
+  await jiraAnswers(backend, false)
+}
+
+// A test that fails puts Jira right as well. With Jira off, the checks before Deploy to live refuse every workflow after it.
+test.afterEach(async ({ backend }) => {
+  if (jiraIsOff) await jiraAnswers(backend, true)
+  jiraIsOff = false
+})
 
 async function platformNeeds(backend: Backend, user: string): Promise<number> {
   const home = await backend.get<{ approvals_total: number; stopped_total: number; declined_total: number; questions_for_me_total: number; confirmations: unknown[]; connections: unknown[]; addresses: unknown[]; replied: unknown[]; unanswered: unknown[] }>(user, '/api/v1/home')
@@ -461,7 +469,7 @@ for (const width of [1440, 390]) {
     const tag = randomUUID().slice(0, 6)
     const [stop] = await stoppedRuns(backend, [`Needs panel ${tag}`])
     if (!stop) throw new Error('a stopped run')
-    const repair = await jiraDown(backend)
+    await jiraDown(backend)
     const context = await devContext(browser, 'alice', { reducedMotion: true })
     const page = await context.newPage()
     const watch = watchPage(page)
@@ -517,14 +525,13 @@ for (const width of [1440, 390]) {
     }).toPass({ timeout: 20_000 })
     expect(await pageScroll(page), '#app has not scrolled').toEqual([0, 0, 0])
     assertClean(watch)
-    await repair()
     await context.close()
   })
 }
 
 for (const width of [1440, 390]) {
 test(`PANEL-connection at ${String(width)} px: a connection that needs Alice opens beside the chat in the platform’s words, and sends her to Settings`, async ({ browser, backend }, info) => {
-  const repair = await jiraDown(backend)
+  await jiraDown(backend)
   const context = await devContext(browser, 'alice', { reducedMotion: true })
   const page = await context.newPage()
   await page.setViewportSize({ width, height: width > 900 ? 900 : 844 })
@@ -537,7 +544,6 @@ test(`PANEL-connection at ${String(width)} px: a connection that needs Alice ope
   await expect(panel(page).getByRole('link', { name: 'See it in Settings' })).toHaveAttribute('href', '/settings?tab=systems')
   await expect(panel(page)).not.toContainText('Asked the admin')
   await shot(page, info, `c4-connection-${String(width)}`)
-  await repair()
   await context.close()
 })
 }
