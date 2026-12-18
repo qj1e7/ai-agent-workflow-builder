@@ -1031,7 +1031,7 @@ class Builder:
             return None
         saved = await self._schedules.get(UseCaseId(use_case_id))
         schedules = {} if saved is None else {saved.use_case_id: saved}
-        view = (await self._views([row], schedules, viewer, runs=runs))[0]
+        view = (await self._views([row], schedules, viewer, runs=runs, said=runs))[0]
         if view.state == "draft" and runs:
             refused = await self.test_run_refused(use_case_id)
             passed = (
@@ -1070,7 +1070,10 @@ class Builder:
         viewer: Principal | None,
         *,
         runs: bool = True,
+        said: bool = False,
     ) -> list[UseCaseView]:
+        """With `said`, each view says what it does (`in_short`), which only a workflow's own read
+        shows, as each costs a report."""
         agent_cases = [
             (row["use_case_id"], row["version"])
             for row in rows
@@ -1097,7 +1100,7 @@ class Builder:
             drafted = await _set_up_from(conn, drafts)
             waiting = await waiting_for_an_approver(conn, drafts)
             renaming = await _renaming(conn, [row["use_case_id"] for row in rows])
-            told = await self._in_short(conn, rows) if runs else {}
+            told = await self._in_short(conn, rows) if said else {}
         views = [
             _view(
                 row,

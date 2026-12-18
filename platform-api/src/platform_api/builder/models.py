@@ -638,8 +638,9 @@ class UseCaseView(WireModel):
         default_factory=list[Segment],
         description="Its version in use in one or two sentences in code's own words, built from "
         "its own blocks as a drafted workflow's card says it: when it runs, what it reads, what "
-        "it changes or posts. Never a model's words. Empty for one on the shared n8n workflow, "
-        "and in a read made to work something else out.",
+        "it changes or posts. Never a model's words. Given only by GET "
+        "/api/v1/use-cases/{use_case_id} and the views a change answers with, so empty in the "
+        "list, for one on the shared n8n workflow, and for one whose blocks code can't read.",
     )
     missed_runs: MissedRunsView | None = Field(
         default=None,

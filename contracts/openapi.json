@@ -23566,7 +23566,7 @@
             "description": "The safety checker's grade of the version in use, for a workflow n8n carries (ADR 0061, section 5). cant_run: it has a stop, such as a block that can't run on this platform or one at the platform's own address, so each run stops at its first block. can_run: it has none, risk notes or not. Null for a workflow on the shared n8n workflow."
           },
           "in_short": {
-            "description": "Its version in use in one or two sentences in code's own words, built from its own blocks as a drafted workflow's card says it: when it runs, what it reads, what it changes or posts. Never a model's words. Empty for one on the shared n8n workflow, and in a read made to work something else out.",
+            "description": "Its version in use in one or two sentences in code's own words, built from its own blocks as a drafted workflow's card says it: when it runs, what it reads, what it changes or posts. Never a model's words. Given only by GET /api/v1/use-cases/{use_case_id} and the views a change answers with, so empty in the list, for one on the shared n8n workflow, and for one whose blocks code can't read.",
             "items": {
               "$ref": "#/components/schemas/Segment"
             },

@@ -145,8 +145,6 @@ async def test_a_live_workflow_says_what_it_does_in_its_card_s_words(own: N8nLab
     view = (await own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
     said = "".join(f"“{s['text']}”" if s["quoted"] else s["text"] for s in view["in_short"])
     assert said == IN_SHORT
-    listed = {u["use_case_id"]: u for u in await own.lab.listed()}
-    assert listed[use_case_id]["in_short"] == view["in_short"], "one sentence on every page"
 
 
 IN_SHORT = (
