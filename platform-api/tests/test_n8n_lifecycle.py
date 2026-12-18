@@ -363,6 +363,28 @@ async def test_a_held_schedule_names_no_next_run_until_another_operator_takes_it
     assert (shown.weekday(), shown.hour, shown.minute) == (0, 9, 0)
 
 
+async def test_a_held_schedule_misses_no_run_once_taken_over_with_the_same_times(ran: N8nLab):
+    """Held, a schedule starts no run, so Alice's save of the same times, which makes no new
+    version, starts its count of missed runs again (review of #624)."""
+    own = ran
+    use_case_id, _ = await made(own, on=True)
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    monday = {"day": "monday", "at": "09:00", "expected_version": 1}
+    assert (await own.lab.call("carol", "PUT", path, monday)).status_code == 200
+    assert (await own.lab.call("alice", "DELETE", "/api/v1/people/carol")).status_code == 204
+    own.lab.h.advance(timedelta(days=7))
+
+    taken = await own.lab.call("alice", "PUT", path, {**monday, "expected_version": 2})
+
+    assert taken.status_code == 200, taken.text
+    assert (taken.json()["version"], taken.json()["schedule"]["held"]) == (2, None)
+    view = (await own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    assert view["missed_runs"] is None, "Mon 9 Nov fell while it was held"
+    own.lab.h.advance(timedelta(days=7))
+    view = (await own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    assert view["missed_runs"]["count"] == 1, "Mon 16 Nov, after Alice took it over"
+
+
 async def test_a_run_carries_its_workflow_and_where_its_trigger_listens(own: N8nLab):
     use_case_id, workflow_id = await made(own, on=True)
     spec = await own.lab.builder.run_spec_for(UseCaseId(use_case_id))

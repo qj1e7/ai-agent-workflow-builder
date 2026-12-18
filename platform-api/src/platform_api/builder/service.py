@@ -1126,7 +1126,7 @@ class Builder:
             view.model_copy(update={"in_short": told.get(view.use_case_id, [])}) for view in views
         ]
         if runs:
-            views = await self._with_missed_runs(rows, views, now)
+            views = await self._with_missed_runs(rows, views, schedules, now)
         needing: Mapping[UseCaseId, str] = (
             {}
             if self._history is None or viewer is None or not runs
@@ -1166,9 +1166,15 @@ class Builder:
         return {uid: segments(r.in_short) for uid, r in reports.items() if r.when}
 
     async def _with_missed_runs(
-        self, rows: Sequence[Mapping[str, Any]], views: list[UseCaseView], now: datetime
+        self,
+        rows: Sequence[Mapping[str, Any]],
+        views: list[UseCaseView],
+        schedules: Mapping[UseCaseId, SavedSchedule],
+        now: datetime,
     ) -> list[UseCaseView]:
-        """Each workflow with a next run, with the runs its schedule missed (`missed_runs`)."""
+        """Each workflow with a next run, with the runs its schedule missed (`missed_runs`). A
+        held schedule starts no run, and a save that takes it over may make no new version, so
+        its count starts again at the save too."""
         scheduled = {view.use_case_id for view in views if view.next_run_at is not None}
         if self._history is None or not scheduled:
             return views
@@ -1185,11 +1191,13 @@ class Builder:
             use_case_id = row["use_case_id"]
             if use_case_id not in scheduled:
                 continue
+            saved = schedules.get(UseCaseId(use_case_id))
+            on_since = since[use_case_id]
             times = missed_runs(
                 row["document"],
                 row["n8n_workflow_id"],
                 self._zone,
-                since[use_case_id],
+                on_since if saved is None else max(on_since, saved.saved_at),
                 now,
                 starts.get(UseCaseId(use_case_id), []),
             )
