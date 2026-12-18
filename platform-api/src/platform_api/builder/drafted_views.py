@@ -238,8 +238,9 @@ class DraftSettingView(WireModel):
         "tell",
     ] = Field(
         description="tell is where a Tell posts, with the Tell's name quoted in label: the team's "
-        "Teams channel, its email list or both. Its choices are only the places the team's Tell "
-        "flow posts to now. With no other, waits says why. ask_above is when an Ask an Approver "
+        "Teams channel, its email list or both. Its choices are only the places the platform "
+        "can post a Tell to now. With no other, waits says why. ask_above is when an Ask an "
+        "Approver "
         "step asks, every time or only above a "
         "number of records, with the step's name quoted in label. One for each step that could "
         "use a number. It is needed while a number in the person's words may be the approval's, "
