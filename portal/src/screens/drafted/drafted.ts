@@ -172,7 +172,10 @@ export function inN8nWords(view: Pick<DraftedWorkflowView, 'state' | 'in_n8n'>):
 export const questionOf = (view: DraftedWorkflowView): DraftSettingView | null => view.settings.find((setting) => setting.id === view.question) ?? null
 
 /** Guesses the Planner made itself. A team default is a guess too, but it gathers into the Defaults row. */
-export const guessesOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed' && setting.how !== 'default' && setting.kind !== 'ask_above')
+export const guessesOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed' && setting.how !== 'default' && setting.kind !== 'ask_above' && setting.kind !== 'tell')
+
+/** Where each Tell posts. Its row stays, with Change, however the place was given, as the words that named it may be misread. */
+export const tellsOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.kind === 'tell' && setting.mark !== 'needed')
 
 export const defaultsOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed' && setting.how === 'default' && setting.kind !== 'ask_above')
 

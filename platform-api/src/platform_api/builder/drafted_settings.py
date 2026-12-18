@@ -69,7 +69,11 @@ TELL_WORDS: Final[Mapping[TellPlace, str]] = {
 }
 """Each place our Tell posts to, as the card says it. The platform's settings fix the channel and
 the list, so a person picks only which."""
-ONLY_TEAMS: Final = (
+NO_EMAILS: Final = (
+    "Teams is the only place it can post until an Admin adds the team’s emails to Tell posts, "
+    "under Teams posts in Settings."
+)
+NO_FLOW: Final = (
     "Teams is the only place it can post until an Admin connects Tell posts to a flow and adds "
     "the team’s emails there, under Teams posts in Settings."
 )
@@ -197,6 +201,9 @@ class SettingNow:
     places: tuple[TellPlace, ...] = ()
     """For where a Tell posts: the places the team's Tell flow posts to now, which its question
     offers."""
+    tell_flow: bool = False
+    """For where a Tell posts: Tell posts has a flow, so only the team's emails are missing for
+    email."""
 
 
 @dataclass(frozen=True)
@@ -461,7 +468,8 @@ def _asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None) -> 
         case "tell":
             words = f"Where should “{setting.block}” post?"
             if all(place == setting.value for place in setting.places):
-                return Asking("Posts to", words, (), None, ONLY_TEAMS)
+                missing = NO_EMAILS if setting.tell_flow else NO_FLOW
+                return Asking("Posts to", words, (), None, missing)
             choices = tuple(Choice(p, TELL_WORDS[p]) for p in setting.places)
             return Asking("Posts to", words, choices, None, None)
 

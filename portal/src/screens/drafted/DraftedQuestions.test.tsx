@@ -126,8 +126,19 @@ describe('where a Tell posts', () => {
     expect(buttons(within(<AnswerPicks view={view} setting={setting} />))).toEqual(['The team’s Teams channel', 'The team’s email list'])
   })
 
+  it('keeps the row, with Change, once the place came from the person’s words or their choice', () => {
+    const choices = [
+      { value: 'channel', label: 'The team’s Teams channel' },
+      { value: 'email', label: 'The team’s email list' },
+    ]
+    const html = card(where({ choices, mark: 'filled', how: 'words', said: 'From Alice’s words' }))
+    expect(text(html)).toContain('Posts to The team’s Teams channel From Alice’s words. Change')
+    expect(html).toContain('aria-label="Change Posts to"')
+    expect(html.match(/>Posts to</g), 'one row, not a second as a guess').toHaveLength(1)
+  })
+
   it('says why there is nothing else to pick, in place of a Change that would open nothing', () => {
-    const waits = 'Teams is the only place it can post until an Admin connects Tell posts to a flow and adds the team’s emails there, under Teams posts in Settings.'
+    const waits = 'Teams is the only place it can post until an Admin adds the team’s emails to Tell posts, under Teams posts in Settings.'
     const html = card(where({ waits }))
     expect(text(html)).toContain(`Posts to The team’s Teams channel I guessed. ${waits}`)
     expect(html).not.toContain('aria-label="Change Posts to"')

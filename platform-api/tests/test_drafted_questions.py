@@ -11,7 +11,7 @@ import pytest
 from platform_api.builder.drafted_settings import (
     ANY_APPROVER,
     APPROVERS,
-    ONLY_TEAMS,
+    NO_FLOW,
     TWO_APPROVERS,
 )
 from platform_api.builder.drafted_workflows import (
@@ -567,9 +567,9 @@ async def test_where_a_tell_posts_is_a_guess_changed_only_to_a_place_the_tell_fl
         "I guessed",
         "The team’s Teams channel",
     )
-    assert (guess["choices"], guess["typed"], guess["waits"]) == ([], None, ONLY_TEAMS)
+    assert (guess["choices"], guess["typed"], guess["waits"]) == ([], None, NO_FLOW)
     refused = await lab.answer(view, TELL_ME, choice="email", status=409)
-    assert refused["detail"] == ONLY_TEAMS, "no email list, so no email"
+    assert refused["detail"] == NO_FLOW, "no flow and no email list, so no email"
 
     lab.tell.flow = lab.tell.email = True
     view = await lab.mine(view["drafted_id"])

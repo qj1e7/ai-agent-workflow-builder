@@ -3,7 +3,13 @@ places the Tell flow posts to, and a place changed in n8n kept as the person's o
 
 import pytest
 
-from platform_api.builder.drafted_settings import ONLY_TEAMS, Source, asking, read_answer
+from platform_api.builder.drafted_settings import (
+    NO_EMAILS,
+    NO_FLOW,
+    Source,
+    asking,
+    read_answer,
+)
 from platform_api.builder.tell_places import (
     tell_settings,
     tells_in_words,
@@ -55,6 +61,21 @@ def told(where: str = "channel") -> WorkflowPlan:
         ("Tell me when someone emails the support inbox about an outage", None),
         ("do not email me, post it in Teams", "channel"),
         ("never send it by email", None),
+        ("Tell me in MS Teams when a release lands", "channel"),
+        ("send a summary to our Teams channel", "channel"),
+        ("notify us via Microsoft Teams", "channel"),
+        ("send it by email", "email"),
+        ("post in Teams and email the team", "both"),
+        # Second review of #625: only an object may stand between the verb and the place.
+        ("Tell me after an Approver says yes in Teams", None),
+        ("Tell me when someone posts in Teams", None),
+        ("Report what was posted in the Teams channel", None),
+        ("Send me the list of people added to Teams this week", None),
+        ("tell me without posting in Teams", None),
+        ("tell me instead of posting to Teams", None),
+        ("post it anywhere except in Teams", None),
+        ("Tell me which tickets were sent by email", None),
+        ("Tell me if a ticket mentions email me", None),
     ],
 )
 def test_only_teams_email_or_both_in_the_words_name_a_place(words: str, named: str | None):
@@ -69,9 +90,15 @@ def test_only_teams_email_or_both_in_the_words_name_a_place(words: str, named: s
 def test_with_no_email_list_teams_is_the_only_place_and_nothing_else_is_taken():
     [setting] = tell_settings(told(), {}, NO_LIST)
 
-    assert asking(setting, FACTS).waits == ONLY_TEAMS
+    assert asking(setting, FACTS).waits == NO_EMAILS
     unread = read_answer(setting, FACTS, choice="email", typed=None)
-    assert getattr(unread, "words", None) == ONLY_TEAMS
+    assert getattr(unread, "words", None) == NO_EMAILS
+
+
+def test_with_no_flow_the_card_says_the_flow_is_missing_too():
+    [setting] = tell_settings(told(), {}, TellReach())
+
+    assert asking(setting, FACTS).waits == NO_FLOW
 
 
 def test_a_place_no_longer_offered_can_still_be_moved_back_to_teams():

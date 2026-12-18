@@ -27,20 +27,26 @@ WHERE: Final = "where"
 """The Tell's parameter that holds its place."""
 LABEL: Final = "Where it posts"
 _TELLING: Final = r"(?:post|tell|send|share|notify|message|ping|alert|report)"
+_OBJECT: Final = (
+    r"(?:me|us|it|them|everyone|(?:the|a|an|our|my)\s+(?:team|summary|result|results|list|"
+    r"update|updates|digest|report|news|notice))"
+)
+"""What may stand between the telling verb and the place. Never free words."""
 _TEAMS: Final = re.compile(
-    rf"\b{_TELLING}\b[^.,;!?]{{0,40}}?\b(?:in|to|on|into|via|through)\s+"
+    rf"\b{_TELLING}(?:\s+{_OBJECT}){{0,2}}\s+(?:in|to|on|into|via|through)\s+"
     r"(?:the\s+|our\s+|my\s+)?(?:team(?:'|’)?s\s+)?(?:ms\s+|microsoft\s+)?teams\b"
     r"(?![-/\w])",
     re.IGNORECASE,
 )
 _EMAIL: Final = re.compile(
-    r"\be-?mail\s+(?:me|us|it|them|everyone|the\s+team)\b"
-    rf"|\b{_TELLING}\b[^.,;!?]{{0,40}}?\b(?:by|via|over)\s+e-?mail\b",
+    rf"(?:^|[,;:.!?]\s*|\b(?:and|then|please|also|or)\s+)e-?mail(?:\s+{_OBJECT}){{1,2}}\b"
+    rf"|\b{_TELLING}(?:\s+{_OBJECT}){{0,2}}\s+(?:by|via|over)\s+e-?mail\b",
     re.IGNORECASE,
 )
-"""Only these name where a notice goes: a telling verb with Teams after in, to or on, and email
-as the verb or by email. Any other mention of Teams or email, such as a repository's name or
-an inbox read, leaves the drafter's pick a guess."""
+"""Only these name where a notice goes: a telling verb, at most an object or two, then Teams
+after in, to or on, or by email; or email as the verb at the start of a clause. Any other
+mention of Teams or email, such as a repository's name, an inbox read or a post someone else
+made, leaves the drafter's pick a guess."""
 _NOT: Final = re.compile(r"\b(?:don(?:'|’)?t|do\s+not|never|not|no)\b", re.IGNORECASE)
 _CLAUSE: Final = re.compile(r"[.,;!?]|\b(?:but|then|just|instead)\b", re.IGNORECASE)
 
@@ -67,7 +73,15 @@ def tell_settings(plan: WorkflowPlan, sources: Sources, reach: TellReach) -> tup
         mark: Mark = "filled" if source is not None else "guessed"
         settings.append(
             SettingNow(
-                tell_id(block.name), "tell", LABEL, where, mark, source, block.name, places=places
+                tell_id(block.name),
+                "tell",
+                LABEL,
+                where,
+                mark,
+                source,
+                block.name,
+                places=places,
+                tell_flow=reach.flow,
             )
         )
     return tuple(settings)
