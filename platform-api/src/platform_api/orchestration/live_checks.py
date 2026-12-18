@@ -56,6 +56,7 @@ from platform_api.orchestration.jira import (
 from platform_api.orchestration.live_check_lines import (
     ADDS_AND_EDITS_PAGES,
     ANY_CUSTOM_FIELD,
+    CANT_NAME_IN_TEAMS,
     CONFLUENCE_SAID,
     POSTS_IN_CHANNELS,
     TEAMS_SAID,
@@ -304,19 +305,24 @@ class LiveChecks:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
             answers = {key: task.result() for key, task in asks.items() if task in done}
-        gives = dict[str, frozenset[str]]() if access is None else await access
+        gives = dict[str, frozenset[str] | None]() if access is None else await access
         return LiveCheck(
             tuple(
-                (line, _lacks(line, gives.get(line.system)) or _result(line, answers))
+                (
+                    line,
+                    _unread(line, gives)
+                    or _lacks(line, gives.get(line.system))
+                    or _result(line, answers),
+                )
                 for line in lines
             )
         )
 
-    async def _gives(self, systems: Collection[str]) -> Mapping[str, frozenset[str]]:
+    async def _gives(self, systems: Collection[str]) -> Mapping[str, frozenset[str] | None]:
         """What the sign-in of each of these systems may do, by its name in the workflow report.
         Confluence's is the one its own asks are made with. A system whose sign-in can't be read
-        in time is left out, as the lines' own asks then say."""
-        found: dict[str, frozenset[str]] = {}
+        in time is None, so a line with no ask of its own never passes (`_unread`)."""
+        found: dict[str, frozenset[str] | None] = {}
         try:
             async with asyncio.timeout(self._limits.ask_seconds):
                 if self._confluence is not None and CONFLUENCE_SAID in systems:
@@ -327,7 +333,7 @@ class LiveChecks:
                     given = await self._access()
                     found |= {s: a for s, a in given.items() if s != CONFLUENCE_SAID}
         except TimeoutError:
-            pass
+            found |= {system: None for system in systems if system not in found}
         return found
 
     def _asking(
@@ -483,6 +489,15 @@ def _key(line: Asked) -> Hashable:
             return ("space", line.space)
 
 
+def _unread(line: WriteLine, gives: Mapping[str, frozenset[str] | None]) -> NoAnswer | None:
+    """A line with no ask of its own, such as Teams', whose sign-in's access could not be read in
+    time. A line with its own ask, such as Confluence's, is answered by that ask, which reads the
+    same sign-in."""
+    unread = isinstance(line, NotCheckedLine) and bool(needed_by(line))
+    unread = unread and line.system in gives and gives[line.system] is None
+    return NoAnswer(words.NO_ANSWER.format(system=line.system)) if unread else None
+
+
 def _lacks(line: WriteLine, gives: frozenset[str] | None) -> DoesntFit | None:
     """A change the system's sign-in has no access for, whatever the system says of the place
     (ADR 0071, section 6)."""
@@ -492,6 +507,8 @@ def _lacks(line: WriteLine, gives: frozenset[str] | None) -> DoesntFit | None:
     access = words.listed(missing)
     if line.system == TEAMS_SAID:
         # Only a person signs in there, and is never asked for more than posting.
+        if CANT_NAME_IN_TEAMS in missing:
+            return DoesntFit(words.CANT_TELL_IN_TEAMS.format(block=line.blocks[0]))
         if missing == [POSTS_IN_CHANNELS]:
             return DoesntFit(words.TEAMS_ONLY_READS)
         return DoesntFit(words.NEVER_ASKED_FOR.format(access=access, provider="Microsoft"))

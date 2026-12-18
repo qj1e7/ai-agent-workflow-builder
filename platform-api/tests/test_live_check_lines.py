@@ -13,12 +13,15 @@ import pytest
 from platform_api.orchestration.live_check_lines import (
     ADDS_AND_EDITS_PAGES,
     ANY_CUSTOM_FIELD,
+    CANT_NAME_IN_TEAMS,
     HTTP_REQUEST,
     POSTS_IN_CHANNELS,
     TEAMS,
     TEAMS_DEFAULTS,
+    TEAMS_EVENTS,
     TEAMS_NEEDS,
     TEAMS_TRIGGER,
+    TEAMS_VERSIONS,
     ConfluencePage,
     ConfluenceSpace,
     JiraNewTicket,
@@ -39,6 +42,9 @@ CONFLUENCE = "n8n-nodes-base.confluence"
 PROPOSE = "CUSTOM.wabProposeChange"
 MAKE = "CUSTOM.wabMakeApprovedChanges"
 AGENT = "CUSTOM.wabAgent"
+SERVED_BLOCKS = json.loads(
+    (Path(__file__).parents[2] / "contracts/n8n/catalogue.json").read_text(encoding="utf-8")
+)["blocks"]
 RELEASE_CHECK = Path(__file__).parent / "golden" / "n8n" / "release_check.json"
 """The phase 1 release check as the layout stores it: our Agent, then Make the approved changes."""
 
@@ -440,20 +446,72 @@ TEAMS_SAID = "Microsoft Teams account"
         ({"resource": "channelMessage", "operation": "create"}, POSTS_IN_CHANNELS),
         ({"resource": "channelMessage", "operation": "getAll"}, "ChannelMessage.Read.All"),
         ({"resource": "chatMessage", "operation": "sendAndWait"}, "ChatMessage.Send"),
-        ({"resource": "channelMessage", "operation": "={{ $json.do }}"}, POSTS_IN_CHANNELS),
-        ({"resource": "=x", "operation": "create"}, POSTS_IN_CHANNELS),
-        ({"resource": "channelMessage", "operation": "a new one"}, POSTS_IN_CHANNELS),
+        ({"resource": "channelMessage", "operation": "={{ $json.do }}"}, CANT_NAME_IN_TEAMS),
+        ({"resource": "chatMessage", "operation": "={{ 'create' }}"}, CANT_NAME_IN_TEAMS),
+        ({"resource": "={{ 'task' }}", "operation": "deleteTask"}, CANT_NAME_IN_TEAMS),
+        ({"resource": "=x", "operation": "create"}, CANT_NAME_IN_TEAMS),
+        ({"resource": "channelMessage", "operation": "a new one"}, CANT_NAME_IN_TEAMS),
+        ({"resource": "a new one", "operation": "create"}, CANT_NAME_IN_TEAMS),
+        ({"resource": "__CUSTOM_API_CALL__"}, CANT_NAME_IN_TEAMS),
+        ({"resource": "channel", "operation": "__CUSTOM_API_CALL__"}, CANT_NAME_IN_TEAMS),
+        ({"resource": "channel", "operation": "delete"}, CANT_NAME_IN_TEAMS),
+        ({"resource": 3, "operation": "create"}, CANT_NAME_IN_TEAMS),
     ],
 )
 def test_n8n_s_teams_block_says_the_access_it_needs(parameters: dict[str, Any], needs: str | None):
     """A post is a notice, so no other line speaks of it, and a sign-in that only reads can't
-    make it (ADR 0071, section 6)."""
+    make it (ADR 0071, section 6). What the table can't name needs access no sign-in has, since
+    the lent token may carry more than the Admin picked (the review of #620)."""
     posting = document(block("Post", TEAMS, 2, **parameters))
     expected = {} if needs is None else {TEAMS_SAID: frozenset({needs})}
     assert access_needed(posting) == expected
     said = write_lines(posting, "Task")
     assert {line.system: needed_by(line) for line in said if needed_by(line)} == expected
     assert [line_of(kept) for kept in lines_json(said)] == list(said)
+
+
+@pytest.mark.parametrize(
+    ("node_type", "version", "parameters"),
+    [
+        (TEAMS, 1.1, {"resource": "channel", "operation": "delete"}),
+        (TEAMS, 1, {"resource": "channelMessage", "operation": "create"}),
+        (TEAMS, None, {"resource": "channelMessage", "operation": "create"}),
+        (TEAMS, 3, {"resource": "channelMessage", "operation": "create"}),
+        (f"{TEAMS}Tool", 1, {"resource": "channelMessage", "operation": "create"}),
+        (TEAMS_TRIGGER, 2, {"event": "newChannel"}),
+    ],
+)
+def test_a_version_of_a_teams_block_the_table_doesn_t_map_needs_what_no_sign_in_has(
+    node_type: str, version: float | None, parameters: dict[str, Any]
+):
+    node = block("Do", node_type, 2, **parameters)
+    node["typeVersion"] = version
+    assert access_needed(document(node)) == {TEAMS_SAID: frozenset({CANT_NAME_IN_TEAMS})}
+
+
+@pytest.mark.parametrize("node_type", sorted(TEAMS_VERSIONS))
+def test_everything_n8n_s_teams_blocks_do_in_a_mapped_version_is_in_the_table(node_type: str):
+    """Read from the blocks the pinned n8n serves, so a new operation or event fails here, not
+    only by failing closed in a check."""
+    served = SERVED_BLOCKS[node_type]
+    block = SERVED_BLOCKS[served.get("tool_of", node_type)]
+    mapped = [
+        version
+        for version in block["versions"]
+        if set(version.get("versions", [served["default_version"]])) & TEAMS_VERSIONS[node_type]
+    ]
+    assert mapped, "a mapped version is still served"
+    for version in mapped:
+        if node_type == TEAMS_TRIGGER:
+            (event,) = (p for p in version["parameters"] if p["name"] == "event")
+            assert {option["value"] for option in event["options"]} == set(TEAMS_EVENTS)
+            continue
+        done = {
+            f"{op['resource']} {op['value']}"
+            for op in version["operations"]
+            if not op["value"].startswith("__")
+        }
+        assert done == set(TEAMS_NEEDS)
 
 
 def test_every_operation_of_n8n_s_teams_block_has_an_answer():
@@ -468,7 +526,8 @@ def test_every_operation_of_n8n_s_teams_block_has_an_answer():
         for operation in operations.classes
         if not operation.startswith("__")
     }
-    assert named == set(TEAMS_NEEDS)
+    assert named == set(TEAMS_NEEDS), "an operation n8n added since is in the table"
+    assert set(entry.versions) == {"2", "1", "1.1"}, "a version n8n added since is mapped"
     for resource, operations in classed.operations.items():
         if isinstance(operations, Operations):
             assert TEAMS_DEFAULTS.get(resource, "create") == operations.default
@@ -492,7 +551,7 @@ def test_the_teams_key_goes_on_its_block_with_no_site_and_on_no_other_system_s()
 def test_a_call_that_names_the_teams_key_never_counts_as_only_reading(method: str):
     key = {TEAMS_ACCOUNT.kind: {"id": "wab-s-0123456789", "name": "x"}}
     call = {**block("Call", HTTP_REQUEST, 4.2, method=method), "credentials": key}
-    assert access_needed({"nodes": [call]}) == {TEAMS_SAID: frozenset({POSTS_IN_CHANNELS})}
+    assert access_needed({"nodes": [call]}) == {TEAMS_SAID: frozenset({CANT_NAME_IN_TEAMS})}
 
 
 @pytest.mark.parametrize(
@@ -501,7 +560,8 @@ def test_a_call_that_names_the_teams_key_never_counts_as_only_reading(method: st
         ({"event": "newChannel"}, None),
         ({}, "ChannelMessage.Read.All"),
         ({"event": "newChatMessage"}, "Chat.Read"),
-        ({"event": "={{ $json.x }}"}, "ChannelMessage.Read.All"),
+        ({"event": "={{ $json.x }}"}, CANT_NAME_IN_TEAMS),
+        ({"event": "a new one"}, CANT_NAME_IN_TEAMS),
     ],
 )
 def test_n8n_s_teams_trigger_needs_what_it_watches(event: dict[str, Any], needs: str | None):

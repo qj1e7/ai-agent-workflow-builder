@@ -32,6 +32,11 @@ LACKS_ACCESS: Final = (
     "The workflow needs {access} at Atlassian, which {system}’s sign-in doesn’t have. An Admin "
     "connects a service account that has it on Settings, Systems."
 )
+CANT_TELL_IN_TEAMS: Final = (
+    "The platform can’t tell what “{block}” does in Microsoft Teams: it is an older version of "
+    "n8n’s Teams block, a custom API call, or a choice made while the run runs. Write out what it "
+    "does, in the newest version of the block."
+)
 NEVER_ASKED_FOR: Final = (
     "The workflow needs {access} at {provider}, which the platform never asks for. Take the step "
     "that needs it out."

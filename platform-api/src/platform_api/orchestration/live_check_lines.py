@@ -159,6 +159,17 @@ TEAMS_DEFAULTS: Final[Mapping[str, str]] = {
     "chatMember": "getAll",
 }
 """n8n's Teams block's operation for a resource when it leaves it out, where it isn't `create`."""
+CANT_NAME_IN_TEAMS: Final = "?"
+"""What a Teams block needs when the tables here can't name it: a version they don't map, a custom
+API call, a resource, operation or event picked while the run runs, or one n8n added since. No
+sign-in has it, so such a step never runs: the lent token may carry more than the Admin picked,
+so a guess could let it delete a channel or send a chat (the review of #620)."""
+TEAMS_VERSIONS: Final[Mapping[str, frozenset[float]]] = {
+    TEAMS: frozenset({2}),
+    f"{TEAMS}Tool": frozenset({2}),
+    TEAMS_TRIGGER: frozenset({1}),
+}
+"""The versions of each Teams block whose settings the tables here are written for."""
 TEAMS_EVENTS: Final[Mapping[str, str | None]] = {
     "newChannel": None,
     "newChannelMessage": "ChannelMessage.Read.All",
@@ -458,7 +469,7 @@ def _needs(
     found: dict[str, frozenset[str]] = {}
     for said, signed_in in _SIGNED_IN.items():
         if node_type in signed_in.blocks:
-            access = signed_in.needs(node_type, parameters)
+            access = signed_in.needs(node_type, version, parameters)
         elif signed_in.kind not in credentials or (
             signed_in.elsewhere
             and node_type in HTTP_REQUESTS
@@ -466,13 +477,13 @@ def _needs(
         ):
             continue
         else:
-            access = signed_in.changes
+            access = signed_in.other
         if access is not None:
             found[said] = frozenset({access})
     return found
 
 
-def _confluence_needs(_: str, parameters: Mapping[str, Any]) -> str | None:
+def _confluence_needs(_: str, __: object, parameters: Mapping[str, Any]) -> str | None:
     resource = parameters.get("resource", "page")
     operation = parameters.get("operation", CONFLUENCE_DEFAULTS.get(str(resource)))
     if (resource, operation) in CONFLUENCE_READS:
@@ -480,13 +491,20 @@ def _confluence_needs(_: str, parameters: Mapping[str, Any]) -> str | None:
     return CONFLUENCE_NEEDS.get((str(resource), str(operation)), ADDS_AND_EDITS_PAGES)
 
 
-def _teams_needs(node_type: str, parameters: Mapping[str, Any]) -> str | None:
+def _teams_needs(node_type: str, version: object, parameters: Mapping[str, Any]) -> str | None:
+    mapped = TEAMS_VERSIONS.get(node_type, frozenset())
+    if isinstance(version, bool) or not isinstance(version, int | float) or version not in mapped:
+        return CANT_NAME_IN_TEAMS
     if node_type == TEAMS_TRIGGER:
-        watched = str(parameters.get("event", "newChannelMessage"))
-        return TEAMS_EVENTS.get(watched, TEAMS_EVENTS["newChannelMessage"])
-    resource = str(parameters.get("resource", "channel"))
-    operation = parameters.get("operation", TEAMS_DEFAULTS.get(resource, "create"))
-    return TEAMS_NEEDS.get(f"{resource} {operation}", POSTS_IN_CHANNELS)
+        watched = parameters.get("event", "newChannelMessage")
+        if not isinstance(watched, str):
+            return CANT_NAME_IN_TEAMS
+        return TEAMS_EVENTS.get(watched, CANT_NAME_IN_TEAMS)
+    resource = parameters.get("resource", "channel")
+    operation = parameters.get("operation", TEAMS_DEFAULTS.get(str(resource), "create"))
+    if not isinstance(resource, str) or not isinstance(operation, str):
+        return CANT_NAME_IN_TEAMS
+    return TEAMS_NEEDS.get(f"{resource} {operation}", CANT_NAME_IN_TEAMS)
 
 
 @dataclass(frozen=True)
@@ -497,10 +515,11 @@ class _SignedIn:
     """The credential type of the key n8n is lent."""
     blocks: frozenset[str]
     """n8n's own blocks for it."""
-    needs: Callable[[str, Mapping[str, Any]], str | None]
+    needs: Callable[[str, object, Mapping[str, Any]], str | None]
     """The access one of those blocks needs, or None for what every sign-in has."""
-    changes: str
-    """What Read and change adds, which any other block with the key may use."""
+    other: str
+    """What any other block that names the key needs: what Read and change adds, or, for a key
+    that goes on no other block, what no sign-in has."""
     carried: str
     """The words for a block whose access alone is checked."""
     elsewhere: bool
@@ -526,7 +545,7 @@ _SIGNED_IN: Final[Mapping[str, _SignedIn]] = {
         TEAMS_ACCOUNT.kind,
         TEAMS_BLOCKS,
         _teams_needs,
-        POSTS_IN_CHANNELS,
+        CANT_NAME_IN_TEAMS,
         words.USES_TEAMS,
         elsewhere=not TEAMS_ACCOUNT.only_on,
     ),
@@ -541,7 +560,8 @@ def changes_there(block: Mapping[str, Any]) -> bool | None:
     if block.get("type") in HTTP_REQUESTS:
         return _call_changes(block.get("typeVersion"), parameters)
     if block.get("type") in TEAMS_BLOCKS:
-        return _teams_needs(TEAMS, parameters) == POSTS_IN_CHANNELS
+        needs = _teams_needs(str(block.get("type")), block.get("typeVersion"), parameters)
+        return None if needs == CANT_NAME_IN_TEAMS else needs == POSTS_IN_CHANNELS
     if block.get("type") not in CONFLUENCES:
         return None
     resource = parameters.get("resource", "page")
