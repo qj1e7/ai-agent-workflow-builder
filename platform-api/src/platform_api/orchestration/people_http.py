@@ -548,7 +548,9 @@ def _decide_refused(refused: DecideRefused) -> JSONResponse:
         },
         404: error_response("No such confirmation"),
         409: DECIDE_REFUSED,
-        503: error_response("Settings are off until SETTINGS_ENCRYPTION_KEY is set"),
+        503: error_response(
+            "AI model settings are off: the platform has no SETTINGS_ENCRYPTION_KEY"
+        ),
     },
 )
 async def decide_confirmation(

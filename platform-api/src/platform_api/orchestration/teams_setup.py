@@ -55,7 +55,7 @@ KINDS: Final[tuple[PostsKind, ...]] = ("approvals", "tell", "requests")
 
 ONLY_ADMINS: Final = "Only an Admin can change Settings."
 CANT_KEEP: Final = (
-    "Teams posts can’t be saved until SETTINGS_ENCRYPTION_KEY is set for platform-api."
+    "Teams posts can’t be saved yet. Ask whoever runs the platform to set its settings key."
 )
 PASTE_IT: Final = "Paste the address from your flow’s first step."
 NOT_REACHED: Final = (

@@ -117,7 +117,9 @@ SIGN_IN_AS_A_PERSON: Final = "{name} connects when you sign in, so press the sig
 ONLY_ADMINS: Final = "Only an Admin can change Settings."
 NOT_DESCRIBED: Final = "n8n doesn’t describe {name}, so it can’t be added here."
 N8N_DOWN: Final = "The platform can’t read what n8n asks for now. Try again in a minute."
-CANT_KEEP: Final = "Systems can’t be saved until SETTINGS_ENCRYPTION_KEY is set for platform-api."
+CANT_KEEP: Final = (
+    "Systems can’t be saved yet. Ask whoever runs the platform to set its settings key."
+)
 WRITER_TOKEN: Final = (
     "That token belongs to the Jira account that makes approved changes, and every Jira block in "
     "n8n could use it. Give a Jira account that can only read."

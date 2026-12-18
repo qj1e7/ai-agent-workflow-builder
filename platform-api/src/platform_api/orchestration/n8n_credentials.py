@@ -156,7 +156,7 @@ DATABASE_DIDNT_CONNECT: Final = (
 """What a failed test of a system n8n reaches outside its SSRF protection says, whatever n8n said,
 so no answer tells whether a port is open or a password works (the Fable review of DG9, M2)."""
 CANT_KEEP_SIGN_IN: Final = TryLater(
-    "Sign-ins can’t be kept until SETTINGS_ENCRYPTION_KEY is set for platform-api."
+    "Sign-ins can’t be kept yet. Ask whoever runs the platform to set its settings key."
 )
 NOTHING_CHANGED: Final = (
     "The platform couldn’t finish just now, so nothing changed. Try again in a minute."

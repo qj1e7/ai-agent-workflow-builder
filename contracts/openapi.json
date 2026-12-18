@@ -27756,7 +27756,7 @@
                 }
               }
             },
-            "description": "Settings are off until SETTINGS_ENCRYPTION_KEY is set"
+            "description": "AI model settings are off: the platform has no SETTINGS_ENCRYPTION_KEY"
           }
         },
         "security": [
@@ -33632,7 +33632,7 @@
                 }
               }
             },
-            "description": "Settings are off until SETTINGS_ENCRYPTION_KEY is set"
+            "description": "AI model settings are off: the platform has no SETTINGS_ENCRYPTION_KEY"
           }
         },
         "security": [
@@ -33792,7 +33792,7 @@
                 }
               }
             },
-            "description": "Settings are off until SETTINGS_ENCRYPTION_KEY is set"
+            "description": "AI model settings are off: the platform has no SETTINGS_ENCRYPTION_KEY"
           }
         },
         "security": [
@@ -33895,7 +33895,7 @@
                 }
               }
             },
-            "description": "Settings are off until SETTINGS_ENCRYPTION_KEY is set"
+            "description": "AI model settings are off: the platform has no SETTINGS_ENCRYPTION_KEY"
           }
         },
         "security": [
@@ -33997,7 +33997,7 @@
                 }
               }
             },
-            "description": "Settings are off until SETTINGS_ENCRYPTION_KEY is set"
+            "description": "AI model settings are off: the platform has no SETTINGS_ENCRYPTION_KEY"
           }
         },
         "security": [

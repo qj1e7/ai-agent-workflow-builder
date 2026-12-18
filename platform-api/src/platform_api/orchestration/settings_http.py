@@ -218,7 +218,9 @@ def current_model_settings(request: Request) -> ModelSettings:
 CurrentConnections = Annotated[Connections, Depends(current_connections)]
 CurrentModelSettings = Annotated[ModelSettings, Depends(current_model_settings)]
 
-SETTINGS_OFF = error_response("Settings are off until SETTINGS_ENCRYPTION_KEY is set")
+SETTINGS_OFF = error_response(
+    "AI model settings are off: the platform has no SETTINGS_ENCRYPTION_KEY"
+)
 RUNTIME_DOWN = error_response("The agent runtime did not answer, so nothing was checked")
 WRONG_SAVED_KEY = error_response("The saved key belongs to another address, or no longer opens")
 SAVE_REFUSED = error_response(
