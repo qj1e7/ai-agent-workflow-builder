@@ -63,6 +63,7 @@ export interface WaitingRun {
 export class Backend {
   private readonly http: APIRequestContext
   private readonly proofs = new Map<string, Proof>()
+  private readonly onSchedules = new Set<string>()
 
   private readonly baseURL: string
 
@@ -129,6 +130,20 @@ export class Backend {
       )
       .toBe('on')
     return made.use_case_id
+  }
+
+  /** A workflow of Alice's that runs on a schedule, paused once the test ends (`pauseSchedules`). */
+  scheduled(useCaseId: string): void {
+    this.onSchedules.add(useCaseId)
+  }
+
+  /**
+   * Pauses each workflow `scheduled` named. Left on, it runs at its time during a later test, and when that test has Jira or
+   * GitHub off the run stops and joins Alice's Needs you while the test counts it (run 50185675624, at 8:00 in Singapore).
+   */
+  async pauseSchedules(): Promise<void> {
+    for (const id of this.onSchedules) await this.post('alice', `/api/v1/use-cases/${id}/pause`, {}, undefined, [200, 404])
+    this.onSchedules.clear()
   }
 
   async delete<T = Json>(user: string, path: string, expected: readonly number[] = [200, 204]): Promise<T> {

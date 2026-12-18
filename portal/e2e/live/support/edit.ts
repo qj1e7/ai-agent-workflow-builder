@@ -17,10 +17,11 @@ export const tag = (): string =>
     .padEnd(5, 'b')
     .slice(0, 5)
 
-/** An agent workflow of alice's that runs on the schedule given, saved on its page, so it is at version 2. */
+/** An agent workflow of alice's that runs on the schedule given, saved on its page, so it is at version 2. It is paused when the test ends. */
 export async function scheduledWorkflow(backend: Backend, name: string, schedule: { day: string; at: string }): Promise<Made> {
   const id = await backend.setUpLive('alice', { name, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: AGENTS })
   const saved = await backend.saveWorkflowSchedule('alice', id, schedule)
+  backend.scheduled(id)
   expect(saved.status, `alice sets ${name}’s schedule: ${JSON.stringify(saved.body)}`).toBe(200)
   return { id, name }
 }
