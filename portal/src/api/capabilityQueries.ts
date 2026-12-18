@@ -93,8 +93,8 @@ export function useSignInCalls(provider: string): SignInCalls {
     const params = { path: { provider } }
     const settled = <T>(answer: Promise<T>) => answer.finally(() => void settle(queryClient)())
     return {
-      setApp: async (clientId, clientSecret) => {
-        const set = unwrap(await client.PUT('/api/v1/settings/sign-in/{provider}/app', { params, body: { client_id: clientId, client_secret: clientSecret } }))
+      setApp: async (app) => {
+        const set = unwrap(await client.PUT('/api/v1/settings/sign-in/{provider}/app', { params, body: app }))
         await queryClient.invalidateQueries({ queryKey: ['system-form'] })
         return set
       },

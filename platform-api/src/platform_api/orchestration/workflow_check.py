@@ -53,7 +53,13 @@ from platform_api.orchestration.node_classes import (
 )
 from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.platform_keys import NO_KEY, MadeKey, picks_of
-from platform_api.orchestration.system_catalogue import CATALOGUE, Form, sign_in_of, system_called
+from platform_api.orchestration.system_catalogue import (
+    CATALOGUE,
+    Form,
+    SignInForm,
+    sign_in_of,
+    system_called,
+)
 from platform_api.orchestration.version_digest import STICKY_NOTE
 from platform_api.shared import named as quoted_names
 
@@ -2106,7 +2112,7 @@ def added_on_settings(block_type: str) -> str | None:
     for system in CATALOGUE.values():
         if block_type.removesuffix("Tool") not in system.blocks:
             continue
-        if isinstance(system.setup, Form):
+        if isinstance(system.setup, Form | SignInForm):
             return system.name
         if sign_in_of(system) is not None:
             return f"{system.name} with a service account"

@@ -6,10 +6,12 @@ import systemsAlice from '../../../../contracts/fixtures/settings/systems.alice.
 import systemsCarol from '../../../../contracts/fixtures/settings/systems.carol.json'
 import confluenceSaved from '../../../../contracts/fixtures/settings/system.saved.confluence.json'
 import sheetsSaved from '../../../../contracts/fixtures/settings/system.saved.sheets.json'
+import teamsSaved from '../../../../contracts/fixtures/settings/system.saved.teams.json'
 import zendeskForm from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { Me, SystemFormOut, SystemOut, SystemsView } from '../../api/types'
+import { tokenEndWords } from './systems'
 import { SystemCard, SystemsTab } from './SystemsTab'
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver', 'admin'], on_list: true }
@@ -94,6 +96,11 @@ describe('the Systems tab', () => {
     const card = cardOf(render({ systems: { ...ALICE_SYSTEMS, added: [wiki] } }), 'confluence')
     expect(text(card)).toContain(words)
     expect(card.includes('callout')).toBe(key_ends_soon)
+  })
+
+  it('says the app’s secret ends where that is what ends, and not a token', () => {
+    const teams = { ...(teamsSaved.system as SystemOut), key_ends_on: '2026-12-14', key_ends_soon: true }
+    expect(tokenEndWords(teams, new Date('2026-12-03T03:00:00Z'))).toBe('The app’s secret ends on Mon 14 Dec. Add a new one before then.')
   })
 
   it('warns of each company certificate that ends, and shows nothing while none does', () => {
@@ -232,10 +239,11 @@ describe('the Systems tab', () => {
     const picker = render({ systems: ALICE_SYSTEMS, address: '/settings?tab=systems&add=1' })
     const list = /<ul[^>]*aria-label="Systems n8n can connect to"[\s\S]*?<\/ul>/.exec(picker)?.[0] ?? ''
     expect(buttonsIn(list)).toContain('GitLab')
+    expect(buttonsIn(list)).toContain('Microsoft Teams')
     expect(buttonsIn(list)).not.toContain('Jira')
     expect(text(list)).toContain('Jira Added')
-    expect(text(list)).toContain("Microsoft Teams Needs setup. Signing in to Microsoft needs an app the platform doesn’t have yet.")
-    expect(buttonsIn(list)).not.toContain('Microsoft Teams')
+    expect(text(list)).toContain("Salesforce Needs setup. Signing in to Salesforce needs an app the platform doesn’t have yet.")
+    expect(buttonsIn(list)).not.toContain('Salesforce')
     expect(list).not.toMatch(/disabled=""|aria-disabled="true"/)
   })
 })

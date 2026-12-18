@@ -142,7 +142,7 @@ from platform_api.orchestration.key_tests import WAITS_SECONDS as KEY_TEST_WAITS
 from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, SettingsKeys
 from platform_api.orchestration.live_check_daily import DailyLiveChecks
 from platform_api.orchestration.live_check_run_start import RunStartChecks
-from platform_api.orchestration.live_checks import JiraAccount, LiveChecks
+from platform_api.orchestration.live_checks import JiraAccount, LiveChecks, SignInAccess
 from platform_api.orchestration.model_settings import KeyBox, ModelSettings
 from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
 from platform_api.orchestration.n8n_call_service import NodeCalls
@@ -674,7 +674,15 @@ async def system_keys_of(
 def sign_in_attempts_for(
     settings: Settings, db: Database, keys: PlatformKeys, box: KeyBox | None, people: People
 ) -> SignInAttempts:
-    return SignInAttempts(db, keys, box, people, settings.auth.public_base_url, DeployUses(db))
+    return SignInAttempts(
+        db,
+        keys,
+        box,
+        people,
+        settings.auth.public_base_url,
+        DeployUses(db),
+        time_zone=settings.team_time_zone,
+    )
 
 
 @dataclass(frozen=True)
@@ -1048,6 +1056,7 @@ def live_checks_for(
     writer: JiraRestAdapter,
     reads: SystemJira,
     confluence: ConfluencePages,
+    access: SignInAccess | None = None,
 ) -> LiveChecks:
     """The live check (ADR 0067). It asks as the account that makes each write: the write
     connector's for our block, and Jira's System key now for n8n's Jira block, with the identity
@@ -1065,7 +1074,7 @@ def live_checks_for(
             return None
         return JiraAccount(await key_identity(), jira)
 
-    return LiveChecks(db, JiraAccount(writer_id, writer), system_key, confluence)
+    return LiveChecks(db, JiraAccount(writer_id, writer), system_key, confluence, access=access)
 
 
 NO_ADMIN = (
@@ -1244,7 +1253,14 @@ async def build(settings: Settings) -> Services:
     )
     # ADR 0067: one live check for checks before deploy and, in later steps, a run's start, the
     # daily check and an Approver's yes.
-    live_checks = live_checks_for(settings, db, jira, jira_reads, confluence)
+    live_checks = live_checks_for(
+        settings,
+        db,
+        jira,
+        jira_reads,
+        confluence,
+        None if system_keys is None else system_keys.access,
+    )
     places = KeyPlaces(
         jira_reads,
         confluence,

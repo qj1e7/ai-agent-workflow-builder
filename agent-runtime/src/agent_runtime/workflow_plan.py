@@ -131,9 +131,10 @@ PLATFORM_ADDS: Final[Mapping[str, str]] = {
     f"{OURS}wabReportFailure": "Report failure, in its error workflow",
 }
 CANT_RUN: Final[Mapping[str, str]] = {
-    "n8n-nodes-base.n8n": "It changes n8n itself, and Settings refuses a key to n8n's own API.",
-    "n8n-nodes-base.microsoftTeams": "It posts only with a person's own sign-in. Our Tell block "
-    "tells the team in Teams.",
+    "n8n-nodes-base.n8n": "can't run on this platform. It changes n8n itself, and "
+    "Settings refuses a key to n8n's own API.",
+    "n8n-nodes-base.microsoftTeams": "is added in n8n, not from the chat, since its team and "
+    "channel can't be asked for here. Our Tell block tells the team in Teams.",
 }
 READ_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -531,7 +532,7 @@ def check_block(proposed: ProposedBlock, catalogue: Catalogue) -> CheckedBlock |
         return walk.problems
     base = str(block.get("tool_of") or proposed.type)
     if base in CANT_RUN:
-        walk.bad("cant_run", f"{block['name']} can't run on this platform. {CANT_RUN[base]}")
+        walk.bad("cant_run", f"{block['name']} {CANT_RUN[base]}")
         return walk.problems
     if block.get("hidden") and not block.get("held"):
         # A held block is refused below, with the reason it waits.

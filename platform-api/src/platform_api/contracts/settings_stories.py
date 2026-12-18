@@ -56,12 +56,13 @@ from platform_api.orchestration.settings_http import (
     nobody_answers_view,
     view_of,
 )
-from platform_api.orchestration.sign_in_attempts import PROVIDERS, AppNow
+from platform_api.orchestration.sign_in_attempts import AppNow
 from platform_api.orchestration.sign_in_http import FinishedOut, MoveOut
-from platform_api.orchestration.sign_ins import READS, can
+from platform_api.orchestration.sign_ins import PROVIDERS
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     CONFLUENCE_CLOUD,
+    TEAMS_ACCOUNT,
     NeedsSetup,
     OurForm,
     SignInForm,
@@ -460,7 +461,7 @@ CONFLUENCE_ROW = replace(
 )
 SIGNING_IN_FORM = with_signing_in(
     form_out(system_form("confluence")),
-    CONFLUENCE_CLOUD.at,
+    CONFLUENCE_CLOUD,
     PROVIDERS["atlassian"],
     "http://localhost:8080/connect/atlassian",
     AppNow("Alice", TURNED_ON),
@@ -481,6 +482,26 @@ CONFLUENCE_CLOUD_ROW = system_row(
     account_name="Workflow builder",
     state_words="Can read pages and spaces. Can’t change anything.",
     signs_in=CONFLUENCE_CLOUD,
+)
+TEAMS_FORM = with_signing_in(
+    form_out(system_form("teams")),
+    TEAMS_ACCOUNT,
+    PROVIDERS["microsoft"],
+    "http://localhost:8080/connect/microsoft",
+    None,
+    may_change=False,
+)
+TEAMS_ROW = replace(
+    system_row(
+        "teams",
+        "2f6b1c9e-3a47-4d0b-9f11-5c7d8e0a1b23",
+        "9d3e7a10-64c2-4b8e-a1f5-0b2c4d6e8f90",
+        account_name="Support bot",
+        state_words="Can read the names of its teams and channels. Can’t change anything.",
+        signs_in=TEAMS_ACCOUNT,
+    ),
+    gives=PROVIDERS["microsoft"].reads,
+    ends=TokenEnd("day", date(2027, 6, 30)),
 )
 SHEETS_ROW = system_row(
     "sheets",
@@ -625,6 +646,7 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/system.form.confluence.json": form_out(system_form("confluence")),
         "settings/system.form.confluence-signing-in.json": SIGNING_IN_FORM,
         "settings/system.form.jira.json": form_out(system_form("jira")),
+        "settings/system.form.teams.json": TEAMS_FORM,
         "settings/sign-in.moves.json": FinishedOut(
             system=None,
             moves=MOVES_CONFLUENCE,
@@ -634,7 +656,7 @@ def settings_fixtures() -> dict[str, WireModel]:
             moves=MOVES_CONFLUENCE.model_copy(
                 update={
                     "was_account": "Support bot",
-                    "less": can(READS),
+                    "less": PROVIDERS["atlassian"].can(PROVIDERS["atlassian"].reads),
                     "pauses": ["Weekly support summary"],
                 }
             ),
@@ -665,6 +687,9 @@ def settings_fixtures() -> dict[str, WireModel]:
         ),
         "settings/system.saved.confluence-cloud.json": SystemSavedOut(
             system=system_out(CONFLUENCE_CLOUD_ROW), test="passed", moves=None, yes=None
+        ),
+        "settings/system.saved.teams.json": SystemSavedOut(
+            system=system_out(TEAMS_ROW), test="passed", moves=None, yes=None
         ),
         "settings/system.saved.sheets.json": SystemSavedOut(
             system=system_out(SHEETS_ROW), test="passed", moves=None, yes=None

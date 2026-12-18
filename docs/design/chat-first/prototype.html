@@ -1438,6 +1438,23 @@ label.ap-opt { cursor: pointer; }
     </ul>
   </section>
 
+  <section class="read dcb" aria-labelledby="h-ms">
+    <h2 id="h-ms">Sign in to Microsoft Teams, 18 Dec 2026 (ADR 0071, build step 13)</h2>
+    <p class="muted small">The same form and the same steps as Confluence’s sign-in. Only what differs is drawn here. Every other state is the one above.</p>
+    <div class="demo">
+      <div class="ctl"><span class="lbl" id="mss-l">State</span><div class="seg" id="msState" role="group" aria-labelledby="mss-l"><button type="button" data-ms="app">No app yet</button><button type="button" data-ms="ready">Ready</button><button type="button" data-ms="done">Connected</button><button type="button" data-ms="ends">Secret ends soon</button></div></div>
+    </div>
+    <div class="cols" id="msCols"></div>
+    <ul>
+      <li>Two things are called Teams. This one is only for n8n’s own Teams block. Notices and approval requests keep going through Teams posts, and the form says so.</li>
+      <li>The form asks for the directory first. Only its ID is taken, never a web address.</li>
+      <li>A person registers the app at Microsoft. The platform never makes or changes one, so the form gives the steps.</li>
+      <li>The app’s secret ends on a day Microsoft won’t tell us, so the form asks. The card warns 14 days before.</li>
+      <li>With Read, a workflow that posts with n8n’s Teams block can’t go live, and a live one stops before it starts.</li>
+      <li>If Microsoft gives more than the Admin picked, the test and the card name it: “The token itself can still do more, which no workflow may use: Mail.Read.” They also say where a Microsoft admin withdraws it.</li>
+    </ul>
+  </section>
+
   <section class="read dcb" aria-labelledby="h-dc">
     <h2 id="h-dc">One decision card, 17 Dec 2026 (ADR 0075)</h2>
     <p class="muted small">The same lines in the app, in the app’s practice Teams drawer and in the Teams channel. Press a button on a card, or pick a state. The drawer in the window above draws its cards the same way.</p>
@@ -7045,6 +7062,25 @@ function siBoard() {
 }
 $('#siState').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { SI = b.dataset.si; siBoard(); } });
 siBoard();
+/* Signing in to Microsoft Teams, for n8n's own block (ADR 0071, build step 13). */
+let MS = 'app';
+function msBoard() {
+  press($('#msState'), 'data-ms', MS);
+  const line = (t) => `<span class="s">${nw(t)}</span>`;
+  const btn = (t) => `<button class="btn sm" type="button">${nw(t)}</button>`;
+  if (MS === 'ends') { $('#msCols').innerHTML = `<div class="col"><h3>The card on Settings, Systems</h3><p><b>Microsoft Teams</b>, working</p><p class="callout">${ICON.alert}<span>${nw('The app’s secret ends on Wed 30 Dec. Add a new one before then.')}</span></p>${btn('Update')}</div>`; return; }
+  const step3 = {
+    app: `<ol class="small muted"><li>In the Microsoft Entra admin center, register an app for this directory only. A person does this once.</li><li>Under Authentication, add a Web platform with the address below.</li><li>Under API permissions, add these delegated Microsoft Graph permissions and no others: User.Read, Team.ReadBasic.All, Channel.ReadBasic.All, ChannelMessage.Send and offline_access.</li><li>Under Certificates &amp; secrets, make a client secret and note the day it ends.</li><li>Copy the app’s client ID and the secret’s value here.</li></ol><code>https://workflows.codesparks.example/connect/microsoft</code><label class="cs-f" for="msId">${nw('Client ID')}<input id="msId" type="text" autocomplete="off"></label><label class="cs-f" for="msSecret">${nw('Client secret')}<input id="msSecret" type="password" autocomplete="new-password"></label>${line('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}<label class="cs-f" for="msEnds">${nw('Secret end date')}<select id="msEnds"><option>Pick a day</option><option>I don’t know</option></select></label><label class="cs-f" for="msDay">${nw('Day it ends')}<input id="msDay" type="date"></label>${btn('Save the app')}`,
+    ready: `<span class="cs-l" id="msMay">${nw('What workflows may do')}</span><span class="pick" role="group" aria-labelledby="msMay"><button type="button" aria-pressed="true">${nw('Read')}</button><button type="button" aria-pressed="false">${nw('Read and change')}</button></span>${line('Read the names of its teams and channels. With Read and change, also post in a channel.')}${btn('Sign in with Microsoft')}${line('A new tab opens. The app was set up by Alice, today 10:02.')}<button class="linkbtn" type="button">${nw('Change the app')}</button>`,
+    done: `<span class="okline">${ICON.check}${nw('Microsoft Teams answered. It is Working.')}</span><ul class="small muted"><li>Directory (tenant) ID: 2f6b1c9e-3a47-4d0b-9f11-5c7d8e0a1b23</li><li>Account: Support bot</li><li>Can read the names of its teams and channels. Can’t change anything.</li></ul>${btn('Done')}`,
+  }[MS];
+  $('#msCols').innerHTML = `<div class="col"><h3>Settings, Systems</h3><div class="cset"><ol class="cs-steps">
+    <li class="cs-step" data-done><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw('Where is your Microsoft Teams?')}</span>${line('Directory (tenant) ID')}<span>2f6b1c9e-3a47-4d0b-9f11-5c7d8e0a1b23</span></div></li>
+    <li class="cs-step" data-done><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('How it connects')}</span><b>${nw('By signing in')}</b>${line('Only for n8n’s own Teams block, which posts as the account you sign in with. Use an account the team shares, such as a support bot, and never your own.')}${line('Notices and approval requests don’t use this. They go through Teams posts, as before.')}${line('Tested against a stand-in, not yet a real Microsoft.')}</div></li>
+    <li class="cs-step"${MS === 'done' ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">3</span><div class="cs-body"><span class="cs-l">${nw('Sign in')}</span>${step3}</div></li></ol></div></div>`;
+}
+$('#msState').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { MS = b.dataset.ms; msBoard(); } });
+msBoard();
 $('#dcKind').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { DCS = { kind: b.dataset.dck, state: 'waiting' }; dcBoard(); } });
 $('#dcState').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) dcTo(b.dataset.dcs); });
 $('#dcCols').addEventListener('click', (e) => {

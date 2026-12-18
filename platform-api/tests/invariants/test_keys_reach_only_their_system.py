@@ -19,7 +19,7 @@ import pytest
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.platform_keys import MadeKey, attach_keys, made_key
 from platform_api.orchestration.system_catalogue import CATALOGUE as SYSTEMS
-from platform_api.orchestration.system_catalogue import CONFLUENCE_CLOUD, Form
+from platform_api.orchestration.system_catalogue import CONFLUENCE_CLOUD, TEAMS_ACCOUNT, Form
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.orchestration.workflow_check import platform_stops
 from platform_api.wiring import SystemsHeld
@@ -170,6 +170,46 @@ def test_any_other_block_that_names_google_s_key_is_a_stop_n8n_would_run_anyway(
     stopped = {f.rule for f in platform_stops(document, GOOGLE_S_KEY)}
 
     assert ("key_for_other_block" in stopped) == (node_type != SHEETS)
+
+
+TEAMS = "n8n-nodes-base.microsoftTeams"
+TEAMS_KEY = "wab-s-0000000005"
+MADE_FOR_TEAMS = {TEAMS_KEY: made_key("teams", TEAMS_ACCOUNT.kind, bound=True)}
+
+
+def test_of_every_block_n8n_serves_only_its_teams_blocks_get_the_teams_key():
+    """Microsoft's token may carry access the platform never asked for, and n8n holds a key only
+    to a host. So a block that calls any address there, such as HTTP Request, never gets it, and
+    nor does n8n's tool that waits for a person's yes (ADR 0071)."""
+    named = {TEAMS_ACCOUNT.kind: {"id": TEAMS_KEY, "name": "Microsoft Teams"}}
+    picked = {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": TEAMS_ACCOUNT.kind,
+    }
+    nodes = [
+        {
+            "name": kind,
+            "type": kind,
+            "typeVersion": served["default_version"],
+            "position": [0, 0],
+            "parameters": picked,
+            "credentials": named,
+        }
+        for kind, served in CATALOGUE["blocks"].items()
+    ]
+    own = {TEAMS, f"{TEAMS}Tool", f"{TEAMS}Trigger"}
+    assert {"n8n-nodes-base.httpRequest", f"{TEAMS}HitlTool", *own} <= {n["type"] for n in nodes}
+
+    attached = attach_keys({"nodes": nodes}, MADE_FOR_TEAMS)["nodes"]
+    assert {n["type"] for n in attached if "credentials" in n} == own
+
+    stopped = {
+        node["type"]
+        for node in nodes
+        for found in platform_stops({"nodes": [node], "connections": {}}, MADE_FOR_TEAMS)
+        if found.rule == "key_for_other_block"
+    }
+    assert stopped == {n["type"] for n in nodes} - own
 
 
 @pytest.mark.anyio

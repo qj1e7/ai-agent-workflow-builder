@@ -662,15 +662,15 @@ async def test_a_renewal_keeps_the_key_s_id_and_makes_it_anew(sk: Lab):
 
 
 async def test_sign_in_systems_need_setup_and_draw_no_form(sk: Lab):
-    form = await sk.call("alice", "GET", "/api/v1/settings/systems/teams/form")
-    put = await sk.put("teams", {})
+    form = await sk.call("alice", "GET", "/api/v1/settings/systems/salesforce/form")
+    put = await sk.put("salesforce", {})
     listed = (await sk.call("alice", "GET", "/api/v1/settings/systems")).json()
 
-    why = "Signing in to Microsoft needs an app the platform doesn’t have yet."
+    why = "Signing in to Salesforce needs an app the platform doesn’t have yet."
     assert (form.status_code, form.json()["detail"]) == (409, why)
     assert (put.status_code, put.json()["detail"]) == (422, why)
     needs = {o["system"]: o["needs_setup"] for o in listed["offered"] if o["needs_setup"]}
-    assert set(needs) == {"teams", "outlook", "salesforce"}
+    assert set(needs) == {"outlook", "salesforce"}
     assert [o["system"] for o in listed["offered"]] == list(CATALOGUE), "in the sketch's order"
 
 

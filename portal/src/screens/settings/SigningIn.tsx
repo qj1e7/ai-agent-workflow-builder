@@ -2,13 +2,14 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useSignInCalls } from '../../api/capabilityQueries'
 import { useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
-import type { MoveOut, SignsInOut, SystemOut } from '../../api/types'
+import type { FieldOut, MoveOut, SignInAppIn, SignsInOut, SystemOut } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { openPendingTab } from '../../ui/newTab'
 import { AsksFirst } from './AsksFirst'
 import { AlertMark } from './marks'
 import { type Access, saidNoWords, signIn, TOO_LATE_WORDS } from './signIn'
-import { askingWords, saveFailWords, sketchWhen, VAULT_WORDS } from './systems'
+import { Field } from './SystemField'
+import { askingWords, fillInWords, type FieldValues, firstMissing, initialValues, saveFailWords, shownFields, sketchWhen } from './systems'
 import styles from './Settings.module.css'
 import own from './SystemForm.module.css'
 
@@ -27,7 +28,7 @@ interface ViewProps {
   readonly now: Date
   readonly access: Access
   readonly onAccess: (access: Access) => void
-  readonly onSaveApp: (clientId: string, clientSecret: string) => void
+  readonly onSaveApp: (app: SignInAppIn) => void
   readonly onChangeApp: () => void
   readonly onStart: () => void
   readonly onStop: () => void
@@ -35,32 +36,56 @@ interface ViewProps {
   readonly onMove: () => void
 }
 
-function AppForm({ way, busy, onSave }: { way: SignsInOut; busy: boolean; onSave: (clientId: string, clientSecret: string) => void }) {
+const asked = (name: string, label: string, kind: FieldOut['kind'], more: Partial<FieldOut> = {}): FieldOut => ({ name, label, kind, required: true, default: null, placeholder: null, choices: [], shown_when: [], ...more })
+const THE_APP = [asked('clientId', 'Client ID', 'text'), asked('clientSecret', 'Client secret', 'secret', { placeholder: '' })]
+const ITS_END = [
+  asked('secretEnds', 'Secret end date', 'choice', {
+    choices: [
+      { value: 'day', label: 'Pick a day' },
+      { value: 'unknown', label: 'I don’t know' },
+    ],
+  }),
+  asked('secretEndsOn', 'Day it ends', 'date', { shown_when: [{ field: 'secretEnds', values: ['day'] }] }),
+]
+
+function AppForm({ way, busy, onSave }: { way: SignsInOut; busy: boolean; onSave: (app: SignInAppIn) => void }) {
   const base = useId()
-  const [clientId, setClientId] = useState('')
-  const [clientSecret, setClientSecret] = useState('')
-  const missing = clientId.trim() === '' ? 'Client ID' : clientSecret.trim() === '' ? 'Client secret' : null
+  const fields = way.app_secret_ends ? [...THE_APP, ...ITS_END] : THE_APP
+  const [values, setValues] = useState<FieldValues>(() => initialValues(fields))
+  const missing = firstMissing(fields, values)
+  const held = (name: string) => String(values[name] ?? '')
+  const save = () => {
+    const ends = held('secretEnds')
+    onSave({
+      client_id: held('clientId'),
+      client_secret: held('clientSecret'),
+      secret_ends: ends === 'day' || ends === 'unknown' ? ends : null,
+      secret_ends_on: ends === 'day' ? held('secretEndsOn') : null,
+    })
+  }
   return (
     <>
-      <span className={styles['small']}>Make an app at {way.name} once, give it this address, then copy its client ID and secret here.</span>
+      {way.app_steps.length > 0 ? (
+        <ol className={`${styles['small']} ${own['notes']} ${own['appSteps']}`} aria-label={`Set up the app at ${way.name}`}>
+          {way.app_steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      ) : (
+        <span className={styles['small']}>Make an app at {way.name} once, give it this address, then copy its client ID and secret here.</span>
+      )}
       <code className={own['address']}>{way.returns_to}</code>
       <fieldset className={own['fields']} disabled={busy}>
         <legend className="visually-hidden">The app at {way.name}</legend>
-        <div className={styles['field']}>
-          <label htmlFor={`${base}-id`}>Client ID</label>
-          <input id={`${base}-id`} className={styles['input']} autoComplete="off" spellCheck={false} value={clientId} onChange={(event) => setClientId(event.target.value)} />
-        </div>
-        <div className={styles['field']}>
-          <label htmlFor={`${base}-secret`}>Client secret</label>
-          <input id={`${base}-secret`} className={styles['input']} type="password" autoComplete="new-password" spellCheck={false} value={clientSecret} onChange={(event) => setClientSecret(event.target.value)} />
-          <span className={styles['help']}>{VAULT_WORDS}</span>
-        </div>
+        {shownFields(fields, values).map((field) => (
+          <Field key={field.name} field={field} id={`${base}-${field.name}`} value={values[field.name]} onChange={(value) => setValues((was) => ({ ...was, [field.name]: value }))} />
+        ))}
       </fieldset>
       {missing ? (
-        <span className={own['need']}>Fill in {missing} first</span>
+        <span className={own['need']}>{fillInWords(missing)}</span>
       ) : (
         <div className={styles['buttons']}>
-          <Button small variant="primary" loading={busy} onClick={() => onSave(clientId, clientSecret)}>
+          <Button small variant="primary" loading={busy} onClick={save}>
             Save the app
           </Button>
         </div>
@@ -69,12 +94,12 @@ function AppForm({ way, busy, onSave }: { way: SignsInOut; busy: boolean; onSave
   )
 }
 
-const ACCESS: readonly { readonly access: Access; readonly label: string; readonly about: string }[] = [
-  { access: 'read', label: 'Read', about: 'Read pages and spaces.' },
-  { access: 'read_and_change', label: 'Read and change', about: 'Also add and edit pages.' },
+const ACCESS: readonly { readonly access: Access; readonly label: string; readonly about: 'reads' | 'changes' }[] = [
+  { access: 'read', label: 'Read', about: 'reads' },
+  { access: 'read_and_change', label: 'Read and change', about: 'changes' },
 ]
 
-function AccessChoice({ access, onAccess }: Pick<ViewProps, 'access' | 'onAccess'>) {
+function AccessChoice({ way, access, onAccess }: Pick<ViewProps, 'way' | 'access' | 'onAccess'>) {
   const base = useId()
   return (
     <fieldset className={`${own['fields']} ${own['ways']}`}>
@@ -83,7 +108,7 @@ function AccessChoice({ access, onAccess }: Pick<ViewProps, 'access' | 'onAccess
         <label key={one.access} className={own['check']}>
           <input type="radio" name={base} checked={one.access === access} onChange={() => onAccess(one.access)} />
           <span>
-            {one.label} <span className={styles['small']}>{one.about}</span>
+            {one.label} <span className={styles['small']}>{way[one.about]}</span>
           </span>
         </label>
       ))}
@@ -110,7 +135,7 @@ export function SigningInView({ way, systemName, step, problem, now, access, onA
       return (
         <>
           {said}
-          <AccessChoice access={access} onAccess={onAccess} />
+          <AccessChoice way={way} access={access} onAccess={onAccess} />
           <div className={styles['buttons']}>
             <Button small variant="primary" onClick={onStart}>
               Sign in with {way.name}
@@ -184,12 +209,12 @@ export function SigningIn({ way, systemName, address, onSaved }: Props) {
     }
   }
 
-  const saveApp = (clientId: string, clientSecret: string) => {
+  const saveApp = (app: SignInAppIn) => {
     setProblem(null)
     setStep({ at: 'app', busy: true })
     latch.run((settled) =>
       void calls
-        .setApp(clientId, clientSecret)
+        .setApp(app)
         .then(() => back(null))
         .catch((error: unknown) => {
           setProblem(saveFailWords(error, words))

@@ -1,0 +1,49 @@
+{
+  "system": "teams",
+  "name": "Microsoft Teams",
+  "notes": [],
+  "ours_only": false,
+  "fields": [
+    {
+      "name": "address",
+      "label": "Directory (tenant) ID",
+      "kind": "text",
+      "required": true,
+      "default": null,
+      "placeholder": "00000000-0000-0000-0000-000000000000",
+      "choices": [],
+      "shown_when": []
+    }
+  ],
+  "ways": [
+    {
+      "at": null,
+      "label": "By signing in",
+      "about": "Only for n8n\u2019s own Teams block, which posts as the account you sign in with. Use an account the team shares, such as a support bot, and never your own.",
+      "notes": [
+        "Notices and approval requests don\u2019t use this. They go through Teams posts, as before.",
+        "Tested against a stand-in, not yet a real Microsoft."
+      ],
+      "fields": [],
+      "signs_in": {
+        "provider": "microsoft",
+        "name": "Microsoft",
+        "returns_to": "http://localhost:8080/connect/microsoft",
+        "app_set_by": null,
+        "app_set_at": null,
+        "app_steps": [
+          "In the Microsoft Entra admin center, register an app for this directory only. A person does this once.",
+          "Under Authentication, add a Web platform with the address below.",
+          "Under API permissions, add these delegated Microsoft Graph permissions and no others: User.Read, Team.ReadBasic.All, Channel.ReadBasic.All, ChannelMessage.Send and offline_access.",
+          "Under Certificates & secrets, make a client secret and note the day it ends.",
+          "Copy the app\u2019s client ID and the secret\u2019s value here."
+        ],
+        "app_secret_ends": true,
+        "reads": "Read the names of its teams and channels.",
+        "changes": "Also post in a channel.",
+        "may_change": false
+      }
+    }
+  ],
+  "used_by": []
+}
