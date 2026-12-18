@@ -878,5 +878,8 @@ def test_teams_not_connected_is_said_once_and_the_risk_row_says_why_it_counts():
     needs = DeployNeedsView(approvers=1, choice="always_ask", level="normal", reasons=[reason])
     systems = [DeploySystemView(system="Teams", address=None, account=None, said=teams)]
     card = deploy_card(facts.model_copy(update={"needs": needs, "systems": systems}), asked)
-    assert lines(card, "risk") == ["Normal risk.", "Where its Teams posts go isn’t known yet."]
-    assert sum("connected" in said for said in lines(card)) == 1
+    assert lines(card, "risk") == [
+        "Normal risk.",
+        "Its Teams posts go wherever Teams is connected later.",
+    ]
+    assert sum("isn’t connected" in said for said in lines(card)) == 1

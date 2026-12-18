@@ -3498,11 +3498,11 @@ RISK_WORDS: Final[Mapping[RiskBecause, str]] = {
     "change": "changes something",
     "post": "posts outside the team’s own channel",
     "cant_tell": "does something the platform can’t check",
-    "tell_not_connected": "Where its Teams posts go isn’t known yet",
+    "tell_not_connected": "its Teams posts go wherever Teams is connected later",
     "connected_by_a_party": "was connected by someone who worked on this",
 }
 """Why a version isn't one that only reads and reports. Each follows the quoted name it is about,
-but Teams posts', which is about no block."""
+or "because", but Teams posts', which is about no block, also starts a line of its own."""
 
 
 def _reasons_view(reasons: Iterable[Reason]) -> list[RiskReasonView]:
