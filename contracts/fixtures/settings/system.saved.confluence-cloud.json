@@ -9,6 +9,7 @@
     "state_words": "Can read pages and spaces. Can\u2019t change anything.",
     "key_ends": null,
     "key_ends_on": null,
+    "key_ends_with_app": false,
     "key_ends_soon": false,
     "tested_at": "2026-12-03T02:07:00Z",
     "added_by": "alice",

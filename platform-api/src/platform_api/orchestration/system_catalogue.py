@@ -85,6 +85,14 @@ class Database:
     database: str
 
 
+@dataclass(frozen=True)
+class Tenant:
+    """The provider's id of the company's own directory, the one part of its sign-in addresses
+    that differs (ADR 0071). Our form asks for it under this name."""
+
+    name: str
+
+
 type Address = UrlField | Subdomain | Fixed | Database
 
 type FieldKind = Literal["text", "secret", "number", "switch", "choice", "date"]
@@ -172,26 +180,43 @@ class HostedForm:
 
 
 @dataclass(frozen=True)
+class PersonForm:
+    """What the form says where a person signs in, through an app the team registers once."""
+
+    read: str
+    """What workflows may do with Read picked."""
+    change: str
+    """What Read and change adds."""
+    app_steps: tuple[str, ...] = ()
+    """How to register the app at the provider, a step each, where one line doesn't say it."""
+
+
+@dataclass(frozen=True)
 class SignInForm:
-    """A service account platform-api signs in with, at addresses under `at` (ADR 0071). Its
-    secret stays in platform-api, and its form is ours."""
+    """A sign-in platform-api makes and keeps, and lends n8n a token from (ADR 0071). Its form is
+    ours."""
 
     kind: str
     """The n8n credential type of the key that holds the lent token."""
     api: str
     """The one host a lent token may be sent to."""
-    at: str
-    """The domain whose sites sign in this way."""
+    at: str | None
+    """The domain whose sites sign in this way, or None for a system that has no sites."""
     label: str
     about: str
-    address: UrlField
+    address: UrlField | Tenant
     fields: tuple[FormField, ...]
-    """What it asks besides the address."""
+    """What a service account asks besides the address. Empty where only a person signs in."""
     reads: tuple[str, ...]
     """What workflows read with it."""
     changes: tuple[str, ...]
     """What they change with it, where its access lets them."""
     notes: tuple[str, ...]
+    as_a_person: PersonForm
+    only_on: frozenset[str] = frozenset()
+    """The only n8n blocks the key may go on. Empty where it may also go on a block such as HTTP
+    Request, which n8n holds to `api`. That is too wide for a provider whose token may carry more
+    access than the platform asked for, since such a block could use all of it."""
     account: None = None
     """No field names the account. The sign-in's own test does (sign_ins)."""
 
@@ -229,7 +254,7 @@ class System:
     """As the workflow report names it, so the deploy record and the Systems port agree."""
     blocks: tuple[str, ...]
     """The n8n node types that use the key."""
-    setup: Form | OurForm | NeedsSetup
+    setup: Form | OurForm | SignInForm | NeedsSetup
     notes: tuple[str, ...] = ()
     """What a person should know before giving the key, shown on its card and its form."""
 
@@ -283,7 +308,49 @@ CONFLUENCE_CLOUD: Final = SignInForm(
         READS_FOR_ANYONE,
         "Tested against a stand-in, not yet a real Atlassian site.",
     ),
+    as_a_person=PersonForm("Read pages and spaces.", "Also add and edit pages."),
 )
+
+TENANT: Final = FormField(
+    "address",
+    "Directory (tenant) ID",
+    "text",
+    True,
+    None,
+    "00000000-0000-0000-0000-000000000000",
+)
+TEAMS_ACCOUNT: Final = SignInForm(
+    "microsoftTeamsOAuth2Api",
+    only_on=frozenset(f"n8n-nodes-base.microsoftTeams{form}" for form in ("", "Tool", "Trigger")),
+    api="graph.microsoft.com",
+    at=None,
+    label="By signing in",
+    about="Only for n8n’s own Teams block, which posts as the account you sign in with.",
+    address=Tenant("address"),
+    fields=(),
+    reads=("Read the names of its teams and channels",),
+    changes=("Post in a Teams channel",),
+    notes=(
+        "Notices and approval requests don’t use this. They go through Teams posts, as before.",
+        "Tested against a stand-in, not yet a real Microsoft.",
+    ),
+    as_a_person=PersonForm(
+        "Read the names of its teams and channels.",
+        "Also post in a channel.",
+        (
+            "In the Microsoft Entra admin center, register an app for this directory only. A "
+            "person does this once.",
+            "Under Authentication, add a Web platform with the address below.",
+            "Under API permissions, add these delegated Microsoft Graph permissions and no "
+            "others: User.Read, Team.ReadBasic.All, Channel.ReadBasic.All, ChannelMessage.Send "
+            "and offline_access.",
+            "Under Certificates & secrets, make a client secret and note the day it ends.",
+            "Copy the app’s client ID and the secret’s value here.",
+        ),
+    ),
+)
+"""n8n's own Teams block signs in as a person, as Microsoft lets no app post in a channel by itself
+(ADR 0071). The platform's own posts (ADR 0063) have their own key and place."""
 
 HOSTED_JIRA: Final = HostedForm(
     Form("jiraSoftwareServerPatApi", UrlField("domain", "Web address"), None),
@@ -310,7 +377,7 @@ def _system(
     id_: SystemId,
     name: str,
     blocks: Sequence[str],
-    setup: Form | OurForm | NeedsSetup,
+    setup: Form | OurForm | SignInForm | NeedsSetup,
     said: str = "",
     notes: tuple[str, ...] = (),
 ) -> System:
@@ -336,7 +403,12 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
         ),
         _system("gitlab", "GitLab", ["gitlab"], Form("gitlabApi", UrlField("server"), None)),
         _system(
-            "teams", "Microsoft Teams", ["microsoftTeams"], _signs_in("Microsoft"), said="Teams"
+            "teams",
+            "Microsoft Teams",
+            ["microsoftTeams"],
+            TEAMS_ACCOUNT,
+            # "Teams" in a deploy record is a Tell's place, which this key must never take.
+            said="Microsoft Teams account",
         ),
         _system(
             "slack",
@@ -585,7 +657,13 @@ class Way:
 
 def sign_in_of(system: System) -> SignInForm | None:
     """How the system signs in at its provider's addresses."""
-    return system.setup.signs_in if isinstance(system.setup, OurForm) else None
+    match system.setup:
+        case SignInForm() as signs_in:
+            return signs_in
+        case OurForm(signs_in=signs_in):
+            return signs_in
+        case _:
+            return None
 
 
 def signs_in_with(system: System, kind: str) -> SignInForm | None:
@@ -611,7 +689,7 @@ def ways_of(drawn: SystemForm) -> tuple[Way, ...]:
             Way(None, None, None, _besides_address(drawn.hosted), theirs.notes),
         )
     signs_in = sign_in_of(drawn.system)
-    if signs_in is None:
+    if signs_in is None or signs_in.at is None:
         return ()
     others = tuple(f for f in drawn.fields if f.name != signs_in.address.name)
     return (
@@ -637,7 +715,7 @@ def at_its_address(drawn: SystemForm, given: Mapping[str, object]) -> SystemForm
         cloud = theirs is None or host is None or any(_under(host, at) for at in theirs.cloud)
         return drawn if cloud else drawn.hosted
     signs_in = sign_in_of(drawn.system)
-    if signs_in is None:
+    if signs_in is None or signs_in.at is None:
         return drawn
     host = host_of(_with_scheme(str(given.get(signs_in.address.name) or "").strip()))
     if host is None or not _under(host, signs_in.at):
@@ -676,6 +754,8 @@ def form_of(system: System, types: Mapping[str, Mapping[str, Any]]) -> SystemFor
     form = system.setup
     if isinstance(form, OurForm):
         return SystemForm(system, form, form.fields)
+    if isinstance(form, SignInForm):
+        return SystemForm(system, form, (TENANT, *form.fields))
     if not isinstance(form, Form):
         return None
     drawn = _drawn(system, form, types)
@@ -866,6 +946,13 @@ class Place:
     account: str | None
 
 
+_TENANT: Final = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+NOT_A_TENANT: Final = (
+    "{label} is 32 letters and numbers with dashes between them. Copy it from the app’s Overview "
+    "page at Microsoft."
+)
+"""Only the id. Microsoft also takes a domain, or a word for anyone's account, and either would
+let one directory go by two addresses."""
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
@@ -899,6 +986,12 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
                     "there, and the sign-in in its own fields."
                 )
             return Place(address, host, who)
+        case Tenant(name):
+            directory = str(values.get(name) or "").strip().lower()
+            if not _TENANT.fullmatch(directory):
+                return Refused(NOT_A_TENANT.format(label=_label(drawn, name)))
+            assert isinstance(form, SignInForm)
+            return Place(directory, form.api, who)
         case Subdomain(name, domain):
             label = str(values.get(name) or "").strip().lower()
             if not _LABEL.fullmatch(label):
@@ -933,6 +1026,8 @@ def site_of(drawn: SystemForm, place: Place) -> Place | Refused:
     """The one site a sign-in is for, as one address however it was typed, since deploy records
     compare it. Nothing is ever sent to it (sign_ins)."""
     assert isinstance(drawn.form, SignInForm)
+    if isinstance(drawn.form.address, Tenant):
+        return place
     name, _, rest = place.host.partition(".")
     port = urlsplit(place.address).port
     if rest != drawn.form.at or not _LABEL.fullmatch(name) or port not in (None, 443):
@@ -945,7 +1040,7 @@ def _label(drawn: SystemForm, name: str) -> str:
 
 
 def platform_fields(
-    form: Form | OurForm | NeedsSetup, host: str, sendable: frozenset[str]
+    form: Form | OurForm | SignInForm | NeedsSetup, host: str, sendable: frozenset[str]
 ) -> dict[str, Value]:
     """What the platform sets in every key: the allowed domains, the system's own host alone,
     the insecure switches off, and the type's own switches its form names, each only when n8n's
@@ -990,7 +1085,7 @@ def uses_of(system: System) -> Uses:
     """What workflows can read and change with the system, in the class file's own words for its
     blocks, so a row never claims what the checker doesn't let run (principle 5). A block the
     class file doesn't class says nothing yet."""
-    if isinstance(system.setup, OurForm):
+    if isinstance(system.setup, OurForm | SignInForm):
         return Uses(system.setup.reads, ())
     reads: list[str] = []
     changes: list[str] = []

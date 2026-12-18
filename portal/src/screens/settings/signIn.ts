@@ -1,5 +1,5 @@
 import { waitForAnswer, type Answer } from '../../connect/signInReturn'
-import type { FinishedOut, MoveOut, SignInAppOut, StartIn } from '../../api/types'
+import type { FinishedOut, MoveOut, SignInAppIn, SignInAppOut, StartIn } from '../../api/types'
 import type { PendingTab } from '../../ui/newTab'
 
 /** How long the platform keeps an attempt (ADR 0071, section 4). */
@@ -9,7 +9,7 @@ export const LASTS = 10 * 60 * 1000
 export type Access = StartIn['access']
 
 export interface SignInCalls {
-  readonly setApp: (clientId: string, clientSecret: string) => Promise<SignInAppOut>
+  readonly setApp: (app: SignInAppIn) => Promise<SignInAppOut>
   readonly start: (address: string, access: Access) => Promise<string>
   readonly finish: (state: string, code: string) => Promise<FinishedOut>
   readonly move: (state: string) => Promise<FinishedOut>

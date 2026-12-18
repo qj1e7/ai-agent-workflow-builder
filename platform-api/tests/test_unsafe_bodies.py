@@ -27,8 +27,8 @@ from platform_api.builder import Builder, Watchlist
 from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.db import Database
 from platform_api.orchestration import ScheduleBook
-from platform_api.orchestration.sign_in_attempts import PROVIDERS
 from platform_api.orchestration.sign_in_http import current_provider
+from platform_api.orchestration.sign_ins import PROVIDERS
 from platform_api.settings import settings_from_env
 from platform_api.wire import BROKEN_TEXT_MESSAGE
 from tests.declared import ALICE, NODE_KEY, NODE_KEY_ENV, STEP_KEY, app_with

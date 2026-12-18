@@ -15,18 +15,15 @@ from platform_api.orchestration.connections import CONNECTION_IDS, Connections
 from platform_api.orchestration.key_tests import NotPassed, TryLater
 from platform_api.orchestration.n8n_calls import NODE_WRITES
 from platform_api.orchestration.n8n_credentials import KeyState
-from platform_api.orchestration.sign_in_attempts import (
-    AppNow,
-    Provider,
-    SignInAttempts,
-    provider_of,
-)
-from platform_api.orchestration.sign_ins import can
+from platform_api.orchestration.sign_in_attempts import AppNow, SignInAttempts
+from platform_api.orchestration.sign_in_provider import Provider
+from platform_api.orchestration.sign_ins import provider_of, signing_in_at
 from platform_api.orchestration.system_catalogue import (
     FieldKind,
     FormField,
     OurForm,
     Refused,
+    SignInForm,
     SystemForm,
     SystemId,
     sign_in_of,
@@ -76,6 +73,9 @@ class SystemOut(WireModel):
         "ask, or for a key saved before it did."
     )
     key_ends_on: date | None = Field(description="That day, when they gave one.")
+    key_ends_with_app: bool = Field(
+        description="It is the secret of the app at the provider that ends then, and no token."
+    )
     key_ends_soon: bool = Field(
         description="That day is 14 days away or less, as Home says it, or has passed."
     )
@@ -171,9 +171,18 @@ class SignsInOut(WireModel):
     )
     app_set_by: str | None = Field(description="Who set up the app here, or null before anyone.")
     app_set_at: datetime | None
+    app_steps: list[str] = Field(
+        description="How a person registers that app at the provider, one step each. Empty where "
+        "one line says it."
+    )
+    app_secret_ends: bool = Field(
+        description="The app's secret ends on a day there, so the form asks for it."
+    )
+    reads: str = Field(description="What workflows may do with Read.")
+    changes: str = Field(description="What Read and change adds.")
     may_change: bool = Field(
-        description="The sign-in in use may change pages, so the form starts at Read and change. "
-        "It starts at Read otherwise."
+        description="The sign-in in use may change something, so the form starts at Read and "
+        "change. It starts at Read otherwise."
     )
 
 
@@ -286,7 +295,9 @@ def move_out(asks: AsksFirst) -> MoveOut:
         account=now.account_name or now.account,
         was_address=None if was is None else was.points.address,
         was_account=None if was is None else was.points.account_name or was.points.account,
-        less=can(asks.moves.gives or ()) if asks.moves.less else None,
+        less=None
+        if not asks.moves.less
+        else signing_in_at(asks.system).can(asks.moves.gives or ()),
         pauses=list(asks.pauses),
     )
 
@@ -317,6 +328,7 @@ def system_out(row: SystemRow) -> SystemOut:
         state_words=row.state_words,
         key_ends=None if row.ends is None else row.ends.said,
         key_ends_on=None if row.ends is None else row.ends.on,
+        key_ends_with_app=row.ends is not None and row.gives is not None,
         key_ends_soon=row.ends_soon,
         tested_at=row.tested_at,
         added_by=row.added_by,
@@ -358,7 +370,7 @@ def form_out(drawn: SystemForm, used_by: Sequence[str] = ()) -> SystemFormOut:
 
 def with_signing_in(
     form: SystemFormOut,
-    at: str,
+    signs_in: SignInForm,
     provider: Provider,
     returns_to: str,
     app: AppNow | None,
@@ -366,13 +378,15 @@ def with_signing_in(
     may_change: bool,
 ) -> SystemFormOut:
     """The form with signing in as a person after the service account at the same addresses, as
-    the simpler way comes first (ADR 0071, section 2)."""
-    by = next(i for i, way in enumerate(form.ways) if way.at == at)
+    the simpler way comes first (ADR 0071, section 2), or as the one way where a system takes no
+    service account."""
+    person = signs_in.as_a_person
+    by = next((i for i, way in enumerate(form.ways) if way.at == signs_in.at), -1)
     signing_in = WayOut(
-        at=at,
+        at=signs_in.at,
         label=SIGNING_IN,
-        about=SHARED_ACCOUNT,
-        notes=form.ways[by].notes,
+        about=SHARED_ACCOUNT if form.ways else f"{signs_in.about} {SHARED_ACCOUNT}",
+        notes=list(signs_in.notes),
         fields=[],
         signs_in=SignsInOut(
             provider=provider.id,
@@ -380,6 +394,10 @@ def with_signing_in(
             returns_to=returns_to,
             app_set_by=None if app is None else app.set_by,
             app_set_at=None if app is None else app.set_at,
+            app_steps=list(person.app_steps),
+            app_secret_ends=provider.secret_ends,
+            reads=person.read,
+            changes=person.change,
             may_change=may_change,
         ),
     )
@@ -464,14 +482,14 @@ async def get_system_form(
         case drawn:
             form = form_out(drawn, await keys.used_by(drawn.system))
     attempts, provider = offered_attempts(request), provider_of(system)
-    cloud = sign_in_of(drawn.system)
-    if attempts is None or provider is None or cloud is None:
+    signs_in = sign_in_of(drawn.system)
+    if attempts is None or provider is None or signs_in is None:
         return form
     app = await attempts.app_now(provider)
     row = await keys.row(drawn.system.id)
     may_change = row is not None and provider.changes in (row.gives or ())
     returns_to = attempts.returns_to(provider)
-    return with_signing_in(form, cloud.at, provider, returns_to, app, may_change=may_change)
+    return with_signing_in(form, signs_in, provider, returns_to, app, may_change=may_change)
 
 
 @router.put(

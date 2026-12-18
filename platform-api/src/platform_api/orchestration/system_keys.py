@@ -54,7 +54,8 @@ from platform_api.orchestration.n8n_credentials import (
 )
 from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.service import RolesNow
-from platform_api.orchestration.sign_ins import CHANGES, ServiceAccount
+from platform_api.orchestration.sign_in_provider import ServiceAccount
+from platform_api.orchestration.sign_ins import signing_in_at
 from platform_api.orchestration.signed_in_sites import SignedInSite
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
@@ -68,6 +69,7 @@ from platform_api.orchestration.system_catalogue import (
     System,
     SystemForm,
     SystemId,
+    Tenant,
     UrlField,
     Uses,
     Value,
@@ -111,6 +113,7 @@ SETTINGS_TOO: Final = (
     "The platform’s settings give {name} a key too. It is used again once this one is removed."
 )
 DAY_PASSED: Final = "That day has passed. Give the day this token ends."
+SIGN_IN_AS_A_PERSON: Final = "{name} connects when you sign in, so press the sign-in button."
 ONLY_ADMINS: Final = "Only an Admin can change Settings."
 NOT_DESCRIBED: Final = "n8n doesn’t describe {name}, so it can’t be added here."
 N8N_DOWN: Final = "The platform can’t read what n8n asks for now. Try again in a minute."
@@ -155,7 +158,7 @@ class SystemRow:
     gives: frozenset[str] | None = None
     """What its sign-in may do, in the provider's words. None for a key."""
     site: SignedInSite | None = None
-    """The one site its sign-in is for."""
+    """The one site its sign-in is for, at a provider whose accounts have several."""
     hosted: bool = False
     """The company hosts it, so its key is of another type than its provider's (ADR 0079)."""
 
@@ -375,7 +378,7 @@ class SystemKeys:
             return None
         if (why := self._needs_setup(system)) is not None:
             return Refused(why)
-        if isinstance(system.setup, OurForm):
+        if isinstance(system.setup, OurForm | SignInForm):
             return form_of(system, {})
         types = await self._described()
         if types is None:
@@ -396,7 +399,7 @@ class SystemKeys:
             first = PAUSES_WHAT_READS_IT.format(name=drawn.system.name)
             return replace(drawn, first=(first,))
         now: dict[str, str] = {}
-        if isinstance(drawn.form.address, UrlField) and row.address:
+        if isinstance(drawn.form.address, UrlField | Tenant) and row.address:
             now[drawn.form.address.name] = row.address
         names_it = at_its_address(drawn, now).form.account
         if names_it is not None and row.account:
@@ -578,6 +581,8 @@ class SystemKeys:
         person: Principal,
         yes: str | None,
     ) -> Saving:
+        if not form.fields:
+            return Refused(SIGN_IN_AS_A_PERSON.format(name=drawn.system.name))
         site = site_of(drawn, place)
         if isinstance(site, Refused):
             return site
@@ -722,13 +727,16 @@ def _row(row: Mapping[str, Any]) -> SystemRow:
         row["updated_at"],
         uses_of(system)
         if signs_in is None
-        else Uses(signs_in.reads, signs_in.changes if CHANGES in row["scopes"] else ()),
+        else Uses(
+            signs_in.reads,
+            signs_in.changes if signing_in_at(system.id).changes in row["scopes"] else (),
+        ),
         signs_in.notes if signs_in else hosted.notes if hosted else system.notes,
         stays_here(system.id, row["kind"]),
         None if row["token_ends"] is None else TokenEnd(row["token_ends"], row["token_ends_on"]),
         gives=None if row["scopes"] is None else frozenset(row["scopes"]),
         site=None
-        if row["scopes"] is None
+        if row["scopes"] is None or signs_in is None or signs_in.at is None
         else SignedInSite(row["address"], host_of(row["address"]) or "", row["site_id"]),
         hosted=hosted is not None,
     )

@@ -456,8 +456,9 @@ CAPABILITIES: Final = (
         "Teams",
         None,
         "add n8n’s Teams block for you",
-        "n8n’s Teams block can post only with a person’s own sign-in, so the platform has no key "
-        "for it. The platform’s own Tell step posts run results once Teams is connected.",
+        "n8n’s own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
+        "there. It posts as the account an Admin signed in with on Settings, Systems. The "
+        "platform’s own Tell step posts run results once Teams is connected.",
     ),
     _not_yet(
         "outlook.send",

@@ -1,6 +1,6 @@
 # What to register at each provider
 
-This is the list for a person. It says what to set up at Atlassian, Microsoft, Google and Salesforce so an Admin can connect each system on Settings, Systems. ADR 0071 says why. Nothing here works in our app until its build step is done, so do each part when that step starts.
+This is the list for a person. It says what to set up at Atlassian, Microsoft, Google and Salesforce so an Admin can connect each system on Settings, Systems. ADR 0071 says why. Nothing here works in our app until its build step is done, so do each part when that step starts. Skip the parts for Outlook and Salesforce: the team lead decided on 18 Dec 2026 not to build them.
 
 ## Before you start
 
@@ -96,7 +96,7 @@ This is the list for a person. It says what to set up at Atlassian, Microsoft, G
 5. Under Certificates & secrets, make a client secret. Note the date it ends.
 6. Copy the application (client) ID, the directory (tenant) ID and the secret's value.
 
-**Put in Settings, Systems, Microsoft Teams:** "By signing in", then the application ID, the directory ID, the secret's value and the date it ends. Then sign in with a shared account that is a member of the teams and channels it should post in. **For Outlook,** do the same under Outlook, with an account that can open the mailboxes.
+**Put in Settings, Systems, Microsoft Teams:** the directory ID first, then the application (client) ID, the secret's value and the date it ends. Pick Read, or Read and change if a workflow will post. Then sign in with a shared account that is a member of the teams and channels it should post in. This key is only for n8n's own Teams block. Notices and approval requests keep using Teams posts. **For Outlook,** do the same under Outlook, with an account that can open the mailboxes.
 
 ## 7. Outlook, limited to the mailboxes it needs
 
@@ -166,6 +166,6 @@ CODESparks registers its own service accounts and apps the same way, under an ac
 
 ## Not checked yet
 
-We wrote the menu names from the providers' documents and have not walked through them with a real account. If a name differs, the provider's page is right. Fix this file. Only Confluence's and Jira's forms are drawn so far, so the words quoted from our forms for the other systems may change when each one is built.
+We wrote the menu names from the providers' documents and have not walked through them with a real account. If a name differs, the provider's page is right. Fix this file. Only Confluence's, Jira's and Microsoft Teams' forms are drawn so far, so the words quoted from our forms for the other systems may change when each one is built.
 
 Check first whether Atlassian takes `http://localhost:8080` as a redirect address. Salesforce matters less, because its first choice never uses one. Its own words ask for https or an app's own scheme.

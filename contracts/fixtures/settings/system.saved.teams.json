@@ -1,0 +1,34 @@
+{
+  "system": {
+    "system": "teams",
+    "name": "Microsoft Teams",
+    "address": "2f6b1c9e-3a47-4d0b-9f11-5c7d8e0a1b23",
+    "account": "Support bot",
+    "from_settings": false,
+    "state": "working",
+    "state_words": "Can read the names of its teams and channels. Can\u2019t change anything.",
+    "key_ends": "day",
+    "key_ends_on": "2027-06-30",
+    "key_ends_with_app": true,
+    "key_ends_soon": false,
+    "tested_at": "2026-12-03T02:07:00Z",
+    "added_by": "alice",
+    "added_by_name": "Alice",
+    "added_at": "2026-12-03T02:02:00Z",
+    "updated_by": null,
+    "updated_by_name": null,
+    "updated_at": null,
+    "reads": [
+      "Read the names of its teams and channels"
+    ],
+    "changes": [],
+    "notes": [
+      "Notices and approval requests don\u2019t use this. They go through Teams posts, as before.",
+      "Tested against a stand-in, not yet a real Microsoft."
+    ],
+    "ours_only": false
+  },
+  "test": "passed",
+  "moves": null,
+  "yes": null
+}

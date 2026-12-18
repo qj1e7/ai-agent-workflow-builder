@@ -21,6 +21,7 @@ from platform_api.orchestration.signed_in_sites import site_by_us, site_set
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     CONFLUENCE_CLOUD,
+    TEAMS_ACCOUNT,
     Form,
     SystemId,
     kept_from,
@@ -42,16 +43,18 @@ class MadeKey:
     bound: bool
     """n8n holds it to its system's host, by its allowed domains, so a generic block such as HTTP
     Request can send it nowhere else (spike DG-S1, Q6)."""
-    shared: bool = False
-    """Many products share its type (`Form.shared`). Their blocks in n8n ignore the allowed
-    domains, so `bound` doesn't hold it to its own system (ADR 0078, section 2, point 3)."""
+    own_blocks_only: bool = False
+    """It never goes on another system's block, nor on one such as HTTP Request, though it is
+    bound. Many products share its type, and their blocks in n8n ignore the allowed domains
+    (`Form.shared`, ADR 0078, section 2, point 3), or its token may carry more access than the
+    platform asked for (`SignInForm.only_on`)."""
     site: str | None = None
     """The one site a sign-in's key is for, as Settings, Systems names it (ADR 0071, section 5)."""
 
     def goes_to(self, node_type: str) -> bool:
         """A key goes to a block outside its own system's only when it is bound (the Fable review
-        of DG9, M3), and never when many products share its type."""
-        return node_type in self.blocks or (self.bound and not self.shared)
+        of DG9, M3), and never when it is for its own blocks alone."""
+        return node_type in self.blocks or (self.bound and not self.own_blocks_only)
 
 
 def name_in_n8n(system: str) -> str:
@@ -65,7 +68,17 @@ def made_key(system: str, kind: str, bound: bool, site: str | None = None) -> Ma
     found = CATALOGUE.get(cast(Any, system))
     blocks = frozenset(() if found is None else found.blocks)
     shared = found is not None and isinstance(found.setup, Form) and found.setup.shared
-    return MadeKey(kind, name_in_n8n(system), blocks, bound, shared, site)
+    signs_in = None if found is None else sign_in_of(found)
+    only_on = frozenset[str]() if signs_in is None else signs_in.only_on
+    has_sites = signs_in is not None and signs_in.at is not None
+    return MadeKey(
+        kind,
+        name_in_n8n(system),
+        only_on or blocks,
+        bound,
+        own_blocks_only=shared or bool(only_on),
+        site=site if has_sites else None,
+    )
 
 
 @dataclass(frozen=True)
@@ -173,10 +186,16 @@ _BY_SYSTEM: Final[Mapping[str, Picks]] = {
 }
 
 
-_BY_SIGN_IN: Final[Mapping[str, Picks]] = dict.fromkeys(
-    ("n8n-nodes-base.confluence", "n8n-nodes-base.confluenceTool"),
-    Picks("authentication", None, {CONFLUENCE_CLOUD.kind: "cloudOAuth2"}),
-)
+_BY_SIGN_IN: Final[Mapping[str, Picks]] = {
+    **dict.fromkeys(
+        ("n8n-nodes-base.confluence", "n8n-nodes-base.confluenceTool"),
+        Picks("authentication", None, {CONFLUENCE_CLOUD.kind: "cloudOAuth2"}),
+    ),
+    **dict.fromkeys(
+        sorted(TEAMS_ACCOUNT.only_on),
+        Picks("authentication", TEAMS_ACCOUNT.kind, {TEAMS_ACCOUNT.kind: TEAMS_ACCOUNT.kind}),
+    ),
+}
 """n8n's own blocks that use the key a sign-in lends their system (ADR 0071)."""
 
 

@@ -1,7 +1,7 @@
 """Signing in to a system over HTTP (ADR 0071, section 4). Only an Admin may call any of it, and
 while signing in isn't offered each route answers as if it weren't there."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -10,15 +10,16 @@ from pydantic import Field
 from platform_api.auth import SETTINGS_EDITORS_ONLY, SettingsEditor
 from platform_api.orchestration.asks_first import AsksFirst
 from platform_api.orchestration.key_tests import NotPassed, TryLater
+from platform_api.orchestration.keys_in_use import TokenEnd
 from platform_api.orchestration.sign_in_attempts import (
-    PROVIDERS,
     AppNow,
     CantUse,
     Connected,
-    Provider,
     SignInAttempts,
     Started,
 )
+from platform_api.orchestration.sign_in_provider import Provider, SignInApp
+from platform_api.orchestration.sign_ins import PROVIDERS
 from platform_api.orchestration.system_catalogue import Refused
 from platform_api.orchestration.system_keys import CantKeep, NotAnAdmin
 from platform_api.orchestration.systems_http import (
@@ -64,6 +65,11 @@ router = APIRouter(prefix=PATH, tags=["settings"], responses=_ANSWERS)
 class SignInAppIn(WireIn):
     client_id: str = Field(max_length=500)
     client_secret: str = Field(max_length=4000, description="Sent once, and never sent back.")
+    secret_ends: Literal["day", "unknown"] | None = Field(
+        default=None,
+        description="What the Admin said about the day the secret ends, where the form asks.",
+    )
+    secret_ends_on: date | None = Field(default=None, description="That day, when they gave one.")
 
 
 class SignInAppOut(WireModel):
@@ -72,7 +78,9 @@ class SignInAppOut(WireModel):
 
 
 class StartIn(WireIn):
-    address: str = Field(max_length=2000, description="The site to use, as the Admin typed it.")
+    address: str = Field(
+        max_length=2000, description="The site or the directory to use, as the Admin typed it."
+    )
     access: Literal["read", "read_and_change"] = Field(
         default="read",
         description="What the Admin picked for workflows to do. The provider is asked for no more.",
@@ -113,7 +121,9 @@ async def put_app(
     attempts: CurrentAttempts,
     provider: CurrentProvider,
 ) -> SignInAppOut:
-    match await attempts.set_app(provider, body.client_id, body.client_secret, principal):
+    ends = None if body.secret_ends is None else TokenEnd(body.secret_ends, body.secret_ends_on)
+    app = SignInApp(body.client_id, body.client_secret, ends)
+    match await attempts.set_app(provider, app, principal):
         case AppNow() as now:
             return app_out(now)
         case refusal:

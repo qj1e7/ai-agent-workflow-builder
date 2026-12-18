@@ -10,9 +10,11 @@ import httpx
 import pytest
 
 from platform_api.builder.deploys import Described, moved_places
-from platform_api.orchestration import sign_ins
+from platform_api.orchestration import sign_in_atlassian, sign_ins
 from platform_api.orchestration.model_settings import KeyBox
-from platform_api.orchestration.sign_ins import SignIns, Token
+from platform_api.orchestration.sign_in_atlassian import ATLASSIAN
+from platform_api.orchestration.sign_in_provider import Token
+from platform_api.orchestration.sign_ins import SignIns
 from platform_api.orchestration.systems_history import read_systems_line
 from platform_api.wiring import SystemsHeld
 from tests.fake_atlassian import ACCOUNT, API, CLOUD_ID, READ, SIGN_IN, FakeAtlassian, a_site
@@ -204,7 +206,7 @@ async def test_a_redirect_carries_nothing_on_and_connects_nothing(
     atlassian.instead[asked] = away
     sk.keys._outside.follow_redirects = True  # pyright: ignore[reportPrivateUsage]
 
-    assert await refused(sk, atlassian.fields, 503) == sign_ins.UNCLEAR
+    assert await refused(sk, atlassian.fields, 503) == ATLASSIAN.unclear
     assert {r.url.host for r in atlassian.seen} <= {"auth.atlassian.com", "api.atlassian.com"}
     assert await sk.row("confluence") is None
 
@@ -228,9 +230,9 @@ async def test_a_wrong_secret_or_client_id_is_said_and_nothing_is_saved(
 @pytest.mark.parametrize(
     ("status", "error", "says"),
     [
-        (401, "invalid_client", sign_ins.PAIR_REFUSED),
-        (400, "unauthorized_client", sign_ins.NOT_A_SERVICE_ACCOUNT),
-        (400, "invalid_scope", sign_ins.NO_ACCESS_GIVEN),
+        (401, "invalid_client", sign_in_atlassian.PAIR_REFUSED),
+        (400, "unauthorized_client", sign_in_atlassian.NOT_A_SERVICE_ACCOUNT),
+        (400, "invalid_scope", sign_in_atlassian.NO_ACCESS_GIVEN),
     ],
 )
 async def test_each_refusal_the_standard_names_says_which_thing_is_wrong(
@@ -284,7 +286,7 @@ async def test_an_account_that_sees_no_space_is_said(sk: Lab, atlassian: FakeAtl
 @pytest.mark.parametrize("asked", [SIGN_IN, SITES, f"{WIKI_API}/rest/api/user/current"])
 async def test_no_answer_is_never_said_as_a_refusal(sk: Lab, atlassian: FakeAtlassian, asked: str):
     atlassian.instead[asked] = httpx.Response(503)
-    assert await refused(sk, atlassian.fields, 503) == sign_ins.NO_ANSWER
+    assert await refused(sk, atlassian.fields, 503) == ATLASSIAN.no_answer
     assert await sk.row("confluence") is None
 
 
@@ -303,14 +305,14 @@ async def test_an_answer_that_holds_no_token_connects_nothing(
     sk: Lab, atlassian: FakeAtlassian, answer: dict[str, Any]
 ):
     atlassian.instead[SIGN_IN] = httpx.Response(200, json=answer)
-    assert await refused(sk, atlassian.fields, 503) == sign_ins.UNCLEAR
+    assert await refused(sk, atlassian.fields, 503) == ATLASSIAN.unclear
 
 
 async def test_a_site_id_that_is_no_id_never_goes_into_an_address(
     sk: Lab, atlassian: FakeAtlassian
 ):
     atlassian.sites = [a_site(cloud_id="../../elsewhere")]
-    assert await refused(sk, atlassian.fields, 503) == sign_ins.UNCLEAR
+    assert await refused(sk, atlassian.fields, 503) == ATLASSIAN.unclear
     assert [r.url.path for r in atlassian.seen][1:] == ["/oauth/token/accessible-resources"]
 
 
@@ -429,7 +431,7 @@ async def test_a_withdrawn_secret_shows_at_the_daily_test_and_a_new_one_works_ag
 
     row = await sk.row("confluence")
     assert row is not None
-    assert (row["state"], row["state_words"]) == ("not_working", sign_ins.PAIR_REFUSED)
+    assert (row["state"], row["state_words"]) == ("not_working", sign_in_atlassian.PAIR_REFUSED)
     assert atlassian.signed_in() == 2, "once a day, not at each sweep"
     assert (await saved(sk, atlassian.fields))["state"] == "working"
 
@@ -440,7 +442,7 @@ async def test_an_atlassian_that_is_down_leaves_a_working_sign_in_as_it_was(
     await saved(sk, atlassian.fields)
     atlassian.instead[SIGN_IN] = httpx.Response(502)
     answer = await check(sk)
-    assert (answer.status_code, answer.json()["detail"]) == (503, sign_ins.NO_ANSWER)
+    assert (answer.status_code, answer.json()["detail"]) == (503, ATLASSIAN.no_answer)
     row = await sk.row("confluence")
     assert row is not None and row["state"] == "working"
 

@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from platform_api.db import Database
-from platform_api.orchestration import n8n_credentials, sign_ins
+from platform_api.orchestration import n8n_credentials, sign_in_atlassian
 from platform_api.orchestration.key_tests import NotPassed, TryLater
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n import LentToken, N8nCredential
@@ -24,7 +24,9 @@ from platform_api.orchestration.n8n_credentials import (
     Putting,
     SigningIn,
 )
-from platform_api.orchestration.sign_ins import CHANGES, ServiceAccount, SignIns, Token
+from platform_api.orchestration.sign_in_atlassian import ATLASSIAN, CHANGES
+from platform_api.orchestration.sign_in_provider import ServiceAccount, Token
+from platform_api.orchestration.sign_ins import SignIns
 from platform_api.orchestration.system_catalogue import CATALOGUE, Form, SystemId
 from platform_api.settings import KeySystem, N8nKey
 from tests.conftest import PostgresUrls
@@ -377,12 +379,12 @@ async def test_a_withdrawn_sign_in_shows_within_the_hour_and_its_kept_token_goes
 
     row = await sk.row("confluence")
     assert row is not None
-    assert (row["state"], row["state_words"]) == ("not_working", sign_ins.PAIR_REFUSED)
+    assert (row["state"], row["state_words"]) == ("not_working", sign_in_atlassian.PAIR_REFUSED)
     ended = [words for _, words in await sk.history() if "no longer accepts" in words]
     assert len(ended) == 1
     [held] = await stored(sk, "system_sign_ins")
     ins = SignIns(sk.db, KeyBox("a-test-sealing-secret"), sk.outside.client())
-    assert await ins.token(held["key_id"]) == NotPassed(sign_ins.PAIR_REFUSED)
+    assert await ins.token(held["key_id"]) == NotPassed(sign_in_atlassian.PAIR_REFUSED)
     assert atlassian.signed_in() == 2, "a refusal isn't asked about again each minute"
 
     atlassian.client_secret = good
@@ -405,12 +407,12 @@ async def test_while_atlassian_doesn_t_answer_the_kept_token_serves_until_it_end
     ins = SignIns(sk.db, KeyBox("a-test-sealing-secret"), sk.outside.client())
     kept = await ins.token(held["key_id"])
     assert isinstance(kept, Token) and kept.access == atlassian.tokens[0]
-    assert await ins.token(held["key_id"], anew=True) == TryLater(sign_ins.NO_ANSWER)
+    assert await ins.token(held["key_id"], anew=True) == TryLater(ATLASSIAN.no_answer)
     row = await sk.row("confluence")
     assert row is not None and row["state"] == "working"
 
     await time_passes(sk.db, timedelta(minutes=30))
-    assert await ins.token(held["key_id"]) == TryLater(sign_ins.NO_ANSWER)
+    assert await ins.token(held["key_id"]) == TryLater(ATLASSIAN.no_answer)
 
 
 async def test_check_now_keeps_the_state_when_the_site_is_lost_and_n8n_keeps_its_key(

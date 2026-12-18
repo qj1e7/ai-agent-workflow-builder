@@ -438,7 +438,7 @@
       "system": "Teams",
       "state": "planned",
       "cant": "add n8n\u2019s Teams block for you",
-      "why": "n8n\u2019s Teams block can post only with a person\u2019s own sign-in, so the platform has no key for it. The platform\u2019s own Tell step posts run results once Teams is connected.",
+      "why": "n8n\u2019s own blocks are set up in n8n, not from the chat. Someone with n8n access adds one there. It posts as the account an Admin signed in with on Settings, Systems. The platform\u2019s own Tell step posts run results once Teams is connected.",
       "connection": null,
       "needs_model": false,
       "platform": false,

@@ -24,12 +24,25 @@ READ_ONLY_SIGN_IN: Final = (
     "{system} can only be read with this sign-in. An Admin can give it more access on Settings, "
     "Systems."
 )
+TEAMS_ONLY_READS: Final = (
+    "The Microsoft Teams sign-in can only read. An Admin can give it Read and change on Settings, "
+    "Systems."
+)
 LACKS_ACCESS: Final = (
     "The workflow needs {access} at Atlassian, which {system}’s sign-in doesn’t have. An Admin "
     "connects a service account that has it on Settings, Systems."
 )
-"""For a change that needs more than adding and editing pages, which is all the platform asks for
-when a person signs in (ADR 0071, section 6)."""
+CANT_TELL_IN_TEAMS: Final = (
+    "The platform can’t tell what “{block}” does in Microsoft Teams: it is an older version of "
+    "n8n’s Teams block, a custom API call, or a choice made while the run runs. Write out what it "
+    "does, in the newest version of the block."
+)
+NEVER_ASKED_FOR: Final = (
+    "The workflow needs {access} at {provider}, which the platform never asks for. Take the step "
+    "that needs it out."
+)
+"""For access beyond what Read and change asks for when a person signs in (ADR 0071, section 6).
+A service account may have it. Where only a person signs in, nobody can give it."""
 SIGN_IN_WORKS: Final = (
     "{system} refused the key, but the sign-in works now. If it happens again, an Admin checks it "
     "on Settings, Systems."
@@ -61,6 +74,10 @@ OTHER_CONFLUENCE_CHANGE: Final = (
 )
 MAY_CHANGE_CONFLUENCE: Final = (
     "Not checked. “{block}” calls Confluence itself, and may change something there."
+)
+USES_TEAMS: Final = (
+    "Not checked. “{block}” uses the Microsoft Teams account. Only whether its sign-in has the "
+    "access is checked."
 )
 OTHER_SYSTEM: Final = (
     "Not checked. Only Jira and Confluence are checked, and “{block}” may write to {system}."

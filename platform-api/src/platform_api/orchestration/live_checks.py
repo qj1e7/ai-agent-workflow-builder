@@ -23,7 +23,7 @@ lines say Not checked without asking."""
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Hashable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Literal, Protocol
@@ -56,6 +56,10 @@ from platform_api.orchestration.jira import (
 from platform_api.orchestration.live_check_lines import (
     ADDS_AND_EDITS_PAGES,
     ANY_CUSTOM_FIELD,
+    CANT_NAME_IN_TEAMS,
+    CONFLUENCE_SAID,
+    POSTS_IN_CHANNELS,
+    TEAMS_SAID,
     ConfluencePage,
     ConfluenceSpace,
     JiraNewTicket,
@@ -252,6 +256,9 @@ class ConfluenceAccess(Protocol):
         ...
 
 
+type SignInAccess = Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
+"""What each system's sign-in may do, by the name the workflow report gives the system, from our
+own database (`SystemKeys.access`)."""
 type Sleep = Callable[[float], Awaitable[None]]
 
 
@@ -263,6 +270,7 @@ class LiveChecks:
         system_key: SystemKeyJira,
         confluence: ConfluenceAccess | None,
         *,
+        access: SignInAccess | None = None,
         limits: Limits = LIMITS,
         sleep: Sleep = asyncio.sleep,
     ) -> None:
@@ -270,6 +278,7 @@ class LiveChecks:
         self._writer = writer
         self._system_key = system_key
         self._confluence = confluence
+        self._access = access
         self._limits = limits
         self._sleep = sleep
         self._store = LiveCheckStore()
@@ -288,29 +297,44 @@ class LiveChecks:
             for key, group in groups.items()
         }
         answers: dict[Hashable, Reading | LineResult] = {}
-        access = (
-            asyncio.create_task(self._gives(self._confluence))
-            if self._confluence is not None and any(needed_by(line) for line in lines)
-            else None
-        )
+        needing = {line.system for line in lines if needed_by(line)}
+        access = asyncio.create_task(self._gives(needing)) if needing else None
         if asks:
             done, pending = await asyncio.wait(asks.values(), timeout=self._limits.total_seconds)
             for task in pending:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
             answers = {key: task.result() for key, task in asks.items() if task in done}
-        gives = None if access is None else await access
+        gives = dict[str, frozenset[str] | None]() if access is None else await access
         return LiveCheck(
-            tuple((line, _lacks(line, gives) or _result(line, answers)) for line in lines)
+            tuple(
+                (
+                    line,
+                    _unread(line, gives)
+                    or _lacks(line, gives.get(line.system))
+                    or _result(line, answers),
+                )
+                for line in lines
+            )
         )
 
-    async def _gives(self, confluence: ConfluenceAccess) -> frozenset[str] | None:
-        """None too when it can't be read in time, as the lines' own asks then say."""
+    async def _gives(self, systems: Collection[str]) -> Mapping[str, frozenset[str] | None]:
+        """What the sign-in of each of these systems may do, by its name in the workflow report.
+        Confluence's is the one its own asks are made with. A system whose sign-in can't be read
+        in time is None, so a line with no ask of its own never passes (`_unread`)."""
+        found: dict[str, frozenset[str] | None] = {}
         try:
             async with asyncio.timeout(self._limits.ask_seconds):
-                return await confluence.gives()
+                if self._confluence is not None and CONFLUENCE_SAID in systems:
+                    confluence = await self._confluence.gives()
+                    if confluence is not None:
+                        found[CONFLUENCE_SAID] = confluence
+                if self._access is not None and set(systems) - {CONFLUENCE_SAID}:
+                    given = await self._access()
+                    found |= {s: a for s, a in given.items() if s != CONFLUENCE_SAID}
         except TimeoutError:
-            return None
+            found |= {system: None for system in systems if system not in found}
+        return found
 
     def _asking(
         self, group: Sequence[Asked], fresh: bool, ends: float
@@ -465,16 +489,31 @@ def _key(line: Asked) -> Hashable:
             return ("space", line.space)
 
 
+def _unread(line: WriteLine, gives: Mapping[str, frozenset[str] | None]) -> NoAnswer | None:
+    """A line with no ask of its own, such as Teams', whose sign-in's access could not be read in
+    time. A line with its own ask, such as Confluence's, is answered by that ask, which reads the
+    same sign-in."""
+    unread = isinstance(line, NotCheckedLine) and bool(needed_by(line))
+    unread = unread and line.system in gives and gives[line.system] is None
+    return NoAnswer(words.NO_ANSWER.format(system=line.system)) if unread else None
+
+
 def _lacks(line: WriteLine, gives: frozenset[str] | None) -> DoesntFit | None:
     """A change the system's sign-in has no access for, whatever the system says of the place
     (ADR 0071, section 6)."""
     missing = sorted(needed_by(line) - gives) if gives is not None else []
-    if not missing:
+    if gives is None or not missing:
         return None
-    if gives is not None and ADDS_AND_EDITS_PAGES in gives:
-        access = words.listed(missing)
-        return DoesntFit(words.LACKS_ACCESS.format(access=access, system=line.system))
-    return DoesntFit(words.READ_ONLY_SIGN_IN.format(system=line.system))
+    access = words.listed(missing)
+    if line.system == TEAMS_SAID:
+        # Only a person signs in there, and is never asked for more than posting.
+        if CANT_NAME_IN_TEAMS in missing:
+            return DoesntFit(words.CANT_TELL_IN_TEAMS.format(block=line.blocks[0]))
+        if missing == [POSTS_IN_CHANNELS]:
+            return DoesntFit(words.TEAMS_ONLY_READS)
+        return DoesntFit(words.NEVER_ASKED_FOR.format(access=access, provider="Microsoft"))
+    said = words.LACKS_ACCESS if ADDS_AND_EDITS_PAGES in gives else words.READ_ONLY_SIGN_IN
+    return DoesntFit(said.format(access=access, system=line.system))
 
 
 def _result(line: WriteLine, answers: dict[Hashable, Reading | LineResult]) -> LineResult:

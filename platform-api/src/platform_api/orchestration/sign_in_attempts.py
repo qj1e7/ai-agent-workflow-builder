@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, cast
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.asks_first import Asking, AsksFirst, LiveUses
@@ -35,25 +36,23 @@ from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.key_tests import Account, NotPassed, Passed, TryLater
 from platform_api.orchestration.n8n_credentials import PlatformKeys, SigningIn
 from platform_api.orchestration.service import RolesNow
-from platform_api.orchestration.sign_ins import (
-    APP_REFUSED,
-    ATLASSIAN,
-    BY_PERSON,
-    CHANGES,
-    READS,
+from platform_api.orchestration.sign_in_provider import (
     STAYS_SIGNED_IN,
     Found,
     PersonSignIn,
-    Returned,
-    SignedIn,
+    Provider,
     SignInApp,
     Token,
+)
+from platform_api.orchestration.sign_ins import (
+    Returned,
+    SignedIn,
     Vault,
     app_kept,
+    written_app,
 )
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
-    CONFLUENCE_CLOUD,
     Place,
     Refused,
     SignInForm,
@@ -61,11 +60,12 @@ from platform_api.orchestration.system_catalogue import (
     at_its_address,
     form_of,
     place_of,
+    sign_in_of,
     site_of,
 )
-from platform_api.orchestration.system_keys import CantKeep, NotAnAdmin
+from platform_api.orchestration.system_keys import DAY_PASSED, CantKeep, NotAnAdmin
 from platform_api.orchestration.systems_history import LineKind, systems_line
-from platform_api.shared import Principal, may_change_settings, real_of
+from platform_api.shared import TEAM_TIME_ZONE, Principal, may_change_settings, real_of
 
 log = logging.getLogger(__name__)
 
@@ -81,43 +81,7 @@ NO_APP: Final = "Set up the app at {provider} first."
 NOT_HERE: Final = "Signing in with {provider} works only for an address at {at}."
 NOT_AN_APP: Final = "Fill in the app’s client ID and client secret, each as one line."
 
-type ProviderId = Literal["atlassian"]
-
-
-@dataclass(frozen=True)
-class Provider:
-    id: ProviderId
-    name: str
-    system: SystemId
-    authorize: str
-    """Where a person signs in and agrees."""
-    asks: Mapping[str, str]
-    """What the provider wants there besides OAuth's own fields."""
-    scopes: tuple[str, ...]
-    """What Read asks for."""
-    changes: str
-    """What Read and change asks for besides."""
-    returns_to: str
-    """The page of ours it sends people back to. Each provider has its own, so the answer of one
-    can't be used as another's."""
-
-
-PROVIDERS: Final[Mapping[str, Provider]] = {
-    ATLASSIAN: Provider(
-        ATLASSIAN,
-        "Atlassian",
-        "confluence",
-        "https://auth.atlassian.com/authorize",
-        {"audience": "api.atlassian.com", "prompt": "consent"},
-        (*sorted(READS), STAYS_SIGNED_IN),
-        CHANGES,
-        "/connect/atlassian",
-    )
-}
-
-
-def provider_of(system: str) -> Provider | None:
-    return next((p for p in PROVIDERS.values() if p.system == system), None)
+NO_SECRET_END: Final = "Say when the client secret ends first."
 
 
 @dataclass(frozen=True)
@@ -177,6 +141,7 @@ class SignInAttempts:
         uses: LiveUses,
         *,
         offered: bool = OFFERED,
+        time_zone: ZoneInfo = TEAM_TIME_ZONE,
     ) -> None:
         self._db = db
         self._keys = keys
@@ -185,6 +150,7 @@ class SignInAttempts:
         self._base = public_base_url.rstrip("/")
         self._uses = uses
         self.offered = offered
+        self._time_zone = time_zone
 
     def returns_to(self, provider: Provider) -> str:
         return f"{self._base}{provider.returns_to}"
@@ -201,15 +167,22 @@ class SignInAttempts:
         return None if row is None else AppNow(row["display"] or "Someone", row["set_at"])
 
     async def set_app(
-        self, provider: Provider, client_id: str, client_secret: str, person: Principal
+        self, provider: Provider, given: SignInApp, person: Principal
     ) -> AppNow | Refused | NotAnAdmin | CantKeep:
         """Keeps the app the team registered. Only a sign-in can test it. The history names no
         client ID, as a secret may have been pasted there by mistake."""
         if self._vault is None:
             return CantKeep()
-        pair = [value.strip() for value in (client_id, client_secret)]
+        ends = given.ends if provider.secret_ends else None
+        app = SignInApp(given.client_id.strip(), given.client_secret.strip(), ends)
+        pair = (app.client_id, app.client_secret)
         if not all(v and v.isascii() and v.isprintable() for v in pair):
             return Refused(NOT_AN_APP)
+        if provider.secret_ends and (ends is None or (ends.said == "day") != (ends.on is not None)):
+            return Refused(NO_SECRET_END)
+        today = self._db.clock().astimezone(self._time_zone).date()
+        if ends is not None and ends.on is not None and ends.on < today:
+            return Refused(DAY_PASSED)
         async with self._db.transaction("orchestration") as uow:
             if not await self._is_admin(uow, person):
                 return NotAnAdmin()
@@ -220,7 +193,7 @@ class SignInAttempts:
                     " ON CONFLICT (provider) DO UPDATE SET sealed = EXCLUDED.sealed,"
                     " set_by = EXCLUDED.set_by, set_at = EXCLUDED.set_at"
                     " RETURNING (xmax = 0) AS added",
-                    (provider.id, self._vault.seal(json.dumps(pair)), person.user_id, uow.now),
+                    (provider.id, self._vault.seal(written_app(app)), person.user_id, uow.now),
                 )
             ).fetchone()
             # The provider gave each code on its way to the app from before.
@@ -230,8 +203,14 @@ class SignInAttempts:
             # A sign-in this app's old secret stopped is tried again with the new one.
             await uow.conn.execute(
                 "UPDATE orchestration.system_sign_ins SET renewing_at = %s WHERE refused = %s",
-                (uow.now, APP_REFUSED),
+                (uow.now, provider.app_refused),
             )
+            if ends is not None:
+                await uow.conn.execute(
+                    "UPDATE orchestration.system_keys SET token_ends = %s, token_ends_on = %s"
+                    " WHERE system = %s AND source = 'sign_in'",
+                    (ends.said, ends.on, provider.system),
+                )
             added = kept is not None and kept["added"]
             line = systems_line(
                 LineKind.SIGN_IN_APP_SET_UP if added else LineKind.SIGN_IN_APP_CHANGED,
@@ -283,17 +262,18 @@ class SignInAttempts:
                 ),
             )
         log.info("%s started to sign in at %s", _named(person), provider.name)
+        wants = sorted(provider.asks(may_change=may_change))
         asks = {
-            **provider.asks,
+            **provider.asks_there,
             "client_id": app.client_id,
-            "scope": " ".join((*provider.scopes, *((provider.changes,) if may_change else ()))),
+            "scope": " ".join((*wants, STAYS_SIGNED_IN)),
             "redirect_uri": self.returns_to(provider),
             "state": state,
             "response_type": "code",
             "code_challenge": _challenge(verifier),
             "code_challenge_method": "S256",
         }
-        return Started(f"{provider.authorize}?{urlencode(asks)}")
+        return Started(f"{provider.page(site.address)}?{urlencode(asks)}")
 
     async def finish(
         self, provider: Provider, state: str, code: str, person: Principal
@@ -307,9 +287,9 @@ class SignInAttempts:
         if taken is None or app is None or verifier is None:
             return CantUse()
         returned = Returned(code, verifier, self.returns_to(provider), taken.may_change)
-        signed = await self._keys.sign_ins.swap(app, returned, taken.address)
+        signed = await self._keys.sign_ins.swap(provider, app, returned, taken.address)
         if isinstance(signed, NotPassed):
-            await self._keys.sign_in_refused(_signing(taken, person), BY_PERSON)
+            await self._keys.sign_in_refused(_signing(taken, person), provider.person)
         if not isinstance(signed, SignedIn):
             await self._end(taken)
             return signed
@@ -343,7 +323,8 @@ class SignInAttempts:
 
     async def end_old(self) -> int:
         """Ends each attempt whose time passed, with the tokens it holds, whoever left it and
-        whichever copy stopped halfway. Atlassian names no call that withdraws them."""
+        whichever copy stopped halfway. Atlassian names no call that withdraws them, and Microsoft's
+        would end every sign-in the person has (ADR 0071, section 4)."""
         async with self._db.transaction("orchestration") as uow:
             ended = await uow.conn.execute(
                 "DELETE FROM orchestration.sign_in_attempts WHERE ends_at <= %s", (uow.now,)
@@ -474,7 +455,9 @@ def _site(provider: Provider, address: str) -> Place | Refused:
     if isinstance(place, Refused):
         return place
     if not isinstance(drawn.form, SignInForm):
-        return Refused(NOT_HERE.format(provider=provider.name, at=CONFLUENCE_CLOUD.at))
+        signs_in = sign_in_of(drawn.system)
+        assert signs_in is not None
+        return Refused(NOT_HERE.format(provider=provider.name, at=signs_in.at))
     return site_of(drawn, place)
 
 
@@ -526,15 +509,17 @@ def _written(signed: SignedIn, yes: str) -> str:
 
 def _read_back(opened: str) -> tuple[SignedIn, str]:
     held = cast(dict[str, Any], json.loads(opened))
+    answered = frozenset[str](held["tokenScopes"])
     token = Token(
         held["access"],
-        frozenset(held["tokenScopes"]),
+        answered,
         datetime.fromisoformat(held["gotAt"]),
         datetime.fromisoformat(held["endsAt"]),
+        answered,
     )
     found = Found(
         Account(*held["account"]), frozenset(held["scopes"]), held["words"], held["siteId"]
     )
     # A question from before this code is asked again, as `was` answers none of its questions.
-    who = PersonSignIn(held["refresh"], held.get("mayChange", False))
+    who = PersonSignIn(held["refresh"], held.get("mayChange", False), answered)
     return SignedIn(who, token, found), held.get("yes", "")
