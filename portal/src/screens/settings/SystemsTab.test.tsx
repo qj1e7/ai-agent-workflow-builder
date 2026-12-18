@@ -253,7 +253,7 @@ describe('the Systems tab', () => {
   it('says GitHub is read with no key when it isn’t added, and nothing when it is', () => {
     const githubLine = 'GitHub isn’t listed because workflows read public GitHub repositories with no key. Add it to read private ones.'
     expect(text(render({ systems: ALICE_SYSTEMS }))).toContain(githubLine)
-    const github = { ...ALICE_SYSTEMS.added[0]!, system: 'github', name: 'GitHub' }
+    const github = { ...ALICE_SYSTEMS.added[0]!, system: 'github' as const, name: 'GitHub' }
     expect(text(render({ systems: { ...ALICE_SYSTEMS, added: [...ALICE_SYSTEMS.added, github] } }))).not.toContain(githubLine)
   })
 })
