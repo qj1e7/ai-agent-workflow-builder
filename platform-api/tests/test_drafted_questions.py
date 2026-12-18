@@ -8,7 +8,12 @@ from typing import Any
 
 import pytest
 
-from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS, TWO_APPROVERS
+from platform_api.builder.drafted_settings import (
+    ANY_APPROVER,
+    APPROVERS,
+    ONLY_TEAMS,
+    TWO_APPROVERS,
+)
 from platform_api.builder.drafted_workflows import (
     IN_N8N_NOW,
     KEY_IN_N8N,
@@ -507,3 +512,100 @@ async def test_a_copy_lost_since_it_was_built_is_made_again_when_opened(lab: Lab
     workflow_id = after.json()["sandbox"]["workflow_id"]
     assert held["editor_url"] == f"{EDITOR}/workflow/{workflow_id}"
     assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}
+
+
+def told(where: str = "channel") -> WorkflowPlan:
+    """Every Monday, new releases, then our Tell where the drafter put it: the walk's "tell me"
+    became the team's Teams channel (18 Dec 2026, polish 8)."""
+    return WorkflowPlan.model_validate(
+        {
+            "name": "Release news",
+            "blocks": [
+                block("Every Monday", "n8n-nodes-base.scheduleTrigger", 1.4, rule="<<run_time>>"),
+                block(
+                    "Read new releases",
+                    "CUSTOM.wabRead",
+                    1,
+                    source="github_releases",
+                    place="<<repository>>",
+                ),
+                block("Tell me", "CUSTOM.wabTell", 1, where=where, what="result"),
+            ],
+            "wires": [
+                wire("Every Monday", "Read new releases"),
+                wire("Read new releases", "Tell me"),
+            ],
+            "settings": [
+                setting("run_time", "run_time", "monday 09:00", "Every Monday", "rule"),
+                setting(
+                    "repository",
+                    "repository",
+                    "langchain-ai/langgraph",
+                    "Read new releases",
+                    "place",
+                ),
+            ],
+        }
+    )
+
+
+TELL_ME = "tell:Tell me"
+NEW_RELEASES = "Every Monday at 9am, tell me about new releases of langchain-ai/langgraph"
+
+
+async def test_where_a_tell_posts_is_a_guess_changed_only_to_a_place_the_tell_flow_posts_to(
+    lab: Lab,
+):
+    lab.drafter.answers = [drafted(told())]
+    view = await lab.start(words=NEW_RELEASES)
+
+    guess = setting_of(view, TELL_ME)
+    assert (guess["kind"], guess["key"], guess["mark"], guess["said"], guess["value"]) == (
+        "tell",
+        "Posts to",
+        "guessed",
+        "I guessed",
+        "The team’s Teams channel",
+    )
+    assert (guess["choices"], guess["typed"], guess["waits"]) == ([], None, ONLY_TEAMS)
+    refused = await lab.answer(view, TELL_ME, choice="email", status=409)
+    assert refused["detail"] == ONLY_TEAMS, "no email list, so no email"
+
+    lab.tell.flow = lab.tell.email = True
+    view = await lab.mine(view["drafted_id"])
+    guess = setting_of(view, TELL_ME)
+    assert [(c["value"], c["label"]) for c in guess["choices"]] == [
+        ("channel", "The team’s Teams channel"),
+        ("email", "The team’s email list"),
+        ("both", "Teams and the email list"),
+    ]
+    asked = (view["report"]["approval"], view["report"]["approves"], view["approval_steps"])
+    view = await lab.answer(view, TELL_ME, choice="email")
+
+    chosen = setting_of(view, TELL_ME)
+    assert (chosen["mark"], chosen["value"], chosen["said"]) == (
+        "filled",
+        "The team’s email list",
+        "You chose",
+    )
+    said = " ".join(s["text"] for s in view["report"]["summary"])
+    assert "emails" in said and "Teams" not in said, said
+    after = (view["report"]["approval"], view["report"]["approves"], view["approval_steps"])
+    assert after == asked, "still a Tell, which only reports what was read"
+    assert len(lab.drafter.asked) == 1, "an answer never asks the model"
+
+
+@pytest.mark.parametrize(
+    ("words", "where"),
+    [
+        ("Every Monday at 9am, post new langchain-ai/langgraph releases in Teams", "channel"),
+        ("Every Monday at 9am, email me new langchain-ai/langgraph releases", "email"),
+    ],
+)
+async def test_a_place_the_words_named_is_filled_from_them(lab: Lab, words: str, where: str):
+    lab.tell.flow = lab.tell.email = True
+    lab.drafter.answers = [drafted(told(where))]
+    view = await lab.start(words=words)
+
+    named = setting_of(view, TELL_ME)
+    assert (named["mark"], named["said"]) == ("filled", "From Alice’s words")

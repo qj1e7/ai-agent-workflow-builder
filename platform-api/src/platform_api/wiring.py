@@ -928,13 +928,15 @@ def tell_outlets(settings: Settings, db: Database, setup: TeamsSetup) -> TellOut
 
 @dataclass(frozen=True)
 class TellReachOf:
-    """Whether a Tell has a flow now, for the workflow report, read when it is drawn."""
+    """Whether a Tell has a flow now, and the team's email list, read when a report or a draft's
+    card is drawn."""
 
     setup: TeamsSetup
 
     async def now(self) -> TellReach:
         now = await self.setup.now()
-        return TellReach(isinstance(now.tell, Connected), tell_in_practice(now))
+        flow = isinstance(now.tell, Connected)
+        return TellReach(flow, tell_in_practice(now), flow and bool(now.tell.email_to))
 
 
 def trace_scores_for(settings: Settings) -> TraceScores:

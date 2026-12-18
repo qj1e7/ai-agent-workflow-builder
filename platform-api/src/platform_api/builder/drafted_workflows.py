@@ -100,6 +100,7 @@ from platform_api.builder.drafted_settings import (
     NOT_A_CHOICE,
     Answered,
     How,
+    Mark,
     SettingNow,
     Source,
     Sources,
@@ -113,6 +114,7 @@ from platform_api.builder.drafted_settings import (
     next_question,
     read_answer,
     settings_of,
+    shown,
     strays,
     with_answer,
 )
@@ -184,6 +186,12 @@ from platform_api.builder.step_numbers import (
 )
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.team_defaults import TeamDefaults, copied_into
+from platform_api.builder.tell_places import (
+    tell_settings,
+    tells_in_words,
+    tells_read_back,
+    with_tell,
+)
 from platform_api.builder.templates import AGENT_CARDS, SOFTWARE_WATCHLIST
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import (
@@ -1179,6 +1187,7 @@ class DraftedWorkflows:
             by,
             steps_of(document),
         )
+        sources = tells_read_back(base.plan, plan, sources, by)
         return await self._laid_as_held(
             VersionPlan(
                 base.use_case_id,
@@ -1566,6 +1575,7 @@ class DraftedWorkflows:
             settings = (
                 *settings_of(newest.plan, newest.sources),
                 *number_settings(newest.document, newest.sources),
+                *tell_settings(newest.plan, newest.sources, await self._tell.now()),
             )
             setting = next((s for s in settings if s.id == answer.setting), None)
             if setting is None:
@@ -1583,13 +1593,14 @@ class DraftedWorkflows:
                 return Refused(read.words)
             if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
                 return Refused(N8N_NOT_READY)
-            plan = (
-                with_number(newest.plan, setting.block or "", read.value)
-                if setting.kind == "ask_above"
-                else with_answer(
-                    newest.plan, setting.id, read.value, "filled" if read.filled else "needed"
-                )
-            )
+            match setting.kind:
+                case "ask_above":
+                    plan = with_number(newest.plan, setting.block or "", read.value)
+                case "tell":
+                    plan = with_tell(newest.plan, setting.block or "", read.value)
+                case _:
+                    mark: Mark = "filled" if read.filled else "needed"
+                    plan = with_answer(newest.plan, setting.id, read.value, mark)
             how: How = "link" if named else "chose" if answer.choice is not None else "typed"
             source = Source(read.value, how, person.user_id, None if named is None else named.name)
             given = {setting.id: source} if read.filled else {}
@@ -1740,6 +1751,7 @@ class DraftedWorkflows:
                 person.user_id,
                 steps := steps_of(back),
             )
+            sources = tells_read_back(opened.plan, plan, sources, person.user_id)
             plan = without_usual_numbers(plan, sources, steps)
             laid = await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.made)
             if not read.notes and runs_as(opened.document, laid.document):
@@ -2703,6 +2715,7 @@ class DraftedWorkflows:
             usual,
             revision.asked_by,
         )
+        sources = tells_in_words(plan, sources, revision.words, revision.asked_by)
         laid = await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.made)
         claimed = await _finish(
             self._db,
@@ -2808,10 +2821,14 @@ class DraftedWorkflows:
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
         known = await self._facts.known()
         cards = {c.card_id: c for c in await self._cards.list()}
-        settings = (*settings_of(plan, sources), *number_settings(document, sources))
+        tell = await self._tell.now()
+        settings = (
+            *settings_of(plan, sources),
+            *number_settings(document, sources),
+            *tell_settings(plan, sources, tell),
+        )
         givers = [s.source.by for s in settings if s.source and s.source.by]
         names = await self._approvals.names(givers) if givers else {}
-        tell = await self._tell.now()
         report = workflow_report(
             Drafted(
                 dict(document),
@@ -3292,6 +3309,8 @@ def _answered_words(setting: SettingNow, read: Answered) -> str:
     """The answer, as the revision's words: code's label and the value, never a key's."""
     label = setting.label if setting.block is None else f"{setting.label} {setting.block}"
     value = ask_above_words(read.value) if setting.kind == "ask_above" else read.value
+    if setting.kind == "tell":
+        value = shown(replace(setting, value=read.value)) or read.value
     return f"{label}: {value}"
 
 

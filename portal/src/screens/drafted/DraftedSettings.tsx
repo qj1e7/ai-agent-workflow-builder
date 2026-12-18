@@ -119,9 +119,10 @@ function QuestionRow({ view, setting }: { view: DraftedWorkflowView; setting: Dr
   )
 }
 
-/** A setting the drafter guessed, shown as a guess with a way to change it. */
+/** A setting the drafter guessed, shown as a guess with a way to change it. With nothing else to pick, the platform's reason stands where Change would. */
 function GuessRow({ view, setting }: { view: DraftedWorkflowView; setting: DraftSettingView }) {
   const [changing, setChanging] = useState(false)
+  const fixed = setting.choices.length === 0 && setting.typed === null && !setting.linkable && setting.waits !== null
   return (
     <li className={styles['part']}>
       <span className={styles['icon']} role="img" aria-label="Guess">
@@ -131,9 +132,13 @@ function GuessRow({ view, setting }: { view: DraftedWorkflowView; setting: Draft
       <span className={styles['value']}>
         <span>
           <span className={styles['chip']}>{setting.value}</span> <span className={styles['note']}>{setting.said}.</span>{' '}
-          <button type="button" className={styles['linkButton']} aria-expanded={changing} aria-label={`Change ${setting.key}`} onClick={() => setChanging((was) => !was)}>
-            Change
-          </button>
+          {fixed ? (
+            <span className={styles['note']}>{setting.waits}</span>
+          ) : (
+            <button type="button" className={styles['linkButton']} aria-expanded={changing} aria-label={`Change ${setting.key}`} onClick={() => setChanging((was) => !was)}>
+              Change
+            </button>
+          )}
         </span>
         {changing ? <AnswerPicks view={view} setting={setting} onAnswered={() => setChanging(false)} /> : null}
       </span>

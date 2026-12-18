@@ -235,8 +235,12 @@ class DraftSettingView(WireModel):
         "approvers",
         "key",
         "ask_above",
+        "tell",
     ] = Field(
-        description="ask_above is when an Ask an Approver step asks, every time or only above a "
+        description="tell is where a Tell posts, with the Tell's name quoted in label: the team's "
+        "Teams channel, its email list or both. Its choices are only the places the team's Tell "
+        "flow posts to now. With no other, waits says why. ask_above is when an Ask an Approver "
+        "step asks, every time or only above a "
         "number of records, with the step's name quoted in label. One for each step that could "
         "use a number. It is needed while a number in the person's words may be the approval's, "
         "or while the drafter moved the one it had: its choices are then Every time and each "
@@ -890,12 +894,12 @@ def report_settings(
     settings: Sequence[SettingNow], viewer: UserId | None, names: Mapping[UserId, str]
 ) -> tuple[DraftSetting, ...]:
     """Each setting as the workflow report shows it, with where its value came from in words
-    for this viewer. The report says itself when each step asks, so a step's number is here only
-    while it is a question to answer."""
+    for this viewer. The report says itself when each step asks and where each Tell posts, so a
+    step's number and a Tell's place are here only while they are a question to answer."""
     return tuple(
         _draft_setting(s, _said(s, viewer, names))
         for s in settings
-        if s.kind != "ask_above" or s.mark == "needed"
+        if s.kind not in ("ask_above", "tell") or s.mark == "needed"
     )
 
 
@@ -999,7 +1003,7 @@ def _said(setting: SettingNow, viewer: UserId | None, names: Mapping[UserId, str
 
 def _label(setting: SettingNow) -> str | Words:
     """The plan's label, shown in quotes, or code's own words for a setting the builder adds."""
-    if setting.kind in ("key", "ask_above"):
+    if setting.kind in ("key", "ask_above", "tell"):
         return (f"{setting.label} ", quoted(setting.block or ""))
     if setting.kind == "approvers":
         return (setting.label,)
