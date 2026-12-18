@@ -24,7 +24,7 @@
     "changes": [],
     "notes": [
       "Notices and approval requests don\u2019t use this. They go through Teams posts, as before.",
-      "Tested against a stand-in, not yet a real Microsoft."
+      "Tested against a stand-in, not yet a real Microsoft account."
     ],
     "ours_only": false
   },

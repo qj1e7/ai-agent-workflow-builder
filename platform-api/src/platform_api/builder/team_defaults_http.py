@@ -22,6 +22,8 @@ router = APIRouter(prefix="/api/v1", tags=["builder"])
 FILLED_IN: Final = "Filled in on every new draft."
 ASKED: Final = "The Planner asks each time."
 TEAMS_CHANNEL: Final = "Workflows post to one Teams channel, so there is nothing to pick yet."
+ONE_CHANNEL: Final = "The team’s channel"
+"""The Teams channel row's value, which its line explains, so it never reads Ask each time."""
 TIME_ZONE: Final = "The platform’s settings set it, and every workflow runs on it."
 USUAL_NUMBER: Final = "The usual number for a new Ask an Approver step. A step can use another."
 PICKED: Final[tuple[DefaultKey, ...]] = ("jira_project", "approvers")
@@ -121,7 +123,7 @@ async def _out(defaults: TeamDefaults, now: DefaultsNow, viewer: Principal) -> T
         TeamDefaultOut(
             key="teams_channel",
             label="Teams channel",
-            value=None,
+            value=ONE_CHANNEL,
             words=TEAMS_CHANNEL,
             choices=[],
             can_change=False,

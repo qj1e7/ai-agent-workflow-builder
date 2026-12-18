@@ -167,7 +167,6 @@ def needs_you_fact(home: HomeOut) -> NeedsYouFact:
     fixes = len(home.fixes)
     setups = len(home.deploy_approvals)
     unanswered = len(home.unanswered)
-    repositories_moved = len(home.repositories_moved)
     live_checks = len(home.live_checks)
     return NeedsYouFact(
         approvals=approvals,
@@ -181,7 +180,6 @@ def needs_you_fact(home: HomeOut) -> NeedsYouFact:
         fixes=fixes,
         setups=setups,
         unanswered=unanswered,
-        repositories_moved=repositories_moved,
         live_checks=live_checks,
         total=approvals
         + confirmations
@@ -194,7 +192,6 @@ def needs_you_fact(home: HomeOut) -> NeedsYouFact:
         + fixes
         + setups
         + unanswered
-        + repositories_moved
         + live_checks,
     )
 

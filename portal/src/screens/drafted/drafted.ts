@@ -72,12 +72,21 @@ export const revisionWords = (revision: number): string => `Revision ${String(re
 /** Where a drafted workflow's card opens again: Home, which puts it in the chat. */
 export const draftedPath = (draftedId: string): string => `/?drafted=${encodeURIComponent(draftedId)}`
 
+/** A waiting draft's row for whoever may decide it, in the words of its row in Home's Needs you. */
+export const YOURS_TO_DECIDE = 'Needs your approval to go live.'
+
+/** Where a drafted workflow's row on Workflows leads: the approval, for whoever may decide it now, as Home's row does, else its card. */
+export const draftedRowPath = (item: Pick<DraftedItemView, 'drafted_id' | 'approval_to_decide'>): string =>
+  item.approval_to_decide ? `/deploy-approvals/${encodeURIComponent(item.approval_to_decide)}` : draftedPath(item.drafted_id)
+
 /** A drafted workflow's row on Workflows: its name, and when it was saved or sent, in the card's own words. Its pill says the rest. */
 export function draftedRowWords(item: DraftedItemView, now: Date): { readonly name: string; readonly sub: string } {
   const saved = `Last saved ${runWhen(item.saved_at, now)}.`
   const sub =
     item.state === 'waiting'
-      ? `Sent for approval ${runWhen(item.sent_at ?? item.saved_at, now)}.`
+      ? item.approval_to_decide
+        ? YOURS_TO_DECIDE
+        : `Sent for approval ${runWhen(item.sent_at ?? item.saved_at, now)}.`
       : item.state === 'deploying'
         ? DEPLOYING
         : item.state === 'drafting'

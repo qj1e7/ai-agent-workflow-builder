@@ -345,6 +345,9 @@ const N8N_ACCOUNT_WORDS: Record<'invited' | 'none', string> = {
 }
 const MY_N8N_ACCOUNT_WORDS: Record<'invited' | 'none', string> = { ...N8N_ACCOUNT_WORDS, invited: 'n8n: waiting for you to set a password' }
 
+/** Under Act as, on the chosen person's row: the link to set their n8n password shows only to them (ADR 0069, section 5). */
+export const actedAsPasswordWords = (name: string): string => `Only ${name} sees the link to set it, when ${name} signs in. n8n’s sign-in stays ${name}’s under Act as.`
+
 /** `own` when the row is the viewer's, so it speaks to them. */
 export function personStatusWords(person: PersonOut, own: boolean): string | null {
   const words = own ? MY_N8N_ACCOUNT_WORDS : N8N_ACCOUNT_WORDS

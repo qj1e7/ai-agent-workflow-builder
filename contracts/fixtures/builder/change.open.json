@@ -3,7 +3,7 @@
   "use_case_id": "uc_01JDRAFTRELEASE",
   "name": "Release check",
   "state": "open",
-  "said": "Open in n8n. The live version keeps running until you deploy the copy.",
+  "said": "It\u2019s open in n8n. The live version keeps running until you deploy the copy.",
   "base_version": 1,
   "opened_by": "carol",
   "opened_by_name": "Carol",

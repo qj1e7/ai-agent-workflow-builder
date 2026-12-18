@@ -1,7 +1,8 @@
 import type { AiUsageCounted, UsageOut } from '../../api/types'
 
 export const USAGE_LEAD = 'What AI calls cost each month, in US dollars. Costs are estimates from list prices, not the bill.'
-export const NOT_COUNTED_WORDS = 'AI calls aren’t counted on this platform. The team that runs the platform can turn this on.'
+/** Langfuse records the calls the page counts. Where it isn't set up, the platform still makes paid model calls, so the page says why it shows none. */
+export const NOT_COUNTED_WORDS = 'The platform still makes AI calls, but nothing counts them here, because Langfuse, which records them, isn’t set up. The team that runs the platform can set it up.'
 export const NOT_READ_WORDS = 'The platform couldn’t read the AI calls just now, because Langfuse, which records them, didn’t answer.'
 export const LEFT_OUT_TITLE = 'Some AI calls aren’t counted yet'
 /**

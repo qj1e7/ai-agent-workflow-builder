@@ -587,7 +587,6 @@ class NeedsYouFact(WireModel):
     # Left out of the payload when none, so a runtime from before them takes the facts while the
     # two services roll out.
     unanswered: int = Field(default=0, ge=0, exclude_if=lambda count: count == 0)
-    repositories_moved: int = Field(default=0, ge=0, exclude_if=lambda count: count == 0)
     live_checks: int = Field(default=0, ge=0, exclude_if=lambda count: count == 0)
     total: int = Field(ge=0)
 

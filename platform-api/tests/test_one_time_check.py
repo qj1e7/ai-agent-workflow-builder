@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 
 from platform_api.builder.drafted_workflows import CHANGED
-from platform_api.builder.home import DeployApprovalItem, RepositoryMovedItem, UnansweredItem
+from platform_api.builder.home import DeployApprovalItem, UnansweredItem
 from platform_api.builder.planner_facts import needs_you_fact
 from platform_api.contracts.home_stories import DAY_ONE, LIVE_CHECK_STOPPED
 from platform_api.shared import ApprovalId
@@ -30,12 +30,6 @@ UNANSWERED = UnansweredItem(
     ended_at=datetime(2026, 11, 19, 1, 3, tzinfo=UTC),
 )
 
-MOVED = RepositoryMovedItem(
-    use_case_id="uc_01JMOVED",
-    use_case_name="React release check",
-    lines=["facebook/react moved to react/react."],
-)
-
 [LIVE_CHECK] = LIVE_CHECK_STOPPED.live_checks
 
 
@@ -57,7 +51,7 @@ def test_a_version_changed_after_the_check_names_the_button_beside_it():
 
 @pytest.mark.parametrize(
     ("part", "row"),
-    [("unanswered", UNANSWERED), ("repositories_moved", MOVED), ("live_checks", LIVE_CHECK)],
+    [("unanswered", UNANSWERED), ("live_checks", LIVE_CHECK)],
 )
 def test_the_chat_names_and_counts_each_of_home_s_other_rows(part: str, row: object):
     quiet = needs_you_fact(DAY_ONE)
@@ -70,4 +64,4 @@ def test_the_chat_names_and_counts_each_of_home_s_other_rows(part: str, row: obj
 
 def test_a_count_of_none_is_left_out_so_an_older_agent_runtime_takes_the_facts():
     sent = needs_you_fact(DAY_ONE).model_dump(mode="json")
-    assert {"unanswered", "repositories_moved", "live_checks"}.isdisjoint(sent)
+    assert {"unanswered", "live_checks"}.isdisjoint(sent)

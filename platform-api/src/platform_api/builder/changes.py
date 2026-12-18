@@ -163,7 +163,7 @@ WORK_EVERY: Final = timedelta(seconds=5)
 CHANGE_PREFIX: Final = "chg_"
 
 # The words people see. Each is listed under "Words to confirm" in the pull request.
-OPEN: Final = "Open in n8n."
+OPEN: Final = "It’s open in n8n."
 READ_BACK: Final = "Read back from n8n."
 CHECKED_ONLY: Final = "Checked on practice copies."
 CHECKED: Final = f"{CHECKED_ONLY} Deploy it to live when it’s ready."
@@ -294,8 +294,11 @@ def kept_as_draft(number: int) -> str:
     return KEPT_AS_DRAFT.format(number=number)
 
 
-def changing(name: str, since: datetime, zone: str) -> str:
-    return f"{name} is changing it in n8n since {since.astimezone(ZoneInfo(zone)):%H:%M}."
+def changing(name: str, since: datetime, zone: str, now: datetime) -> str:
+    """Since a time on the day it was opened, else since its day and time."""
+    at, today = since.astimezone(ZoneInfo(zone)), now.astimezone(ZoneInfo(zone))
+    when = f"{at:%H:%M}" if at.date() == today.date() else f"{at:%a} {at.day} {at:%b}, {at:%H:%M}"
+    return f"{name} is changing it in n8n since {when}."
 
 
 def only_the_opener(name: str) -> str:
@@ -876,7 +879,7 @@ class Changes:
         assert self._editors is not None and self._copies is not None
         editing = await self._editors.editing(person.user_id)
         if not isinstance(editing, CanEdit):
-            return cant_edit(editing)
+            return cant_edit(editing, person)
         async with self._db.connection("builder") as conn:
             before = await _open_change(conn, use_case_id)
         if before is not None:
@@ -1497,12 +1500,15 @@ class Changes:
         assert self._editors is not None
         if isinstance(live, Refused):
             return live.words
+        # Whose change is open comes first, so someone who can't open n8n still reads who has
+        # it before they are offered Discard (walk Z1, W1).
+        if row is not None and change_state(row, False) not in OVER:
+            refused = await self._not_yours(row, viewer)
+            if refused is not None:
+                return refused.words
         if Role.OPERATOR not in viewer.roles or not await self._editors.may_edit(viewer.user_id):
             return NO_ACCESS
-        if row is None or change_state(row, False) in OVER:
-            return None
-        refused = await self._not_yours(row, viewer)
-        return None if refused is None else refused.words
+        return None
 
     async def _not_yours(self, row: ChangeRow, person: Principal) -> Refused | None:
         """Why the change can't be opened again by this person: someone else has it, or it went
@@ -1511,7 +1517,9 @@ class Changes:
             return Refused(WAITS_NOW)
         if row.opened_by != person.user_id:
             names = await self._approvals.names([row.opened_by])
-            return Refused(changing(names[row.opened_by], row.opened_at, self._zone))
+            return Refused(
+                changing(names[row.opened_by], row.opened_at, self._zone, self._db.clock())
+            )
         return None
 
     async def _into_space(

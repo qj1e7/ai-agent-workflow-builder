@@ -280,30 +280,6 @@ def fix_items(use_cases: Sequence[UseCaseView], operator: bool) -> list[FixItem]
     ]
 
 
-class RepositoryMovedItem(WireModel):
-    use_case_id: str
-    use_case_name: str
-    lines: list[str] = Field(
-        description="One line for each repository that moved, as the workflow's page says it: "
-        '"facebook/react moved to react/react."'
-    )
-
-
-def moved_items(use_cases: Sequence[UseCaseView], operator: bool) -> list[RepositoryMovedItem]:
-    """For an Operator, the workflows that read a GitHub repository that moved since it was
-    approved. They still read the same repository (ADR 0065), until a version that reads the new
-    name goes live."""
-    if not operator:
-        return []
-    return [
-        RepositoryMovedItem(
-            use_case_id=u.use_case_id, use_case_name=u.name, lines=u.repositories_moved
-        )
-        for u in use_cases
-        if u.repositories_moved
-    ]
-
-
 class LiveCheckItem(WireModel):
     use_case_id: str
     use_case_name: str
@@ -480,13 +456,9 @@ class HomeOut(WireModel):
     )
     coming_up: ComingUp | None = Field(description="The workflow that runs next, if any.")
     workflows: int = Field(
-        description="How many rows this person sees on Workflows: the team's workflows, and for "
-        "an Operator the drafted workflows they described that aren't set up yet."
-    )
-    repositories_moved: list[RepositoryMovedItem] = Field(
-        description="For an Operator, each workflow whose version in use reads a GitHub "
-        "repository that moved since it was approved, in the words its page says. It still "
-        "reads the same repository, by GitHub's id (ADR 0065). Part of Needs you.",
+        description="How many rows this person sees on Workflows: the team's workflows, the "
+        "drafted workflows they described that aren't set up yet, and those whose deploy "
+        "approval they may decide now."
     )
     live_checks: list[LiveCheckItem] = Field(
         description="For an Operator, each live workflow whose write the daily live check found "
@@ -976,7 +948,7 @@ class Home:
         addresses = await self._addresses.needing_attention() if operator else []
         replied = await self._requests.replied(viewer)
         # Workflows shows drafted rows to an Operator only (I12).
-        drafted = await self._drafted(viewer) if operator and self._drafted is not None else 0
+        drafted = 0 if self._drafted is None else await self._drafted(viewer)
         return HomeOut(
             approvals=needs.approvals,
             approvals_total=needs.approvals_total,
@@ -1005,7 +977,6 @@ class Home:
             coming_up=_coming_up(use_cases),
             workflows=len(use_cases) + drafted,
             fixes=fix_items(use_cases, operator),
-            repositories_moved=moved_items(use_cases, operator),
             live_checks=live_check_items(use_cases, in_rows, operator),
             addresses=[_address(a) for a in addresses],
             connections=[_connection(c) for c in connections],

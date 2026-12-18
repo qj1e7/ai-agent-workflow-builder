@@ -83,11 +83,11 @@
   border-top: 1px solid var(--rule);
 }
 
+/* list-item keeps the open or closed triangle every other disclosure on the page draws. */
 .history > details > summary {
-  display: flex;
-  align-items: center;
+  display: list-item;
   min-height: 44px;
-  padding: 0 2px;
+  padding: 11px 2px;
   color: var(--muted);
   font-weight: var(--fw-bold);
   cursor: pointer;

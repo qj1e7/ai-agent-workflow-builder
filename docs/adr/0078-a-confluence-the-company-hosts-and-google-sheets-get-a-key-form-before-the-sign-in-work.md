@@ -69,7 +69,7 @@ One line of ADR 0061, section 4, "Systems that sign in". That section now has a 
 
 ### 3. Both say they were tested against a stand-in
 
-Confluence's form and card say "Tested against a stand-in, not yet a real Confluence server." Google's say "Tested against a stand-in, not yet real Google." The line comes from the catalogue. The pull request that saves evidence from a real server or account takes it out.
+Confluence's form and card say "Tested against a stand-in, not yet a real Confluence server." Google's say "Tested against a stand-in, not yet a real Google account." The line comes from the catalogue. The pull request that saves evidence from a real server or account takes it out.
 
 ## Every rule it touches
 

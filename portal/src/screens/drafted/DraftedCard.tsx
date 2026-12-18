@@ -504,12 +504,15 @@ function WayOut({ view }: { view: DraftedWorkflowView }) {
   )
 }
 
-/** A stop for a key the platform doesn't hold has one way out for an Admin, who changes Settings (ADR 0069): add the system. */
+/**
+ * A stop for a key the platform doesn't hold has one way out for an Admin, who changes Settings (ADR 0069): add the system. Not for a
+ * system the platform can't add, whose stop nobody clears in the app, so the card never points to a dead end (principle 5).
+ */
 function FlagRow({ flag }: { flag: ExplainFlag }) {
   const admin = canChangeSettings(useMe().data)
   return (
     <Flag flag={flag}>
-      {flag.rule === 'no_platform_key' && admin ? (
+      {flag.rule === 'no_platform_key' && flag.clears === 'needs_a_setting' && admin ? (
         <Link className={styles['linkButton']} to={ADD_SYSTEM_PATH}>
           Add it in Settings, Systems
         </Link>

@@ -9,7 +9,8 @@
       "saved_at": "2026-11-17T01:23:00Z",
       "sent_at": null,
       "declined_by": null,
-      "reason": null
+      "reason": null,
+      "approval_to_decide": null
     },
     {
       "drafted_id": "dw_01JDRAFTRELEASE",
@@ -20,7 +21,8 @@
       "saved_at": "2026-11-17T01:00:00Z",
       "sent_at": "2026-11-17T01:03:00Z",
       "declined_by": null,
-      "reason": null
+      "reason": null,
+      "approval_to_decide": null
     },
     {
       "drafted_id": "dw_01JDRAFTLEAVERS",
@@ -31,7 +33,8 @@
       "saved_at": "2026-11-17T00:00:00Z",
       "sent_at": null,
       "declined_by": "Bob",
-      "reason": "Not needed"
+      "reason": "Not needed",
+      "approval_to_decide": null
     }
   ]
 }

@@ -1,12 +1,12 @@
 import { andList, crossedWords, upperFirst, type Left } from './card'
 import { connectorLabel, starterName } from '../../api/labels'
-import type { AddressItem, CapabilitiesView, FixItem, LiveCheckItem, RepositoryMovedItem, PlannerAnswerIn, ApprovalItem, ConfirmationItem, ConnectionItem, DeclinedItem, DraftItem, FollowingUpItem, HomeOut, QuestionItem, DeployApprovalItem, StoppedItem, SettingsNewsItem, UnansweredItem, WaitingItem } from '../../api/types'
+import type { AddressItem, CapabilitiesView, FixItem, LiveCheckItem, PlannerAnswerIn, ApprovalItem, ConfirmationItem, ConnectionItem, DeclinedItem, DraftItem, FollowingUpItem, HomeOut, QuestionItem, DeployApprovalItem, StoppedItem, SettingsNewsItem, UnansweredItem, WaitingItem } from '../../api/types'
 import { deployTitle } from '../drafted/drafted'
 import { count, declineTail, factsOf, stageWords, withCurrentNames } from '../run/words'
 import { requestKindWords, requestPath } from '../workflows/requests'
 import { movedHeadline, notFoundHeadline, softwarePath } from '../software/software'
 import { liveCheckLine, START_AGAIN, stopLead } from '../liveCheckWords'
-import { endsWhen, lineWhen, OPEN_IN_N8N, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
+import { endsWhen, lineWhen, OPEN_IN_N8N, runWhen, TURN_IT_BACK_ON } from '../workflows/workflow'
 import type { PanelItem } from '../../ui/sidePanel'
 import { TEST_AGAIN } from '../run/testAgain'
 
@@ -18,7 +18,6 @@ export type Need =
   | { readonly kind: 'connection'; readonly key: string; readonly at: string; readonly item: ConnectionItem }
   | { readonly kind: 'address'; readonly key: string; readonly at: string; readonly item: AddressItem }
   | { readonly kind: 'fix'; readonly key: string; readonly at: string; readonly item: FixItem }
-  | { readonly kind: 'moved'; readonly key: string; readonly at: string; readonly item: RepositoryMovedItem }
   | { readonly kind: 'live_check'; readonly key: string; readonly at: string; readonly item: LiveCheckItem }
   | { readonly kind: 'confirmation'; readonly key: string; readonly at: string; readonly item: ConfirmationItem }
   | { readonly kind: 'deploy'; readonly key: string; readonly at: string; readonly item: DeployApprovalItem }
@@ -34,14 +33,14 @@ export interface Needs {
   readonly total: number
 }
 
-const KIND_ORDER: Record<Need['kind'], number> = { stopped: 0, approval: 1, deploy: 1, question: 2, fix: 2, live_check: 2, declined: 3, unanswered: 3, connection: 4, address: 5, moved: 5, confirmation: 6, news: 6, reply: 7 }
+const KIND_ORDER: Record<Need['kind'], number> = { stopped: 0, approval: 1, deploy: 1, question: 2, fix: 2, live_check: 2, declined: 3, unanswered: 3, connection: 4, address: 5, confirmation: 6, news: 6, reply: 7 }
 
 /** Needs you is one list with no headings (ADR 0066, point 5). Inside it, what to act on comes before what to set up. */
 export type NeedGroup = 'now' | 'set'
 
 /**
  * Stops, approvals, declined test runs, requests nobody answered and replies are Do now, and so is a connection that doesn't work, because it stops every run (no AI model,
- * Jira not answering). A key that still works but runs out soon, software whose address moved, a workflow whose repository moved, and confirmations are Set up.
+ * Jira not answering). A key that still works but runs out soon, software whose address moved, and confirmations are Set up.
  */
 export function groupOf(need: Need): NeedGroup {
   switch (need.kind) {
@@ -58,7 +57,6 @@ export function groupOf(need: Need): NeedGroup {
     case 'connection':
       return need.item.state === 'working' ? 'set' : 'now'
     case 'address':
-    case 'moved':
     case 'confirmation':
     case 'news':
       return 'set'
@@ -88,7 +86,6 @@ export const needsTotal = (home: HomeOut) =>
   home.questions_for_me_total +
   home.connections.length +
   home.addresses.length +
-  home.repositories_moved.length +
   home.live_checks.length +
   home.replied.length
 
@@ -103,7 +100,6 @@ export function needsOf(home: HomeOut, limit = Infinity): Needs {
     ...home.connections.map((item): Need => ({ kind: 'connection', key: `connection:${item.id}`, at: item.checked_at ?? '', item })),
     ...home.fixes.map((item): Need => ({ kind: 'fix', key: `fix:${item.use_case_id}`, at: '', item })),
     ...home.addresses.map((item): Need => ({ kind: 'address', key: `address:${item.software_id}`, at: item.checked_at ?? '', item })),
-    ...home.repositories_moved.map((item): Need => ({ kind: 'moved', key: `moved:${item.use_case_id}`, at: '', item })),
     ...home.live_checks.map((item): Need => ({ kind: 'live_check', key: `live_check:${item.use_case_id}`, at: item.live_check.confirmed_at, item })),
     ...home.confirmations.map((item): Need => ({ kind: 'confirmation', key: `confirmation:${item.confirmation_id}`, at: item.asked_at, item })),
     ...home.deploy_approvals.map((item): Need => ({ kind: 'deploy', key: `deploy:${item.approval_id}`, at: item.sent_at, item })),
@@ -303,10 +299,6 @@ function fixWords(item: FixItem): ItemWords {
   return { tone: 'bad', title: `${item.use_case_name} needs a fix`, meta: 'Needs a fix', lines: [], note: null, why: null }
 }
 
-function movedWords(item: RepositoryMovedItem): ItemWords {
-  return { tone: 'wait', title: `${item.use_case_name} reads a repository that moved`, meta: 'Repository moved', lines: item.lines, note: STILL_READS, why: null }
-}
-
 /**
  * One row for a workflow whose write no longer fits (ADR 0067). A run the check stopped is part of this row, so it says so. The meta holds
  * what no longer fits and who can fix it, so the row and the workflow's page say the same sentence.
@@ -412,8 +404,6 @@ export function wordsOf(need: Need, now: Date, modelOff = false, mayOpenN8n = fa
       return connectionWords(need.item, now)
     case 'address':
       return addressWords(need.item)
-    case 'moved':
-      return movedWords(need.item)
     case 'fix':
       return fixWords(need.item)
     case 'confirmation':
@@ -507,8 +497,6 @@ export function lineOf(need: Need, now: Date): NeedLine {
       return need.item.moved_to
         ? line('wait', need.item.name, `moved to ${need.item.moved_to} on GitHub`, 'moved')
         : line('wait', need.item.name, 'can’t be found on GitHub', 'not found')
-    case 'moved':
-      return line('wait', need.item.use_case_name, 'reads a repository that moved', 'repository moved')
     case 'live_check':
       return need.item.run_stopped ? line('err', need.item.use_case_name, 'was stopped before anything ran', 'stopped before anything ran') : line('wait', need.item.use_case_name, 'can’t write its tickets', 'can’t write')
     case 'fix':
@@ -557,7 +545,6 @@ export function actionsOf(need: Need, modelOff = false, moved: string = TURN_IT_
         : [{ kind: 'open', label: 'See it in Settings', to: connectionPath(need.item.id), item: { kind: 'connection', id: need.item.id } }]
     case 'address':
       return [{ kind: 'open', label: 'Show it on the watchlist', to: softwarePath(need.item.software_id), item: { kind: 'software', id: need.item.software_id } }]
-    case 'moved':
     case 'unanswered':
       return [{ kind: 'open', label: 'Open the workflow', to: `/workflows/${need.item.use_case_id}` }]
     case 'fix':
@@ -604,7 +591,6 @@ export function panelItemOf(need: Need): PanelItem | null {
       return noModel(need.item) ? null : { kind: 'connection', id: need.item.id }
     case 'confirmation':
     case 'fix':
-    case 'moved':
     case 'live_check':
     case 'deploy':
     case 'unanswered':

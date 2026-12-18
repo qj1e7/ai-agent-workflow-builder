@@ -22,7 +22,7 @@ This changes only what a workflow reads. No write is added, and a write that ask
 2. **The id is recorded at the press.** The deploys' worker records the ids as soon as it sees the record, in its next round after Deploy to live is pressed. That is seconds after the press, and before the version moves into the platform's n8n: the move waits until the ids are recorded. A repository that GitHub says was made after the press is not the one that was approved. It is recorded as replaced, and a run reads nothing from it. A carried record, such as Save schedule makes, keeps the ids of the record it came from.
 3. **Each read is checked at run time.** When a run of a version reads a repository, through our Read block, an Agent block's newest release, or an agent's read through our API, the platform first asks GitHub which repository the approved name leads to now:
    - **The same id, at the same name.** It reads as before.
-   - **The same id, at a new name.** The repository moved. It reads it, by its id. The workflow's page and Needs you say "facebook/react moved to react/react." until a version that reads the new name goes live.
+   - **The same id, at a new name.** The repository moved. It reads it, by its id. The workflow's page says "facebook/react moved to react/react." until a version that reads the new name goes live. (Amended 18 Dec 2026: Needs you no longer says it. The run still reads the approved repository, so nobody has to do anything, and a Needs you row must lead to one thing to do, as principles 2 and 3 say. The local walk found the row could never be cleared.)
    - **A different id.** Another repository holds the name now. The read stops the run before anything is read from it, in words: "facebook/react is now a different GitHub repository than the one approved, so I read nothing from it." The run page and Needs you show it, as for any stopped run. Retrying stops again, so Retry isn't offered. The way back is a change that names the right repository, and Deploy to live.
    - **A name the record has no id for.** The version reads a repository its approval didn't record. It stops the same way: "facebook/react wasn’t checked when this version was approved, so I read nothing from it." Deploy to live's own test run reads first, so this shows before the version goes live.
    - **GitHub doesn't answer, or can't find the name.** As before: a try again, or "not found".
@@ -51,7 +51,7 @@ This changes only what a workflow reads. No write is added, and a write that ask
 
 ## Tests
 
-1. platform-api: a run of a version whose repository was renamed, with the same id, reads it by its id and passes, and the workflow's page and Needs you say it moved.
+1. platform-api: a run of a version whose repository was renamed, with the same id, reads it by its id and passes, and the workflow's page says it moved. Needs you doesn't (amended 18 Dec 2026).
 2. platform-api: a run of a version whose approved name now leads to a different id stops at the read, reads nothing from that repository, and says why.
 3. platform-api: a record with no ids gets them from the worker. One whose repository GitHub made after the press is recorded as replaced, and its run stops at the read.
 4. platform-api: a version's move waits until its ids are recorded.

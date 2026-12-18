@@ -8,6 +8,7 @@ import { ConfirmLine } from '../../ui/ConfirmLine'
 import { focusIfFocusFell } from '../../ui/focus'
 import { personTone } from '../../ui/personTone'
 import {
+  actedAsPasswordWords,
   addedWords,
   askedRoleWords,
   canChangeSettings,
@@ -327,7 +328,9 @@ function tickedNow(busy: Busy | null, act: Busy['act'], held: boolean, pending: 
 export function PersonRow({ person, me, admin, confirmations, names, busy, changeInFlight, problem, notice, asking, onOperator, onRole, onN8nAccess, onDecide, onAsk, onKeep }: RowProps) {
   const tone = personTone(person.display)
   const own = me?.id === person.id
-  const status = personStatusWords(person, own)
+  // n8n's sign-in stays the real person's under Act as (ADR 0069, section 5), so the chosen person's row speaks of them, not to you.
+  const actedAs = own && me?.real_person != null
+  const status = personStatusWords(person, own && !actedAs)
   const waiting = { operator: pendingRole(person, 'operator'), approver: pendingRole(person, 'approver'), admin: pendingRole(person, 'admin') }
   const n8nTicked = busy?.act === 'n8n' && busy.to !== undefined ? busy.to : person.n8n_access
   const n8nAllowed = canChangeN8nAccess(person)
@@ -394,6 +397,11 @@ export function PersonRow({ person, me, admin, confirmations, names, busy, chang
         <p className={styles['rolesText']}>{rolesWords(person)}</p>
       )}
       {(me?.real_person?.id ?? me?.id) === person.id && person.n8n_access ? <MyN8nLine /> : null}
+      {actedAs && person.n8n_access && person.n8n_account === 'invited' ? (
+        <div className={styles['rowNote']}>
+          <span className={styles['small']}>{actedAsPasswordWords(person.display)}</span>
+        </div>
+      ) : null}
       {asking ? (
         <div className={styles['rowNote']}>
           <ConfirmLine

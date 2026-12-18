@@ -19,7 +19,7 @@ import { FROM_LIST } from '../../ui/fromList'
 import { IconPlus, IconSearch, IconX } from '../../ui/icons'
 import { OpenLink } from '../../ui/OpenItem'
 import { Toast, UNDO_ID, type ToastMessage } from '../../ui/Toast'
-import { draftedPath, draftedPill, draftedRowWords, type PillWords } from '../drafted/drafted'
+import { draftedPill, draftedRowPath, draftedRowWords, type PillWords } from '../drafted/drafted'
 import { useArrivalScroll } from './arrival'
 import { StatusPills } from './Status'
 import { STATE_LABEL } from './stateWords'
@@ -263,8 +263,10 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
     document.getElementById(rowLinkId(restored ?? '')),
   )
 
-  const unsent = useDraftedList({ enabled: viewer.operator, poll: REFRESH_MS }).data
-  const drafted: readonly DraftedItemView[] = viewer.operator ? (unsent ?? []) : []
+  // An Approver's list holds the drafts waiting for their approval, so it is asked for too.
+  const drafting = viewer.operator || viewer.approver
+  const unsent = useDraftedList({ enabled: drafting, poll: REFRESH_MS }).data
+  const drafted: readonly DraftedItemView[] = drafting ? (unsent ?? []) : []
 
   useEffect(() => {
     if (handedOver) document.getElementById(UNDO_ID)?.focus()
@@ -334,7 +336,7 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
                 <WorkflowRow key={row.useCase.use_case_id} row={row} index={index} arrive={!back} now={now} nameOf={nameOf} />
               ))}
               {draftedRows.map(({ item, words }, index) => (
-                <DraftRow key={item.drafted_id} to={draftedPath(item.drafted_id)} words={words} index={rows.length + index} arrive={!back} mark={{ 'data-drafted': item.drafted_id }} pill={draftedPill(item.state)} />
+                <DraftRow key={item.drafted_id} to={draftedRowPath(item)} words={words} index={rows.length + index} arrive={!back} mark={{ 'data-drafted': item.drafted_id }} pill={draftedPill(item.state)} />
               ))}
             </ul>
           </div>

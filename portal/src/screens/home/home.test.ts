@@ -726,20 +726,6 @@ describe('a deploy approval waiting for this person’s yes', () => {
   })
 })
 
-describe('a live workflow whose GitHub repository moved (ADR 0065)', () => {
-  const moved = { use_case_id: 'uc_react', use_case_name: 'React release check', lines: ['facebook/react moved to react/react.'] }
-  const home: HomeOut = { ...ALICE, repositories_moved: [moved] }
-
-  it('is one Set up row of Needs you that opens the workflow and says it still reads the same repository', () => {
-    const need = needsOf(home).shown.find((n) => n.key === 'moved:uc_react') as Need
-    expect(needsTotal(home)).toBe(needsTotal(ALICE) + 1)
-    expect(groupOf(need)).toBe('set')
-    expect(lineOf(need, NOW)).toEqual({ tone: 'wait', subject: 'React release check', rest: 'reads a repository that moved', short: 'repository moved' })
-    expect(wordsOf(need, NOW)).toMatchObject({ title: 'React release check reads a repository that moved', lines: ['facebook/react moved to react/react.'], note: 'It still reads the same repository.' })
-    expect(actionsOf(need)).toEqual([{ kind: 'open', label: 'Open the workflow', to: '/workflows/uc_react' }])
-  })
-})
-
 describe('a live workflow whose write no longer fits (ADR 0067)', () => {
   const check: LiveCheckItem['live_check'] = { words: 'Jira project SUP now needs Component on new tickets.', fields: ['Component'], fix_by: 'jira_admin', first_seen_at: '2026-12-14T01:00:00Z', confirmed_at: '2026-12-14T01:05:00Z', checked_at: '2026-12-14T01:05:00Z', stopped_run_id: null } as const
   const row = (over: Partial<LiveCheckItem> = {}): LiveCheckItem => ({ use_case_id: 'uc_react', use_case_name: 'React release check', live_check: check, run_stopped: false, ...over })
