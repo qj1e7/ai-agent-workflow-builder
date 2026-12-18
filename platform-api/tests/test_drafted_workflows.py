@@ -36,7 +36,7 @@ from platform_api.builder.drafted_workflows import (
     DraftedWorkflows,
     asks_for_approval,
 )
-from platform_api.builder.workflow_report import Team
+from platform_api.builder.workflow_report import Team, TellReach
 from platform_api.db import Database
 from platform_api.orchestration import (
     CanEdit,
@@ -398,6 +398,17 @@ class Listed:
 
 
 @dataclass
+class Tell:
+    """The team's Tell flow, as Settings, Teams posts has it: none until a test connects one."""
+
+    flow: bool = False
+    email: bool = False
+
+    async def now(self) -> TellReach:
+        return TellReach(self.flow, False, self.flow and self.email)
+
+
+@dataclass
 class Facts:
     """The team's lists: the places each Read source lists, which the draft card's questions
     offer, and the places each write may land, which the checker reads."""
@@ -491,6 +502,7 @@ class Lab:
     deploys: Deploys | None = None
     trials: Trials = field(default_factory=Trials)
     control: ApprovalControl | None = None
+    tell: Tell = field(default_factory=Tell)
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -595,7 +607,7 @@ async def lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Lab]:
     people = People(db)
     assert await people.seed_dev(DEV_PEOPLE)
     channel, drafter, n8n = Channel(), Drafter(), N8n()
-    sandbox, editors, facts = Sandbox(), Editors(), Facts()
+    sandbox, editors, facts, tell = Sandbox(), Editors(), Facts(), Tell()
     approvals = DeployApprovals(db, channel, people, "https://portal.example", TEAM_TIME_ZONE)
     drafted = DraftedWorkflows(
         db,
@@ -608,6 +620,7 @@ async def lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Lab]:
         Channels(),
         editors,
         sandbox=sandbox,
+        tell=tell,
     )
     approvals.serve(drafted)
     deploys, trials, control = deploys_for(db, approvals, drafted, people)
@@ -631,6 +644,7 @@ async def lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Lab]:
             deploys=deploys,
             trials=trials,
             control=control,
+            tell=tell,
         )
     await drafted.settle()
 

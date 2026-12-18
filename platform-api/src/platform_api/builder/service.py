@@ -1173,8 +1173,8 @@ class Builder:
         now: datetime,
     ) -> list[UseCaseView]:
         """Each workflow with a next run, with the runs its schedule missed (`missed_runs`). A
-        held schedule starts no run, and a save that takes it over may make no new version, so
-        its count starts again at the save too."""
+        held schedule starts no run, and a save that takes it over, or its owner becoming an
+        Operator again, may make no new version, so its count starts again then too."""
         scheduled = {view.use_case_id for view in views if view.next_run_at is not None}
         if self._history is None or not scheduled:
             return views
@@ -1197,7 +1197,7 @@ class Builder:
                 row["document"],
                 row["n8n_workflow_id"],
                 self._zone,
-                on_since if saved is None else max(on_since, saved.saved_at),
+                on_since if saved is None else max(on_since, saved.runs_since),
                 now,
                 starts.get(UseCaseId(use_case_id), []),
             )

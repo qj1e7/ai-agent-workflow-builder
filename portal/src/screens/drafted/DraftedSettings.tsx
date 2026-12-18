@@ -8,7 +8,7 @@ import { IconAlert, IconCheck, IconPencil } from '../../ui/icons'
 import { Words } from '../explain/Report'
 import { APPROVES, approvesLine } from '../home/approves'
 import { askNumberOf, ASK_BAD, ASK_RECORDS_LABEL, EVERY_TIME, ONLY_ABOVE } from './askNumber'
-import { askRowsOf, defaultsOf, DEFAULTS_KEY, DEFAULTS_WORDS, FROM_YOUR_LINK, guessesOf, linksOf, PASTE_A_LINK, PLACE_WORDS, questionOf, typedPlaceholder, USE_LINK, waitingOf } from './drafted'
+import { askRowsOf, defaultsOf, DEFAULTS_KEY, DEFAULTS_WORDS, FROM_YOUR_LINK, guessesOf, linksOf, PASTE_A_LINK, PLACE_WORDS, questionOf, tellsOf, typedPlaceholder, USE_LINK, waitingOf } from './drafted'
 import styles from './Drafted.module.css'
 
 interface Picks {
@@ -119,21 +119,32 @@ function QuestionRow({ view, setting }: { view: DraftedWorkflowView; setting: Dr
   )
 }
 
-/** A setting the drafter guessed, shown as a guess with a way to change it. */
+/** A setting the drafter guessed, or a Tell's place however it was given, with where it came from and a way to change it. With nothing else to pick, the platform's reason stands where Change would. */
 function GuessRow({ view, setting }: { view: DraftedWorkflowView; setting: DraftSettingView }) {
   const [changing, setChanging] = useState(false)
+  const fixed = setting.choices.length === 0 && setting.typed === null && !setting.linkable && setting.waits !== null
   return (
     <li className={styles['part']}>
-      <span className={styles['icon']} role="img" aria-label="Guess">
-        <IconPencil aria-hidden="true" />
-      </span>
+      {setting.mark === 'guessed' ? (
+        <span className={styles['icon']} role="img" aria-label="Guess">
+          <IconPencil aria-hidden="true" />
+        </span>
+      ) : (
+        <span className={styles['icon']} role="img" aria-label="Filled in">
+          <IconCheck aria-hidden="true" />
+        </span>
+      )}
       <span className={styles['key']}>{setting.key}</span>
       <span className={styles['value']}>
         <span>
           <span className={styles['chip']}>{setting.value}</span> <span className={styles['note']}>{setting.said}.</span>{' '}
-          <button type="button" className={styles['linkButton']} aria-expanded={changing} aria-label={`Change ${setting.key}`} onClick={() => setChanging((was) => !was)}>
-            Change
-          </button>
+          {fixed ? (
+            <span className={styles['note']}>{setting.waits}</span>
+          ) : (
+            <button type="button" className={styles['linkButton']} aria-expanded={changing} aria-label={`Change ${setting.key}`} onClick={() => setChanging((was) => !was)}>
+              Change
+            </button>
+          )}
         </span>
         {changing ? <AnswerPicks view={view} setting={setting} onAnswered={() => setChanging(false)} /> : null}
       </span>
@@ -373,7 +384,8 @@ export function DraftedSettings({ view, ask }: { view: DraftedWorkflowView; ask:
   const links = linksOf(view)
   const waits = waitingOf(view)
   const asks = askRowsOf(view)
-  if (question === null && guesses.length === 0 && waits.length === 0 && defaults.length === 0 && links.length === 0 && asks.length === 0) return null
+  const tells = tellsOf(view)
+  if (question === null && guesses.length === 0 && waits.length === 0 && defaults.length === 0 && links.length === 0 && asks.length === 0 && tells.length === 0) return null
   return (
     <ul className={styles['parts']} aria-label="Settings">
       {question ? <QuestionRow key={question.id} view={view} setting={question} /> : null}
@@ -384,7 +396,7 @@ export function DraftedSettings({ view, ask }: { view: DraftedWorkflowView; ask:
       {links.map((setting) => (
         <LinkRow key={setting.id} view={view} setting={setting} />
       ))}
-      {guesses.map((setting) => (
+      {[...guesses, ...tells].map((setting) => (
         <GuessRow key={setting.id} view={view} setting={setting} />
       ))}
       {asks.map((setting) => (

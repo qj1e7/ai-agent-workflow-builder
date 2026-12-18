@@ -70,6 +70,13 @@ def _person(row: Mapping[str, Any]) -> Person:
     )
 
 
+def _operator_on_list(person: Person) -> bool:
+    """An Operator on the People list. Each time someone becomes one, by a role given or a return
+    to the list, `operator_since` keeps when: a schedule of theirs held until then starts its
+    count of missed runs there."""
+    return person.is_operator and person.removed_at is None
+
+
 def new_person_id() -> UserId:
     return UserId(new_id("per"))
 
@@ -114,7 +121,8 @@ class PeopleStore:
         await uow.conn.execute(
             "INSERT INTO orchestration.people (id, entra_oid, email, display, is_operator, "
             "is_approver, is_admin, added_by, added_at, bound_at, removed_at, n8n_access, "
-            "is_backup) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "is_backup, operator_since) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 person.id,
                 person.entra_oid,
@@ -129,6 +137,7 @@ class PeopleStore:
                 person.removed_at,
                 person.n8n_access,
                 person.is_backup,
+                uow.now if _operator_on_list(person) else None,
             ),
         )
 
@@ -136,7 +145,9 @@ class PeopleStore:
         await uow.conn.execute(
             "UPDATE orchestration.people SET email = %s, display = %s, is_operator = %s, "
             "is_approver = %s, is_admin = %s, added_by = %s, added_at = %s, entra_oid = %s, "
-            "bound_at = %s, removed_at = %s, n8n_access = %s, is_backup = %s WHERE id = %s",
+            "bound_at = %s, removed_at = %s, n8n_access = %s, is_backup = %s, "
+            "operator_since = CASE WHEN %s AND NOT (is_operator AND removed_at IS NULL) "
+            "THEN %s ELSE operator_since END WHERE id = %s",
             (
                 person.email,
                 person.display,
@@ -150,6 +161,8 @@ class PeopleStore:
                 person.removed_at,
                 person.n8n_access,
                 person.is_backup,
+                _operator_on_list(person),
+                uow.now,
                 person.id,
             ),
         )

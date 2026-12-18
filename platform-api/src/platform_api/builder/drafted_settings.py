@@ -4,8 +4,9 @@ Code, never a model, marks each setting, writes each question and reads each ans
 is filled when code found it in the person's words or the person chose or typed it, guessed when
 the drafter picked it and the person can change it, and needed while nobody has given it. The
 drafter writes the plan's settings. The builder adds the ones it never writes: who says yes on each
-run to a write through our blocks, the write key each of n8n's own blocks that writes needs, and
-above how many records an Ask an Approver step asks (`step_numbers`).
+run to a write through our blocks, the write key each of n8n's own blocks that writes needs, above
+how many records an Ask an Approver step asks (`step_numbers`), and where each Tell posts
+(`tell_places`).
 
 Five kinds are never guessed: the run time, the Jira project, a channel or an address a notice
 posts to, the Approvers and a write key. A place the class file names as where a notice posts,
@@ -43,7 +44,7 @@ from platform_api.orchestration import (
 )
 from platform_api.shared import UserId
 
-type Kind = SettingKind | Literal["approvers", "key", "ask_above"]
+type Kind = SettingKind | Literal["approvers", "key", "ask_above", "tell"]
 type How = Literal["words", "chose", "typed", "n8n", "default", "link"]
 type Mark = SettingMark
 
@@ -58,6 +59,24 @@ APPROVER_COUNTS: Final[Mapping[str, int]] = {ANY_APPROVER: 1, TWO_APPROVERS: 2}
 KEY_PREFIX: Final = "key:"
 ASK_ABOVE_PREFIX: Final = "ask_above:"
 """An Ask an Approver step's number of records, by the step's name (ADR 0070, section 5)."""
+TELL_PREFIX: Final = "tell:"
+"""Where a Tell posts, by the Tell's name."""
+type TellPlace = Literal["channel", "email", "both"]
+TELL_WORDS: Final[Mapping[TellPlace, str]] = {
+    "channel": "The team’s Teams channel",
+    "email": "The team’s email list",
+    "both": "Teams and the email list",
+}
+"""Each place our Tell posts to, as the card says it. The platform's settings fix the channel and
+the list, so a person picks only which."""
+NO_EMAILS: Final = (
+    "Teams is the only place it can post until an Admin adds the team’s emails to Tell posts, "
+    "under Teams posts in Settings."
+)
+NO_FLOW: Final = (
+    "Teams is the only place it can post until an Admin connects Tell posts to a flow and adds "
+    "the team’s emails there, under Teams posts in Settings."
+)
 EVERY_TIME_VALUE: Final = "every_time"
 EVERY_TIME_SAID: Final = "Every time"
 ONLY_ABOVE: Final = "Only above"
@@ -98,6 +117,7 @@ ORDER: Final[Mapping[Kind, int]] = {
     "key": 3,
     "approvers": 4,
     "ask_above": 5,
+    "tell": 1,
 }
 """What the workflow can't start without first, then where it reads, writes and posts, then the
 keys, then the Approvers, then above how many records a step asks."""
@@ -119,6 +139,7 @@ UNREAD: Final[Mapping[Kind, str]] = {
     "approvers": "Pick one of the choices.",
     "key": KEYS_LATER,
     "ask_above": USE_A_WHOLE_NUMBER,
+    "tell": "Pick one of the choices.",
 }
 NOT_A_CHOICE: Final = "Pick one of the choices."
 PICK_THE_DAY: Final = "Pick how often it runs first."
@@ -177,6 +198,12 @@ class SettingNow:
     cant_run: str | None = None
     """For a plan's setting: a block it fills that can't run on this platform, when each one does,
     so the setting isn't asked (`held_where_it_cant_run`)."""
+    places: tuple[TellPlace, ...] = ()
+    """For where a Tell posts: the places the team's Tell flow posts to now, which its question
+    offers."""
+    tell_flow: bool = False
+    """For where a Tell posts: Tell posts has a flow, so only the team's emails are missing for
+    email."""
 
 
 @dataclass(frozen=True)
@@ -353,6 +380,8 @@ def shown(setting: SettingNow) -> str | None:
         return setting.value if reading is None else schedule_words(*reading)
     if setting.kind == "ask_above":
         return ask_above_words(setting.value)
+    if setting.kind == "tell":
+        return TELL_WORDS.get(cast(TellPlace, setting.value), setting.value)
     return setting.value
 
 
@@ -436,6 +465,13 @@ def _asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None) -> 
             every = Choice(EVERY_TIME_VALUE, EVERY_TIME_SAID)
             offered = (Choice(str(n), ask_above_words(str(n))) for n in setting.offers)
             return Asking("Approval step", words, (every, *offered), ANOTHER_NUMBER, None)
+        case "tell":
+            words = f"Where should “{setting.block}” post?"
+            if all(place == setting.value for place in setting.places):
+                missing = NO_EMAILS if setting.tell_flow else NO_FLOW
+                return Asking("Posts to", words, (), None, missing)
+            choices = tuple(Choice(p, TELL_WORDS[p]) for p in setting.places)
+            return Asking("Posts to", words, choices, None, None)
 
 
 def _pick(
@@ -533,7 +569,7 @@ def passes(kind: Kind, typed: str, facts: DrafterFacts) -> str | None:
         case "ask_above":
             number = typed_number(typed)
             return None if number is None else str(number)
-        case "approvers" | "key":
+        case "approvers" | "key" | "tell":
             return None
 
 

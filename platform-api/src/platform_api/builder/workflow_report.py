@@ -87,6 +87,8 @@ class TellReach:
 
     flow: bool = False
     in_practice: bool = False
+    email: bool = False
+    """The flow has the team's email list, so a Tell can email the team too."""
 
     async def now(self) -> TellReach:
         return self

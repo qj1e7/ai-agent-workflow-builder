@@ -385,6 +385,55 @@ async def test_a_held_schedule_misses_no_run_once_taken_over_with_the_same_times
     assert view["missed_runs"]["count"] == 1, "Mon 16 Nov, after Alice took it over"
 
 
+CAROL_BACK = {
+    "email": "carol@example.test",
+    "display": "Carol",
+    "operator": True,
+    "approver": False,
+}
+HOLDS: dict[str, tuple[str, str, tuple[Any, ...], tuple[Any, ...]]] = {
+    "the Operator role": (
+        "Alice",
+        "bob",
+        ("PUT", "/api/v1/people/alice/operator", {"operator": False}),
+        ("PUT", "/api/v1/people/alice/operator", {"operator": True}),
+    ),
+    "the People list": (
+        "Carol",
+        "alice",
+        ("DELETE", "/api/v1/people/carol"),
+        ("POST", "/api/v1/people", CAROL_BACK),
+    ),
+}
+
+
+@pytest.mark.parametrize("left", list(HOLDS))
+async def test_a_hold_its_owner_ends_misses_no_run_that_fell_while_it_was_held(
+    ran: N8nLab, left: str
+):
+    """The owner's schedule is held while they have left `left`, and starts no run. Once they are
+    back, the runs it held aren't missed runs, so n8n isn't blamed for them (review of #624)."""
+    own = ran
+    owner, admin, leaves, comes_back = HOLDS[left]
+    use_case_id, _ = await made(own, on=True)
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    monday = {"day": "monday", "at": "09:00", "expected_version": 1}
+    assert (await own.lab.call(owner.lower(), "PUT", path, monday)).status_code == 200
+    gone = await own.lab.call(admin, *leaves)
+    assert gone.status_code in (200, 204), gone.text
+    own.lab.h.advance(timedelta(days=7))
+
+    back = await own.lab.call(admin, *comes_back)
+
+    assert back.status_code in (200, 201), back.text
+    view = (await own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    assert (view["schedule"]["held"], view["schedule"]["owner_name"]) == (None, owner)
+    assert view["missed_runs"] is None, "Mon 9 Nov fell while it was held"
+    own.lab.h.advance(timedelta(days=7))
+    view = (await own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    assert view["missed_runs"]["count"] == 1, "Mon 16 Nov, after its owner came back"
+
+
 async def test_a_run_carries_its_workflow_and_where_its_trigger_listens(own: N8nLab):
     use_case_id, workflow_id = await made(own, on=True)
     spec = await own.lab.builder.run_spec_for(UseCaseId(use_case_id))

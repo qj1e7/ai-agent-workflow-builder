@@ -106,6 +106,45 @@ describe('the question a draft asks', () => {
   })
 })
 
+describe('where a Tell posts', () => {
+  const where = (change: Partial<DraftSettingView>): DraftedWorkflowView => ({
+    ...READY,
+    settings: [
+      ...READY.settings,
+      { ...READY.settings[0]!, id: 'tell:Tell me', kind: 'tell', key: 'Posts to', label: [{ text: 'Where it posts ', quoted: false }, { text: 'Tell me', quoted: true }], value: 'The team’s Teams channel', mark: 'guessed', said: 'I guessed', question: 'Where should “Tell me” post?', choices: [], typed: null, waits: null, how: null, name: null, linkable: false, ...change },
+    ],
+  })
+
+  it('shows the Planner’s pick as a guess, with Change opening only the places it can post to', () => {
+    const choices = [
+      { value: 'channel', label: 'The team’s Teams channel' },
+      { value: 'email', label: 'The team’s email list' },
+    ]
+    const view = where({ choices })
+    expect(text(card(view))).toContain('Posts to The team’s Teams channel I guessed. Change')
+    const setting = view.settings.find((one) => one.kind === 'tell')!
+    expect(buttons(within(<AnswerPicks view={view} setting={setting} />))).toEqual(['The team’s Teams channel', 'The team’s email list'])
+  })
+
+  it('keeps the row, with Change, once the place came from the person’s words or their choice', () => {
+    const choices = [
+      { value: 'channel', label: 'The team’s Teams channel' },
+      { value: 'email', label: 'The team’s email list' },
+    ]
+    const html = card(where({ choices, mark: 'filled', how: 'words', said: 'From Alice’s words' }))
+    expect(text(html)).toContain('Posts to The team’s Teams channel From Alice’s words. Change')
+    expect(html).toContain('aria-label="Change Posts to"')
+    expect(html.match(/>Posts to</g), 'one row, not a second as a guess').toHaveLength(1)
+  })
+
+  it('says why there is nothing else to pick, in place of a Change that would open nothing', () => {
+    const waits = 'Teams is the only place it can post until an Admin adds the team’s emails to Tell posts, under Teams posts in Settings.'
+    const html = card(where({ waits }))
+    expect(text(html)).toContain(`Posts to The team’s Teams channel I guessed. ${waits}`)
+    expect(html).not.toContain('aria-label="Change Posts to"')
+  })
+})
+
 describe('team defaults and a pasted link', () => {
   it('gathers every default into one Defaults row, one chip each, and keeps the other guesses apart', () => {
     const html = card(DEFAULTS)
