@@ -70,7 +70,7 @@ test('AI-USAGE-not-counted: with no Langfuse, an Admin reads that nothing is cou
     await openSettings(page, 'model')
     await expect(page.getByRole('heading', { level: 2, name: 'Team defaults' })).toBeVisible()
     if (sees) {
-      await expect(section(page)).toContainText('nothing counts them here, because Langfuse, which records them, isn’t set up.')
+      await expect(section(page)).toContainText('AI calls aren’t counted here, because Langfuse, which records them, isn’t set up.')
       await expect(section(page).getByRole('table')).toHaveCount(0)
     } else {
       await expect(section(page)).toHaveCount(0)

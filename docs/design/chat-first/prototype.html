@@ -5897,7 +5897,7 @@ const USE_NOT = ['AI blocks n8n runs itself', 'Prompt experiments the team runs 
 function usageHTML() {
   if (!canEdit()) return '';
   const head = `<h4 class="sec-title">${nw('AI usage')}</h4>`;
-  if (USE === 'off') return `<section class="use">${head}<p>${nw('The platform still makes AI calls, but nothing counts them here, because Langfuse, which records them, isn’t set up. The team that runs the platform can set it up.')}</p></section>`;
+  if (USE === 'off') return `<section class="use">${head}<p>${nw('AI calls aren’t counted here, because Langfuse, which records them, isn’t set up.')}</p></section>`;
   const bar = `<div class="use-bar"><p class="muted">${nw('What AI calls cost each month, in US dollars. Costs are estimates from list prices, not the bill.')}</p><label class="field">Month<select data-usemonth>${Object.entries(USE_MONTHS).map(([k, v]) => `<option value="${k}"${k === USEM ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>`;
   if (USE === 'quiet') return `<section class="use">${head}${bar}<p class="s bad" role="alert">${nw('The platform couldn’t read the AI calls just now, because Langfuse, which records them, didn’t answer.')}</p><p><button class="btn sm" type="button" data-useagain>Try again</button></p></section>`;
   const cost = (r) => `${r.cost ? `US$${r.cost}` : ''}${r.miss ? `<span class="s">${nw(`Cost not known for ${r.miss} calls`)}</span>` : ''}`;

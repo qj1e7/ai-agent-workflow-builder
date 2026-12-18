@@ -947,8 +947,9 @@ class Home:
         connections = await self._connections.needing_attention() if admin else []
         addresses = await self._addresses.needing_attention() if operator else []
         replied = await self._requests.replied(viewer)
-        # Workflows shows drafted rows to an Operator only (I12).
-        drafted = 0 if self._drafted is None else await self._drafted(viewer)
+        # Workflows lists drafted rows for an Operator or an Approver only (I12, walk Z1 W3).
+        drafting = operator or Role.APPROVER in viewer.roles
+        drafted = await self._drafted(viewer) if drafting and self._drafted is not None else 0
         return HomeOut(
             approvals=needs.approvals,
             approvals_total=needs.approvals_total,
