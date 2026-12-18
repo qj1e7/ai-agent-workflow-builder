@@ -85,7 +85,7 @@ export function Leftovers({ reply, ask, typed }: { reply: PlannerReply; ask?: (t
   if (reply.answer === 'draft_started') {
     if (drafted.isPending) return null
     if (drafted.data && (drafted.data.state !== 'drafting' || drafted.data.revision > 1)) {
-      return <p className={styles['check']}>{leftOutWords({ agents: [], left_out: parts.map((part) => part.text), instruction: typed ?? '' })}</p>
+      return <p className={styles['check']}>{leftOutWords({ state: 'draft', agents: [], left_out: parts.map((part) => part.text), instruction: typed ?? '' })}</p>
     }
   }
   const team = reply.answer === 'draft_started' && typed !== undefined ? askTheTeamOfCant(typed) : null

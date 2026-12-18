@@ -143,6 +143,13 @@ describe('the Workflows list', () => {
     expect(rowText(html, 'uc_bugs')).toContain('Runs Daily 8:00 Last run Stopped today 10:14')
   })
 
+  it('says under its last run how many runs its schedule missed, as its page does', () => {
+    const missed = { count: 2, first_at: '2026-11-02T00:00:41Z', last_at: '2026-11-03T00:00:41Z' }
+    const html = render({ useCases: [{ ...BUGS, schedule: { day: 'every_day', at: '08:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null }, last_run: lr({ at: '2026-11-01T00:00:05Z' }), missed_runs: missed }] })
+    expect(rowText(html, 'uc_bugs')).toMatch(/Last run .* Missed 2 runs Next run/)
+    expect(rowText(render({ useCases: [BUGS] }), 'uc_bugs')).not.toContain('Missed')
+  })
+
   it('says why a run n8n would not start stopped, and when it last stopped, as the run and Needs you do', () => {
     const noStart = { at: '2026-11-04T04:06:57Z', what_happened: "The workflow has no Start from the Portal block, so the Portal couldn’t start it." }
     const html = render({ useCases: [{ ...BUGS, schedule: { day: 'every_day', at: '03:05', time_zone: 'Asia/Singapore', owner_name: null, held: null }, last_run: lr({ state: 'failed', at: '2026-11-02T06:53:05Z', reason: 'DispatchFailed', stop: noStart }) }] })

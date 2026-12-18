@@ -26,18 +26,18 @@ const REFUSED = 'It can’t go live again as it is. Change it through a sandbox 
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
 
-function draw(again: DeployAgainView): string {
+function draw(again: DeployAgainView, useCase: UseCaseView = MOVED): string {
   const session = createDevSession(null)
   const scope = session.cacheScope()
   const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   client.setQueryData(['me', scope], ALICE)
-  client.setQueryData(keys.useCase(scope, MOVED.use_case_id), MOVED)
-  client.setQueryData(deployAgainKey(scope, MOVED.use_case_id), again)
+  client.setQueryData(keys.useCase(scope, useCase.use_case_id), useCase)
+  client.setQueryData(deployAgainKey(scope, useCase.use_case_id), again)
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
         <MemoryRouter>
-          <WorkflowPanel id={MOVED.use_case_id} now={NOW} />
+          <WorkflowPanel id={useCase.use_case_id} now={NOW} />
         </MemoryRouter>
       </ApiProvider>
     </QueryClientProvider>,
@@ -56,5 +56,12 @@ describe('a workflow turned off because a system it uses moved, in the side pane
     const words = text(draw({ ...READY, can_deploy: false, why_not_deploy: REFUSED }))
     expect(words).toContain(`Jira’s address or account changed. ${REFUSED}`)
     expect(words).not.toContain('Deploy to live again')
+  })
+})
+
+describe('a live workflow in the side panel', () => {
+  it('says each time its schedule started no run, as its page does', () => {
+    const live = { ...(agentUseCase as UseCaseView), state: 'on', next_run_at: '2026-12-07T01:00:00Z', schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Carol', held: null }, missed_runs: { count: 1, first_at: '2026-11-30T01:00:41Z', last_at: '2026-11-30T01:00:41Z' } } as UseCaseView
+    expect(text(draw(READY, live))).toContain('Didn’t run Mon 30 Nov, 9:00. n8n may have been down.')
   })
 })
