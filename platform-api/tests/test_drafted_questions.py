@@ -598,7 +598,10 @@ async def test_where_a_tell_posts_is_a_guess_changed_only_to_a_place_the_tell_fl
 @pytest.mark.parametrize(
     ("words", "where"),
     [
-        ("Every Monday at 9am, post new langchain-ai/langgraph releases in Teams", "channel"),
+        (
+            "Every Monday at 9am, read new langchain-ai/langgraph releases and post them in Teams",
+            "channel",
+        ),
         ("Every Monday at 9am, email me new langchain-ai/langgraph releases", "email"),
     ],
 )
