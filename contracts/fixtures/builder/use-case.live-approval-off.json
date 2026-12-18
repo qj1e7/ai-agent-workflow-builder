@@ -187,5 +187,7 @@
   },
   "keys_renewed": [],
   "not_deployed": null,
-  "deploy_waiting": false
+  "deploy_waiting": false,
+  "in_short": [],
+  "missed_runs": null
 }

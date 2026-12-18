@@ -3,6 +3,7 @@
 All three read `UseCaseView.last_run`, so one run is never described two ways."""
 
 from collections.abc import Collection, Mapping, Sequence
+from datetime import datetime
 from typing import Protocol
 
 from platform_api.builder.models import LastRunView, RunStopView
@@ -14,6 +15,12 @@ class RunHistory(Protocol):
     async def newest_runs(
         self, use_case_ids: Sequence[UseCaseId], viewer: Principal | None = None
     ) -> dict[UseCaseId, RunGist]: ...
+
+    async def scheduled_starts(
+        self, use_case_ids: Sequence[UseCaseId], since: datetime
+    ) -> Mapping[UseCaseId, Sequence[datetime]]:
+        """When each run a schedule started of these workflows began, since `since`."""
+        ...
 
     async def needing_you(
         self, viewer: Principal, off: Collection[UseCaseId]

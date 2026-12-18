@@ -411,6 +411,24 @@ class RenamingView(WireModel):
     )
 
 
+class Segment(WireModel):
+    text: str
+    quoted: bool = Field(
+        description="A string from the plan or the document, such as a block's name or a "
+        "notice's words. Show it in quotes, apart from code's own words."
+    )
+
+
+class MissedRunsView(WireModel):
+    count: int = Field(
+        description="How many times its schedule should have started a run and none started, "
+        "since it was last turned on and within the last week. A run up to 15 minutes late "
+        "counts, and a time less than 15 minutes ago isn't missed yet."
+    )
+    first_at: AwareDatetime = Field(description="The first of those times.")
+    last_at: AwareDatetime = Field(description="The last of those times.")
+
+
 class UseCaseView(WireModel):
     use_case_id: str
     version: int
@@ -615,6 +633,20 @@ class UseCaseView(WireModel):
         default=False,
         description="For a draft, its Deploy to live waits for an Approver's decision, so it "
         "reads Waiting for approval, as a drafted workflow's card does. False otherwise.",
+    )
+    in_short: list[Segment] = Field(
+        default_factory=list[Segment],
+        description="Its version in use in one or two sentences in code's own words, built from "
+        "its own blocks as a drafted workflow's card says it: when it runs, what it reads, what "
+        "it changes or posts. Never a model's words. Empty for one on the shared n8n workflow, "
+        "and in a read made to work something else out.",
+    )
+    missed_runs: MissedRunsView | None = Field(
+        default=None,
+        description="While it is on with a next run: the times in the last week, since it was "
+        "last turned on, that its schedule should have started a run and none started, as when "
+        "n8n was down. Nothing runs late on its own. Null when there are none, and in a read "
+        "made to work something else out.",
     )
 
 
