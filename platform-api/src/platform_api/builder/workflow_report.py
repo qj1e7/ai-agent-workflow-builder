@@ -298,6 +298,15 @@ class WorkflowReport:
         return tuple(f for f in self.flags if not isinstance(f.clears, Note))
 
     @property
+    def cant_run(self) -> frozenset[str]:
+        """The blocks it stops for good: nobody can clear them in the app."""
+        return frozenset(
+            f.block.text
+            for f in self.flags
+            if f.block is not None and isinstance(f.clears, CantRun)
+        )
+
+    @property
     def risky(self) -> int:
         """How many things look risky: the risk notes, and one more while a system it posts to
         isn't connected. Every screen counts it from here (principle 7)."""
@@ -1042,6 +1051,14 @@ def _before(flow: Flow, name: str) -> set[str]:
     return seen
 
 
+NOTICE_WORDS: Final[Mapping[bool, tuple[str, str, str, str]]] = {
+    False: ("post", " in {} ", " in {}", " in {}, in a place the run’s data picks"),
+    True: ("email", " from {} to ", " from {}", " from {}, to an address the run’s data picks"),
+}
+"""A notice's verb and where it goes: a post is in its system, an email is sent from its system
+to an address, never posted (walk 18 Dec, polish 9). Keyed by `Use.emails`."""
+
+
 def _n8n_touches(flow: Flow, name: str, told: bool, then: str) -> list[Touch]:
     """What one of n8n's blocks for a system reads or posts, as its class row says, with `then`
     for how a notice's line ends (`_then`)."""
@@ -1060,15 +1077,16 @@ def _n8n_touches(flow: Flow, name: str, told: bool, then: str) -> list[Touch]:
     if on == "read":
         count = _count(block.parameters)
         return [Touch("reads", system, at, quoted, _reads(named, at, count), key, count)]
+    verb, placed, asked, picked = NOTICE_WORDS[use.emails]
     where: Words = (
-        (f" in {named} ", at)
+        (placed.format(named), at)
         if at is not None
-        else (f" in {named}",)
+        else (asked.format(named),)
         if _asked(block, use)
-        else (f" in {named}, in a place the run’s data picks",)
+        else (picked.format(named),)
     )
     said = _said(flow, name, [_at(block.parameters, path) for path in use.text])
-    does = "would post " if then in (HELD, HELD_FOR_A_KEY) else "posts "
+    does = f"would {verb} " if then in (HELD, HELD_FOR_A_KEY) else f"{verb}s "
     return [Touch("posts", system, at, quoted, (does, *said, *where, then), key)]
 
 

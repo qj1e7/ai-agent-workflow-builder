@@ -108,6 +108,7 @@ from platform_api.builder.drafted_settings import (
     ask_above_words,
     asking,
     counted,
+    held_where_it_cant_run,
     never_guessed,
     next_question,
     read_answer,
@@ -2826,7 +2827,7 @@ class DraftedWorkflows:
                 kept_zone=kept_zone,
             ),
         )
-        return report, settings, names
+        return report, held_where_it_cant_run(settings, report.cant_run), names
 
     async def _facts_for(self) -> DrafterFacts:
         options = await self._options()
