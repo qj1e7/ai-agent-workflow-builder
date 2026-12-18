@@ -12,7 +12,7 @@ import pytest
 
 from platform_api.builder.deploys import Deploys, repositories_moved
 from platform_api.builder.home import RepositoryMovedItem, moved_items
-from platform_api.builder.models import RepositoryMoveView, UseCaseView
+from platform_api.builder.models import RenamingView, RepositoryMoveView, UseCaseView
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.orchestration import (
     GitHubRepositoryIds,
@@ -260,8 +260,11 @@ async def test_the_move_waits_until_the_ids_are_recorded_then_a_move_is_told(lab
             renaming=None,
         )
     ], "so does an Operator's Needs you, with Use new-owner/new-name"
-    waiting = page.model_copy(update={"renaming": "chg_01"})
-    assert [i.renaming for i in moved_items([waiting], operator=True)] == ["chg_01"], (
+    on_its_way = RenamingView(
+        change_id="chg_01", renames=[move], stage="waiting", moved_again=False
+    )
+    waiting = page.model_copy(update={"renaming": on_its_way})
+    assert [i.renaming for i in moved_items([waiting], operator=True)] == [on_its_way], (
         "while its new version waits for Deploy to live, the row says so"
     )
     assert moved_items([page], operator=False) == [], "an Approver can't change it"

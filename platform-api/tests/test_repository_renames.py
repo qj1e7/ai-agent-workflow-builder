@@ -10,14 +10,20 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from platform_api.builder.deploys import Passed
-from platform_api.builder.repository_renames import CHANGE_OPEN_FIRST, NOTHING_MOVED
-from platform_api.orchestration import Verdict
+from platform_api.builder.repository_renames import (
+    CHANGE_OPEN_FIRST,
+    NOTHING_MOVED,
+    moved_again,
+    renamed,
+)
+from platform_api.orchestration import RepositoryPin, Verdict
 from platform_api.shared import ApprovalId, Digest
 from tests.conftest import PostgresUrls
 from tests.support import BOB
 from tests.test_builder_lifecycle import VALUES
 from tests.test_changes import ChangeLab, c, lab, v
 from tests.test_n8n_lifecycle import version_row
+from tests.test_repository_pins import Ids
 
 pytestmark = pytest.mark.anyio
 
@@ -75,7 +81,13 @@ async def test_use_the_new_name_makes_a_version_that_differs_only_in_the_name(
     assert change["editor_url"] is None, "it needs no sandbox copy"
     assert change["changes"][0] == f"Reads {NEW}, the new name of {REPO.casefold()} on GitHub."
     assert (await rename(c, use_case_id)).json()["change_id"] == change["change_id"]
-    assert (await use_case(c, use_case_id))["renaming"] == change["change_id"]
+    names = [{"repository": REPO.casefold(), "moved_to": NEW}]
+    assert (await use_case(c, use_case_id))["renaming"] == {
+        "change_id": change["change_id"],
+        "renames": names,
+        "stage": "to_deploy",
+        "moved_again": False,
+    }
 
     in_use = (await version_row(c.v.own, use_case_id, 1))["document"]
     with psycopg.connect(postgres.owner) as conn:
@@ -92,6 +104,7 @@ async def test_use_the_new_name_makes_a_version_that_differs_only_in_the_name(
 
     sent = await c.deploy(change)
     assert sent["state"] == "sent", "Deploy to live asks an Approver, as for any change"
+    assert (await use_case(c, use_case_id))["renaming"]["stage"] == "waiting"
     approval = ApprovalId((await c.deploy_of(change["change_id"])).approval_id)
     state = await c.approvals.get(approval)
     assert state is not None
@@ -141,3 +154,85 @@ async def test_opened_in_n8n_it_is_a_change_like_any_other(c: ChangeLab, postgre
     opened = await c.open(use_case_id)
 
     assert (opened["change_id"], opened["renames"]) == (first["change_id"], [])
+
+
+async def approve(c: ChangeLab, change_id: str) -> None:
+    approval = ApprovalId((await c.deploy_of(change_id)).approval_id)
+    state = await c.approvals.get(approval)
+    assert state is not None
+    decided = await c.approvals.decide(
+        approval, BOB, Verdict.APPROVE, Digest(state.request.digest), None
+    )
+    assert getattr(decided, "status", None) is not None, decided
+    c.trials.answer = Passed()
+    await c.work()
+
+
+async def test_a_name_that_moved_again_is_refused_before_anyone_approves_it(
+    c: ChangeLab, postgres: PostgresUrls
+):
+    """The review of #622: a rename made for langgraph-next is never sent once the record says
+    the repository moved on, since someone else may hold langgraph-next now."""
+    use_case_id, _ = await c.live()
+    moved(postgres, use_case_id)
+    change = (await rename(c, use_case_id)).json()
+    moved(postgres, use_case_id, to="someone/else")
+    words = moved_again(REPO.casefold())
+    page = await use_case(c, use_case_id)
+    assert page["renaming"]["moved_again"] is True, "the row says it, from the change's own names"
+    assert page["renaming"]["renames"] == [{"repository": REPO.casefold(), "moved_to": NEW}]
+
+    again = await rename(c, use_case_id)
+    assert (again.status_code, again.json()["detail"]) == (409, words)
+    pressed = await c.press(change)
+    assert (pressed.status_code, pressed.json()["detail"]) == (409, words)
+    assert (await c.change(change["change_id"]))["state"] != "sent"
+
+
+async def test_the_new_name_must_lead_to_the_repository_approved_or_nothing_is_read(
+    c: ChangeLab, postgres: PostgresUrls
+):
+    """At the press the worker pins the id the new name leads to. One that isn't the id approved
+    for the old name is pinned as no repository, so a run reads nothing from it."""
+    use_case_id, _ = await c.live()
+    moved(postgres, use_case_id)
+    change = (await rename(c, use_case_id)).json()
+    ids = Ids(now={NEW: RepositoryPin(4242)})
+    c.deploys._repository_ids = ids  # pyright: ignore[reportPrivateUsage]
+
+    await c.deploy(change)
+    await approve(c, change["change_id"])
+
+    deploy = await c.deploy_of(change["change_id"])
+    assert deploy.repositories == {NEW: RepositoryPin(None)}, "someone else's repository"
+
+
+async def test_the_new_name_that_leads_to_the_approved_repository_is_pinned_to_it(
+    c: ChangeLab, postgres: PostgresUrls
+):
+    use_case_id, _ = await c.live()
+    moved(postgres, use_case_id)
+    change = (await rename(c, use_case_id)).json()
+    c.deploys._repository_ids = Ids(now={NEW: RepositoryPin(677277)})  # pyright: ignore[reportPrivateUsage]
+
+    await c.deploy(change)
+    await approve(c, change["change_id"])
+
+    assert (await c.deploy_of(change["change_id"])).repositories == {NEW: RepositoryPin(677277)}
+
+
+def test_only_a_block_that_reads_the_repository_gets_the_new_name():
+    """The review of #622: a write's text that happens to be the name stays as it was."""
+    document = {
+        "nodes": [
+            {"name": "Read", "parameters": {"place": "facebook/react"}},
+            {"name": "Ticket", "parameters": {"summary": "facebook/react"}},
+        ]
+    }
+
+    after = renamed(document, {"facebook/react": "react/react"}, frozenset({"Read"}))
+
+    assert [n["parameters"] for n in after["nodes"]] == [
+        {"place": "react/react"},
+        {"summary": "facebook/react"},
+    ]

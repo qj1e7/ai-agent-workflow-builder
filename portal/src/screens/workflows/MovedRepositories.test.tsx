@@ -43,7 +43,7 @@ describe('a repository that moved, on its workflow’s page (ADR 0065, amended 1
   })
 
   it('while the new version waits, says so with no button, since Deploy to live is on the change above', () => {
-    const html = render({ ...MOVED, renaming: 'chg_01' }, true)
+    const html = render({ ...MOVED, renaming: { change_id: 'chg_01', renames: MOVED.repository_moves ?? [], stage: 'to_deploy', moved_again: false } }, true)
     expect(text(html)).toBe('facebook/react moved to react/react. It still reads the same repository. A new version that reads react/react waits for Deploy to live.')
     expect(buttons(html)).toEqual([])
   })

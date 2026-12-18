@@ -11,7 +11,7 @@ import againChangedInN8n from '../../../../contracts/fixtures/builder/deploy-aga
 import { ApiProvider } from '../../api/context'
 import { deployAgainKey } from '../../api/draftedQueries'
 import { createDevSession } from '../../api/session'
-import type { DeployAgainView, HomeOut, StoppedItem } from '../../api/types'
+import type { DeployAgainView, HomeOut, RenamingView, StoppedItem } from '../../api/types'
 import { needsOf, type Need } from './home'
 import { DraftRow, NeedItem, WaitingRow, type Motion } from './HomeItem'
 
@@ -130,7 +130,7 @@ describe('a workflow whose GitHub repository moved (ADR 0065, amended 18 Dec 202
     moves: [{ repository: 'facebook/react', moved_to: 'react/react' }],
     renaming: null,
   }
-  const rowOf = (renaming: string | null) => needsOf({ ...ALICE, stopped: [], stopped_total: 0, repositories_moved: [{ ...item, renaming }] }).shown.find((n) => n.kind === 'moved') as Need
+  const rowOf = (renaming: RenamingView | null) => needsOf({ ...ALICE, stopped: [], stopped_total: 0, repositories_moved: [{ ...item, renaming }] }).shown.find((n) => n.kind === 'moved') as Need
 
   it('offers Use react/react as its one button, and says what it makes', () => {
     const html = render(<NeedItem need={rowOf(null)} card now={NOW} motion={STILL} />)
@@ -139,7 +139,7 @@ describe('a workflow whose GitHub repository moved (ADR 0065, amended 18 Dec 202
   })
 
   it('while that version waits, opens the workflow instead, and never offers the button again', () => {
-    const html = render(<NeedItem need={rowOf('chg_01')} card now={NOW} motion={STILL} />)
+    const html = render(<NeedItem need={rowOf({ change_id: 'chg_01', renames: item.moves, stage: 'to_deploy', moved_again: false })} card now={NOW} motion={STILL} />)
     expect(controls(html).map((c) => [c.tag, c.name])).toEqual([['a', 'Open the workflow']])
     expect(text(html)).toContain('A new version that reads react/react waits for Deploy to live.')
   })
