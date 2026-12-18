@@ -220,7 +220,7 @@ CAPABILITIES: Final = (
         "look past the 50 newest tickets",
         "A search stops there.",
     ),
-    _ready("summarise", "Sum up what I find", "none", None, None, [], needs_model=True, focus=True),
+    _ready("summarise", "Sum up the results", "none", None, None, [], needs_model=True, focus=True),
     _ready(
         "github.releases",
         "Check software for new releases on GitHub",
@@ -466,9 +466,10 @@ CAPABILITIES: Final = (
         "notify",
         "Outlook",
         None,
-        "add n8n’s Outlook block for you",
-        "n8n rewrites an Outlook app key each time it gets a token, so the platform can’t check "
-        "the key stays the one it made. It has no Outlook key.",
+        "send email through Outlook, which can’t be added on this platform",
+        "The team keeps Microsoft to Teams, so the platform has no Outlook key and can’t add one.",
+        state="unsupported",
+        instead="A draft can post in your team’s Teams channel instead.",
     ),
     _not_yet(
         "gmail.send",
@@ -1533,6 +1534,7 @@ DELETES: Final = words("delete purge erase wipe destroy trash")
 UNSUPPORTED_WORDS: Final = {
     "slack.send": (words("slack sms text texts"), False),
     "jira.delete": (DELETES, True),
+    "outlook.send": (words("outlook"), False),
     "jira.change_tickets": (
         words(
             "close resolve cancel reopen remove edit move transition rename assign reassign "
@@ -1546,10 +1548,22 @@ part's first word counts (an action word, as "close"). A part named by them is s
 platform won't do, so the refusal does not say "yet"."""
 
 
-def _is_unsupported(what: str) -> bool:
+SENDS_ONLY: Final = frozenset({"outlook.send"})
+"""Entries that answer only a part that does something: sending through Outlook can't be added,
+but reading Outlook, as "what is on my Outlook calendar", is a not-yet with its own words."""
+
+
+def _answers(id: str, kind: RowKind) -> bool:
+    """Whether the registry entry answers a part of this kind."""
+    return kind == "do" or id not in SENDS_ONLY
+
+
+def _is_unsupported(kind: RowKind, what: str) -> bool:
     row = _tokens(what)
     for id, (named, first_only) in UNSUPPORTED_WORDS.items():
         if next(c for c in CAPABILITIES if c.id == id).state != "unsupported":
+            continue
+        if not _answers(id, kind):
             continue
         if any(
             w.low.removesuffix("'s").removesuffix("’s") in named or w.system in named
@@ -1578,14 +1592,16 @@ SAID_FOR: Final[dict[str, tuple[str, dict[str, str | None]]]] = {
     "Teams": ("teams.post", {"cant": "post in Teams channels"}),
     "email": ("teams.post", {"cant": "send email", "instead": None}),
     "Confluence": ("confluence.change", {}),
+    "Outlook": ("outlook.send", {}),
 }
 """The registry entry whose one-line can't stands for a part that sends to or changes the system
 it names, by that system's plain name, with the words for that system when the entry covers two.
 A can't carries an instead only when it answers the ask: email has none, since neither run
-results in the chat nor approval notices in Teams stand in for an email (walk 5, minor 14)."""
+results in the chat nor approval notices in Teams stand in for an email (walk 5, minor 14). Outlook
+offers the Teams channel a draft posts in, as the team lead chose (18 Dec 2026)."""
 
 
-def cant_entry(text: str, system: str | None) -> CapabilitySpec | None:
+def cant_entry(kind: RowKind, text: str, system: str | None) -> CapabilitySpec | None:
     """The registry entry with words of its own that a can't part asks for: a post or a send to
     Teams or email, a change in Confluence, or a delete of Jira tickets. A part that names only
     the place, as "Teams", sends there. None for anything else, as reading Teams or deleting a
@@ -1602,14 +1618,16 @@ def cant_entry(text: str, system: str | None) -> CapabilitySpec | None:
     if named is None or (verb is not None and verb not in WRITES):
         return None
     named_id, words_for_it = named
+    if not _answers(named_id, kind):
+        return None
     entry = next(c for c in CAPABILITIES if c.id == named_id)
     return entry.model_copy(update=words_for_it)
 
 
-def drafter_does(text: str, system: str | None) -> bool:
+def drafter_does(kind: RowKind, text: str, system: str | None) -> bool:
     """Whether a draft does a can't part with our own blocks, by its registry entry: a post in
     Teams or an email, which the Tell block makes (ADR 0057)."""
-    entry = cant_entry(text, system)
+    entry = cant_entry(kind, text, system)
     return entry is not None and entry.drafter_does
 
 
@@ -1650,10 +1668,10 @@ def _an_order(what: str, reader: _Reader) -> bool:
     )
 
 
-def _cant_sentence(what: str, reader: _Reader) -> str:
+def _cant_sentence(kind: RowKind, what: str, reader: _Reader) -> str:
     """The can't in the Planner's own voice. The card shows the person's words beside it, so
     words that don't read as an order are said as "this"."""
-    yet = "" if _is_unsupported(what) else " yet"
+    yet = "" if _is_unsupported(kind, what) else " yet"
     said = what if _an_order(what, reader) else "do this"
     return f"I can’t {said}{yet}. {reader.can()}"
 
@@ -1698,7 +1716,7 @@ def why_not(kind: RowKind, text: str, abilities: tuple[Ability, ...] = ABILITIES
         _past_the_newest(text) if kind in ("look_for", "do") else None
     )
     if what is not None:
-        return _cant_sentence(what, reader)
+        return _cant_sentence(kind, what, reader)
     field = unread_field_in(text) if kind in ("look_for", "do") else None
     return None if field is None else why_not_the_field(kind, text, field)
 
@@ -2256,7 +2274,10 @@ def need_of(kind: RowKind, text: str, unreached_source: str | None = None) -> Ne
     own = _own_requests(row)
     if own is not None:
         named.append(own)
-    other = next((s for s in named if s not in REACHED or s in READ_ONLY), None)
+    unreached = [s for s in named if s not in REACHED or s in READ_ONLY]
+    # "email me the bugs through Outlook" sends through Outlook: a system named by its name is
+    # what the part needs, more than the channel a generic word names.
+    other = next((s for s in unreached if s not in GENERIC), next(iter(unreached), None))
     if other is not None:
         return Need("new_system", SYSTEMS[other])
     if _asks_for_vulnerabilities(row, reader) or any(w.low in PLACES or w.product for w in row):

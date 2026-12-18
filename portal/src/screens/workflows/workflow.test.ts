@@ -85,6 +85,8 @@ import {
   undoneWords,
   undoProblem,
   leftOutWords,
+  missedRunsShort,
+  missedRunsWords,
   type ChangeOutcome,
   type LastRun,
   type RunNowOutcome,
@@ -1038,18 +1040,27 @@ describe('leftOutWords', () => {
 
   it('never says a drafted workflow lacks a part, since the drafter may have built it', () => {
     const instruction = 'Every Friday at 5pm, find old bugs in MOCK, post each one in Slack by team, and asks an Approver only above 22 records'
-    expect(leftOutWords({ agents: [], left_out: [], instruction })).toBeNull()
-    expect(leftOutWords({ agents: [], left_out: ['asks an Approver only above 22 records'], instruction })).toBe('The Planner wasn’t sure about “asks an Approver only above 22 records”. Check that the steps cover it.')
-    expect(leftOutWords({ agents: [], left_out: ['in Slack', 'by team'], instruction })).toBe('The Planner wasn’t sure about “in Slack” and “by team”. Check that the steps cover them.')
+    expect(leftOutWords({ state: 'draft', agents: [], left_out: [], instruction })).toBeNull()
+    expect(leftOutWords({ state: 'draft', agents: [], left_out: ['asks an Approver only above 22 records'], instruction })).toBe('The Planner wasn’t sure about “asks an Approver only above 22 records”. Check that the steps cover it.')
+    expect(leftOutWords({ state: 'draft', agents: [], left_out: ['in Slack', 'by team'], instruction })).toBe('The Planner wasn’t sure about “in Slack” and “by team”. Check that the steps cover them.')
+  })
+
+  it('still names the part once deployed, as a fact rather than a check, since nobody may have seen the steps, and keeps what a card was set up without', () => {
+    const drafted = { agents: [], left_out: ['Z1 check'], instruction: 'Z1 check: every Monday at 9:00, tell me when langchain-ai/langgraph has a new release' }
+    for (const state of ['on', 'paused', 'changed_outside'] as const) expect(leftOutWords({ ...drafted, state }), state).toBe('The Planner wasn’t sure about “Z1 check”, so the steps may not cover it.')
+    expect(leftOutWords({ ...drafted, state: 'on', left_out: ['in Slack', 'by team'] })).toBe('The Planner wasn’t sure about “in Slack” and “by team”, so the steps may not cover them.')
+    expect(leftOutWords({ ...drafted, state: 'on', left_out: [drafted.instruction] })).toBe('The Planner wasn’t sure about the request, so the steps may not cover all of it.')
+    expect(leftOutWords({ ...drafted, state: 'draft' })).toBe('The Planner wasn’t sure about “Z1 check”. Check that the steps cover it.')
+    expect(leftOutWords({ ...AGENTS, state: 'on', left_out: ['Friday'] })).toBe('Left out: “Friday”. It was set up without that part.')
   })
 
   it('names the request once when the Planner crossed every part of it', () => {
     const parts = ['Every Monday check langchain-ai/langgraph for a new release', 'post each release in Slack', 'ask an Approver only above 22 records']
     const instruction = `${parts[0] ?? ''}, ${parts[1] ?? ''}, and ${parts[2] ?? ''}.`
     const whole = 'The Planner wasn’t sure about the request. Check that the steps cover it.'
-    expect(leftOutWords({ agents: [], left_out: parts, instruction })).toBe(whole)
-    expect(leftOutWords({ agents: [], left_out: [instruction], instruction })).toBe(whole)
-    expect(leftOutWords({ agents: [], left_out: parts.slice(1), instruction })).toContain('“post each release in Slack” and “ask an Approver only above 22 records”')
+    expect(leftOutWords({ state: 'draft', agents: [], left_out: parts, instruction })).toBe(whole)
+    expect(leftOutWords({ state: 'draft', agents: [], left_out: [instruction], instruction })).toBe(whole)
+    expect(leftOutWords({ state: 'draft', agents: [], left_out: parts.slice(1), instruction })).toContain('“post each release in Slack” and “ask an Approver only above 22 records”')
   })
 })
 
@@ -1099,6 +1110,18 @@ describe('the sentence on the workflow page', () => {
   it('says who made it in the platform’s words, the ones its note in n8n says it with (walk 10, minor 5)', () => {
     const built = { ...AGENTS, agents: [], instruction: 'Built in the sandbox.', made_words: 'Made by the note’s own words.' }
     expect(sentenceOf(built)).toBe('Made by the note’s own words.')
+  })
+
+  it('leads with what its version in use does, in the words its drafted card said it with, quoting what came from the workflow', () => {
+    const inShort = [
+      { text: 'Every Monday at 9:00, it reads GitHub ', quoted: false },
+      { text: 'langchain-ai/langgraph', quoted: true },
+      { text: '. It posts in the team’s Teams channel. It changes nothing.', quoted: false },
+    ]
+    const drafted = { ...AGENTS, agents: [], instruction: 'Z1 check: every Monday at 9:00, tell me', in_short: inShort }
+    expect(sentenceOf(drafted)).toBe('Every Monday at 9:00, it reads GitHub “langchain-ai/langgraph”. It posts in the team’s Teams channel. It changes nothing.')
+    expect(sentenceOf({ ...drafted, in_short: [] })).toBe('First asked: “Z1 check: every Monday at 9:00, tell me”')
+    expect(sentenceOf({ ...AGENTS, in_short: inShort }), 'a release check keeps its own sentence').toMatch(/^Check langchain-ai\/langgraph on GitHub/)
   })
 
   it('never says a time the workflow no longer runs at as if it were now (walkthrough 2, E-09)', () => {
@@ -1417,5 +1440,28 @@ describe('the page of a live workflow whose write no longer fits (ADR 0067)', ()
   it('is red when the check stopped a run, and says nothing while the workflow is paused', () => {
     expect(page({ ...check, stopped_run_id: 'run_1' }).tone).toBe('bad')
     expect(page(check, false, 'paused').line).toBe(live.text)
+  })
+})
+
+describe('missedRunsWords', () => {
+  const missed = (count: number, first: string, last: string) => ({ ...AGENTS, schedule: { day: 'every_day', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null }, missed_runs: { count, first_at: first, last_at: last } }) as UseCaseView
+
+  it('names each time its schedule started no run, and what may have caused it, with no guess past that', () => {
+    expect(missedRunsWords(missed(1, '2026-12-17T01:00:41Z', '2026-12-17T01:00:41Z'))).toBe('Didn’t run Thu 17 Dec, 9:00. n8n may have been down.')
+    expect(missedRunsWords(missed(2, '2026-12-17T01:00:41Z', '2026-12-18T01:00:41Z'))).toBe('Didn’t run Thu 17 Dec, 9:00 or Fri 18 Dec, 9:00. n8n may have been down.')
+    expect(missedRunsWords(missed(5, '2026-12-14T01:00:41Z', '2026-12-18T01:00:41Z'))).toBe('Didn’t run 5 times, from Mon 14 Dec, 9:00 to Fri 18 Dec, 9:00. n8n may have been down.')
+  })
+
+  it('says nothing when it missed nothing, and the list says it in short', () => {
+    expect(missedRunsWords({ ...AGENTS, missed_runs: null })).toBeNull()
+    expect(missedRunsWords(AGENTS)).toBeNull()
+    expect(missedRunsShort(missed(1, '2026-12-17T01:00:41Z', '2026-12-17T01:00:41Z'))).toBe('Missed 1 run')
+    expect(missedRunsShort(missed(2, '2026-12-17T01:00:41Z', '2026-12-18T01:00:41Z'))).toBe('Missed 2 runs')
+    expect(missedRunsShort(AGENTS)).toBeNull()
+  })
+
+  it('says the times on the schedule’s own clock, naming a zone that is not the team’s', () => {
+    const london = { ...missed(1, '2026-12-17T09:00:41Z', '2026-12-17T09:00:41Z'), schedule: { day: 'every_day', at: '09:00', time_zone: 'Europe/London', owner_name: 'Alice', held: null } } as UseCaseView
+    expect(missedRunsWords(london)).toBe('Didn’t run Thu 17 Dec, 9:00 London time. n8n may have been down.')
   })
 })

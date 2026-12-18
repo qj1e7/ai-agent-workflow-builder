@@ -169,6 +169,14 @@ describe('the order of what needs you', () => {
     expect(keys(needsOf(home).shown)).toEqual(['stopped:run_s2', 'stopped:run_s1', 'approval:apr_run_new', 'approval:apr_run_mid', 'approval:apr_run_old'])
   })
 
+  /** Walk of 18 Dec: on Bob's Home a request that ended today at 18:00 came after one that ended on Tuesday. */
+  it('puts the request that ends soonest first, whichever kind it is and whenever it was sent', () => {
+    const later = { ...ask('run_new', '2026-11-03T01:00:00Z'), expires_at: '2026-11-08T06:00:00Z' }
+    const sooner = { ...(bobHome as HomeOut).deploy_approvals[0]!, approval_id: 'dap_soon', sent_at: '2026-11-01T01:00:00Z', expires_at: '2026-11-03T10:00:00Z' }
+    const home: HomeOut = { ...DAY_ONE, approvals: [later], approvals_total: 1, deploy_approvals: [sooner] }
+    expect(keys(needsOf(home).shown)).toEqual(['deploy:dap_soon', 'approval:apr_run_new'])
+  })
+
   it('keeps the same order for the same moment, so a refresh never swaps two rows', () => {
     const same = '2026-11-03T01:00:00Z'
     const once = needsOf({ ...DAY_ONE, approvals: [ask('run_b', same), ask('run_a', same)], approvals_total: 2 })

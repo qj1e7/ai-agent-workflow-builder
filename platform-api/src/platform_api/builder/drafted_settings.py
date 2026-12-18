@@ -16,9 +16,9 @@ run time (DG14).
 Pure."""
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final, Literal, cast
 
 from platform_api.builder.ask_words import USE_A_WHOLE_NUMBER, typed_number
@@ -172,6 +172,11 @@ class SettingNow:
     count there."""
     offers: tuple[int, ...] = ()
     """For a step's number still needed: the numbers its question offers."""
+    blocks: tuple[str, ...] = ()
+    """For a plan's setting: the blocks it fills."""
+    cant_run: str | None = None
+    """For a plan's setting: a block it fills that can't run on this platform, when each one does,
+    so the setting isn't asked (`held_where_it_cant_run`)."""
 
 
 @dataclass(frozen=True)
@@ -278,6 +283,7 @@ RUN_TIME_LABEL: Final = "Run time"
 
 def _from_plan(setting: PlanSetting, given: Source | None, writes: bool) -> SettingNow:
     value, mark = setting.value, setting.mark
+    blocks = tuple(dict.fromkeys(f.block for f in setting.fills))
     if setting.kind == "run_time":
         # Code names it: the drafter's own label has been a block's name, "Every Monday at 9am".
         setting = setting.model_copy(update={"label": RUN_TIME_LABEL})
@@ -288,13 +294,41 @@ def _from_plan(setting: PlanSetting, given: Source | None, writes: bool) -> Sett
             value, mark = day, "needed"
     if mark == "guessed" and given is not None and given.how == "default" and given.value == value:
         return SettingNow(
-            setting.id, setting.kind, setting.label, value, mark, given, writes=writes
+            setting.id,
+            setting.kind,
+            setting.label,
+            value,
+            mark,
+            given,
+            writes=writes,
+            blocks=blocks,
         )
     if mark != "filled" or value is None:
-        return SettingNow(setting.id, setting.kind, setting.label, value, mark, None, writes=writes)
+        return SettingNow(
+            setting.id, setting.kind, setting.label, value, mark, None, writes=writes, blocks=blocks
+        )
     source = given if given is not None and given.value == value else Source(value, "words", None)
     return SettingNow(
-        setting.id, setting.kind, setting.label, value, "filled", source, writes=writes
+        setting.id,
+        setting.kind,
+        setting.label,
+        value,
+        "filled",
+        source,
+        writes=writes,
+        blocks=blocks,
+    )
+
+
+def held_where_it_cant_run(
+    settings: Sequence[SettingNow], cant_run: Collection[str]
+) -> tuple[SettingNow, ...]:
+    """The settings, with each that fills only blocks that can't run on this platform, as the
+    check stops them and nobody can clear it in the app, held: it waits, so no answer is asked
+    for a block that would never run (walk 18 Dec, polish 9)."""
+    return tuple(
+        replace(s, cant_run=s.blocks[0]) if s.blocks and all(b in cant_run for b in s.blocks) else s
+        for s in settings
     )
 
 
@@ -342,7 +376,16 @@ def next_question(settings: Sequence[SettingNow], facts: DrafterFacts) -> Settin
 def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = None) -> Asking:
     """The question for one setting, in code's fixed words for its kind, with 2 to 4 choices from
     the platform's own data where there are any. A guessed setting's Change offers the same.
-    `listed_at` is when Slack last listed its channels, once it stopped answering."""
+    `listed_at` is when Slack last listed its channels, once it stopped answering. A setting held
+    for a block that can't run waits, with no choices."""
+    question = _asking(setting, facts, listed_at)
+    if setting.cant_run is None:
+        return question
+    waits = f"“{setting.cant_run}” can’t run on this platform, so it isn’t asked."
+    return replace(question, choices=(), typed=None, waits=waits)
+
+
+def _asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None) -> Asking:
     match setting.kind:
         case "run_time":
             day = setting.value if setting.value in DAYS_SAID else None

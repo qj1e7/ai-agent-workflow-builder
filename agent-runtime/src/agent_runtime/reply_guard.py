@@ -390,7 +390,7 @@ NOT_READY: Final[dict[str, Callable[[str], bool]]] = {
     "jira.find_older": _found(PAST_THE_NEWEST),
     "teams.post": _found(
         re.compile(
-            r"\be-?mail\w*|\binbox\b|\boutlook\b"
+            r"\be-?mail\w*|\binbox\b"
             r"|\b(?:post|send|share|message|notify|ping|alert|announce|tell|remind|broadcast|"
             rf"forward)\w*\b[^.?!]{{0,60}}\b{TEAMS}"
             rf"|\b{TEAMS}\s+(?:channels?|chats?|messages?|posts?)\b",
@@ -466,7 +466,7 @@ NOT_READY: Final[dict[str, Callable[[str], bool]]] = {
     "github.block_read": _n8n_block("github"),
     "slack.post": _n8n_block("slack"),
     "teams.block_post": _n8n_block("teams"),
-    "outlook.send": _n8n_block("outlook"),
+    "outlook.send": _found(re.compile(r"\boutlook\b", re.IGNORECASE)),
     "gmail.send": _n8n_block("gmail"),
 }
 """For each capability the registry marks Planned or Unsupported, whether a piece of text names

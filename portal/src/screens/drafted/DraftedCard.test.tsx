@@ -89,6 +89,15 @@ describe('the drafted workflow card', () => {
     for (const retired of ['Turn on', 'Try again', 'An Approver checks it once']) expect(words, retired).not.toContain(retired)
   })
 
+  /** Walk of 18 Dec: four small notes sat under the sentence. How it was built is detail, so it waits under one fold. */
+  it('folds how it was built under one summary, closed, and keeps what was set for the person in view', () => {
+    const html = card(ready as DraftedWorkflowView)
+    const fold = /<details[^>]*><summary>How it was built<\/summary>(.*?)<\/details>/s.exec(html)
+    expect(fold, 'one fold for how it was built').not.toBeNull()
+    expect(text(fold![1]!)).toMatch(/Added \d+ things? every workflow needs\./)
+    expect(html).not.toMatch(/<details[^>]* open/)
+  })
+
   it('says what the platform set on a block for the person, before Deploy to live', () => {
     const base = ready as DraftedWorkflowView
     const said = ['The platform set the Site in ', 'Read the page', ' to ', 'https://codesparks.atlassian.net', '.']
@@ -138,7 +147,7 @@ describe('the drafted workflow card', () => {
     it('says nothing looks risky once the report is read and has no risk note', () => {
       const html = card(withNotes([]))
       expect(text(html)).toContain('Nothing looks risky.')
-      expect(html).not.toMatch(/<details/)
+      expect(html).not.toMatch(/<summary>[^<]*risky/)
     })
 
     it('says nothing about risk before the report exists', () => {
@@ -151,7 +160,7 @@ describe('the drafted workflow card', () => {
     ])('counts %i risk notes from the one count, with the notes under a disclosure that opens closed', (count, summary) => {
       const flags = Array.from({ length: count }, (_, at) => note(`Block ${String(at)}`, `Does something ${String(at)}`))
       const html = card(withNotes(flags))
-      const fold = /<details\b[\s\S]*?<\/details>/.exec(html)?.[0] ?? ''
+      const fold = [...html.matchAll(/<details\b[\s\S]*?<\/details>/g)].map(([one]) => one).find((one) => one.includes('risk')) ?? ''
       expect(fold, 'closed until opened').not.toMatch(/<details[^>]*\bopen/)
       expect(text(fold).startsWith(summary)).toBe(true)
       for (const [at, flag] of flags.entries()) {

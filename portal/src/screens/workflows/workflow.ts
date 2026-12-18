@@ -13,7 +13,7 @@ import { againLines, curly, LIVE_UNASKED, movedLine, type DeployLine } from '../
 import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, UNKNOWN_PUBLISHER } from './n8nChange'
 import { livePageLine, opensInN8n } from '../liveCheckWords'
 import { STATE_LABEL, type WorkflowState } from './stateWords'
-import { lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, zoneWords } from './times'
+import { dateAndClock, lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, timesZone, zoneWords } from './times'
 
 export type Tone = 'ok' | 'wait' | 'bad' | 'new'
 
@@ -58,16 +58,18 @@ const MOST_OF_IT = 0.9
 /**
  * What a workflow was set up without, in their words (plan 4.6). Text for people to read: nothing runs from it. Null when nothing was
  * left out. A drafted workflow has no agents: the Planner crossed its parts before the drafter read the whole request, so the steps
- * may cover them, as a number on its Ask an Approver step does, and the line says only that. Parts that make up the whole request
- * aren't listed, since the page shows the request beside the line.
+ * may cover them, as a number on its Ask an Approver step does. While it is a draft, the line asks to check. Once deployed it still names
+ * them (principle 4), as a fact, since nobody may have checked: under Ask by risk or Off no Approver saw the steps. Parts that make up
+ * the whole request aren't listed, since the page shows the request beside the line.
  */
-export function leftOutWords({ left_out: leftOut, agents, instruction }: Pick<UseCaseView, 'left_out' | 'agents' | 'instruction'>): string | null {
+export function leftOutWords({ left_out: leftOut, agents, instruction, state }: Pick<UseCaseView, 'left_out' | 'agents' | 'instruction' | 'state'>): string | null {
   if (leftOut.length === 0) return null
-  if (agents.length === 0 && instruction !== '' && leftOut.join(' ').length >= instruction.length * MOST_OF_IT) return 'The Planner wasn’t sure about the request. Check that the steps cover it.'
-  const parts = andList(leftOut.map((words) => `“${words}”`))
   const one = leftOut.length === 1
-  if (agents.length === 0) return `The Planner wasn’t sure about ${parts}. Check that the steps cover ${one ? 'it' : 'them'}.`
-  return `Left out: ${parts}. It was set up without ${one ? 'that part' : 'those parts'}.`
+  if (agents.length > 0) return `Left out: ${andList(leftOut.map((words) => `“${words}”`))}. It was set up without ${one ? 'that part' : 'those parts'}.`
+  const whole = instruction !== '' && leftOut.join(' ').length >= instruction.length * MOST_OF_IT
+  const parts = whole ? 'the request' : andList(leftOut.map((words) => `“${words}”`))
+  if (state === 'draft') return `The Planner wasn’t sure about ${parts}. Check that the steps cover ${one || whole ? 'it' : 'them'}.`
+  return `The Planner wasn’t sure about ${parts}, so the steps may not cover ${whole ? 'all of it' : one ? 'it' : 'them'}.`
 }
 
 export interface Viewer {
@@ -362,12 +364,12 @@ const RELEASE_CHECK_CARD = 'crd_version_checker'
  * One a person built in the sandbox editor says who made it, in the platform's words, the ones its note in n8n says it with.
  */
 export function sentenceOf(
-  useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'plan' | 'instruction' | 'template' | 'params'> & Partial<Pick<UseCaseView, 'made_words'>>,
+  useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'plan' | 'instruction' | 'template' | 'params'> & Partial<Pick<UseCaseView, 'made_words' | 'in_short'>>,
 ): string {
   if (isWatchlist(useCase)) return watchlistSentence(useCase, useCase.plan.some((block) => block.kind === 'approval'))
   const checker = useCase.agents.find((agent) => agent.card_id === RELEASE_CHECK_CARD)
   const repo = checker?.values['GitHub repository']
-  if (!checker || typeof repo !== 'string' || repo.trim() === '') return useCase.made_words ?? `First asked: “${useCase.instruction}”`
+  if (!checker || typeof repo !== 'string' || repo.trim() === '') return useCase.made_words ?? inShortText(useCase.in_short) ?? `First asked: “${useCase.instruction}”`
   const when = useCase.schedule ? runsAt(useCase.schedule) : null
   const start = when ? `${when.charAt(0).toUpperCase()}${when.slice(1)}, check` : 'Check'
   const project = checker.values['Jira project']
@@ -375,6 +377,12 @@ export function sentenceOf(
   const asksFirst = useCase.plan.slice(0, Math.max(writeAt, 0)).some((block) => block.kind === 'approval')
   const then = writeAt < 0 ? 'tell me here' : `create ${upgradeTicketWords(project, asksFirst)}`
   return `${start} ${repo} on GitHub for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, ${then}.`
+}
+
+/** The version in use in code's own words, as its drafted card says it, with what came from the workflow in quotes. Null when the platform gave none. */
+function inShortText(inShort: UseCaseView['in_short']): string | null {
+  if (!inShort?.length) return null
+  return inShort.map((segment) => (segment.quoted ? `“${segment.text}”` : segment.text)).join('')
 }
 
 /** The Software watchlist in one sentence, as the sketch says it, with the Jira project its upgrade tickets go to (principle 4). */
@@ -818,6 +826,30 @@ export function bannerOf({ useCase, viewer, now, nameOf, sandbox = false }: Bann
 export function nextRunLine(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused' | 'start_refused' | 'not_deployed'>>, now: Date): string | null {
   if (runsOnlyByHand(useCase)) return RUN_NOW_ONLY
   return useCase.schedule && useCase.next_run_at ? `Next run ${nextRunWords(useCase, now)}` : null
+}
+
+/** What may have stopped a scheduled run from starting. The platform can't tell, so it says no more than this. */
+const MISSED_WHY = 'n8n may have been down.'
+
+/**
+ * The times its schedule should have started a run since it was last turned on, in the last week, when none started: "Didn’t run Thu 17 Dec,
+ * 9:00 or Fri 18 Dec, 9:00. n8n may have been down." On the schedule's clock, as its next run is. Null when it missed none.
+ */
+export function missedRunsWords({ missed_runs: missed, schedule }: Pick<UseCaseView, 'schedule'> & Partial<Pick<UseCaseView, 'missed_runs'>>): string | null {
+  if (!missed) return null
+  const zone = schedule?.time_zone
+  const named = zone && zone !== teamZone() ? ` ${timesZone(zone)}` : ''
+  const first = dateAndClock(missed.first_at, zone)
+  const last = `${dateAndClock(missed.last_at, zone)}${named}`
+  if (missed.count === 1) return `Didn’t run ${last}. ${MISSED_WHY}`
+  if (missed.count === 2) return `Didn’t run ${first} or ${last}. ${MISSED_WHY}`
+  return `Didn’t run ${missed.count} times, from ${first} to ${last}. ${MISSED_WHY}`
+}
+
+/** The list's short form of `missedRunsWords`: "Missed 2 runs". */
+export function missedRunsShort({ missed_runs: missed }: Partial<Pick<UseCaseView, 'missed_runs'>>): string | null {
+  if (!missed) return null
+  return `Missed ${missed.count} ${missed.count === 1 ? 'run' : 'runs'}`
 }
 
 /** The More menu's items, in the sketch's order. Delete is last. */

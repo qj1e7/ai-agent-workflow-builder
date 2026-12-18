@@ -384,6 +384,11 @@ class RunBook:
     ) -> dict[UseCaseId, str]:
         return dict(self.needing)
 
+    async def scheduled_starts(
+        self, use_case_ids: Sequence[UseCaseId], since: datetime
+    ) -> dict[UseCaseId, list[datetime]]:
+        return {}
+
     async def newest_runs(
         self, use_case_ids: Sequence[UseCaseId], viewer: Principal | None = None
     ) -> dict[UseCaseId, RunGist]:

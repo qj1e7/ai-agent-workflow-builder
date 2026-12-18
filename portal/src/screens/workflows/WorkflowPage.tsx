@@ -50,6 +50,7 @@ import {
   deleteWords,
   keysRenewed,
   leftOutWords,
+  missedRunsWords,
   mayChangeSchedule,
   moreOf,
   movedBanner,
@@ -265,6 +266,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const mayRollBack = viewer.operator && !isDraft && useCase.version >= 2
   // A live workflow's banner that only says it is live and when it runs gives way to this line under the title. Any other state keeps its box.
   const nextRun = !isDraft && banner.calm === true ? nextRunLine(useCase, now) : null
+  const missed = missedRunsWords(useCase)
 
   // Roll back goes to a version, so it opens History at the versions, where each one has its own Roll back.
   useEffect(() => {
@@ -384,6 +386,11 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
           {nextRun ? (
             <p className={styles['nextRun']} data-next-run>
               {nextRun}
+            </p>
+          ) : null}
+          {missed ? (
+            <p className={styles['nextRun']} data-missed-runs>
+              {missed}
             </p>
           ) : null}
         </div>

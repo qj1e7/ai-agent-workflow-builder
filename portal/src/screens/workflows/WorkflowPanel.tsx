@@ -16,7 +16,7 @@ import { useDeployAgain } from '../../api/draftedQueries'
 import { StatusBanner } from './Banner'
 import { sandboxOf } from './sandboxChange'
 import { StatusPills } from './Status'
-import { bannerOf, changeProblem, changeWords, controlsOf, keysRenewed, lastRunWords, leftOutWords, movedBanner, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, repositoriesMoved, rereadWhenOutOfDate, runsOnlyByHand, sentenceOf, viewerOf, type Banner, type LastRun } from './workflow'
+import { bannerOf, changeProblem, changeWords, controlsOf, keysRenewed, lastRunWords, leftOutWords, missedRunsWords, movedBanner, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, repositoriesMoved, rereadWhenOutOfDate, runsOnlyByHand, sentenceOf, viewerOf, type Banner, type LastRun } from './workflow'
 import styles from './Workflows.module.css'
 import { DraftActions } from './DraftActions'
 
@@ -80,6 +80,7 @@ function Summary({ useCase, me, now }: { useCase: UseCaseView; me: Me; now: Date
           {moved}
         </p>
       ))}
+      {missedRunsWords(useCase) ? <p className="muted">{missedRunsWords(useCase)}</p> : null}
       <StatusBanner banner={banner} resuming={false} onResume={() => undefined} />
       {stopped ? (
         <Troubleshooting

@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -31,7 +32,7 @@ from platform_api.orchestration.n8n_calls import ExecutionFacts, NewRun, decide_
 from platform_api.shared import Principal, Role, UseCaseId, UserId
 from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
-from tests.support import ALICE, NOW
+from tests.support import ALICE, NOW, SPEC
 from tests.test_builder_lifecycle import Lab, ModelConnected
 from tests.test_checks_before_deploy import FakePlaces
 from tests.test_drafted_workflows import HELD
@@ -69,6 +70,14 @@ class Workflows(N8nWorkflows):
 async def own(lab: Lab) -> AsyncIterator[N8nLab]:
     n8n = FakeN8n()
     with_n8n(lab, Workflows(n8n, lab.h.db))
+    yield N8nLab(lab, n8n)
+
+
+@pytest.fixture
+async def ran(lab: Lab) -> AsyncIterator[N8nLab]:
+    """As `own`, with each view reading the workflow's runs."""
+    n8n = FakeN8n()
+    with_n8n(lab, Workflows(n8n, lab.h.db), runs=True)
     yield N8nLab(lab, n8n)
 
 
@@ -129,6 +138,58 @@ async def test_safety_turn_it_on_says_on_only_once_n8n_has_every_trigger_live(ow
 
     again = await move(own, "turn-on", use_case_id)
     assert again.json()["state"] == "on", "turning it on again changes nothing"
+
+
+async def test_a_live_workflow_says_what_it_does_in_its_card_s_words(own: N8nLab):
+    use_case_id, _ = await made(own, on=True)
+    view = (await own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    said = "".join(f"“{s['text']}”" if s["quoted"] else s["text"] for s in view["in_short"])
+    assert said == IN_SHORT
+
+
+IN_SHORT = (
+    "Every day at 8:00, it reads GitHub “langchain-ai/langgraph” and Jira “MOCK”. It can create"
+    " Jira tickets in “MOCK”, each after approval. It changes nothing else."
+)
+
+
+async def missed_of(own: N8nLab, use_case_id: str) -> tuple[int, int, int] | None:
+    """How many runs it missed, and the days of the first and last, in Singapore."""
+    view = (await own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    missed = view["missed_runs"]
+    if missed is None:
+        return None
+    first, last = (
+        datetime.fromisoformat(missed[at]).astimezone(SINGAPORE) for at in ("first_at", "last_at")
+    )
+    assert (first.hour, last.hour) == (8, 8), "its schedule's time, every day at 8:00"
+    return (missed["count"], first.day, last.day)
+
+
+async def test_a_time_its_schedule_started_no_run_is_a_missed_run(ran: N8nLab):
+    """Made on 3 Nov at 10:14 in Singapore, after that day's 8:00."""
+    own = ran
+    use_case_id, _ = await made(own, on=True)
+    assert await missed_of(own, use_case_id) is None
+    own.lab.h.advance(timedelta(days=2, hours=1))
+    assert await missed_of(own, use_case_id) == (2, 4, 5), "4 and 5 Nov at 8:00"
+
+    now = own.lab.h.clock["now"]
+    spec = replace(SPEC, use_case_id=UseCaseId(use_case_id))
+    own.lab.h.clock["now"] = datetime(2026, 11, 4, 8, 1, tzinfo=SINGAPORE)
+    await own.lab.h.orchestrator.start_run(spec, ALICE, "Run now, 4 Nov")
+    own.lab.h.clock["now"] = datetime(2026, 11, 5, 8, 3, tzinfo=SINGAPORE)
+    await own.lab.h.orchestrator.start_run(replace(spec, trigger="schedule"), ALICE, "5 Nov")
+    own.lab.h.clock["now"] = now
+    assert await missed_of(own, use_case_id) == (1, 4, 4), "only a run its schedule started"
+
+    await move(own, "pause", use_case_id)
+    assert await missed_of(own, use_case_id) is None, "a paused workflow misses nothing"
+    own.lab.h.advance(timedelta(days=1))
+    await move(own, "resume", use_case_id)
+    assert await missed_of(own, use_case_id) is None, "nothing from before it was resumed"
+    own.lab.h.advance(timedelta(days=1))
+    assert await missed_of(own, use_case_id) == (1, 7, 7)
 
 
 async def test_safety_turn_it_on_stays_a_draft_when_n8n_never_has_its_triggers_live(own: N8nLab):
@@ -300,6 +361,28 @@ async def test_a_held_schedule_names_no_next_run_until_another_operator_takes_it
     assert (view["schedule"]["held"], view["schedule"]["owner_name"]) == (None, "Alice")
     shown = datetime.fromisoformat(view["next_run_at"]).astimezone(SINGAPORE)
     assert (shown.weekday(), shown.hour, shown.minute) == (0, 9, 0)
+
+
+async def test_a_held_schedule_misses_no_run_once_taken_over_with_the_same_times(ran: N8nLab):
+    """Held, a schedule starts no run, so Alice's save of the same times, which makes no new
+    version, starts its count of missed runs again (review of #624)."""
+    own = ran
+    use_case_id, _ = await made(own, on=True)
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    monday = {"day": "monday", "at": "09:00", "expected_version": 1}
+    assert (await own.lab.call("carol", "PUT", path, monday)).status_code == 200
+    assert (await own.lab.call("alice", "DELETE", "/api/v1/people/carol")).status_code == 204
+    own.lab.h.advance(timedelta(days=7))
+
+    taken = await own.lab.call("alice", "PUT", path, {**monday, "expected_version": 2})
+
+    assert taken.status_code == 200, taken.text
+    assert (taken.json()["version"], taken.json()["schedule"]["held"]) == (2, None)
+    view = (await own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    assert view["missed_runs"] is None, "Mon 9 Nov fell while it was held"
+    own.lab.h.advance(timedelta(days=7))
+    view = (await own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    assert view["missed_runs"]["count"] == 1, "Mon 16 Nov, after Alice took it over"
 
 
 async def test_a_run_carries_its_workflow_and_where_its_trigger_listens(own: N8nLab):

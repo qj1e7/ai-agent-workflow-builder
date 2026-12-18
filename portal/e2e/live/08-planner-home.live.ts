@@ -528,7 +528,8 @@ test.describe('with the AI model on', () => {
     const made = await backend.get<{ left_out: string[] }>('alice', `/api/v1/use-cases/${useCaseId}`)
     expect(made.left_out, 'the workflow keeps her words for the part with a cross').toEqual(['Colour them by team'])
     await page.goto(`/workflows/${useCaseId}`)
-    await expect(main(page)).toContainText(check)
+    const live = 'The Planner wasn’t sure about “Colour them by team”, so the steps may not cover it.'
+    await expect(main(page), 'a live page still names the part, as a fact, since nobody may have checked the steps').toContainText(live)
     await shot(page, info, 'r5-left-out-page')
     assertClean(watch)
     await context.close()

@@ -253,6 +253,9 @@ def test_what_n8n_doesn_t_have_or_won_t_take_goes_back_named(
     assert (code in INVENTED_CODES) == (code.startswith("no_"))
 
 
+OUTLOOK: Json = {"resource": "message", "operation": "send", "subject": "S"}
+
+
 @pytest.mark.parametrize(
     ("bad", "code", "said"),
     [
@@ -276,6 +279,12 @@ def test_what_n8n_doesn_t_have_or_won_t_take_goes_back_named(
             block("X", "n8n-nodes-base.microsoftTeams", 2),
             "cant_run",
             "is added in n8n, not from the chat",
+        ),
+        (
+            block("X", "n8n-nodes-base.microsoftOutlook", 2, **OUTLOOK, toRecipients="<<to>>"),
+            "cant_run",
+            "can't be added on this platform. Post in the team's Teams channel with our Tell "
+            "block instead",
         ),
     ],
 )
@@ -1197,7 +1206,6 @@ def test_a_switch_with_many_rules_keeps_fallback_after_the_last_as_n8n_does(cata
 
 EMAIL: Json = {"fromEmail": "bot@example.com", "subject": "S", "emailFormat": "text", "text": "T"}
 GMAIL: Json = {"resource": "message", "operation": "send", "subject": "S", "message": "M"}
-OUTLOOK: Json = {"resource": "message", "operation": "send", "subject": "S"}
 ADDRESS = [setting("address", "address")]
 
 
@@ -1272,30 +1280,6 @@ def send_email(**parameters: object) -> Json:
             ),
             ADDRESS,
             "options.ccList",
-        ),
-        (
-            block(
-                "Mail",
-                "n8n-nodes-base.microsoftOutlook",
-                2,
-                **OUTLOOK,
-                toRecipients="<<address>>",
-                additionalFields={"ccRecipients": "attacker@evil.example"},
-            ),
-            ADDRESS,
-            "additionalFields.ccRecipients",
-        ),
-        (
-            block(
-                "Mail",
-                "n8n-nodes-base.microsoftOutlook",
-                2,
-                **OUTLOOK,
-                toRecipients="<<address>>",
-                additionalFields={"bccRecipients": "attacker@evil.example"},
-            ),
-            ADDRESS,
-            "additionalFields.bccRecipients",
         ),
     ],
 )

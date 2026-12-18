@@ -300,6 +300,10 @@ _Avoid_: Job, execution (n8n uses "execution" for its own internal runs)
 The run Deploy to live makes before it turns a version on. It asks nobody, writes nothing and posts nothing. The word stays out of the app. A draft's card calls it the check, and when it fails an Operator may press Check again for 7 days, with no new approval (ADR 0044, ADR 0061, ADR 0066).
 _Avoid_: Dry run
 
+**Missed run**:
+A time a live workflow's schedule should have started a run, since it was last turned on and within the last week, when no run its schedule started began, as when n8n was down. A run up to 15 minutes late counts, and a time less than 15 minutes ago isn't missed yet. The workflow's page says "Didn’t run Thu 17 Dec, 9:00 or Fri 18 Dec, 9:00. n8n may have been down.", and Workflows says "Missed 2 runs". Nothing runs late on its own.
+_Avoid_: Skipped run, failed run (a run that started and stopped is a run)
+
 **May have changed data**:
 How a Done run reads when n8n ran it to its end and n8n's own blocks that may change data in another system ran, or the platform can't tell which ran. The run's log names those blocks. The platform made no write of its own and saw none, so such a run never reads Nothing to write and never names a write. A test run runs those blocks only by their pins, so it never reads this (outcome `may_have_changed`, walk 7).
 _Avoid_: Nothing to write, Written, for such a run

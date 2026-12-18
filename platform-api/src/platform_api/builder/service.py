@@ -51,6 +51,7 @@ from platform_api.builder.draft_tests import NOT_STARTED, TEST_GOING, TESTS_IT_F
 from platform_api.builder.draft_tests import Refused as DraftTestRefused
 from platform_api.builder.drafted_workflows import needs_view
 from platform_api.builder.drafts import Drafts, TooManyDrafts
+from platform_api.builder.explain import segments
 from platform_api.builder.fixes import STALE
 from platform_api.builder.held_before import HeldBefore, held_before
 from platform_api.builder.in_n8n import put_back, write_in_n8n
@@ -93,12 +94,14 @@ from platform_api.builder.models import (
     KeyRenewedView,
     LastRunView,
     LiveCheckView,
+    MissedRunsView,
     OffBecause,
     PlanOut,
     RenamingView,
     RepositoryMoveView,
     RepublishIn,
     ScheduleIn,
+    Segment,
     SuggestOut,
     SweepOut,
     ToolList,
@@ -204,6 +207,7 @@ from platform_api.builder.workflow_report import (
 )
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
+    STARTS_LOOK_BACK,
     TYPE_OF,
     CardRun,
     CardsTask,
@@ -233,6 +237,7 @@ from platform_api.orchestration import (
     cards_policy,
     grade,
     high_risk,
+    missed_runs,
     moved,
     next_run,
     pins_digest,
@@ -259,6 +264,23 @@ _CURRENT_VERSION = """
     JOIN builder.use_case_versions v
       ON v.use_case_id = u.use_case_id AND v.version = u.current_version
 """
+
+_ON_SINCE: Final = """
+    SELECT u.use_case_id, GREATEST(
+        v.created_at,
+        (SELECT max(m.moved_at) FROM builder.use_case_moves m
+         WHERE m.use_case_id = u.use_case_id AND m.move IN ('resume', 'put_back')),
+        (SELECT max(s.at) FROM builder.deploy_steps s JOIN builder.deploys d USING (deploy_id)
+         WHERE d.use_case_id = u.use_case_id AND s.state = 'on')
+    ) AS on_since
+    FROM builder.use_cases u
+    JOIN builder.use_case_versions v
+      ON v.use_case_id = u.use_case_id AND v.version = u.current_version
+    WHERE u.use_case_id = ANY(%s)
+"""
+"""When each workflow was last turned on with its version in use: the version made, a resume or
+put back, or a deploy that turned it on, whichever came last. Its schedule missed nothing before
+then."""
 
 _USE_CASE_ROW = (
     "SELECT current_version, paused_at, paused_by, deleted_at, deleted_by, draft,"
@@ -1009,7 +1031,7 @@ class Builder:
             return None
         saved = await self._schedules.get(UseCaseId(use_case_id))
         schedules = {} if saved is None else {saved.use_case_id: saved}
-        view = (await self._views([row], schedules, viewer, runs=runs))[0]
+        view = (await self._views([row], schedules, viewer, runs=runs, said=runs))[0]
         if view.state == "draft" and runs:
             refused = await self.test_run_refused(use_case_id)
             passed = (
@@ -1048,7 +1070,10 @@ class Builder:
         viewer: Principal | None,
         *,
         runs: bool = True,
+        said: bool = False,
     ) -> list[UseCaseView]:
+        """With `said`, each view says what it does (`in_short`), which only a workflow's own read
+        shows, as each costs a report."""
         agent_cases = [
             (row["use_case_id"], row["version"])
             for row in rows
@@ -1075,6 +1100,7 @@ class Builder:
             drafted = await _set_up_from(conn, drafts)
             waiting = await waiting_for_an_approver(conn, drafts)
             renaming = await _renaming(conn, [row["use_case_id"] for row in rows])
+            told = await self._in_short(conn, rows) if said else {}
         views = [
             _view(
                 row,
@@ -1096,6 +1122,11 @@ class Builder:
             )
             for row in rows
         ]
+        views = [
+            view.model_copy(update={"in_short": told.get(view.use_case_id, [])}) for view in views
+        ]
+        if runs:
+            views = await self._with_missed_runs(rows, views, schedules, now)
         needing: Mapping[UseCaseId, str] = (
             {}
             if self._history is None or viewer is None or not runs
@@ -1116,6 +1147,66 @@ class Builder:
                 }
             )
             for view in views
+        ]
+
+    async def _in_short(
+        self, conn: Connection, rows: Sequence[Mapping[str, Any]]
+    ) -> dict[str, list[Segment]]:
+        """Each workflow's version in use in short, from the report a drafted workflow's card
+        says it with, so the two never differ. Left out for one whose blocks code can’t read."""
+        own = [row for row in rows if _own(row) and row["document"] is not None]
+        if not own:
+            return {}
+        library = {c.card_id: c for c in await self._cards.list(conn)}
+        team = await self.todays_rules(conn)
+        reports = {
+            row["use_case_id"]: workflow_report(SetUp("n8n", row["document"], library), team)
+            for row in own
+        }
+        return {uid: segments(r.in_short) for uid, r in reports.items() if r.when}
+
+    async def _with_missed_runs(
+        self,
+        rows: Sequence[Mapping[str, Any]],
+        views: list[UseCaseView],
+        schedules: Mapping[UseCaseId, SavedSchedule],
+        now: datetime,
+    ) -> list[UseCaseView]:
+        """Each workflow with a next run, with the runs its schedule missed (`missed_runs`). A
+        held schedule starts no run, and a save that takes it over may make no new version, so
+        its count starts again at the save too."""
+        scheduled = {view.use_case_id for view in views if view.next_run_at is not None}
+        if self._history is None or not scheduled:
+            return views
+        async with self._db.connection("builder") as conn:
+            since = {
+                row["use_case_id"]: row["on_since"]
+                for row in await (await conn.execute(_ON_SINCE, (list(scheduled),))).fetchall()
+            }
+        starts = await self._history.scheduled_starts(
+            [UseCaseId(u) for u in scheduled], now - STARTS_LOOK_BACK
+        )
+        found: dict[str, MissedRunsView] = {}
+        for row in rows:
+            use_case_id = row["use_case_id"]
+            if use_case_id not in scheduled:
+                continue
+            saved = schedules.get(UseCaseId(use_case_id))
+            on_since = since[use_case_id]
+            times = missed_runs(
+                row["document"],
+                row["n8n_workflow_id"],
+                self._zone,
+                on_since if saved is None else max(on_since, saved.saved_at),
+                now,
+                starts.get(UseCaseId(use_case_id), []),
+            )
+            if times:
+                found[use_case_id] = MissedRunsView(
+                    count=len(times), first_at=times[0], last_at=times[-1]
+                )
+        return [
+            view.model_copy(update={"missed_runs": found.get(view.use_case_id)}) for view in views
         ]
 
     async def _turned_off(self, rows: Sequence[Mapping[str, Any]]) -> Mapping[str, OffBecause]:

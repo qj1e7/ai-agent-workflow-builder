@@ -277,7 +277,13 @@ from platform_api.orchestration.n8n_credentials import (
     credentials_named,
 )
 from platform_api.orchestration.n8n_run_view import NodeState, RunInN8n
-from platform_api.orchestration.n8n_schedule import next_run, schedule_intervals, zone_name
+from platform_api.orchestration.n8n_schedule import (
+    STARTS_LOOK_BACK,
+    missed_runs,
+    next_run,
+    schedule_intervals,
+    zone_name,
+)
 from platform_api.orchestration.nobody_answers import News, NobodyAnswers
 from platform_api.orchestration.node_classes import NODE_CLASSES, OURS, Off, OnType, Runs, Use
 from platform_api.orchestration.pack_defaults import parameters_as_n8n_runs
@@ -803,6 +809,8 @@ __all__ = [
     "Written",
     "publisher_of",
     "N8nTarget",
+    "missed_runs",
+    "STARTS_LOOK_BACK",
     "next_run",
     "schedule_intervals",
     "zone_name",

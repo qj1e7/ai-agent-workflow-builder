@@ -376,6 +376,21 @@ describe('a workflow page', () => {
     expect(html, 'When and Next run are gone: the line says both').not.toMatch(/>When<\/h2>|>Next run<\/h2>/)
   })
 
+  it('says under its next run each time its schedule started no run, and an Approver’s drafted workflow leads with what it does', () => {
+    const missed = { count: 2, first_at: '2026-11-03T01:00:41Z', last_at: '2026-11-04T01:00:41Z' }
+    const inShort = [{ text: 'Every Monday at 9:00, it reads GitHub. It changes nothing.', quoted: false }]
+    const live = { ...AGENTS, agents: [], left_out: ['Z1 check'], in_short: inShort, missed_runs: missed, next_run_at: '2026-11-09T01:00:00Z', schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Carol', held: null } } as UseCaseView
+    const html = mainOf(render({ useCase: live }))
+    const at = (needle: string) => html.indexOf(needle)
+    expect(at('Next run Mon 9 Nov, 9:00')).toBeGreaterThan(at('<h1'))
+    expect(at('Didn’t run Tue 3 Nov, 9:00 or Wed 4 Nov, 9:00. n8n may have been down.')).toBeGreaterThan(at('Next run Mon 9 Nov'))
+    expect(html).toContain('Every Monday at 9:00, it reads GitHub. It changes nothing.')
+    expect(html).not.toContain('First asked')
+    expect(html, 'still names the part, as a fact, since nobody may have seen the steps').toContain('The Planner wasn’t sure about “Z1 check”, so the steps may not cover it.')
+    expect(html, 'the draft’s ask to check is gone').not.toContain('Check that the steps cover')
+    expect(mainOf(render({ useCase: { ...live, missed_runs: null } }))).not.toContain('Didn’t run')
+  })
+
   const SCHEDULED: UseCaseView = { ...AGENTS, next_run_at: '2026-11-09T01:00:00Z', schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Carol', starts_as: 'carol', held: null } }
 
   it('has no When editor: Change opens the Planner, and a Set or Change when it runs button is gone', () => {

@@ -9,7 +9,7 @@ from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork
-from platform_api.decision_card import DecisionCard, GateAnswer
+from platform_api.decision_card import DecisionCard, GateAnswer, moment
 from platform_api.monitoring import (
     PLATFORM,
     SAFETY_CHECKER,
@@ -389,6 +389,8 @@ class AskedOnRecord:
     decisions: tuple[Decision, ...]
     asked: Asked
     names: Mapping[UserId, str]
+    approvers: frozenset[UserId]
+    """The request's parties who are Approvers now: only their own work keeps them from it."""
 
     @property
     def found(self) -> str:
@@ -763,6 +765,15 @@ class RolesNow(Protocol):
     """The People list, read inside the deciding transaction (ADR 0029)."""
 
     async def roles_now(self, uow: UnitOfWork, person_id: UserId) -> frozenset[Role] | None: ...
+
+
+async def approvers_among(
+    people: RolesNow | None, uow: UnitOfWork, ids: Iterable[UserId]
+) -> frozenset[UserId]:
+    """Who of them is an Approver on the People list now. All of them with no People list."""
+    if people is None:
+        return frozenset(ids)
+    return frozenset([p for p in ids if Role.APPROVER in (await people.roles_now(uow, p) or ())])
 
 
 def _answered(run_id: RunId, task: asyncio.Future[RetryCheck]) -> RetryCheck:
@@ -1239,7 +1250,8 @@ class Orchestrator:
             *(d.by for d in decisions),
         }
         names = await self._store.names(uow, people)
-        return AskedOnRecord(request, proposal, record, decisions, asked, names)
+        approvers = await approvers_among(self._people, uow, request.parties)
+        return AskedOnRecord(request, proposal, record, decisions, asked, names, approvers)
 
     def _card(self, on_record: AskedOnRecord, kept: bool = False) -> DecisionCard:
         request, record, names = on_record.request, on_record.record, on_record.names
@@ -1250,7 +1262,7 @@ class Orchestrator:
                 whose=names[record.spec.owner],
                 started_by=None if scheduled else names[record.started_by],
                 started_at=record.started_at,
-                parties=tuple(sorted({names[p] for p in request.parties})),
+                parties=tuple(sorted({names[p] for p in on_record.approvers})),
                 changes=tuple(
                     describe_at(a, self._gateway.sites).line for a in on_record.proposal.actions
                 ),
@@ -1566,12 +1578,24 @@ class Orchestrator:
         0061, amended 6 Dec 2026), unless a block in it must change first. What ran before it
         stopped is still said, as the stop's own check finds it."""
         check = await self._stop_check(record, state, executions)
+        if (later := await self._finished_after(record)) is not None:
+            at = moment(later, self._time_zone)
+            why = f"A later run, started {at}, finished, so this one isn’t retried."
+            return CannotRetry(why, "none", check.ran)
         if record.spec.beside:
             return CannotRetry(TRIED_NOT_LIVE, "change", check.ran)
         draft = record.spec.n8n is not None and record.spec.stops_at_gate
         if draft and not (isinstance(check, CannotRetry) and check.next == "change"):
             return CannotRetry(DRAFT_TEST_NEW, "test_again", check.ran)
         return check
+
+    async def _finished_after(self, record: RunRecord) -> datetime | None:
+        """When a later run of the same workflow that finished started. None for a test run, whose
+        next step is its own."""
+        if record.spec.test or record.spec.stops_at_gate or record.spec.beside:
+            return None
+        async with self._db.transaction("orchestration") as uow:
+            return await self._store.finished_after(uow, record.spec.use_case_id, record.run_id)
 
     async def _stop_check(
         self, record: RunRecord, state: Failed, executions: Sequence[N8nExecutionId]
@@ -1642,6 +1666,16 @@ class Orchestrator:
             records = await self._store.newest_runs(uow, use_case_ids)
             details = await self._details(uow, records)
         return {d.record.spec.use_case_id: gist_of(d, viewer) for d in await self._checked(details)}
+
+    async def scheduled_starts(
+        self, use_case_ids: Sequence[UseCaseId], since: datetime
+    ) -> dict[UseCaseId, list[datetime]]:
+        """When each run a schedule started of these workflows began, since `since`, oldest
+        first."""
+        if not use_case_ids:
+            return {}
+        async with self._db.transaction("orchestration") as uow:
+            return await self._store.scheduled_starts(uow, use_case_ids, since)
 
     async def decisions_of(
         self, viewer: Principal, verdict: Verdict | None, limit: int

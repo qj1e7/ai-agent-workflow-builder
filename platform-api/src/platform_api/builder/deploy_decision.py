@@ -111,7 +111,7 @@ class DeployAsked:
     whose: str | None
     """Whose workflow it is. None when nobody is on record for it."""
     parties: tuple[str, ...]
-    """Everyone whose own work it is, so who can't decide it."""
+    """Each Approver whose own work it is, so who can't decide it. Anyone else can't anyway."""
     answers: tuple[GateAnswer, ...]
     zone: ZoneInfo
     cant_count: str | None = None
@@ -533,7 +533,7 @@ def _and(parts: Sequence[DecisionLine]) -> DecisionLine:
 def _reason(reason: RiskReasonView) -> DecisionLine:
     words = sentence(reason.words)
     if reason.about is None:
-        return line(words)
+        return line(words[:1].upper() + words[1:])
     if reason.because == "connected_by_a_party":
         return line(theirs(reason.about), f" {words}")
     return line("“", theirs(reason.about), f"” {words}")

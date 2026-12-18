@@ -71,7 +71,7 @@
     },
     {
       "id": "summarise",
-      "plain": "Sum up what I find",
+      "plain": "Sum up the results",
       "kind": "none",
       "system": null,
       "state": "ready",
@@ -452,16 +452,16 @@
       "plain": "Send email with n8n\u2019s Outlook block",
       "kind": "notify",
       "system": "Outlook",
-      "state": "planned",
-      "cant": "add n8n\u2019s Outlook block for you",
-      "why": "n8n rewrites an Outlook app key each time it gets a token, so the platform can\u2019t check the key stays the one it made. It has no Outlook key.",
+      "state": "unsupported",
+      "cant": "send email through Outlook, which can\u2019t be added on this platform",
+      "why": "The team keeps Microsoft to Teams, so the platform has no Outlook key and can\u2019t add one.",
       "connection": null,
       "needs_model": false,
       "platform": false,
       "focus": false,
       "tools": [],
       "short": null,
-      "instead": null
+      "instead": "A draft can post in your team\u2019s Teams channel instead."
     },
     {
       "id": "gmail.send",

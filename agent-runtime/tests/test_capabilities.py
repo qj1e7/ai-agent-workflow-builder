@@ -1,4 +1,5 @@
 import inspect
+import re
 from collections import Counter
 
 import pytest
@@ -333,3 +334,10 @@ def test_no_capability_names_an_internal_part_and_teams_posts_say_what_runs_say(
     ]
     assert said == []
     assert BY_ID["teams.post"].why == "Teams isn’t connected for run results or email."
+
+
+def test_a_line_the_lists_show_never_speaks_as_the_planner():
+    """What it can do, a page about agents, shows these lines too, so none says "I" (walk 18 Dec,
+    polish 13): "Sum up what I find" read as if the page were talking."""
+    first_person = re.compile(r"\b(?:I|me|my)\b")
+    assert [c.plain for c in CAPABILITIES if c.focus and first_person.search(c.plain)] == []

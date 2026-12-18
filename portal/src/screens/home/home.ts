@@ -73,8 +73,17 @@ export const drawnKeys = (needs: readonly Need[]): string[] => [...needs].sort((
 /** No AI model leads Do now, as in the prototype, because nothing that needs the model can run until it is connected. */
 const rankOf = (need: Need): number => (need.kind === 'connection' && noModel(need.item) ? -1 : KIND_ORDER[need.kind])
 
+/** When a request stops waiting for this person's yes, for the rows that ask one. */
+const endsOf = (need: Need): string | null => (need.kind === 'approval' || need.kind === 'deploy' ? need.item.expires_at : null)
+
+/** Of two requests of the same rank, the one that ends sooner leads. */
+const soonerFirst = (a: Need, b: Need): number => {
+  const [one, other] = [endsOf(a), endsOf(b)]
+  return one === null || other === null ? 0 : one.localeCompare(other)
+}
+
 const urgentFirst = (a: Need, b: Need) =>
-  GROUP_ORDER[groupOf(a)] - GROUP_ORDER[groupOf(b)] || rankOf(a) - rankOf(b) || b.at.localeCompare(a.at) || a.key.localeCompare(b.key)
+  GROUP_ORDER[groupOf(a)] - GROUP_ORDER[groupOf(b)] || rankOf(a) - rankOf(b) || soonerFirst(a, b) || b.at.localeCompare(a.at) || a.key.localeCompare(b.key)
 
 export const needsTotal = (home: HomeOut) =>
   home.approvals_total +

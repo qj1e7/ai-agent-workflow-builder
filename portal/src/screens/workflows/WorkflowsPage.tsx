@@ -26,7 +26,7 @@ import { STATE_LABEL } from './stateWords'
 import { RequestView } from './RequestView'
 import { REQUEST_PARAM } from './requests'
 import { FollowingSection } from './Sections'
-import { changeProblem, changeWords, FILTERS, isOff, lastRunParts, meansOutOfDate, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rowsOf, runsOnlyByHand, viewerOf, workflowPath, type Filter, type Row } from './workflow'
+import { changeProblem, changeWords, FILTERS, isOff, lastRunParts, meansOutOfDate, missedRunsShort, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rowsOf, runsOnlyByHand, viewerOf, workflowPath, type Filter, type Row } from './workflow'
 import styles from './Workflows.module.css'
 import { Pill } from '../../ui/Pill'
 
@@ -106,6 +106,7 @@ export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
   const link = { 'aria-labelledby': `${ids}-name`, 'aria-describedby': `${ids}-pill ${ids}-when ${ids}-last ${ids}-next` }
   const last = lastRunParts(useCase, now, nameOf)
   const next = runsOnlyByHand(useCase) ? NOT_SCHEDULED : nextRunWords(useCase, now)
+  const missed = missedRunsShort(useCase)
   const notes = [useCase.move_refused ? 'Not running' : null, useCase.state === 'changed_outside' ? TURNED_OFF_NOTE : null].filter(Boolean)
   return (
     <li
@@ -141,6 +142,7 @@ export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
           ) : (
             <Dash words={NO_RUNS} />
           )}
+          {missed ? <span className={styles['sub']}>{missed}</span> : null}
         </span>
         <span id={`${ids}-next`} className={styles['cFact']}>
           <Label>Next run</Label>

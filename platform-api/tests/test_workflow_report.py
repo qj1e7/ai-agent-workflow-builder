@@ -1105,6 +1105,31 @@ def test_a_post_to_a_place_still_asked_never_shows_its_placeholder() -> None:
     assert "the run’s data picks" not in text(post.phrase)
 
 
+def test_an_email_block_says_it_emails_never_that_it_posts() -> None:
+    """Walk 18 Dec, polish 9: the card said it "would post what “Combine bugs” returned in
+    Outlook". An email is sent, not posted."""
+    document = react()
+    node(document, "Tell #releases").update(
+        type="n8n-nodes-base.microsoftOutlook",
+        typeVersion=2,
+        parameters={
+            "resource": "message",
+            "operation": "send",
+            "subject": "React",
+            "bodyContent": "A new React release is out.",
+            "toRecipients": "<<address>>",
+        },
+        credentials={},
+    )
+    [mail] = [t for t in report_of(document).touches if t.action == "posts"]
+    said = text(mail.phrase)
+    assert said.startswith("would email "), said
+    assert "post" not in said and " from Outlook" in said, said
+    node(document, "Tell #releases")["parameters"]["toRecipients"] = "team@example.com"
+    [mail] = [t for t in report_of(document).touches if t.action == "posts"]
+    assert " from Outlook to “team@example.com”" in text(mail.phrase), text(mail.phrase)
+
+
 def test_a_block_for_a_system_the_platform_has_no_key_for_still_says_where_it_posts() -> None:
     document = react()
     node(document, "Tell #releases").update(

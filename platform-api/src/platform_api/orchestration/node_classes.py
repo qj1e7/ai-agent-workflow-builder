@@ -251,6 +251,11 @@ class Use:
         return next((n for p, v, n in self.labels if (p, v) == (path, value)), value)
 
     @property
+    def emails(self) -> bool:
+        """Whether it sends an email, as its tag says: Emails from Outlook."""
+        return self.tag.startswith("Emails ")
+
+    @property
     def system(self) -> str:
         """The outside system, as the tag names it after what the block does: Jira in Reads Jira,
         Teams in Posts in Teams, Google Sheets in Reads Google Sheets."""

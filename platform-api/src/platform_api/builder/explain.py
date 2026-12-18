@@ -5,6 +5,7 @@ from typing import Literal, Protocol
 
 from pydantic import Field, ValidationError
 
+from platform_api.builder.models import Segment
 from platform_api.builder.workflow_report import (
     CHANGES_NOTHING,
     CHANGES_NOTHING_ELSE,
@@ -36,14 +37,6 @@ from platform_api.orchestration import (
     RuntimeDown,
 )
 from platform_api.wire import WireModel
-
-
-class Segment(WireModel):
-    text: str
-    quoted: bool = Field(
-        description="A string from the plan or the document, such as a block's name or a "
-        "notice's words. Show it in quotes, apart from code's own words."
-    )
 
 
 class ExplainStep(WireModel):

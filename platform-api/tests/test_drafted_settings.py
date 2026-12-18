@@ -16,6 +16,7 @@ from platform_api.builder.drafted_settings import (
     Source,
     Unread,
     asking,
+    held_where_it_cant_run,
     never_guessed,
     next_question,
     place_kinds,
@@ -154,6 +155,30 @@ def test_the_questions_come_one_at_a_time_in_the_adr_s_order():
     assert asked is not None and asked.id == APPROVERS
     assert asking(asked, FACTS).words == "Who approves “Make the ticket” on each run?"
     assert [c.label for c in asking(asked, FACTS).choices] == [ANY_APPROVER, TWO_APPROVERS]
+
+
+def test_a_block_that_can_t_run_on_this_platform_is_never_asked_for_its_settings():
+    """Walk 18 Dec, polish 9: a draft that emailed through Outlook, which can't be added, asked
+    "Which email address should it send to?" for an email that would never go. A setting that also
+    fills a block that runs is still asked."""
+    plan = with_settings(
+        setting("address", "address", None, "Email open bugs", "toRecipients"),
+        setting("text", "text", None, "Email open bugs", "subject"),
+        setting("text_2", "text", None, "Read new releases", "place"),
+    )
+    plan.settings[1].fills.append(plan.settings[2].fills[0])
+    settings = held_where_it_cant_run(settings_of(plan, {}), {"Email open bugs"})
+
+    held = by_id(settings)["address"]
+    assert held.mark == "needed"
+    assert (
+        asking(held, FACTS).waits
+        == "“Email open bugs” can’t run on this platform, so it isn’t asked."
+    )
+    assert asking(held, FACTS).choices == () and asking(held, FACTS).typed is None
+    assert asking(by_id(settings)["text"], FACTS).waits is None
+    asked = next_question(settings, FACTS)
+    assert asked is not None and asked.id == "text"
 
 
 def test_two_approvers_is_offered_only_where_an_ask_an_approver_step_can_ask_two():

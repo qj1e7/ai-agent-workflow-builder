@@ -242,8 +242,18 @@ describe('the Systems tab', () => {
     expect(buttonsIn(list)).toContain('Microsoft Teams')
     expect(buttonsIn(list)).not.toContain('Jira')
     expect(text(list)).toContain('Jira Added')
-    expect(text(list)).toContain("Salesforce Needs setup. Signing in to Salesforce needs an app the platform doesn’t have yet.")
-    expect(buttonsIn(list)).not.toContain('Salesforce')
+    expect(text(list), 'one that can’t be added waits below the grid, so its long reason never stretches a row').not.toContain('Salesforce')
+    const later = /<ul[^>]*aria-label="Systems that can’t be added yet"[\s\S]*?<\/ul>/.exec(picker)?.[0] ?? ''
+    expect(text(later)).toContain("Salesforce: Needs setup. Signing in to Salesforce needs an app the platform doesn’t have yet.")
+    expect(buttonsIn(later)).toEqual([])
     expect(list).not.toMatch(/disabled=""|aria-disabled="true"/)
+  })
+
+  /** Walk of 18 Dec: Systems said "1 of 1 working" and listed only Jira, though live workflows read GitHub. */
+  it('says GitHub is read with no key when it isn’t added, and nothing when it is', () => {
+    const githubLine = 'GitHub isn’t listed because workflows read public GitHub repositories with no key. Add it to read private ones.'
+    expect(text(render({ systems: ALICE_SYSTEMS }))).toContain(githubLine)
+    const github = { ...ALICE_SYSTEMS.added[0]!, system: 'github' as const, name: 'GitHub' }
+    expect(text(render({ systems: { ...ALICE_SYSTEMS, added: [...ALICE_SYSTEMS.added, github] } }))).not.toContain(githubLine)
   })
 })

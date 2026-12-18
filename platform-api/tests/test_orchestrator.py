@@ -66,7 +66,16 @@ from platform_api.orchestration.spec import N8nTarget
 from platform_api.orchestration.store import SHOW_OUTCOME, Store
 from platform_api.orchestration.teams import TeamsStub
 from platform_api.orchestration.write_actions import WriteGateway
-from platform_api.shared import ApprovalId, Digest, N8nExecutionId, Principal, RunId, TaskId
+from platform_api.shared import (
+    ApprovalId,
+    Digest,
+    N8nExecutionId,
+    Principal,
+    Role,
+    RunId,
+    TaskId,
+    UserId,
+)
 from tests.conftest import PostgresUrls, truncate_all
 from tests.practice import PracticeKit
 from tests.support import (
@@ -819,3 +828,24 @@ async def test_a_run_on_its_own_n8n_workflow_is_left_as_it_is(h: Harness):
     started = await h.orchestrator.start_run(own, ALICE, "own-1")
     assert await h.orchestrator.stop_old_engine_runs() == []
     assert isinstance(await h.state(started.run_id), Pending)
+
+
+class Operators:
+    """A People list where everyone is an Operator, so nobody on a run is an Approver."""
+
+    async def roles_now(self, uow: UnitOfWork, person_id: UserId) -> frozenset[Role] | None:
+        return frozenset({Role.OPERATOR})
+
+
+async def test_the_card_says_nobody_can_t_decide_when_no_party_is_an_approver(
+    postgres: PostgresUrls,
+):
+    # The walk on 18 Dec: "Alice can't decide, because it is their own work." told nobody
+    # anything when Alice wasn't an Approver.
+    async with open_harness(postgres, people=Operators()) as h:
+        _, _, approval_id = await work_leg_to_approval(h, by=CAROL)
+        detail = await h.orchestrator.get_approval(approval_id, BOB)
+        assert detail is not None
+        [asked_by] = [row for row in detail.card.rows if row.about == "asked_by"]
+        said = ["".join(piece.text for piece in one) for one in asked_by.lines]
+        assert not any("can’t decide" in one for one in said), said

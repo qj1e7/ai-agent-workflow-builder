@@ -93,7 +93,7 @@ describe('a draft under Ask by risk', () => {
     expect(because({ about: 'GitHub', because: 'connected_by_a_party', words: 'was connected by someone who worked on this' })).toBe(
       'It needs an Approver, because GitHub was connected by someone who worked on this.',
     )
-    expect(because({ about: null, because: 'tell_not_connected', words: 'Teams posts isn’t set up yet' })).toBe('It needs an Approver, because Teams posts isn’t set up yet.')
+    expect(because({ about: null, because: 'tell_not_connected', words: 'its Teams posts go wherever Teams is connected later' })).toBe('It needs an Approver, because its Teams posts go wherever Teams is connected later.')
   })
 
   it('explains nothing under Always ask, where every version needs one', () => {

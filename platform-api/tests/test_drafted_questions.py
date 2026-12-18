@@ -244,6 +244,33 @@ async def test_a_write_by_one_of_n8n_s_own_blocks_waits_for_a_write_key_and_is_n
     assert view["why_not_deploy"] == KEYS_WAIT
 
 
+async def test_a_block_that_can_t_run_here_is_never_asked_for_where_it_sends(lab: Lab):
+    """Walk 18 Dec, polish 9: the card asked "Which email address should it send to?" for an
+    Outlook block, which the platform can't add, so the email would never go."""
+    plan = release_check().model_dump()
+    plan["blocks"].append(
+        block(
+            "Email open bugs",
+            "n8n-nodes-base.microsoftOutlook",
+            2,
+            resource="message",
+            operation="send",
+            subject="Open bugs",
+            toRecipients="<<address>>",
+        )
+    )
+    plan["wires"].append(wire("Read new releases", "Email open bugs"))
+    plan["settings"].append(setting("address", "address", None, "Email open bugs", "toRecipients"))
+    lab.drafter.answers = [drafted(WorkflowPlan.model_validate(plan))]
+    view = await lab.start()
+
+    address = setting_of(view, "address")
+    assert (address["mark"], address["choices"], address["typed"]) == ("needed", [], None)
+    assert address["waits"] == "“Email open bugs” can’t run on this platform, so it isn’t asked."
+    assert view["question"] != "address"
+    assert "no_platform_key" in [f["rule"] for f in view["report"]["flags"]]
+
+
 async def opened(lab: Lab, view: dict[str, Any], user: str = "alice") -> dict[str, Any]:
     r = await lab.call(
         user,

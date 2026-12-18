@@ -108,7 +108,7 @@ async def test_with_approval_on_a_press_waits_for_an_approver_who_is_not_a_party
     )
     await lab.approvals.work_once()
     [notice] = lab.channel.posted
-    own_work = "Alice and Carol can’t decide, because it is their own work."
+    own_work = "Alice can’t decide, because it is their own work."
     assert own_work in said_on(notice, "asked_by")
     assert lab.n8n.saved == [], "nothing is in the platform's n8n before the yes"
     again = await lab.deploy(view["drafted_id"], view["revision"], user="carol")

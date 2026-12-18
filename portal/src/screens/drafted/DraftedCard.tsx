@@ -353,13 +353,13 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
         </p>
       ) : null}
       {view.simulation ? <DraftedSimulation simulation={view.simulation} deploy={deployShown(view)} /> : null}
-      {sandbox ? (
-        <p className={sandbox.refused ? styles['said'] : styles['note']} data-sandbox>
+      {sandbox?.refused ? (
+        <p className={styles['said']} data-sandbox>
           {sandbox.words}
         </p>
       ) : null}
       {view.refinement ? <Refinement view={view} refinement={view.refinement} fixIsButton={send.fixIsButton} /> : null}
-      {added ? <p className={styles['note']}>{added}</p> : null}
+      <BuiltHow sandbox={sandbox?.refused ? null : (sandbox?.words ?? null)} added={added} />
       {(report?.set_for_you ?? []).map((said, index) => (
         <p key={index} className={styles['note']} data-set-for-you>
           <Words segments={said} />
@@ -465,6 +465,21 @@ function ApprovalSteps({ view, onProblem }: { view: DraftedWorkflowView; onProbl
     ) : null,
   }))
   return <PartsList parts={approvalStepParts(rows)} short label="Approval steps" />
+}
+
+/** How the draft was built: detail, so it waits under one fold, closed (principle 2). Nothing when there is nothing to say. */
+function BuiltHow({ sandbox, added }: { readonly sandbox: string | null; readonly added: string | null }) {
+  if (sandbox === null && added === null) return null
+  return (
+    <CardFold summary="How it was built">
+      {sandbox ? (
+        <p className={styles['note']} data-sandbox>
+          {sandbox}
+        </p>
+      ) : null}
+      {added ? <p className={styles['note']}>{added}</p> : null}
+    </CardFold>
+  )
 }
 
 /** How many things look risky, from the one count the platform sends, with the report's risk notes under See them. A risk note never stops it. */

@@ -13,7 +13,8 @@ Pure.
 
 import hashlib
 import re
-from collections.abc import Mapping
+from bisect import bisect_left
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any
@@ -140,7 +141,10 @@ def next_fire(expression: str, after: datetime, zone: ZoneInfo) -> datetime:
     """The first time a cron expression fires strictly after `after`, on the clock of `zone`, as
     the `cron` library finds it. Raises ValueError when the expression cannot be read, or when it
     does not fire within five years."""
-    cron = _parse(expression)
+    return _fire_after(_parse(expression), after, zone, expression)
+
+
+def _fire_after(cron: _Cron, after: datetime, zone: ZoneInfo, expression: str) -> datetime:
     start = after.astimezone(zone).replace(tzinfo=None)
     day, last = start.date(), start.date() + SEARCH
     floor: time | None = start.time()
@@ -158,6 +162,77 @@ def next_run(
     """The first time after `after` that any enabled Schedule Trigger in the n8n workflow fires.
     None when nothing schedules it, or when any of its rules is one the Portal cannot show, so the
     Portal never shows a time it cannot stand behind. It does not check that the workflow is on."""
+    schedule = _schedule(document, workflow_id, team_zone)
+    return None if schedule is None else schedule.fire_after(after)
+
+
+MISSED_WINDOW = timedelta(days=7)
+"""How far back a missed run is looked for."""
+LATE = timedelta(minutes=15)
+"""How late a run may start and still count as its time's run. A time this recent isn't missed
+yet."""
+EARLY = timedelta(minutes=1)
+"""How early a run may read as started, as two clocks may differ."""
+STARTS_LOOK_BACK = MISSED_WINDOW + EARLY
+"""How far back from now `missed_runs` needs the runs that started."""
+MOST_LOOKED_AT = 200
+"""The most times looked at. A schedule that fires more often than that in a week is looked at
+only over its newest times."""
+
+
+def missed_runs(
+    document: Mapping[str, Any],
+    workflow_id: str,
+    team_zone: str,
+    on_since: datetime,
+    now: datetime,
+    started: Collection[datetime],
+) -> tuple[datetime, ...]:
+    """The times, oldest first, that the n8n workflow's schedule should have started a run since
+    it was last turned on, within the last week, and no run in `started` began then. A run up to
+    `LATE` late counts, and a time within `LATE` of now isn't missed yet. Nothing for a schedule
+    the Portal cannot show. It does not check that the workflow is on."""
+    schedule = _schedule(document, workflow_id, team_zone)
+    if schedule is None:
+        return ()
+    start, end = max(on_since, now - MISSED_WINDOW), now - LATE
+    times = schedule.fires_between(start, end, MOST_LOOKED_AT + 1)
+    if len(times) > MOST_LOOKED_AT:
+        spacing = (times[-1] - times[0]) / (len(times) - 1)
+        times = schedule.fires_between(
+            max(start, end - spacing * MOST_LOOKED_AT), end, MOST_LOOKED_AT
+        )
+    starts = sorted(started)
+    return tuple(t for t in times if not _began_near(starts, t))
+
+
+def _began_near(starts: Sequence[datetime], fire: datetime) -> bool:
+    first = bisect_left(starts, fire - EARLY)
+    return first < len(starts) and starts[first] <= fire + LATE
+
+
+@dataclass(frozen=True)
+class _Schedule:
+    """An n8n workflow's enabled Schedule Triggers, read once, on their clock."""
+
+    crons: tuple[tuple[str, _Cron], ...]
+    zone: ZoneInfo
+
+    def fire_after(self, after: datetime) -> datetime | None:
+        fires = [_fire_after(cron, after, self.zone, text) for text, cron in self.crons]
+        return min(fires, default=None)
+
+    def fires_between(self, start: datetime, end: datetime, most: int) -> list[datetime]:
+        """Its times after `start` and up to `end`, at most `most` of them, oldest first."""
+        times: list[datetime] = []
+        fire = self.fire_after(start)
+        while fire is not None and fire <= end and len(times) < most:
+            times.append(fire)
+            fire = self.fire_after(fire)
+        return times
+
+
+def _schedule(document: Mapping[str, Any], workflow_id: str, team_zone: str) -> _Schedule | None:
     try:
         workflow = _Workflow.model_validate(document)
     except ValidationError:
@@ -165,7 +240,7 @@ def next_run(
     zone = _zone(workflow.settings, team_zone)
     if zone is None:
         return None
-    fires: list[datetime] = []
+    crons: list[tuple[str, _Cron]] = []
     for node in workflow.nodes:
         if node.type != SCHEDULE_TRIGGER or node.disabled:
             continue
@@ -173,8 +248,10 @@ def next_run(
         if not intervals or any(interval_problem(i) is not None for i in intervals):
             return None
         key = f"{workflow_id}:{node.id}"
-        fires.extend(next_fire(cron_expression(i, key), after, zone) for i in intervals)
-    return min(fires, default=None)
+        for interval in intervals:
+            text = cron_expression(interval, key)
+            crons.append((text, _parse(text)))
+    return _Schedule(tuple(crons), zone)
 
 
 EDITOR_DEFAULTS: Mapping[str, Mapping[str, JsonValue]] = {

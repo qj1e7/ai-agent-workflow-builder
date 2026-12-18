@@ -477,7 +477,7 @@ def _crosses(read: TaskRead | None, text: str, answer: PlannerAnswer) -> list[_C
             at = next((c for c in clauses_of(text) if c[0] <= at[0] < c[1]), at)
         reason = REASON_OF_NOTE.get(row.note, "cant_do")
         note = row.note if reason == "cant_do" else None
-        drafted = reason == "cant_do" and drafter_does(row.text, row.system)
+        drafted = reason == "cant_do" and drafter_does(row.kind, row.text, row.system)
         found.append(_Cross(*at, reason, note, quote=row.text, drafter_does=drafted))
     if read is not None and _sets_up(answer):
         clashes = schedule_clashes(read.schedule, text)

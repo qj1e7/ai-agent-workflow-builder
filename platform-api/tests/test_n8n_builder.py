@@ -356,13 +356,17 @@ WRITES = [
 ]
 
 
-def with_n8n(lab: Lab, drafts: N8nWorkflows, time_zone: ZoneInfo = TEAM_TIME_ZONE) -> None:
+def with_n8n(
+    lab: Lab, drafts: N8nWorkflows, time_zone: ZoneInfo = TEAM_TIME_ZONE, runs: bool = False
+) -> None:
+    """With `runs`, the views read each workflow's runs, as the platform's do."""
     lab.builder = Builder(
         lab.h.db,
         lab.h.orchestrator,
         lab.app.state.watchlist,
         "https://portal.example",
         ModelConnected(),
+        history=lab.h.orchestrator if runs else None,
         n8n=drafts,
         writes=WRITES,
         time_zone=time_zone,

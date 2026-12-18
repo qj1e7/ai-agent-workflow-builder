@@ -424,9 +424,9 @@ def source_advice(stop: SourceStop) -> Advice:
     )
 
 
-type NextStep = Literal["report", "test_again", "change", "wait"]
+type NextStep = Literal["report", "test_again", "change", "wait", "none"]
 """The one step a stop that can't be retried offers instead: Report to support, Do a test run
-again, Change it, or wait while n8n still runs the run."""
+again, Change it, wait while n8n still runs the run, or none once a later run finished."""
 
 
 @dataclass(frozen=True)
@@ -812,10 +812,11 @@ class Answers(WireModel):
     what_affected: str
     safe_to_retry: str
     retry: RetryAnswer
-    next: Literal["retry", "report", "test_again", "change", "wait"]
+    next: Literal["retry", "report", "test_again", "change", "wait", "none"]
     """The one next step the page offers: Retry, Report to support, Do a test run again for a
-    test run whose start would be refused again, Change it for one whose block needs a change, or
-    wait while n8n still runs the run, which the page reads again for."""
+    test run whose start would be refused again, Change it for one whose block needs a change,
+    wait while n8n still runs the run, which the page reads again for, or none once a later run
+    finished."""
 
 
 # The log holds a write's done event only once the whole write step succeeds, and Jira can make a

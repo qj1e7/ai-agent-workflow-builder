@@ -97,7 +97,7 @@ class RunAsked:
     """None when its schedule started it."""
     started_at: datetime
     parties: tuple[str, ...]
-    """Everyone whose own work the run is, so who can't decide it."""
+    """Each Approver whose own work the run is, so who can’t decide it. Anyone else can’t anyway."""
     changes: tuple[str, ...]
     """Each change it proposes, as one line."""
     asked: Asked

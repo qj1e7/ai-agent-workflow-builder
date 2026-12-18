@@ -108,6 +108,7 @@ from platform_api.builder.drafted_settings import (
     ask_above_words,
     asking,
     counted,
+    held_where_it_cant_run,
     never_guessed,
     next_question,
     read_answer,
@@ -2250,12 +2251,13 @@ class DraftedWorkflows:
         names = await self._approvals.names(
             {*request.parties, *owners, *(d.by for d in state.decisions)}
         )
+        approvers = await self._approvals.approvers_among(request.parties)
         return with_card(
             facts,
             DeployAsked(
                 name=request.name,
                 whose=None if owner is None else names[owner],
-                parties=tuple(sorted({names[p] for p in request.parties})),
+                parties=tuple(sorted({names[p] for p in approvers})),
                 answers=tuple(
                     GateAnswer(names[d.by], d.verdict is Verdict.APPROVE, d.at, d.reason)
                     for d in state.decisions
@@ -2825,7 +2827,7 @@ class DraftedWorkflows:
                 kept_zone=kept_zone,
             ),
         )
-        return report, settings, names
+        return report, held_where_it_cant_run(settings, report.cant_run), names
 
     async def _facts_for(self) -> DrafterFacts:
         options = await self._options()
@@ -3497,11 +3499,11 @@ RISK_WORDS: Final[Mapping[RiskBecause, str]] = {
     "change": "changes something",
     "post": "posts outside the team’s own channel",
     "cant_tell": "does something the platform can’t check",
-    "tell_not_connected": "Teams posts isn’t set up yet",
+    "tell_not_connected": "its Teams posts go wherever Teams is connected later",
     "connected_by_a_party": "was connected by someone who worked on this",
 }
 """Why a version isn't one that only reads and reports. Each follows the quoted name it is about,
-but Teams posts', which is about no block."""
+or "because", but Teams posts', which is about no block, also starts a line of its own."""
 
 
 def _reasons_view(reasons: Iterable[Reason]) -> list[RiskReasonView]:

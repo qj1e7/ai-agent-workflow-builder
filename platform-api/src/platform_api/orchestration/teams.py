@@ -54,6 +54,9 @@ FALLBACK = "An approval request is waiting in AI Workflow Builder."
 REMINDER_FALLBACK = "An approval request still waits for an answer in AI Workflow Builder."
 SEE_ALL: Final = "Open the request to see them all."
 CUT_SHORT: Final = "Part of this is cut short. Open the request to read it whole."
+ADDRESSES_BROKEN: Final = (
+    "Addresses show [.] so they can’t be opened from Teams. Open the request to see them."
+)
 OUTCOME_FALLBACK = "An approval request was answered or ended. Open AI Workflow Builder to see it."
 STOP_FALLBACK = "A workflow stopped. Open AI Workflow Builder to see why."
 TEAMS_MESSAGE_LIMIT = 28 * 1024
@@ -251,11 +254,18 @@ def _card(notice: CardNotice, lines: int, room: int) -> AdaptiveCard:
     others = [part for about, drawn in rows if about != "read" for part in drawn]
     if any(map(_is_cut, [*head, *others, *tail])):
         tail.append(_drawn(line(CUT_SHORT), room))
+    if any(map(_has_broken_address, [card.title, *(o for r in card.rows for o in r.lines)])):
+        tail.append(_drawn(line(ADDRESSES_BROKEN), room))
     return AdaptiveCard(
         fallbackText=REMINDER_FALLBACK if notice.reminder else FALLBACK,
         body=[*head, *(part for _, drawn in rows for part in drawn), *tail],
         actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
     )
+
+
+def _has_broken_address(said: DecisionLine) -> bool:
+    """Whether `inert` broke an address in it, which the approval page shows whole."""
+    return any(not p.ours and "[:]//" in inert(p.text) for p in said)
 
 
 def _is_cut(part: CardElement) -> bool:
