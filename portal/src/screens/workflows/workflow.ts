@@ -58,17 +58,18 @@ const MOST_OF_IT = 0.9
 /**
  * What a workflow was set up without, in their words (plan 4.6). Text for people to read: nothing runs from it. Null when nothing was
  * left out. A drafted workflow has no agents: the Planner crossed its parts before the drafter read the whole request, so the steps
- * may cover them, as a number on its Ask an Approver step does, and the line says only that, while it is a draft. Once deployed, an
- * Approver has seen those steps, so the doubt is gone. Parts that make up the whole request aren't listed, since the page shows the
- * request beside the line.
+ * may cover them, as a number on its Ask an Approver step does. While it is a draft, the line asks to check. Once deployed it still names
+ * them (principle 4), as a fact, since nobody may have checked: under Ask by risk or Off no Approver saw the steps. Parts that make up
+ * the whole request aren't listed, since the page shows the request beside the line.
  */
 export function leftOutWords({ left_out: leftOut, agents, instruction, state }: Pick<UseCaseView, 'left_out' | 'agents' | 'instruction' | 'state'>): string | null {
-  if (leftOut.length === 0 || (agents.length === 0 && state !== 'draft')) return null
-  if (agents.length === 0 && instruction !== '' && leftOut.join(' ').length >= instruction.length * MOST_OF_IT) return 'The Planner wasn’t sure about the request. Check that the steps cover it.'
-  const parts = andList(leftOut.map((words) => `“${words}”`))
+  if (leftOut.length === 0) return null
   const one = leftOut.length === 1
-  if (agents.length === 0) return `The Planner wasn’t sure about ${parts}. Check that the steps cover ${one ? 'it' : 'them'}.`
-  return `Left out: ${parts}. It was set up without ${one ? 'that part' : 'those parts'}.`
+  if (agents.length > 0) return `Left out: ${andList(leftOut.map((words) => `“${words}”`))}. It was set up without ${one ? 'that part' : 'those parts'}.`
+  const whole = instruction !== '' && leftOut.join(' ').length >= instruction.length * MOST_OF_IT
+  const parts = whole ? 'the request' : andList(leftOut.map((words) => `“${words}”`))
+  if (state === 'draft') return `The Planner wasn’t sure about ${parts}. Check that the steps cover ${one || whole ? 'it' : 'them'}.`
+  return `The Planner wasn’t sure about ${parts}, so the steps may not cover ${whole ? 'all of it' : one ? 'it' : 'them'}.`
 }
 
 export interface Viewer {

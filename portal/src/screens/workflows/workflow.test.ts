@@ -1045,9 +1045,11 @@ describe('leftOutWords', () => {
     expect(leftOutWords({ state: 'draft', agents: [], left_out: ['in Slack', 'by team'], instruction })).toBe('The Planner wasn’t sure about “in Slack” and “by team”. Check that the steps cover them.')
   })
 
-  it('drops the doubt once the version is deployed, since an Approver checked those steps, and keeps what a card was set up without', () => {
+  it('still names the part once deployed, as a fact rather than a check, since nobody may have seen the steps, and keeps what a card was set up without', () => {
     const drafted = { agents: [], left_out: ['Z1 check'], instruction: 'Z1 check: every Monday at 9:00, tell me when langchain-ai/langgraph has a new release' }
-    for (const state of ['on', 'paused', 'changed_outside'] as const) expect(leftOutWords({ ...drafted, state }), state).toBeNull()
+    for (const state of ['on', 'paused', 'changed_outside'] as const) expect(leftOutWords({ ...drafted, state }), state).toBe('The Planner wasn’t sure about “Z1 check”, so the steps may not cover it.')
+    expect(leftOutWords({ ...drafted, state: 'on', left_out: ['in Slack', 'by team'] })).toBe('The Planner wasn’t sure about “in Slack” and “by team”, so the steps may not cover them.')
+    expect(leftOutWords({ ...drafted, state: 'on', left_out: [drafted.instruction] })).toBe('The Planner wasn’t sure about the request, so the steps may not cover all of it.')
     expect(leftOutWords({ ...drafted, state: 'draft' })).toBe('The Planner wasn’t sure about “Z1 check”. Check that the steps cover it.')
     expect(leftOutWords({ ...AGENTS, state: 'on', left_out: ['Friday'] })).toBe('Left out: “Friday”. It was set up without that part.')
   })

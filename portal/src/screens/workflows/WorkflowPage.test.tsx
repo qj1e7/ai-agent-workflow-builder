@@ -386,7 +386,8 @@ describe('a workflow page', () => {
     expect(at('Didn’t run Tue 3 Nov, 9:00 or Wed 4 Nov, 9:00. n8n may have been down.')).toBeGreaterThan(at('Next run Mon 9 Nov'))
     expect(html).toContain('Every Monday at 9:00, it reads GitHub. It changes nothing.')
     expect(html).not.toContain('First asked')
-    expect(html, 'an Approver saw its steps, so the Planner’s doubt is gone').not.toContain('wasn’t sure')
+    expect(html, 'still names the part, as a fact, since nobody may have seen the steps').toContain('The Planner wasn’t sure about “Z1 check”, so the steps may not cover it.')
+    expect(html, 'the draft’s ask to check is gone').not.toContain('Check that the steps cover')
     expect(mainOf(render({ useCase: { ...live, missed_runs: null } }))).not.toContain('Didn’t run')
   })
 
