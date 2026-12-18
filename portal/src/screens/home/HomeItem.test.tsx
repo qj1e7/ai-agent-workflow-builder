@@ -11,7 +11,7 @@ import againChangedInN8n from '../../../../contracts/fixtures/builder/deploy-aga
 import { ApiProvider } from '../../api/context'
 import { deployAgainKey } from '../../api/draftedQueries'
 import { createDevSession } from '../../api/session'
-import type { DeployAgainView, HomeOut, StoppedItem } from '../../api/types'
+import type { DeployAgainView, HomeOut, RenamingView, StoppedItem } from '../../api/types'
 import { needsOf, type Need } from './home'
 import { DraftRow, NeedItem, WaitingRow, type Motion } from './HomeItem'
 
@@ -119,5 +119,28 @@ describe('a live workflow whose write no longer fits (ADR 0067)', () => {
     expect(text(html)).toContain('Software watchlist was stopped before anything ran')
     expect(text(html)).toContain('Jira project SUP now needs Component/s on new tickets. A Jira admin can give Component/s a default or take it off the create screen.')
     expect(controls(html)).toEqual([])
+  })
+})
+
+describe('a workflow whose GitHub repository moved (ADR 0065, amended 18 Dec 2026)', () => {
+  const item = {
+    use_case_id: 'uc_react',
+    use_case_name: 'React release check',
+    lines: ['facebook/react moved to react/react.'],
+    moves: [{ repository: 'facebook/react', moved_to: 'react/react' }],
+    renaming: null,
+  }
+  const rowOf = (renaming: RenamingView | null) => needsOf({ ...ALICE, stopped: [], stopped_total: 0, repositories_moved: [{ ...item, renaming }] }).shown.find((n) => n.kind === 'moved') as Need
+
+  it('offers Use react/react as its one button, and says what it makes', () => {
+    const html = render(<NeedItem need={rowOf(null)} card now={NOW} motion={STILL} />)
+    expect(controls(html).map((c) => [c.tag, c.name])).toEqual([['button', 'Use react/react']])
+    expect(text(html)).toContain('Use react/react makes a new version for Deploy to live.')
+  })
+
+  it('while that version waits, opens the workflow instead, and never offers the button again', () => {
+    const html = render(<NeedItem need={rowOf({ change_id: 'chg_01', renames: item.moves, stage: 'to_deploy', moved_again: false })} card now={NOW} motion={STILL} />)
+    expect(controls(html).map((c) => [c.tag, c.name])).toEqual([['a', 'Open the workflow']])
+    expect(text(html)).toContain('A new version that reads react/react waits for Deploy to live.')
   })
 })

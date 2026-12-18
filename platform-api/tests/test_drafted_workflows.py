@@ -1135,6 +1135,24 @@ async def test_the_approval_step_is_from_your_words_when_the_words_asked_for_one
     assert [s["from_words"] for s in asked["approval_steps"]] == [True]
 
 
+async def test_whoever_may_approve_a_waiting_draft_finds_it_on_workflows_too(lab: Lab):
+    """Walk Z1, W3: Carol's draft waits for an Approver. It is on Bob's and Alice's Home, so it is
+    on their Workflows too, with the approval they may decide. Carol pressed, so she can't."""
+    view = await lab.start("carol")
+    sent = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+    approval_id = sent["approval"]["approval_id"]
+
+    for person in (ALICE, BOB, CAROL):
+        r = await lab.call(person.user_id, "GET", "/api/v1/drafted-workflows")
+        assert r.status_code == 200, r.text
+        listed = [
+            (i["drafted_id"], i["state"], i["approval_to_decide"]) for i in r.json()["drafted"]
+        ]
+        mine = None if person is CAROL else approval_id
+        assert listed == [(view["drafted_id"], "waiting", mine)], person.user_id
+        assert await lab.drafted.how_many_listed(person) == 1, person.user_id
+
+
 async def test_the_count_of_drafted_rows_is_the_rows_the_list_gives(lab: Lab):
     """I12: the rail counts what Workflows lists, by the list's own rule: each person's own, with
     none that was discarded, set up or couldn't be drafted."""

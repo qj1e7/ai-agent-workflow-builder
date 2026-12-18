@@ -49,7 +49,6 @@ import {
   isWatchlist,
   deleteWords,
   keysRenewed,
-  repositoriesMoved,
   leftOutWords,
   mayChangeSchedule,
   moreOf,
@@ -82,6 +81,7 @@ import {
   newestLiveRun,
   sentenceOf,
 } from './workflow'
+import { MovedRepositories } from './MovedRepositories'
 import styles from './Workflows.module.css'
 
 function BackToList() {
@@ -410,9 +410,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       {/* The sentence Explain answers with, so the chat and the page say the same thing (principle 7). */}
       <p className={styles['sentence']}>{sentenceOf(useCase)}</p>
       {leftOutWords(useCase) ? <Note>{leftOutWords(useCase)}</Note> : null}
-      {repositoriesMoved(useCase).map((moved) => (
-        <Note key={moved}>{moved}</Note>
-      ))}
+      <MovedRepositories useCase={useCase} operator={viewer.operator} />
       {keysRenewed(useCase, now).map((key) => (
         <Note key={key.system}>
           <b>{key.system}</b> {key.words}

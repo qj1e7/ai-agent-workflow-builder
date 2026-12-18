@@ -9,9 +9,14 @@ export const DISCARD = 'Discard'
 export const FIX_IT_FOR_ME = 'Fix it for me'
 /** What Fix it for me on a change does and never does, beside the button, so nobody reads it as going live (principle 6). */
 export const FIX_NEVER = 'Nothing is written and nothing goes live. The fixed version is checked again and still needs Deploy to live.'
-export const SURE_DISCARD = 'Discard this change and its sandbox copy?'
-/** For a change that goes back to an earlier version, which has no sandbox copy (ADR 0070). */
-export const SURE_DISCARD_BACK = 'Discard this change?'
+/**
+ * The question Discard asks. Any Operator may discard a change, so one that is someone else's is named, and nobody drops a copy they
+ * never saw (walk Z1, W1). A change that goes back to an earlier version has no sandbox copy (ADR 0070).
+ */
+export function sureDiscard(change: Pick<ChangeView, 'opened_by' | 'opened_by_name' | 'back_to'>, meId: string | undefined): string {
+  const whose = change.opened_by === meId ? 'this change' : `${change.opened_by_name}’s change`
+  return change.back_to == null ? `Discard ${whose} and its sandbox copy?` : `Discard ${whose}?`
+}
 export { DONE_IN_SANDBOX }
 
 /**

@@ -63,7 +63,7 @@ class Beside:
     """The version in use it was made from."""
     authors: frozenset[UserId]
     """Its parties, who join its runs (ADR 0026)."""
-    made: Literal["fixed", "changed"]
+    made: Literal["fixed", "changed", "repository_renamed"]
     back_to: int | None = None
     """The earlier version it is, word for word, so it goes in use as a roll back to it."""
 
@@ -107,7 +107,7 @@ class Tries(Protocol):
         by: UserId,
         authors: frozenset[UserId],
         stopped_version: int,
-        made: Literal["fixed", "changed"] = "fixed",
+        made: Literal["fixed", "changed", "repository_renamed"] = "fixed",
         back_to: int | None = None,
     ) -> WentLive | Stop | TryAgain: ...
 

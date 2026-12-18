@@ -74,6 +74,8 @@
   "drafted_id": null,
   "digest": null,
   "repositories_moved": [],
+  "repository_moves": [],
+  "renaming": null,
   "live_check": null,
   "turned_off": "changed_in_n8n",
   "deployed_without_approver": false,

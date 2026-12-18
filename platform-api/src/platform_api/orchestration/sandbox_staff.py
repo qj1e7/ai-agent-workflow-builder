@@ -46,10 +46,19 @@ APPROVERS_NO_ACCESS: Final = (
 )
 NO_SANDBOX: Final = "Editing in n8n isn’t available here."
 SET_PASSWORD: Final = (
-    "Set your password for n8n first. The link is under Settings, People and permissions."
+    "Set your password for n8n first. The link is on your row in Settings, People."
 )
 NOT_MADE: Final = "n8n made no account for you. Try again in a minute."
 DIDNT_ANSWER: Final = "n8n didn’t answer. Try again in a minute."
+
+
+def set_password_of(name: str) -> str:
+    """SET_PASSWORD while an Admin acts as `name`: n8n's sign-in stays theirs (ADR 0069, section
+    5), so the link shows only to them."""
+    return (
+        f"{name} hasn’t set a password for n8n yet. Only {name} sees the link, on their own row in "
+        "Settings, People."
+    )
 
 
 def no_access_words(approver: bool) -> str:

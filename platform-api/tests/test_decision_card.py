@@ -211,6 +211,9 @@ def test_a_deploy_that_ended_first_says_why_and_never_that_it_went_live():
 @pytest.mark.parametrize("story", sorted(cards()))
 def test_only_a_card_that_waits_says_what_happens_if_nobody_answers(story: str):
     card = cards()[story]
+    if card.state in ("approved", "declined"):
+        assert lines(card, "until") == [], "walk Z1, polish 5: a decided card keeps no deadline"
+        return
     [until] = lines(card, "until")
     assert until.startswith("Wednesday 16 Dec at 10:00.")
     assert ("If nobody answers by then" in until) == (card.state == "waiting")

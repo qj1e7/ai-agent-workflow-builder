@@ -349,6 +349,14 @@ describe('a flag for a key the platform does not hold', () => {
     expect(html).toMatch(/<a [^>]*href="\/settings\?tab=systems&amp;add=1"[^>]*>Add it in Settings, Systems<\/a>/)
   })
 
+  it('offers no way to add a system the platform can’t add, so the card never points to a dead end (walk Z1, W5)', () => {
+    const flag = { rule: 'no_platform_key', block: 'Email open bugs', what: 'Uses a system the platform has no key for', why: 'The block runs only with a key the platform made.', clears: 'cant_run', takes: 'Nobody can clear it in the app. The platform itself would have to change.' } as const
+    const outlook = { ...view, report: view.report && { ...view.report, flags: [flag] } } as DraftedWorkflowView
+    const html = render(<DraftedCard draftedId={outlook.drafted_id} revision={outlook.card_revision} />, { view: outlook, me: ALICE })
+    expect(html).toContain('Nobody can clear it in the app.')
+    expect(html).not.toContain('Add it in Settings, Systems')
+  })
+
   it('offers it to nobody who cannot add a system, an Operator who is no Admin included (ADR 0069)', () => {
     for (const me of [BOB, CAROL]) expect(render(<DraftedCard draftedId={view.drafted_id} revision={view.card_revision} />, { view, me })).not.toContain('Add it in Settings, Systems')
   })

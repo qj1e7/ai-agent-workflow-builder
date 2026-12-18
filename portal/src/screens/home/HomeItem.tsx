@@ -20,6 +20,7 @@ import { useRunPlace } from '../run/place'
 import { pressTestAgain } from '../run/testAgain'
 import { liveCheckLine, mayOpenInN8n } from '../liveCheckWords'
 import { useOpenSandbox } from '../workflows/Change'
+import { UseNewNamesButton } from '../workflows/MovedRepositories'
 import { sandboxOf } from '../workflows/sandboxChange'
 import { WithN8nLogin } from '../workflows/N8nLoginHint'
 import { movedPress, movedStep, viewerOf } from '../workflows/workflow'
@@ -141,6 +142,7 @@ export function OpenInN8nButton({ useCaseId, label, primary, describedBy }: { us
 function ActionButton({ action, primary, describedBy }: { action: Action; primary: boolean; describedBy: string }) {
   if (action.kind === 'n8n') return <OpenInN8nButton useCaseId={action.useCaseId} label={action.label} primary={primary} describedBy={describedBy} />
   if (action.kind === 'retry') return <RetryButton runId={action.runId} label={action.label} primary={primary} describedBy={describedBy} />
+  if (action.kind === 'rename') return <UseNewNamesButton useCaseId={action.useCaseId} label={action.label} primary={primary} describedBy={describedBy} />
   if (action.kind === 'test') return <TestAgainButton useCaseId={action.useCaseId} label={action.label} primary={primary} describedBy={describedBy} />
   if (action.item) {
     return (

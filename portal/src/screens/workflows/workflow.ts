@@ -2,7 +2,7 @@ import { ApiError } from '../../api/client'
 import { againMoving } from '../../api/draftedQueries'
 import { lowerStart } from '../../api/labels'
 import { pressOnce, type Latch, type Outcome } from '../../api/latch'
-import type { Day, DeployAgainView, LiveCheckView, Me, PersonOut, RunView, UseCaseView, VersionSchedule, VersionView, WorkflowScheduleSave } from '../../api/types'
+import type { Day, DeployAgainView, RenamingView, LiveCheckView, Me, PersonOut, RunView, UseCaseView, VersionSchedule, VersionView, WorkflowScheduleSave } from '../../api/types'
 import { agentIdentity } from '../../ui/agents'
 import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stageWords, type NameOf, type NextRun, type StageFacts } from '../run/words'
 import { orList } from '../run/approvalWords'
@@ -23,6 +23,26 @@ export type Tone = 'ok' | 'wait' | 'bad' | 'new'
  */
 /** A live workflow still reads the repository that was approved, by GitHub's id, after it moved (ADR 0065). */
 export const STILL_READS = 'It still reads the same repository.'
+
+type Moves = readonly { readonly repository: string; readonly moved_to: string }[]
+
+/** The one press for a repository that moved: Use react/react, or Use the new names when several moved (ADR 0065, amended 18 Dec 2026). */
+export const newNamesLabel = (moves: Moves): string => {
+  const [only, ...more] = moves
+  return only !== undefined && more.length === 0 ? `Use ${only.moved_to}` : 'Use the new names'
+}
+
+/** What that press makes. */
+export const newNamesOffer = (moves: Moves): string => `${newNamesLabel(moves)} makes a new version for Deploy to live.`
+
+const RENAMING_STAGE: Record<RenamingView['stage'], string> = { to_deploy: 'waits for Deploy to live', waiting: 'waits for an Approver', deploying: 'is being deployed to live' }
+
+/** Where the version Use react/react made stands, in that change's own names, or that a repository moved again since, so it can't go live. */
+export function renamingWords(renaming: RenamingView): string {
+  const [first] = renaming.renames
+  if (renaming.moved_again) return `${first?.repository ?? 'A repository'} moved again since this change was made, so it can’t go live. Discard it, then use the new name.`
+  return `A new version that reads ${andList(renaming.renames.map((move) => move.moved_to))} ${RENAMING_STAGE[renaming.stage]}.`
+}
 
 /** Each GitHub repository the version in use reads that moved since it was approved. */
 export const repositoriesMoved = (useCase: Pick<UseCaseView, 'repositories_moved'>): readonly string[] => (useCase.repositories_moved ?? []).map((moved) => `${moved} ${STILL_READS}`)

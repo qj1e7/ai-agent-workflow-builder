@@ -71,7 +71,7 @@ describe('Microsoft Teams, for n8n’s own block', () => {
     expect(picked).not.toContain('type="radio"')
     expect(text(picked)).toContain('By signing in Only for n8n’s own Teams block')
     expect(text(picked)).toContain('Notices and approval requests don’t use this.')
-    expect(text(picked)).toContain('Tested against a stand-in, not yet a real Microsoft.')
+    expect(text(picked)).toContain('Tested against a stand-in, not yet a real Microsoft account.')
   })
 
   it('gives each step of the app, the address to copy, and asks when its secret ends', () => {

@@ -92,6 +92,19 @@ export function shortTime(iso: string): string {
   return `${part('weekday')} ${part('hour').padStart(2, '0')}:${part('minute')}`
 }
 
+const cardParts = inTeamZone({ weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
+const WEEK_MS = 6 * 86_400_000
+
+/** A practice Teams card's time: "Fri 09:14" within the week, and "Fri 6 Nov, 09:14" before it, so two Mondays never read alike. */
+export function cardTime(iso: string, now: Date): string {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return ''
+  if (now.getTime() - at.getTime() < WEEK_MS) return shortTime(iso)
+  const parts = cardParts().formatToParts(at)
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? ''
+  return `${part('weekday')} ${part('day')} ${part('month')}, ${part('hour').padStart(2, '0')}:${part('minute')}`
+}
+
 const logParts = inTeamZone({ weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
 
 /** "Tue 27 Oct" and "8:00", built from their parts, because browsers differ on the commas and the leading zero. */

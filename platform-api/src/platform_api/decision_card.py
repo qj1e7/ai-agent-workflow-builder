@@ -309,10 +309,11 @@ def approved_first(request: Request) -> DecisionLine:
 def decision_card(
     title: DecisionLine, rows: Iterable[DecisionRow], request: Request, found: str = ""
 ) -> DecisionCard:
-    """The card, with what every request says alike: until when, and where it stands."""
+    """The card, with what every request says alike: until when, and where it stands. A
+    decided card keeps no deadline, since nothing waits for it."""
     state = _state(request.standing)
     until: DecisionLine = []
-    if request.expires_at is not None:
+    if request.expires_at is not None and state not in ("approved", "declined"):
         then = f" {UNANSWERED[request.asks]}" if state == "waiting" else ""
         until = line(f"{moment(request.expires_at, request.zone)}.{then}")
     return DecisionCard(

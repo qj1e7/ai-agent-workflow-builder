@@ -544,6 +544,11 @@ class DraftedItemView(WireModel):
         "A declined draft is still a draft, which its maker may change, deploy again or discard.",
     )
     reason: str | None = Field(default=None, description="The reason they gave.")
+    approval_to_decide: str | None = Field(
+        default=None,
+        description="Its deploy approval, while it waits and the person reading may decide it "
+        "now, so Home's Needs you has it too. Null otherwise.",
+    )
 
 
 class DraftedListView(WireModel):

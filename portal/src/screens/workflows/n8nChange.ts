@@ -32,6 +32,8 @@ export function madeWords(version: Pick<VersionView, 'made' | 'changes' | 'rolle
       return 'Moved to its own n8n workflow'
     case 'changed':
       return ['Changed through a sandbox copy.', ...(version.changes ?? [])].join(' ')
+    case 'repository_renamed':
+      return ['Reads the new name of a repository that moved on GitHub.', ...(version.changes ?? [])].join(' ')
     case 'fixed':
       return ['Fixed after a stopped run.', ...(version.changes ?? [])].join(' ')
     default:

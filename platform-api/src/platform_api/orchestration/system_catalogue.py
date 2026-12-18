@@ -332,7 +332,7 @@ TEAMS_ACCOUNT: Final = SignInForm(
     changes=("Post in a Teams channel",),
     notes=(
         "Notices and approval requests don’t use this. They go through Teams posts, as before.",
-        "Tested against a stand-in, not yet a real Microsoft.",
+        "Tested against a stand-in, not yet a real Microsoft account.",
     ),
     as_a_person=PersonForm(
         "Read the names of its teams and channels.",
@@ -493,7 +493,7 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
                 "sheet, and Editor lets them change it.",
                 "Workflows can use any sheet shared with this account, for anyone who builds them.",
                 "The test only signs in. It opens no sheet.",
-                "Tested against a stand-in, not yet real Google.",
+                "Tested against a stand-in, not yet a real Google account.",
             ),
         ),
         _system(

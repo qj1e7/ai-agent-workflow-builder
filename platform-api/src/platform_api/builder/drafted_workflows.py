@@ -219,6 +219,7 @@ from platform_api.orchestration import (
     NOT_RECORDED,
     OPEN_AND_DONE,
     SANDBOX_NOT_MADE,
+    SET_PASSWORD,
     TYPE_OF,
     Approved,
     ApprovedSetUp,
@@ -279,6 +280,7 @@ from platform_api.orchestration import (
     holds_a_key,
     listed,
     named_as_n8n_holds_them,
+    set_password_of,
     set_up_ended,
     workflow_digest,
     zone_name,
@@ -1346,37 +1348,60 @@ class DraftedWorkflows:
         return await self._view(kept, viewer, ASK_NOW)
 
     async def listed(self, person: Principal, use_case_id: str | None = None) -> DraftedListView:
-        """The drafted workflows not set up yet that the person described, the newest saved
-        first, so a draft can be found again once its chat is gone. With use_case_id, the one that
-        becomes that workflow, whoever described it, as anyone may read a drafted workflow: its
-        Sticky Note in n8n links there. One that couldn't be drafted has nothing to carry on, so
-        it is left out, and so is one its drafter discarded. A draft open in the sandbox is asked
-        after as a read asks, so a copy the sandbox lost shows in the list's next read."""
-        kept = await self._not_set_up(person, use_case_id)
+        """The drafted workflows not set up yet that the person described, and those waiting for
+        an approval they may decide now, as Home's Needs you has them (walk Z1, W3), the newest
+        saved first, so a draft can be found again once its chat is gone. With use_case_id, the
+        one that becomes that workflow, whoever described it, as anyone may read a drafted
+        workflow: its Sticky Note in n8n links there. One that couldn't be drafted has nothing to
+        carry on, so it is left out, and so is one its drafter discarded. A draft open in the
+        sandbox is asked after as a read asks, so a copy the sandbox lost shows in the list's next
+        read."""
+        decides = await self._decides(person)
+        kept = await self._not_set_up(person, use_case_id, decides)
         for one in kept:
             self._ensure_open_copy(one)
-        items = await self._items(kept)
+        items = await self._items(kept, decides)
         return DraftedListView(drafted=sorted(items, key=lambda i: i.saved_at, reverse=True))
 
     async def how_many_listed(self, person: Principal) -> int:
         """How many rows `listed` gives this person, for the rail's count of Workflows (I12). It
         only counts, so it asks after no copy in the sandbox."""
-        return len(await self._items(await self._not_set_up(person, None)))
+        decides = await self._decides(person)
+        return len(await self._items(await self._not_set_up(person, None, decides), decides))
 
-    async def _not_set_up(self, person: Principal, use_case_id: str | None) -> list[Kept]:
-        which = "owner = %s" if use_case_id is None else "use_case_id = %s"
+    async def _decides(self, person: Principal) -> Mapping[str, str]:
+        """Each drafted workflow whose deploy approval the person may decide now, by the gate's
+        own rule, with that approval."""
+        return {
+            state.request.drafted_id: state.request.id
+            for state in await self._approvals.waiting_for(person)
+        }
+
+    async def _not_set_up(
+        self, person: Principal, use_case_id: str | None, decides: Mapping[str, str]
+    ) -> list[Kept]:
+        which = (
+            "(owner = %s OR drafted_id = ANY(%s))" if use_case_id is None else "use_case_id = %s"
+        )
+        found = (person.user_id, list(decides)) if use_case_id is None else (use_case_id,)
         async with self._db.connection("builder") as conn:
             rows = await (
                 await conn.execute(
                     "SELECT drafted_id FROM builder.drafted_workflows"
                     f" WHERE set_up_at IS NULL AND discarded_at IS NULL AND {which}",
-                    (person.user_id if use_case_id is None else use_case_id,),
+                    found,
                 )
             ).fetchall()
             return [k for r in rows if (k := await _kept(conn, str(r["drafted_id"]))) is not None]
 
-    async def _items(self, kept: Sequence[Kept]) -> list[DraftedItemView]:
-        return [item for one in kept if (item := await self._item(one)) is not None]
+    async def _items(
+        self, kept: Sequence[Kept], decides: Mapping[str, str]
+    ) -> list[DraftedItemView]:
+        return [
+            item.model_copy(update={"approval_to_decide": decides.get(item.drafted_id)})
+            for one in kept
+            if (item := await self._item(one)) is not None
+        ]
 
     async def _item(self, kept: Kept) -> DraftedItemView | None:
         """The drafted workflow as Workflows lists it, in the draft card's states, or None when
@@ -1609,7 +1634,7 @@ class DraftedWorkflows:
             return Refused(NO_EDITING)
         editing = await self._editors.editing(person.user_id)
         if not isinstance(editing, CanEdit):
-            return cant_edit(editing)
+            return cant_edit(editing, person)
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
@@ -1870,7 +1895,7 @@ class DraftedWorkflows:
             return Refused(NO_EDITING)
         editing = await self._editors.editing(person.user_id)
         if not isinstance(editing, CanEdit):
-            return cant_edit(editing)
+            return cant_edit(editing, person)
         if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
             return Refused(N8N_NOT_READY)
         async with self._db.transaction("builder") as uow:
@@ -3269,7 +3294,7 @@ def _answered_words(setting: SettingNow, read: Answered) -> str:
 
 
 def cant_edit(
-    editing: NoN8nAccess | StaffClosed | NotYet | SandboxDown,
+    editing: NoN8nAccess | StaffClosed | NotYet | SandboxDown, person: Principal
 ) -> Refused | Forbidden | Unavailable:
     """Why the person can't edit in the sandbox n8n now, in the words Settings shows."""
     match editing:
@@ -3277,6 +3302,8 @@ def cant_edit(
             return Forbidden(words)
         case SandboxDown(words=words):
             return Unavailable(words)
+        case NotYet(words=words) if words == SET_PASSWORD and person.real is not None:
+            return Refused(set_password_of(person.display))
         case StaffClosed(words=words) | NotYet(words=words):
             return Refused(words)
 

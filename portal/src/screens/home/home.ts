@@ -6,7 +6,7 @@ import { count, declineTail, factsOf, stageWords, withCurrentNames } from '../ru
 import { requestKindWords, requestPath } from '../workflows/requests'
 import { movedHeadline, notFoundHeadline, softwarePath } from '../software/software'
 import { liveCheckLine, START_AGAIN, stopLead } from '../liveCheckWords'
-import { endsWhen, lineWhen, OPEN_IN_N8N, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
+import { endsWhen, lineWhen, newNamesLabel, newNamesOffer, OPEN_IN_N8N, renamingWords, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
 import type { PanelItem } from '../../ui/sidePanel'
 import { TEST_AGAIN } from '../run/testAgain'
 
@@ -303,8 +303,14 @@ function fixWords(item: FixItem): ItemWords {
   return { tone: 'bad', title: `${item.use_case_name} needs a fix`, meta: 'Needs a fix', lines: [], note: null, why: null }
 }
 
+function movedNote(item: RepositoryMovedItem): string {
+  if (item.renaming !== null) return renamingWords(item.renaming)
+  const still = item.moves.length > 1 ? STILL_READS.replace('repository', 'repositories') : STILL_READS
+  return `${still} ${newNamesOffer(item.moves)}`
+}
+
 function movedWords(item: RepositoryMovedItem): ItemWords {
-  return { tone: 'wait', title: `${item.use_case_name} reads a repository that moved`, meta: 'Repository moved', lines: item.lines, note: STILL_READS, why: null }
+  return { tone: 'wait', title: `${item.use_case_name} reads a repository that moved`, meta: 'Repository moved', lines: item.lines, note: movedNote(item), why: null }
 }
 
 /**
@@ -534,6 +540,7 @@ export type Action =
   | { readonly kind: 'retry'; readonly label: string; readonly runId: string }
   | { readonly kind: 'test'; readonly label: string; readonly useCaseId: string }
   | { readonly kind: 'n8n'; readonly label: string; readonly useCaseId: string }
+  | { readonly kind: 'rename'; readonly label: string; readonly useCaseId: string }
 
 const runItem = (runId: string): PanelItem => ({ kind: 'run', id: runId })
 export const approvalItem = (runId: string): PanelItem => ({ kind: 'approval', id: runId })
@@ -558,6 +565,9 @@ export function actionsOf(need: Need, modelOff = false, moved: string = TURN_IT_
     case 'address':
       return [{ kind: 'open', label: 'Show it on the watchlist', to: softwarePath(need.item.software_id), item: { kind: 'software', id: need.item.software_id } }]
     case 'moved':
+      return need.item.renaming === null
+        ? [{ kind: 'rename', label: newNamesLabel(need.item.moves), useCaseId: need.item.use_case_id }]
+        : [{ kind: 'open', label: 'Open the workflow', to: `/workflows/${need.item.use_case_id}` }]
     case 'unanswered':
       return [{ kind: 'open', label: 'Open the workflow', to: `/workflows/${need.item.use_case_id}` }]
     case 'fix':
@@ -582,7 +592,7 @@ const fixLabel = (why: FixItem['why'], moved: string): string => (why === 'syste
 /** Where Open on the pinned line goes: the item's own page, which is the first thing its row offers that opens a page. */
 export function openPathOf(need: Need): string {
   const open = actionsOf(need).find((action) => action.kind === 'open')
-  if (need.kind === 'live_check') return `/workflows/${need.item.use_case_id}`
+  if (need.kind === 'live_check' || need.kind === 'moved') return `/workflows/${need.item.use_case_id}`
   return open?.to ?? (need.kind === 'stopped' ? `/runs/${need.item.run_id}` : '/workflows')
 }
 

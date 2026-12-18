@@ -94,7 +94,7 @@ async def test_the_form_asks_the_directory_and_says_which_teams_this_is(teams: T
     assert "Only for n8n’s own Teams block" in way["about"]
     assert way["notes"] == [
         "Notices and approval requests don’t use this. They go through Teams posts, as before.",
-        "Tested against a stand-in, not yet a real Microsoft.",
+        "Tested against a stand-in, not yet a real Microsoft account.",
     ]
     signs_in = way["signs_in"]
     assert signs_in["returns_to"] == f"{OURS}/connect/microsoft"

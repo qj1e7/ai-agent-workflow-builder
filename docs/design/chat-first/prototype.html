@@ -1894,7 +1894,7 @@ const modelRefused = () => W.cause === 'model';
 /* 'taken': the approved name fastapi/fastapi now leads to a different GitHub repository, so the read stops before reading anything from it. A retry stops again, so Change it is the one next step, as for 'refused' (ADR 0065). */
 const taken = () => W.cause === 'taken';
 const TAKEN = 'fastapi/fastapi is now a different GitHub repository than the one approved, so I read nothing from it.';
-/* RMOVED: facebook/react, which the React release check reads, moved to react/react after Bob approved it. The same repository, by GitHub's id, so it keeps reading it, and the workflow's page and Needs you say so until a version that reads react/react goes live (ADR 0065). */
+/* RMOVED: facebook/react, which the React release check reads, moved to react/react after Bob approved it. The same repository, by GitHub's id, so it keeps reading it, and the workflow's page and Needs you say so until a version that reads react/react goes live. Needs you's one action, Use react/react, makes that version, which goes live through Deploy to live (ADR 0065, amended 18 Dec 2026). */
 let RMOVED = false;
 const RMOVED_LINE = 'facebook/react moved to react/react. It still reads the same repository.';
 /* Live checks (ADR 0067, 13 Dec 2026). The real Jira says whether the writes of the React release check, which creates a ticket in MOCK, still fit.
@@ -2018,7 +2018,7 @@ function needs() {
     const stopped = !!(rnLast('react') && rnLast('react').lc);
     l.push({ g: 'now', t: stopped ? '<b>React release check</b> was stopped before anything ran' : '<b>React release check</b> can’t write its tickets', s: '<b>React check</b> can’t write', sub: nw(`${LC_FIELD} ${lcWho()}`.trim()), go: lcN8n() ? 'Open in n8n' : '', open: 'lcchange', tone: stopped ? 'err' : 'wait' });
   }
-  if (RMOVED && !lcRow() && W.order.includes('react')) l.push({ g: 'set', t: '<b>React release check</b> reads a repository that moved', s: '<b>React check</b> repository moved', sub: nw(RMOVED_LINE), go: 'Open the workflow', open: 'wf:react', tone: 'wait' });
+  if (RMOVED && !lcRow() && W.order.includes('react')) l.push({ g: 'set', t: '<b>React release check</b> reads a repository that moved', s: '<b>React check</b> repository moved', sub: nw(`${RMOVED_LINE} Use react/react makes a new version for Deploy to live.`), go: 'Use react/react', open: 'wf:react', tone: 'wait' });
   if (!W.gone.langserve) l.push({ g: 'set', t: '<b>LangServe</b> can’t be found on GitHub', s: '<b>LangServe</b> not found', open: 'soft:langserve', tone: 'wait' });
   if (NB.news) l.push({ g: 'set', t: '<b>The approval settings</b> changed', s: '<b>The approval settings</b> changed', sub: nw(NB.news), go: 'See it in Settings', open: 'nobody', tone: 'wait', away: true });
   if (W.key) l.push({ g: 'set', t: '<b>Jira key</b> expires Friday', s: '<b>Jira key</b> expires Friday', open: 'key', tone: 'wait' });
@@ -5710,7 +5710,7 @@ const CF_HOSTED = { ...CAT.confluence, r: ['Read Confluence pages'], c: [], ours
 /* A Jira the company hosts takes a personal access token (ADR 0079). Unlike Confluence's, n8n holds it, so n8n's own Jira block uses it. */
 const JIRA_HOSTED = { name: 'Jira', notes: [JIRA_READS, 'The token can do all its owner can. Use a shared account that can do only what workflows need.', 'It needs Jira 8.14 or later. For Jira Cloud, use its atlassian.net address.', 'Tested against a stand-in, not yet a real Jira your company hosts.'] };
 const cfHosted = (id, c) => id === 'confluence' && !!c?.place && !/\.atlassian\.net$/i.test(c.place);
-CAT.sheets.notes = ['Make a service account for this alone. Give it no roles and no domain-wide delegation. Its key has no end date, and can do all the account can.', 'Share only the sheets workflows need with its email. Viewer lets them read a sheet, and Editor lets them change it.', 'Workflows can use any sheet shared with this account, for anyone who builds them.', 'The test only signs in. It opens no sheet.', 'Tested against a stand-in, not yet real Google.'];
+CAT.sheets.notes = ['Make a service account for this alone. Give it no roles and no domain-wide delegation. Its key has no end date, and can do all the account can.', 'Share only the sheets workflows need with its email. Viewer lets them read a sheet, and Editor lets them change it.', 'Workflows can use any sheet shared with this account, for anyone who builds them.', 'The test only signs in. It opens no sheet.', 'Tested against a stand-in, not yet a real Google account.'];
 const keyNotes = (S) => (S.notes ? `<ul class="ap-notes small muted" aria-label="About the ${S.name} key">${S.notes.map((t) => `<li>${nw(t)}</li>`).join('')}</ul>` : '');
 /* Why this form refuses an address before anything is sent: plain http shows the token to the network. */
 function csRefused(c) {
@@ -5898,7 +5898,7 @@ const USE_NOT = ['AI blocks n8n runs itself', 'Prompt experiments the team runs 
 function usageHTML() {
   if (!canEdit()) return '';
   const head = `<h4 class="sec-title">${nw('AI usage')}</h4>`;
-  if (USE === 'off') return `<section class="use">${head}<p>${nw('AI calls aren’t counted on this platform. The team that runs the platform can turn this on.')}</p></section>`;
+  if (USE === 'off') return `<section class="use">${head}<p>${nw('AI calls aren’t counted here, because Langfuse, which records them, isn’t set up.')}</p></section>`;
   const bar = `<div class="use-bar"><p class="muted">${nw('What AI calls cost each month, in US dollars. Costs are estimates from list prices, not the bill.')}</p><label class="field">Month<select data-usemonth>${Object.entries(USE_MONTHS).map(([k, v]) => `<option value="${k}"${k === USEM ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>`;
   if (USE === 'quiet') return `<section class="use">${head}${bar}<p class="s bad" role="alert">${nw('The platform couldn’t read the AI calls just now, because Langfuse, which records them, didn’t answer.')}</p><p><button class="btn sm" type="button" data-useagain>Try again</button></p></section>`;
   const cost = (r) => `${r.cost ? `US$${r.cost}` : ''}${r.miss ? `<span class="s">${nw(`Cost not known for ${r.miss} calls`)}</span>` : ''}`;
@@ -7076,7 +7076,7 @@ function msBoard() {
   }[MS];
   $('#msCols').innerHTML = `<div class="col"><h3>Settings, Systems</h3><div class="cset"><ol class="cs-steps">
     <li class="cs-step" data-done><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw('Where is your Microsoft Teams?')}</span>${line('Directory (tenant) ID')}<span>2f6b1c9e-3a47-4d0b-9f11-5c7d8e0a1b23</span></div></li>
-    <li class="cs-step" data-done><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('How it connects')}</span><b>${nw('By signing in')}</b>${line('Only for n8n’s own Teams block, which posts as the account you sign in with. Use an account the team shares, such as a support bot, and never your own.')}${line('Notices and approval requests don’t use this. They go through Teams posts, as before.')}${line('Tested against a stand-in, not yet a real Microsoft.')}</div></li>
+    <li class="cs-step" data-done><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('How it connects')}</span><b>${nw('By signing in')}</b>${line('Only for n8n’s own Teams block, which posts as the account you sign in with. Use an account the team shares, such as a support bot, and never your own.')}${line('Notices and approval requests don’t use this. They go through Teams posts, as before.')}${line('Tested against a stand-in, not yet a real Microsoft account.')}</div></li>
     <li class="cs-step"${MS === 'done' ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">3</span><div class="cs-body"><span class="cs-l">${nw('Sign in')}</span>${step3}</div></li></ol></div></div>`;
 }
 $('#msState').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { MS = b.dataset.ms; msBoard(); } });

@@ -100,6 +100,22 @@ async def go_back_through_deploy(
     return _answered(await _here(changes).go_back(use_case_id, version, principal), NO_SUCH)
 
 
+@router.post(
+    "/use-cases/{use_case_id}/repository-renames",
+    description="Use react/react (ADR 0065, amended 18 Dec 2026): opens a change that holds the "
+    "version in use with each GitHub repository that moved read by its new name, and nothing "
+    "else changed, tries it on practice copies, and answers it. Nothing goes live: Deploy to live "
+    "then asks as for any change. Asking again answers the same change. 409, with words to show, "
+    "when no repository moved, when another change is open, or when a name can't be changed "
+    "here.",
+    responses={**OPERATORS_ONLY, 404: NOT_FOUND, **REFUSED},
+)
+async def use_the_new_names(
+    use_case_id: str, principal: WorkflowOperator, changes: CurrentChanges
+) -> ChangeView:
+    return _answered(await _here(changes).rename(use_case_id, principal), NO_SUCH)
+
+
 @router.get(
     "/changes/{change_id}",
     description="A change as it stands, in one state with code's words for it, and what differs "

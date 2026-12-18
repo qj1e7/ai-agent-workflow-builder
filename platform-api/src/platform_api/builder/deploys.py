@@ -33,6 +33,7 @@ from platform_api.builder.ask_words import when_asked
 from platform_api.builder.asked_steps import ask_steps, write_approvers
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.checks_before_deploy import LiveLine, WriteLines, places_named
+from platform_api.builder.repository_renames import Rename, held_to, renames_of
 from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, same_settings
 from platform_api.builder.workflow_report import (
     EachRun,
@@ -76,7 +77,6 @@ from platform_api.orchestration import (
     fed_by,
     high_risk,
     live_check_state,
-    moved,
     pins_json,
     pins_of,
     press_of,
@@ -1254,8 +1254,29 @@ class Deploys:
             names = (await self._describe(document)).repositories
             pins = await self._repository_ids.pins(names, deploy.pressed_at)
             if pins is not None:
-                fields["repositories"] = json(pins_json(pins))
+                renames = await self._renames(deploy)
+                held = held_to(pins, renames)
+                if held != pins:
+                    log.warning(
+                        "deploy %s: a new name leads to another repository than the one approved,"
+                        " so its runs read nothing from it",
+                        deploy.deploy_id,
+                    )
+                fields["repositories"] = json(pins_json(held))
         await self._set(deploy, fields)
+
+    async def _renames(self, deploy: Deploy) -> tuple[Rename, ...]:
+        """What Use react/react renamed in the change the deploy is of, if it is one."""
+        if deploy.subject_id is None:
+            return ()
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT renames FROM builder.changes WHERE change_id = %s",
+                    (deploy.subject_id,),
+                )
+            ).fetchone()
+        return () if row is None else renames_of(row["renames"])
 
     async def _stored_digest(self, deploy: Deploy) -> str | None:
         """The run digest the platform stored with the version, which a run's first call finds
@@ -1744,16 +1765,30 @@ _IN_USE: Final = """
 none."""
 
 
-async def repositories_moved(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, list[str]]:
+async def repositories_moved(
+    conn: Connection, use_case_ids: Sequence[str]
+) -> dict[str, list[tuple[str, str]]]:
     """For each workflow whose version in use reads a GitHub repository that moved since it was
-    approved, one line for each, as a run read it (ADR 0065)."""
-    found: dict[str, list[str]] = {}
+    approved, each such name with the one a run found it under (ADR 0065)."""
+    found: dict[str, list[tuple[str, str]]] = {}
     for row in await (await conn.execute(_IN_USE, (list(use_case_ids),))).fetchall():
         pins = pins_of(row["repositories"]) or {}
-        lines = [moved(n, p.moved_to) for n, p in sorted(pins.items()) if p.moved_to is not None]
-        if lines:
-            found[row["use_case_id"]] = lines
+        moves = [(n, p.moved_to) for n, p in sorted(pins.items()) if p.moved_to is not None]
+        if moves:
+            found[row["use_case_id"]] = moves
     return found
+
+
+async def moves_of(conn: Connection, use_case_id: str) -> list[Rename]:
+    """Each GitHub repository the workflow's version in use reads that moved since it was
+    approved, with the id approved for it (ADR 0065)."""
+    row = await (await conn.execute(_IN_USE, ([use_case_id],))).fetchone()
+    pins = {} if row is None else pins_of(row["repositories"]) or {}
+    return [
+        Rename(n, p.moved_to, p.id)
+        for n, p in sorted(pins.items())
+        if p.moved_to is not None and p.id is not None
+    ]
 
 
 async def live_check_rows(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, LiveCheckRow]:

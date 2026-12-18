@@ -7,6 +7,7 @@ import pytest
 
 from platform_api.builder.drafted_workflows import CHANGED
 from platform_api.builder.home import DeployApprovalItem, RepositoryMovedItem, UnansweredItem
+from platform_api.builder.models import RepositoryMoveView
 from platform_api.builder.planner_facts import needs_you_fact
 from platform_api.contracts.home_stories import DAY_ONE, LIVE_CHECK_STOPPED
 from platform_api.shared import ApprovalId
@@ -34,6 +35,8 @@ MOVED = RepositoryMovedItem(
     use_case_id="uc_01JMOVED",
     use_case_name="React release check",
     lines=["facebook/react moved to react/react."],
+    moves=[RepositoryMoveView(repository="facebook/react", moved_to="react/react")],
+    renaming=None,
 )
 
 [LIVE_CHECK] = LIVE_CHECK_STOPPED.live_checks

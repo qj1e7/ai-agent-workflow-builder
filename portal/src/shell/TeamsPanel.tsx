@@ -3,7 +3,7 @@ import { useHome } from '../api/homeQueries'
 import { useApproval, useApprovals, useRuns, useTeamsMessages } from '../api/queries'
 import type { ApprovalView, Me, RunView, TeamsStubMessage } from '../api/types'
 import { APPROVE, canDecideNow, partyOf, useDecision, type Decision } from '../screens/run/decision'
-import { shortTime } from '../screens/run/words'
+import { cardTime } from '../screens/run/words'
 import { tourMark } from '../tour/mark'
 import { Button, ButtonLink } from '../ui/Button'
 import { IconX } from '../ui/icons'
@@ -129,7 +129,7 @@ export function Message({ message, me, onOpen }: { message: TeamsStubMessage; me
       </span>
       <div>
         <p className={styles['meta']}>
-          <b>{PRODUCT}</b> · {shortTime(message.ts)}
+          <b>{PRODUCT}</b> · {cardTime(message.ts, new Date())}
         </p>
         <MessageBody message={message} onOpen={onOpen} />
         {/* The Approvals API serves run approvals only. A deploy approval is decided on its own page, and a Tell notice asks for nothing. */}

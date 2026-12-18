@@ -5,7 +5,7 @@ import dayOne from '../../../../contracts/fixtures/builder/home.day-one.json'
 import declinedTest from '../../../../contracts/fixtures/builder/home.alice.declined-test.json'
 import noAnswerForAlice from '../../../../contracts/fixtures/builder/home.alice.no-answer.json'
 import questionForAlice from '../../../../contracts/fixtures/builder/home.alice.question.json'
-import type { AddressItem, ApprovalItem, ConfirmationItem, ConnectionItem, FollowingUpItem, HomeOut, LiveCheckItem, NeedsPage, ReplyView, StoppedItem, UnansweredItem, WaitingItem } from '../../api/types'
+import type { RenamingView, AddressItem, ApprovalItem, ConfirmationItem, ConnectionItem, FollowingUpItem, HomeOut, LiveCheckItem, NeedsPage, ReplyView, StoppedItem, UnansweredItem, WaitingItem } from '../../api/types'
 import { withNeedsPages } from '../../api/homeQueries'
 import capabilities from '../../../../contracts/fixtures/planner/capabilities.json'
 import missingRepo from '../../../../contracts/fixtures/troubleshooting/missing-repo.json'
@@ -726,17 +726,51 @@ describe('a deploy approval waiting for this person’s yes', () => {
   })
 })
 
-describe('a live workflow whose GitHub repository moved (ADR 0065)', () => {
-  const moved = { use_case_id: 'uc_react', use_case_name: 'React release check', lines: ['facebook/react moved to react/react.'] }
+describe('a live workflow whose GitHub repository moved (ADR 0065, amended 18 Dec 2026)', () => {
+  const moved = {
+    use_case_id: 'uc_react',
+    use_case_name: 'React release check',
+    lines: ['facebook/react moved to react/react.'],
+    moves: [{ repository: 'facebook/react', moved_to: 'react/react' }],
+    renaming: null,
+  }
   const home: HomeOut = { ...ALICE, repositories_moved: [moved] }
 
-  it('is one Set up row of Needs you that opens the workflow and says it still reads the same repository', () => {
+  it('is one Set up row of Needs you whose one action, Use react/react, says it makes a new version for Deploy to live', () => {
     const need = needsOf(home).shown.find((n) => n.key === 'moved:uc_react') as Need
     expect(needsTotal(home)).toBe(needsTotal(ALICE) + 1)
     expect(groupOf(need)).toBe('set')
     expect(lineOf(need, NOW)).toEqual({ tone: 'wait', subject: 'React release check', rest: 'reads a repository that moved', short: 'repository moved' })
-    expect(wordsOf(need, NOW)).toMatchObject({ title: 'React release check reads a repository that moved', lines: ['facebook/react moved to react/react.'], note: 'It still reads the same repository.' })
+    expect(wordsOf(need, NOW)).toMatchObject({
+      title: 'React release check reads a repository that moved',
+      lines: ['facebook/react moved to react/react.'],
+      note: 'It still reads the same repository. Use react/react makes a new version for Deploy to live.',
+    })
+    expect(actionsOf(need)).toEqual([{ kind: 'rename', label: 'Use react/react', useCaseId: 'uc_react' }])
+    expect(openPathOf(need), 'its line on Home opens the workflow, where the button is').toBe('/workflows/uc_react')
+  })
+
+  it('names no one repository when several moved', () => {
+    const two = { ...moved, moves: [...moved.moves, { repository: 'vercel/next.js', moved_to: 'vercel/nextjs' }] }
+    const need = needsOf({ ...ALICE, repositories_moved: [two] }).shown.find((n) => n.key === 'moved:uc_react') as Need
+    expect(actionsOf(need)).toEqual([{ kind: 'rename', label: 'Use the new names', useCaseId: 'uc_react' }])
+    expect(wordsOf(need, NOW).note).toBe('It still reads the same repositories. Use the new names makes a new version for Deploy to live.')
+  })
+
+  const change = (over: Partial<RenamingView> = {}): RenamingView => ({ change_id: 'chg_01', renames: [{ repository: 'facebook/react', moved_to: 'react/react' }], stage: 'to_deploy', moved_again: false, ...over })
+  const noteOf = (renaming: RenamingView) => wordsOf(needsOf({ ...ALICE, repositories_moved: [{ ...moved, renaming }] }).shown.find((n) => n.key === 'moved:uc_react') as Need, NOW).note
+
+  it('while that version is on its way, says where it stands, in the change’s own names, and opens the workflow in place of the button', () => {
+    const need = needsOf({ ...ALICE, repositories_moved: [{ ...moved, renaming: change() }] }).shown.find((n) => n.key === 'moved:uc_react') as Need
+    expect(wordsOf(need, NOW).note).toBe('A new version that reads react/react waits for Deploy to live.')
     expect(actionsOf(need)).toEqual([{ kind: 'open', label: 'Open the workflow', to: '/workflows/uc_react' }])
+    expect(noteOf(change({ stage: 'waiting' }))).toBe('A new version that reads react/react waits for an Approver.')
+    expect(noteOf(change({ stage: 'deploying' }))).toBe('A new version that reads react/react is being deployed to live.')
+    expect(noteOf(change({ renames: [{ repository: 'facebook/react', moved_to: 'react/old' }] }))).toBe('A new version that reads react/old waits for Deploy to live.')
+  })
+
+  it('says a repository that moved again, so its version can’t go live', () => {
+    expect(noteOf(change({ moved_again: true }))).toBe('facebook/react moved again since this change was made, so it can’t go live. Discard it, then use the new name.')
   })
 })
 

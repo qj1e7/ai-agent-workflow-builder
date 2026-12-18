@@ -175,6 +175,11 @@ describe('the person menu', () => {
     expect(html.match(/role="menuitem"/g)).toHaveLength(3)
   })
 
+  it('names each person to a screen reader as it reads on screen, with no space before the comma (walk Z1, polish 15)', () => {
+    const names = [...menu(ALICE).matchAll(/role="menuitem"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1])
+    expect(names).toEqual(['Bob, Approver', 'Carol, Operator'])
+  })
+
   it('has no Act as group when the platform does not offer it', () => {
     const html = menu({ ...ALICE, can_act_as: false })
     expect(html).not.toContain('Act as')

@@ -509,7 +509,7 @@ class BuilderTries:
         by: UserId,
         authors: frozenset[UserId],
         stopped_version: int,
-        made: Literal["fixed", "changed"] = "fixed",
+        made: Literal["fixed", "changed", "repository_renamed"] = "fixed",
         back_to: int | None = None,
     ) -> WentLive | Stop | TryAgain:
         return _as_step(

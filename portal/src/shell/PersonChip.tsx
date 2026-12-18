@@ -112,7 +112,7 @@ export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo,
               </button>
             ) : (
               others.map((one) => (
-                <button key={one.id} type="button" role="menuitem" className={styles['item']} onClick={() => onActAs(one.id)}>
+                <button key={one.id} type="button" role="menuitem" aria-label={`${one.display}, ${listedRoles(one)}`} className={styles['item']} onClick={() => onActAs(one.id)}>
                   <span className={styles['itemName']}>{one.display}</span>
                   <span className="visually-hidden">, </span>
                   <span className={styles['small']}>{listedRoles(one)}</span>

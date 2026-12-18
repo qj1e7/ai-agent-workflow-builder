@@ -965,7 +965,7 @@ Small fixes, one wording for one fact. Nothing here writes anything or loosens a
   - An unconnected Tell row says "Not connected, so Tells go nowhere." and its email line says "No one is emailed."
   - Team defaults says "Workflows post to one Teams channel, so there is nothing to pick yet.", with no word about a connection.
   - A link to How it works, for someone who isn't an Operator, shows Systems with "How it works is for Operators, so this shows Systems."
-  - The sandbox n8n's set-password line says "The link is under Settings, People and permissions."
+  - The sandbox n8n's set-password line says "The link is on your row in Settings, People." (18 Dec 2026: the tab is People.)
 - **Screens.**
   - In a window 640 px wide or less, a workflow's Steps stack in one column. The strip never scrolls inside its card and no step is cut. The link between two steps runs down.
   - A press the platform refuses reads the change again at once, so a dropped copy's panel goes away without a reload.
@@ -1145,3 +1145,19 @@ Where to click: under "One decision card", set Asks about to A change or Never a
 New words: "What differs from version 6", "Version 6 was in use when this was sent.", "The last version an Approver approved is version 4. Bob and Dan approved it on 3 Nov 2026.", "Open that approval", "Its approval page wasn’t kept.", "Since version 4, approved by Bob and Dan on 3 Nov:", "The new value isn’t shown, because it may hold a secret.", "Versions 5 and 6 went live without an Approver.", "It was in version 4 too.", "2 differences from version 6 are on the page.", "It was in version 4 too, but GitLab’s address changed.", "It was in version 4 too, but a step before it changed.", "It was in version 4 too. We can’t tell if GitLab’s account is the same.", "Version 4’s risk level wasn’t recorded. By today’s rules it is high risk.", "No version of this workflow was approved before, so read all of it.", "The same as version 4, which Bob approved on 3 Nov.", "The risk rules changed since version 4 was approved. It counts as high risk now." and "We can’t compare this with version 4, so read all of it."
 
 New words, once the card was built: "The rest of the address isn’t shown, because it may hold a secret.", "GitLab is new: https://gitlab.codesparks.example as gitlab-admin.", "Jira: was address and account not recorded, now https://acme.atlassian.net as ops@acme.test.", "It was in version 4 too, but the step itself changed.", "It was in version 4 too, but the workflow changed." (for a risk of the whole workflow), "It was in version 4 too, but the order its blocks run in changed." (or another setting of the workflow, such as the error workflow), "We can’t tell if its key is the same." (for a step whose system code can’t name), "Goes back to version 2, as it was. No Approver approved that version." and "Goes back to version 2, as it was. Bob approved that version on 12 Oct."
+
+## What the local walk found, 18 Dec 2026
+
+The app changed these after a walk of every flow on the local stack. The sketch is silent on most of them, so the app's words are the record.
+
+- **Act as and n8n's password.** On the chosen person's row, the People tab says the link to set their n8n password is theirs alone. Open in n8n says the same.
+- **Someone else's change.** A person who can't open n8n reads who has a change open and since when. Discard names whose change it is before it drops it.
+- **A repository that moved** keeps its Needs you row, now with one action: "Use react/react" makes a new version that reads the new name, which goes live through Deploy to live. While it waits, the row says so and opens the workflow (ADR 0065, amended).
+- **Waiting for approval.** Whoever may approve a draft finds it on Workflows too, in Home's words, and its row opens the approval.
+- **Team defaults.** The Teams channel row's value is "The team’s channel".
+- **A system the platform can't add** gets no "Add it in Settings, Systems" link on a draft.
+- **The practice Teams drawer** dates a card older than this week.
+- **AI usage** says why it shows nothing where Langfuse isn't set up.
+- **A decided approval** keeps no Until row. **Run history** has its open arrow. An open change says "It’s open in n8n."
+
+New words: "Set your password for n8n first. The link is on your row in Settings, People.", "Carol hasn’t set a password for n8n yet. Only Carol sees the link, on their own row in Settings, People.", "Only Carol sees the link to set it, when Carol signs in. n8n’s sign-in stays Carol’s under Act as.", "Carol is changing it in n8n since Wed 16 Dec, 14:48.", "Discard Carol’s change and its sandbox copy?", "Use react/react", "Use react/react makes a new version for Deploy to live.", "A new version that reads react/react waits for Deploy to live.", "A new version that reads react/react waits for an Approver.", "A new version that reads react/react is being deployed to live.", "facebook/react moved again since this change was made, so it can’t go live. Discard it, then use the new name.", "Reads react/react, the new name of facebook/react on GitHub.", "Needs your approval to go live.", "The team’s channel", "It’s open in n8n.", "Tested against a stand-in, not yet a real Microsoft account." and "AI calls aren’t counted here, because Langfuse, which records them, isn’t set up."

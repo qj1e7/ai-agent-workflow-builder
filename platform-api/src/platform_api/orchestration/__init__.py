@@ -351,6 +351,7 @@ from platform_api.orchestration.sandbox import (
 from platform_api.orchestration.sandbox_staff import (
     NO_ACCESS,
     NO_SANDBOX,
+    SET_PASSWORD,
     CanEdit,
     NoN8nAccess,
     NotYet,
@@ -358,6 +359,7 @@ from platform_api.orchestration.sandbox_staff import (
     SandboxEditing,
     StaffClosed,
     no_access_words,
+    set_password_of,
 )
 from platform_api.orchestration.sandbox_staff import NOT_MADE as SANDBOX_NOT_MADE
 from platform_api.orchestration.scenario_grades import GRADE_RULE, WAIT_LIMIT_SECONDS
@@ -746,7 +748,9 @@ __all__ = [
     "not_read",
     "not_read_words",
     "NO_ACCESS",
+    "SET_PASSWORD",
     "no_access_words",
+    "set_password_of",
     "NoN8nAccess",
     "NotYet",
     "StaffClosed",

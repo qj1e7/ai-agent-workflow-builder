@@ -64,6 +64,7 @@
   "approval_id": "apr_01JCHANGERELEASE",
   "live_version": 2,
   "back_to": null,
+  "renames": [],
   "reason": null,
   "can_done": false,
   "can_deploy": false,

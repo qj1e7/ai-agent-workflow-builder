@@ -507,6 +507,15 @@ describe('n8n access on People and permissions', () => {
     expect(text(rowOf(html, 'Carol'))).not.toContain('them')
   })
 
+  it('says under Act as that the password link is the chosen person’s own, as n8n’s sign-in stays theirs (ADR 0069, section 5)', () => {
+    const acting: Me = { ...CAROL, real_person: { id: 'alice', display: 'Alice' } }
+    const row = text(rowOf(render({ me: acting, tab: 'people', people: withCarol({ n8n_account: 'invited' }), myN8n: meN8nReady as MyN8nOut }), 'Carol'))
+    expect(row).toContain('n8n: waiting for them to set a password')
+    expect(row).toContain('Only Carol sees the link to set it, when Carol signs in. n8n’s sign-in stays Carol’s under Act as.')
+    expect(row).not.toContain('waiting for you')
+    expect(row).not.toContain('Set your n8n password')
+  })
+
   it('never shows the link on another person’s row', () => {
     const html = render({ me: ALICE, tab: 'people', people: withCarol({ n8n_account: 'invited' }), myN8n: meN8nInvited as MyN8nOut })
     expect(html).not.toContain('Set your n8n password')

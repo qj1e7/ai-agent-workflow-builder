@@ -11,6 +11,8 @@ from platform_api.builder.models import (
     DraftView,
     FixReason,
     LiveCheckView,
+    RenamingView,
+    RepositoryMoveView,
     UseCaseView,
     WatchedSoftwareView,
     fix_of,
@@ -287,17 +289,30 @@ class RepositoryMovedItem(WireModel):
         description="One line for each repository that moved, as the workflow's page says it: "
         '"facebook/react moved to react/react."'
     )
+    moves: list[RepositoryMoveView] = Field(
+        description="The same moves by name, for the row's one action, Use react/react, which "
+        "makes a new version for Deploy to live (ADR 0065, amended 18 Dec 2026)."
+    )
+    renaming: RenamingView | None = Field(
+        description="The change that new version is, while it is on its way to live, with its own "
+        "names and where it stands. The row then opens the workflow, where it is deployed, in "
+        "place of Use react/react. Null otherwise."
+    )
 
 
 def moved_items(use_cases: Sequence[UseCaseView], operator: bool) -> list[RepositoryMovedItem]:
     """For an Operator, the workflows that read a GitHub repository that moved since it was
     approved. They still read the same repository (ADR 0065), until a version that reads the new
-    name goes live."""
+    name goes live, which Use react/react makes."""
     if not operator:
         return []
     return [
         RepositoryMovedItem(
-            use_case_id=u.use_case_id, use_case_name=u.name, lines=u.repositories_moved
+            use_case_id=u.use_case_id,
+            use_case_name=u.name,
+            lines=u.repositories_moved,
+            moves=u.repository_moves,
+            renaming=u.renaming,
         )
         for u in use_cases
         if u.repositories_moved
@@ -480,8 +495,9 @@ class HomeOut(WireModel):
     )
     coming_up: ComingUp | None = Field(description="The workflow that runs next, if any.")
     workflows: int = Field(
-        description="How many rows this person sees on Workflows: the team's workflows, and for "
-        "an Operator the drafted workflows they described that aren't set up yet."
+        description="How many rows this person sees on Workflows: the team's workflows, the "
+        "drafted workflows they described that aren't set up yet, and those whose deploy "
+        "approval they may decide now."
     )
     repositories_moved: list[RepositoryMovedItem] = Field(
         description="For an Operator, each workflow whose version in use reads a GitHub "
@@ -975,8 +991,9 @@ class Home:
         connections = await self._connections.needing_attention() if admin else []
         addresses = await self._addresses.needing_attention() if operator else []
         replied = await self._requests.replied(viewer)
-        # Workflows shows drafted rows to an Operator only (I12).
-        drafted = await self._drafted(viewer) if operator and self._drafted is not None else 0
+        # Workflows lists drafted rows for an Operator or an Approver only (I12, walk Z1 W3).
+        drafting = operator or Role.APPROVER in viewer.roles
+        drafted = await self._drafted(viewer) if drafting and self._drafted is not None else 0
         return HomeOut(
             approvals=needs.approvals,
             approvals_total=needs.approvals_total,

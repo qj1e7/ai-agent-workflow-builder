@@ -26,10 +26,11 @@ from platform_api.orchestration import (
     TeamsPost,
     Unanswered,
 )
+from platform_api.orchestration.confirmations import ConfirmationDecision
 from platform_api.orchestration.connections import Reading
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people import Person
-from platform_api.orchestration.people_store import People, PersonRow
+from platform_api.orchestration.people_store import Decided, People, PersonRow
 from platform_api.orchestration.person_runs import PersonRuns, runs_of
 from platform_api.orchestration.runs import (
     AwaitingApproval,
@@ -1402,20 +1403,43 @@ async def test_a_declined_test_run_of_a_draft_says_why_do_a_test_run_again_would
 
 async def test_the_workflows_count_holds_the_rows_each_person_sees_on_workflows(lab: Lab):
     """I12: a drafted workflow not set up yet is a row on Workflows for the Operator who described
-    it, so the rail counts it. An Approver who isn't an Operator sees no drafted rows, so his
-    count leaves them out, even when one carries his name."""
+    it, and one waiting for approval is a row for whoever may decide it (walk Z1, W3), so the
+    rail counts what the list gives each person."""
     await workflow(lab)
     asked: list[str] = []
 
     async def drafted_by(person: Principal) -> int:
         asked.append(person.user_id)
-        return 2
+        return {"alice": 2, "bob": 1}[person.user_id]
 
     lab.app.state.home.counts_drafted(drafted_by)
 
     assert (await lab.home("alice"))["workflows"] == 3
-    assert (await lab.home("bob"))["workflows"] == 1
-    assert asked == ["alice"]
+    assert (await lab.home("bob"))["workflows"] == 2
+    assert asked == ["alice", "bob"]
+
+
+async def test_someone_neither_operator_nor_approver_counts_no_drafted_rows(lab: Lab):
+    """Workflows lists drafted rows only for an Operator or an Approver, so a former Operator who
+    still owns a draft counts none, and the rail agrees with the list."""
+    await workflow(lab)
+    asked: list[str] = []
+
+    async def drafted_by(person: Principal) -> int:
+        asked.append(person.user_id)
+        return 1
+
+    lab.app.state.home.counts_drafted(drafted_by)
+    assert isinstance(await lab.people.ask_admin(ALICE_NOW, "dave"), PersonRow)
+    [waiting] = await lab.people.confirmations(BOB)
+    admin = waiting.confirmation
+    confirmed = await lab.people.decide(BOB, admin.id, ConfirmationDecision.CONFIRMED, admin.digest)
+    assert isinstance(confirmed, Decided), confirmed
+    assert isinstance(await lab.people.set_operator(ALICE_NOW, "dave", False), PersonRow)
+    assert isinstance(await lab.people.remove_approver(ALICE_NOW, "dave"), PersonRow)
+
+    assert (await lab.home("dave"))["workflows"] == 1
+    assert asked == []
 
 
 async def test_a_fix_waiting_for_bob_says_what_it_is_and_marks_its_workflow_as_his_to_decide(

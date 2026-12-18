@@ -150,7 +150,7 @@ describe('AI usage on Settings, Advanced', () => {
     expect(text(down)).toContain('The platform couldn’t read the AI calls just now, because Langfuse, which records them, didn’t answer.')
     expect(down).toMatch(/Try again/)
     const off = advanced(ALICE, notCounted as AiUsageOut)
-    expect(text(off)).toContain('AI calls aren’t counted on this platform. The team that runs the platform can turn this on.')
+    expect(text(off)).toContain('AI calls aren’t counted here, because Langfuse, which records them, isn’t set up.')
     for (const html of [down, off]) expect(html).not.toContain('<table')
   })
 
