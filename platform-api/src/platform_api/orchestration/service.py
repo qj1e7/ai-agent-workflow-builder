@@ -9,7 +9,7 @@ from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork
-from platform_api.decision_card import DecisionCard, GateAnswer
+from platform_api.decision_card import DecisionCard, GateAnswer, moment
 from platform_api.monitoring import (
     PLATFORM,
     SAFETY_CHECKER,
@@ -1578,12 +1578,24 @@ class Orchestrator:
         0061, amended 6 Dec 2026), unless a block in it must change first. What ran before it
         stopped is still said, as the stop's own check finds it."""
         check = await self._stop_check(record, state, executions)
+        if (later := await self._finished_after(record)) is not None:
+            at = moment(later, self._time_zone)
+            why = f"A later run, started {at}, finished, so this one isn’t retried."
+            return CannotRetry(why, "none", check.ran)
         if record.spec.beside:
             return CannotRetry(TRIED_NOT_LIVE, "change", check.ran)
         draft = record.spec.n8n is not None and record.spec.stops_at_gate
         if draft and not (isinstance(check, CannotRetry) and check.next == "change"):
             return CannotRetry(DRAFT_TEST_NEW, "test_again", check.ran)
         return check
+
+    async def _finished_after(self, record: RunRecord) -> datetime | None:
+        """When a later run of the same workflow that finished started. None for a test run, whose
+        next step is its own."""
+        if record.spec.test or record.spec.stops_at_gate or record.spec.beside:
+            return None
+        async with self._db.transaction("orchestration") as uow:
+            return await self._store.finished_after(uow, record.spec.use_case_id, record.run_id)
 
     async def _stop_check(
         self, record: RunRecord, state: Failed, executions: Sequence[N8nExecutionId]

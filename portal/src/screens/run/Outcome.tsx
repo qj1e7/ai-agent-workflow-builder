@@ -130,7 +130,7 @@ export function StopAnswers({ failure, advice, loading, modelOff = false, safeId
 /**
  * Under the answers, the one next step: Retry when the platform's check says the press would retry the run, the step the platform names
  * when a retry would stop the same way (Do a test run again, or Change it on the workflow's page), a note while n8n still runs the run,
- * whose answers are read again until it ends, or Report to support. Retry asks
+ * whose answers are read again until it ends, nothing once a later run finished, or Report to support. Retry asks
  * stoppedActions, the same rule Home uses, with the check's answer, never the stop's own flag. A stop that allows a retry waits for that
  * answer. With no AI model a retry would fail again, so there is none. While the side panel shows the run, the chat's copy has none,
  * because the panel has them (a flow shows once).
@@ -151,6 +151,7 @@ export function StopNext({ runId, useCaseId, failure, advice, loading = false, m
     return me?.operator ? <RetryButton runId={runId} label="Retry" primary={!quiet} describedBy={safeId} /> : <p className={styles['note']}>{OPERATORS_RETRY}</p>
   }
   if (next === 'wait') return <p className={styles['note']}>{N8N_STILL_RUNS}</p>
+  if (next === 'none') return null
   if (useCaseId && next === 'test_again' && !modelOff) {
     return <TestAgainStep useCaseId={useCaseId} operator={me?.operator === true} primary={!quiet} describedBy={safeId} />
   }

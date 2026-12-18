@@ -1846,7 +1846,8 @@
               "report",
               "test_again",
               "change",
-              "wait"
+              "wait",
+              "none"
             ],
             "title": "Next",
             "type": "string"

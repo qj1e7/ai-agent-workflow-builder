@@ -6,6 +6,7 @@ import pytest
 
 from platform_api.db import Database
 from platform_api.monitoring import ActivityLog
+from platform_api.monitoring.troubleshooter import CannotRetry, CanRetry
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.runs import (
     AwaitingApproval,
@@ -14,7 +15,7 @@ from platform_api.orchestration.runs import (
     RunState,
     Succeeded,
 )
-from platform_api.orchestration.service import Orchestrator, Retried
+from platform_api.orchestration.service import NotRetryable, Orchestrator, Retried
 from platform_api.orchestration.teams import TeamsStub
 from platform_api.orchestration.workflows import load_all
 from platform_api.orchestration.write_actions import WriteGateway
@@ -153,3 +154,27 @@ async def test_the_approval_gate_holds_until_a_decision(stack: Stack):
     assert isinstance(await stack.state(run_id), AwaitingApproval)
     assert await stack.jira.tickets() == []
     assert len(stack.engine.executions) == 1
+
+
+async def test_a_stop_a_later_run_finished_after_offers_no_retry(stack: Stack):
+    # The walk on 18 Dec: a run from 12 Dec still offered Retry, though the runs of 13 to 16 Dec
+    # passed.
+    stack.agent.mode = "failed"
+    stopped = (await stack.orchestrator.start_run(SPEC, ALICE, "key-1")).run_id
+    await stack.engine.drain()
+    assert isinstance(await stack.orchestrator.check_retry(stopped), CanRetry)
+
+    stack.agent.mode = "finished"
+    stack.clock["now"] += timedelta(days=1)
+    later = (await stack.orchestrator.start_run(SPEC, ALICE, "key-2")).run_id
+    await stack.engine.drain()
+    await stack.approve(later, Verdict.APPROVE)
+    await stack.engine.drain()
+    assert isinstance(await stack.state(later), Succeeded)
+
+    check = await stack.orchestrator.check_retry(stopped)
+    assert check == CannotRetry(
+        "A later run, started Wednesday 4 Nov at 10:14, finished, so this one isn’t retried.",
+        "none",
+    )
+    assert isinstance(await stack.orchestrator.retry(stopped, ALICE), NotRetryable)

@@ -385,6 +385,23 @@ class Store:
         ).fetchone()
         return None if row is None else (RunId(row["run_id"]), row["started_at"])
 
+    async def finished_after(
+        self, uow: UnitOfWork, use_case_id: UseCaseId, after: RunId
+    ) -> datetime | None:
+        """When the first later run of this use case that finished started. A test run doesn't
+        count, as in `last_finished`."""
+        row = await (
+            await uow.conn.execute(
+                "SELECT started_at FROM orchestration.runs r "
+                "WHERE use_case_id = %s AND state = 'Succeeded' AND run_id <> %s "
+                f"AND {not_a_test('r')} "
+                "AND started_at > (SELECT started_at FROM orchestration.runs WHERE run_id = %s) "
+                "ORDER BY started_at, run_id LIMIT 1",
+                (use_case_id, after, after),
+            )
+        ).fetchone()
+        return None if row is None else row["started_at"]
+
     async def open_runs(self, uow: UnitOfWork, viewer: UserId) -> list[RunRecord]:
         """Runs waiting for a yes, and each workflow's newest run when it stopped, or when it is
         the viewer's own test run and was declined. And each workflow's newest request of the

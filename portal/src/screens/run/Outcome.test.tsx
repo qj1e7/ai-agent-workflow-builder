@@ -168,6 +168,16 @@ describe('the next step', () => {
     expect(text(html)).toContain(N8N_STILL_RUNS)
   })
 
+  /** Walk of 18 Dec: a run from 12 Dec offered Retry though the runs after it passed. */
+  it('offers no step once a later run finished, for an Operator or an Approver', () => {
+    for (const me of [OPERATOR, APPROVER]) {
+      const html = drawFor('none', me)
+      expect(html).not.toContain('<button')
+      expect(html).not.toContain('data-report')
+      expect(text(html)).not.toContain(OPERATORS_REPORT)
+    }
+  })
+
   it('offers Change it on the workflow’s page when the platform names a change', () => {
     const html = drawFor('change')
     expect(html).toContain('data-change-it="uc_1"')
