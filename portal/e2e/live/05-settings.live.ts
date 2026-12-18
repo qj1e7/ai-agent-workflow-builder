@@ -188,7 +188,7 @@ test('an Admin reads what Google Sheets needs, and a whole key file pasted as th
   await page.getByRole('searchbox', { name: 'Find a system' }).fill('sheets')
   await page.getByRole('button', { name: 'Google Sheets' }).click()
   await expect(page.getByText('Workflows can use any sheet shared with this account, for anyone who builds them.')).toBeVisible()
-  await expect(page.getByText('Tested against a stand-in, not yet real Google.')).toBeVisible()
+  await expect(page.getByText('Tested against a stand-in, not yet a real Google account.')).toBeVisible()
 
   await page.getByLabel(/^Service account email/).fill('workflows@made-up-project.iam.gserviceaccount.com')
   await page.getByLabel(/^Private key/).fill('{ "type": "service_account", "project_id": "a-made-up-file" }')

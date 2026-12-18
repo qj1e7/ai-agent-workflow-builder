@@ -7,7 +7,7 @@ import asyncio
 import secrets
 import time
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
@@ -16,6 +16,7 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
+from platform_api.builder.drafted_workflows import Refused, cant_edit
 from platform_api.db import Database, utcnow
 from platform_api.orchestration import sandbox_staff
 from platform_api.orchestration.model_settings import KeyBox
@@ -35,7 +36,7 @@ from platform_api.orchestration.sandbox_staff import (
 from platform_api.orchestration.simulation_driver import NoSandboxAccount, SandboxDidntAnswer
 from platform_api.orchestration.simulation_gateway import AccountOut
 from platform_api.settings import settings_from_env
-from platform_api.shared import UserId
+from platform_api.shared import Principal, Role, UserId
 from platform_api.wiring import n8n_editing_of
 from tests.conftest import PostgresUrls, truncate_all
 from tests.support import LOCAL_ENV
@@ -535,3 +536,21 @@ def test_people_edit_in_the_sandbox_and_then_never_in_the_platforms_n8n(
     owner = {"N8N_OWNER_EMAIL": "owner@example.test", "N8N_OWNER_PASSWORD": "x" * 12}
     settings = settings_from_env({**LOCAL_ENV, **owner, "SETTINGS_ENCRYPTION_KEY": "k" * 40, **env})
     assert n8n_editing_of(settings) == mode
+
+
+def test_the_password_words_name_the_tab_and_under_act_as_whose_link_it_is():
+    """Walk Z1, B1: the tab is People, and the link shows only on its own person's row. Under Act
+    as, n8n's sign-in stays the chosen person's (ADR 0069, section 5), so the refusal says the
+    link is theirs and never sends the Admin to look for it."""
+    alice = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.ADMIN}), "Alice")
+    carol = Principal(UserId("carol"), frozenset({Role.OPERATOR}), "Carol")
+
+    assert SET_PASSWORD == (
+        "Set your password for n8n first. The link is on your row in Settings, People."
+    )
+    assert cant_edit(NotYet(SET_PASSWORD), carol) == Refused(SET_PASSWORD)
+    assert cant_edit(NotYet(SET_PASSWORD), replace(carol, real=alice)) == Refused(
+        "Carol hasn’t set a password for n8n yet. Only Carol sees the link, on their own row in "
+        "Settings, People."
+    )
+    assert cant_edit(NotYet(NOT_MADE), replace(carol, real=alice)) == Refused(NOT_MADE)

@@ -505,7 +505,14 @@ describe('the rest of the page under Needs you', () => {
     const html = mainOf(render({ home: HOME, useCases: [], drafted: [only] }))
     expect(text(html)).not.toContain('Nothing here yet')
     expect(html).toContain('data-drafted="dw_01"')
-    expect(render({ me: BOB, home: bobHome as HomeOut, drafted: [only] })).not.toContain('data-drafted=')
+  })
+
+  it('shows an Approver a draft waiting for their approval, in Home’s words, and leads to the approval (walk Z1, W3)', () => {
+    const waiting: DraftedItemView = { drafted_id: 'dw_02', use_case_id: 'uc_dw02', name: 'Post open Jira bugs weekly', state: 'waiting', in_n8n: false, saved_at: '2026-11-04T06:24:00Z', sent_at: '2026-11-04T06:30:00Z', approval_to_decide: 'apr_01' }
+    const html = mainOf(render({ me: BOB, home: bobHome as HomeOut, drafted: [waiting] }))
+    const row = new RegExp('<li[^>]*data-drafted="dw_02"[\\s\\S]*?</li>').exec(html)?.[0] ?? ''
+    expect(text(row)).toBe('Waiting for approval Post open Jira bugs weekly Needs your approval to go live. – – –')
+    expect(row).toMatch(/<a[^>]*href="\/deploy-approvals\/apr_01"/)
   })
 
   it('shows no Planner card to an Approver who is not an Operator either', () => {

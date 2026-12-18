@@ -915,7 +915,7 @@ describe('the workflow page with a sandbox n8n', () => {
 
   it('shows an open copy with Done in the sandbox and Discard asking first, with Change still the one main button, and no Deploy to live', () => {
     const html = render({ me: withN8n, change: asOffer(changeopen) })
-    expect(text(mainOf(html))).toContain('Open in n8n. The live version keeps running until you deploy the copy.')
+    expect(text(mainOf(html))).toContain('It’s open in n8n. The live version keeps running until you deploy the copy.')
     const names = buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
     expect(names).toEqual(expect.arrayContaining(['Done in the sandbox', 'Discard']))
     expect(names).not.toContain('Edit in the sandbox')

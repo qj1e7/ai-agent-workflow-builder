@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { greeting, today } from '../../shell/today'
-import { logClock, runKind, shortTime } from '../run/words'
+import { cardTime, logClock, runKind, shortTime } from '../run/words'
 import { whenWords as settingWhen } from '../settings/settings'
 import { dateAndClock, endsWhen, formatterFactory, lineWhen, nextRunAt, runWhen, scheduleZoneName, setTeamZone, teamPlace, teamTime, teamZone, timesZone, zoneWords } from './times'
 
@@ -19,6 +19,8 @@ describe('with a London team time zone, from /api/v1/me', () => {
     expect(today(new Date('2026-10-28T20:00:00Z'))).toBe('Wednesday 28 October')
     expect(shortTime('2026-11-13T09:14:00Z')).toBe('Fri 09:14')
     expect(shortTime('2026-11-13T14:08:00Z'), 'W16h B11: a morning and an afternoon time read in one format').toBe('Fri 14:08')
+    expect(cardTime('2026-11-13T09:14:00Z', new Date('2026-11-14T10:00:00Z')), 'this week: the weekday is enough').toBe('Fri 09:14')
+    expect(cardTime('2026-11-06T09:14:00Z', new Date('2026-11-14T10:00:00Z')), 'walk Z1, W6: an older card says its date').toBe('Fri 6 Nov, 09:14')
     expect(logClock(Date.parse('2026-11-13T08:00:31Z'))).toBe('8:00:31')
     expect(runKind('2026-11-13T08:00:00Z', new Date('2026-11-13T12:00:00Z'))).toBe('Today’s run, 8:00')
     expect(settingWhen('2026-11-13T09:14:00Z')).toBe('Fri 13 Nov, 09:14')

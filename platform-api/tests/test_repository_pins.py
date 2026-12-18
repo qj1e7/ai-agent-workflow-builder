@@ -11,8 +11,7 @@ import httpx
 import pytest
 
 from platform_api.builder.deploys import Deploys, repositories_moved
-from platform_api.builder.home import RepositoryMovedItem, moved_items
-from platform_api.builder.models import UseCaseView
+from platform_api.builder.home import HomeOut
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.orchestration import (
     GitHubRepositoryIds,
@@ -243,15 +242,9 @@ async def test_the_move_waits_until_the_ids_are_recorded_then_a_move_is_told(lab
     async with lab.db.connection("builder") as conn:
         moved = await repositories_moved(conn, [on.use_case_id])
     assert moved == {on.use_case_id: [line]}, "the workflow's page says it"
-    page = UseCaseView.model_construct(
-        use_case_id=on.use_case_id, name="LangGraph check", repositories_moved=[line]
+    assert "repositories_moved" not in HomeOut.model_fields, (
+        "walk Z1, W2: it still reads the approved repository, so Needs you asks nothing of anyone"
     )
-    assert moved_items([page], operator=True) == [
-        RepositoryMovedItem(
-            use_case_id=on.use_case_id, use_case_name="LangGraph check", lines=[line]
-        )
-    ], "so does an Operator's Needs you"
-    assert moved_items([page], operator=False) == [], "an Approver can't change it"
 
 
 async def test_a_record_from_before_gets_its_ids_from_the_worker(lab: Lab):

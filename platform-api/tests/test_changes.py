@@ -10,8 +10,8 @@ import asyncio
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import timedelta
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, cast
 
 import psycopg
 import pytest
@@ -314,7 +314,7 @@ async def test_a_copy_of_the_version_in_use_opens_in_the_person_s_own_sandbox_sp
 
     assert (change["state"], change["base_version"]) == ("open", 1)
     assert change["said"] == (
-        "Open in n8n. The live version keeps running until you deploy the copy."
+        "It’s open in n8n. The live version keeps running until you deploy the copy."
     )
     copy_id = change["editor_url"].rsplit("/", 1)[-1]
     assert c.sandbox.held[copy_id] == sandbox_form(first["document"]), "the live version, no keys"
@@ -331,6 +331,26 @@ async def test_a_copy_of_the_version_in_use_opens_in_the_person_s_own_sandbox_sp
     assert (shown["can_change"], shown["change"]["editor_url"]) == (False, None)
     bob = await c.call("bob", "POST", f"/api/v1/use-cases/{use_case_id}/changes")
     assert bob.status_code == 403, "an Approver never changes a workflow"
+
+
+async def test_someone_without_n8n_access_reads_who_has_a_change_open_and_since_when(
+    c: ChangeLab,
+):
+    """Walk Z1, W1: Alice has no n8n access, and Carol has a change open. Alice reads whose it is
+    and since when, before the line about access, and may still discard it, as any Operator
+    may."""
+    use_case_id, _ = await c.live()
+    opened = await c.open(use_case_id, "carol")
+    cast(Editors, c.changes._editors).with_access = frozenset({"carol"})
+    c.v.own.lab.h.advance(timedelta(days=2))
+
+    shown = (await c.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/change")).json()
+
+    since = datetime.fromisoformat(opened["opened_at"]).astimezone(TEAM_TIME_ZONE)
+    assert shown["why_not"] == (
+        f"Carol is changing it in n8n since {since:%a} {since.day} {since:%b}, {since:%H:%M}."
+    )
+    assert (shown["can_change"], shown["change"]["can_discard"]) == (False, True)
 
 
 async def test_where_there_is_no_sandbox_nothing_is_offered(v: Versions):

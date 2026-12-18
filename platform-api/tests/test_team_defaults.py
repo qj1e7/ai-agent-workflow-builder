@@ -83,6 +83,11 @@ async def test_an_admin_changes_a_default_and_it_is_kept_with_who(places_lab: Pl
     assert rows["jira_project"]["choices"][1] == {"value": "SUP", "label": "SUP, Support"}
     assert rows["approvers"]["value"] is None
     assert (rows["time_zone"]["can_change"], rows["teams_channel"]["can_change"]) == (False, False)
+    channel = rows["teams_channel"]
+    assert (channel["value"], channel["words"]) == (
+        "The team’s channel",
+        "Workflows post to one Teams channel, so there is nothing to pick yet.",
+    ), "walk Z1, W4: the value says what the line says, never Ask each time"
     assert read.json()["you_can_change"] is False
 
     changed = await change(places_lab, "alice", "jira_project", "SUP")
