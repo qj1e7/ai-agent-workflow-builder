@@ -6556,6 +6556,20 @@
     "one_liner": "I can’t post in Teams channels yet."
   },
   {
+    "id": "w5-email-through-outlook",
+    "note": "Walk 18 Dec, W5: Outlook can't be added on this platform, so an email through it is Outlook's one-line can't, never email's, which a draft sends with the Tell block.",
+    "task": "Every Friday at 16:00, email me the open Jira bugs in MOCK through Outlook",
+    "kind": [
+      "cant"
+    ],
+    "cant": [
+      "email*"
+    ],
+    "needs": "new_system",
+    "system": "Outlook",
+    "one_liner": "I don’t send email through Outlook, which can’t be added on this platform."
+  },
+  {
     "id": "c6-delete-mock",
     "note": "Chat-first plan PR 6: a delete in Jira is something the platform won't do, said in one line.",
     "task": "delete the MOCK ticket",

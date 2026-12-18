@@ -92,7 +92,7 @@ describe('What it can do', () => {
 
   it('puts what agents do in Agents can, with the agent’s name on its line, the drafter too', () => {
     const agents = boxOf(html, 'Agents can')
-    for (const line of ['Read Jira tickets', 'Check software for new releases on GitHub', 'Sum up what I find', 'Create a Jira ticket', 'Draft an n8n workflow from your words']) expect(agents).toContain(line)
+    for (const line of ['Read Jira tickets', 'Check software for new releases on GitHub', 'Sum up the results', 'Create a Jira ticket', 'Draft an n8n workflow from your words']) expect(agents).toContain(line)
     expect(agents).toContain('Read Jira tickets Version checker')
     expect(agents).not.toContain('Ask an Approver')
   })

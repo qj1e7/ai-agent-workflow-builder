@@ -220,7 +220,7 @@ CAPABILITIES: Final = (
         "look past the 50 newest tickets",
         "A search stops there.",
     ),
-    _ready("summarise", "Sum up what I find", "none", None, None, [], needs_model=True, focus=True),
+    _ready("summarise", "Sum up the results", "none", None, None, [], needs_model=True, focus=True),
     _ready(
         "github.releases",
         "Check software for new releases on GitHub",
@@ -466,9 +466,10 @@ CAPABILITIES: Final = (
         "notify",
         "Outlook",
         None,
-        "add n8n’s Outlook block for you",
-        "n8n rewrites an Outlook app key each time it gets a token, so the platform can’t check "
-        "the key stays the one it made. It has no Outlook key.",
+        "send email through Outlook, which can’t be added on this platform",
+        "The team keeps Microsoft to Teams, so the platform has no Outlook key and can’t add one.",
+        state="unsupported",
+        instead="A draft can post in your team’s Teams channel instead.",
     ),
     _not_yet(
         "gmail.send",
@@ -1533,6 +1534,7 @@ DELETES: Final = words("delete purge erase wipe destroy trash")
 UNSUPPORTED_WORDS: Final = {
     "slack.send": (words("slack sms text texts"), False),
     "jira.delete": (DELETES, True),
+    "outlook.send": (words("outlook"), False),
     "jira.change_tickets": (
         words(
             "close resolve cancel reopen remove edit move transition rename assign reassign "
@@ -1578,11 +1580,13 @@ SAID_FOR: Final[dict[str, tuple[str, dict[str, str | None]]]] = {
     "Teams": ("teams.post", {"cant": "post in Teams channels"}),
     "email": ("teams.post", {"cant": "send email", "instead": None}),
     "Confluence": ("confluence.change", {}),
+    "Outlook": ("outlook.send", {}),
 }
 """The registry entry whose one-line can't stands for a part that sends to or changes the system
 it names, by that system's plain name, with the words for that system when the entry covers two.
 A can't carries an instead only when it answers the ask: email has none, since neither run
-results in the chat nor approval notices in Teams stand in for an email (walk 5, minor 14)."""
+results in the chat nor approval notices in Teams stand in for an email (walk 5, minor 14). Outlook
+offers the Teams channel a draft posts in, as the team lead chose (18 Dec 2026)."""
 
 
 def cant_entry(text: str, system: str | None) -> CapabilitySpec | None:
@@ -2256,7 +2260,10 @@ def need_of(kind: RowKind, text: str, unreached_source: str | None = None) -> Ne
     own = _own_requests(row)
     if own is not None:
         named.append(own)
-    other = next((s for s in named if s not in REACHED or s in READ_ONLY), None)
+    unreached = [s for s in named if s not in REACHED or s in READ_ONLY]
+    # "email me the bugs through Outlook" sends through Outlook: a system named by its name is
+    # what the part needs, more than the channel a generic word names.
+    other = next((s for s in unreached if s not in GENERIC), next(iter(unreached), None))
     if other is not None:
         return Need("new_system", SYSTEMS[other])
     if _asks_for_vulnerabilities(row, reader) or any(w.low in PLACES or w.product for w in row):

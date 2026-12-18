@@ -135,6 +135,8 @@ CANT_RUN: Final[Mapping[str, str]] = {
     "Settings refuses a key to n8n's own API.",
     "n8n-nodes-base.microsoftTeams": "is added in n8n, not from the chat, since its team and "
     "channel can't be asked for here. Our Tell block tells the team in Teams.",
+    "n8n-nodes-base.microsoftOutlook": "can't be added on this platform. Post in the team's Teams "
+    "channel with our Tell block instead, with where set to channel.",
 }
 READ_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -235,13 +237,6 @@ NEVER_GUESSED: Final[Mapping[str, Mapping[str, SettingKind]]] = {
         "options.ccList": "address",
         "options.bccList": "address",
         "options.replyTo": "address",
-    },
-    "n8n-nodes-base.microsoftOutlook": {
-        "toRecipients": "address",
-        "additionalFields.toRecipients": "address",
-        "additionalFields.ccRecipients": "address",
-        "additionalFields.bccRecipients": "address",
-        "additionalFields.replyTo": "address",
     },
 }
 """The run time, the Jira project, and each place a notice posts to, by the full path of the
