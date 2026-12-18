@@ -377,7 +377,7 @@ def test_a_change_names_the_site_the_platform_filled_in_and_says_so_once():
     block = {"name": "Read the page", "type": "n8n-nodes-base.confluence", "typeVersion": 1}
     live = {"name": "Check", "nodes": [], "connections": {}}
     candidate = attach_keys({**live, "nodes": [{**block, "parameters": {}}]}, on_site)
-    row = cast(ChangeRow, SimpleNamespace(document=candidate, back_to=None))
+    row = cast(ChangeRow, SimpleNamespace(document=candidate, back_to=None, renames=()))
     told = f"The platform set the Site in “Read the page” to {SITE}."
     assert what_changes(row, live) == ["Added “Read the page”.", told]
     assert what_changes(row, candidate) == [NO_CHANGE]
