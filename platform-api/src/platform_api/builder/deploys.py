@@ -76,7 +76,6 @@ from platform_api.orchestration import (
     fed_by,
     high_risk,
     live_check_state,
-    moved,
     pins_json,
     pins_of,
     press_of,
@@ -1744,15 +1743,17 @@ _IN_USE: Final = """
 none."""
 
 
-async def repositories_moved(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, list[str]]:
+async def repositories_moved(
+    conn: Connection, use_case_ids: Sequence[str]
+) -> dict[str, list[tuple[str, str]]]:
     """For each workflow whose version in use reads a GitHub repository that moved since it was
-    approved, one line for each, as a run read it (ADR 0065)."""
-    found: dict[str, list[str]] = {}
+    approved, each such name with the one a run found it under (ADR 0065)."""
+    found: dict[str, list[tuple[str, str]]] = {}
     for row in await (await conn.execute(_IN_USE, (list(use_case_ids),))).fetchall():
         pins = pins_of(row["repositories"]) or {}
-        lines = [moved(n, p.moved_to) for n, p in sorted(pins.items()) if p.moved_to is not None]
-        if lines:
-            found[row["use_case_id"]] = lines
+        moves = [(n, p.moved_to) for n, p in sorted(pins.items()) if p.moved_to is not None]
+        if moves:
+            found[row["use_case_id"]] = moves
     return found
 
 

@@ -216,7 +216,7 @@ def standing(version: Version) -> Standing:
     if made is None:
         return "as_set_up"
     match made.kind:
-        case "fixed" | "changed" | "moved_to_n8n":
+        case "fixed" | "changed" | "repository_renamed" | "moved_to_n8n":
             return "approved"
         case "published_in_n8n" | "settings_changed_in_n8n":
             return "never"
@@ -292,7 +292,7 @@ def _schedule_view(schedule: Schedule | None) -> VersionSchedule | None:
 
 
 COMPARED: Final[frozenset[VersionMade]] = frozenset(
-    {"published_in_n8n", "settings_changed_in_n8n", "fixed", "changed"}
+    {"published_in_n8n", "settings_changed_in_n8n", "fixed", "changed", "repository_renamed"}
 )
 """The versions that say what they changed from the one before."""
 

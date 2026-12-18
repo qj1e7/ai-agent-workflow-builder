@@ -11,6 +11,7 @@ from platform_api.builder.models import (
     DraftView,
     FixReason,
     LiveCheckView,
+    RepositoryMoveView,
     UseCaseView,
     WatchedSoftwareView,
     fix_of,
@@ -280,6 +281,43 @@ def fix_items(use_cases: Sequence[UseCaseView], operator: bool) -> list[FixItem]
     ]
 
 
+class RepositoryMovedItem(WireModel):
+    use_case_id: str
+    use_case_name: str
+    lines: list[str] = Field(
+        description="One line for each repository that moved, as the workflow's page says it: "
+        '"facebook/react moved to react/react."'
+    )
+    moves: list[RepositoryMoveView] = Field(
+        description="The same moves by name, for the row's one action, Use react/react, which "
+        "makes a new version for Deploy to live (ADR 0065, amended 18 Dec 2026)."
+    )
+    renaming: str | None = Field(
+        description="The change that new version is, while it waits for Deploy to live. The row "
+        "then opens the workflow, where it is deployed, in place of Use react/react. Null "
+        "otherwise."
+    )
+
+
+def moved_items(use_cases: Sequence[UseCaseView], operator: bool) -> list[RepositoryMovedItem]:
+    """For an Operator, the workflows that read a GitHub repository that moved since it was
+    approved. They still read the same repository (ADR 0065), until a version that reads the new
+    name goes live, which Use react/react makes."""
+    if not operator:
+        return []
+    return [
+        RepositoryMovedItem(
+            use_case_id=u.use_case_id,
+            use_case_name=u.name,
+            lines=u.repositories_moved,
+            moves=u.repository_moves,
+            renaming=u.renaming,
+        )
+        for u in use_cases
+        if u.repositories_moved
+    ]
+
+
 class LiveCheckItem(WireModel):
     use_case_id: str
     use_case_name: str
@@ -459,6 +497,11 @@ class HomeOut(WireModel):
         description="How many rows this person sees on Workflows: the team's workflows, the "
         "drafted workflows they described that aren't set up yet, and those whose deploy "
         "approval they may decide now."
+    )
+    repositories_moved: list[RepositoryMovedItem] = Field(
+        description="For an Operator, each workflow whose version in use reads a GitHub "
+        "repository that moved since it was approved, in the words its page says. It still "
+        "reads the same repository, by GitHub's id (ADR 0065). Part of Needs you.",
     )
     live_checks: list[LiveCheckItem] = Field(
         description="For an Operator, each live workflow whose write the daily live check found "
@@ -978,6 +1021,7 @@ class Home:
             coming_up=_coming_up(use_cases),
             workflows=len(use_cases) + drafted,
             fixes=fix_items(use_cases, operator),
+            repositories_moved=moved_items(use_cases, operator),
             live_checks=live_check_items(use_cases, in_rows, operator),
             addresses=[_address(a) for a in addresses],
             connections=[_connection(c) for c in connections],

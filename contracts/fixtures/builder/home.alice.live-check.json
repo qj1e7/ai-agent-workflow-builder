@@ -22,6 +22,7 @@
   "replied": [],
   "coming_up": null,
   "workflows": 1,
+  "repositories_moved": [],
   "live_checks": [
     {
       "use_case_id": "uc_01JB7",

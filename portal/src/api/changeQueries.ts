@@ -67,6 +67,16 @@ export function useGoBack(useCaseId: string) {
   })
 }
 
+/** Use react/react (ADR 0065, amended 18 Dec 2026): opens a change that reads each moved repository by its new name, which goes live only through Deploy to live. */
+export function useNewNames(useCaseId: string) {
+  const client = useApiClient()
+  const keep = useKeepChange(useCaseId)
+  return useMutation({
+    mutationFn: async () => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/repository-renames', { params: { path: { use_case_id: useCaseId } } })),
+    onSuccess: keep,
+  })
+}
+
 type Press = 'done' | 'deploy' | 'discard' | 'fix' | 'practice'
 
 /** Done, Deploy to live, Discard, Fix it for me and Try again on practice systems on one change. */

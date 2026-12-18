@@ -109,6 +109,7 @@ EMPTY = {
     "workflows": 0,
     "fixes": [],
     "addresses": [],
+    "repositories_moved": [],
     "live_checks": [],
     "connections": [],
 }

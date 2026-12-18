@@ -65,6 +65,7 @@
   "approval_id": null,
   "live_version": null,
   "back_to": 1,
+  "renames": [],
   "reason": null,
   "can_done": false,
   "can_deploy": true,

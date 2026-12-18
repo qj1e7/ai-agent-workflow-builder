@@ -389,6 +389,11 @@ class LiveCheckView(WireModel):
     )
 
 
+class RepositoryMoveView(WireModel):
+    repository: str = Field(description="The name the version in use reads, in lower case.")
+    moved_to: str = Field(description="Its name on GitHub now, as a run read it.")
+
+
 class UseCaseView(WireModel):
     use_case_id: str
     version: int
@@ -537,6 +542,16 @@ class UseCaseView(WireModel):
         'that moved since it was approved, as a run read it: "facebook/react moved to '
         "react/react.\" It still reads the same repository, by GitHub's id (ADR 0065). Empty "
         "otherwise.",
+    )
+    repository_moves: list[RepositoryMoveView] = Field(
+        default_factory=list["RepositoryMoveView"],
+        description="The same moves as repositories_moved, by name, for Use react/react on Needs "
+        "you (ADR 0065, amended 18 Dec 2026). Empty otherwise.",
+    )
+    renaming: str | None = Field(
+        default=None,
+        description="While it is on, the open change that reads each moved repository by its new "
+        "name and waits for Deploy to live. Null otherwise.",
     )
     live_check: LiveCheckView | None = Field(
         default=None,
@@ -935,6 +950,7 @@ type VersionMade = Literal[
     "moved_to_n8n",
     "fixed",
     "changed",
+    "repository_renamed",
 ]
 
 
@@ -1009,8 +1025,10 @@ class VersionView(WireModel):
         "a change made in n8n, ADR 0058); rolled_back to an earlier version; yes_put_back, "
         "which put Ask an Approver back before each write; moved_to_n8n, the version that "
         "moved it from the shared n8n workflow to its own; fixed, a fix an Approver approved "
-        "that passed its check (ADR 0055); or changed, a change made in n8n that "
-        "an Approver approved and that passed its check (ADR 0058). Null otherwise.",
+        "that passed its check (ADR 0055); changed, a change made in n8n that "
+        "an Approver approved and that passed its check (ADR 0058); or repository_renamed, Use "
+        "react/react, the version in use reading a moved repository by its new name, deployed to "
+        "live (ADR 0065, amended 18 Dec 2026). Null otherwise.",
     )
     grade: Grade | None = Field(
         default=None,

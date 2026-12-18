@@ -40,7 +40,7 @@ from datetime import datetime, timedelta
 from typing import Any, Final, Literal, LiteralString, Protocol, cast
 from zoneinfo import ZoneInfo
 
-from pydantic import Field
+from pydantic import Field, TypeAdapter
 
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
 from platform_api.builder.card_store import CardLibrary
@@ -50,11 +50,20 @@ from platform_api.builder.checks_before_deploy import (
     Places,
     Writes,
     checks_wait,
+    places_named,
     read_writes,
     version_checks,
 )
 from platform_api.builder.deploy_compared import GOES_BACK
-from platform_api.builder.deploys import TWO, Deploy, Deploys, Pressing, Stop, counted
+from platform_api.builder.deploys import (
+    TWO,
+    Deploy,
+    Deploys,
+    Pressing,
+    Stop,
+    counted,
+    repositories_moved,
+)
 from platform_api.builder.drafted_in_n8n import unheld_on_ours
 from platform_api.builder.drafted_sandbox import BackInSpace, Copying, back_in_space, findings_of
 from platform_api.builder.drafted_views import (
@@ -99,6 +108,15 @@ from platform_api.builder.lifecycle import (
     On,
     Paused,
     lifecycle_of,
+)
+from platform_api.builder.models import RepositoryMoveView
+from platform_api.builder.repository_renames import (
+    CHANGE_OPEN_FIRST,
+    NOT_RENAMED,
+    NOTHING_MOVED,
+    RENAMED_SAID,
+    RENAMES,
+    renamed,
 )
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import NOT_FINISHED, SIMULATING, Simulations
@@ -154,7 +172,16 @@ from platform_api.orchestration import (
     sites_we_set,
     workflow_digest,
 )
-from platform_api.shared import Digest, Principal, Role, UseCaseId, UserId, as_said_now, new_id
+from platform_api.shared import (
+    Digest,
+    Principal,
+    Role,
+    UseCaseId,
+    UserId,
+    as_said_now,
+    new_id,
+    real_of,
+)
 from platform_api.wire import WireModel
 
 log = logging.getLogger(__name__)
@@ -327,6 +354,9 @@ DISCARDS: Final[frozenset[ChangeState]] = frozenset({"open", "read_back", "check
 # One change, as it is kept
 
 
+MOVES: Final = TypeAdapter(list[RepositoryMoveView])
+
+
 @dataclass(frozen=True)
 class ChangeRow:
     change_id: str
@@ -365,6 +395,9 @@ class ChangeRow:
     (ADR 0070, section 4). None once an edit or a fix may have changed it."""
     started_from: int | None = None
     """The earlier version such a change started from. It stays, whatever changed since."""
+    renames: tuple[RepositoryMoveView, ...] = ()
+    """Use react/react: each moved repository it reads by its new name, and nothing else changed
+    (ADR 0065, amended 18 Dec 2026). Empty once someone opened it in n8n."""
     deploy: Deploy | None = None
     """Its newest deploy, which holds where it stands from Deploy to live on."""
 
@@ -518,6 +551,7 @@ def what_changes(row: ChangeRow, base: Mapping[str, Any]) -> list[str]:
     """What differs from the version in use, `base`, led by the version it goes back to."""
     assert row.document is not None
     back = [] if row.back_to is None else [GOES_BACK.format(version=row.back_to)]
+    back += [RENAMES.format(now=m.moved_to, was=m.repository) for m in row.renames]
     before = sites_we_set(base)
     ours = [
         f"The platform set the Site in “{block}” to {site}."
@@ -675,6 +709,12 @@ class ChangeView(WireModel):
         description="The earlier version it goes back to, as it was: Roll back to a version that "
         "needs two Approvers (ADR 0070). It has no copy in n8n until someone opens it there. Null "
         "for any other change, and once an edit or a fix changed it.",
+    )
+    renames: list[RepositoryMoveView] = Field(
+        default_factory=list[RepositoryMoveView],
+        description="Use react/react: each moved repository it reads by its new name, with nothing "
+        "else changed (ADR 0065, amended 18 Dec 2026). Empty for any other change, and once "
+        "someone opened it in n8n.",
     )
     reason: str | None = Field(description="Why an Approver declined it, from the short list.")
     can_done: bool = Field(description="Whether you can press Done now: you opened it.")
@@ -929,7 +969,8 @@ class Changes:
                     return put
                 await uow.conn.execute(
                     "UPDATE builder.changes SET document = NULL, digest = NULL, grade = NULL,"
-                    " findings = NULL, read_back_at = NULL, back_to = NULL WHERE change_id = %s",
+                    " findings = NULL, read_back_at = NULL, back_to = NULL, renames = NULL"
+                    " WHERE change_id = %s",
                     (current.change_id,),
                 )
                 change_id = current.change_id
@@ -1034,6 +1075,80 @@ class Changes:
                 current = await self._with_deploy(current)
                 refused = await self._not_yours(current, person)
                 return refused or Refused(CHANGE_OPEN)
+        await self._simulations.start(claimed)
+        return await self._viewed(change_id, person)
+
+    async def rename(self, use_case_id: str, person: Principal) -> ChangeView | Refused | NotFound:
+        """Use react/react (ADR 0065, amended 18 Dec 2026): a change that holds the version in use
+        with each repository that moved on GitHub read by its new name, and nothing else changed,
+        tried on practice systems as Done does. It needs no sandbox copy. Deploy to live then asks
+        as for any change, and the version it makes says how it was made. Asked again while it is
+        open, it answers the same."""
+        async with self._db.connection("builder") as conn:
+            before = await _open_change(conn, use_case_id)
+        if before is not None:
+            await self._settle(before)
+        team = await self._rules.todays_rules()
+        cards = {c.card_id: c for c in await self._cards.list()}
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"change:{use_case_id}", alone=True)
+            live = await _live(uow.conn, use_case_id)
+            if isinstance(live, NotFound | Refused):
+                return live
+            if live.draft:
+                return Refused(DRAFT_DEPLOYS_ITSELF)
+            current = await _open_change(uow.conn, use_case_id, lock=True)
+            if current is not None:
+                if not current.renames:
+                    current = await self._with_deploy(current)
+                    return await self._not_yours(current, person) or Refused(CHANGE_OPEN_FIRST)
+                change_id, claimed = current.change_id, None
+            else:
+                moves = dict(
+                    (await repositories_moved(uow.conn, [use_case_id])).get(use_case_id, [])
+                )
+                if not moves:
+                    return Refused(NOTHING_MOVED)
+                candidate = pin_for_tests(renamed(live.document, moves))
+                report = workflow_report(SetUp("n8n", candidate, cards), team)
+                read = {p.value.casefold() for p in places_named(report.touches)}
+                if left := sorted(set(moves) & read):
+                    return Refused(NOT_RENAMED.format(was=left[0]))
+                graded = grade(candidate, team.error_workflow, team.time_zone, team.known)
+                if graded.grade != "can_run":
+                    return Refused(" ".join([FLAGGED, *[f.text for f in graded.stops][:1]]))
+                change_id = new_id("chg")
+                renames = [{"repository": n, "moved_to": m} for n, m in sorted(moves.items())]
+                await uow.conn.execute(
+                    "INSERT INTO builder.changes (change_id, use_case_id, name, base_version,"
+                    " base_digest, opened_by, opened_at, renames, document, digest, grade,"
+                    " findings, read_back_at)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        change_id,
+                        use_case_id,
+                        live.name,
+                        live.version,
+                        workflow_digest(live.document),
+                        person.user_id,
+                        uow.now,
+                        json(renames),
+                        json(candidate),
+                        workflow_digest(candidate),
+                        graded.grade,
+                        json([f.text for f in graded.findings]),
+                        uow.now,
+                    ),
+                )
+                claimed = await self._simulations.claim(uow.conn, candidate, uow.now)
+                log.info(
+                    "%s (signed in as %s) uses the new names %s of %s, as change %s",
+                    person.user_id,
+                    real_of(person) or person.user_id,
+                    renames,
+                    use_case_id,
+                    change_id,
+                )
         await self._simulations.start(claimed)
         return await self._viewed(change_id, person)
 
@@ -1227,7 +1342,8 @@ class Changes:
             refined = workflow_digest(candidate)
             await uow.conn.execute(
                 "UPDATE builder.changes SET document = %s, digest = %s, grade = %s,"
-                " findings = %s, read_back_at = %s, back_to = NULL WHERE change_id = %s",
+                " findings = %s, read_back_at = %s, back_to = NULL, renames = NULL"
+                " WHERE change_id = %s",
                 (
                     json(candidate),
                     refined,
@@ -1406,7 +1522,7 @@ class Changes:
             digest=row.digest,
             stopped_version=row.base_version,
             authors=await self._parties(row, deploy.pressed_by),
-            made="changed",
+            made="repository_renamed" if row.renames else "changed",
             back_to=row.back_to,
         )
 
@@ -1704,7 +1820,13 @@ class Changes:
         says it was set in the sandbox."""
         assert row.document is not None
         back = row.back_to
-        said = IN_SANDBOX_SAID if back is None else FROM_VERSION_SAID.format(version=back)
+        said = (
+            RENAMED_SAID
+            if row.renames
+            else IN_SANDBOX_SAID
+            if back is None
+            else FROM_VERSION_SAID.format(version=back)
+        )
         cards = {c.card_id: c for c in await self._cards.list()}
         team = await self._rules.todays_rules()
         async with self._db.connection("builder") as conn:
@@ -1920,6 +2042,7 @@ class Changes:
             else deploy.approval_id,
             live_version=row.live_version,
             back_to=row.back_to,
+            renames=list(row.renames),
             reason=row.reason if row.ended_why == "declined" else None,
             can_done=yours and state == "open",
             can_deploy=can_deploy,
@@ -2129,7 +2252,7 @@ _COLUMNS: Final = (
     " document, digest, grade, findings, read_back_at, sent_by, sent_at, approval_id,"
     " approved_at, tried_at, test_run_id, test_draft, live_at, live_version, stays_paused,"
     " test_failed_at, problem, ended_at, ended_why, reason, copy_removed_at, back_to,"
-    " started_from"
+    " started_from, renames"
 )
 
 
@@ -2194,4 +2317,5 @@ def _from(r: Mapping[str, Any]) -> ChangeRow:
         copy_removed_at=r["copy_removed_at"],
         back_to=r["back_to"],
         started_from=r["started_from"],
+        renames=tuple(MOVES.validate_python(r["renames"] or [])),
     )

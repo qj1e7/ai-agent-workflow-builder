@@ -291,7 +291,7 @@ class Tries:
         by: UserId,
         authors: frozenset[UserId],
         stopped_version: int,
-        made: Literal["fixed", "changed"] = "fixed",
+        made: Literal["fixed", "changed", "repository_renamed"] = "fixed",
         back_to: int | None = None,
     ) -> WentLive | Stop | TryAgain:
         if await self._newer(use_case_id, stopped_version):

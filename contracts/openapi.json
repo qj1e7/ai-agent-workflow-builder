@@ -4793,6 +4793,14 @@
             ],
             "description": "Fix it for me on practice copies (ADR 0055, amended 9 Dec 2026): offered to an Operator once a checked candidate failed a case there, or how the fix of this candidate, or of the one it came from, stands. Its revision is always null."
           },
+          "renames": {
+            "description": "Use react/react: each moved repository it reads by its new name, with nothing else changed (ADR 0065, amended 18 Dec 2026). Empty for any other change, and once someone opened it in n8n.",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryMoveView"
+            },
+            "title": "Renames",
+            "type": "array"
+          },
           "said": {
             "description": "The state in code's own words.",
             "title": "Said",
@@ -12506,6 +12514,14 @@
             "title": "Replied",
             "type": "array"
           },
+          "repositories_moved": {
+            "description": "For an Operator, each workflow whose version in use reads a GitHub repository that moved since it was approved, in the words its page says. It still reads the same repository, by GitHub's id (ADR 0065). Part of Needs you.",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryMovedItem"
+            },
+            "title": "Repositories Moved",
+            "type": "array"
+          },
           "settings_news": {
             "description": "For an Admin, what another Admin changed about reminders and backup Approvers, the newest first. Part of Needs you. One leaves once they put it away.",
             "items": {
@@ -12588,6 +12604,7 @@
           "replied",
           "coming_up",
           "workflows",
+          "repositories_moved",
           "live_checks",
           "fixes",
           "addresses",
@@ -18130,6 +18147,77 @@
           }
         ]
       },
+      "RepositoryMoveView": {
+        "additionalProperties": false,
+        "properties": {
+          "moved_to": {
+            "description": "Its name on GitHub now, as a run read it.",
+            "title": "Moved To",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The name the version in use reads, in lower case.",
+            "title": "Repository",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "moved_to"
+        ],
+        "title": "RepositoryMoveView",
+        "type": "object"
+      },
+      "RepositoryMovedItem": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "description": "One line for each repository that moved, as the workflow's page says it: \"facebook/react moved to react/react.\"",
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "moves": {
+            "description": "The same moves by name, for the row's one action, Use react/react, which makes a new version for Deploy to live (ADR 0065, amended 18 Dec 2026).",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryMoveView"
+            },
+            "title": "Moves",
+            "type": "array"
+          },
+          "renaming": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The change that new version is, while it waits for Deploy to live. The row then opens the workflow, where it is deployed, in place of Use react/react. Null otherwise.",
+            "title": "Renaming"
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          },
+          "use_case_name": {
+            "title": "Use Case Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "use_case_id",
+          "use_case_name",
+          "lines",
+          "moves",
+          "renaming"
+        ],
+        "title": "RepositoryMovedItem",
+        "type": "object"
+      },
       "RepublishIn": {
         "additionalProperties": false,
         "properties": {
@@ -23559,12 +23647,32 @@
             "title": "Plan",
             "type": "array"
           },
+          "renaming": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While it is on, the open change that reads each moved repository by its new name and waits for Deploy to live. Null otherwise.",
+            "title": "Renaming"
+          },
           "repositories_moved": {
             "description": "While it is on, one line for each GitHub repository its version in use reads that moved since it was approved, as a run read it: \"facebook/react moved to react/react.\" It still reads the same repository, by GitHub's id (ADR 0065). Empty otherwise.",
             "items": {
               "type": "string"
             },
             "title": "Repositories Moved",
+            "type": "array"
+          },
+          "repository_moves": {
+            "description": "The same moves as repositories_moved, by name, for Use react/react on Needs you (ADR 0065, amended 18 Dec 2026). Empty otherwise.",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryMoveView"
+            },
+            "title": "Repository Moves",
             "type": "array"
           },
           "schedule": {
@@ -23823,7 +23931,8 @@
           "yes_put_back",
           "moved_to_n8n",
           "fixed",
-          "changed"
+          "changed",
+          "repository_renamed"
         ],
         "type": "string"
       },
@@ -23948,7 +24057,7 @@
                 "type": "null"
               }
             ],
-            "description": "How a version that is not a change of when it runs came about: published_in_n8n by a person in n8n's editor; settings_changed_in_n8n, the same version in n8n with its settings saved there and nothing published, which n8n runs with the new settings at once (both only on versions kept before the drift check, which never keeps a change made in n8n, ADR 0058); rolled_back to an earlier version; yes_put_back, which put Ask an Approver back before each write; moved_to_n8n, the version that moved it from the shared n8n workflow to its own; fixed, a fix an Approver approved that passed its check (ADR 0055); or changed, a change made in n8n that an Approver approved and that passed its check (ADR 0058). Null otherwise."
+            "description": "How a version that is not a change of when it runs came about: published_in_n8n by a person in n8n's editor; settings_changed_in_n8n, the same version in n8n with its settings saved there and nothing published, which n8n runs with the new settings at once (both only on versions kept before the drift check, which never keeps a change made in n8n, ADR 0058); rolled_back to an earlier version; yes_put_back, which put Ask an Approver back before each write; moved_to_n8n, the version that moved it from the shared n8n workflow to its own; fixed, a fix an Approver approved that passed its check (ADR 0055); changed, a change made in n8n that an Approver approved and that passed its check (ADR 0058); or repository_renamed, Use react/react, the version in use reading a moved repository by its new name, deployed to live (ADR 0065, amended 18 Dec 2026). Null otherwise."
           },
           "needs": {
             "anyOf": [
@@ -37646,6 +37755,110 @@
           }
         ],
         "summary": "Put Back Approved",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/use-cases/{use_case_id}/repository-renames": {
+      "post": {
+        "description": "Use react/react (ADR 0065, amended 18 Dec 2026): opens a change that holds the version in use with each GitHub repository that moved read by its new name, and nothing else changed, tries it on practice copies, and answers it. Nothing goes live: Deploy to live then asks as for any change. Asking again answers the same change. 409, with words to show, when no repository moved, when another change is open, or when a name can't be changed here.",
+        "operationId": "use_the_new_names_api_v1_use_cases__use_case_id__repository_renames_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "use_case_id",
+            "required": true,
+            "schema": {
+              "title": "Use Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such workflow, or it is deleted"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Why not now, in words to show"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "n8n didn't do it, so nothing changed"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Use The New Names",
         "tags": [
           "builder"
         ]

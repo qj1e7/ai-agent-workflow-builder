@@ -617,6 +617,6 @@ def _authors(row: Mapping[str, Any]) -> frozenset[UserId]:
     """Everyone the version names as its authors, and whoever made it through a sandbox copy,
     whom a version kept before its authors held the editor names only as its maker."""
     authors = {a.by for a in authors_from(row["also"]) if a.by is not None}
-    if row["made"] == "changed" and row["made_by"] is not None:
+    if row["made"] in ("changed", "repository_renamed") and row["made_by"] is not None:
         authors.add(UserId(row["made_by"]))
     return frozenset(authors)

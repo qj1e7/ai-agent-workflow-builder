@@ -24,6 +24,20 @@ export type Tone = 'ok' | 'wait' | 'bad' | 'new'
 /** A live workflow still reads the repository that was approved, by GitHub's id, after it moved (ADR 0065). */
 export const STILL_READS = 'It still reads the same repository.'
 
+type Moves = readonly { readonly repository: string; readonly moved_to: string }[]
+
+/** The one press for a repository that moved: Use react/react, or Use the new names when several moved (ADR 0065, amended 18 Dec 2026). */
+export const newNamesLabel = (moves: Moves): string => {
+  const [only, ...more] = moves
+  return only !== undefined && more.length === 0 ? `Use ${only.moved_to}` : 'Use the new names'
+}
+
+/** What that press makes, or, while the version it made waits for Deploy to live, that it waits. */
+export const newNamesWords = (moves: Moves, renaming: string | null): string =>
+  renaming === null
+    ? `${newNamesLabel(moves)} makes a new version for Deploy to live.`
+    : `A new version that reads ${andList(moves.map((move) => move.moved_to))} waits for Deploy to live.`
+
 /** Each GitHub repository the version in use reads that moved since it was approved. */
 export const repositoriesMoved = (useCase: Pick<UseCaseView, 'repositories_moved'>): readonly string[] => (useCase.repositories_moved ?? []).map((moved) => `${moved} ${STILL_READS}`)
 

@@ -95,6 +95,7 @@ from platform_api.builder.models import (
     LiveCheckView,
     OffBecause,
     PlanOut,
+    RepositoryMoveView,
     RepublishIn,
     ScheduleIn,
     SuggestOut,
@@ -230,6 +231,7 @@ from platform_api.orchestration import (
     cards_policy,
     grade,
     high_risk,
+    moved,
     next_run,
     pins_digest,
     platform_stops,
@@ -435,6 +437,19 @@ def use_case_plan(
     ]
 
 
+async def _renaming(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, str]:
+    """Each workflow's open change that reads its moved repositories by their new names."""
+    rows = await (
+        await conn.execute(
+            "SELECT use_case_id, change_id FROM builder.changes WHERE use_case_id = ANY(%s)"
+            " AND renames IS NOT NULL AND ended_at IS NULL AND live_at IS NULL"
+            " AND test_failed_at IS NULL",
+            (list(use_case_ids),),
+        )
+    ).fetchall()
+    return {row["use_case_id"]: row["change_id"] for row in rows}
+
+
 def _view(
     row: Mapping[str, Any],
     agents: Sequence[PinnedAgent],
@@ -449,8 +464,9 @@ def _view(
     turned_off: OffBecause | None = None,
     drafted_id: str | None = None,
     deploy_waiting: bool = False,
-    repos_moved: Sequence[str] = (),
+    repos_moved: Sequence[tuple[str, str]] = (),
     live_check: LiveCheckRow | None = None,
+    renaming: str | None = None,
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
     lifecycle = lifecycle_of(row)
@@ -510,7 +526,11 @@ def _view(
         drafted_id=drafted_id if state == "draft" else None,
         digest=None if row["document"] is None else workflow_digest(row["document"]),
         deploy_waiting=deploy_waiting and state == "draft",
-        repositories_moved=list(repos_moved) if state == "on" else [],
+        repositories_moved=[moved(n, now) for n, now in repos_moved] if state == "on" else [],
+        repository_moves=[RepositoryMoveView(repository=n, moved_to=now) for n, now in repos_moved]
+        if state == "on"
+        else [],
+        renaming=renaming if state == "on" else None,
         live_check=_live_check(live_check) if state == "on" else None,
     )
 
@@ -1017,6 +1037,7 @@ class Builder:
             drafts = [row["use_case_id"] for row in rows if row["draft"]]
             drafted = await _set_up_from(conn, drafts)
             waiting = await waiting_for_an_approver(conn, drafts)
+            renaming = await _renaming(conn, [row["use_case_id"] for row in rows])
         views = [
             _view(
                 row,
@@ -1034,6 +1055,7 @@ class Builder:
                 row["use_case_id"] in waiting,
                 repos_moved.get(row["use_case_id"], []),
                 checked.get(row["use_case_id"]),
+                renaming.get(row["use_case_id"]),
             )
             for row in rows
         ]
@@ -2876,7 +2898,7 @@ class Builder:
         by: UserId,
         authors: frozenset[UserId],
         stopped_version: int,
-        made: Literal["fixed", "changed"] = "fixed",
+        made: Literal["fixed", "changed", "repository_renamed"] = "fixed",
         back_to: int | None = None,
     ) -> WentLive | str:
         """Once its test run passed, the new version becomes the version in use: n8n publishes

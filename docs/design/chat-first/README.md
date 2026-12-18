@@ -1152,7 +1152,7 @@ The app changed these after a walk of every flow on the local stack. The sketch 
 
 - **Act as and n8n's password.** On the chosen person's row, the People tab says the link to set their n8n password is theirs alone. Open in n8n says the same.
 - **Someone else's change.** A person who can't open n8n reads who has a change open and since when. Discard names whose change it is before it drops it.
-- **A repository that moved** is said on its workflow's page only. It still reads the approved repository, so Needs you has no row for it (ADR 0065, amended).
+- **A repository that moved** keeps its Needs you row, now with one action: "Use react/react" makes a new version that reads the new name, which goes live through Deploy to live. While it waits, the row says so and opens the workflow (ADR 0065, amended).
 - **Waiting for approval.** Whoever may approve a draft finds it on Workflows too, in Home's words, and its row opens the approval.
 - **Team defaults.** The Teams channel row's value is "The team’s channel".
 - **A system the platform can't add** gets no "Add it in Settings, Systems" link on a draft.
@@ -1160,4 +1160,4 @@ The app changed these after a walk of every flow on the local stack. The sketch 
 - **AI usage** says why it shows nothing where Langfuse isn't set up.
 - **A decided approval** keeps no Until row. **Run history** has its open arrow. An open change says "It’s open in n8n."
 
-New words: "Set your password for n8n first. The link is on your row in Settings, People.", "Carol hasn’t set a password for n8n yet. Only Carol sees the link, on their own row in Settings, People.", "Only Carol sees the link to set it, when Carol signs in. n8n’s sign-in stays Carol’s under Act as.", "Carol is changing it in n8n since Wed 16 Dec, 14:48.", "Discard Carol’s change and its sandbox copy?", "Needs your approval to go live.", "The team’s channel", "It’s open in n8n.", "Tested against a stand-in, not yet a real Microsoft account." and "AI calls aren’t counted here, because Langfuse, which records them, isn’t set up."
+New words: "Set your password for n8n first. The link is on your row in Settings, People.", "Carol hasn’t set a password for n8n yet. Only Carol sees the link, on their own row in Settings, People.", "Only Carol sees the link to set it, when Carol signs in. n8n’s sign-in stays Carol’s under Act as.", "Carol is changing it in n8n since Wed 16 Dec, 14:48.", "Discard Carol’s change and its sandbox copy?", "Use react/react", "Use react/react makes a new version for Deploy to live.", "A new version that reads react/react waits for Deploy to live.", "Reads react/react, the new name of facebook/react on GitHub.", "Needs your approval to go live.", "The team’s channel", "It’s open in n8n.", "Tested against a stand-in, not yet a real Microsoft account." and "AI calls aren’t counted here, because Langfuse, which records them, isn’t set up."
