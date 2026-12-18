@@ -14,8 +14,9 @@ export const test = base.extend<{ schedulesOff: undefined }, { backend: Backend 
   ],
   schedulesOff: [
     async ({ backend }, use) => {
+      const before = await backend.workflowIds()
       await use(undefined)
-      await backend.pauseSchedules()
+      await backend.pauseSchedulesSince(before)
     },
     { auto: true },
   ],

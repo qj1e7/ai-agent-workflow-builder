@@ -49,6 +49,12 @@ export interface Software {
 export const LANGGRAPH: Software = { name: 'LangGraph', repo: 'langchain-ai/langgraph', our_version: '1.2.14' }
 export const REDIS: Software = { name: 'Redis', repo: 'redis/redis', our_version: '8.2.0' }
 
+interface Listed {
+  readonly use_case_id: string
+  readonly state: string
+  readonly schedule: unknown
+}
+
 export interface Answer<T> {
   readonly status: number
   readonly body: T
@@ -63,7 +69,6 @@ export interface WaitingRun {
 export class Backend {
   private readonly http: APIRequestContext
   private readonly proofs = new Map<string, Proof>()
-  private readonly onSchedules = new Set<string>()
 
   private readonly baseURL: string
 
@@ -132,18 +137,29 @@ export class Backend {
     return made.use_case_id
   }
 
-  /** A workflow of Alice's that runs on a schedule, paused once the test ends (`pauseSchedules`). */
-  scheduled(useCaseId: string): void {
-    this.onSchedules.add(useCaseId)
+  /** Every workflow there is, or null where the stack doesn't take a dev sign-in. */
+  private async workflows(): Promise<readonly Listed[] | null> {
+    const response = await this.http.get('/api/v1/use-cases', { headers: this.proofOf('alice') })
+    return response.ok() ? ((await response.json()) as { use_cases: Listed[] }).use_cases : null
+  }
+
+  async workflowIds(): Promise<ReadonlySet<string> | null> {
+    const all = await this.workflows()
+    return all && new Set(all.map((workflow) => workflow.use_case_id))
   }
 
   /**
-   * Pauses each workflow `scheduled` named. Left on, it runs at its time during a later test, and when that test has Jira or
-   * GitHub off the run stops and joins Alice's Needs you while the test counts it (run 50185675624, at 8:00 in Singapore).
+   * Pauses each workflow on a schedule that wasn't there `before`, however the test made it. Left on, it runs at its time during
+   * a later test, and when that test has Jira or GitHub off the run stops and joins Alice's Needs you while the test counts it
+   * (run 50185675624, at 8:00 in Singapore). The watchlist keeps its own schedule, which its tests turn off.
    */
-  async pauseSchedules(): Promise<void> {
-    for (const id of this.onSchedules) await this.post('alice', `/api/v1/use-cases/${id}/pause`, {}, undefined, [200, 404])
-    this.onSchedules.clear()
+  async pauseSchedulesSince(before: ReadonlySet<string> | null): Promise<void> {
+    const made = (await this.workflows())?.filter((workflow) => !before?.has(workflow.use_case_id) && workflow.state === 'on' && workflow.schedule !== null) ?? []
+    if (before === null || made.length === 0) return
+    const { watchlist } = await this.get<{ watchlist: { use_case_id: string } | null }>('alice', '/api/v1/watchlist')
+    for (const { use_case_id: id } of made) {
+      if (id !== watchlist?.use_case_id) await this.post('alice', `/api/v1/use-cases/${id}/pause`, {}, undefined, [200, 404])
+    }
   }
 
   async delete<T = Json>(user: string, path: string, expected: readonly number[] = [200, 204]): Promise<T> {
