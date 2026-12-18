@@ -324,6 +324,18 @@ def test_a_message_naming_an_unbuilt_thing_carries_the_registrys_words_in_the_no
     ]
 
 
+def test_a_message_naming_outlook_carries_its_own_registry_words_and_the_teams_offer():
+    """Outlook can't be added (walk 18 Dec, W5), so the reply hears that, with the Teams channel a
+    draft posts in, and not email's "Teams isn't connected"."""
+    _, user = reply_messages(request("send it to my outlook"), dead_end_of("send it to my outlook"))
+    notes = user.split(NOTES)[1].split("\n\n")[0].splitlines()
+    assert [n for n in notes if "teams.post" in n or "outlook.send" in n] == [
+        "- The message asks for outlook.send, which is not on the team's plan: The team keeps "
+        "Microsoft to Teams, so the platform has no Outlook key and can't add one. Instead: A "
+        "draft can post in your team's Teams channel instead."
+    ]
+
+
 def test_a_card_that_only_says_which_software_is_unclear_is_no_dead_end():
     """Asking again with its name is a way on, and a free reply can't tell which software "them"
     means either."""

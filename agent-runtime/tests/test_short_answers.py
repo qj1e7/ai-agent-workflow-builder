@@ -20,6 +20,7 @@ from agent_runtime.contract import (
     WatchlistAnswer,
     WorkflowFact,
 )
+from agent_runtime.reading import SearchRead
 from tests.test_answers import WORKFLOWS, read
 
 
@@ -66,6 +67,18 @@ CONFLUENCE = (
     False,
 )
 DELETE = ("I don’t delete anything in Jira.", "A Jira admin can do that.", True)
+OUTLOOK_TASK = "Every Friday at 16:00, email me the open Jira bugs in MOCK through Outlook"
+OUTLOOK_READ: dict[str, Any] = {
+    "schedule": "Every Friday at 16:00",
+    "search": SearchRead(
+        project="MOCK", issue_types=["bug"], status="open", said="open Jira bugs in MOCK"
+    ),
+}
+OUTLOOK = (
+    "I don’t send email through Outlook, which can’t be added on this platform.",
+    "A draft can post in your team’s Teams channel instead.",
+    True,
+)
 
 
 @pytest.mark.parametrize(
@@ -80,6 +93,8 @@ DELETE = ("I don’t delete anything in Jira.", "A Jira admin can do that.", Tru
         ),
         ("Update the Confluence page", {}, CONFLUENCE),
         ("delete the MOCK ticket", {}, DELETE),
+        (OUTLOOK_TASK, OUTLOOK_READ, OUTLOOK),
+        ("Send the open bugs to my Outlook", {}, OUTLOOK),
         ("delete the MOCK ticket", {"asks_about": "change"}, DELETE),
         (
             "delete the MOCK ticket",
@@ -120,6 +135,7 @@ def test_only_posts_in_teams_and_emails_are_the_drafters_own_though_the_rules_ca
             True,
         ),
         ("Email me the weekly list of stale tickets", {}, True),
+        (OUTLOOK_TASK, OUTLOOK_READ, False),
         ("Update the Confluence page", {}, False),
         ("delete the MOCK ticket", {}, False),
         (
@@ -134,7 +150,8 @@ def test_a_cross_says_when_the_drafter_does_that_part(
 ):
     """Walk 12 Dec, 03a and 07a: the reply crossed "I can’t post in Teams channels yet" above a
     draft that posts in Teams. The cross says so, and the platform ticks it when it sends the task
-    to the drafter. A part neither the watchlist nor a draft does stays a plain cross."""
+    to the drafter. A part neither the watchlist nor a draft does stays a plain cross. An email
+    through Outlook is Outlook's, which no draft sends (walk 18 Dec, W5), never email's."""
     answer = answer_of(read(**fields), task, WORKFLOWS)
     crossed = [
         p
