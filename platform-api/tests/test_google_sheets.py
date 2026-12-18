@@ -67,7 +67,7 @@ async def test_the_form_asks_for_the_account_s_email_and_key_alone_and_says_what
         "Editor lets them change it.",
         "Workflows can use any sheet shared with this account, for anyone who builds them.",
         "The test only signs in. It opens no sheet.",
-        "Tested against a stand-in, not yet real Google.",
+        "Tested against a stand-in, not yet a real Google account.",
     ]
 
 
