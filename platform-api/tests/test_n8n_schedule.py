@@ -2,7 +2,8 @@
 n8n 2.42.6's code and its `cron` library (ENGINE-PLAN 2.4, P7 Q12)."""
 
 import json
-from datetime import datetime
+import time as clock
+from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -14,6 +15,7 @@ from platform_api.orchestration import Schedule
 from platform_api.orchestration.n8n_schedule import (
     cron_expression,
     interval_problem,
+    missed_runs,
     next_fire,
     next_run,
 )
@@ -273,3 +275,72 @@ def test_a_part_n8n_sets_to_its_default_when_saved_as_null_runs_at_that_default(
     node = {"id": "n1", "name": "Schedule Trigger", "type": "n8n-nodes-base.scheduleTrigger"}
     document = workflow({**node, "parameters": {"rule": {"interval": [interval]}}})
     assert next_run(document, "w1", FRIDAY_0830, SINGAPORE.key) == fires.replace(tzinfo=SINGAPORE)
+
+
+DAILY_9 = workflow(trigger("daily", {"field": "days", "triggerAtHour": 9, "triggerAtMinute": 0}))
+WEDNESDAY_8 = datetime(2026, 12, 16, 8, 0, tzinfo=SINGAPORE)
+FRIDAY_NOON = datetime(2026, 12, 18, 12, 0, tzinfo=SINGAPORE)
+
+
+def fires_at(document: dict[str, Any], after: datetime, count: int) -> list[datetime]:
+    fires: list[datetime] = []
+    while len(fires) < count:
+        fire = next_run(document, "wf", fires[-1] if fires else after, SINGAPORE.key)
+        assert fire is not None
+        fires.append(fire)
+    return fires
+
+
+def missed(
+    started: list[datetime],
+    on_since: datetime = WEDNESDAY_8,
+    now: datetime = FRIDAY_NOON,
+    document: dict[str, Any] = DAILY_9,
+) -> list[tuple[int, int, int]]:
+    """Each missed run as (day, hour, minute) in Singapore, so n8n's hidden second stays out."""
+    return [
+        (m.astimezone(SINGAPORE).day, m.astimezone(SINGAPORE).hour, m.minute)
+        for m in missed_runs(document, "wf", SINGAPORE.key, on_since, now, started)
+    ]
+
+
+def test_each_time_its_schedule_started_no_run_is_a_missed_run() -> None:
+    wednesday, thursday, friday = fires_at(DAILY_9, WEDNESDAY_8, 3)
+    assert missed([wednesday + timedelta(seconds=2)]) == [(17, 9, 0), (18, 9, 0)]
+    assert missed([wednesday, thursday, friday]) == []
+
+
+def test_a_run_a_little_late_still_counts_and_a_time_just_past_is_not_missed_yet() -> None:
+    wednesday, thursday, friday = fires_at(DAILY_9, WEDNESDAY_8, 3)
+    late = [wednesday, thursday + timedelta(minutes=10), friday]
+    assert missed(late) == []
+    assert missed([wednesday, thursday + timedelta(hours=2), friday]) == [(17, 9, 0)]
+    assert missed([wednesday, thursday], now=friday + timedelta(minutes=5)) == []
+
+
+def test_nothing_before_it_was_last_turned_on_is_missed() -> None:
+    _, _, friday = fires_at(DAILY_9, WEDNESDAY_8, 3)
+    resumed = datetime(2026, 12, 18, 8, 0, tzinfo=SINGAPORE)
+    assert missed([], on_since=resumed) == [(18, 9, 0)]
+    assert missed([friday], on_since=resumed) == []
+
+
+def test_only_the_last_week_is_looked_at() -> None:
+    long_ago = FRIDAY_NOON - timedelta(days=40)
+    assert len(missed([], on_since=long_ago)) == 7
+
+
+def test_a_schedule_the_portal_cannot_show_has_no_missed_runs() -> None:
+    every_2_days = workflow(trigger("daily", DAILY_8, EVERY_2_DAYS))
+    assert missed([], document=every_2_days) == []
+    start = {"id": "s", "name": "Start", "type": "CUSTOM.wabStartFromPortal", "parameters": {}}
+    assert missed([], document=workflow(start)) == []
+
+
+def test_a_schedule_that_runs_each_minute_is_looked_at_only_over_its_newest_runs() -> None:
+    each_minute = workflow(trigger("m", {"field": "minutes", "minutesInterval": 1}))
+    began = clock.perf_counter()
+    found = missed_runs(each_minute, "wf", SINGAPORE.key, WEDNESDAY_8, FRIDAY_NOON, [])
+    assert clock.perf_counter() - began < 1
+    assert 0 < len(found) < 1000
+    assert FRIDAY_NOON - found[-1] < timedelta(minutes=20), "the newest are the ones looked at"

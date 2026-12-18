@@ -359,6 +359,23 @@ class Store:
         ).fetchall()
         return [_record(row) for row in rows]
 
+    async def scheduled_starts(
+        self, uow: UnitOfWork, use_case_ids: Sequence[UseCaseId], since: datetime
+    ) -> dict[UseCaseId, list[datetime]]:
+        """When each run a schedule started of these use cases began, since `since`."""
+        rows = await (
+            await uow.conn.execute(
+                "SELECT use_case_id, started_at FROM orchestration.runs "
+                "WHERE use_case_id = ANY(%s) AND started_at >= %s "
+                "AND spec ->> 'trigger' = 'schedule' ORDER BY started_at",
+                (list(use_case_ids), since),
+            )
+        ).fetchall()
+        starts: dict[UseCaseId, list[datetime]] = {}
+        for row in rows:
+            starts.setdefault(UseCaseId(row["use_case_id"]), []).append(row["started_at"])
+        return starts
+
     async def last_finished_start(
         self, uow: UnitOfWork, use_case_id: UseCaseId, before: RunId
     ) -> datetime | None:

@@ -1667,6 +1667,16 @@ class Orchestrator:
             details = await self._details(uow, records)
         return {d.record.spec.use_case_id: gist_of(d, viewer) for d in await self._checked(details)}
 
+    async def scheduled_starts(
+        self, use_case_ids: Sequence[UseCaseId], since: datetime
+    ) -> dict[UseCaseId, list[datetime]]:
+        """When each run a schedule started of these workflows began, since `since`, oldest
+        first."""
+        if not use_case_ids:
+            return {}
+        async with self._db.transaction("orchestration") as uow:
+            return await self._store.scheduled_starts(uow, use_case_ids, since)
+
     async def decisions_of(
         self, viewer: Principal, verdict: Verdict | None, limit: int
     ) -> PastDecisions:
