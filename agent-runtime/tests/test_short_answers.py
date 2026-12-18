@@ -120,6 +120,29 @@ def test_only_posts_in_teams_and_emails_are_the_drafters_own_though_the_rules_ca
 
 
 @pytest.mark.parametrize(
+    ("task", "kind"),
+    [
+        ("what is on my outlook calendar", "look_for"),
+        ("anything new in my outlook?", "look_for"),
+        ("read my outlook inbox every Monday", "look_for"),
+        ("Send the open bugs to my Outlook", "do"),
+        (OUTLOOK_TASK, "do"),
+    ],
+)
+def test_only_a_part_that_sends_through_outlook_hears_it_cant_be_added(task: str, kind: str):
+    """Reading Outlook is a not-yet, as it was before the send words (review of #624). Only a
+    part that does something gets "I don't send email through Outlook"."""
+    fields = OUTLOOK_READ if task == OUTLOOK_TASK else {}
+    [row] = [r for r in _cants(answer_of(read(**fields), task, WORKFLOWS)) if r.system == "Outlook"]
+    assert row.kind == kind
+    if kind == "do":
+        assert (row.note, row.instead, row.unsupported) == OUTLOOK
+    else:
+        assert row.note.startswith("I can’t read Outlook yet.")
+        assert (row.instead, row.unsupported) == (None, False)
+
+
+@pytest.mark.parametrize(
     ("task", "fields", "drafter_does"),
     [
         ("Post the FastAPI news in our Teams channel", {}, True),

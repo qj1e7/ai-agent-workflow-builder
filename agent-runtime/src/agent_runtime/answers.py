@@ -1434,7 +1434,7 @@ def _asks_about_the_app(read: TaskRead, text: str) -> bool:
 def said_plainly(row: CantRow) -> CantRow:
     """The row in its registry entry's words, when an entry with words of its own fits it: its
     one-line can't as the note, and what the person has instead."""
-    entry = cant_entry(row.text, row.system)
+    entry = cant_entry(row.kind, row.text, row.system)
     if entry is None:
         return row
     return row.model_copy(
@@ -2059,6 +2059,6 @@ def check_one_part(request: CheckPartRequest) -> CheckPartResult:
     if note is None:
         return PartFits()
     need = need_of(request.kind, rest)
-    entry = cant_entry(rest, need.system)
+    entry = cant_entry(request.kind, rest, need.system)
     said = note if entry is None else one_line_cant(entry)
     return PartCantDo(note=plain(said, NOTE_LIMIT), needs=need.needs, system=need.system)
