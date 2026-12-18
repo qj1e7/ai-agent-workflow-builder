@@ -5,10 +5,8 @@ a block that holds something shaped like a key stops the version before the plat
 production the sandbox n8n and the simulation n8n are one n8n; the test harness keeps them apart
 as `sandbox` and `simulation_n8n`."""
 
-import ast
 import json
 import secrets
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +25,7 @@ from platform_api.orchestration.mock_setup import (
 )
 from platform_api.orchestration.sandbox import CopyMade, DraftRefused, sandbox_form
 from platform_api.orchestration.sandbox_editor import Refused, read_request
+from tests.mentions import Mention, Parsed, hidden_wrappers, mentions, modules
 from tests.test_drafted_questions import TOKEN, copy_of, in_a_header, opened
 from tests.test_drafted_sandbox import Gatewayed, gatewayed
 from tests.test_drafted_workflows import Lab, lab
@@ -44,6 +43,9 @@ PACKAGE = Path(platform_api.__file__).parent
 CATALOGUE = Path(__file__).parents[3] / "contracts" / "n8n" / "catalogue.json"
 TYPED = "typed-by-hand-" + secrets.token_hex(8)
 
+CREDENTIAL_MAKERS = frozenset(
+    {"create_credential", "create_header_credential", "replace_lent_token"}
+)
 MAKES_A_CREDENTIAL = {
     "orchestration/mock_setup.py:MockSetups.copy": "a mock key, in the sandbox n8n",
     "orchestration/n8n_credentials.py:_Held.create_credential": "what its callers below ask for, "
@@ -120,32 +122,25 @@ async def test_the_sandbox_holds_no_credential_after_a_draft_and_a_change(gatewa
         assert not any(real in json.dumps(copy) for real in REAL)
 
 
-def _calls_that_make_a_credential(path: Path) -> Iterator[str]:
-    def visit(node: ast.AST, where: list[str]) -> Iterator[str]:
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
-                yield from visit(child, [*where, child.name])
-                continue
-            if (
-                isinstance(child, ast.Call)
-                and isinstance(child.func, ast.Attribute)
-                and child.func.attr
-                in ("create_credential", "create_header_credential", "replace_lent_token")
-            ):
-                yield f"{path.relative_to(PACKAGE).as_posix()}:{'.'.join(where)}"
-            yield from visit(child, where)
+def makes_a_credential(code: list[Parsed]) -> set[str]:
+    return {
+        f"{m.module}:{m.inside}" + ("" if m.called else f", {m.text}, not called")
+        for m in _makers(code)
+    }
 
-    yield from visit(ast.parse(path.read_text(encoding="utf-8")), [])
+
+def _makers(code: list[Parsed]) -> list[Mention]:
+    return [m for parsed in code for m in mentions(parsed, CREDENTIAL_MAKERS, CREDENTIAL_MAKERS)]
 
 
 def test_the_only_credential_the_platform_makes_in_the_sandbox_is_a_mock_key():
-    found = {
-        where
-        for path in PACKAGE.rglob("*.py")
-        if "migrations" not in path.parts
-        for where in _calls_that_make_a_credential(path)
-    }
-    assert found == set(MAKES_A_CREDENTIAL), "a new place makes a credential: say where it goes"
+    code = list(modules())
+    assert makes_a_credential(code) == set(MAKES_A_CREDENTIAL), (
+        "a new place makes a credential: say where it goes"
+    )
+    assert hidden_wrappers(code, _makers(code), CREDENTIAL_MAKERS, CREDENTIAL_MAKERS) == set(), (
+        "nothing scans its callers: give it the name of the maker it wraps"
+    )
     gateway = (PACKAGE / "orchestration" / "simulation_gateway.py").read_text(encoding="utf-8")
     assert "MockSetups(" in gateway
     for platform_key in ("PlatformKeys", "SystemKeys", "n8n_keys", "attach_keys", "KeyVault"):
