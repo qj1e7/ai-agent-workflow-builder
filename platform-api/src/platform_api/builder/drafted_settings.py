@@ -70,8 +70,8 @@ TELL_WORDS: Final[Mapping[TellPlace, str]] = {
 """Each place our Tell posts to, as the card says it. The platform's settings fix the channel and
 the list, so a person picks only which."""
 ONLY_TEAMS: Final = (
-    "Teams is the only place it can post until an Admin adds the team’s emails to Tell posts, "
-    "under Teams posts in Settings."
+    "Teams is the only place it can post until an Admin connects Tell posts to a flow and adds "
+    "the team’s emails there, under Teams posts in Settings."
 )
 EVERY_TIME_VALUE: Final = "every_time"
 EVERY_TIME_SAID: Final = "Every time"

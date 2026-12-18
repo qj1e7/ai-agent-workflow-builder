@@ -41,10 +41,20 @@ def told(where: str = "channel") -> WorkflowPlan:
         ("tell me about new releases", None),
         ("post it in Teams", "channel"),
         ("post it in MS Teams", "channel"),
+        ("send the list to the team's Teams channel", "channel"),
+        ("every Friday, tell the team on Teams what closed", "channel"),
         ("email me the open bugs", "email"),
-        ("e-mail the list", "email"),
+        ("e-mail the team a summary", "email"),
+        ("send me the results by email", "email"),
         ("post it in Teams and email me", "both"),
         ("steam releases", None),
+        # Review of #625: a word in the request that isn't where the notice goes.
+        ("Check the microsoft/teams-js repo for new releases and tell me", None),
+        ("Ask an Approver in Teams first, then tell me what changed", None),
+        ("Don't post in Teams, just tell me", None),
+        ("Tell me when someone emails the support inbox about an outage", None),
+        ("do not email me, post it in Teams", "channel"),
+        ("never send it by email", None),
     ],
 )
 def test_only_teams_email_or_both_in_the_words_name_a_place(words: str, named: str | None):

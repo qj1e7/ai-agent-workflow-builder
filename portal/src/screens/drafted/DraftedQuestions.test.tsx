@@ -127,7 +127,7 @@ describe('where a Tell posts', () => {
   })
 
   it('says why there is nothing else to pick, in place of a Change that would open nothing', () => {
-    const waits = 'Teams is the only place it can post until an Admin adds the team’s emails to Tell posts, under Teams posts in Settings.'
+    const waits = 'Teams is the only place it can post until an Admin connects Tell posts to a flow and adds the team’s emails there, under Teams posts in Settings.'
     const html = card(where({ waits }))
     expect(text(html)).toContain(`Posts to The team’s Teams channel I guessed. ${waits}`)
     expect(html).not.toContain('aria-label="Change Posts to"')

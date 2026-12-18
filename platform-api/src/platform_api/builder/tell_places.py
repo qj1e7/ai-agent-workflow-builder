@@ -26,8 +26,23 @@ from platform_api.shared import UserId
 WHERE: Final = "where"
 """The Tell's parameter that holds its place."""
 LABEL: Final = "Where it posts"
-_TEAMS: Final = re.compile(r"\b(?:ms\s+|microsoft\s+)?teams\b", re.IGNORECASE)
-_EMAIL: Final = re.compile(r"\b(?:e-?mail(?:s|ed|ing)?|inbox)\b", re.IGNORECASE)
+_TELLING: Final = r"(?:post|tell|send|share|notify|message|ping|alert|report)"
+_TEAMS: Final = re.compile(
+    rf"\b{_TELLING}\b[^.,;!?]{{0,40}}?\b(?:in|to|on|into|via|through)\s+"
+    r"(?:the\s+|our\s+|my\s+)?(?:team(?:'|’)?s\s+)?(?:ms\s+|microsoft\s+)?teams\b"
+    r"(?![-/\w])",
+    re.IGNORECASE,
+)
+_EMAIL: Final = re.compile(
+    r"\be-?mail\s+(?:me|us|it|them|everyone|the\s+team)\b"
+    rf"|\b{_TELLING}\b[^.,;!?]{{0,40}}?\b(?:by|via|over)\s+e-?mail\b",
+    re.IGNORECASE,
+)
+"""Only these name where a notice goes: a telling verb with Teams after in, to or on, and email
+as the verb or by email. Any other mention of Teams or email, such as a repository's name or
+an inbox read, leaves the drafter's pick a guess."""
+_NOT: Final = re.compile(r"\b(?:don(?:'|’)?t|do\s+not|never|not|no)\b", re.IGNORECASE)
+_CLAUSE: Final = re.compile(r"[.,;!?]|\b(?:but|then|just|instead)\b", re.IGNORECASE)
 
 
 def tell_id(block: str) -> str:
@@ -104,7 +119,16 @@ def _where(block: PlanBlock) -> str:
 
 
 def _named(words: str) -> TellPlace | None:
-    teams, email = _TEAMS.search(words) is not None, _EMAIL.search(words) is not None
+    teams, email = _said(_TEAMS, words), _said(_EMAIL, words)
     if teams and email:
         return "both"
     return "channel" if teams else "email" if email else None
+
+
+def _said(place: re.Pattern[str], words: str) -> bool:
+    """The words name the place, and no "don't" or "never" in the same clause takes it back."""
+    for found in place.finditer(words):
+        before = _CLAUSE.split(words[: found.start()])[-1]
+        if not _NOT.search(before):
+            return True
+    return False
