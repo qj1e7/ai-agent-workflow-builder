@@ -1,9 +1,8 @@
-import { connectorLabel } from '../../api/labels'
-import type { ApprovalActionView, ApprovalStepView, Refusal, WriteActionView } from '../../api/types'
+import type { ApprovalActionView, ApprovalStepView, Refusal } from '../../api/types'
 import { releasedOn, sinceWhen } from '../workflows/times'
-import { approvalTitle, orList } from './approvalWords'
+import { approvalTitle } from './approvalWords'
 import type { ReadItem, Release, RunModel, Station } from './runModel'
-import { andList, CHANGED_NOTHING, count, lockWords, runPill, type NameOf, type Party, type RunState, type StageFacts, type StageTone } from './words'
+import { andList, CHANGED_NOTHING, lockWords, runPill, type NameOf, type Party, type RunState, type StageFacts, type StageTone } from './words'
 
 /**
  * What the run page says first, each line built by code from the run's own facts. Nothing here is the agents' words: those wait
@@ -28,64 +27,12 @@ export function foundLine(release: Release | null, useCaseName: string, template
   return `${name ?? 'Version'} ${release.version} is out${day}.`
 }
 
-/** Where the run is with its writes: it wants to, is doing it, did it, or wanted to and was declined. */
-export type Tense = 'wants' | 'doing' | 'did' | 'wanted'
+/** The states of a run that holds a request, so an expired or lost run keeps its card, its ticket and its questions. */
+const HOLDS_A_REQUEST: ReadonlySet<RunState> = new Set(['awaiting_approval', 'acting', 'succeeded', 'rejected', 'expired', 'lost'])
 
-const TENSES: Readonly<Partial<Record<RunState, Tense>>> = { awaiting_approval: 'wants', acting: 'doing', succeeded: 'did', rejected: 'wanted', expired: 'wanted', lost: 'wanted' }
-
-/** The tense of what a run wants to do, in each state that holds a request, so an expired or lost run keeps its ticket and questions. Undefined before there is a request. */
-export function tenseOf(state: RunState): Tense | undefined {
-  return TENSES[state]
-}
-
-const isTicket = (action: Pick<WriteActionView, 'connector' | 'operation'>) => action.connector === 'jira' && action.operation === 'create_ticket'
-
-function inWhere(actions: readonly Pick<ApprovalActionView, 'connector'>[]): string {
-  const where = new Set(actions.map((action) => connectorLabel(action.connector)))
-  return where.size === 1 ? ` in ${[...where].join('')}` : ''
-}
-
-/** The line over the next steps of a request that proposes nothing, once it no longer waits. */
-const NEXT_STEPS_LINE: Readonly<Record<Exclude<Tense, 'wants'>, string>> = {
-  doing: 'Its next steps are running.',
-  did: 'Its next steps ran after approval.',
-  wanted: 'Waited for approval.',
-}
-
-/** Who reads the request: whether they may decide the step it waits at now, and who they are. */
-export interface Reader {
-  readonly steps: readonly ApprovalStepView[]
-  readonly canDecide: boolean
-  readonly me: string | undefined
-}
+export const holdsARequest = (state: RunState): boolean => HOLDS_A_REQUEST.has(state)
 
 const stepAt = (steps: readonly ApprovalStepView[]) => steps.find((step) => step.status === 'open' || step.status === 'waiting')
-
-/**
- * Whose approval the next steps wait for, true for the reader: theirs, the people the open step went to in Teams, or an Approver
- * before it is in Teams. Someone who approved an earlier step reads that they did.
- */
-function nextStepsWait({ steps, canDecide, me }: Reader): string {
-  if (canDecide) return 'Waiting for your approval.'
-  const open = stepAt(steps)
-  const before = new Set(steps.flatMap((step) => (open && step.index < open.index && step.decided_by ? [step.decided_by] : [])))
-  const names = open?.post === 'sent' ? (open.sent_to ?? []).filter((person) => person.id !== me && !before.has(person.id)).map((person) => person.display) : []
-  const whom = names.length > 0 ? orList(names) : 'an Approver'
-  return me !== undefined && before.has(me) ? `You approved. Now waiting for ${whom}.` : names.length > 0 ? `Waiting for ${whom} to approve.` : 'Waiting for an Approver.'
-}
-
-/** "This run wants to create 1 Jira ticket in MOCK:", the line over the ticket preview. */
-export function wantsLine(actions: readonly Pick<ApprovalActionView, 'connector' | 'operation' | 'target'>[], tense: Tense, reader: Reader): string {
-  if (actions.length === 0) return tense === 'wants' ? nextStepsWait(reader) : NEXT_STEPS_LINE[tense]
-  const tickets = actions.length > 0 && actions.every(isTicket)
-  const projects = [...new Set(actions.flatMap((action) => (typeof action.target['project'] === 'string' ? [action.target['project']] : [])))]
-  const where = tickets ? (projects.length === 1 ? ` in ${projects.join('')}` : '') : inWhere(actions)
-  const what = tickets ? count(actions.length, 'Jira ticket') : count(actions.length, 'change')
-  const verb = tickets
-    ? { wants: 'wants to create', doing: 'is creating', did: 'created', wanted: 'wanted to create' }
-    : { wants: 'wants to write', doing: 'is writing', did: 'wrote', wanted: 'wanted to write' }
-  return `This run ${verb[tense]} ${what}${where}:`
-}
 
 const GIST_MAX = 100
 
@@ -112,27 +59,20 @@ const WHY_NOT: Partial<Record<Refusal, string>> = {
   not_eligible: 'You aren’t one of the people who can decide this step.',
 }
 
-/** Only the person who started the run reads "You can’t approve your own run." An owner or someone who retried it gets their own reason. */
-function whyOf(whyNot: Refusal, party: Party | null): string | undefined {
-  if (whyNot === 'own_work') return party?.startedIt ? WHY_NOT.own_work : lockWords(whyNot, party)
-  return WHY_NOT[whyNot]
+/**
+ * Why this reader can't decide, where the buttons would be. Only the person who started the run reads "You can’t approve your own
+ * run." An owner or someone who retried it gets their own reason.
+ */
+export function whyNotYou(whyNot: Refusal | null, party: Party | null): string | null {
+  if (whyNot === 'own_work' && !party?.startedIt) return lockWords(whyNot, party)
+  return (whyNot && WHY_NOT[whyNot]) ?? null
 }
 
-
-/**
- * "An Approver decides in the Portal (notice in Teams 9:01)." and, for someone who may not decide, why not them: the person who started the run
- * reads "You can’t approve your own run." The time is when the platform put it in Teams, and is left out until it has.
- */
-export function decidesLine({ steps, canDecide, whyNot, party, now }: { steps: readonly ApprovalStepView[]; canDecide: boolean; whyNot: Refusal | null; party: Party | null; now: Date }): string {
+/** Whether the request's notice reached Teams, and when. Null before it is tried. */
+export function noticeLine(steps: readonly ApprovalStepView[], now: Date): string | null {
   const open = stepAt(steps)
-  const where =
-    open?.post === 'failed'
-      ? 'An Approver decides on this page. Teams could not be reached.'
-      : open?.post === 'sent' && open.sent_at
-        ? `An Approver decides in the Portal (notice in Teams ${sinceWhen(open.sent_at, now)}).`
-        : 'An Approver decides in the Portal.'
-  const why = !canDecide && whyNot !== null ? whyOf(whyNot, party) : undefined
-  return why ? `${where} ${why}` : where
+  if (open?.post === 'failed') return 'Teams could not be reached, so no notice went there.'
+  return open?.post === 'sent' && open.sent_at ? `Notice in Teams ${sinceWhen(open.sent_at, now)}.` : null
 }
 
 /** Who ran it, after the workflow's name on the top line: "run by Carol", or "run on its schedule". */

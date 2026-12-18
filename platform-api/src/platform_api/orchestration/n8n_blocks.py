@@ -82,8 +82,9 @@ that reaches no file or address. The disk blocks other than Git run, because n8n
 
 
 TYPES_FILE = Path(__file__).with_name("n8n_types.json")
-"""The types the pinned image serves and those n8n starts runs at, as contracts/n8n/catalogue.json
-holds them (`n8n_catalogue.types_of`, which tests/test_n8n_catalogue.py holds it to)."""
+"""The types the pinned image serves, those n8n starts runs at and those that need a key, as
+contracts/n8n/catalogue.json holds them (`n8n_catalogue.types_of`, which tests/test_n8n_catalogue.py
+holds it to)."""
 _TYPES = json.loads(TYPES_FILE.read_text())
 SERVED: frozenset[str] = frozenset(_TYPES["served"])
 """Every type n8n loads here: its own blocks, the tools it makes of them, and ours."""
@@ -94,6 +95,8 @@ STARTS: Mapping[str, str] = _TYPES["starts"]
 polls, and each with a webhook that isn't the one a waiting run resumes by. n8n registers every
 one of them in a workflow that is on, by its type, wherever the block sits and whatever links into
 it (the Fable review of DG10, B1)."""
+NEEDS_KEY: frozenset[str] = frozenset(_TYPES["needs_key"])
+"""n8n's own types that can't run without a key, however they are set."""
 
 
 LISTENS: frozenset[str] = frozenset(

@@ -23,8 +23,9 @@ import json
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any, Final, Literal, Protocol, cast
+from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.agents import CallsFailed, CallsFound, ModelAccess
@@ -32,8 +33,7 @@ from platform_api.orchestration.confluence_rest import ConfluenceReach, access_t
 from platform_api.orchestration.dispatch import (
     PRACTICE,
     ApprovalChannel,
-    ApprovalNotice,
-    ApprovalOutcome,
+    CardNotice,
     Identity,
     MessageRef,
     identity_of,
@@ -43,6 +43,7 @@ from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
 from platform_api.orchestration.model_settings import SettingsOff, SettingsState, StoredModel
 from platform_api.orchestration.system_github import GitHubNotRead, GitHubReached, token_of
 from platform_api.orchestration.system_jira import secret_of
+from platform_api.shared import TEAM_TIME_ZONE
 
 log = logging.getLogger(__name__)
 
@@ -211,11 +212,11 @@ class ConnectionCheck:
     fix: str | None
 
     def runs_out_soon(self, now: datetime) -> bool:
-        return (
-            self.state == "working"
-            and self.expires_at is not None
-            and self.expires_at - now <= EXPIRY_WARNING
-        )
+        return self.state == "working" and ends_soon(self.expires_at, now)
+
+
+def ends_soon(expires_at: datetime | None, now: datetime) -> bool:
+    return expires_at is not None and expires_at - now <= EXPIRY_WARNING
 
 
 def calls_failing(check: ConnectionCheck) -> bool:
@@ -234,6 +235,8 @@ def fix_for(
     entry: Entry, state: ConnectionState, *, expiring: bool, problem: str | None = None
 ) -> str | None:
     match entry.id, state:
+        case "confluence", "working" if expiring:
+            return "An Admin can add a new one under Settings, Systems."
         case _, "working":
             return (
                 f"Ask whoever set up {entry.name} for a new key before this one runs out."
@@ -261,7 +264,7 @@ def fix_for(
         case _, "not_answering":
             return "Nothing to change yet. Check again in a few minutes."
         case "confluence", "not_set_up":
-            return "An Admin can add one your company hosts under Settings, Systems."
+            return "An Admin can add it under Settings, Systems."
         case _, "not_set_up":
             return f"Ask whoever set up the platform to connect {entry.name}."
         case _, "not_checked":
@@ -552,9 +555,12 @@ class Connections:
             fix=None,
         )
         soon = check.runs_out_soon(now)
+        # Half a day past noon_of, the day itself is over.
+        passed = check.expires_at is not None and now - check.expires_at >= timedelta(hours=12)
+        ending = "The key’s end date has passed." if passed else "The key runs out soon."
         return replace(
             check,
-            problem=check.problem or ("The key runs out soon." if soon else None),
+            problem=check.problem or (ending if soon else None),
             fix=fix_for(entry, shown.state, expiring=soon, problem=shown.problem),
         )
 
@@ -609,20 +615,37 @@ def jira_probe(jira: JiraChecker, name: str, key_ends_in: str | None) -> Probe:
     return probe
 
 
+def noon_of(day: date, zone: ZoneInfo) -> datetime:
+    """A moment that reads as this day in the team's zone and in those near it."""
+    return datetime.combine(day, time(12), zone)
+
+
 def confluence_probe(
-    confluence: ConfluenceChecker, settings_end_in: str | None, hint: KeyHint
+    confluence: ConfluenceChecker,
+    settings_end_in: str | None,
+    hint: KeyHint,
+    zone: ZoneInfo = TEAM_TIME_ZONE,
 ) -> Probe:
-    """Asks Confluence who the key it has now is, as Jira is asked. It reads no page."""
+    """Asks Confluence who the key it has now is, as Jira is asked. It reads no page. Confluence
+    doesn't say when a token ends, so an Admin did (ADR 0071, build step 6)."""
 
     async def probe() -> Reading:
+        expires_at = None
         match await confluence.key_now():
+            case KeyUnusable(why="refused"):
+                return Reading("needs_attention", TOKEN_REFUSED.format(name="Confluence"))
+            case KeyUnusable(why="no_answer"):
+                return Reading("not_answering", NOT_ANSWERING.format(name="Confluence"))
             case KeyUnusable():
                 return Reading("needs_attention", KEY_UNUSABLE.format(name="Confluence"))
             case KeyInUse() as key:
-                ends_in = hint(access_token(key))
+                # A sign-in's token changes within the hour, so its end names no key.
+                ends_in = None if key.signs_in else hint(access_token(key))
+                expires_at = None if key.ends_on is None else noon_of(key.ends_on, zone)
             case None:
                 ends_in = settings_end_in
-        return await jira_probe(confluence, "Confluence", ends_in)()
+        found = await jira_probe(confluence, "Confluence", ends_in)()
+        return replace(found, expires_at=expires_at) if found.state == "working" else found
 
     return probe
 
@@ -633,7 +656,9 @@ def system_identity(
     """The copy a connection checked with a System key reaches: `without_key` while the system
     has none, the practice copy for a key at the practice Jira's address, else a one-way
     fingerprint of the key's address and fields and of `without_key`, which Jira's check also
-    asks. So a new key starts with no history, and a key put back finds its own."""
+    asks. So a new key starts with no history, and a key put back finds its own. A sign-in goes by
+    its account, since its token changes within the hour. The day a person said the key ends
+    counts too, so a new day ends the warning about the old one."""
 
     async def now() -> Identity:
         match await keyed.key_now():
@@ -644,7 +669,10 @@ def system_identity(
             case KeyInUse(address=address) if address == practice_at:
                 return PRACTICE
             case KeyInUse() as key:
-                fields = json.dumps(dict(key.data), sort_keys=True, default=str)
+                told = dict(key.data) if key.signs_in is None else {"account": key.account}
+                if key.ends_on is not None:
+                    told["ends_on"] = key.ends_on.isoformat()
+                fields = json.dumps(told, sort_keys=True, default=str)
                 return identity_of(system, without_key, key.address, key.kind, fields)
 
     return now
@@ -787,11 +815,11 @@ class WatchedChannel:
     async def identity_now(self) -> Identity:
         return await self._channel.identity_now()
 
-    async def announce(self, notice: ApprovalNotice) -> MessageRef:
+    async def announce(self, notice: CardNotice) -> MessageRef:
         return await self._watched(self._channel.announce(notice))
 
-    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
-        await self._watched(self._channel.update(ref, outcome))
+    async def update(self, ref: MessageRef, notice: CardNotice) -> None:
+        await self._watched(self._channel.update(ref, notice))
 
     async def _watched[T](self, post: Awaitable[T]) -> T:
         identity = await self._channel.identity_now()

@@ -387,8 +387,9 @@ def _then(facts: Facts, place: SystemPlace) -> SystemPlace | None:
 
 
 def _points_to(place: SystemPlace | None) -> PointsTo | None:
-    """None for a system the platform holds no place for, and a Tell with no flow."""
-    if place is None:
+    """None for a system the platform holds no place for, one whose key an Admin removed (ADR 0080)
+    included, and a Tell with no flow."""
+    if place is None or (place.address is None and place.removals):
         return None
     if place.system not in TELL_SYSTEMS:
         return PointsTo(place.address, place.account, place.account_name)
@@ -516,7 +517,8 @@ def _connection_said(
         case ("key",):
             return f"{whose} key was renewed{where}"
         case ("removed",):
-            return f"{whose} key was removed from the platform’s settings"
+            from_settings = " from the platform’s settings" if in_settings else ""
+            return f"{whose} key was removed{from_settings}"
         case _:
             what = f"{_and(parts)}{' for approved changes' if approved else ''}"
             were = "was" if len(parts) == 1 and parts != ("settings",) else "were"

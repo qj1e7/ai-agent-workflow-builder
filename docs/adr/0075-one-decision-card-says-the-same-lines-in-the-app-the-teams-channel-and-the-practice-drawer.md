@@ -4,7 +4,7 @@ status: accepted
 
 # One decision card says the same lines in the app, the Teams channel and the practice drawer
 
-**Accepted on 17 Dec 2026, before it is built.** The team lead let the AI agents that finish the lanes accept an ADR after an independent review, when no rule gets weaker. The review of the first draft found two rules that got weaker, both where a press in Teams acts. Those parts are now ADR 0077, which waits for the team lead. No rule here gets weaker.
+**Accepted on 17 Dec 2026, before it is built.** The team lead let the AI agents that finish the lanes accept an ADR after an independent review, when no rule gets weaker. The review of the first draft found two rules that got weaker, both where a press in Teams acts. Those parts became ADR 0077, which the team lead rejected on 17 Dec 2026. No rule here gets weaker.
 
 An Approver reads one card about a request, and it says the same lines wherever they read it. Platform-api writes those lines once. The app, the Teams channel and the app's practice Teams drawer draw them. Nobody gets a new place to decide, and no approval rule changes.
 
@@ -32,7 +32,13 @@ Nothing keeps whether an answer came from the page or the drawer. The file of wh
 
 ### 1. One card, with its words made once
 
-Platform-api builds one `DecisionCard` for every approval request, a deploy's or a run's. It holds finished lines, not codes. Each place draws those lines in this order, and none writes a sentence of its own. A line with nothing to say is left out.
+Platform-api builds one `DecisionCard` for every approval request, a deploy's or a run's. It holds finished lines, not codes. Each place draws those lines in this order, and none writes a sentence of its own. A line with nothing to say is left out. A text from outside is cut at 300 characters. What was cut goes with it whole, and the app's page shows all of it below the card.
+
+Added 17 Dec 2026, for what is cut:
+
+- **A changed setting is never cut where it is worked out.** Every changed setting is named, and a value that may be shown is whole. Only the card cuts, for the screen.
+- **A cut address never shows part of its host.** The host is whole, or the address is left out and the text says so, for example “(address left out)…”. An address with anything but letters, digits, dots and hyphens in its host is left out too.
+- **A line above Approve and Decline says when the card shows only part of something,** and links to the rest on the page. It asks for no click. A Teams card with a cut line says to open the request.
 
 | Line | What it says | Where it comes from |
 |---|---|---|
@@ -44,7 +50,7 @@ Platform-api builds one `DecisionCard` for every approval request, a deploy's or
 | Risk | The level and each reason, then each risk note | `risk_level.py` and the safety checker |
 | Records | How many records the run holds, or the number above which the workflow asks on a run | Our API's count (ADR 0070, section 5) |
 | Not checked | What the run couldn't check, by name | The run (`not_checked`) |
-| Who decides | How many Approvers, who approved first and when | The request |
+| Who decides | How many Approvers, and who may approve. Since 17 Dec 2026, who approved first is said only where the request stands (section 4), so the card says it once | The request |
 | Until | The day and time it ends, and that nothing happens if nobody answers | `expires_at` |
 | AI summary | What the agents wrote, if anything | Section 2 |
 
@@ -74,7 +80,7 @@ Where it stands comes next, then the buttons. The same record gives the page its
 - **The drawer keeps Approve and Decline on a run's card.** The team lead asked for them on 26 Nov 2026, and ADR 0036 records it. The drawer is our own app, so the design principles' line about deciding inside Teams isn't about it. The buttons show only to an Approver who may decide, and not when the run brought items to read.
 - **The buttons are not part of the card.** The app draws them from the request as it is now, and the decision goes through the gate that ADR 0061 and ADR 0070 describe.
 - **High risk still takes two.** The first Approver's button says "Approve and ask a second", as today. After it, the card says who approved first.
-- **Whether a button in real Teams may act** is ADR 0077's question. Until the team lead says yes, the channel's card only opens the app.
+- **Whether a button in real Teams may act** was ADR 0077's question. The team lead said no on 17 Dec 2026, so the channel's card only opens the app.
 
 ### 4. What each state says
 
@@ -88,6 +94,7 @@ After the decision the card keeps its lines, loses its buttons, and says what ha
 | Declined | "Declined by Bob at 10:12: Wrong project or channel. Nothing went live." |
 | Expired | "Nobody answered in time. Nothing went live." |
 | Ended another way | What ended it, such as "Changed before an answer." or "Withdrawn before an answer.", then that nothing went live |
+| Can't be approved | "It can't be approved." Then why, such as "The same person answered twice.", and who to ask. For a request whose recorded answers can't count, so the gate refuses every press |
 | Already answered | "Bob approved this at 10:12. Your press changed nothing." For a press on a page or a drawer left open |
 
 A run's card says "Nothing was written." in place of "Nothing went live."
@@ -98,7 +105,7 @@ Each new decision keeps `answered_in`: the app's page or the practice drawer. Th
 
 - The Portal sends it with the decision, so it is a note for the reader. Nothing proves it, and no rule reads it.
 - An older decision keeps "In the app", which is true of each one, because the drawer is part of the app.
-- A value for real Teams comes only with ADR 0077.
+- There is no value for real Teams, because nobody decides there (ADR 0077, rejected).
 
 ## The rules this touches
 
@@ -108,7 +115,7 @@ Each new decision keeps `answered_in`: the app's page or the practice drawer. Th
 | A version that deletes or changes access needs two different Approvers (`AGENTS.md`, ADR 0070) | Two, one after the other | The same | Same |
 | Nothing but a deploy is decided inside Teams (design principles, Never list) | The channel's card only opens the app | The same | Same |
 | The practice drawer's Approve and Decline on a run (ADR 0036) | For an Approver who may decide, and not when there are items to read | The same | Same |
-| An Approver who may decide gets Approve and deploy on the Teams card (ADR 0061, section 3) | Accepted, never built | Still not built. ADR 0077 asks what a press would rest on | Same |
+| An Approver who may decide gets Approve and deploy on the Teams card (ADR 0061, section 3) | Accepted, never built | Not planned. The team lead turned it down (ADR 0077) | Same |
 | The Approver reads what a version reads, changes and risks (ADR 0061, section 3) | On the page. The Teams card has only In short | On the page and on each card | Stronger |
 | The AI's summary is never the check (design principles) | A rule for designers | Nothing may be said only there, and a test checks it | Stronger |
 | Text we didn't write can't pose as ours or be a link (ADR 0036) | `TextRun` with links broken | The same, and each piece of a line says whose words it is | Same |

@@ -90,10 +90,10 @@ def test_a_free_text_value_is_named_and_never_shown_or_logged(kind: str, paramet
     assert line.endswith(" changed.") and " is " not in line, line
 
 
-def test_a_never_secret_value_shows_and_more_than_three_are_counted():
+def test_a_never_secret_value_shows_whole_and_each_setting_is_named():
     kind = "CUSTOM.wabProposeChange"
     broken = plan(("Propose", kind, {"title": "a", "body": "b", "subject": "c", "place": "d"}))
-    fixed = plan(("Propose", kind, {"title": "e", "body": "f", "subject": "g", "place": "h"}))
+    fixed = plan(("Propose", kind, {"title": "e", "body": "f", "subject": "g", "place": "h" * 60}))
 
     [line] = fixed_lines(fixed_values(broken, fixed, None))
     [repository] = fixed_lines(
@@ -106,7 +106,7 @@ def test_a_never_secret_value_shows_and_more_than_three_are_counted():
 
     assert line == (
         "Fix it for me changed “Propose”: the title changed, the text changed, "
-        "the subject changed, and 1 more setting."
+        f"the subject changed, the place it proposes in is “{'h' * 60}”."
     )
     assert repository == "Fix it for me changed “Read”: the repository is “langgraph” again."
     removed = fixed_values(broken, plan(("Propose", kind, {"title": "a", "body": "b"})), None)

@@ -11,7 +11,6 @@ from tests.mentions import BY_TEXT, Parsed, hidden_wrappers, mentions, modules
 from tests.test_live_change_paths import (
     HELPERS,
     WRITES,
-    builds_http_clients,
     builds_n8n_clients,
     platform_writes,
     unnamed_in,
@@ -164,26 +163,8 @@ def test_a_roundabout_n8n_client_is_found(source: str):
     assert builds_n8n_clients([made_up(source)]) == {"made_up.py"}
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        "import httpx as web",
-        "from httpx import AsyncClient as Web",
-        "from httpx import post",
-        "Web = httpx.AsyncClient",
-        "web = partial(httpx.AsyncClient, timeout=5)",
-        "class Web(httpx.AsyncHTTPTransport): ...",
-        "web = getattr(httpx, 'AsyncClient')()",
-        "answer = httpx.post('http://n8n')",
-    ],
-)
-def test_a_roundabout_http_client_is_found(source: str):
-    assert builds_http_clients([made_up(source)]) == {"made_up.py"}
-
-
 def test_a_type_annotation_uses_nothing():
-    code = [made_up("import httpx\nasync def read(http: httpx.AsyncClient, n8n: N8nApi): ...")]
-    assert builds_http_clients(code) == set()
+    code = [made_up("async def read(n8n: N8nApi) -> N8nApi: ...")]
     assert builds_n8n_clients(code) == set()
 
 

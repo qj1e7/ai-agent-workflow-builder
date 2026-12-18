@@ -239,6 +239,38 @@ variable "teams_flow_hosts" {
   }
 }
 
+variable "private_system_hosts" {
+  description = "The whole host names of systems on a private network, such as DevNet, that workflows may reach, separated by commas (PRIVATE_SYSTEM_HOSTS). platform-api and n8n get the same list. Empty means no private address is reached. A one-word name is refused, because inside the Container Apps environment it names one of our own apps."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = alltrue([
+      for host in split(",", var.private_system_hosts) :
+      can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", lower(trimspace(host)))) &&
+      !can(regex("^[0-9.]+$", trimspace(host))) &&
+      !endswith(lower(trimspace(host)), ".azurecontainerapps.io")
+      if trimspace(host) != ""
+    ])
+    error_message = "Each name in private_system_hosts must be one whole host name with a dot, never an address, a range, a wildcard or one of the platform's own apps."
+  }
+}
+
+variable "company_certificates" {
+  description = "The text of the PEM file with the certificates of the company's own authority (COMPANY_CERTIFICATES, ADR 0071, section 9). platform-api and n8n trust them on top of the public ones, and don't start when the text can't be read. Certificates only, never a key. Empty means the public ones alone."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = trimspace(var.company_certificates) == "" || (
+      strcontains(var.company_certificates, "-----BEGIN CERTIFICATE-----") &&
+      strcontains(var.company_certificates, "-----END CERTIFICATE-----") &&
+      !strcontains(var.company_certificates, "PRIVATE KEY-----")
+    )
+    error_message = "company_certificates must be the text of a PEM file that holds certificates and no private key."
+  }
+}
+
 variable "tell_email_domains" {
   description = "The domains the Tell list on Settings, Teams posts may hold, separated by commas (TELL_EMAIL_DOMAINS, ADR 0063). Empty means the domains of people who signed in through the organisation's sign-in."
   type        = string
@@ -689,6 +721,92 @@ variable "langfuse_alert_email" {
   validation {
     condition     = trimspace(var.langfuse_alert_email) == "" || can(regex("^[^@,\"$[:space:]]+@[^,\"$[:space:]]*[.][^,\"$[:space:]]*$", trimspace(var.langfuse_alert_email)))
     error_message = "langfuse_alert_email must be empty or one email address."
+  }
+}
+
+# Prometheus and Grafana (ADR 0073). Off, plan makes nothing for them, no app opens its metrics port, and
+# agent-runtime and the Portal still sleep. infra/README.md says what a person does before turning it on.
+
+variable "service_health_enabled" {
+  description = "True makes the service-health app with Prometheus and Grafana, its keys and its email alert, opens each app's metrics port inside the environment, and keeps agent-runtime and the Portal awake. False makes none of them."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.service_health_enabled || can(regex("^https://login\\.microsoftonline\\.com/[0-9a-fA-F-]{36}/", var.oidc_issuer))
+    error_message = "Grafana's Entra app takes its tenant from oidc_issuer, which must then be https://login.microsoftonline.com/<tenant-id>/v2.0."
+  }
+}
+
+variable "service_health_image_tag" {
+  description = "Tag of our Prometheus and Grafana images: the git hash of the folder deploy/service-health, not the commit's. So a deploy that leaves the folder alone doesn't restart the app and lose its numbers. The deploy workflow sets it. Needed with service_health_enabled."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.service_health_enabled || can(regex("^[0-9a-f]{40}$", var.service_health_image_tag))
+    error_message = "service_health_image_tag must be what git rev-parse HEAD:deploy/service-health prints, when service_health_enabled is true."
+  }
+}
+
+variable "service_health_entra_client_id" {
+  description = "Application (client) ID of Grafana's own Entra app registration. A person puts its secret in Key Vault as grafana-entra-client-secret. Needed with service_health_enabled."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.service_health_enabled || can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.service_health_entra_client_id))
+    error_message = "service_health_entra_client_id must be an Application (client) ID, such as 11111111-2222-3333-4444-555555555555, when service_health_enabled is true."
+  }
+}
+
+# The addresses are not secret, but they point at people, and the deploy logs are public.
+variable "service_health_allowed_ips" {
+  description = "The team's public IPv4 addresses or ranges, separated by commas, that may open Grafana, such as 203.0.113.7,198.51.100.0/24. One address means that address alone (/32). Empty keeps Grafana closed to the internet. Alerts still reach Teams."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition = alltrue([
+      for entry in split(",", var.service_health_allowed_ips) :
+      can(regex("^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(/(1[6-9]|2[0-9]|3[0-2]))?$", trimspace(entry)))
+      if trimspace(entry) != ""
+    ])
+    error_message = "Each entry in service_health_allowed_ips must be an IPv4 address, such as 203.0.113.7, or a range of /16 or narrower, such as 198.51.100.0/24."
+  }
+
+  validation {
+    condition = alltrue([
+      for entry in split(",", var.service_health_allowed_ips) :
+      try(cidrhost(trimspace(entry), 0) == split("/", trimspace(entry))[0], true)
+      if strcontains(entry, "/")
+    ])
+    error_message = "A range in service_health_allowed_ips must start at its first address, such as 198.51.100.0/24, not 198.51.100.7/24."
+  }
+
+  validation {
+    condition = alltrue([
+      for entry in split(",", var.service_health_allowed_ips) :
+      !anytrue([
+        for private in ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"] :
+        try(cidrhost("${split("/", trimspace(entry))[0]}/${split("/", private)[1]}", 0) == split("/", private)[0], false)
+      ])
+      if trimspace(entry) != ""
+    ])
+    error_message = "service_health_allowed_ips must hold public addresses. Addresses such as 10.x, 172.16.x to 172.31.x, 192.168.x and 100.64.x to 100.127.x are inside a network, so Azure never sees them. Use the address that a \"what is my IP\" page shows."
+  }
+}
+
+variable "service_health_alert_email" {
+  description = "Email that Azure writes to when Prometheus and Grafana themselves are down. Nothing else says so, so it is needed with service_health_enabled."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !var.service_health_enabled || can(regex("^[^@,\"$[:space:]]+@[^,\"$[:space:]]*[.][^,\"$[:space:]]*$", trimspace(var.service_health_alert_email)))
+    error_message = "service_health_alert_email must be one email address when service_health_enabled is true."
   }
 }
 

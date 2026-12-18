@@ -292,6 +292,18 @@ def test_a_person_s_move_is_never_said_as_the_platform_s_settings():
     ]
 
 
+def test_a_key_an_admin_removed_names_who_and_when_and_leaves_nothing_unknown():
+    """ADR 0080. Nothing holds the place after, and the removal alone says why."""
+    nowhere = SystemPlace("Slack", None, None, removals=1)
+    was = PointsTo(SLACK.address, SLACK.account)
+    saved = ConnectionSaved("Slack", ("removed",), "Carol", TUESDAY, Repointed(was, None))
+    facts = replace(using(SLACK, held=holding(nowhere)), saves=(saved,))
+    assert said(facts) == [
+        ("connection", "Slack’s key was removed on 15 Dec, 10:20, by Carol.", [])
+    ]
+    assert (shown(facts).state, shown(facts).not_checked) == ("changed", [])
+
+
 @pytest.mark.parametrize("put_right", [TUESDAY, THURSDAY])
 def test_a_place_the_settings_moved_is_said_once_a_person_put_it_right(put_right: datetime):
     moved = replace(JIRA, address=MOVED)

@@ -143,8 +143,8 @@ from platform_api.builder.sweep import (
     VersionsSweep,
     grading_mark,
     moved_systems,
+    moved_words,
     said_now,
-    what_moved,
 )
 from platform_api.builder.templates import (
     AGENT_CARDS,
@@ -238,6 +238,7 @@ from platform_api.orchestration import (
     workflow_digest,
     write_tools_used,
 )
+from platform_api.request_cause import not_set_up
 from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, RunId, UseCaseId, UserId, new_id
 
 log = logging.getLogger(__name__)
@@ -1730,7 +1731,7 @@ class Builder:
         as one kept from n8n's editor before the drift check, is never put back. Asked again once
         done, it answers the same."""
         if self._n8n is None:
-            return N8nNotReady(NOT_CONNECTED)
+            return N8nNotReady(not_set_up(NOT_CONNECTED))
         writes = await self.writes_before(use_case_id)
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
@@ -1783,7 +1784,7 @@ class Builder:
         if record is None:
             return NotApproved()
         if self._systems is not None and (
-            moved := moved_systems(record.described, await self._systems.held())
+            moved := moved_words(record.described, await self._systems.held())
         ):
             # Put back writes the same version, whose record names the old address or account,
             # so its runs would stop at their first call. Only Deploy to live records the new.
@@ -1824,13 +1825,13 @@ class Builder:
         await _record(uow, use_case_id, Recorded("put_back", by, via))
         return None
 
-    async def _after_moved(self, use_case_id: str, moved: Sequence[str], writes: WritesRead) -> str:
+    async def _after_moved(self, use_case_id: str, moved: str, writes: WritesRead) -> str:
         """Why Put back can't, for a workflow off for a system that moved: what moved, then the
         step Deploy to live again's answer leaves (`WayBack`), so Put back never names a step
         that answer refuses, as Deploy to live again itself while a check refuses it."""
         way_back = self._way_back
         step = None if way_back is None else await way_back.way_back(use_case_id, writes)
-        return what_moved(moved) if step is None else f"{what_moved(moved)} {step}"
+        return moved if step is None else f"{moved} {step}"
 
     async def _write_approved(
         self, workflow_id: str, kept: Held, live: bool
@@ -2274,7 +2275,7 @@ class Builder:
         workflow_id = row["n8n_workflow_id"]
         version_id = row["n8n_version_id"]
         if self._n8n is None:
-            return N8nNotReady("This platform is not connected to n8n.")
+            return N8nNotReady(not_set_up(NOT_CONNECTED))
         if is_on(after) and row["deleted_in_n8n_at"] is not None:
             return N8nNotReady(DELETED_IN_N8N)
         if is_on(after) and version_id is None:

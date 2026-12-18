@@ -79,6 +79,18 @@ x-n8n-ssrf: &n8n-ssrf
   N8N_SSRF_PROTECTION_ENABLED: "true"
   N8N_SSRF_BLOCKED_IP_RANGES: default,100.64.0.0/10,168.63.129.16/32,224.0.0.0/4,240.0.0.0/4,::/128,ff00::/8,64:ff9b::/96,2002::/16
 
+# The company's own certificates, which n8n and platform-api trust on top of the public ones (ADR
+# 0071, section 9). COMPANY_CERTIFICATES in .env names the PEM file on this machine. Unset, nothing
+# is trusted but the public ones. A file that isn't there stops `up`, and one that can't be used
+# stops both services.
+x-company-certificates: &company-certificates
+  type: bind
+  source: ${COMPANY_CERTIFICATES:-/dev/null}
+  target: /run/company-certificates.pem
+  read_only: true
+  bind:
+    create_host_path: false
+
 # The Cosmos DB emulator's published key.
 x-cosmos: &cosmos-account
   COSMOS_ENDPOINT: http://cosmos:8081
@@ -179,8 +191,12 @@ services:
       # SSRF protection lets n8n call only this inside host, our API's door, which our blocks and
       # n8n's Jira block with the practice Jira's key call. An n8n key pointed at another service
       # on the stack (N8N_KEY_GITHUB_URL, N8N_KEY_JIRA_URL) needs that service's name here too, as
-      # compose.e2e.yaml adds the mocks. platform-api's own name is never here.
-      N8N_SSRF_ALLOWED_HOSTNAMES: blocks-api
+      # compose.e2e.yaml adds the mocks. platform-api's own name is never here. The systems on a
+      # private network that PRIVATE_SYSTEM_HOSTS names follow, and platform-api doesn't start when
+      # it names one of the platform's own services. n8n can't check that itself: the list is made
+      # from platform-api's own settings, which n8n must not hold, so it would need a second copy.
+      N8N_SSRF_ALLOWED_HOSTNAMES: blocks-api${PRIVATE_SYSTEM_HOSTS:+,${PRIVATE_SYSTEM_HOSTS}}
+      COMPANY_CERTIFICATES: ${COMPANY_CERTIFICATES:+/run/company-certificates.pem}
     # The task runner's broker listens on port 5679 of n8n's address on the runners network alone,
     # so no other service reaches it. Docker gives that address only as n8n starts, so n8n looks up
     # its own name there, n8n-broker, first, and doesn't start without it.
@@ -192,7 +208,7 @@ services:
       - >-
         N8N_RUNNERS_BROKER_LISTEN_ADDRESS="$$(node -e "require('dns').lookup('n8n-broker', {family: 4},
         (e, a) => { if (e) process.exit(1); console.log(a); })")"
-        && export N8N_RUNNERS_BROKER_LISTEN_ADDRESS && exec /docker-entrypoint.sh
+        && export N8N_RUNNERS_BROKER_LISTEN_ADDRESS && exec /opt/wab/start.sh
     # The laptop only: anyone who reaches n8n can call a published Webhook or Form (ADR 0051).
     ports:
       - "127.0.0.1:${N8N_HOST_PORT:-5678}:5678"
@@ -203,6 +219,7 @@ services:
       blocks: {}
     volumes:
       - n8ndata:/home/node/.n8n
+      - *company-certificates
     # BusyBox wget ignores NO_PROXY and asks a proxy even for localhost, so the check never uses one.
     # That keeps it working wherever n8n is given a proxy, as in compose.lockdown.yaml.
     healthcheck:
@@ -386,13 +403,17 @@ services:
       # must be platform-api's own address on the blocks network, or platform-api doesn't start.
       WAB_API_URL: http://blocks-api:8001
       WAB_API_OWN_NETWORK: "true"
+      # With this key set, platform-api also answers its metrics on port 9464, for Prometheus alone
+      # (ADR 0073). Empty, that port stays shut. It is never published to the host.
+      WAB_METRICS_KEY: ${WAB_METRICS_KEY:-}
       # The services that share a network with n8n and that no setting here names, so the
       # platform's own addresses hold them too (DG-NET). scripts/n8n-guards.sh checks the list.
-      PLATFORM_SERVICES: azurite,bootstrap,clickhouse,langfuse-db,langfuse-web,langfuse-worker,n8n-runners,portal,valkey
+      PLATFORM_SERVICES: azurite,bootstrap,clickhouse,grafana,langfuse-db,langfuse-web,langfuse-worker,n8n-runners,portal,valkey
       # Systems on a private network that workflows may reach, by host name, separated by commas.
-      # Settings, Systems and platform-api's own calls refuse any other private address. A system
-      # n8n calls needs its name in n8n's N8N_SSRF_ALLOWED_HOSTNAMES too.
+      # Settings, Systems and platform-api's own calls refuse any other private address. n8n's
+      # N8N_SSRF_ALLOWED_HOSTNAMES takes the same list.
       PRIVATE_SYSTEM_HOSTS: ${PRIVATE_SYSTEM_HOSTS:-}
+      COMPANY_CERTIFICATES: ${COMPANY_CERTIFICATES:+/run/company-certificates.pem}
       # Optional: without it the Portal's AI model settings are off (ADR 0022).
       SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
       # The Teams channel the approval card names. With TEAMS_WEBHOOK_URL set, the card goes to
@@ -455,6 +476,8 @@ services:
       N8N_KEY_GITHUB_TOKEN: ${N8N_KEY_GITHUB_TOKEN:-}
       N8N_KEY_SLACK_TOKEN: ${N8N_KEY_SLACK_TOKEN:-}
       SLACK_API_URL: ${SLACK_API_URL:-}
+    volumes:
+      - *company-certificates
     ports:
       - "${PLATFORM_API_HOST_PORT:-8000}:8000"
     networks:
@@ -598,6 +621,57 @@ services:
     ports:
       - "${PORTAL_HOST_PORT:-8080}:8080"
 
+  # Service health (ADR 0073): whether the platform's own services answer, fail or are slow. Off by
+  # default, behind a profile. Prometheus shares Grafana's network, so it has no address of its own,
+  # and Grafana still posts when Prometheus stops.
+  grafana:
+    build:
+      context: service-health
+      dockerfile: grafana/Dockerfile
+    image: wab/grafana:${WAB_IMAGE_TAG:-dev}
+    profiles: [service-health]
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_SERVER_ROOT_URL: http://localhost:${GRAFANA_HOST_PORT:-3001}
+      # The Teams flow service alerts go to. Empty, they show in Grafana alone.
+      SERVICE_ALERTS_WEBHOOK_URL: ${SERVICE_ALERTS_WEBHOOK_URL:-}
+    ports:
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3001}:3000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--noproxy", "*", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+  prometheus:
+    build:
+      context: service-health
+      dockerfile: prometheus/Dockerfile
+    image: wab/prometheus:${WAB_IMAGE_TAG:-dev}
+    profiles: [service-health]
+    restart: unless-stopped
+    mem_limit: 256m
+    network_mode: service:grafana
+    depends_on:
+      grafana:
+        condition: service_started
+        restart: true
+    environment:
+      WAB_METRICS_KEY: ${WAB_METRICS_KEY:-}
+      # n8n and Prometheus alone hold this one.
+      WAB_N8N_METRICS_KEY: ${WAB_N8N_METRICS_KEY:-}
+    volumes:
+      - prometheusdata:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-Y", "off", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
 networks:
   default: {}
   # n8n and its task runner only. It has no way out to the internet or the other services. The
@@ -621,3 +695,4 @@ volumes:
   clickhouselogs:
   valkeydata:
   azuritedata:
+  prometheusdata:

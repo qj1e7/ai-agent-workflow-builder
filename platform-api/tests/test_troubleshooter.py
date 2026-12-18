@@ -26,6 +26,7 @@ from platform_api.shared import (
     JIRA_SITE_CHANGED,
     JIRA_SITE_CHANGED_UNASKED,
     NO_START_BLOCK,
+    OLD_CANNOT_SEAL,
     TEAM_TIME_ZONE,
     UNKNOWN_PUBLISHER_WORDS,
     WRITE_STOP_ADVICE,
@@ -280,10 +281,8 @@ STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
         "working",
         "SafetyDenied",
         False,
-        "This platform cannot keep n8n’s resume address safe, because SETTINGS_ENCRYPTION_KEY is "
-        "not set.",
-        "The run stopped before it asked for approval, because the platform can’t keep n8n’s "
-        "resume address safe.",
+        "The platform isn’t fully set up, so it can’t ask an Approver.",
+        "The run stopped before it asked for approval, because the platform isn’t fully set up.",
     ),
     (
         "working",
@@ -384,6 +383,13 @@ def test_an_agent_stop_with_no_known_reason_gets_one_advice_naming_no_cause():
     assert len(others) == 4 and all(advice == first for advice in others)
     assert first.suggested_action == "ask_maintainer"
     assert "new run" in first.suggestion
+    assert "whoever runs the platform" in first.suggestion, "an Admin can't fix each of them"
+
+
+def test_a_stop_for_a_missing_setting_never_names_the_setting_to_a_person():
+    advice = explain_failure(failure("SafetyDenied", False, message=CANNOT_SEAL))
+    for said in (CANNOT_SEAL, advice.explanation, advice.likely_cause, advice.suggestion):
+        assert "SETTINGS_ENCRYPTION_KEY" not in said and "resume address" not in said
 
 
 def test_no_model_connected_is_told_to_connect_one():
@@ -752,7 +758,7 @@ def test_n8n_s_retry_after_an_earlier_try_of_the_run_says_check_first():
     assert (carried.retry.possible, carried.retry.asks_again) == (True, False)
 
 
-@pytest.mark.parametrize("words", [UNKNOWN_PUBLISHER_WORDS, CANNOT_SEAL, JIRA_SITE_CHANGED])
+@pytest.mark.parametrize("words", [UNKNOWN_PUBLISHER_WORDS, OLD_CANNOT_SEAL, JIRA_SITE_CHANGED])
 def test_a_safety_stop_stored_before_the_words_turned_curly_gets_the_same_advice(words: str):
     """A run stopped before 4 Dec 2026 holds the platform's words with a straight apostrophe."""
     now = failure("SafetyDenied", False, "pending", words)

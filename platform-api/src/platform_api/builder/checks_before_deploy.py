@@ -37,7 +37,15 @@ from platform_api.builder.place_links import (
     Unreached,
 )
 from platform_api.builder.workflow_report import Touch, WorkflowReport
-from platform_api.orchestration import called_hosts, kept_from
+from platform_api.orchestration import (
+    SignedInSite,
+    called_hosts,
+    cant_there,
+    kept_from,
+    other_sites,
+    picks_a_site,
+    system_called,
+)
 from platform_api.shared import JIRA_PROJECT_PATTERN
 from platform_api.wire import REPO_PATTERN
 
@@ -94,7 +102,14 @@ class SystemNow:
     """The system Settings, Systems adds or fixes it as, or None when no Admin can there."""
     n8n_cant: str | None = None
     """What a version is told when one of n8n's own blocks calls the system and n8n never gets its
-    key (ADR 0078). None for a system n8n has a key for."""
+    key (ADR 0078). None for a system n8n has a key for, or would get one for."""
+    site: SignedInSite | None = None
+    """For a system that signs in, the one site a version may use (ADR 0071, section 5)."""
+    hosted: bool = False
+    """The company hosts it, so some of n8n's steps don't work there (ADR 0079, section 3)."""
+    reads_with: str | None = None
+    """What the platform's own reads go on with while the system isn't added, in words, or None
+    when nothing is left to read it with (ADR 0080). n8n's own block never has it."""
 
 
 class SystemsNow(Protocol):
@@ -258,14 +273,19 @@ def places_named(touches: Iterable[Touch]) -> list[PlaceToCheck]:
 
 
 def n8n_systems(document: Mapping[str, Any], touches: Iterable[Touch]) -> list[str]:
-    """Each system n8n's own blocks call, as code's report names it."""
+    """Each system n8n's own blocks call, as code's report names it, or as the block's type does
+    where the report can't say what the block does."""
     nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    by_type = (system_called(str(n.get("type", ""))) for n in nodes if not n.get("disabled"))
     theirs = {
         str(node.get("name"))
         for node in nodes
         if not str(node.get("type", "")).startswith("CUSTOM.")
     }
-    return [t.system for t in touches if t.system and t.block.text in theirs]
+    return [
+        *(t.system for t in touches if t.system and t.block.text in theirs),
+        *(name for name in by_type if name is not None),
+    ]
 
 
 def systems_kept_from(document: Mapping[str, Any]) -> list[str]:
@@ -292,14 +312,16 @@ def checks_wait(checks: Sequence[Check]) -> str | None:
 def place_check(place: PlaceToCheck, found: Found, system: SystemNow | None) -> Check:
     name = SYSTEM_OF[place.kind]
     noun = NOUN[place.kind]
+    way = "" if system is None or system.reads_with is None else f", read with {system.reads_with}"
     match found:
         case Named(name=title) if place.kind == "repository" and _other_repo(place.value, title):
             return Check("passed", f"{place.value} moved to {title}.", name, None, place.setting)
         case Named(name=title):
             said = title if place.kind == "confluence_page" else place.value
-            return Check("passed", f"{noun} {said} found", name, None, place.setting)
+            return Check("passed", f"{noun} {said} found{way}", name, None, place.setting)
         case None:
-            return Check("not_found", f"{noun} {place.value} not found.", name, None, place.setting)
+            words = f"{noun} {place.value} not found{way}."
+            return Check("not_found", words, name, None, place.setting)
         case NotAdded():
             words = f"{name} isn’t added yet, so I can’t check {place.value}."
             return Check("not_added", words, name, _fixes(system), place.setting)
@@ -320,16 +342,10 @@ def _other_repo(asked: str, now: str) -> bool:
     return asked.casefold() != now.casefold()
 
 
-NO_KEY_IN_N8N: Final = "n8n has no {name} key here. Our Read block reads {name}."
-"""For a system no key was added for and n8n never gets one (ADR 0078). Adding one wouldn't help
-n8n's own block, so the words don't ask for it."""
-
-
 def system_check(name: str, system: SystemNow) -> Check:
     """What one of n8n's own blocks gets from the system."""
     if system.n8n_cant is not None:
-        words = NO_KEY_IN_N8N.format(name=name) if system.state == "not_added" else system.n8n_cant
-        return Check("doesnt_fit", words, name, None, None, says_the_change=True)
+        return Check("doesnt_fit", system.n8n_cant, name, None, None, says_the_change=True)
     match system.state:
         case "working":
             return Check("passed", f"{name} is added and working", name, None, None)
@@ -337,7 +353,8 @@ def system_check(name: str, system: SystemNow) -> Check:
             words = f"{name} isn’t working, so the workflow can’t reach it."
             return Check("not_working", words, name, system.system_id, None)
         case "not_added":
-            words = f"{name} isn’t added yet, so the workflow can’t reach it."
+            who = "the workflow" if system.reads_with is None else f"n8n’s {name} block"
+            words = f"{name} isn’t added yet, so {who} can’t reach it."
             return Check("not_added", words, name, system.system_id, None)
 
 
@@ -353,16 +370,20 @@ async def checks_for(
     kept: Sequence[str] = (),
 ) -> tuple[Check, ...]:
     """Every check, each place looked up at once. `used` is the systems n8n's own blocks call,
-    which a place's line already covers for its own system. `kept` is the ones n8n never gets a
-    key for, where a place's line speaks only for our own block."""
+    which a place's line already covers for its own system, unless the place was read with
+    something n8n's block doesn't have. `kept` is the ones whose key
+    n8n may never get, where a place's line speaks only for our own block."""
     now = await systems.now()
     found = await asyncio.gather(*(_find(reach, place) for place in places))
     lines = [
         place_check(p, f, now.get(SYSTEM_OF[p.kind])) for p, f in zip(places, found, strict=True)
     ]
     placed = {SYSTEM_OF[p.kind] for p in places}
-    theirs = [n for n in used if n in now and n not in placed]
-    named = dict.fromkeys((*theirs, *(n for n in kept if n in now and now[n].n8n_cant is not None)))
+    theirs = [n for n in used if n in now and (n not in placed or now[n].reads_with is not None)]
+    # The settings' own Confluence has no id here, and says nothing of n8n's block.
+    cant = [n for n in kept if n in now and now[n].n8n_cant is not None]
+    signs_in = [n for n in kept if n in now and now[n].system_id is not None and n not in placed]
+    named = dict.fromkeys((*theirs, *cant, *signs_in))
     return (*lines, *(system_check(n, now[n]) for n in named))
 
 
@@ -391,7 +412,32 @@ async def version_checks(
         lines = await checks_for(places, places, named, used, kept)
     wrote = writes.of(places.write_lines(document))
     practice = practice_checks(called_hosts(document), await places.practice_hosts())
-    return (*lines, *wrote, *practice)
+    sites = site_checks(document, await places.now()) if picks_a_site(document) else ()
+    cant = cant_there(document)
+    hosted = hosted_checks(cant, await places.now()) if cant else ()
+    return (*lines, *sites, *hosted, *wrote, *practice)
+
+
+def hosted_checks(cant: Sequence[str], now: Mapping[str, SystemNow]) -> tuple[Check, ...]:
+    """A line for each step n8n can't do on the Jira the company hosts, when that is the one
+    added."""
+    jira = now.get("Jira")
+    if jira is None or not jira.hosted:
+        return ()
+    return tuple(
+        Check("doesnt_fit", words, "Jira", None, None, says_the_change=True) for words in cant
+    )
+
+
+def site_checks(document: Mapping[str, Any], now: Mapping[str, SystemNow]) -> tuple[Check, ...]:
+    """A line for each of n8n's own blocks on another site than the one its system's sign-in is
+    for (ADR 0071, section 5)."""
+    return tuple(
+        Check("doesnt_fit", words, name, None, None, says_the_change=True)
+        for name, system in now.items()
+        if system.site is not None
+        for words in other_sites(document, system.site)
+    )
 
 
 def refusal(checks: Sequence[Check]) -> str | None:

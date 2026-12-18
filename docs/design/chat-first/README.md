@@ -9,7 +9,7 @@
 - It is the source of truth for screens, flows, words and motion. Build what it shows, in its words.
 - Use the controls above the app window:
   - "View as" switches between Alice, Alice with n8n access, and Bob, an Approver.
-  - "Play" runs each flow: Morning check, A run stops in Teams, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Change in the sandbox, Draft a workflow, Bob approves a draft, Bob approves a change, Access review, Alice moves to Ask by risk, Bob turns approval off, Explain, Bob reviews an access review, A system’s address changed, and A Jira project changed.
+  - "Play" runs each flow: Morning check, A run stops in Teams, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Change in the sandbox, Draft a workflow, Bob approves a draft, Bob approves a change, Access review, Alice moves to Ask by risk, Bob turns approval off, Explain, Bob reviews an access review, A system’s address changed, A Jira project changed, Connect Confluence, and Confluence’s sign-in ended.
   - "Speed" set to Instant is best for screenshots.
   - "Tracing" turns the thumbs under each Planner answer on or off, as the capability registry will (ADR 0050).
   - "Approval" picks Always ask, Ask by risk or Off, as an Admin does on Settings, People (ADR 0070). "Erin confirms" plays the second Admin, whom the sketch has no screen for.
@@ -17,11 +17,38 @@
 - The lists under the window say what each flow is meant to show. The first, "Redrawn on 22 Nov 2026", covers the new look. "What's new in version 3" covers the flows, and its second part covers the workflow drafter screens from ADR 0051, added on 16 Nov 2026.
 - The sketch uses sample data only. The demo bar, Play, Speed, Tracing and New words are for the sketch, not the app.
 
+## Connect Confluence, 17 Dec 2026 (ADR 0071)
+
+An Admin connects Confluence on Settings, Systems, without opening n8n. ADR 0071 is accepted, and nothing here is built yet. Where an older section says any Operator adds a system, read Admin (ADR 0069).
+
+- **The address comes first, and it decides the rest.** At `atlassian.net`, the form offers a service account, marked Recommended, or signing in. At any other address the company hosts Confluence itself, so the form asks for an access token and says only our own Read block can read it.
+- **Signing in.** "Sign in with Atlassian" opens a new tab. The form waits, then runs the test by itself. The test shows the site, the account, and whether the sign-in can read, or read and change.
+- **No Atlassian app yet.** The form says so and asks for the two things Atlassian gives, beside the redirect address to copy. An Admin does this once.
+- **Refused.** A cancelled sign-in and an account that can't open the site each say what happened, and that nothing changed. The same button tries again.
+- **Ended.** The card says Not working and "Confluence does not accept the key.", as it does for any refused key, with Fix Confluence. The same account again, for the same access or more, pauses nothing. Another account pauses the live workflows that use it, and the form says how many before anything is saved.
+- **The Site is set for you.** A Confluence block with no Site gets the one on the card. The draft's card, a change's list and the Approver's card under Systems each say "The platform set the Site in “Read the page” to https://codesparks.atlassian.net." Built, not drawn here, as no draft in the sketch uses Confluence.
+- **Less access that n8n can't take in.** The old key leaves n8n before the save. When n8n doesn't answer, the form says "The platform couldn’t finish just now, so nothing changed. Try again in a minute." Not drawn.
+- **Not drawn.** The page Atlassian sends the other tab back to. It closes by itself. If the browser keeps it open, it says "You can close this tab. The platform carries on in the other one." If no tab of ours answers it, it says "Nothing is waiting for this sign-in. Start again on Settings, Systems." Also not drawn: the date an access token or a Microsoft app secret ends, and the notice 14 days before. The form doesn't yet show going from Read and change down to Read, where it names each live workflow that changes Confluence, because saving pauses those. Teams, Outlook, Google Sheets and Salesforce keep the older drawing until their own step.
+
+Where to click: play "Connect Confluence" and "Confluence’s sign-in ended". "Atlassian app" and "At Atlassian" in the bar pick the other states. To see the access token, press "Fix Confluence" and type `wiki.codesparks.example` in the address.
+
+New words: "Where is your Confluence?", "How it connects", "With a service account", "By signing in", "What workflows may do", "Read", "Read and change", "Sign in with Atlassian", "Finish at Atlassian, in the other tab.", "Open it again", "The platform has no Atlassian app yet", "Save the app", "Change the Atlassian app", "This is another account.", "Nothing paused." and "None. This sign-in only reads."
+
+## A Jira the company hosts, 18 Dec 2026 (ADR 0079)
+
+Jira's form now asks for the web address first, as Confluence's does. At `atlassian.net` it asks for an email and an API token. Any other address is a Jira the company hosts, so it asks for a personal access token and the day it ends.
+
+Where to click: on Settings, Connections, press "Update Jira" and type `jira.codesparks.example` in the address. An address that starts with `http` is refused before anything is sent.
+
+New words: "Where is your Jira?", "Personal Access Token", "The token can do all its owner can. Use a shared account that can do only what workflows need.", "It needs Jira 8.14 or later. For Jira Cloud, use its atlassian.net address.", "Tested against a stand-in, not yet a real Jira your company hosts." and "Jira knows this token. Which projects it can use wasn’t checked."
+
+Beside Deploy to live, for a step n8n can't do on such a Jira: "“Create ticket” sets labels, and n8n leaves them out on a Jira your company hosts. Take the labels out." The sketch doesn't draw that line.
+
 ## A stopped run in Teams, 16 Dec 2026 (issue #516)
 
 When a run stops, Teams gets a card in plain words with one button, so an Operator can act without opening n8n.
 
-**Built on 16 Dec 2026, as the team lead chose: the channel's card.** Its one button, "Open in AI Workflow Builder", opens that run in the app, where the person is signed in and their role is checked before they press anything. The card in an Operator's own chat, with Retry, Fix it for me or Pause on it, isn't built, because it needs a way to know who pressed.
+**Built on 16 Dec 2026, as the team lead chose: the channel's card.** Its one button, "Open in AI Workflow Builder", opens that run in the app, where the person is signed in and their role is checked before they press anything. The card in an Operator's own chat, with Retry, Fix it for me or Pause on it, isn't built. In real Teams it never will be: each card there has one button that opens the app (ADR 0077, rejected on 17 Dec 2026). The sketch keeps the chat card in the practice drawer.
 
 How the built card works:
 
@@ -53,6 +80,17 @@ The rest of this section describes the whole sketch, the unbuilt chat card inclu
 
 Where to click: play "A run stops, in Teams". "Why it stopped" picks the button, and "Fix it for me" set to Handed back shows a fix that needs an answer.
 
+## Sign in to Confluence, 18 Dec 2026 (ADR 0071, build steps 8 and 9)
+
+Drawn under the window, as its own section with a state picker.
+
+- **Where.** The Confluence form, for an address at atlassian.net. The service account stays first.
+- **The app.** An Admin enters the app's client ID and secret once. The form shows the exact address to copy into the app at Atlassian.
+- **Another account than before** asks first, and says how many live workflows it pauses.
+- **It renews itself** each half hour. When Atlassian says it is over, the card says "The sign-in has ended. Sign in again."
+- **The form says** it was tested against a stand-in, until a person has tried a real Atlassian site.
+- **The other tab** is the page Atlassian sends the person back to. It hands the answer to the form and closes.
+
 ## Who approved what, 17 Dec 2026 (ADR 0070, issue #515)
 
 An auditor wants to see who approved what without opening the app. So an Admin downloads one file.
@@ -80,18 +118,21 @@ Where to click: play "Alice moves to Ask by risk", then press "Erin confirms".
 
 ## One decision card, 17 Dec 2026 (ADR 0075)
 
-Status: **accepted, not built yet.** Today the app's approval page and the Teams card are written apart.
+Status: **built.** The app's approval page, the run's approval, the Teams channel and the practice drawer all draw it.
 
 An approval request says the same lines in the same order in the app, in the app's practice Teams drawer and in the Teams channel: what will happen, what changed, the risk and why, how many records, who approves, and when it ends. Code writes them. The AI summary has its own box under them.
 
 | State | What the card says | Buttons |
 |---|---|---|
 | Waiting | "Waiting for approval", as its tag | As the list below says |
-| Reminder | "Still waiting for an Approver" | The same |
+| Reminder | Above the title: "Still waiting for an Approver." and "Bob can decide it. So can Dan, the backup." The last one adds "This ends tomorrow at 10:00." | Only "Open in AI Workflow Builder". The message that asked keeps its own |
+| Only a backup | Above the title, on the card that asks: "Only Dan, the backup, can decide it." | Only "Open in AI Workflow Builder" |
+| Nobody can decide | Above the title, on the card that asks or on the next reminder: "Nobody else can approve this. Ask an Admin to add an Approver." and "The Admins are Alice and Bob." | Only "Open in AI Workflow Builder" |
 | One of two approved | "Dan approved it first, at 11:05. It needs a second Approver." | The same, for the second Approver |
 | Approved | Who approved, when, and what became of it | None |
 | Refused | Who declined, when, why, and that nothing went live | None |
 | Expired | "Nobody answered in time. Nothing went live." | None |
+| Can't be approved | "It can't be approved.", why, and who to ask | None |
 | Already answered | Who answered, and "Your press changed nothing." | None |
 
 - **The buttons stay where they are today.** The app's page has Approve and Decline. The practice drawer is part of our own app, so a run's card there keeps Approve and Decline for an Approver who may decide (ADR 0036). When a run brings items to read, the drawer sends the Approver to the page instead. The channel's card only opens the app.
@@ -101,19 +142,21 @@ Where to click: the first board under the app window. Press a button on one card
 
 ## When nobody answers, 17 Dec 2026 (ADR 0076)
 
-Status: **accepted, not built yet.** Settings, People has "Remind after" and "Backup Approvers". An Admin changes them, and everyone else reads one sentence that says what is set. When one Admin marks a backup, the other Admins are told.
+Status: **accepted and built.**
 
-Where to click: open Settings, People as Alice and then as Bob.
+- **A reminder is a new message,** in the Teams channel and in the practice drawer. It is the request's own card with its lines above the title, because Teams folds a long card: why it comes again, and who may decide.
+- **A backup is named as one.** "Bob can decide it. So can Dan, the backup." A backup who can't decide is said too: "Dan is the backup, but this is their own work."
+- **The run's log** says "Reminded Bob. Asked Dan, the backup." From then on it is "Reminded Bob and Dan that the approval request still waits." A deploy's page says the same under its end time, with when.
 
-## A button in Teams that acts, 17 Dec 2026 (proposed, ADR 0077)
+"When nobody answers" sits on Settings, People, under the approval choices. An Admin changes "Remind after" and "Backup Approvers", and everyone else reads one sentence that says what is set. When one Admin changes either, the other Admins get a row in Needs you, "The approval settings changed", that says who changed what. It opens the setting, and "Put away" takes it off.
 
-Status: **proposed, not built.** Nothing starts before the team lead answers the three questions in ADR 0077. Until then every card in real Teams has one button, "Open in AI Workflow Builder".
+Where to click: open Settings, People as Alice and then as Bob. Then press "Erin changes the backup" beside "Approval" and look at Alice's Home.
 
-- **A deploy.** Approve and deploy, only in the Approver's own chat. The Teams drawer has drawn it in Bob's chat since 3 Dec 2026, and the app doesn't have it.
-- **A run's approval step** is never decided in real Teams. Declining a deploy stays on its page.
-- **A stopped workflow.** The card in an Operator's own chat would have one button: Retry, Fix it for me or Pause. An old card says "It has run again since. Open it to see where it stands."
+## A button in Teams that acts: not planned, 17 Dec 2026 (ADR 0077, rejected)
 
-Where to click: the second board under the app window, or play "Bob approves a set-up" for the drawer.
+The team lead turned this down. Every card in real Teams has one button, "Open in AI Workflow Builder", and people decide and act in the app. The board that drew a person's own chat in real Teams is gone from the sketch.
+
+The practice Teams drawer is part of our own app, so an Approver keeps Approve and Decline there on a run's card. A deploy's card there has only the link, because a deploy is decided on its page (ADR 0075).
 
 ## Ask above a number, 16 Dec 2026 (ADR 0070, section 5)
 
@@ -553,14 +596,14 @@ The team lead called the first page ugly. New order: the title and pill; a warni
 Where to click: play "Bob approves a draft" for the page, and "Bob opens a draft, Slack not added" for the warning.
 
 New words for the team lead to confirm: "Slack isn’t connected, so it won’t post anything yet.", "Practice run: all 6 cases passed", "See cases", "Details", "Posts nothing yet", and the six case names above.
-- **The Teams card** leads with the same facts: "Deploy to live: Close stale GitLab issues, from Alice’s draft.", "Reads GitLab. Changes GitLab, Jira and Slack.", and Looks risky with each note. Bob gets "Approve and deploy" and "Open in AI Workflow Builder". Everyone else gets the second only.
+- **The Teams card** leads with the same facts: "Deploy to live: Close stale GitLab issues, from Alice’s draft.", "Reads GitLab. Changes GitLab, Jira and Slack.", and Looks risky with each note. Its one button, for everyone, is "Open in AI Workflow Builder" (ADR 0075).
 - **Settings, Approval.** A new tab with one switch, "Approve each deploy to live", on by default. Only an Approver sees the switch. An Operator sees its state and "Only an Approver can change this." Turning it off asks first, with "Keep it on" and "Yes, turn it off". Every flip is in "Changes to this setting" with who and when.
 - **The banner.** While approval is off, a quiet line across the top of every screen says "Approval is off. Workflows go live without an Approver. Bob turned it off today 10:12." An Approver also gets "Change it in Settings".
 - **Systems rows** say what workflows can read and change, in two groups, Reads and Changes, as the section above now says.
 - **The sandbox editor** shows every block as usable, HTTP Request and Code included, and its button is "Deploy to live". A change to a live workflow goes through the same approval, led by What changed and What looks risky. Removing "Ask an Approver" is a risk note, not "Writes refused", and the "can’t write without approval" banner and Needs you row are gone.
 - **The access review's approval step.** Play "Access review". Alice's words ask for 2 Approvers, so the draft has the step "Ask 2 Approvers", marked "From your words". It is our Ask an Approver block, set to 2 Approvers, which an Operator chooses and the platform never adds. "Remove the step" takes it out, the checker notes "Removes access with no approval on each run", and "Put it back" undoes that.
 - **The Planner's set-up card.** Play "Ask in my words". After the Planner builds it and tries it on practice systems, the card's one button is "Deploy to live". Its last line is the waiting line ("Waiting for an Approver. You can’t approve your own draft.") once pressed, or the approval-off line ("Approval is off, so it goes live as soon as you deploy it.") with approval off, where one press runs the real test and turns it on. For each write the card has an "Approval step" row with "Ask an Approver", "Remove the step" and "Put it back". While the step is removed, the card notes "Creates each ticket with no approval on each run".
-- **The Teams deploy card** is in each eligible Approver's own chat with "Approve and deploy". The channel card has "Open in AI Workflow Builder" only, so nobody decides in front of the team. A person who made the draft sees the channel card only.
+- **The Teams deploy card** has "Open in AI Workflow Builder" only, in the practice drawer and in the channel. An Approver decides on the page (ADR 0075).
 - **Typing "turn approval off"** in the chat gets "Only an Approver can change this in Settings, Approval." The switch is not in the chat. Bob, an Approver, also gets the requests waiting for him under it, to open and decide one by one, as "approve it for me" gives him (team lead, 11 Dec).
 - **What doesn't change in the sketch.** The FastAPI release check keeps its Ask an Approver step, so the run stage, Bob declines and the Teams run card stay as they were. Fix it for me isn't redrawn: under ADR 0061 a fix also goes live through Deploy to live and follows the switch.
 
@@ -573,7 +616,7 @@ Where to click:
 5. Play "Access review", then press "Remove the step" and "Put it back".
 6. Play "Change in the sandbox" for the editor, then "Bob approves a change".
 7. Play "Ask in my words" for the set-up card's Deploy to live and its Approval step row. Press "Remove the step", then "Put it back". Press "Deploy to live" for the waiting line, and set "Approval switch" to Off first to see it go live in one press.
-8. Play "Bob approves a set-up", which opens Bob's Teams drawer on Alice's set-up card. Bob's chat has "Approve and deploy", and the channel card has only "Open in AI Workflow Builder".
+8. Play "Bob approves a set-up", which opens Bob's Teams drawer on Alice's set-up card. Its one button opens the card in the app, where Bob approves it.
 9. Type "turn approval off" in the chat.
 
 New words, for the team lead to confirm (switch "New words" to Show to see them in place): "Deploy to live", "Approve and deploy", "Approval" (the tab), "Approve each deploy to live", "While it is on, an Approver who didn’t make a workflow checks what it reads, what it changes and what looks risky, then approves it before it goes live. While it is off, a workflow goes live as soon as an Operator deploys it.", "Only an Approver can change this.", "Only Approvers can change this.", "Turn approval off?", "Workflows then go live as soon as an Operator deploys them, and nobody else looks first. The log keeps your name, and everyone sees a banner while it is off.", "Keep it on", "Yes, turn it off", "Runs don’t wait for anyone, unless a workflow has its own approval step. This switch never turns those steps off.", "Changes to this setting", "Turned off", "Turned on", "Since the platform was set up.", "Approval is off. Workflows go live without an Approver.", "Change it in Settings", "Approval is off, so it goes live as soon as you deploy it.", "Approved by Bob, and deployed to live", "Deployed to live with approval off", "The test run passed, so it’s on.", "Nothing went live.", "3 things look risky.", "What looks risky", "Nothing looks risky.", "What it reads and changes", "Reads", "Changes", "Deploy to live, from Alice’s draft", "This needs your approval to go live.", "What the platform added and checked", "You asked for it and deployed it.", "Deploy log", "Not asked. Approval was off", "Risk notes at deploy", "It runs only after it goes live.", "Approval on each run", "Nothing waits for an Approver on each run.", "Approval step", "Remove the step", "Put it back", "Ask an Approver" (the block, in its line, palette and inspector), "Set it up", "It waits for an Approver on each run, before each ticket is made.", "None. You removed it, so nothing waits for an Approver on each run.", "There is no approval step, so nothing waits for an Approver on each run.", "Chat · AI Workflow Builder · signed in as Bob", "Only an Approver can change this in Settings, Approval.", "Alice set this up. It needs your approval to go live.", "Approved by Bob, and deployed to live" on the set-up card, the Teams chat and channel cards, and "Bob approves a set-up" (a Play button, for the sketch only), "Deploy to live still runs the real test, which writes nothing.", "Looks risky", "Deployed to live", "Not deployed", "Every n8n block works here, HTTP Request and Code included.", "The live version keeps running until you deploy the copy.", "Deploy to live, a change from Alice’s sandbox copy", "Creates each ticket with no approval on each run", "Without “Ask an Approver”, nobody sees a ticket before it is made.", "You made it and deployed it.", and the decline reason "Too risky as it is".
@@ -582,7 +625,7 @@ Gone from the sketch: "Send for approval", "Flags to accept", "Tick each one, an
 
 Open questions for the team lead, besides ADR 0061's own:
 
-- Principle 6 says nobody decides inside Teams, yet the Teams drawer has shown Approve on a run card since 26 Nov. The deploy card follows the drawer, with "Approve and deploy". Keep it, or offer only "Open in AI Workflow Builder"? (A run's card keeps Approve in the drawer, because the drawer is our own app. Whether a deploy may be approved from real Teams is question a of ADR 0077.)
+- Answered on 17 Dec 2026: in the practice drawer, a run's card keeps Approve and Decline, because the drawer is our own app, and a deploy's card has only the link (ADR 0075). Nobody decides in real Teams (ADR 0077, rejected).
 - "Put back the approved version" reads wrong for a version deployed while approval was off. "Put back the deployed version"?
 - Should turning approval off need a second Approver to confirm, as a new Approver does today?
 
@@ -976,11 +1019,61 @@ The round initial at the foot of the rail opens a menu: your name and roles, the
 - Act as is for an Admin on a test environment. In the sketch Alice is an Operator and an Admin. She picks Bob and sees the app as Bob without signing out. Every screen says "Acting as Bob, Approver." with "Back to me", and a gold ring shows round the initial.
 - The rules see Bob, so one person can draft as Alice and approve as Bob. What they do is recorded as Bob, with Alice's name beside it.
 - Set "Environment" to Production and Act as is gone. Bob isn't an Admin, so his menu never has it.
-- My notifications picks Teams, Email, or both. Help and tour starts the tour from #519. Sign out signs you out, and you sign in again with your Microsoft account.
+- My notifications picks Teams, Email, or both. Help and tour starts the tour (see the next section). Sign out signs you out, and you sign in again with your Microsoft account.
 
 Act as and the Admin role wait for ADR 0069 to be accepted. Until then this is only a sketch.
 
 New words: "Act as", "Back to me", "Acting as Bob, Approver.", "My notifications", "Help and tour", "Operator and Admin".
+
+## AI usage in Settings, 17 Dec 2026 (#520)
+
+An Admin reads how many AI calls each workflow made in a month, and about what they cost. It is a section on Settings, Advanced, between AI model and Team defaults. Operators and Approvers don't see it. `docs/design/ai-usage-page.md` says where the numbers come from and why the section sits there.
+
+- **One table, one month picker.** Workflows come first, the dearest on top. Then the Planner's chat, the calls that check the Planner's answers, and any calls not tied to a workflow, such as drafting one, each on a line of its own, and the total.
+- **A cost is an estimate.** It is in US dollars, from list prices, and the line above the table says so. A call with no cost reads "Cost not known for 12 calls", never US$0.00. The line under the table names the model with no price.
+- **What isn't counted.** "Some AI calls aren't counted yet" opens a short list: AI blocks n8n runs itself, prompt experiments the team runs inside Langfuse, and the calls that left no record before this page was added.
+- **No numbers.** When Langfuse doesn't answer, the section says so with Try again. The month picker stays, so another month can be picked. When the platform doesn't count AI calls, it says that, with no table and no zero.
+
+Where to click: as Alice, Settings, Advanced. Pick November 2026 for the call with no price and the day the numbers start. Set "AI calls" to No answer or Not counted here for the other two states.
+
+New words: "AI usage", "What AI calls cost each month, in US dollars. Costs are estimates from list prices, not the bill.", "Month", "December 2026, so far", "AI calls", "Tokens in", "Tokens out", "Estimated cost", "Planner chat", "Checking the Planner's answers", "Not tied to a workflow", "All AI calls counted", "Cost not known for 12 calls", "Langfuse had no price for azure_ai/claude-haiku-5-5 when these calls were made. Once the team that runs the platform adds one, new calls show a cost.", "3 calls failed, and Langfuse gives a failed call no cost.", "Under US$0.01", "Deleted" beside a deleted workflow, "No AI calls counted in December 2026 yet.", "Langfuse has no calls from before 14 November 2026.", "Some AI calls aren't counted yet" and its list, "The platform couldn't read the AI calls just now, because Langfuse, which records them, didn't answer." and "AI calls aren't counted on this platform. The team that runs the platform can turn this on."
+
+## Help and tour, 17 Dec 2026 (issue #519)
+
+Help and tour in the person menu starts a short tour that a new person does on the real app. It follows the team lead's choice of 25 Oct, the small card and the ring.
+
+- **The card** sits at the bottom right and says one step. It moves to another corner when it would cover what the step points at.
+- **The card never covers** Approve, Decline, a confirm button or an open menu. It moves first. Where no corner has room, as in a narrow window or at 200% zoom, it folds to one line with Show more, and folds again when the person goes back to the page. When an open menu fills the window, the card is out of sight until the menu closes.
+- **While a page loads,** the card says only the step's name. It says nothing about the thing until it knows whether the thing is there.
+- **The ring** sits on the real button or box. The page is never dimmed, and everything on it still works. The ring is not drawn while a menu is open over it.
+- **A step ticks off when the person does it.** There is no Next button. Skip this step, Leave the tour and Start again are always there.
+- **On another page,** the ring shows the way first, such as Home in the menu.
+- **When there is nothing to point at,** such as no workflow yet, the card says so in plain words, and the step can be skipped.
+- **Escape leaves the tour too.** An open menu, the Teams drawer or a dialog takes the first Escape, and the tour takes the next one.
+- **Leaving keeps the place,** on the person's own device. Help and tour opens it again at the same step. Two tabs show the same step, and neither takes back what the other did.
+- **No step asks anyone to send, approve, change or delete.** The furthest it goes is typing in the Planner's box and opening pages.
+
+Each role has its own steps. A person with two roles gets both, and a step they share shows once.
+
+| Step | Operator | Approver | Admin |
+|---|---|---|---|
+| Say what you want done | Yes | | |
+| See what needs you | Yes | Yes | Yes |
+| Read before you approve | | Yes | |
+| Look at Teams | | Yes | |
+| Open a workflow | Yes | Yes | |
+| See what it has done | Yes | Yes | |
+| See what it can do | Yes | | |
+| Open Settings | | | Yes |
+| See who can do what | | | Yes |
+| Find the AI model | | | Yes |
+| Find Act as | | | Yes, on a test environment |
+
+"See what it can do" is in the app only, because the sketch's person menu has no What it can do.
+
+Where to click: press the round initial, then Help and tour. View as Bob for the Approver's tour, and set Environment to Production to see the Admin's tour without Act as.
+
+New words: each step's title above and the sentences on its card, "Step 1 of 8", "Done", "Skip this step", "Leave the tour", "Start again", "That’s the tour", "You did all 8 steps.", "You did 4 steps and skipped 1.", "To open it again, press your round initial, then Help and tour.", "It isn’t on this page right now. You can skip this step.", "Show more", "Show less" and, in the app only, "Help and tour didn’t load. Reload the page, then try again." The Teams drawer’s own note is now "Practice copy. Nothing reaches the real Teams. But Approve and Decline are real." It says so for everyone, in the tour or not.
 
 ## What changed since it last worked, 17 Dec 2026 (#516, step 3)
 
@@ -998,13 +1091,45 @@ New words: "What changed since it last worked", "More about this version", "What
 
 ## Confluence your company hosts, and Google Sheets, 17 Dec 2026 (ADR 0078)
 
-Both get the key form the other systems have, on Settings, Connections and in the chat. ADR 0078 is accepted. Confluence is built, and Google Sheets isn't yet. Where an older section says any Operator adds a system, read Admin (ADR 0069).
+Both get the key form the other systems have, on Settings, Connections and in the chat. ADR 0078 is accepted. Both are built. Where an older section says any Operator adds a system, read Admin (ADR 0069).
 
 - **Confluence** asks for a web address and an access token. An address at `atlassian.net`, or one that starts with `http://`, is refused on the form, before anything is sent. The card says our Read block only reads, and that n8n's own Confluence block can't reach this server.
-- **Google Sheets** asks for a service account's email and its private key. There is no sign-in window any more. The card says to make an account for this alone, with no roles and no domain-wide delegation, and to share only the sheets workflows need with its email. This key can do more than a Slack token, so the card says so before anyone gives it.
+- **Google Sheets** asks for a service account's email and its private key. There is no sign-in window any more. The card says to make an account for this alone, with no roles and no domain-wide delegation, and to share only the sheets workflows need with its email. This key can do more than a Slack token, so the card says so before anyone gives it. The key can be pasted with its line breaks or without them. Someone who pastes Google's whole key file is told which part to paste, and nothing is sent.
+- **A Google Sheets step that isn't on the service account** says what to do next. With no key yet, an Admin adds Google Sheets. With a key added later, or after someone set the step to sign in with Google, a person opens it in n8n and presses Done. If someone sets a step back to a person's own Google sign-in, Done keeps the key, and the draft card says so.
 - **What to know before giving the key** shows on the form and on the card, in four or five short lines. The last one says we tested it against a stand-in. It goes once a real server or account has answered and the evidence is saved.
-- **ADR 0071 changes Confluence's form again.** Its drawing (PR #568) asks for the address first, and adds two ways to connect at `atlassian.net`. A Confluence the company hosts keeps these two fields and these four lines.
+- **ADR 0071 changes Confluence's form again.** The sketch draws that form. It asks for the address first, and adds two ways to connect at `atlassian.net`. A Confluence the company hosts keeps these fields and these four lines.
+- **When the token ends** (ADR 0071, build step 6, 18 Dec 2026). The form asks for the day. An Admin can also say that it has none, or that they don't know. The platform never guesses. From 14 days before, the card says so and Needs you has one row, as a Jira key's does, until a new token is saved.
 
-Where to click: Settings, Connections, then "Fix Confluence", or "Add a system" and Google Sheets. Set "Test connection" to Fails to see a refused key.
+Where to click: Settings, Connections, then "Fix Confluence" and the address `wiki.codesparks.example`, or "Add a system" and Google Sheets. Set "Test connection" to Fails to see a refused key.
 
-New words: "Access token", "Service account email", "Private key", "None. Our Read block only reads.", "n8n has no Confluence key here. Our Read block reads Confluence.", "The platform’s settings name a Confluence already. Adding one here pauses the live workflows that read it, until they are deployed again." and the lines about each key.
+New words: "Access token", "Service account email", "Private key", "None. Our Read block only reads.", "Token end date", "Pick a day", "It has none", "I don’t know", "Day it ends", "The token ends on Mon 14 Dec. Add a new one before then.", "The token has no end date.", "Nobody said when the token ends, so no warning comes first.", "n8n has no Confluence key here. Our Read block reads Confluence.", "The platform’s settings name a Confluence already. Adding one here pauses the live workflows that read it, until they are deployed again.", "That isn’t a service account’s email. Paste client_email from Google’s key file. It ends in gserviceaccount.com.", "That’s more of Google’s key file than its key. Paste only the value of private_key, from BEGIN PRIVATE KEY to END PRIVATE KEY, with the dashes at both ends.", "That isn’t a whole private key. Copy the value of private_key from Google’s key file again, from BEGIN PRIVATE KEY to END PRIVATE KEY, with the dashes at both ends.", "Open it in n8n and press Done, and the platform sets it to sign in with the key on Settings, Systems. Share the sheet with the service account’s email.", "“Read the sheet” signs in with the key on Settings, Systems, not as a person. Share the sheet with the service account’s email." and the lines about each key.
+
+## Read or Read and change, and the live workflows a key touches, 18 Dec 2026 (ADR 0071, #514)
+
+- **What workflows may do.** Signing in to Confluence offers Read, and Read and change. Read is picked at first, or what the sign-in in use may do. A service account has no such choice, since Atlassian fixes its access. The test says what it may do.
+- **Which live workflows it touches.** Changing any system's key first lists the live workflows that use it. No list shows when there are none.
+- **It asks before it pauses any.** When the test finds another account, another address, or a sign-in that may do less, the form names the live workflows that would pause. Nothing is saved until the Admin says yes.
+
+## An Admin removes a system's key, 18 Dec 2026 (ADR 0080, #514)
+
+- **Remove key** is last on each card on Settings, Connections, and only an Admin sees it. It isn't in the chat.
+- **It always asks first.** The question takes the place of the card's buttons. It names every live workflow that uses the system, and says where to end the key at the system itself.
+- **In the app only:** a key from the platform's settings has no Remove button, and the card says why. If another workflow went live meanwhile, the question comes back with the new list.
+
+Where to click: Settings, Connections, then "Remove key" on any card.
+
+New words: "Remove key", "Remove Jira’s key?", "Keep the key", "Remove Jira’s key", "Jira’s key is removed.", "No live workflow pauses.", "The key still works at Jira until someone revokes it there.", "Atlassian still lists our app. The person who signed in as Support bot removes it under Connected apps in their Atlassian account.", "The service account’s credential still works at Atlassian. An Atlassian admin revokes it under Service accounts.", "The platform’s settings give Jira a key too. It is used again once this one is removed.", "Jira’s key is set in the platform’s settings, so it can’t be removed here.", "Confluence’s key was removed after this was pressed. Press Deploy to live again.", "Confluence: its key was removed" and "Any Admin can add, update, fix or remove a system."
+
+## A change is read against the last approved version, 17 Dec 2026 (ADR 0074)
+
+Built: the part of the app's page under the card, with what differs from the version in use and a link to the earlier approval. Built too: the decision card's What changed row starts from the last version an Approver approved, and not from the version in use. Its first line says which version that is, who approved it and when. Then come each edit, what can't be shown, and the versions that went live without an Approver since. Right after it comes each system that moved and each new one, on every kind of request. The Risk row says which risks are new.
+
+- **Risk keeps every line.** New ones come first. An older one says it was there before, and whether its system’s address, account or key, or a step before it, changed. When a record is missing, it says we can’t tell.
+- **The approval covers the whole version,** and a version that deletes or changes access still needs two Approvers.
+- **On the page, one press away:** the whole version, what differs from the version in use, and the earlier approval.
+
+Where to click: under "One decision card", set Asks about to A change or Never approved before.
+
+New words: "What differs from version 6", "Version 6 was in use when this was sent.", "The last version an Approver approved is version 4. Bob and Dan approved it on 3 Nov 2026.", "Open that approval", "Its approval page wasn’t kept.", "Since version 4, approved by Bob and Dan on 3 Nov:", "The new value isn’t shown, because it may hold a secret.", "Versions 5 and 6 went live without an Approver.", "It was in version 4 too.", "2 differences from version 6 are on the page.", "It was in version 4 too, but GitLab’s address changed.", "It was in version 4 too, but a step before it changed.", "It was in version 4 too. We can’t tell if GitLab’s account is the same.", "Version 4’s risk level wasn’t recorded. By today’s rules it is high risk.", "No version of this workflow was approved before, so read all of it.", "The same as version 4, which Bob approved on 3 Nov.", "The risk rules changed since version 4 was approved. It counts as high risk now." and "We can’t compare this with version 4, so read all of it."
+
+New words, once the card was built: "The rest of the address isn’t shown, because it may hold a secret.", "GitLab is new: https://gitlab.codesparks.example as gitlab-admin.", "Jira: was address and account not recorded, now https://acme.atlassian.net as ops@acme.test.", "It was in version 4 too, but the step itself changed.", "It was in version 4 too, but the workflow changed." (for a risk of the whole workflow), "It was in version 4 too, but the order its blocks run in changed." (or another setting of the workflow, such as the error workflow), "We can’t tell if its key is the same." (for a step whose system code can’t name), "Goes back to version 2, as it was. No Approver approved that version." and "Goes back to version 2, as it was. Bob approved that version on 12 Oct."

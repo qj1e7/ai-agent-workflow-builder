@@ -43,7 +43,9 @@ PACKAGE = Path(platform_api.__file__).parent
 CATALOGUE = Path(__file__).parents[3] / "contracts" / "n8n" / "catalogue.json"
 TYPED = "typed-by-hand-" + secrets.token_hex(8)
 
-CREDENTIAL_MAKERS = frozenset({"create_credential", "create_header_credential"})
+CREDENTIAL_MAKERS = frozenset(
+    {"create_credential", "create_header_credential", "replace_lent_token"}
+)
 MAKES_A_CREDENTIAL = {
     "orchestration/mock_setup.py:MockSetups.copy": "a mock key, in the sandbox n8n",
     "orchestration/n8n_credentials.py:_Held.create_credential": "what its callers below ask for, "
@@ -53,12 +55,16 @@ MAKES_A_CREDENTIAL = {
     "platform's n8n",
     "orchestration/n8n_credentials.py:PlatformKeys._put": "an Operator's System key, in the "
     "platform's n8n",
+    "orchestration/n8n_credentials.py:_Held.replace_lent_token": "a lent token in place of the "
+    "one before, in the platform's n8n, for its one caller below",
+    "orchestration/n8n_credentials.py:PlatformKeys._lend": "a key with a lent token alone "
+    "(ADR 0071), in the platform's n8n",
     "orchestration/n8n_credentials.py:PlatformKeys.plant": "the self-test's key, in the "
     "platform's n8n",
 }
-"""Every place that asks an n8n to make a credential, and what it makes where. Only the first
-reaches the sandbox: the simulation gateway, which alone talks to the sandbox n8n, builds
-MockSetups and never PlatformKeys."""
+"""Every place that asks an n8n to make a credential, or to change one in place, and what it makes
+where. Only the first reaches the sandbox: the simulation gateway, which alone talks to the sandbox
+n8n, builds MockSetups and never PlatformKeys."""
 
 
 def credential_refs(document: dict[str, Any]) -> list[str]:

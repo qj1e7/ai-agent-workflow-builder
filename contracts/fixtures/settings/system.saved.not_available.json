@@ -7,6 +7,9 @@
     "from_settings": false,
     "state": "not_tested",
     "state_words": null,
+    "key_ends": null,
+    "key_ends_on": null,
+    "key_ends_soon": false,
     "tested_at": null,
     "added_by": "alice",
     "added_by_name": "Alice",
@@ -19,5 +22,7 @@
     "notes": [],
     "ours_only": false
   },
-  "test": "not_available"
+  "test": "not_available",
+  "moves": null,
+  "yes": null
 }

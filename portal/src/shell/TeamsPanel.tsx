@@ -4,6 +4,7 @@ import { useApproval, useApprovals, useRuns, useTeamsMessages } from '../api/que
 import type { ApprovalView, Me, RunView, TeamsStubMessage } from '../api/types'
 import { APPROVE, canDecideNow, partyOf, useDecision, type Decision } from '../screens/run/decision'
 import { shortTime } from '../screens/run/words'
+import { tourMark } from '../tour/mark'
 import { Button, ButtonLink } from '../ui/Button'
 import { IconX } from '../ui/icons'
 import { motionAllowed } from '../ui/motion'
@@ -15,7 +16,8 @@ import styles from './TeamsPanel.module.css'
 
 export const TEAMS_TITLE = 'Teams, practice copy'
 export const TEAMS_EMPTY_WORDS = 'No messages yet. When a run stops or needs an approval, its message shows here.'
-const TEAMS_NOTE = 'Practice copy. Nothing reaches the real Teams.'
+/** The tour's Teams step says it too. */
+export const TEAMS_NOTE = 'Practice copy. Nothing reaches the real Teams. But Approve and Decline are real.'
 
 export const BADGE_POLL_MS = 30_000
 export const BADGE_MAX_ASKS = 9
@@ -115,7 +117,7 @@ export function TeamsDecide({ approval, decision }: { approval: ApprovalView | u
 
 function DecideHere({ approvalId, me }: { approvalId: string; me: Me }) {
   const approval = useApproval(approvalId).data
-  const decision = useDecision(approval, partyOf(approval, me.id))
+  const decision = useDecision(approval, partyOf(approval, me.id), undefined, 'practice_drawer')
   return <TeamsDecide approval={approval} decision={decision} />
 }
 
@@ -279,7 +281,7 @@ export function TeamsButton({ person, className, labelClassName, countClassName 
 
   return (
     <>
-      <button ref={button} type="button" className={className} aria-label={label} title={label} onClick={() => setOpen(true)}>
+      <button ref={button} type="button" className={className} aria-label={label} title={label} onClick={() => setOpen(true)} {...tourMark('teams')}>
         <ChatIcon size={22} />
         <span className={labelClassName}>Teams</span>
         {badge ? (

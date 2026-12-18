@@ -679,7 +679,7 @@ def planner_fixtures(root: Path) -> dict[str, WireModel]:
                 "confluence",
                 state="not_set_up",
                 problem="Confluence is not connected.",
-                fix="An Admin can add one your company hosts under Settings, Systems.",
+                fix="An Admin can add it under Settings, Systems.",
                 checked_at=None,
                 last_ok_at=None,
             ),

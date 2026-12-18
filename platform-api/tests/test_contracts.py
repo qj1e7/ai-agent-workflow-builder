@@ -46,8 +46,11 @@ from platform_api.builder.redeploys import DeployAgainView
 from platform_api.builder.simulation_views import UseCaseSimulationView
 from platform_api.builder.team_defaults_http import TeamDefaultIn, TeamDefaultsOut
 from platform_api.builder.what_changed import WhatChangedView
+from platform_api.contracts.decision_card_stories import decision_card_fixtures
 from platform_api.contracts.explain_stories import explain_fixtures
+from platform_api.decision_card import DecisionCard
 from platform_api.monitoring.agent_events import AgentEventPost
+from platform_api.monitoring.ai_usage_http import AiUsageOut
 from platform_api.monitoring.events import (
     DeniedReason,
     RunFailedData,
@@ -124,8 +127,10 @@ from platform_api.orchestration.settings_http import (
     ConnectionOut,
     ConnectionsView,
     ModelSettingsView,
+    NobodyAnswersView,
     SaveOut,
 )
+from platform_api.orchestration.sign_in_http import FinishedOut
 from platform_api.orchestration.systems_http import SavedOut as SystemSavedOut
 from platform_api.orchestration.systems_http import (
     SystemFormOut,
@@ -327,6 +332,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/home.alice.declined-test.json": TypeAdapter(HomeOut),
     "builder/home.alice.question.json": TypeAdapter(HomeOut),
     "builder/home.alice.no-answer.json": TypeAdapter(HomeOut),
+    "builder/home.alice.settings-news.json": TypeAdapter(HomeOut),
     "builder/home.alice.live-check.json": TypeAdapter(HomeOut),
     "builder/home.day-one.json": TypeAdapter(HomeOut),
     "internal/step-responses.json": TypeAdapter(list[StepResponseOut]),
@@ -372,7 +378,13 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/save.saved.json": TypeAdapter(SaveOut),
     "settings/save.awaiting_confirmation.json": TypeAdapter(SaveOut),
     "settings/save.too_slow.json": TypeAdapter(SaveOut),
+    "settings/ai-usage.so_far.json": TypeAdapter(AiUsageOut),
+    "settings/ai-usage.no_price.json": TypeAdapter(AiUsageOut),
+    "settings/ai-usage.not_read.json": TypeAdapter(AiUsageOut),
+    "settings/ai-usage.not_counted.json": TypeAdapter(AiUsageOut),
     "settings/approval.always.carol.json": TypeAdapter(ApprovalControlView),
+    "settings/unanswered.alice.json": TypeAdapter(NobodyAnswersView),
+    "settings/unanswered.carol.json": TypeAdapter(NobodyAnswersView),
     "settings/approval.by-risk.alice.json": TypeAdapter(ApprovalControlView),
     "settings/approval.waiting-by-risk.alice.json": TypeAdapter(ApprovalControlView),
     "settings/approval.off.bob.json": TypeAdapter(ApprovalControlView),
@@ -395,10 +407,18 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/system.form.zendesk.json": TypeAdapter(SystemFormOut),
     "settings/system.form.postgres.json": TypeAdapter(SystemFormOut),
     "settings/system.form.confluence.json": TypeAdapter(SystemFormOut),
+    "settings/system.form.jira.json": TypeAdapter(SystemFormOut),
+    "settings/system.form.confluence-signing-in.json": TypeAdapter(SystemFormOut),
+    "settings/sign-in.moves.json": TypeAdapter(FinishedOut),
+    "settings/sign-in.less.json": TypeAdapter(FinishedOut),
+    "settings/system.saved.asks.json": TypeAdapter(SystemSavedOut),
+    "settings/system.form.sheets.json": TypeAdapter(SystemFormOut),
     "settings/system.form.pagerduty.json": TypeAdapter(SystemFormOut),
     "settings/system.in.json": TypeAdapter(SystemIn),
     "settings/system.saved.json": TypeAdapter(SystemSavedOut),
     "settings/system.saved.confluence.json": TypeAdapter(SystemSavedOut),
+    "settings/system.saved.confluence-cloud.json": TypeAdapter(SystemSavedOut),
+    "settings/system.saved.sheets.json": TypeAdapter(SystemSavedOut),
     "settings/system.saved.not_available.json": TypeAdapter(SystemSavedOut),
     "settings/system.not_working.json": TypeAdapter(SystemOut),
     "watchlist/none.json": TypeAdapter(WatchlistOut),
@@ -517,6 +537,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/deploy-approval.ask-above.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.change.bob.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.again.bob.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.since-approved.json": TypeAdapter(DeployApprovalView),
     "builder/workflow-change.json": TypeAdapter(WorkflowChangeOut),
     "builder/workflow-change.unavailable.json": TypeAdapter(WorkflowChangeOut),
     **{
@@ -546,6 +567,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/deploy-approval.you-were-first.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.withdrawn.json": TypeAdapter(DeployApprovalView),
     **{path: TypeAdapter(CodeWording) for path in explain_fixtures()},
+    **{path: TypeAdapter(DecisionCard) for path in decision_card_fixtures()},
 }
 
 

@@ -21,8 +21,7 @@ from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.dispatch import (
     PRACTICE,
-    ApprovalNotice,
-    ApprovalOutcome,
+    CardNotice,
     DispatchFailure,
     Identity,
     MessageRef,
@@ -37,7 +36,7 @@ from platform_api.orchestration.runs import teams_address_renewed
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.teams import (
     TeamsStub,
-    approval_card,
+    decision_message,
     outcome_card,
     webhook_message,
 )
@@ -70,9 +69,9 @@ from platform_api.settings import settings_from_env
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, N8nExecutionId, UserId
 from platform_api.wiring import TELL_NOT_SET_UP, TellReachOf, WithTell, connections_for
 from tests.conftest import PostgresUrls
-from tests.support import ALICE, BOB, CAROL, LOCAL_ENV, SPEC
+from tests.support import ALICE, BOB, CAROL, LOCAL_ENV, SPEC, said_first
 from tests.test_connections import NOTICE as NOTICE_CARD
-from tests.test_connections import FakeJira, FakeModels, FakeSystemGitHub, FakeSystemJira
+from tests.test_connections import OUTCOME, FakeJira, FakeModels, FakeSystemGitHub, FakeSystemJira
 from tests.test_deploy_approvals import ASK, DIGEST, SetUps
 from tests.test_drafted_workflows import HELD
 from tests.test_n8n_calls import JIRA, FakeN8n, FakeSources, FakeWorkflows
@@ -95,17 +94,14 @@ from tests.test_tell_places import AT, _places, _tell_deployed
 
 pytestmark = pytest.mark.anyio
 
-ASKED = f"{SPEC.use_case_name} wants to make 1 change."
-APPROVED = f"{SPEC.use_case_name}: approved by Bob."
+ASKED = f"{SPEC.use_case_name}: approve 1 change"
+APPROVED = f"{ASKED}\nApproved by Bob at 10:14."
 TEST_POST = "A test post from AI Workflow Builder."
-DECIDED = ApprovalOutcome("approved", ("Bob",), "Software watchlist", "https://wab.example/a")
 
 
 def first_line(body: dict[str, Any]) -> str:
-    """The first line of the card a post carries: what a person sees first in Teams."""
-    card = body["attachments"][0]["content"]
-    block = card["body"][0]
-    return "".join(run["text"] for run in block["inlines"]) if "inlines" in block else block["text"]
+    """What a person reads first on the card a post carries."""
+    return said_first(body["attachments"][0]["content"])
 
 
 def cards_at(found: Flow, address: str) -> list[str]:
@@ -339,7 +335,7 @@ async def deploy_lab(p: Posts) -> DeployApprovals:
         TEAM_TIME_ZONE,
         RetryPolicy(delays=(timedelta(seconds=1),)),
     )
-    approvals.serve(SetUps())
+    approvals.serve(SetUps(approvals=approvals))
     p.setup.counts_deploys(approvals.waiting)
     return approvals
 
@@ -559,12 +555,12 @@ class BeforeTheUpgrade:
     async def identity_now(self) -> Identity:
         return identity_of("teams_workflows", self.url)
 
-    async def announce(self, notice: ApprovalNotice) -> MessageRef:
-        await self.client.post(self.url, json=webhook_message(approval_card(notice)))
+    async def announce(self, notice: CardNotice) -> MessageRef:
+        await self.client.post(self.url, json=webhook_message(decision_message(notice)))
         return MessageRef("CODESparks Ops", notice.approval_id, await self.identity_now())
 
-    async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
-        await self.client.post(self.url, json=webhook_message(outcome_card(outcome)))
+    async def update(self, ref: MessageRef, notice: CardNotice) -> None:
+        await self.client.post(self.url, json=webhook_message(outcome_card(notice)))
 
 
 async def test_a_card_posted_before_the_upgrade_still_gets_its_outcome(r: Running):
@@ -615,7 +611,7 @@ async def test_the_upgrade_puts_the_flow_in_use_beside_each_record_once_and_paus
     assert row is not None
     [kept] = row["systems"]
     assert (kept["address"], kept["first"]["mark"]) == (HOST, mark_of(flow(A)).mark)
-    assert await DeployTellRecords(db).would_pause(mark_of(flow(A))) == 0
+    assert await DeployTellRecords(db).would_pause(mark_of(flow(A))) == []
 
 
 async def _w_names_no_flow(postgres: PostgresUrls, pressed: datetime) -> None:
@@ -633,12 +629,14 @@ async def _save_z_pauses_w_by(p: Posts, db: Database, before: str) -> None:
             "UPDATE orchestration.teams_test_posts SET at = at - interval '61 seconds'"
         )
     asked = await p.setup.save("tell", z, ALICE)
-    assert asked == AskFirst("This pauses 1 live workflow until each is deployed again.")
+    assert asked == AskFirst("This pauses uc_w until it is deployed again.")
     saved = await p.setup.save("tell", replace(z, confirm=True), ALICE)
     assert isinstance(saved, Saved) and saved.paused == 1
     [w] = await _places(db, "uc_w")
     assert (w["address"], w["first"]["mark"]) == (TELL_NONE, mark_of(flow(before)).mark)
-    assert await DeployTellRecords(db).would_pause(mark_of(flow(C))) == 1, "the sweep pauses W"
+    assert await DeployTellRecords(db).would_pause(mark_of(flow(C))) == ["uc_w"], (
+        "the sweep pauses W"
+    )
 
 
 async def test_a_flow_the_deploy_set_after_the_upgrade_is_kept_so_a_saved_one_pauses(
@@ -684,14 +682,14 @@ async def test_an_approval_card_posts_as_one_adaptive_card_and_its_channel_is_kn
 ):
     await p.connect("approvals", flow(A), channel="CODESparks Ops")
     ref = await p.approvals.announce(NOTICE_CARD)
-    await p.approvals.update(ref, DECIDED)
+    await p.approvals.update(ref, OUTCOME)
 
     posted = [
         body for url, body in p.flow.posts if url == flow(A) and first_line(body) != TEST_POST
     ]
     assert posted == [
-        webhook_message(approval_card(NOTICE_CARD)),
-        webhook_message(outcome_card(DECIDED)),
+        webhook_message(decision_message(NOTICE_CARD)),
+        webhook_message(outcome_card(OUTCOME)),
     ]
     assert posted[0]["attachments"][0]["contentType"] == "application/vnd.microsoft.card.adaptive"
     assert ref == MessageRef(

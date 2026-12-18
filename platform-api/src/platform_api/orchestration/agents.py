@@ -17,6 +17,7 @@ from pydantic import (
 
 from platform_api.monitoring import AgentEvent, CauseSystem, FailureKind
 from platform_api.orchestration.schedule import AT_PATTERN, Day
+from platform_api.request_cause import OutsideClient
 from platform_api.wire import (
     FoundBy,
     MavenCoordinate,
@@ -583,6 +584,11 @@ class NeedsYouFact(WireModel):
     questions: int = Field(ge=0)
     fixes: int = Field(default=0, ge=0)
     setups: int = Field(default=0, ge=0)
+    # Left out of the payload when none, so a runtime from before them takes the facts while the
+    # two services roll out.
+    unanswered: int = Field(default=0, ge=0, exclude_if=lambda count: count == 0)
+    repositories_moved: int = Field(default=0, ge=0, exclude_if=lambda count: count == 0)
+    live_checks: int = Field(default=0, ge=0, exclude_if=lambda count: count == 0)
     total: int = Field(ge=0)
 
 
@@ -1493,7 +1499,7 @@ class HttpAgentRuntime:
     def __init__(self, base_url: str, api_key: str, client: httpx.AsyncClient | None = None):
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
-        self._client = client or httpx.AsyncClient(
+        self._client = client or OutsideClient(
             timeout=AGENT_TIMEOUT_SECONDS,
             limits=httpx.Limits(
                 max_connections=100,

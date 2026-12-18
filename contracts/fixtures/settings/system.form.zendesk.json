@@ -34,5 +34,10 @@
       "choices": [],
       "shown_when": []
     }
+  ],
+  "ways": [],
+  "used_by": [
+    "Ticket summary",
+    "Weekly support summary"
   ]
 }

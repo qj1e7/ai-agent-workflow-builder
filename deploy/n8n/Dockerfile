@@ -32,4 +32,9 @@ ENV N8N_METRICS=true \
     N8N_METRICS_INCLUDE_API_METHOD_LABEL=true \
     N8N_METRICS_INCLUDE_API_STATUS_CODE_LABEL=true \
     N8N_METRICS_INCLUDE_WORKFLOW_EXECUTION_DURATION=false
+# n8n trusts the company's own certificates on top of the public ones, and does not start when
+# COMPANY_CERTIFICATES can't be used (ADR 0071, section 9).
+COPY deploy/n8n/company-certificates.cjs /opt/wab/company-certificates.cjs
+COPY --chmod=755 deploy/n8n/start.sh /opt/wab/start.sh
+ENTRYPOINT ["tini", "--", "/opt/wab/start.sh"]
 USER node

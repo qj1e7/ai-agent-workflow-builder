@@ -1,0 +1,51 @@
+# Where service alerts go: one Teams channel, for whoever runs the platform, and never the approval
+# requests channel. Grafana posts an Adaptive Card 1.4 (ADR 0073, section 4).
+apiVersion: 1
+
+contactPoints:
+  - name: Service alerts in Teams
+    receivers:
+      - uid: service-alerts-teams
+        type: teams
+        settings:
+          url: $SERVICE_ALERTS_WEBHOOK_URL
+          title: '{{ template "service_alert.title" . }}'
+          message: '{{ template "service_alert.message" . }}'
+  # Old AI traces stay ends after an hour though the traces are still there, so its end says nothing.
+  - name: Old AI traces in Teams
+    receivers:
+      - uid: old-traces-teams
+        type: teams
+        disableResolveMessage: true
+        settings:
+          url: $SERVICE_ALERTS_WEBHOOK_URL
+          title: '{{ template "service_alert.title" . }}'
+          message: '{{ template "service_alert.message" . }}'
+
+# One post for each service when its trouble starts, one when it is over, and a reminder every 12 hours.
+policies:
+  - receiver: Service alerts in Teams
+    group_by: [service]
+    group_wait: 10s
+    group_interval: 5m
+    repeat_interval: 12h
+    routes:
+      - receiver: Old AI traces in Teams
+        matchers:
+          - 'service = Langfuse'
+
+templates:
+  - name: service_alert
+    template: |
+      {{ define "service_alert.title" -}}
+      {{ if .Alerts.Firing }}{{ (index .Alerts.Firing 0).Labels.alertname }}: {{ .GroupLabels.service }}{{ else }}Back to normal: {{ .GroupLabels.service }}{{ end }}
+      {{- end }}
+      {{ define "service_alert.message" -}}
+      {{ range .Alerts.Firing }}{{ .Annotations.summary }}
+
+      What to do: {{ .Annotations.todo }}
+
+      {{ end }}{{ if not .Alerts.Firing }}{{ range .Alerts.Resolved }}{{ .Labels.alertname }} is over.
+
+      {{ end }}{{ end }}
+      {{- end }}

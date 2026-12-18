@@ -1,5 +1,5 @@
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TypedDict
 
@@ -10,6 +10,7 @@ from platform_api.builder.models import TemplateList, UseCaseSchedule, UseCaseVi
 from platform_api.builder.service import use_case_plan
 from platform_api.builder.templates import SOFTWARE_WATCHLIST, WATCHLIST_INSTRUCTION
 from platform_api.builder.views import template_view
+from platform_api.decision_card import GateAnswer
 from platform_api.monitoring.agent_events import (
     AgentAddressee,
     AgentFailedData,
@@ -58,8 +59,8 @@ from platform_api.monitoring.events import (
 from platform_api.monitoring.http import TroubleshootingOut
 from platform_api.monitoring.source_stops import not_found_words
 from platform_api.monitoring.troubleshooter import answers, explain, explain_failure, what_happened
-from platform_api.orchestration.approvals import Refusal, Verdict
-from platform_api.orchestration.dispatch import ApprovalNotice, ApprovalOutcome, AskedStep
+from platform_api.orchestration.approvals import Approved, Declined, Open, Refusal, Verdict
+from platform_api.orchestration.dispatch import AskedStep, CardNotice
 from platform_api.orchestration.http import (
     AnswerView,
     ApprovalActionView,
@@ -87,14 +88,17 @@ from platform_api.orchestration.http import (
 )
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.n8n_calls import (
+    Asked,
     ExecutionFacts,
     FailedExecution,
+    GuardedStep,
     block_failure,
     shown_fields,
 )
 from platform_api.orchestration.questions import QuestionId
-from platform_api.orchestration.runs import Stage, failed_data
-from platform_api.orchestration.teams import approval_card, practice_text, with_outcome
+from platform_api.orchestration.run_decision import RunAsked, run_card
+from platform_api.orchestration.runs import Pending, Stage, failed_data
+from platform_api.orchestration.teams import decision_message, practice_text
 from platform_api.orchestration.write_actions import Json, WriteAction, describe_at, digest
 from platform_api.practice_jira.http import MockJiraTicket, MockJiraTickets
 from platform_api.shared import (
@@ -713,6 +717,27 @@ ANSWERED = QUESTION.model_copy(
 )
 
 
+def watchlist_asked(story: Story) -> RunAsked:
+    """Alice's watchlist run as its decision card says it, while it waits for one Approver."""
+    return RunAsked(
+        name=USE_CASE_NAME,
+        whose="Alice",
+        started_by="Alice",
+        started_at=story.t0,
+        parties=("Alice",),
+        changes=(describe_at(JIRA_ACTION, {"jira": PRACTICE_SITE}).line,),
+        asked=Asked(),
+        not_checked=(),
+        found=SUMMARY,
+        steps=(AskedStep("Team approver"),),
+        answers=(),
+        expires_at=story.t0 + timedelta(days=2),
+        status=Open(0),
+        run=Pending(story.run_id, 1, None, story.t0),
+        zone=TEAM_TIME_ZONE,
+    )
+
+
 def approval_view_for(
     story: Story, viewer: UserId, questions: Sequence[QuestionView] = ()
 ) -> ApprovalView:
@@ -737,50 +762,56 @@ def approval_view_for(
         questions=list(questions),
         guards=[],
         read=[],
+        card=run_card(watchlist_asked(story)),
         expires_at=story.t0 + timedelta(days=2),
     )
 
 
-ACCESS_REVIEW_GUARDS = [
-    GuardedStepView(
+ACCESS_REVIEW_GUARDS = (
+    GuardedStep(
         block="Remove from group",
         words="Could change data in Microsoft Entra",
         system="Microsoft Entra",
         changes=True,
     ),
-    GuardedStepView(block="Tell the team", words="Tells the team", system="Teams", changes=False),
-]
+    GuardedStep(block="Tell the team", words="Tells the team", system="Teams", changes=False),
+)
 """What the access review's Ask 2 Approvers step guards (tests/golden/n8n/access_review.json)."""
 
 
-def _read_item(item: Mapping[str, Json]) -> ReadItemView:
-    """An item as the approval page reads it, through the same code as a real request."""
-    return ReadItemView(fields=[read_field_view(field) for field in shown_fields(item)])
+ACCESS_REVIEW_READ: tuple[Mapping[str, Json], ...] = (
+    {
+        "id": "u-7f3a",
+        "userPrincipalName": "alee@codesparks.example",
+        "displayName": "Ann Lee",
+        "daysSinceSignIn": 112,
+        "memberOf": [
+            {"groupId": "grp-entra-admins", "displayName": "Entra admins", "roles": ["Owner"]},
+            {"groupId": "grp-gitlab-owners", "displayName": "GitLab owners", "roles": []},
+        ],
+    },
+    {
+        "id": "u-91c2",
+        "userPrincipalName": "bko@codesparks.example",
+        "displayName": "Ben Ko",
+        "daysSinceSignIn": 112,
+        "memberOf": [],
+    },
+)
 
 
-ACCESS_REVIEW_READ = [
-    _read_item(
-        {
-            "id": "u-7f3a",
-            "userPrincipalName": "alee@codesparks.example",
-            "displayName": "Ann Lee",
-            "daysSinceSignIn": 112,
-            "memberOf": [
-                {"groupId": "grp-entra-admins", "displayName": "Entra admins", "roles": ["Owner"]},
-                {"groupId": "grp-gitlab-owners", "displayName": "GitLab owners", "roles": []},
-            ],
-        }
-    ),
-    _read_item(
-        {
-            "id": "u-91c2",
-            "userPrincipalName": "bko@codesparks.example",
-            "displayName": "Ben Ko",
-            "daysSinceSignIn": 112,
-            "memberOf": [],
-        }
-    ),
-]
+def access_review_asked(story: Story) -> RunAsked:
+    """Alice's access review once Bob approved it, waiting for a second Approver."""
+    return replace(
+        watchlist_asked(story),
+        name="Quarterly access review",
+        changes=(),
+        asked=Asked(ACCESS_REVIEW_GUARDS, ACCESS_REVIEW_READ),
+        found="",
+        steps=(AskedStep("Team approver"), AskedStep("Second approver")),
+        answers=(GateAnswer("Bob", True, story.t0 + timedelta(seconds=40)),),
+        status=Open(1),
+    )
 
 
 def access_review_view_for(story: Story, viewer: UserId) -> ApprovalView:
@@ -807,8 +838,12 @@ def access_review_view_for(story: Story, viewer: UserId) -> ApprovalView:
                 else None
             ),
             "found": "",
-            "guards": ACCESS_REVIEW_GUARDS,
-            "read": ACCESS_REVIEW_READ,
+            "guards": [GuardedStepView(**asdict(step)) for step in ACCESS_REVIEW_GUARDS],
+            "read": [
+                ReadItemView(fields=[read_field_view(field) for field in shown_fields(item)])
+                for item in ACCESS_REVIEW_READ
+            ],
+            "card": run_card(access_review_asked(story)),
         }
     )
 
@@ -865,39 +900,32 @@ STEP_RESPONSES = [
 PORTAL_URL = "http://localhost:8080"
 """The Portal's address in the local stack, which PUBLIC_BASE_URL names."""
 
-APPROVAL_NOTICE = ApprovalNotice(
-    run_id=SUCCESS.run_id,
-    approval_id=SUCCESS.approval_id,
-    use_case_name=USE_CASE_NAME,
-    actions=(f'create a Jira ticket in MOCK titled "{TICKET_TITLE}"',),
-    link=SUCCESS.approval_link,
-    open_url=f"{PORTAL_URL}{SUCCESS.approval_link}",
-    summary=SUMMARY,
-    lines=(describe_at(JIRA_ACTION, {"jira": PRACTICE_SITE}).line,),
-    digest=DIGEST,
-    steps=(AskedStep("Team approver"),),
-    not_deciding=("Alice",),
-    owner_name="Alice",
-)
 
-
-def teams_messages(tl: Timeline, outcome: ApprovalOutcome | None = None) -> TeamsStubMessages:
-    """The practice Teams copy as the run asks for a yes, and with the outcome once decided."""
+def teams_messages(tl: Timeline, answer: GateAnswer | None = None) -> TeamsStubMessages:
+    """The practice Teams copy as the run asks for a yes, and once Bob answered it."""
     announced = next(e for e in tl.events if e.kind == "approval_announced")
-    card = approval_card(APPROVAL_NOTICE)
-    if outcome is not None:
-        card = with_outcome(card, outcome)
+    asked = replace(watchlist_asked(SUCCESS), kept=True)
+    if answer is not None:
+        status = Approved((BOB,)) if answer.approves else Declined(BOB, 0)
+        asked = replace(asked, answers=(answer,), status=status, found="")
+    notice = CardNotice(
+        approval_id=SUCCESS.approval_id,
+        link=SUCCESS.approval_link,
+        open_url=f"{PORTAL_URL}{SUCCESS.approval_link}",
+        card=run_card(asked),
+        run_id=SUCCESS.run_id,
+    )
     return TeamsStubMessages(
         messages=[
             TeamsStubMessage(
                 id="tm_01JB8",
                 ts=announced.ts,
                 channel=CHANNEL,
-                text=practice_text(APPROVAL_NOTICE),
+                text=practice_text(notice),
                 link=SUCCESS.approval_link,
                 run_id=SUCCESS.run_id,
                 approval_id=SUCCESS.approval_id,
-                card=card,
+                card=decision_message(notice),
             )
         ]
     )
@@ -978,6 +1006,7 @@ def missing_repo_troubleshooting(tl: Timeline) -> TroubleshootingOut:
 
 def fixtures() -> dict[str, WireModel | list[WireModel]]:
     success = success_events()
+    decided = next(e for e in success.events if e.kind == "approval_decided")
     failure = failure_events()
     rejected = rejected_events()
     return {
@@ -1007,17 +1036,11 @@ def fixtures() -> dict[str, WireModel | list[WireModel]]:
         "stubs/dev-users.json": DEV_USERS,
         "stubs/teams-messages.json": teams_messages(success),
         "stubs/teams-messages.decided.json": teams_messages(
-            success, ApprovalOutcome("approved", ("Bob",), USE_CASE_NAME, APPROVAL_NOTICE.open_url)
+            success, GateAnswer("Bob", True, decided.ts)
         ),
         "stubs/teams-messages.declined.json": teams_messages(
             success,
-            ApprovalOutcome(
-                "declined",
-                ("Bob",),
-                USE_CASE_NAME,
-                APPROVAL_NOTICE.open_url,
-                reason=DECLINE_REASON,
-            ),
+            GateAnswer("Bob", False, decided.ts, DECLINE_REASON),
         ),
         "stubs/mock-jira-tickets.json": mock_jira_tickets(success),
         "troubleshooting/failure.json": troubleshooting(failure),

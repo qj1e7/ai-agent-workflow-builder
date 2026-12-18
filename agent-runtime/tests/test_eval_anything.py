@@ -7,6 +7,7 @@ from evals.anything import (
     CATEGORY_TITLES,
     FOLLOWED_NOTHING,
     HOME_FACTS,
+    NEEDS_WORDS,
     AnythingCase,
     result_of,
     words_of,
@@ -32,6 +33,7 @@ from agent_runtime.contract import (
     FreeReplyAnswer,
     ModelProblem,
     NeedsMeAnswer,
+    NeedsYouFact,
     PlannerAnswer,
     PlannerFacts,
     QuestionAnswer,
@@ -644,3 +646,7 @@ def test_the_langgraph_offer_lays_out_a_release_check_while_langgraph_isn_t_watc
     shown = answered.value
     assert isinstance(shown, Answered) and isinstance(shown.answer, SetupCardAnswer), shown
     assert [c.name for c in ANYTHING.score(golden, answered) if not c.passed] == []
+
+
+def test_every_count_under_needs_you_has_words_for_the_judge():
+    assert set(NEEDS_WORDS) == set(NeedsYouFact.model_fields) - {"total"}

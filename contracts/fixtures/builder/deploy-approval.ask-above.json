@@ -3,7 +3,7 @@
   "drafted_id": "dw_01JDRAFTRELEASE",
   "revision": 2,
   "name": "Resolve old incidents",
-  "digest": "e8eef2af71e36436b1f5958fa280c3d0e45c7f8222a40942b55231144bb602b1",
+  "digest": "b2a1e1e64f5c4823655241c11979a81cd26cabbe976f5c425af1837153a27100",
   "approval": {
     "approval_id": "apr_01JDRAFTRELEASE",
     "link": "/deploy-approvals/apr_01JDRAFTRELEASE",
@@ -16,7 +16,8 @@
     "decided_by": null,
     "decided_at": null,
     "reason": null,
-    "posted": "sent"
+    "posted": "sent",
+    "reminded": []
   },
   "made_by": "Carol",
   "report": {
@@ -422,6 +423,8 @@
         "said": "From your words"
       }
     ],
+    "set_for_you": [],
+    "keys_not_checked": [],
     "approval": "It goes live only through Deploy to live.",
     "needs_an_answer": 0
   },
@@ -471,9 +474,243 @@
   "fix": null,
   "change": null,
   "again": null,
+  "compared": null,
   "simulation": null,
   "approvers": null,
   "asks_on_each_run": true,
   "asks_above": 20,
-  "asks_note": "At 20 or fewer, nobody is asked."
+  "asks_note": "At 20 or fewer, nobody is asked.",
+  "card": {
+    "title": [
+      {
+        "text": "Deploy to live: ",
+        "ours": true
+      },
+      {
+        "text": "Resolve old incidents",
+        "ours": false
+      }
+    ],
+    "state": "waiting",
+    "tag": "Waiting for approval",
+    "rows": [
+      {
+        "about": "asked_by",
+        "label": "Asked by",
+        "lines": [
+          [
+            {
+              "text": "Carol",
+              "ours": false
+            },
+            {
+              "text": " asked on Tuesday 17 Nov at 09:03.",
+              "ours": true
+            }
+          ],
+          [
+            {
+              "text": "It is ",
+              "ours": true
+            },
+            {
+              "text": "Carol",
+              "ours": false
+            },
+            {
+              "text": "\u2019s workflow.",
+              "ours": true
+            }
+          ],
+          [
+            {
+              "text": "Carol",
+              "ours": false
+            },
+            {
+              "text": " can\u2019t decide, because it is their own work.",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
+        "about": "happens",
+        "label": "When",
+        "lines": [
+          [
+            {
+              "text": "Every Monday at 9:00",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
+        "about": "happens",
+        "label": "Does",
+        "lines": [
+          [
+            {
+              "text": "Reads nothing and posts nothing.",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
+        "about": "happens",
+        "label": "Changes",
+        "lines": [
+          [
+            {
+              "text": "Could change or send data through ",
+              "ours": true
+            },
+            {
+              "text": "Find old incidents",
+              "ours": false
+            },
+            {
+              "text": ", with no approval on each run. Could change or send data through ",
+              "ours": true
+            },
+            {
+              "text": "Resolve incidents",
+              "ours": false
+            },
+            {
+              "text": ", each after approval above 20 records, and at 20 or fewer nobody is asked. Nothing else.",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
+        "about": "happens",
+        "label": "Systems",
+        "lines": [
+          [
+            {
+              "text": "PagerDuty",
+              "ours": false
+            },
+            {
+              "text": ": ",
+              "ours": true
+            },
+            {
+              "text": "https://api.pagerduty.com",
+              "ours": false
+            },
+            {
+              "text": ", account not recorded.",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
+        "about": "changed",
+        "label": "What changed",
+        "lines": [
+          [
+            {
+              "text": "New workflow.",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
+        "about": "risk",
+        "label": "Risk",
+        "lines": [
+          [
+            {
+              "text": "Its risk level isn\u2019t recorded.",
+              "ours": true
+            }
+          ],
+          [
+            {
+              "text": "Does something the checker can\u2019t describe, in \u201c",
+              "ours": true
+            },
+            {
+              "text": "Find old incidents",
+              "ours": false
+            },
+            {
+              "text": "\u201d. It could change data, and n8n runs it as it is on every run. HTTP Request, Code and every block the checker doesn\u2019t know meet this.",
+              "ours": true
+            }
+          ],
+          [
+            {
+              "text": "Does something the checker can\u2019t describe, in \u201c",
+              "ours": true
+            },
+            {
+              "text": "Resolve incidents",
+              "ours": false
+            },
+            {
+              "text": "\u201d. It could change data, and n8n runs it as it is on every run. HTTP Request, Code and every block the checker doesn\u2019t know meet this.",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
+        "about": "records",
+        "label": "Records",
+        "lines": [
+          [
+            {
+              "text": "A run asks an Approver only above 20 records. ",
+              "ours": true
+            },
+            {
+              "text": "At 20 or fewer, nobody is asked.",
+              "ours": false
+            }
+          ]
+        ]
+      },
+      {
+        "about": "who_decides",
+        "label": "Who decides",
+        "lines": [
+          [
+            {
+              "text": "Nothing goes live until an Approver approves it.",
+              "ours": true
+            }
+          ],
+          [
+            {
+              "text": "Any Approver who is not part of this workflow.",
+              "ours": true
+            }
+          ]
+        ]
+      },
+      {
+        "about": "until",
+        "label": "Until",
+        "lines": [
+          [
+            {
+              "text": "Thursday 19 Nov at 09:03. If nobody answers by then, nothing goes live.",
+              "ours": true
+            }
+          ]
+        ]
+      }
+    ],
+    "ai_summary": null,
+    "stands": [],
+    "late_press": null
+  }
 }

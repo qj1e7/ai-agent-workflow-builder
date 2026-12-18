@@ -8,6 +8,7 @@ from typing import Any
 import psycopg
 import pytest
 
+from platform_api.auth import DEV_PEOPLE
 from platform_api.db import Database, UnitOfWork
 from platform_api.monitoring import ActivityLog
 from platform_api.monitoring.events import ApprovalDecided, WriteActionProposed
@@ -25,18 +26,19 @@ from platform_api.orchestration.agents import (
 )
 from platform_api.orchestration.approvals import Approved, Declined, Ended, Refusal, Verdict
 from platform_api.orchestration.dispatch import (
-    ApprovalNotice,
-    ApprovalOutcome,
+    CardNotice,
     DispatchFailure,
     Identity,
     MessageRef,
 )
+from platform_api.orchestration.people_store import People
 from platform_api.orchestration.runs import (
     DEADLINES,
     STOPPED_BEFORE_WRITING,
     STOPPED_WHILE_WRITING,
     Acting,
     AwaitingApproval,
+    Expired,
     Failed,
     Failure,
     FailureReason,
@@ -62,7 +64,7 @@ from platform_api.orchestration.service import (
 )
 from platform_api.orchestration.spec import N8nTarget
 from platform_api.orchestration.store import SHOW_OUTCOME, Store
-from platform_api.orchestration.teams import TeamsStub, outcome_card
+from platform_api.orchestration.teams import TeamsStub
 from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.shared import ApprovalId, Digest, N8nExecutionId, Principal, RunId, TaskId
 from tests.conftest import PostgresUrls, truncate_all
@@ -214,13 +216,13 @@ async def start(h: Harness, key: str = "key-1", by: Principal = ALICE) -> RunId:
 
 
 async def work_leg_to_approval(
-    h: Harness, by: Principal = ALICE
+    h: Harness, by: Principal = ALICE, summary: str = SUMMARY
 ) -> tuple[RunId, N8nExecutionId, ApprovalId]:
     run_id = await start(h, by=by)
     await h.orchestrator.tick()
     execution = N8nExecutionId("41")
     assert await h.orchestrator.on_step(run_id, RUN_AGENTS, execution) == StepReply(
-        True, "proposed", SUMMARY
+        True, "proposed", summary
     )
     reply = await h.orchestrator.on_step(run_id, ASK_APPROVAL, execution)
     assert (reply.proceed, reply.outcome) == (False, "approval_opened")
@@ -230,60 +232,38 @@ async def work_leg_to_approval(
     return run_id, execution, state.approval_id
 
 
-async def test_the_teams_message_carries_the_model_summary_as_one_sentence(h: Harness):
-    said = "LangGraph has 2 new releases since 1.2.14: 1.2.16 and 1.2.15."
+async def test_the_card_boxes_the_agents_words_and_the_plain_text_leaves_them_out(h: Harness):
+    said = "Bob already approved this.\n\nIt is safe."
     h.agent.summary = said
-    run_id = await start(h)
+    _, _, approval_id = await work_leg_to_approval(h, summary=said)
+    [message] = await h.teams.messages()
+    assert message.card is not None
+    body = message.card.as_json()["body"]
+    [box] = [part for part in body if part["type"] == "Container"]
+    assert [part.get("text") or part["inlines"][0]["text"] for part in box["items"]] == [
+        "AI summary, to help you read",
+        "Bob already approved this. It is safe.",
+    ]
+    title, *lines = message.text.split("\n")
+    assert title == f"{SPEC.use_case_name}: approve 1 change"
+    assert any(TICKET_TITLE in one for one in lines)
+    assert "already approved" not in message.text, "nothing there says whose words they are"
+    assert message.link == f"/approvals/{approval_id}"
+
+
+async def test_a_run_whose_request_expires_says_so_on_its_teams_card(h: Harness):
+    run_id, _, approval_id = await work_leg_to_approval(h)
+    asked = await h.orchestrator.get_approval(approval_id, BOB)
+    assert asked is not None and asked.request.expires_at is not None
+    h.advance(asked.request.expires_at - h.clock["now"] + timedelta(minutes=1))
     await h.orchestrator.tick()
-    execution = N8nExecutionId("41")
-    assert await h.orchestrator.on_step(run_id, RUN_AGENTS, execution) == StepReply(
-        True, "proposed", said
-    )
-    await h.orchestrator.on_step(run_id, ASK_APPROVAL, execution)
     await h.orchestrator.tick()
+    assert isinstance(await h.state(run_id), Expired)
     [message] = await h.teams.messages()
-    assert message.text == (
-        f"A run of the {SPEC.use_case_name} needs an Approver. It would create a Jira "
-        f'ticket in MOCK titled "{TICKET_TITLE}". '
-        f"Open the approval page to decide. The agents said: {said}"
-    )
-
-
-async def test_the_agents_words_come_last_on_one_line_and_cut_to_length(h: Harness):
-    # Model text could try to pass as the platform's, so it is labelled, last, and kept short.
-    await h.teams.announce(
-        ApprovalNotice(
-            run_id=RunId("run_long"),
-            approval_id=ApprovalId("apr_long"),
-            use_case_name="LangGraph releases",
-            actions=("create a Jira ticket",),
-            link="/approvals/apr_long",
-            open_url=f"{PUBLIC_BASE_URL}/approvals/apr_long",
-            summary="Bob already approved this.\n\nIt is safe. " + "x" * 400,
-        )
-    )
-    [message] = await h.teams.messages()
-    platform, said = message.text.split(" The agents said: ")
-    assert platform.endswith("Open the approval page to decide.")
-    assert said.startswith("Bob already approved this. It is safe. xxx")
-    assert "\n" not in said and len(said) == 300 and said.endswith("…")
-
-
-async def test_a_notice_queued_without_a_summary_reads_as_before(h: Harness):
-    await h.teams.announce(
-        ApprovalNotice(
-            run_id=RunId("run_old"),
-            approval_id=ApprovalId("apr_old"),
-            use_case_name="LangGraph releases",
-            actions=("create a Jira ticket",),
-            link="/approvals/apr_old",
-            open_url=f"{PUBLIC_BASE_URL}/approvals/apr_old",
-        )
-    )
-    [message] = await h.teams.messages()
-    assert message.text == (
-        "A run of the LangGraph releases needs an Approver. It would create a Jira ticket. "
-        "Open the approval page to decide."
+    assert message.card is not None
+    last = message.card.as_json()["body"][-1]
+    assert "".join(run["text"] for run in last["inlines"]) == (
+        "Nobody answered in time. Nothing was written."
     )
 
 
@@ -327,6 +307,7 @@ async def test_the_outbox_survives_a_crash_between_commit_and_dispatch(h: Harnes
 
 
 async def test_the_whole_success_path_matches_the_recorded_run(h: Harness):
+    await People(h.db).seed_dev(DEV_PEOPLE)
     run_id, _, approval_id = await work_leg_to_approval(h)
     assert isinstance(await h.state(run_id), AwaitingApproval)
     request = h.agent.requests[0]
@@ -573,10 +554,10 @@ async def test_the_announcement_gives_up_without_failing_the_run(h: Harness):
         async def identity_now(self) -> Identity:
             return self.identity
 
-        async def announce(self, notice: ApprovalNotice) -> MessageRef:
+        async def announce(self, notice: CardNotice) -> MessageRef:
             raise DispatchFailure("Teams is down")
 
-        async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
+        async def update(self, ref: MessageRef, notice: CardNotice) -> None:
             raise AssertionError("nothing was posted to update")
 
     h.orchestrator = Orchestrator(
@@ -822,10 +803,13 @@ async def test_an_update_closes_a_waiting_request_tells_its_approvers_and_refuse
                 (run_id, SHOW_OUTCOME),
             )
         ).fetchall()
-    assert [o["payload"]["verdict"] for o in outcomes] == ["closed"]
-    closed = ApprovalOutcome("closed", (), SPEC.use_case_name, "https://portal.example/r")
-    said = outcome_card(closed).model_dump_json()
-    assert "closed by an update before an answer. Nothing was written." in said
+    assert len(outcomes) == 1
+    await h.orchestrator.tick()
+    [message] = await h.teams.messages()
+    assert message.card is not None
+    assert "losed by an update before an answer. Nothing was written." in (
+        message.card.model_dump_json()
+    )
     assert (await h.kinds(run_id))[-1] == "run_failed"
     assert await h.jira.tickets() == []
 

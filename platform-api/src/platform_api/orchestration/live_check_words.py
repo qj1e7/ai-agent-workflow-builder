@@ -20,11 +20,27 @@ KEY_REFUSED: Final = "{system} refused the key. An Admin checks it on Settings, 
 _ADDRESS_REFUSED: Final = "The platform can’t use {system}’s address"
 _SEE_HOW: Final = "An Admin presses Check now on Settings, Systems to see how to fix it."
 NO_ANSWER: Final = "{system} didn’t answer, so nothing ran."
+READ_ONLY_SIGN_IN: Final = (
+    "{system} can only be read with this sign-in. An Admin can give it more access on Settings, "
+    "Systems."
+)
+LACKS_ACCESS: Final = (
+    "The workflow needs {access} at Atlassian, which {system}’s sign-in doesn’t have. An Admin "
+    "connects a service account that has it on Settings, Systems."
+)
+"""For a change that needs more than adding and editing pages, which is all the platform asks for
+when a person signs in (ADR 0071, section 6)."""
+SIGN_IN_WORKS: Final = (
+    "{system} refused the key, but the sign-in works now. If it happens again, an Admin checks it "
+    "on Settings, Systems."
+)
+CANT_TELL_WHY: Final = "{system} refused the key. The platform couldn’t find out why."
+"""A run whose step was refused halfway (ADR 0071, section 7): KEY_REFUSED when the sign-in is
+over, or one of these."""
 CONFLUENCE_KEY_REFUSED: Final = (
     "Confluence refused the key. Ask whoever set up the platform to check it."
 )
-"""Confluence's key comes from the platform's settings, not Settings, Systems, so the line says
-who can check it."""
+"""For a Confluence the platform's settings name, which no Admin can fix on Settings, Systems."""
 
 NEEDS: Final = "Jira project {project} now needs {fields} on new tickets."
 NO_LONGER_TAKES: Final = "Jira project {project} no longer takes {fields} on new tickets."
@@ -42,6 +58,9 @@ OTHER_JIRA_CHANGE: Final = (
 OTHER_CONFLUENCE_CHANGE: Final = (
     "Not checked. Only a page update or a new page is checked, and “{block}” makes another "
     "change in Confluence."
+)
+MAY_CHANGE_CONFLUENCE: Final = (
+    "Not checked. “{block}” calls Confluence itself, and may change something there."
 )
 OTHER_SYSTEM: Final = (
     "Not checked. Only Jira and Confluence are checked, and “{block}” may write to {system}."
@@ -151,7 +170,7 @@ def yes_not_taken(result: str, said: str, system: str | None) -> str:
         case "key_refused" if said == address_refused(system):
             not_taken = YES_NOT_TAKEN.format(what=_ADDRESS_REFUSED.format(system=system))
             return f"{not_taken} {_SEE_HOW}"
-        case "key_refused" if system == "Confluence":
+        case "key_refused" if said == CONFLUENCE_KEY_REFUSED:
             return YES_CONFLUENCE_KEY_REFUSED
         case "key_refused":
             return YES_KEY_REFUSED.format(system=system)

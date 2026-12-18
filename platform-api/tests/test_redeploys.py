@@ -2,6 +2,7 @@
 it uses has another address or account goes live again as the same version, recorded with the
 places held today, with an Approver's yes while the switch is on."""
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -25,6 +26,7 @@ from tests.support import (
     BOB,
     PRESSES_AT_ONCE,
     RESENT,
+    card_lines,
     deploy_requests,
     deploys_of,
     pressed_at_once,
@@ -82,6 +84,26 @@ async def test_it_goes_live_again_as_the_same_version_with_todays_places(
     assert (view["state"], view["changed_outside"]) == ("on", [])
     assert await sweep_of(v.builder.sweep).sweep() == []
     assert v.n8n.workflows[workflow_id]["activeVersionId"] == live_before
+
+
+async def test_a_removed_key_pauses_at_the_same_place_and_it_goes_live_again(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """ADR 0080: the key was added again at the same address and account before the sweep looked."""
+    v, held = moving
+    use_case_id, workflow_id = await made(v.own, on=True)
+    held["Jira"] = replace(held["Jira"], removals=1)
+    gone = "Jira’s key was removed."
+    assert await sweep_of(v.builder.sweep).sweep() == [Drifted(use_case_id, (gone,))]
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
+
+    [moved] = (await again(v, use_case_id)).json()["moved"]
+    assert (moved["key_removed"], moved["less_access"]) == (True, False)
+    await v.own.planner.approval_off()
+    assert (await again(v, use_case_id, method="POST")).status_code == 200
+    await v.own.planner.work()
+    assert (await v.view(use_case_id))["state"] == "on"
+    assert await sweep_of(v.builder.sweep).sweep() == []
 
 
 async def test_after_a_put_back_it_goes_live_again_and_never_reads_as_changed_in_n8n(
@@ -161,6 +183,16 @@ async def test_with_approval_on_an_author_of_the_version_never_approves_it(
     moved = page.json()["again"]["moved"]
     assert [(m["system"], m["address"]) for m in moved] == [("Jira", ELSEWHERE)]
     assert page.json()["approvers"] == 1, "W12a: who approves each run shows on this page too"
+    never, moved_to, *rest = card_lines(page.json(), "changed")
+    assert never == "No version of this workflow was approved before, so read all of it."
+    assert moved_to.endswith(f", now {ELSEWHERE} as {held['Jira'].account}.")
+    assert rest == ["Version 1 went live without an Approver."]
+    assert page.json()["compared"] == {
+        "in_use": 1,
+        "changes": ["The workflow itself didn’t change."],
+        "last_approved": "No version of this workflow was approved before, so read all of it.",
+        "last_approval_id": None,
+    }
     alice = await v.own.planner.approve(approval_id, user="alice")
     assert alice.status_code == 403, alice.text
     assert (await v.view(use_case_id))["state"] == "changed_outside"

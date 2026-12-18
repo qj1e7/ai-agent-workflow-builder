@@ -51,6 +51,7 @@ from platform_api.builder.deploys import (
     Systems,
     counted,
     deploying_again,
+    key_removed,
     moved_places,
 )
 from platform_api.builder.lifecycle import (
@@ -79,7 +80,7 @@ from platform_api.orchestration import (
     check_platform,
     grade,
 )
-from platform_api.shared import UseCaseId
+from platform_api.shared import UseCaseId, shortened
 
 log = logging.getLogger(__name__)
 
@@ -247,6 +248,22 @@ TELL_MOVED: Final = "Teams posts go through another flow now."
 """A Tell's place moved: a different Tell flow is connected (ADR 0063, section 5)."""
 
 
+def moved_words(described: Described | None, held: Mapping[str, SystemPlace]) -> str | None:
+    """What changed about the systems a deploy record names, or None when nothing did. The system
+    of a sign-in that only lost access is still where it was (ADR 0071, section 7). One whose key
+    was removed says that, wherever it is now (ADR 0080)."""
+    found = moved_places(described, held)
+    removed = [was.system for was, now in found if key_removed(was, now)]
+    moved = [(was, now) for was, now in found if not key_removed(was, now)]
+    less = [was.system for was, now in moved if was == now]
+    names = [was.system for was, now in moved if was != now]
+    said = [
+        *(KEY_REMOVED.format(system=system) for system in removed),
+        *(LESS_ACCESS.format(system=system) for system in less),
+    ]
+    return " ".join([*([what_moved(names)] if names else ()), *said]) or None
+
+
 def what_moved(names: Sequence[str]) -> str:
     others = [name for name in names if name not in TELL_SYSTEMS]
     if len(others) < len(names):
@@ -262,6 +279,12 @@ def _what_moved(names: Sequence[str]) -> str:
         closing = "," if "," in names[0] else ""
         return f"The address or account of {names[0]}{closing} changed."
     return f"The address or account of {', '.join(names[:-1])} and {names[-1]} changed."
+
+
+KEY_REMOVED: Final = "{system}’s key was removed."
+LESS_ACCESS: Final = "{system}’s sign-in can do less now than this workflow needs."
+LOGGED: Final = 1000
+"""The most characters of what changed that the log line holds. The workflow's mark keeps it all."""
 
 
 def what_changed(approved: Mapping[str, Any], running: Mapping[str, Any]) -> tuple[str, ...]:
@@ -306,6 +329,9 @@ class VersionsSweep:
         self._last: dict[str | None, datetime] = {}
         """When each workflow, or all of them as None, was last looked at."""
         self._settle: Callable[[], Awaitable[None]] | None = None
+        self.looked_at_all = False
+        """Whether a look at every workflow has finished since platform-api started. Until then a
+        version may still carry an older release's grade, so the start isn't finished."""
 
     def settles_with(self, settle: Callable[[], Awaitable[None]]) -> None:
         """What each look does first: the Tell setup keeps the first flow beside each record
@@ -343,6 +369,7 @@ class VersionsSweep:
         found = await self._each(use_case_id)
         if use_case_id is None:
             await self._strangers_off()
+            self.looked_at_all = True
         return found
 
     async def _strangers_off(self) -> None:
@@ -470,8 +497,8 @@ class VersionsSweep:
             and not await deploying_again(uow.conn, use_case_id)
         ):
             record = await counted(uow.conn, use_case_id, row["digest"])
-            if names := moved_systems(None if record is None else record.described, held):
-                return await self._systems_off(uow, row, names)
+            if words := moved_words(None if record is None else record.described, held):
+                return await self._systems_off(uow, row, words)
         return await _graded_again(uow, row, error_workflow, self._zone, known, mark)
 
     async def _first_digest(
@@ -555,21 +582,21 @@ class VersionsSweep:
         log.warning(
             "%s was changed in n8n outside the platform, so it was turned off: %s",
             use_case_id,
-            " ".join(changes),
+            shortened(" ".join(changes), LOGGED),
         )
         return Drifted(use_case_id, changes)
 
     async def _systems_off(
-        self, uow: UnitOfWork, row: Mapping[str, Any], names: Sequence[str]
+        self, uow: UnitOfWork, row: Mapping[str, Any], words: str
     ) -> Drifted | None:
-        """A system the deployed version uses has another address or account now, so the version
-        is no longer deployed: its runs stop at their first call, and the workflow goes off with
-        why, as one changed outside does. Resume and Pause change nothing then. A paused one
-        keeps its pause for when it goes live again (ADR 0061, section 4). It keeps what moved
-        and no step, as the way back may change while it is off: Deploy to live again's answer
-        names it (DG9)."""
+        """A system the deployed version uses has another address or account now, can do less, or
+        had its key removed,
+        so the version is no longer deployed: its runs stop at their first call, and the workflow
+        goes off with why, as one changed outside does. Resume and Pause change nothing then. A
+        paused one keeps its pause for when it goes live again (ADR 0061, section 4). It keeps
+        what moved and no step, as the way back may change while it is off: Deploy to live again's
+        answer names it (DG9)."""
         use_case_id = row["use_case_id"]
-        words = what_moved(names)
         state = changed_outside(lifecycle_of(row), uow.now, (words,))
         if not isinstance(state, ChangedOutside):
             return None

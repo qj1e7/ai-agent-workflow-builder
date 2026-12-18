@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import http from 'node:http'
 import { after, before, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import {
   ask, bearer, docker, madeUpKey, onlyListed, pause, refused, samples, start,
 } from '../../scripts/lib/metrics-page.mjs'
@@ -91,15 +92,21 @@ describe('with a key', () => {
     assert.equal(answer.status, 200)
     return answer.text
   }
-  // What these requests added to the page.
-  const added = async (requests) => {
-    const earlier = counted(await read())
-    await requests()
-    return Object.fromEntries(
-      Object.entries(counted(await read()))
+  const since = (earlier, page) =>
+    Object.fromEntries(
+      Object.entries(counted(page))
         .map(([labels, count]) => [labels, count - (earlier[labels] ?? 0)])
         .filter(([, more]) => more > 0),
     )
+  // nginx counts a request as it logs it, after its answer has gone out, so another worker can show the page before the
+  // count is in. So this waits for the count it expects, then long enough to see one too many.
+  const adds = async (expected, requests) => {
+    const earlier = counted(await read())
+    await requests()
+    const deadline = Date.now() + 10_000
+    while (!isDeepStrictEqual(since(earlier, await read()), expected) && Date.now() < deadline) await pause(50)
+    await pause(200)
+    assert.deepEqual(since(earlier, await read()), expected)
   }
   const apiSeconds = async () =>
     samples(await read())
@@ -122,75 +129,71 @@ describe('with a key', () => {
   }
 
   test('the public port shows no metric, even with the key', async () => {
-    for (const path of ['/metrics', '/api/metrics', '/assets/metrics']) {
-      const answer = await ask(nginx.port, path, { headers: { ...bearer(key), ...WORKING } })
-      assert.doesNotMatch(answer.text, /wab_/)
-    }
+    await adds({ 'GET page 2xx ours': 1, 'GET api 2xx outside': 1, 'GET asset 4xx ours': 1 }, async () => {
+      for (const path of ['/metrics', '/api/metrics', '/assets/metrics']) {
+        const answer = await ask(nginx.port, path, { headers: { ...bearer(key), ...WORKING } })
+        assert.doesNotMatch(answer.text, /wab_/)
+      }
+    })
   })
 
   test('each request counts once, by method, route, status and cause, whichever worker answers', async () => {
-    const more = await added(async () => {
+    await adds({
+      'GET page 2xx ours': 41,
+      'GET asset 4xx ours': 1,
+      'POST api 2xx outside': 1,
+      'GET api 4xx outside': 1,
+    }, async () => {
       for (let i = 0; i < 40; i++) await ask(nginx.port, '/workflows/some-workflow')
       await ask(nginx.port, '/config.json')
       await ask(nginx.port, '/assets/gone.js')
       await ask(nginx.port, '/api/v1/runs?status=201', { method: 'POST', headers: WORKING })
       await ask(nginx.port, '/api/v1/runs?status=404', { headers: WORKING })
     })
-    assert.deepEqual(more, {
-      'GET page 2xx ours': 41,
-      'GET asset 4xx ours': 1,
-      'POST api 2xx outside': 1,
-      'GET api 4xx outside': 1,
-    })
   })
 
   test('health checks and readings of the page count nowhere', async () => {
-    const more = await added(async () => {
+    await adds({}, async () => {
       await ask(nginx.port, '/healthz')
       await ask(nginx.metrics, '/metrics')
     })
-    assert.deepEqual(more, {})
   })
 
   test('a 5xx it passes on, and a platform-api that does not answer, are outside', async () => {
-    const more = await added(async () => {
+    await adds({ 'GET api 5xx outside': 5 }, async () => {
       for (const status of [500, 502, 503]) {
         assert.equal((await ask(nginx.port, `/api/v1/me?status=${status}`, { headers: WORKING })).status, status)
       }
       assert.equal((await ask(nginx.port, '/api/v1/me', { headers: CLOSED })).status, 502)
       assert.equal((await ask(nginx.port, '/api/v1/me', { headers: MISSING })).status, 502)
     })
-    assert.deepEqual(more, { 'GET api 5xx outside': 5 })
   })
 
   test("nginx's own failure under /api/ is ours", async () => {
     docker('exec', '--user', '0', nginx.id, 'chmod', '0', '/tmp/client_temp')
-    const more = await added(async () => {
+    await adds({ 'POST api 5xx ours': 1 }, async () => {
       const large = { method: 'POST', headers: WORKING, body: Buffer.alloc(100_000) }
       assert.equal((await ask(nginx.port, '/api/v1/use-cases', large)).status, 500)
     })
-    assert.deepEqual(more, { 'POST api 5xx ours': 1 })
   })
 
   test("platform-api's time, a live stream's included, is not the Portal's own", async () => {
     const earlier = await apiSeconds()
-    const more = await added(async () => {
+    await adds({ 'GET api 2xx outside': 2 }, async () => {
       await ask(nginx.port, '/api/v1/slow?wait=700', { headers: WORKING })
       assert.equal(await watch(nginx.port, '/api/v1/activity?stream=60000', WORKING, 700), 'data: started\n\n')
       await pause(200)
     })
-    assert.deepEqual(more, { 'GET api 2xx outside': 2 })
     assert.ok((await apiSeconds()) - earlier < 0.2)
   })
 
   test('nothing anyone typed shows, only the labels on the list', async () => {
     const typed = 'alice%40example.com%22%7D%20fake_metric%201'
-    const more = await added(async () => {
+    await adds({ 'GET page 2xx ours': 1, 'GET api 2xx outside': 1, 'other asset 4xx ours': 1 }, async () => {
       await ask(nginx.port, `/workflows/${typed}`)
       await ask(nginx.port, `/api/v1/people/${typed}`, { headers: WORKING })
       await ask(nginx.port, `/assets/${typed}`, { method: 'PROPFIND' })
     })
-    assert.deepEqual(more, { 'GET page 2xx ours': 1, 'GET api 2xx outside': 1, 'other asset 4xx ours': 1 })
 
     const page = await read()
     assert.doesNotMatch(page, /alice|fake_metric|workflows|people/)

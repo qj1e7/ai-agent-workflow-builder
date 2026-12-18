@@ -17,9 +17,13 @@ Turn off stay instant (decision 5). The client itself, and the modules that reac
 sandbox n8n through the simulation gateway, are left out too."""
 
 import ast
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Final, Literal
 
+import pytest
+
+from tests.http_client_support import http_uses, platform_sources
 from tests.mentions import ROOT, Mention, Parsed, hidden_wrappers, mentions, modules
 
 WRITES: Final = frozenset(
@@ -43,6 +47,7 @@ WRITES: Final = frozenset(
         "run_by_hand",
         "create_credential",
         "create_header_credential",
+        "replace_lent_token",
         "invite",
     }
 )
@@ -57,6 +62,7 @@ READS: Final = frozenset(
         "credential_types",
         "credentials",
         "credentials_named",
+        "data",
         "draft",
         "ended",
         "ended_well",
@@ -152,10 +158,14 @@ NOT_N8N: Final[dict[tuple[str, str], str]] = {
     "forwarder, to the sandbox n8n only",
     ("n8n_catalogue.py", "stdout"): "the console",
     ("builder/team_defaults_http.py", "defaults"): "the team's defaults in PostgreSQL (DG14)",
+    ("orchestration/sign_in_http.py", "attempts"): "the sign-in attempts, whose lent token is "
+    "written by n8n_credentials.py, scanned",
 }
 """Objects that reach no n8n, by module and the last name of the receiver, with why."""
 VALUES: Final[dict[tuple[str, str], str]] = {
     # What a version changed.
+    ("builder/deploy_decision.py", "facts"): "change",
+    ("contracts/decision_card_stories.py", "facts"): "change",
     ("builder/drafted_workflows.py", "shown"): "change",
     ("builder/drafted_workflows.py", "version"): "change",
     ("builder/fixes.py", "ready"): "change",
@@ -316,6 +326,19 @@ PATHS: Final[dict[tuple[str, str, str], Entry]] = {
     ("orchestration/n8n_credentials.py", "PlatformKeys._make", "held.create_credential"): (
         entry("exempt", "none")
     ),
+    # The one change of a key in place, of a key that holds only a lent token (ADR 0071). It moves
+    # no version, address or account.
+    (
+        "orchestration/n8n_credentials.py",
+        "_Held.replace_lent_token",
+        "self._api.replace_lent_token",
+    ): (entry("exempt", "none")),
+    ("orchestration/n8n_credentials.py", "PlatformKeys._lend", "held.replace_lent_token"): (
+        entry("exempt", "none")
+    ),
+    ("orchestration/n8n_credentials.py", "PlatformKeys._lend", "held.create_credential"): (
+        entry("exempt", "none")
+    ),
     # A System key, and no version (DG9). An Operator's key is tried under an id of its own, then
     # made with the system's fixed id. A changed address or account pauses the workflows that use
     # it (builder/sweep.py) and stops their runs at the first call.
@@ -338,11 +361,6 @@ N8N_CLIENTS: Final = frozenset({"N8nApi", "N8nClient", "N8nWorkflows"})
 BUILDS_N8N_CLIENTS: Final = frozenset(
     {"wiring.py", "bootstrap.py", "orchestration/simulation_gateway.py"}
 )
-HTTPX_CLIENTS: Final = frozenset({"AsyncClient", "Client", "AsyncHTTPTransport", "HTTPTransport"})
-HTTPX_CALLS: Final = frozenset(
-    {"get", "post", "put", "patch", "delete", "head", "options", "request", "stream"}
-)
-"""httpx's own functions, each of which builds a client for one call."""
 HTTP_CLIENTS: Final[dict[str, str]] = {
     "oidc.py": "the identity provider",
     "orchestration/n8n.py": "n8n, inside the n8n clients, which only BUILDS_N8N_CLIENTS build",
@@ -350,8 +368,8 @@ HTTP_CLIENTS: Final[dict[str, str]] = {
     "orchestration/simulated_calls.py": "mock GitHub, in the sandbox stack",
     "orchestration/agents.py": "the agent runtime",
     "orchestration/simulation_driver.py": "the simulation gateway",
-    "orchestration/platform_addresses.py": "an outside system's address, vetted on each call, and "
-    "none of the platform's own",
+    "monitoring/langfuse_calls.py": "Langfuse, at the address in the settings",
+    "monitoring/langfuse_traces.py": "Langfuse, at the address in the settings",
     "monitoring/traces.py": "Langfuse",
 }
 """Each module outside BUILDS_N8N_CLIENTS that builds a raw HTTP client, and what it reaches. None
@@ -511,33 +529,47 @@ def builds_n8n_clients(code: list[Parsed]) -> set[str]:
     return {m.module for parsed in code for m in mentions(parsed, N8N_CLIENTS, N8N_CLIENTS)}
 
 
-def builds_http_clients(code: list[Parsed]) -> set[str]:
-    renamed = {
-        module
-        for module, tree in code
-        for node in ast.walk(tree)
-        if (isinstance(node, ast.ImportFrom) and node.module == "httpx")
-        or (
-            isinstance(node, ast.Import)
-            and any(alias.name == "httpx" and alias.asname for alias in node.names)
-        )
-    }
-    return renamed | {
-        m.module
-        for parsed in code
-        for m in mentions(parsed, HTTPX_CLIENTS | HTTPX_CALLS, HTTPX_CLIENTS)
-        if m.name in HTTPX_CLIENTS or m.receiver == "httpx"
-    }
-
-
 def test_the_n8n_clients_are_built_only_where_the_platform_is_wired():
     code = list(modules())
     assert builds_n8n_clients(code) <= BUILDS_N8N_CLIENTS, (
         "an n8n client built elsewhere: build it in wiring.py"
     )
-    assert builds_http_clients(code) - BUILDS_N8N_CLIENTS == HTTP_CLIENTS.keys(), (
+    assert _with_a_client(platform_sources()) - BUILDS_N8N_CLIENTS == HTTP_CLIENTS.keys(), (
         "a raw HTTP client built elsewhere: say what it reaches in HTTP_CLIENTS, and never n8n"
     )
+
+
+def _with_a_client(sources: Mapping[str, str]) -> set[str]:
+    """The modules that build an HTTP client or pass its class on. One that only makes a class from
+    it builds nothing yet: the new class counts wherever it is used."""
+    return {
+        use.module for use in http_uses(sources) if use.through != "no client" and not use.defines
+    }
+
+
+QUIET = "from platform_api.request_cause import OutsideClient\nclass Quiet(OutsideClient): ...\n"
+
+
+@pytest.mark.parametrize(
+    "sources",
+    [
+        {"new.py": "import httpx\nhttpx.AsyncClient()"},
+        {"new.py": "import httpx\nhttpx.Client()"},
+        {"new.py": "from elsewhere import Client\nClient()"},
+        {"new.py": "from platform_api.request_cause import OutsideClient\nOutsideClient()"},
+        {"new.py": "from platform_api import request_cause\nrequest_cause.OutsideClient()"},
+        {"new.py": "import httpx as hx\nhx.AsyncClient()"},
+        {"new.py": "from httpx import AsyncClient as Http\nHttp()"},
+        {"new.py": "from platform_api.request_cause import OutsideClient as Http\nHttp()"},
+        {"new.py": "from platform_api.wiring import Http\nHttp()", "wiring.py": "Http = Client"},
+        {"new.py": QUIET + "Quiet()"},
+        {"new.py": "from platform_api import wiring\nwiring.Quiet()", "wiring.py": QUIET},
+        {"new.py": "import httpx\nkeep(httpx.AsyncClient)"},
+        {"new.py": "def route(http: Annotated[object, Depends(OutsideClient)]): ..."},
+    ],
+)
+def test_a_client_is_seen_in_any_form(sources: dict[str, str]):
+    assert "new.py" in _with_a_client(sources)
 
 
 def _called_name(node: ast.Call) -> str | None:
@@ -575,6 +607,77 @@ def test_the_drift_check_never_keeps_a_change_made_in_n8n_as_a_version():
         "self._n8n.platform_project",
         "self._n8n.workflows_in",
     }, "the sweep only reads n8n and turns workflows off"
+
+
+def test_one_method_of_the_n8n_client_changes_a_key_in_place():
+    """The scan above finds a write by its method's name and reads past the client, so a second way
+    to change a key in place would pass it. Only a key that holds a lent token may have one (ADR
+    0071), so the client has the one method, whatever another is called."""
+    source = (ROOT / "orchestration/n8n.py").read_text()
+    assert _in_place(source) == {"N8nApi.replace_lent_token"}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'await self._public("PATCH", f"/credentials/{key}", body)',
+        'await self._http.patch(f"/api/v1/credentials/{key}", json=body)',
+        'await self._rest("patch", path, body)',
+        'await self._public("PUT", f"/credentials/{key}", body)',
+        'await self._public(method, f"/credentials/{key}", body)',
+        'await self._public(json=body, path=f"/credentials/{key}", method="PUT")',
+        'm = "PATCH"; await self._public(m, path, body)',
+        'await self._send(self._http, "PATCH", path, body)',
+        'await self._send(self._http, m, f"/credentials/{key}", body)',
+        'path = f"/credentials/{key}"; await self._public("PUT", path, body)',
+        "await self._public(HTTPMethod.PATCH, path, body)",
+        "send = self._http.patch; await send(path, json=body)",
+    ],
+)
+def test_another_way_to_change_a_key_in_place_is_found_under_any_name(line: str):
+    source = f"class N8nApi:\n    async def tidy(self, key, body):\n        {line}\n"
+    assert _in_place(source) == {"N8nApi.tidy"}
+
+
+def _in_place(source: str) -> set[str]:
+    """Each function that names PATCH at all, or names a credential's address and either PUT or a
+    method that isn't written out. A variable for the method or the address hides neither."""
+    found: set[str] = set()
+
+    def look(node: ast.AST, within: tuple[str, ...]) -> None:
+        if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            within = (*within, node.name)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _changes_a_key(node):
+            found.add(".".join(within))
+        if "patch" in _methods_named([node]):
+            found.add(".".join(within))
+        for child in ast.iter_child_nodes(node):
+            look(child, within)
+
+    look(ast.parse(source), ())
+    return found
+
+
+def _changes_a_key(function: ast.AST) -> bool:
+    nodes = list(ast.walk(function))
+    texts = [n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+    if not any("/credentials" in text for text in texts):
+        return False
+    sent = [n for n in nodes if isinstance(n, ast.Call) and _called_name(n) in SENDERS]
+    return "put" in _methods_named(nodes) or any(not _methods_named(ast.walk(n)) for n in sent)
+
+
+SENDERS: Final = frozenset({"_public", "_rest", "_send", "request"})
+
+
+def _methods_named(nodes: Iterable[ast.AST]) -> set[str]:
+    """The HTTP methods written there, as text ("PATCH") or as a name (`http.patch`)."""
+    words = {
+        str(node.value if isinstance(node, ast.Constant) else node.attr).lower()
+        for node in nodes
+        if isinstance(node, ast.Constant | ast.Attribute)
+    }
+    return words & {"get", "post", "delete", "put", "patch"}
 
 
 def _nodes[T: ast.AST](kind: type[T]) -> list[tuple[str, T]]:

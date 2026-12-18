@@ -225,10 +225,13 @@
             "agent_message": "#/components/schemas/AgentMessage",
             "agent_step_finished": "#/components/schemas/AgentStepFinished",
             "agent_step_started": "#/components/schemas/AgentStepStarted",
+            "approval_admins_told": "#/components/schemas/ApprovalAdminsTold",
             "approval_announce_failed": "#/components/schemas/ApprovalAnnounceFailed",
             "approval_announced": "#/components/schemas/ApprovalAnnounced",
             "approval_decided": "#/components/schemas/ApprovalDecided",
             "approval_outcome_not_posted": "#/components/schemas/ApprovalOutcomeNotPosted",
+            "approval_reminded": "#/components/schemas/ApprovalReminded",
+            "approval_reminder_failed": "#/components/schemas/ApprovalReminderFailed",
             "approval_requested": "#/components/schemas/ApprovalRequested",
             "execution_linked": "#/components/schemas/ExecutionLinked",
             "execution_resumed": "#/components/schemas/ExecutionResumed",
@@ -309,6 +312,15 @@
           },
           {
             "$ref": "#/components/schemas/ApprovalDecided"
+          },
+          {
+            "$ref": "#/components/schemas/ApprovalReminded"
+          },
+          {
+            "$ref": "#/components/schemas/ApprovalAdminsTold"
+          },
+          {
+            "$ref": "#/components/schemas/ApprovalReminderFailed"
           },
           {
             "$ref": "#/components/schemas/ApprovalOutcomeNotPosted"
@@ -1510,6 +1522,189 @@
         "title": "AgentStepStartedEvent",
         "type": "object"
       },
+      "AiSummary": {
+        "additionalProperties": false,
+        "description": "What the agents wrote. Help for the reader and never the check: nothing is said only\nhere, no rule reads it and the digest never covers it (ADR 0075, section 2).",
+        "properties": {
+          "label": {
+            "const": "AI summary, to help you read",
+            "default": "AI summary, to help you read",
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "AiSummary",
+        "type": "object"
+      },
+      "AiUsageCounted": {
+        "additionalProperties": false,
+        "properties": {
+          "failed_without_cost": {
+            "description": "Failed calls, which Langfuse gives no cost.",
+            "title": "Failed Without Cost",
+            "type": "integer"
+          },
+          "judge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The calls of the judge, the model that scores the Planner's answers."
+          },
+          "models_without_price": {
+            "description": "Models Langfuse had no price for when this month's calls were made.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Models Without Price",
+            "type": "array"
+          },
+          "month": {
+            "description": "YYYY-MM, in the team's time zone.",
+            "title": "Month",
+            "type": "string"
+          },
+          "months": {
+            "description": "The months that may be picked, newest first, so the first is this month.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "no_calls_before": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day Langfuse's calls start, when the month began before it.",
+            "title": "No Calls Before"
+          },
+          "planner_chat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "so_far": {
+            "description": "The month is still going.",
+            "title": "So Far",
+            "type": "boolean"
+          },
+          "state": {
+            "const": "counted",
+            "default": "counted",
+            "title": "State",
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/UsageOut"
+          },
+          "untied": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Calls that are neither the Planner's chat nor of a workflow the platform knows."
+          },
+          "workflows": {
+            "description": "The dearest first.",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowUsageOut"
+            },
+            "title": "Workflows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "so_far",
+          "months",
+          "workflows",
+          "planner_chat",
+          "judge",
+          "untied",
+          "total",
+          "models_without_price",
+          "failed_without_cost",
+          "no_calls_before"
+        ],
+        "title": "AiUsageCounted",
+        "type": "object"
+      },
+      "AiUsageNotCounted": {
+        "additionalProperties": false,
+        "description": "Langfuse isn't set up here, so nothing records the platform's AI calls.",
+        "properties": {
+          "state": {
+            "const": "not_counted",
+            "default": "not_counted",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "title": "AiUsageNotCounted",
+        "type": "object"
+      },
+      "AiUsageNotRead": {
+        "additionalProperties": false,
+        "description": "Langfuse didn't answer.",
+        "properties": {
+          "state": {
+            "const": "not_read",
+            "default": "not_read",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "title": "AiUsageNotRead",
+        "type": "object"
+      },
+      "AiUsageOut": {
+        "discriminator": {
+          "mapping": {
+            "counted": "#/components/schemas/AiUsageCounted",
+            "not_counted": "#/components/schemas/AiUsageNotCounted",
+            "not_read": "#/components/schemas/AiUsageNotRead"
+          },
+          "propertyName": "state"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AiUsageCounted"
+          },
+          {
+            "$ref": "#/components/schemas/AiUsageNotCounted"
+          },
+          {
+            "$ref": "#/components/schemas/AiUsageNotRead"
+          }
+        ]
+      },
       "AnswerIn": {
         "additionalProperties": false,
         "properties": {
@@ -1635,6 +1830,13 @@
         "title": "AnswerView",
         "type": "object"
       },
+      "AnsweredIn": {
+        "enum": [
+          "app",
+          "practice_drawer"
+        ],
+        "type": "string"
+      },
       "Answers": {
         "additionalProperties": false,
         "properties": {
@@ -1710,6 +1912,89 @@
           "site_name"
         ],
         "title": "ApprovalActionView",
+        "type": "object"
+      },
+      "ApprovalAdminsTold": {
+        "additionalProperties": false,
+        "description": "Fewer people may decide the request than it needs, so the Admins were told, on the card\nthat asked or on a reminder (ADR 0076, section 4).",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ApprovalAdminsToldData"
+          },
+          "kind": {
+            "const": "approval_admins_told",
+            "default": "approval_admins_told",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "ApprovalAdminsTold",
+        "type": "object"
+      },
+      "ApprovalAdminsToldData": {
+        "additionalProperties": false,
+        "properties": {
+          "admins": {
+            "items": {
+              "$ref": "#/components/schemas/ApproverRef"
+            },
+            "title": "Admins",
+            "type": "array"
+          },
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_id",
+          "step",
+          "channel",
+          "link",
+          "admins"
+        ],
+        "title": "ApprovalAdminsToldData",
         "type": "object"
       },
       "ApprovalAnnounceFailed": {
@@ -2339,6 +2624,163 @@
         "title": "ApprovalRef",
         "type": "object"
       },
+      "ApprovalReminded": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ApprovalRemindedData"
+          },
+          "kind": {
+            "const": "approval_reminded",
+            "default": "approval_reminded",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "ApprovalReminded",
+        "type": "object"
+      },
+      "ApprovalRemindedData": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "sent_to": {
+            "description": "Who it named: everyone who could decide the step as it went.",
+            "items": {
+              "$ref": "#/components/schemas/ApproverRef"
+            },
+            "title": "Sent To",
+            "type": "array"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_id",
+          "step",
+          "channel",
+          "link",
+          "sent_to"
+        ],
+        "title": "ApprovalRemindedData",
+        "type": "object"
+      },
+      "ApprovalReminderFailed": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ApprovalReminderFailedData"
+          },
+          "kind": {
+            "const": "approval_reminder_failed",
+            "default": "approval_reminder_failed",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "ApprovalReminderFailed",
+        "type": "object"
+      },
+      "ApprovalReminderFailedData": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_id",
+          "step",
+          "channel",
+          "message"
+        ],
+        "title": "ApprovalReminderFailedData",
+        "type": "object"
+      },
       "ApprovalRequested": {
         "additionalProperties": false,
         "properties": {
@@ -2436,6 +2878,10 @@
           "approval_id": {
             "title": "Approval Id",
             "type": "string"
+          },
+          "card": {
+            "$ref": "#/components/schemas/DecisionCard",
+            "description": "What the request says, in the lines every place draws (ADR 0075). It decides nothing, and the digest above is still what a decision names."
           },
           "counted": {
             "anyOf": [
@@ -2581,7 +3027,8 @@
           "questions",
           "guards",
           "read",
-          "expires_at"
+          "expires_at",
+          "card"
         ],
         "title": "ApprovalView",
         "type": "object"
@@ -2749,6 +3196,44 @@
         "title": "AskOut",
         "type": "object"
       },
+      "AskedApproverOut": {
+        "additionalProperties": false,
+        "properties": {
+          "backup": {
+            "description": "A backup: the reminder asks them by name when nobody else has answered. They may decide from the first minute, as any Approver may.",
+            "title": "Backup",
+            "type": "boolean"
+          },
+          "display": {
+            "title": "Display",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display",
+          "backup"
+        ],
+        "title": "AskedApproverOut",
+        "type": "object"
+      },
+      "AttemptIn": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/State"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "AttemptIn",
+        "type": "object"
+      },
       "AwaitingApprovalView": {
         "additionalProperties": false,
         "properties": {
@@ -2857,6 +3342,20 @@
           "text"
         ],
         "title": "AwaitingConfirmationOut",
+        "type": "object"
+      },
+      "BackupIn": {
+        "additionalProperties": false,
+        "properties": {
+          "backup": {
+            "title": "Backup",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "backup"
+        ],
+        "title": "BackupIn",
         "type": "object"
       },
       "Because": {
@@ -3537,6 +4036,7 @@
       "CardElement": {
         "discriminator": {
           "mapping": {
+            "Container": "#/components/schemas/Container",
             "RichTextBlock": "#/components/schemas/RichTextBlock",
             "TextBlock": "#/components/schemas/TextBlock"
           },
@@ -3548,6 +4048,9 @@
           },
           {
             "$ref": "#/components/schemas/TextBlock"
+          },
+          {
+            "$ref": "#/components/schemas/Container"
           }
         ]
       },
@@ -3669,6 +4172,16 @@
         ],
         "title": "CardRefused",
         "type": "object"
+      },
+      "CardState": {
+        "enum": [
+          "waiting",
+          "approved",
+          "declined",
+          "ended",
+          "invalid"
+        ],
+        "type": "string"
       },
       "CardToolId": {
         "enum": [
@@ -4566,6 +5079,50 @@
         "title": "ComingUp",
         "type": "object"
       },
+      "ComparedView": {
+        "additionalProperties": false,
+        "description": "What the version is compared with, in a part of its own on the approval page (ADR 0074).\nAll of it is code's, from the stored versions and the deploy records.",
+        "properties": {
+          "changes": {
+            "description": "What differs from it, in plain words. One line says so when nothing does, or when the two can't be compared.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "in_use": {
+            "description": "The version in use when somebody pressed Deploy to live.",
+            "title": "In Use",
+            "type": "integer"
+          },
+          "last_approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That version's own approval, whose page it links to. Null when there is none.",
+            "title": "Last Approval Id"
+          },
+          "last_approved": {
+            "description": "Which version an Approver approved last, who did and when, as the request kept it, or that none was approved before.",
+            "title": "Last Approved",
+            "type": "string"
+          }
+        },
+        "required": [
+          "in_use",
+          "changes",
+          "last_approved",
+          "last_approval_id"
+        ],
+        "title": "ComparedView",
+        "type": "object"
+      },
       "ConfirmationDecidedOut": {
         "additionalProperties": false,
         "properties": {
@@ -5199,6 +5756,50 @@
         "title": "ConnectionsView",
         "type": "object"
       },
+      "Container": {
+        "additionalProperties": false,
+        "description": "A box of its own, for the AI summary.",
+        "properties": {
+          "items": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "RichTextBlock": "#/components/schemas/RichTextBlock",
+                  "TextBlock": "#/components/schemas/TextBlock"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/RichTextBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TextBlock"
+                }
+              ]
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "style": {
+            "const": "emphasis",
+            "default": "emphasis",
+            "title": "Style",
+            "type": "string"
+          },
+          "type": {
+            "const": "Container",
+            "default": "Container",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Container",
+        "type": "object"
+      },
       "CreateAgentUseCase": {
         "additionalProperties": false,
         "properties": {
@@ -5466,9 +6067,75 @@
         "title": "DecidedReply",
         "type": "object"
       },
+      "DecisionCard": {
+        "additionalProperties": false,
+        "description": "What an approval request says, in finished lines. Draw the title, the rows in this order,\nthe AI summary in its own box, then where it stands. The card holds no button and nothing to\ndecide with: who may decide is the gate's answer, beside it.",
+        "properties": {
+          "ai_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "late_press": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionLine"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to say to someone who answers from a page left open after it stopped waiting. Null while it waits."
+          },
+          "rows": {
+            "description": "Always in this order. A row with nothing to say is left out.",
+            "items": {
+              "$ref": "#/components/schemas/DecisionRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "stands": {
+            "$ref": "#/components/schemas/DecisionLine",
+            "description": "Where it stands: who answered, when, and what happened since. Empty while it waits for its first answer, when the tag says it."
+          },
+          "state": {
+            "$ref": "#/components/schemas/CardState"
+          },
+          "tag": {
+            "description": "Its state in words, for the card's tag.",
+            "title": "Tag",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/DecisionLine"
+          }
+        },
+        "required": [
+          "title",
+          "state",
+          "tag",
+          "rows",
+          "ai_summary",
+          "stands",
+          "late_press"
+        ],
+        "title": "DecisionCard",
+        "type": "object"
+      },
       "DecisionIn": {
         "additionalProperties": false,
         "properties": {
+          "answered_in": {
+            "$ref": "#/components/schemas/AnsweredIn",
+            "default": "app",
+            "description": "Where the person answered: the app, or the Teams practice copy. It is a note for the record and decides nothing."
+          },
           "digest": {
             "title": "Digest",
             "type": "string"
@@ -5500,6 +6167,12 @@
         "title": "DecisionIn",
         "type": "object"
       },
+      "DecisionLine": {
+        "items": {
+          "$ref": "#/components/schemas/DecisionPiece"
+        },
+        "type": "array"
+      },
       "DecisionOut": {
         "additionalProperties": false,
         "properties": {
@@ -5521,6 +6194,65 @@
           "decision"
         ],
         "title": "DecisionOut",
+        "type": "object"
+      },
+      "DecisionPiece": {
+        "additionalProperties": false,
+        "properties": {
+          "full": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole text, only when `text` was cut short, and cleaned the same way. The approval page must show it. It is as much not ours as `text` is.",
+            "title": "Full"
+          },
+          "ours": {
+            "description": "True only when code wrote every word. False for a name, a ticket, a model's words or a sentence that holds one: draw it as plain text, never as markup or a link.",
+            "title": "Ours",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "ours"
+        ],
+        "title": "DecisionPiece",
+        "type": "object"
+      },
+      "DecisionRow": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "$ref": "#/components/schemas/RowAbout"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionLine"
+            },
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "about",
+          "label",
+          "lines"
+        ],
+        "title": "DecisionRow",
         "type": "object"
       },
       "DecisionView": {
@@ -5963,7 +6695,7 @@
       },
       "DeployApprovalView": {
         "additionalProperties": false,
-        "description": "A deploy approval as its page shows it: code's report of the exact version the digest\nbinds, what the deploy record says it reaches and whether each write waits for an Approver, and\nwhen, and whether this person may decide it now, by the run gate's own rule.",
+        "description": "A deploy approval: code's report of the exact version the digest binds, what the deploy\nrecord says it reaches and whether each write waits for an Approver, and when, and whether\nthis person may decide it now, by the run gate's own rule. The card says the same, in the\nlines every place draws (ADR 0075).",
         "properties": {
           "after_yes": {
             "anyOf": [
@@ -6036,6 +6768,9 @@
             "title": "Asks On Each Run",
             "type": "boolean"
           },
+          "card": {
+            "$ref": "#/components/schemas/DecisionCard"
+          },
           "change": {
             "anyOf": [
               {
@@ -6046,6 +6781,17 @@
               }
             ],
             "description": "For a change to a live workflow made in n8n (ADR 0058): what differs from the live version, then code's checks and scenarios. Null otherwise."
+          },
+          "compared": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparedView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a workflow with a version in use: what differs from it, and the last approved version. Null for a new workflow, and for a request from before the platform kept the last approved version."
           },
           "decline_reasons": {
             "items": {
@@ -6177,7 +6923,8 @@
           "deploy",
           "systems",
           "writes",
-          "after_yes"
+          "after_yes",
+          "card"
         ],
         "title": "DeployApprovalView",
         "type": "object"
@@ -7263,6 +8010,14 @@
             "description": "Why it was declined, from the short list.",
             "title": "Reason"
           },
+          "reminded": {
+            "description": "The reminders that went to the channel, in order (ADR 0076, section 8).",
+            "items": {
+              "$ref": "#/components/schemas/RemindedOut"
+            },
+            "title": "Reminded",
+            "type": "array"
+          },
           "sent_at": {
             "format": "date-time",
             "title": "Sent At",
@@ -7299,7 +8054,8 @@
           "decided_by",
           "decided_at",
           "reason",
-          "posted"
+          "posted",
+          "reminded"
         ],
         "title": "DraftedApprovalView",
         "type": "object"
@@ -9041,7 +9797,8 @@
           "secret",
           "number",
           "switch",
-          "choice"
+          "choice",
+          "date"
         ],
         "type": "string"
       },
@@ -9153,6 +9910,59 @@
             "$ref": "#/components/schemas/NoProjectChecked"
           }
         ]
+      },
+      "FinishIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          }
+        },
+        "required": [
+          "state",
+          "code"
+        ],
+        "title": "FinishIn",
+        "type": "object"
+      },
+      "FinishedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "moves": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoveOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Asked first, with nothing changed yet: the sign-in is for another address or account than the system has now, or it may do less."
+          },
+          "system": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SystemOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The system, once the sign-in is in use."
+          }
+        },
+        "required": [
+          "system",
+          "moves"
+        ],
+        "title": "FinishedOut",
+        "type": "object"
       },
       "FixAnswerIn": {
         "additionalProperties": false,
@@ -11692,6 +12502,14 @@
             "title": "Repositories Moved",
             "type": "array"
           },
+          "settings_news": {
+            "description": "For an Admin, what another Admin changed about reminders and backup Approvers, the newest first. Part of Needs you. One leaves once they put it away.",
+            "items": {
+              "$ref": "#/components/schemas/SettingsNewsItem"
+            },
+            "title": "Settings News",
+            "type": "array"
+          },
           "stopped": {
             "description": "Stopped runs an Operator started, owns or retried, while each is the newest run of its workflow. The newest first. The first 10.",
             "items": {
@@ -11758,6 +12576,7 @@
           "needs_next",
           "deploy_approvals",
           "unanswered",
+          "settings_news",
           "drafts",
           "following_up",
           "following_up_total",
@@ -12988,9 +13807,89 @@
         "title": "ModelTrouble",
         "type": "object"
       },
+      "MoveOut": {
+        "additionalProperties": false,
+        "description": "Asked first, with nothing changed yet.",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "less": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the new sign-in can do, when the one in use can do more.",
+            "title": "Less"
+          },
+          "pauses": {
+            "description": "The live workflows that pause until deployed again, if the Admin agrees.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pauses",
+            "type": "array"
+          },
+          "was_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Was Account"
+          },
+          "was_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Was Address"
+          }
+        },
+        "required": [
+          "address",
+          "account",
+          "was_address",
+          "was_account",
+          "less",
+          "pauses"
+        ],
+        "title": "MoveOut",
+        "type": "object"
+      },
       "MovedSystemView": {
         "additionalProperties": false,
-        "description": "A system whose address or account changed since the version's deploy record named it.",
+        "description": "A system whose address, account or access changed since the version's deploy record named\nit.",
         "properties": {
           "account": {
             "anyOf": [
@@ -13014,6 +13913,16 @@
             ],
             "description": "Where the platform holds it now.",
             "title": "Address"
+          },
+          "key_removed": {
+            "description": "An Admin removed its key since. With an address, the system is connected again, or is read with no key.",
+            "title": "Key Removed",
+            "type": "boolean"
+          },
+          "less_access": {
+            "description": "It is where it was, and its sign-in can do less now than the version needs.",
+            "title": "Less Access",
+            "type": "boolean"
           },
           "system": {
             "title": "System",
@@ -13048,7 +13957,9 @@
           "was_address",
           "was_account",
           "address",
-          "account"
+          "account",
+          "less_access",
+          "key_removed"
         ],
         "title": "MovedSystemView",
         "type": "object"
@@ -13603,6 +14514,36 @@
           "message"
         ],
         "title": "NoProjectKnown",
+        "type": "object"
+      },
+      "NobodyAnswersView": {
+        "additionalProperties": false,
+        "description": "What happens when nobody answers a request (ADR 0076, section 7).",
+        "properties": {
+          "approvers": {
+            "description": "Everyone who is an Approver now.",
+            "items": {
+              "$ref": "#/components/schemas/AskedApproverOut"
+            },
+            "title": "Approvers",
+            "type": "array"
+          },
+          "remind_after": {
+            "$ref": "#/components/schemas/RemindAfter",
+            "description": "How long a request waits with no answer before its first reminder, in working hours. A change counts from the next request."
+          },
+          "you_can_change": {
+            "description": "True for an Admin.",
+            "title": "You Can Change",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "remind_after",
+          "approvers",
+          "you_can_change"
+        ],
+        "title": "NobodyAnswersView",
         "type": "object"
       },
       "NodeState": {
@@ -16791,6 +17732,48 @@
           }
         ]
       },
+      "RemindAfter": {
+        "enum": [
+          "2_hours",
+          "4_hours",
+          "1_day"
+        ],
+        "type": "string"
+      },
+      "RemindAfterIn": {
+        "additionalProperties": false,
+        "properties": {
+          "remind_after": {
+            "$ref": "#/components/schemas/RemindAfter"
+          }
+        },
+        "required": [
+          "remind_after"
+        ],
+        "title": "RemindAfterIn",
+        "type": "object"
+      },
+      "RemindedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "said": {
+            "description": "Who it asked, such as: Reminded Bob. Asked Dan, the backup.",
+            "title": "Said",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "said"
+        ],
+        "title": "RemindedOut",
+        "type": "object"
+      },
       "RemovalMatch": {
         "additionalProperties": false,
         "properties": {
@@ -16814,6 +17797,60 @@
           "source"
         ],
         "title": "RemovalMatch",
+        "type": "object"
+      },
+      "RemoveAsksOut": {
+        "additionalProperties": false,
+        "description": "Asked first, with nothing removed yet.",
+        "properties": {
+          "notes": {
+            "description": "What to know before saying yes, one plain line each, such as where to end the key at the system itself.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "pauses": {
+            "description": "The live workflows this pauses until each is deployed again: every one that uses the system.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pauses",
+            "type": "array"
+          },
+          "yes": {
+            "description": "What to send to say yes to this.",
+            "title": "Yes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pauses",
+          "notes",
+          "yes"
+        ],
+        "title": "RemoveAsksOut",
+        "type": "object"
+      },
+      "RemoveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "yes": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the last press asked the Admin to confirm, as that answer gave it. It answers no other question.",
+            "title": "Yes"
+          }
+        },
+        "title": "RemoveIn",
         "type": "object"
       },
       "RemoveSoftwareReply": {
@@ -16877,6 +17914,33 @@
           "watched"
         ],
         "title": "RemoveSoftwareReply",
+        "type": "object"
+      },
+      "RemovedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "asks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemoveAsksOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null once the key is removed."
+          },
+          "removed": {
+            "description": "Neither the platform nor n8n holds the key any more.",
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed",
+          "asks"
+        ],
+        "title": "RemovedOut",
         "type": "object"
       },
       "Reply": {
@@ -17321,6 +18385,16 @@
             "title": "Inlines",
             "type": "array"
           },
+          "spacing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Spacing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "type": {
             "const": "RichTextBlock",
             "default": "RichTextBlock",
@@ -17408,6 +18482,20 @@
         },
         "title": "RoomAddressee",
         "type": "object"
+      },
+      "RowAbout": {
+        "enum": [
+          "asked_by",
+          "happens",
+          "read",
+          "changed",
+          "risk",
+          "records",
+          "not_checked",
+          "who_decides",
+          "until"
+        ],
+        "type": "string"
       },
       "RowKind": {
         "enum": [
@@ -18819,6 +19907,33 @@
         "title": "SettingsHistoryOut",
         "type": "object"
       },
+      "SettingsNewsItem": {
+        "additionalProperties": false,
+        "description": "A change another Admin made to what happens when nobody answers (ADR 0076).",
+        "properties": {
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "said": {
+            "description": "Who changed what, as the settings history keeps it.",
+            "title": "Said",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "said",
+          "changed_at"
+        ],
+        "title": "SettingsNewsItem",
+        "type": "object"
+      },
       "SetupCardReply": {
         "additionalProperties": false,
         "properties": {
@@ -18956,6 +20071,105 @@
           "values"
         ],
         "title": "ShownWhen",
+        "type": "object"
+      },
+      "SignInAppIn": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "maxLength": 500,
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "description": "Sent once, and never sent back.",
+            "maxLength": 4000,
+            "title": "Client Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_secret"
+        ],
+        "title": "SignInAppIn",
+        "type": "object"
+      },
+      "SignInAppOut": {
+        "additionalProperties": false,
+        "properties": {
+          "set_at": {
+            "format": "date-time",
+            "title": "Set At",
+            "type": "string"
+          },
+          "set_by": {
+            "title": "Set By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "set_by",
+          "set_at"
+        ],
+        "title": "SignInAppOut",
+        "type": "object"
+      },
+      "SignsInOut": {
+        "additionalProperties": false,
+        "properties": {
+          "app_set_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Set At"
+          },
+          "app_set_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who set up the app here, or null before anyone.",
+            "title": "App Set By"
+          },
+          "may_change": {
+            "description": "The sign-in in use may change pages, so the form starts at Read and change. It starts at Read otherwise.",
+            "title": "May Change",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "returns_to": {
+            "description": "The exact address the app at the provider sends people back to.",
+            "title": "Returns To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "name",
+          "returns_to",
+          "app_set_by",
+          "app_set_at",
+          "may_change"
+        ],
+        "title": "SignsInOut",
         "type": "object"
       },
       "SimilarWorkflow": {
@@ -19258,6 +20472,36 @@
         "title": "SourceView",
         "type": "object"
       },
+      "Spacing": {
+        "const": "none",
+        "type": "string"
+      },
+      "StartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "default": "read",
+            "description": "What the Admin picked for workflows to do. The provider is asked for no more.",
+            "enum": [
+              "read",
+              "read_and_change"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
+          "address": {
+            "description": "The site to use, as the Admin typed it.",
+            "maxLength": 2000,
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "StartIn",
+        "type": "object"
+      },
       "StartRunIn": {
         "additionalProperties": false,
         "properties": {
@@ -19269,6 +20513,21 @@
           }
         },
         "title": "StartRunIn",
+        "type": "object"
+      },
+      "StartedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The provider's page to open in a new tab. Its state names this attempt.",
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "StartedOut",
         "type": "object"
       },
       "StarterView": {
@@ -19296,6 +20555,11 @@
         ],
         "title": "StarterView",
         "type": "object"
+      },
+      "State": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
       },
       "Status": {
         "enum": [
@@ -19989,6 +21253,22 @@
           },
           "system": {
             "$ref": "#/components/schemas/SystemId"
+          },
+          "used_by": {
+            "description": "The live workflows that use the system now, from their deploy records. With the same address and account they use the new key, and with another they pause until each is deployed again.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Used By",
+            "type": "array"
+          },
+          "ways": {
+            "description": "The ways to connect it, for a system whose address decides what its form asks next. The fields above are then only the address. Empty for any other system.",
+            "items": {
+              "$ref": "#/components/schemas/WayOut"
+            },
+            "title": "Ways",
+            "type": "array"
           }
         },
         "required": [
@@ -19996,7 +21276,9 @@
           "name",
           "notes",
           "ours_only",
-          "fields"
+          "fields",
+          "ways",
+          "used_by"
         ],
         "title": "SystemFormOut",
         "type": "object"
@@ -20050,6 +21332,19 @@
             "description": "Each field's value by its name. Sent once: a secret is never sent back.",
             "title": "Fields",
             "type": "object"
+          },
+          "yes": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the last save gave back with its question, sent when the Admin agrees. It answers no other question.",
+            "title": "Yes"
           }
         },
         "required": [
@@ -20123,6 +21418,41 @@
           "from_settings": {
             "description": "Key Vault gives it through the platform's settings, so no person added it.",
             "title": "From Settings",
+            "type": "boolean"
+          },
+          "key_ends": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "never",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an Admin said about the day its key ends. Null where the form doesn't ask, or for a key saved before it did.",
+            "title": "Key Ends"
+          },
+          "key_ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That day, when they gave one.",
+            "title": "Key Ends On"
+          },
+          "key_ends_soon": {
+            "description": "That day is 14 days away or less, as Home says it, or has passed.",
+            "title": "Key Ends Soon",
             "type": "boolean"
           },
           "name": {
@@ -20223,6 +21553,9 @@
           "from_settings",
           "state",
           "state_words",
+          "key_ends",
+          "key_ends_on",
+          "key_ends_soon",
           "tested_at",
           "added_by",
           "added_by_name",
@@ -20259,6 +21592,14 @@
             ],
             "description": "The account our Make the approved changes block writes with. It is set in the platform's settings, so nobody changes it here. Null when the platform has none."
           },
+          "certificate_warnings": {
+            "description": "Each company certificate that ends within 14 days, or has ended, in one plain text. Empty for anyone who can't change systems.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Certificate Warnings",
+            "type": "array"
+          },
           "offered": {
             "description": "Every system, in the sketch's order.",
             "items": {
@@ -20277,7 +21618,8 @@
           "added",
           "offered",
           "you_can_change",
-          "approved_changes"
+          "approved_changes",
+          "certificate_warnings"
         ],
         "title": "SystemsView",
         "type": "object"
@@ -21482,6 +22824,49 @@
           }
         },
         "title": "UndoIn",
+        "type": "object"
+      },
+      "UsageOut": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "calls_without_cost": {
+            "description": "How many of the calls have no known cost.",
+            "title": "Calls Without Cost",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An estimate in US dollars, from the list prices Langfuse holds. Null when Langfuse worked out no cost for any of the calls, which is never a cost of 0.",
+            "title": "Cost Usd"
+          },
+          "tokens_in": {
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "title": "Tokens Out",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "tokens_in",
+          "tokens_out",
+          "cost_usd",
+          "calls_without_cost"
+        ],
+        "title": "UsageOut",
         "type": "object"
       },
       "UseCaseAgentView": {
@@ -23064,6 +24449,84 @@
         "title": "WatchlistView",
         "type": "object"
       },
+      "WayOut": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is, in a line, when it has a name.",
+            "title": "About"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The domain whose addresses connect this way, or null for any other address.",
+            "title": "At"
+          },
+          "fields": {
+            "description": "What this way asks besides the address.",
+            "items": {
+              "$ref": "#/components/schemas/FieldOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What this way is called, when it has a name.",
+            "title": "Label"
+          },
+          "notes": {
+            "description": "What to know before connecting this way.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "signs_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignsInOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where a person signs in, for a way that asks no key. Null for any other."
+          }
+        },
+        "required": [
+          "at",
+          "label",
+          "about",
+          "notes",
+          "fields",
+          "signs_in"
+        ],
+        "title": "WayOut",
+        "type": "object"
+      },
       "Weight": {
         "enum": [
           "default",
@@ -23379,6 +24842,14 @@
             "title": "In Short",
             "type": "array"
           },
+          "keys_not_checked": {
+            "description": "One sentence naming each step that needs a key the platform can't check, or empty. It only informs, and stops nothing.",
+            "items": {
+              "$ref": "#/components/schemas/Segment"
+            },
+            "title": "Keys Not Checked",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -23412,6 +24883,17 @@
             "description": "How many things look risky: the risk notes, and one more while a system it posts to isn't connected. Every screen shows this count.",
             "title": "Risky",
             "type": "integer"
+          },
+          "set_for_you": {
+            "description": "What the platform set on a block where nobody had, such as Confluence's Site, a sentence each. The person sees it before Deploy to live, and the Approver before deciding.",
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/Segment"
+              },
+              "type": "array"
+            },
+            "title": "Set For You",
+            "type": "array"
           },
           "settings": {
             "items": {
@@ -23465,6 +24947,8 @@
           "passed",
           "approves",
           "settings",
+          "set_for_you",
+          "keys_not_checked",
           "approval",
           "needs_an_answer"
         ],
@@ -23508,6 +24992,34 @@
           "settings"
         ],
         "title": "WorkflowPlan",
+        "type": "object"
+      },
+      "WorkflowUsageOut": {
+        "additionalProperties": false,
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/UsageOut"
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "use_case_id",
+          "name",
+          "deleted",
+          "usage"
+        ],
+        "title": "WorkflowUsageOut",
         "type": "object"
       },
       "WorkingView": {
@@ -24054,22 +25566,62 @@
       "platform_api__orchestration__systems_http__SavedOut": {
         "additionalProperties": false,
         "properties": {
+          "moves": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoveOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Asked first, with nothing saved: live workflows would pause."
+          },
           "system": {
-            "$ref": "#/components/schemas/SystemOut"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SystemOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The system, once the key is in use."
           },
           "test": {
-            "description": "The connection test passed, or nothing could test it, as when an upgrade of n8n drops its test for the system.",
-            "enum": [
-              "passed",
-              "not_available"
+            "anyOf": [
+              {
+                "enum": [
+                  "passed",
+                  "not_available"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Test",
-            "type": "string"
+            "description": "The connection test passed, or nothing could test it, as when an upgrade of n8n drops its test for the system. Null when nothing was saved.",
+            "title": "Test"
+          },
+          "yes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to send with the same fields to say yes to that.",
+            "title": "Yes"
           }
         },
         "required": [
           "system",
-          "test"
+          "test",
+          "moves",
+          "yes"
         ],
         "title": "SavedOut",
         "type": "object"
@@ -28717,6 +30269,93 @@
         ]
       }
     },
+    "/api/v1/home/settings-news/{change_id}/put-away": {
+      "post": {
+        "description": "Takes a change another Admin made off this Admin's Needs you. The settings history keeps it, and nothing else changes.",
+        "operationId": "put_settings_news_away_api_v1_home_settings_news__change_id__put_away_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "title": "Change Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such change that you were told of"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Put Settings News Away",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/home/unanswered/{approval_id}/put-away": {
       "post": {
         "description": "Takes a request nobody answered off this person's Needs you. Only whoever asked can, and only once it ended with no answer. It stays ended, and nothing else changes.",
@@ -31330,6 +32969,99 @@
         ]
       }
     },
+    "/api/v1/settings/ai-usage": {
+      "get": {
+        "operationId": "read_ai_usage_api_v1_settings_ai_usage_get",
+        "parameters": [
+          {
+            "description": "YYYY-MM, this month or one of the 12 before it. This month when left out.",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^20\\d\\d-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM, this month or one of the 12 before it. This month when left out.",
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUsageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "AI calls, tokens and estimated cost in a month, for each workflow",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/v1/settings/approval": {
       "get": {
         "description": "The approval control (ADR 0070): how many Approvers Deploy to live waits for, and a request for a lower choice while one waits for a second Admin.",
@@ -32223,6 +33955,519 @@
         ]
       }
     },
+    "/api/v1/settings/sign-in/{provider}/app": {
+      "put": {
+        "description": "Keeps the app the team registered at the provider.",
+        "operationId": "put_app_api_v1_settings_sign_in__provider__app_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInAppIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInAppOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such provider, or signing in isn't offered yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "What was sent, or the provider, says it won't work"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It couldn't be done now, or the platform can't keep it"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Put App",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/sign-in/{provider}/cancel": {
+      "post": {
+        "description": "Ends the sign-in, with what it holds.",
+        "operationId": "cancel_api_v1_settings_sign_in__provider__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttemptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such provider, or signing in isn't offered yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "What was sent, or the provider, says it won't work"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It couldn't be done now, or the platform can't keep it"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Cancel",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/sign-in/{provider}/finish": {
+      "post": {
+        "description": "Takes what the provider sent back. It works once, for the person who started it. Nothing is saved unless the connection test passes.",
+        "operationId": "finish_api_v1_settings_sign_in__provider__finish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinishedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such provider, or signing in isn't offered yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "What was sent, or the provider, says it won't work"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It couldn't be done now, or the platform can't keep it"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Finish",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/sign-in/{provider}/move": {
+      "post": {
+        "description": "Says yes to moving the system to the sign-in that just finished.",
+        "operationId": "move_api_v1_settings_sign_in__provider__move_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttemptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinishedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such provider, or signing in isn't offered yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "What was sent, or the provider, says it won't work"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It couldn't be done now, or the platform can't keep it"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Move",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/sign-in/{provider}/start": {
+      "post": {
+        "description": "Starts one sign-in, which ends after 10 minutes. It ends the one this person started before for the same system.",
+        "operationId": "start_api_v1_settings_sign_in__provider__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such provider, or signing in isn't offered yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "What was sent, or the provider, says it won't work"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It couldn't be done now, or the platform can't keep it"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Start",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/v1/settings/systems": {
       "get": {
         "description": "The systems added on Settings, Systems, and every system the platform offers.",
@@ -32288,7 +34533,7 @@
     },
     "/api/v1/settings/systems/{system}": {
       "put": {
-        "description": "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for a system n8n can't test well enough, by the platform with calls that only read. Nothing changes unless the test passes, or nothing can test it. An address of the platform's own is refused before anything is asked. Any Operator may, with no approval.",
+        "description": "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for a system n8n can't test well enough, by the platform with calls that only read. Nothing changes unless the test passes, or nothing can test it. An address of the platform's own is refused before anything is asked. When live workflows would pause, it names them first and saves nothing until the same call comes with that yes. Any Operator may, with no approval.",
         "operationId": "put_system_api_v1_settings_systems__system__put",
         "parameters": [
           {
@@ -32583,6 +34828,120 @@
           }
         ],
         "summary": "Get System Form",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/systems/{system}/remove": {
+      "post": {
+        "description": "Removes a system's key, with everything a sign-in holds: from n8n first, then from the platform. It always asks first, naming the live workflows that use the system, and removes nothing until the same call comes with that yes. Those workflows pause until each is deployed again. Any Admin may, with no approval.",
+        "operationId": "remove_system_api_v1_settings_systems__system__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "system",
+            "required": true,
+            "schema": {
+              "title": "System",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "That system isn\u2019t added yet."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Its key is set in the platform's settings"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It couldn't be removed now, so nothing changed"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Remove System",
         "tags": [
           "settings"
         ]
@@ -33024,6 +35383,266 @@
           }
         ],
         "summary": "Put Teams Post",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/unanswered": {
+      "get": {
+        "description": "When nobody answers a request: how long before its first reminder, and which Approvers are backups (ADR 0076).",
+        "operationId": "get_nobody_answers_api_v1_settings_unanswered_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NobodyAnswersView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Get Nobody Answers",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/unanswered/backups/{person_id}": {
+      "put": {
+        "description": "An Admin marks an Approver as a backup, or takes the mark off. It counts from the next message of any request. It is in the settings history, the other Admins are told in Needs you, and a repeat changes nothing. It changes nothing about who may decide a request.",
+        "operationId": "set_backup_api_v1_settings_unanswered_backups__person_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NobodyAnswersView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such person on the list"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "They aren't an Approver"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Set Backup",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/unanswered/remind-after": {
+      "put": {
+        "description": "An Admin sets how long a request waits before its first reminder. It counts from the next request. It is in the settings history, the other Admins are told in Needs you, and a repeat changes nothing. It changes nothing about who may decide a request.",
+        "operationId": "set_remind_after_api_v1_settings_unanswered_remind_after_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemindAfterIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NobodyAnswersView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Admin can change Settings, the person is not on the People list, or Act as was refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Set Remind After",
         "tags": [
           "settings"
         ]

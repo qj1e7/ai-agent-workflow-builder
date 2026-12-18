@@ -11,8 +11,11 @@ own files it adds each operation's class, tag and `says` from the class file, wh
 platform's the type runs with (`KEY_FOR_TYPE`), the blocks n8n loads that can't run on this
 platform (`n8n_blocks.HELD`, which the safety checker reads too), and the choices our own blocks
 load from our API that are the same for every team (`PLATFORM_CHOICES`). It marks each block n8n
-starts runs at (`starts`). The workflow drafter reads it through `agent_runtime.catalogue`, and
-the safety checker reads the types it holds and those marks through `n8n_blocks.TYPES_FILE`.
+starts runs at (`starts`). For each key type that many products share, it lists every block that
+can name one (`shared_keys`), which the tests of ADR 0078's own-block rule try. It lists each of
+n8n's blocks that can't run without a key (`needs_key`). The workflow drafter reads it through
+`agent_runtime.catalogue`, and the safety checker reads the types it holds and those marks through
+`n8n_blocks.TYPES_FILE`.
 
     python -m platform_api.n8n_catalogue <served nodes.json> <image> <sources>
 
@@ -57,6 +60,7 @@ from platform_api.orchestration.node_classes import (
     version_key,
 )
 from platform_api.orchestration.platform_keys import KEY_FOR_TYPE
+from platform_api.orchestration.system_catalogue import CATALOGUE, Form
 
 type Json = dict[str, Any]
 
@@ -139,7 +143,75 @@ def catalogue(
     for block in blocks.values():
         if (base := block.get("tool_of")) is not None:
             _share_parameters(block, blocks[base])
-    return {"image": image, "blocks": blocks}
+    shared = {
+        system.setup.kind: [
+            name for name in blocks if can_name_a_key(system.setup.kind, descriptions[name])
+        ]
+        for system in CATALOGUE.values()
+        if isinstance(system.setup, Form) and system.setup.shared
+    }
+    needs = [
+        name
+        for name, block in blocks.items()
+        if not name.startswith(OURS) and needs_a_key(descriptions[block.get("tool_of", name)])
+    ]
+    return {"image": image, "blocks": blocks, "shared_keys": shared, "needs_key": needs}
+
+
+def needs_a_key(descriptions: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether n8n fails at the block without a key, in every version and however it is set. A
+    block that asks for one only in some settings, as HTTP Request does, isn't one."""
+    return all(_version_needs_a_key(d, v) for d in descriptions for v in _versions(d))
+
+
+def _version_needs_a_key(description: Mapping[str, Any], version: int | float) -> bool:
+    """One key n8n always asks for, or one for every choice of one option, such as how it signs
+    in."""
+    covered: dict[str, set[object]] = {}
+    for key in cast(list[Json], description.get("credentials") or []):
+        if not key.get("required") or version not in _shown_in(key, [version]):
+            continue
+        shown = cast(Mapping[str, Json], key.get("displayOptions") or {})
+        if set(shown.get("hide") or {}) - {"@version"}:
+            continue
+        when = {k: v for k, v in (shown.get("show") or {}).items() if k != "@version"}
+        if not when:
+            return True
+        if len(when) == 1:
+            ((option, values),) = when.items()
+            covered.setdefault(option, set()).update(v for v in values if isinstance(v, str))
+    return any(
+        covered.get(str(p.get("name")), set()) >= {choice.get("value") for choice in _choices(p)}
+        for p in cast(list[Json], description.get("properties") or [])
+        if _choices(p) and not _asks_first(p) and version in _shown_in(p, [version])
+    )
+
+
+def _asks_first(prop: Mapping[str, Any]) -> bool:
+    """Whether n8n shows the option only with another one set, so a key may not be asked for."""
+    shown = cast(Mapping[str, Json], prop.get("displayOptions") or {})
+    return any(set(shown.get(how) or {}) - {"@version"} for how in ("show", "hide"))
+
+
+def can_name_a_key(kind: str, descriptions: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether n8n lets a block name a key of this type: it lists the type, or it lets a person
+    pick any type, as HTTP Request does."""
+    return any(
+        any(c.get("name") == kind for c in cast(list[Json], d.get("credentials") or []))
+        or _picks_any_key(d.get("properties"))
+        for d in descriptions
+    )
+
+
+def _picks_any_key(value: object) -> bool:
+    match value:
+        case dict():
+            held = cast(Json, value)
+            return held.get("type") == "credentialsSelect" or _picks_any_key(list(held.values()))
+        case list():
+            return any(_picks_any_key(item) for item in cast(list[object], value))
+        case _:
+            return False
 
 
 def dump(made: Json) -> str:
@@ -153,11 +225,18 @@ def dump(made: Json) -> str:
 
 def types_of(made: Json) -> str:
     """The safety checker's file of types (`n8n_blocks.TYPES_FILE`): the image, every type it
-    serves, n8n's own name for each of them, and those n8n starts runs at, one a line."""
+    serves, n8n's own name for each of them, those n8n starts runs at, and those that can't run
+    without a key, one a line."""
     blocks = cast(Mapping[str, Json], made["blocks"])
     starts = {name: blocks[name]["name"] for name in sorted(blocks) if blocks[name].get("starts")}
     names = {name: blocks[name]["name"] for name in sorted(blocks)}
-    types = {"image": made["image"], "served": sorted(blocks), "names": names, "starts": starts}
+    types = {
+        "image": made["image"],
+        "served": sorted(blocks),
+        "names": names,
+        "starts": starts,
+        "needs_key": made["needs_key"],
+    }
     return json.dumps(types, indent=1) + "\n"
 
 

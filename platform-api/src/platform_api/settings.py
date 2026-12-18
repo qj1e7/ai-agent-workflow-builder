@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from platform_api.auth import AuthConfig, ConfigError, auth_config
+from platform_api.company_certificates import CompanyCertificate, company_certificates_from_env
 from platform_api.shared import ANSWERS_PER_MINUTE, JIRA_PROJECT_PATTERN, TEAM_TIME_ZONE
 
 type Context = Literal["builder", "orchestration", "monitoring"]
@@ -150,6 +151,8 @@ class SimulationSettings:
 PLATFORM_API_PORT = 8000
 """The port everyone else calls platform-api on, as its image and Container Apps' ingress name
 it."""
+METRICS_PORT = 9464
+"""Where Prometheus reads platform-api's numbers, opened only with WAB_METRICS_KEY (ADR 0073)."""
 
 
 @dataclass(frozen=True)
@@ -227,6 +230,9 @@ class Settings:
     """WAB_NODE_KEY, which our n8n node pack sends. Without it no node call is taken."""
     start_secret: str | None = field(default=None, repr=False)
     """WAB_START_SECRET, which signs each start the Portal sends to Start from the Portal."""
+    metrics_key: str | None = field(default=None, repr=False)
+    """WAB_METRICS_KEY, which Prometheus sends to read METRICS_PORT. Without it the port stays
+    shut and nothing is counted."""
     n8n_owner: N8nOwner | None = None
     """N8N_OWNER_EMAIL and N8N_OWNER_PASSWORD. Without them the platform lays no workflow out
     in n8n, and new use cases run on the shared n8n workflow."""
@@ -256,7 +262,10 @@ class Settings:
     private_system_hosts: tuple[str, ...] = ()
     """PRIVATE_SYSTEM_HOSTS, the host names of systems on a private network, such as DevNet, that
     workflows may reach. Settings, Systems lets one be added there, and the platform's own calls
-    connect there. The DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
+    connect there. n8n gets the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
+    company_certificates: tuple[CompanyCertificate, ...] = ()
+    """COMPANY_CERTIFICATES, which serve.py trusts before anything connects. Here only each one's
+    name and end, so Settings, Systems can warn of it."""
     n8n_execution_age: timedelta = N8N_EXECUTION_AGE
     """EXECUTIONS_DATA_MAX_AGE, in hours, as n8n reads it: how long n8n keeps an execution, and
     so how long the platform keeps its copy of an ended test run's execution it deleted in n8n
@@ -751,6 +760,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         planner_answers_per_minute=answers_per_minute_from_env(env),
         node_key=env.get("WAB_NODE_KEY", "").strip() or None,
         start_secret=env.get("WAB_START_SECRET", "").strip() or None,
+        metrics_key=metrics_key_from_env(env),
         n8n_owner=n8n_owner,
         n8n_keys=n8n_keys_from_env(env, jira, test_environment=test_environment),
         langfuse=langfuse_from_env(env),
@@ -761,6 +771,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         blocks_api=blocks_api_from_env(env),
         platform_services=platform_services_from_env(env),
         private_system_hosts=private_system_hosts_from_env(env),
+        company_certificates=company_certificates_from_env(env),
         n8n_execution_age=n8n_execution_age_from_env(env),
         act_as=act_as_from_env(env, public_base_url),
     )
@@ -800,6 +811,13 @@ def private_system_hosts_from_env(env: Mapping[str, str]) -> tuple[str, ...]:
     return tuple(sorted({name for name in names if name}))
 
 
+def metrics_key_from_env(env: Mapping[str, str]) -> str | None:
+    key = _secret(env, "WAB_METRICS_KEY")
+    if key is not None and len(key) < SHORTEST_START_SECRET:
+        raise ConfigError(f"WAB_METRICS_KEY needs at least {SHORTEST_START_SECRET} characters.")
+    return key
+
+
 def blocks_api_from_env(env: Mapping[str, str]) -> BlocksApi | None:
     raw = env.get("WAB_API_URL", "").strip()
     if not raw:
@@ -813,7 +831,7 @@ def blocks_api_from_env(env: Mapping[str, str]) -> BlocksApi | None:
         parts.scheme != "http"
         or not parts.hostname
         or port is None
-        or port == PLATFORM_API_PORT
+        or port in (PLATFORM_API_PORT, METRICS_PORT)
         or parts.path.strip("/")
         or parts.query
         or parts.fragment
@@ -822,7 +840,8 @@ def blocks_api_from_env(env: Mapping[str, str]) -> BlocksApi | None:
     ):
         raise ConfigError(
             "WAB_API_URL must be plain http, with a host and a port of its own, not "
-            f"{PLATFORM_API_PORT}, and nothing after it, such as http://blocks-api:8001, "
+            f"{PLATFORM_API_PORT} or {METRICS_PORT}, and nothing after it, such as "
+            "http://blocks-api:8001, "
             f"not {raw!r}."
         )
     own = env.get("WAB_API_OWN_NETWORK", "").strip()

@@ -3,6 +3,7 @@ import { useCacheScope, useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
 import { isConflict, liveCheckRefusalOf, refusalOf, useDecide } from '../../api/queries'
 import type { ApprovalStepView, ApprovalView, DecisionIn, DecisionView, Verdict } from '../../api/types'
+import { lineText, pressedLate } from '../decision/card'
 import type { Declined } from './runModel'
 import { CONFLICT_WORDS, declinedOfSteps, lockWords, type Party } from './words'
 
@@ -68,6 +69,9 @@ export function foundOf(fromActivity: string, fromApproval: string | undefined):
   return fromActivity !== '' ? fromActivity : (fromApproval ?? '')
 }
 
+/** Where the person answers, kept with the decision for the record (ADR 0075, section 5). */
+type AnsweredIn = DecisionIn['answered_in']
+
 /** What the person decides. Only a decline takes a reason, and it is optional (spec 10.4). */
 export type Choice = { readonly verdict: 'approve' } | { readonly verdict: 'decline'; readonly reason: string | null }
 
@@ -79,11 +83,11 @@ export function declineReasons(template: string | undefined): readonly string[] 
 }
 
 /** What to post, or null when the platform said this person may not decide or nothing is open. Never from the stream. */
-export function decisionFor(approval: ApprovalView | undefined, choice: Choice): DecisionIn | null {
+export function decisionFor(approval: ApprovalView | undefined, choice: Choice, answeredIn: AnsweredIn = 'app'): DecisionIn | null {
   if (!approval?.you_can_decide) return null
   const step = openStep(approval)
   if (!step) return null
-  const body = { step: step.index, verdict: choice.verdict, digest: approval.digest }
+  const body = { step: step.index, verdict: choice.verdict, digest: approval.digest, answered_in: answeredIn }
   return choice.verdict === 'decline' && choice.reason ? { ...body, reason: choice.reason } : body
 }
 
@@ -108,7 +112,7 @@ export interface Decision {
  * It posts only when the platform said this person may decide. A second press before the first answer is dropped.
  * A dev user switch starts clean, because it remembers who sent it.
  */
-export function useDecision(approval: ApprovalView | undefined, party: Party | null, onRecorded?: (decision: DecisionView) => void): Decision {
+export function useDecision(approval: ApprovalView | undefined, party: Party | null, onRecorded?: (decision: DecisionView) => void, answeredIn?: AnsweredIn): Decision {
   const mutation = useDecide(approval?.approval_id ?? '')
   const latch = useLatch()
   const user = useCacheScope()
@@ -117,7 +121,7 @@ export function useDecision(approval: ApprovalView | undefined, party: Party | n
   const mine = sent !== null && sent.by === user
 
   function decide(choice: Choice): void {
-    const body = decisionFor(approval, choice)
+    const body = decisionFor(approval, choice, answeredIn)
     if (!body || !approval) return
     latch.run((settled) => {
       setSent({ by: user, verdict: choice.verdict })
@@ -132,7 +136,9 @@ export function useDecision(approval: ApprovalView | undefined, party: Party | n
   if (mine && mutation.isError) {
     const refusal = refusalOf(mutation.error)
     const checked = liveCheckRefusalOf(mutation.error)
-    if (refusal) error = lockWords(refusal.refusal, party)
+    const late = approval ? pressedLate(approval.card, mutation.error) : null
+    if (late) error = lineText(late)
+    else if (refusal) error = lockWords(refusal.refusal, party)
     else if (checked) error = `${checked.message} ${REQUEST_STAYS_OPEN}`
     else if (isConflict(mutation.error)) error = CONFLICT_WORDS
     else error = errorWords(mutation.error)

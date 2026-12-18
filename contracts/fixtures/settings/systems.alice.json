@@ -8,6 +8,9 @@
       "from_settings": true,
       "state": "working",
       "state_words": null,
+      "key_ends": null,
+      "key_ends_on": null,
+      "key_ends_soon": false,
       "tested_at": "2026-12-03T02:07:00Z",
       "added_by": null,
       "added_by_name": null,
@@ -32,6 +35,9 @@
       "from_settings": true,
       "state": "working",
       "state_words": "Slack knows this token. What it may do, such as post in a channel, wasn\u2019t checked.",
+      "key_ends": null,
+      "key_ends_on": null,
+      "key_ends_soon": false,
       "tested_at": "2026-12-03T02:07:00Z",
       "added_by": null,
       "added_by_name": null,
@@ -54,6 +60,9 @@
       "from_settings": false,
       "state": "working",
       "state_words": null,
+      "key_ends": null,
+      "key_ends_on": null,
+      "key_ends_soon": false,
       "tested_at": "2026-12-03T02:07:00Z",
       "added_by": "alice",
       "added_by_name": "Alice",
@@ -74,6 +83,9 @@
       "from_settings": false,
       "state": "working",
       "state_words": "The check only reads, so it can\u2019t say if this key may also make changes.",
+      "key_ends": null,
+      "key_ends_on": null,
+      "key_ends_soon": false,
       "tested_at": "2026-12-03T02:07:00Z",
       "added_by": "alice",
       "added_by_name": "Alice",
@@ -134,7 +146,7 @@
       "system": "sheets",
       "name": "Google Sheets",
       "added": false,
-      "needs_setup": "Signing in to Google needs an app the platform doesn\u2019t have yet."
+      "needs_setup": null
     },
     {
       "system": "notion",
@@ -224,5 +236,6 @@
     "changes": [
       "Create a Jira ticket"
     ]
-  }
+  },
+  "certificate_warnings": []
 }

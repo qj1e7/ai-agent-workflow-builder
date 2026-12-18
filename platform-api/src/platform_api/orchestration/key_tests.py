@@ -24,7 +24,7 @@ from typing import Any, Final, cast
 
 import httpx
 
-from platform_api.orchestration.system_catalogue import SystemId
+from platform_api.orchestration.system_catalogue import HOSTED_JIRA, SystemId
 
 log = logging.getLogger(__name__)
 
@@ -40,8 +40,14 @@ UNCLEAR: Final = (
     "few minutes. If it happens again, check that {name} is up and that the address is right."
 )
 CERTIFICATE: Final = (
-    "{name} answered with a certificate the platform doesn’t trust, so the key wasn’t sent. A "
-    "certificate your company made itself can’t be used yet."
+    "{name} answered with a certificate the platform doesn’t trust, so the key wasn’t sent. If "
+    "your company makes its own certificates, ask the team that runs the platform to add them to "
+    "COMPANY_CERTIFICATES in the platform’s settings."
+)
+CERTIFICATE_ENDED: Final = (
+    "{name}’s certificate, or the company certificate behind it, has ended, so the key wasn’t "
+    "sent. Ask the team that runs {name} to renew it. If the company’s is the one that ended, ask "
+    "the team that runs the platform to replace it in COMPANY_CERTIFICATES."
 )
 PART_MISSING: Final = "The key kept for {name} lacks a part, so it can’t be tested. Add it again."
 ODD_CHARACTER: Final = (
@@ -154,6 +160,10 @@ _SLACK_REFUSED: Final = NotPassed(
 _CONFLUENCE_REFUSED: Final = NotPassed(
     "Confluence didn’t accept this token. It is wrong, has expired or was turned off. Make a new "
     "one in Confluence, in the account’s profile."
+)
+_JIRA_REFUSED: Final = NotPassed(
+    "Jira didn’t accept this token. It is wrong, has expired or was turned off. Make a new one in "
+    "Jira, in the account’s profile."
 )
 _LINEAR_REFUSED: Final = NotPassed(
     "Linear didn’t accept this key. Workflows need a personal API key, which a person makes under "
@@ -324,6 +334,34 @@ OWN_TESTS: Final[Mapping[SystemId, OwnTest]] = {
 }
 
 
+WHOSE_KEY: Final[Mapping[str, OwnTest]] = {
+    HOSTED_JIRA.form.kind: OwnTest(
+        reads=(
+            Read(
+                Get("/rest/api/2/myself"),
+                {"Authorization": "Bearer {personalAccessToken}", "Accept": "application/json"},
+                (
+                    Says(_WORKS, (200,), ("key",), str, whose=("key", "displayName")),
+                    Says(
+                        NotPassed(
+                            "Jira took the token but didn’t give its user’s key, so it can’t be "
+                            "connected here."
+                        ),
+                        (200,),
+                        ("name",),
+                        str,
+                    ),
+                    Says(_JIRA_REFUSED, (401,)),
+                ),
+            ),
+        ),
+        worked="Jira knows this token. Which projects it can use wasn’t checked.",
+    ),
+}
+"""For an n8n credential type whose form names no account, the read that says whose key it is
+(ADR 0079, section 5). n8n's own test runs as well, as n8n must reach the system too."""
+
+
 async def run_own_test(
     client: httpx.AsyncClient, test: OwnTest, name: str, address: str, key: Mapping[str, Any]
 ) -> Tested:
@@ -336,18 +374,23 @@ async def run_own_test(
                     return said
                 account = said.account or account
     except (TimeoutError, httpx.HTTPError, httpx.InvalidURL) as error:
-        words = CERTIFICATE if _untrusted(error) else NO_ANSWER
+        words = untrusted(error) or NO_ANSWER
         return TryLater(words.format(name=name))
     return Passed(test.worked, account)
 
 
-def _untrusted(error: BaseException | None) -> bool:
-    """The server's certificate is why nothing answered."""
+X509_HAS_EXPIRED: Final = 10
+"""OpenSSL's X509_V_ERR_CERT_HAS_EXPIRED."""
+
+
+def untrusted(error: BaseException | None) -> str | None:
+    """What to say when the server's certificate is why nothing answered, or None."""
     while error is not None:
         if isinstance(error, ssl.SSLCertVerificationError):
-            return True
+            ended = getattr(error, "verify_code", None) == X509_HAS_EXPIRED
+            return CERTIFICATE_ENDED if ended else CERTIFICATE
         error = error.__cause__ or error.__context__
-    return False
+    return None
 
 
 async def _asked(
@@ -370,7 +413,7 @@ async def _asked(
             request = client.build_request("POST", url, headers=headers, json=body)
     answer = await client.send(request, stream=True, follow_redirects=False)
     try:
-        said = await _json(answer)
+        said = await json_of(answer)
     finally:
         await answer.aclose()
     for documented in read.answers:
@@ -390,7 +433,7 @@ async def _asked(
     return TryLater(UNCLEAR.format(name=name, address=address))
 
 
-async def _json(answer: httpx.Response) -> object:
+async def json_of(answer: httpx.Response) -> object:
     """The answer's JSON, or None when it holds none, is packed, or is longer than any a row
     names."""
     if answer.headers.get("Content-Encoding", "identity").lower() != "identity":

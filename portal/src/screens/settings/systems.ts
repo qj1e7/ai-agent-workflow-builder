@@ -1,6 +1,6 @@
 import { ApiError } from '../../api/client'
-import type { ConnectionItem, FieldOut, KeyState, OfferedOut, SystemFormOut, SystemId, SystemOut } from '../../api/types'
-import { runWhen } from '../workflows/times'
+import type { ConnectionItem, FieldOut, KeyState, OfferedOut, SystemFormOut, SystemId, SystemOut, WayOut } from '../../api/types'
+import { lineWhen, runWhen } from '../workflows/times'
 import type { SystemIcon } from './marks'
 
 export type Health = 'ok' | 'warn' | 'off'
@@ -82,8 +82,8 @@ export const iconOf = (system: SystemId): SystemIcon => ICON[system]
 export const SYSTEMS_PATH = '/settings?tab=systems'
 export const ADD_SYSTEM_PATH = `${SYSTEMS_PATH}&add=1`
 
-export const OPERATORS_WORDS = 'Any Admin can add, update or fix a system. Nobody sees a key after it is saved.'
-export const READ_ONLY_WORDS = 'Everyone can see if a system works. Admins add, update and fix them.'
+export const OPERATORS_WORDS = 'Any Admin can add, update, fix or remove a system. Nobody sees a key after it is saved.'
+export const READ_ONLY_WORDS = 'Everyone can see if a system works. Admins add, update, fix and remove them.'
 export const CHECK_READS_WORDS = 'A check only reads, so it never changes anything.'
 export const VAULT_WORDS = 'It goes straight to the platform’s vault. Nobody sees it again, not even you.'
 export const STOP_ANYTIME_WORDS = 'You can stop at any step. Nothing changes until the test passes.'
@@ -112,6 +112,18 @@ export const TELL_SYSTEMS: ReadonlySet<string> = new Set(['Teams', 'email', 'Tea
  */
 export const renewedWords = (by: string, at: string, now: Date, system = ''): string =>
   `${TELL_SYSTEMS.has(system) ? 'Teams address' : 'Key'} renewed by ${by}, ${sketchWhen(at, now)}.`
+
+/** What the card says about the end of a token, as an Admin gave it. The platform says when it is soon, as Home's row does. Null where nobody was asked. */
+export function tokenEndWords(system: Pick<SystemOut, 'key_ends' | 'key_ends_on' | 'key_ends_soon'>, now: Date): string | null {
+  if (system.key_ends === 'never') return 'The token has no end date.'
+  if (system.key_ends === 'unknown') return 'Nobody said when the token ends, so no warning comes first.'
+  if (!system.key_ends_on) return null
+  const noon = `${system.key_ends_on}T12:00:00Z`
+  const day = lineWhen(noon, now)
+  if (day.startsWith('Today')) return 'The token ends today. Add a new one now.'
+  if (new Date(noon) < now) return `The token’s end date was ${day}. Add a new one now.`
+  return system.key_ends_soon ? `The token ends on ${day}. Add a new one before then.` : `The token ends on ${day}.`
+}
 
 /** Where a system's key points, then who it signs in as. */
 export function whereLine(system: Pick<SystemOut, 'address' | 'account'>): string | null {
@@ -160,6 +172,9 @@ export function initialValues(fields: readonly FieldOut[]): FieldValues {
   )
 }
 
+/** What the form starts with, for every way its address may pick. */
+export const startOf = (form: SystemFormOut): FieldValues => initialValues([...form.fields, ...form.ways.flatMap((way) => way.fields)])
+
 /** A field shows while each field it names holds one of its values. */
 export function shownFields(fields: readonly FieldOut[], values: FieldValues): readonly FieldOut[] {
   return fields.filter((field) => field.shown_when.every((rule) => rule.values.some((value) => String(value) === String(values[rule.field] ?? ''))))
@@ -170,6 +185,39 @@ const isEmpty = (field: FieldOut, values: FieldValues) => field.kind !== 'switch
 export function firstMissing(fields: readonly FieldOut[], values: FieldValues): FieldOut | undefined {
   return shownFields(fields, values).find((field) => field.required && isEmpty(field, values))
 }
+
+const hostOf = (typed: string) => typed.trim().toLowerCase().replace(/^https?:\/\//, '')
+
+/**
+ * The ways the typed address connects, the simpler one first, or none while it could still become another way's, as "codesparks.atl" could. An address whose
+ * first name ended in a port or a path is whole, so a host with no dot picks a way too.
+ */
+export function waysOf(form: SystemFormOut, values: FieldValues): readonly WayOut[] {
+  const typed = hostOf(String(values[form.fields[0]?.name ?? ''] ?? ''))
+  const host = typed.replace(/[:/].*$/, '').replace(/\.$/, '')
+  if (host === '') return []
+  const named = form.ways.filter((way) => way.at !== null && (host === way.at || host.endsWith(`.${way.at}`)))
+  if (named.length > 0) return named
+  const dot = host.indexOf('.')
+  const rest = dot < 0 ? '' : host.slice(dot + 1)
+  const whole = /[:/]/.test(typed)
+  if (!whole && (typed.endsWith('.') || form.ways.some((way) => way.at?.startsWith(rest)))) return []
+  return form.ways.filter((way) => way.at === null)
+}
+
+/** The way that asks for a key. Signing in asks for nothing here. */
+export const wayOf = (form: SystemFormOut, values: FieldValues): WayOut | null => waysOf(form, values).find((way) => way.signs_in === null) ?? null
+
+/** Every field the form asks now. A form with ways asks only for the address until that picks one. */
+export const askedFields = (form: SystemFormOut, values: FieldValues): readonly FieldOut[] => [...form.fields, ...(wayOf(form, values)?.fields ?? [])]
+
+/** The field to fill in next. An address that picks no way yet is still to fill in. */
+export function nextMissing(form: SystemFormOut, values: FieldValues): FieldOut | undefined {
+  const missing = firstMissing(askedFields(form, values), values)
+  return missing ?? (form.ways.length > 0 && wayOf(form, values) === null ? form.fields[0] : undefined)
+}
+
+export const whereWords = (name: string): string => `Where is your ${name}?`
 
 /** Why a system that only our Read block calls has nothing under Changes (ADR 0078). */
 export const ONLY_READS_WORDS = 'None. Our Read block only reads.'
@@ -192,6 +240,11 @@ export function payloadOf(fields: readonly FieldOut[], values: FieldValues): Rec
   }
   return sent
 }
+
+export const removeAskWords = (name: string): string => `Remove ${name}’s key?`
+export const removeYesWords = (name: string): string => `Remove ${name}’s key`
+export const removedWords = (name: string): string => `${name}’s key is removed.`
+export const KEY_IN_SETTINGS_WORDS = 'Its key is set in the platform’s settings, so it can’t be removed here.'
 
 export const askingWords = (name: string): string => `Asking ${name}…`
 export const answeredWords = (name: string): string => `${name} answered. It is Working.`

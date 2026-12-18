@@ -26,6 +26,7 @@ from platform_api.builder.checks_before_deploy import (
     refusal,
     version_checks,
 )
+from platform_api.builder.deploy_compared import SAME_VERSION
 from platform_api.builder.deploys import (
     AGAIN,
     GONE,
@@ -43,6 +44,7 @@ from platform_api.builder.deploys import (
     again_of,
     counted,
     counted_before,
+    key_removed,
     moved_places,
     tell_words,
 )
@@ -99,7 +101,6 @@ MOVED_AGAIN: Final = (
     "A system it uses changed again since this was asked, so it can’t be approved. An Operator "
     "can press Deploy to live again to ask again."
 )
-SAME_VERSION: Final = "The workflow itself didn’t change."
 TURN_BACK_ON: Final = "Deploy to live again to turn it back on."
 AS_IT_IS: Final = "It can’t go live again as it is."
 THEN_DEPLOY: Final = "Then deploy the change to live."
@@ -554,9 +555,7 @@ class AgainApprovals:
     def owns(self, drafted_id: str) -> bool:
         return drafted_id.startswith(AGAIN)
 
-    async def approval(
-        self, state: SetUpState, viewer: Principal, reworded: bool
-    ) -> SideApproval | None:
+    async def approval(self, state: SetUpState, reworded: bool) -> SideApproval | None:
         use_case_id = state.request.drafted_id.removeprefix(AGAIN)
         in_use = await self._redeploys.in_use(use_case_id)
         if in_use is None:
@@ -569,6 +568,7 @@ class AgainApprovals:
             after_yes=None,
             again=await self._redeploys.evidence(use_case_id, state),
             document=in_use.document,
+            in_use=state.request.revision,
         )
 
     async def held_now(self, state: SetUpState) -> str | None:
@@ -594,6 +594,8 @@ def _moved(was: SystemPlace, now: SystemPlace) -> MovedSystemView:
             was_account=None,
             address=tell_words(now),
             account=None,
+            less_access=False,
+            key_removed=False,
         )
     was_account, account = was.account_said, now.account_said
     if was_account == account and was.account != now.account:
@@ -605,6 +607,8 @@ def _moved(was: SystemPlace, now: SystemPlace) -> MovedSystemView:
         was_account=was_account,
         address=now.address,
         account=account,
+        less_access=was == now and not key_removed(was, now),
+        key_removed=key_removed(was, now),
     )
 
 

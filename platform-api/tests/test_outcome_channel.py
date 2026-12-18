@@ -7,6 +7,7 @@ from datetime import timedelta
 import httpx
 import pytest
 
+from platform_api.auth import DEV_PEOPLE
 from platform_api.monitoring import ActivityEvent
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.model_settings import SettingsState
@@ -19,7 +20,7 @@ from platform_api.settings import settings_from_env
 from platform_api.shared import ApprovalId, Digest, RunId
 from platform_api.wiring import approval_channel, connections_for, jira_for, teams_setup_for
 from tests.conftest import PostgresUrls
-from tests.support import BOB, LOCAL_ENV, SPEC
+from tests.support import BOB, LOCAL_ENV, SPEC, said_first
 from tests.test_connections import FakeModels, FakeSystemGitHub, FakeSystemJira
 from tests.test_orchestrator import (
     PUBLIC_BASE_URL,
@@ -34,22 +35,21 @@ pytestmark = pytest.mark.anyio
 
 HOOK_A = "https://teams.example/workflows/a/run?sig=signature-of-channel-a"
 HOOK_B = "https://teams.example/workflows/b/run?sig=signature-of-channel-b"
-ASKED = f"{SPEC.use_case_name} wants to make 1 change."
-APPROVED = f"{SPEC.use_case_name}: approved by Bob."
+ASKED = f"{SPEC.use_case_name}: approve 1 change"
+APPROVED = f"{ASKED}\nApproved by Bob at 10:14."
 
 
 @dataclass
 class Channels:
-    first_lines: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
+    said: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         card = json.loads(request.content)["attachments"][0]["content"]
-        first = "".join(run["text"] for run in card["body"][0]["inlines"])
-        self.first_lines.setdefault(str(request.url), []).append(first)
+        self.said.setdefault(str(request.url), []).append(said_first(card))
         return httpx.Response(202)
 
     def on(self, address: str) -> list[str]:
-        return self.first_lines.get(address, [])
+        return self.said.get(address, [])
 
 
 @dataclass
@@ -106,6 +106,7 @@ async def s(postgres: PostgresUrls) -> AsyncIterator[Switches]:
         open_harness(postgres) as h,
         httpx.AsyncClient(transport=httpx.MockTransport(channels.handle)) as client,
     ):
+        await People(h.db).seed_dev(DEV_PEOPLE)
         yield Switches(h, channels, client)
 
 
@@ -200,8 +201,9 @@ async def test_the_practice_copy_still_shows_the_outcome_after_its_channel_is_re
     await approve(s.h, approval_id)
     [message] = await s.h.teams.messages()
     assert message.card is not None
-    assert message.card.as_json()["body"][0]["inlines"][0]["text"] == "Approved by Bob"
-    assert s.channels.first_lines == {}
+    stands = message.card.as_json()["body"][-1]["inlines"]
+    assert "".join(run["text"] for run in stands) == "Approved by Bob at 10:14."
+    assert s.channels.said == {}
     assert await s.notes(run_id) == []
 
 

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Final
 
+from platform_api.orchestration.approvals import AnsweredIn
 from platform_api.orchestration.decision_records import (
     NOT_RECORDED,
     Answered,
@@ -30,22 +31,35 @@ LEVELS: Final[Mapping[RiskLevel, str]] = {
     "high": "High risk",
 }
 NOBODY: Final = "Nobody"
-IN_THE_APP: Final = "In the app"
-"""Where every answer so far was given: a Teams card's one button opens the app (ADR 0069, section
-5), and no release took an answer any other way."""
+ANSWERED_IN: Final[Mapping[AnsweredIn, str]] = {
+    "app": "In the app",
+    "practice_drawer": "In the Teams practice copy",
+}
+"""Real Teams is no place here, as nobody decides there (ADR 0077)."""
 EMPTY_MEANS: Final = (
     f"An empty cell means the column doesn’t apply. “{NOT_RECORDED.value}” means the platform "
     "didn’t keep it."
 )
-FORMULA_STARTS: Final = tuple("=+-@\t\r＝＋－＠")
+FORMULA_SIGNS: Final = frozenset("=+-@＝＋－＠")
 """What makes a spreadsheet read a cell as a formula, full-width signs included."""
+SEPARATORS: Final = frozenset(";,|；，｜\t\r\n\v\f\x85\u2028\u2029")
+"""Where a spreadsheet may start a new cell or row. Many European settings split a CSV file at
+semicolons, and a quoted cell can still be split."""
 
 
 def safe(text: str) -> str:
-    """The text as a cell that no spreadsheet runs: an apostrophe first makes it plain text. A
-    space before the sign doesn't stop every spreadsheet, so it isn't trusted to."""
-    risky = text.startswith(FORMULA_STARTS) or text.lstrip().startswith(FORMULA_STARTS)
-    return f"'{text}" if risky else text
+    """The text with an apostrophe right before each sign that could start a formula, at its start
+    or after a separator. A spreadsheet may drop spaces, quotes and characters nobody sees before
+    the sign, so they don't count as text."""
+    shown: list[str] = []
+    starts = True
+    for char in text:
+        if starts and char in FORMULA_SIGNS:
+            shown.append("'")
+        shown.append(char)
+        unseen = char in ' "' or not char.isprintable()
+        starts = char in SEPARATORS or (starts and unseen)
+    return "".join(shown)
 
 
 def file_name(found: DecisionList) -> str:
@@ -55,13 +69,13 @@ def file_name(found: DecisionList) -> str:
 def csv_of(found: DecisionList) -> bytes:
     words = _Words(found)
     columns = words.columns
-    text = io.StringIO(newline="")
-    writer = csv.writer(text)
-    writer.writerow(columns)
-    writer.writerows(
-        [safe(_cell(column(record))) for column in columns.values()] for record in found.records
+    rows = (
+        list(columns),
+        *([_cell(column(record)) for column in columns.values()] for record in found.records),
+        [words.last_line],
     )
-    writer.writerow([words.last_line])
+    text = io.StringIO(newline="")
+    csv.writer(text, quoting=csv.QUOTE_ALL).writerows([safe(cell) for cell in row] for row in rows)
     return text.getvalue().encode("utf-8-sig")
 
 
@@ -98,7 +112,7 @@ class _Words:
             "Reason or comment": self.reason,
             "Records": lambda r: r.records,
             "How it was answered": lambda r: (
-                IN_THE_APP if isinstance(r.outcome, Answered) else None
+                ANSWERED_IN[r.outcome.answered_in] if isinstance(r.outcome, Answered) else None
             ),
             "Request id": lambda r: r.request_id,
         }

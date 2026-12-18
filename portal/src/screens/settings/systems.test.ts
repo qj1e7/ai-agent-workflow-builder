@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import confluenceWays from '../../../../contracts/fixtures/settings/system.form.confluence.json'
 import postgres from '../../../../contracts/fixtures/settings/system.form.postgres.json'
 import zendesk from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
 import untested from '../../../../contracts/fixtures/settings/system.saved.not_available.json'
@@ -8,6 +9,7 @@ import type { FieldOut, SystemFormOut, SystemOut, SystemsView } from '../../api/
 import type { SavedSystem } from './SystemForm'
 import {
   addedLine,
+  askedFields,
   checkedWords,
   doneWords,
   firstMissing,
@@ -21,6 +23,7 @@ import {
   saveFailWords,
   shownFields,
   systemsNeedYou,
+  wayOf,
 } from './systems'
 
 const VIEW = systemsAlice as SystemsView
@@ -148,5 +151,30 @@ describe('what is said when a save ends', () => {
     expect(saveFailWords(new ApiError(422, { detail: 'Zendesk didn’t accept it. n8n said: Bad token' }), fallback)).toBe('Zendesk didn’t accept it. n8n said: Bad token')
     expect(saveFailWords(new ApiError(503, { detail: 'n8n didn’t answer. Try again in a moment.' }), fallback)).toBe('n8n didn’t answer. Try again in a moment.')
     expect(saveFailWords(new TypeError('Failed to fetch'), fallback)).toBe(fallback())
+  })
+})
+
+describe('the way a typed address connects', () => {
+  const form = confluenceWays as SystemFormOut
+  const way = (address: string) => {
+    const found = wayOf(form, { address })
+    return found === null ? 'not yet' : (found.at ?? 'elsewhere')
+  }
+
+  it.each(['', '  ', 'codesparks', 'codesparks.', 'codesparks.atl', 'codesparks.atlassian.ne', 'https://codesparks.at'])('waits while “%s” could still become a site of Atlassian', (typed) => {
+    expect(way(typed)).toBe('not yet')
+  })
+
+  it.each(['codesparks.atlassian.net', 'https://CODESPARKS.Atlassian.net/wiki', 'codesparks.atlassian.net.'])('takes “%s” as a site of Atlassian', (typed) => {
+    expect(way(typed)).toBe('atlassian.net')
+  })
+
+  it.each(['wiki.codesparks.example', 'https://wiki.company.net/wiki', 'notatlassian.net', 'wiki.atlassian.net.example', 'http://mock-confluence:8400/wiki'])('takes “%s” as one the company hosts', (typed) => {
+    expect(way(typed)).toBe('elsewhere')
+  })
+
+  it('sends only what the address asks for, whatever was typed before it', () => {
+    const values = { address: 'codesparks.atlassian.net', accessToken: 'typed-before', clientId: 'an-id', clientSecret: 'a-secret' }
+    expect(payloadOf(askedFields(form, values), values)).toEqual({ address: 'codesparks.atlassian.net', clientId: 'an-id', clientSecret: 'a-secret' })
   })
 })

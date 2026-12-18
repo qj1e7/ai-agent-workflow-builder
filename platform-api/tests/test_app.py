@@ -7,11 +7,12 @@ import weakref
 
 import pytest
 
-from platform_api.app import create_app, readiness_of
+from platform_api.app import create_app
 from platform_api.bootstrap import record_status
 from platform_api.db import Database
 from platform_api.orchestration.approvals import Refusal
 from platform_api.orchestration.service import DecisionRefused, RetryLater
+from platform_api.readiness import readiness_of
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV as LOCAL
 from tests.support import TestClient
@@ -24,6 +25,7 @@ ROUTES = {
     ("GET", "/api/v1/home"),
     ("GET", "/api/v1/home/needs"),
     ("POST", "/api/v1/home/unanswered/{approval_id}/put-away"),
+    ("POST", "/api/v1/home/settings-news/{change_id}/put-away"),
     ("GET", "/api/v1/home/waiting-on-others"),
     ("GET", "/api/v1/home/following-up"),
     ("GET", "/api/v1/templates"),
@@ -167,17 +169,27 @@ ROUTES = {
     ("GET", "/api/v1/settings/history"),
     ("GET", "/api/v1/settings/approval"),
     ("PUT", "/api/v1/settings/approval"),
+    ("GET", "/api/v1/settings/unanswered"),
+    ("PUT", "/api/v1/settings/unanswered/remind-after"),
+    ("PUT", "/api/v1/settings/unanswered/backups/{person_id}"),
     ("GET", "/api/v1/settings/approval/records"),
     ("GET", "/api/v1/place-choices/{kind}"),
     ("GET", "/api/v1/settings/team-defaults"),
     ("PUT", "/api/v1/settings/team-defaults/{key}"),
+    ("GET", "/api/v1/settings/ai-usage"),
     ("GET", "/api/v1/settings/teams"),
     ("PUT", "/api/v1/settings/teams/{kind}"),
     ("DELETE", "/api/v1/settings/teams/{kind}"),
     ("GET", "/api/v1/settings/systems"),
+    ("PUT", "/api/v1/settings/sign-in/{provider}/app"),
+    ("POST", "/api/v1/settings/sign-in/{provider}/start"),
+    ("POST", "/api/v1/settings/sign-in/{provider}/finish"),
+    ("POST", "/api/v1/settings/sign-in/{provider}/move"),
+    ("POST", "/api/v1/settings/sign-in/{provider}/cancel"),
     ("GET", "/api/v1/settings/systems/{system}/form"),
     ("PUT", "/api/v1/settings/systems/{system}"),
     ("POST", "/api/v1/settings/systems/{system}/check"),
+    ("POST", "/api/v1/settings/systems/{system}/remove"),
     ("GET", "/api/v1/people"),
     ("POST", "/api/v1/people"),
     ("PUT", "/api/v1/people/{person_id}/operator"),

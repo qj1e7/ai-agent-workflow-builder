@@ -510,6 +510,8 @@
         "said": "You chose"
       }
     ],
+    "set_for_you": [],
+    "keys_not_checked": [],
     "approval": "It goes live only through Deploy to live.",
     "needs_an_answer": 0
   },
@@ -672,7 +674,8 @@
     "decided_by": "Bob",
     "decided_at": "2026-11-17T01:12:00Z",
     "reason": "Not needed",
-    "posted": "sent"
+    "posted": "sent",
+    "reminded": []
   },
   "deploy": {
     "deploy_id": "dep_01JDRAFTRELEASE",

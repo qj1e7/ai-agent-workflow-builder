@@ -10,7 +10,7 @@ import { useChat } from '../home/ChatProvider'
 import { partyOf, useDecision } from './decision'
 import { useLiveRun, type LiveRun } from './liveRun'
 import { FixSection, useFixLeads } from './FixPanel'
-import { foundLine, ranWords, runByWords, tenseOf, workingLine } from './happened'
+import { foundLine, holdsARequest, ranWords, runByWords, workingLine } from './happened'
 import { Ran } from './Ran'
 import { History } from './History'
 import { DeclinedNext, StopAnswers, StopNext } from './Outcome'
@@ -142,7 +142,6 @@ function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
 
   if (awaitsFirstAnswer(useCase)) return <Loading />
   const failure = shown.phase.state === 'failed' ? shown.phase : null
-  const tense = tenseOf(shown.phase.state)
   const found = foundLine(shown.release, run.use_case_name, useCase.data?.template, new Date())
   const finished = isFinished(shown.phase)
   const main = failure ? (
@@ -150,22 +149,19 @@ function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
       <StopAnswers failure={failure} {...story.stopped} safeId={safeId} />
       <FixSection {...fixAsk} stopped={failure.message} fix={shown.fix} />
     </>
-  ) : story.approvalId !== null && tense !== undefined ? (
+  ) : story.approvalId !== null && holdsARequest(shown.phase.state) ? (
     approval ? (
       <>
         <RunDecision
           approval={approval}
           found={found}
-          tense={tense}
           decision={decision}
-          facts={story.facts}
           reasons={story.quick}
           requester={nameOf(approval.requester)}
           questions={questions}
           me={me?.id}
           party={party}
           nameOf={nameOf}
-          next={null}
           now={new Date()}
         />
         {shown.phase.state === 'rejected' && next ? <DeclinedNext words={next} testAgain={testAgainOf({ ...run, state: shown.phase.state }, me, story.stopped.modelOff ?? false)} /> : null}

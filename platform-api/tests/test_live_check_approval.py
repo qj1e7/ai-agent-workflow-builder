@@ -173,7 +173,7 @@ class Hangs:
 async def test_a_check_that_doesn_t_finish_refuses_the_yes(w: Wait, checks_with: Any):
     records = Records({"dep_v1": [line_json(OURS)]})
     w.orchestrator.check_writes_with(
-        RunStartChecks(checks_with, records, w.h.db.clock, limit_seconds=0.2)
+        RunStartChecks(checks_with, records, w.h.db.clock, sign_ins=None, limit_seconds=0.2)
     )
     await w.ask()
 
@@ -187,7 +187,7 @@ async def test_a_record_with_no_lines_refuses_the_yes_and_asks_nothing(w: Wait):
     kit = PracticeKit(w.h.db)
     records = Records({})
     w.orchestrator.check_writes_with(
-        RunStartChecks(Asked(checks(w.h.db, kit)), records, w.h.db.clock)
+        RunStartChecks(Asked(checks(w.h.db, kit)), records, w.h.db.clock, sign_ins=None)
     )
     await w.ask()
 
@@ -323,7 +323,7 @@ async def test_a_step_decided_while_the_yes_was_checked_is_judged_again(w: Wait)
         assert isinstance(await w.decide(ERIN, Verdict.DECLINE), Decided)
 
     racing = DecidesMeanwhile(Asked(checks(w.h.db, kit)), erin_declines)
-    w.orchestrator.check_writes_with(RunStartChecks(racing, records, w.h.db.clock))
+    w.orchestrator.check_writes_with(RunStartChecks(racing, records, w.h.db.clock, sign_ins=None))
 
     late = await w.decide(BOB)
 
@@ -364,7 +364,7 @@ def test_the_yes_words_are_the_adr_s():
         "The platform can’t use Jira’s address, so your yes wasn’t taken. An Admin presses Check "
         "now on Settings, Systems to see how to fix it."
     )
-    assert words.yes_not_taken("key_refused", "", "Confluence") == (
+    assert words.yes_not_taken("key_refused", words.CONFLUENCE_KEY_REFUSED, "Confluence") == (
         "Confluence refused the key, so your yes wasn’t taken. Ask whoever set up the platform "
         "to check it."
     )

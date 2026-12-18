@@ -86,6 +86,7 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.orchestration.tell import Told
 from platform_api.orchestration.write_actions import Json
+from platform_api.request_cause import OutsideClient
 from platform_api.shared import ApprovalId, N8nExecutionId, new_id
 from platform_api.wire import WireIn, WireModel
 
@@ -290,7 +291,7 @@ class MockGitHub:
         admin_token: str | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
-        self._client = client or httpx.AsyncClient(timeout=10.0, follow_redirects=False)
+        self._client = client or OutsideClient(timeout=10.0, follow_redirects=False)
         self._admin = {} if admin_token is None else {"Authorization": f"Bearer {admin_token}"}
 
     async def releases(self, repo: str) -> SourceRead:

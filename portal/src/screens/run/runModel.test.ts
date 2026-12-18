@@ -173,6 +173,20 @@ describe('a request with two steps', () => {
     expect(line(second)[2]?.under).toEqual({ kind: 'sent', to: ['Carol', 'Dave'] })
   })
 
+  it('says who was reminded, that the Admins were told, or that Teams never took it, and changes nothing else about the request', () => {
+    const sent = event(15, 'approval_reminded', { approval_id: 'apr_2', step: 0, channel: 'CODESparks Ops', link: '/approvals/apr_2', sent_to: everyone })
+    const told = event(16, 'approval_admins_told', { approval_id: 'apr_2', step: 0, channel: 'CODESparks Ops', link: '/approvals/apr_2', admins: [person('alice', 'Alice')] })
+    const failed = event(17, 'approval_reminder_failed', { approval_id: 'apr_2', step: 0, channel: 'CODESparks Ops', message: 'Teams answered 502' })
+    const after = foldAll(asked, [sent, told, failed])
+    expect(after.chat.slice(asked.chat.length).map((item) => lineOf(item, (id) => id, null))).toEqual([
+      { speaker: { kind: 'platform' }, text: sent.summary, tone: 'plain' },
+      { speaker: { kind: 'platform' }, text: told.summary, tone: 'plain' },
+      { speaker: { kind: 'platform' }, text: failed.summary, tone: 'bad' },
+    ])
+    expect(line(after)).toEqual(line(asked))
+    expect(after.phase).toEqual(asked.phase)
+  })
+
   it('leaves out only the person who said yes, never someone who shares their name', () => {
     const twoBobs = [person('bob', 'Bob'), person('bob_2', 'Bob')]
     const asked2 = foldAll(replay(success, 12), [

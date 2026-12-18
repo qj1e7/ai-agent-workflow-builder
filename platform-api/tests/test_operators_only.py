@@ -67,6 +67,10 @@ OPEN_TO: dict[tuple[str, str], str] = {
         "Operator whose role ended may still hold. The service refuses anyone else, and it "
         "decides nothing (ADR 0076)."
     ),
+    ("POST", "/api/v1/home/settings-news/{change_id}/put-away"): (
+        "An Admin takes a change another Admin made off their own Needs you. The service "
+        "refuses anyone it wasn't told to, and the settings history keeps it (ADR 0076)."
+    ),
     ("POST", "/api/v1/approvals/{approval_id}/decisions"): (
         "Approvers decide on a request. The domain refuses anyone else and their own work, "
         "and keeps the access review's two Approvers in turn."
@@ -279,6 +283,8 @@ def test_the_approval_switch_and_the_address_decision_need_an_admin(app: FastAPI
     routes = {(method, path): route for method, path, route in changes(app)}
     for change in (
         ("PUT", "/api/v1/settings/approval"),
+        ("PUT", "/api/v1/settings/unanswered/remind-after"),
+        ("PUT", "/api/v1/settings/unanswered/backups/{person_id}"),
         ("POST", "/api/v1/settings/model/address-decision"),
         ("POST", "/api/v1/people/{person_id}/admin"),
         ("DELETE", "/api/v1/people/{person_id}/admin"),

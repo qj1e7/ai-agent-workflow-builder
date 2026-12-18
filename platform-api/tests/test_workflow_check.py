@@ -18,6 +18,7 @@ from platform_api.orchestration import (
     CantRun,
     FixedForYou,
     KnownOptions,
+    NeedsASetting,
     Note,
     PlatformAddresses,
     RuleId,
@@ -37,7 +38,7 @@ from platform_api.orchestration.node_classes import (
     Operations,
     Resources,
 )
-from platform_api.orchestration.platform_keys import NO_KEY, MadeKey, made_key
+from platform_api.orchestration.platform_keys import NO_KEY, MadeKey, attach_keys, made_key
 from platform_api.orchestration.workflow_check import ERROR_WORKFLOW as ERROR_WORKFLOW_NAME
 from platform_api.orchestration.workflow_check import (
     OURS_FIRST,
@@ -426,7 +427,7 @@ def test_our_step_turned_off_is_no_step_before_n8n_s_blocks() -> None:
         ("n8n-nodes-base.httpRequest", "can_run"),
         ("n8n-nodes-base.code", "can_run"),
         ("n8n-nodes-base.webhook", "can_run"),
-        ("n8n-nodes-base.jira", "can_run"),
+        ("n8n-nodes-base.jira", "cant_run"),
         ("wab.read", "cant_run"),
         ("", "cant_run"),
     ],
@@ -434,7 +435,8 @@ def test_our_step_turned_off_is_no_step_before_n8n_s_blocks() -> None:
 def test_a_block_the_checker_can_t_describe_runs_and_one_n8n_never_loads_stops(
     block_type: str, graded_as: str
 ) -> None:
-    """ADR 0061, section 5: every block n8n loads works, HTTP Request and Code included."""
+    """ADR 0061, section 5: every block n8n loads works, HTTP Request and Code included, and one
+    for a system nobody added stops."""
     assert graded(with_block(release_check(), block_type)) == graded_as
 
 
@@ -1097,6 +1099,12 @@ def test_a_block_n8n_loads_but_the_platform_has_not_classed_needs_a_fix_that_run
     ]
 
 
+NO_KEY_FOR_OLD = {
+    "“Old” does not use the platform’s key.",
+    "“Old” has no key: the platform has none for it.",
+}
+
+
 @pytest.mark.parametrize(
     ("block_type", "version"),
     [
@@ -1109,7 +1117,8 @@ def test_an_older_version_of_a_system_block_is_off_and_runs_anyway(
     block_type: str, version: float
 ) -> None:
     document = with_block(release_notice(), block_type, "Old", "Newer?", version)
-    assert notice_findings(document) == [
+    off = [f for f in notice_findings(document) if f[0] not in NO_KEY_FOR_OLD]
+    assert off == [
         (
             f"“Old” uses version {version:g} of the {plain(block_type)} block, "
             "which nobody here has checked.",
@@ -1307,7 +1316,8 @@ def test_every_host_n8n_lets_past_its_ssrf_protection_by_name_is_one_no_block_ma
         host.strip()
         for line in compose.splitlines()
         if "N8N_SSRF_ALLOWED_HOSTNAMES:" in line
-        for host in line.split(":", 1)[1].split(",")
+        # The list PRIVATE_SYSTEM_HOSTS adds names the team's systems, which blocks do call.
+        for host in line.split(":", 1)[1].split("${PRIVATE_SYSTEM_HOSTS")[0].split(",")
     }
     assert allowed, "compose names the hosts n8n lets through"
     for host in allowed:
@@ -1438,10 +1448,61 @@ def test_a_google_change_is_still_off_and_runs_anyway(
     block_type: str, version: float, parameters: dict[str, Any], does: str
 ) -> None:
     """ADR 0059: only the reads are classed. Everything else Google Drive and Google Sheets do
-    stays off, and n8n would run it all the same."""
-    assert run_findings(n8n_read(block_type, version, parameters, "Change it")) == [
-        ("operation_off", f"“Change it” does something {CANT_DESCRIBE}: {does}.", False)
+    stays off, and n8n would run it all the same. A Google Sheets step with no key can't run, so it
+    also waits for one (ADR 0078)."""
+    waits = ("no_platform_key", "“Change it” has no key: the platform has none for it.", False)
+    sheets = block_type.endswith("googleSheets")
+    assert sorted(run_findings(n8n_read(block_type, version, parameters, "Change it"))) == [
+        *([waits] if sheets else []),
+        ("operation_off", f"“Change it” does something {CANT_DESCRIBE}: {does}.", False),
     ]
+
+
+SHEETS_ID = "wab-s-0123456789"
+WITH_GOOGLE = {**KEYS_MADE, SHEETS_ID: made_key("sheets", "googleApi", True)}
+
+
+def sheets_findings(
+    document: Doc, keys: dict[str, MadeKey]
+) -> list[tuple[str, NeedsASetting | None]]:
+    graded = grade(document, ERROR_WORKFLOW, TEAM_ZONE, with_keys(keys))
+    return [
+        (f.rule, f.clears if isinstance(f.clears, NeedsASetting) else None)
+        for f in graded.findings
+        if f.rule != "operation_off"
+    ]
+
+
+@pytest.mark.parametrize("operation", ["read", "append"])
+def test_a_sheets_block_a_person_set_to_sign_in_with_google_is_told_what_to_do(
+    operation: str,
+) -> None:
+    """ADR 0078, section 2, point 4: the platform has no way to sign in as a person, so the words
+    lead to the service account, for a step that changes a sheet too."""
+    signs_in = n8n_read(
+        "n8n-nodes-base.googleSheets",
+        4.7,
+        {"operation": operation, "documentId": SHEET, "authentication": "oAuth2"},
+        "Use it",
+    )
+    share = "Share the sheet with the service account’s email."
+
+    assert sheets_findings(signs_in, KEYS_MADE) == [
+        (
+            "no_platform_key",
+            NeedsASetting(f"An Admin adds Google Sheets on Settings, Systems. {share}"),
+        )
+    ]
+    assert sheets_findings(signs_in, WITH_GOOGLE) == [
+        (
+            "not_platform_key",
+            NeedsASetting(
+                "Open it in n8n and press Done, and the platform sets it to sign in with the key "
+                f"on Settings, Systems. {share}"
+            ),
+        )
+    ]
+    assert sheets_findings(attach_keys(signs_in, WITH_GOOGLE), WITH_GOOGLE) == []
 
 
 def test_only_a_block_for_a_system_that_only_reads_goes_without_a_key() -> None:

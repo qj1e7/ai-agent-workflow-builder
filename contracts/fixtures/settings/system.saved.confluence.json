@@ -7,6 +7,9 @@
     "from_settings": false,
     "state": "working",
     "state_words": "Confluence knows this token. Which pages it can read wasn\u2019t checked.",
+    "key_ends": "day",
+    "key_ends_on": "2027-06-30",
+    "key_ends_soon": false,
     "tested_at": "2026-12-03T02:07:00Z",
     "added_by": "alice",
     "added_by_name": "Alice",
@@ -26,5 +29,7 @@
     ],
     "ours_only": true
   },
-  "test": "passed"
+  "test": "passed",
+  "moves": null,
+  "yes": null
 }

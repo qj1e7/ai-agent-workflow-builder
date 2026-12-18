@@ -1,0 +1,178 @@
+{
+  "system": "jira",
+  "name": "Jira",
+  "notes": [],
+  "ours_only": false,
+  "fields": [
+    {
+      "name": "domain",
+      "label": "Web address",
+      "kind": "text",
+      "required": true,
+      "default": null,
+      "placeholder": "https://example.atlassian.net",
+      "choices": [],
+      "shown_when": []
+    }
+  ],
+  "ways": [
+    {
+      "at": "atlassian.net",
+      "label": null,
+      "about": null,
+      "notes": [
+        "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read."
+      ],
+      "fields": [
+        {
+          "name": "email",
+          "label": "Email",
+          "kind": "text",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [],
+          "shown_when": []
+        },
+        {
+          "name": "apiToken",
+          "label": "API Token",
+          "kind": "secret",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [],
+          "shown_when": []
+        }
+      ],
+      "signs_in": null
+    },
+    {
+      "at": "jira.com",
+      "label": null,
+      "about": null,
+      "notes": [
+        "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read."
+      ],
+      "fields": [
+        {
+          "name": "email",
+          "label": "Email",
+          "kind": "text",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [],
+          "shown_when": []
+        },
+        {
+          "name": "apiToken",
+          "label": "API Token",
+          "kind": "secret",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [],
+          "shown_when": []
+        }
+      ],
+      "signs_in": null
+    },
+    {
+      "at": "api.atlassian.com",
+      "label": null,
+      "about": null,
+      "notes": [
+        "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read."
+      ],
+      "fields": [
+        {
+          "name": "email",
+          "label": "Email",
+          "kind": "text",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [],
+          "shown_when": []
+        },
+        {
+          "name": "apiToken",
+          "label": "API Token",
+          "kind": "secret",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [],
+          "shown_when": []
+        }
+      ],
+      "signs_in": null
+    },
+    {
+      "at": null,
+      "label": null,
+      "about": null,
+      "notes": [
+        "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.",
+        "The token can do all its owner can. Use a shared account that can do only what workflows need.",
+        "It needs Jira 8.14 or later. For Jira Cloud, use its atlassian.net address.",
+        "Tested against a stand-in, not yet a real Jira your company hosts."
+      ],
+      "fields": [
+        {
+          "name": "personalAccessToken",
+          "label": "Personal Access Token",
+          "kind": "secret",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [],
+          "shown_when": []
+        },
+        {
+          "name": "tokenEnds",
+          "label": "Token end date",
+          "kind": "choice",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [
+            {
+              "value": "day",
+              "label": "Pick a day"
+            },
+            {
+              "value": "never",
+              "label": "It has none"
+            },
+            {
+              "value": "unknown",
+              "label": "I don\u2019t know"
+            }
+          ],
+          "shown_when": []
+        },
+        {
+          "name": "tokenEndsOn",
+          "label": "Day it ends",
+          "kind": "date",
+          "required": true,
+          "default": null,
+          "placeholder": null,
+          "choices": [],
+          "shown_when": [
+            {
+              "field": "tokenEnds",
+              "values": [
+                "day"
+              ]
+            }
+          ]
+        }
+      ],
+      "signs_in": null
+    }
+  ],
+  "used_by": []
+}

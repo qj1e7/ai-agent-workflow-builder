@@ -87,8 +87,10 @@ from tests.support import (
     RESENT,
     TEAM_ZONE,
     approval_off,
+    card_lines,
     deploy_requests,
     deploys_of,
+    line_text,
     pressed_at_once,
     stopped_before_it_was_kept,
 )
@@ -743,7 +745,8 @@ async def test_its_maker_and_presser_can_t_approve_and_the_page_leads_with_what_
     refused = await c.decide(approval_id, "alice")
     assert refused.status_code == 403
     await c.approvals.work_once()
-    assert c.channel.posted[-1].name == "a change to LangGraph release check"
+    title = line_text(c.channel.posted[-1].card.model_dump()["title"])
+    assert title == "Deploy to live: a change to LangGraph release check"
 
 
 async def test_the_teams_card_leads_with_what_changed_as_the_approval_page_does(c: ChangeLab):
@@ -754,14 +757,13 @@ async def test_the_teams_card_leads_with_what_changed_as_the_approval_page_does(
     await c.approvals.work_once()
 
     assert page["change"]["changes"] == ["Now runs every day at 7:30."]
-    summary = (
-        "Reads releases of GitHub repo “langchain-ai/langgraph” and Jira “MOCK”. It can create "
-        "Jira tickets in “MOCK”, each after approval. It changes nothing else."
-    )
-    assert c.channel.posted[-1].in_short == f"{summary} Now runs every day at 7:30.", (
-        "the workflow's summary, then what changed (walk 17), never what runs meanwhile, which "
-        "stops being true once the change goes live (walk 13)"
-    )
+    assert page["compared"]["changes"] == ["Now runs every day at 7:30."]
+    assert card_lines(page, "changed") == [
+        "No version of this workflow was approved before, so read all of it.",
+        "Version 1 went live without an Approver. 1 difference from version 1 is on the page.",
+    ]
+    assert c.channel.posted[-1].card.model_dump(mode="json") == page["card"]
+    assert card_lines(page, "asked_by")[1] == "Alice made the change in n8n."
 
 
 def test_the_card_names_what_changed_as_far_as_it_fits_and_says_how_many_more():

@@ -1,0 +1,185 @@
+/* The team lead's choice of 25 Oct 2026: a small card docked at the bottom right and a ring on the real thing. Nothing is dimmed. */
+.card {
+  position: fixed;
+  z-index: var(--z-tour);
+  display: grid;
+  gap: var(--space-2);
+  width: min(340px, calc(100vw - 2 * var(--space-4)));
+  max-height: calc(100dvh - 2 * var(--space-4));
+  overflow-y: auto;
+  padding: 14px var(--space-4) 10px;
+  border-top: 3px solid var(--run);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+  overflow-wrap: anywhere;
+  animation: card-in var(--dur-panel) var(--ease-out);
+}
+
+.says,
+.words {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.marks i {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  color: var(--on-status);
+}
+
+.marks [data-mark='now'] {
+  border-color: var(--run);
+  background: var(--run-bg);
+}
+
+.marks [data-mark='done'] {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+.marks [data-mark='skipped'] {
+  border-style: dashed;
+}
+
+.why {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.ticked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ok-text);
+  font-weight: var(--fw-semi);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+.buttons button {
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semi);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.says[aria-busy='true'] .words {
+  min-height: 3em;
+}
+
+.more,
+.buttons .less {
+  display: none;
+}
+
+.card[data-fold='opened'] .less {
+  display: block;
+}
+
+.more {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semi);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The one line: which step, Done once it is, and Show more. A screen reader still meets the step's words. */
+.card[data-fold='folded'] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: auto;
+  padding: 0 var(--space-4);
+}
+
+.card[data-fold='folded'] .says {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.card[data-fold='folded'] .more {
+  display: block;
+}
+
+.card[data-fold='folded'] :is(.buttons, .marks) {
+  display: none;
+}
+
+.card[data-fold='folded'] :is(h2, .words:not(:has(.ticked))) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* An open menu fills the window. The card comes back when it closes, or when the keyboard reaches it. */
+.card[data-away]:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ring {
+  position: fixed;
+  z-index: var(--z-tour);
+  border: 3px solid var(--run);
+  border-radius: var(--r-md);
+  pointer-events: none;
+  animation: pulse var(--dur-pulse) ease-in-out infinite;
+}
+
+/* Room under the page, so anything behind the card can be scrolled clear of it. The chat fills the window and the card sits above its box. */
+:global(html:has([data-tour-card]):not(:has([data-chat])) #main) {
+  margin-bottom: 220px;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--run) 45%, transparent);
+  }
+
+  50% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--run) 12%, transparent);
+  }
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
