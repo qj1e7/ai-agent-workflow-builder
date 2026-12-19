@@ -31,7 +31,7 @@ The team lead then made four choices, asked one at a time:
    | Workflows | Every workflow, with its filters | None |
    | Activity | The runs of every workflow, newest first, with a filter by state | None |
    | Approvals | Requests waiting for a decision | What the person may decide now |
-   | Recent workflows | The four live workflows changed most recently, each opening its page | None |
+   | Recent workflows | The four live workflows with the newest run, then the newest made among those that have not run, each opening its page. The platform keeps no time a workflow was last changed, so its runs stand in. | None |
    | Teams, Jira, Settings, Help and tour | As today | Teams keeps its own count |
    | The signed-in person | As today, with Act as | None |
 
