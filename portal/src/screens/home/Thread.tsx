@@ -148,7 +148,9 @@ export function Thread({ thread, now, page, memory }: ThreadProps) {
                   <div className={styles['cards']}>
                     <span className="visually-hidden">Planner: </span>
                     <NewestAnswer.Provider value={message.id === newest}>
-                      <DraftedCard draftedId={message.draftedId} revision={message.revision} />
+                      <CardLive.Provider value={message.id === newest}>
+                        <DraftedCard draftedId={message.draftedId} revision={message.revision} />
+                      </CardLive.Provider>
                     </NewestAnswer.Provider>
                   </div>
                 ) : message.kind === 'thinking' ? (

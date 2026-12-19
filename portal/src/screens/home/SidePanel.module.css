@@ -73,3 +73,11 @@
     border-left: 0;
   }
 }
+
+/* The draft's panel holds its own tabs and its foot, so its body doesn't scroll as a whole or pad. */
+.panel[data-panel='draft'] .body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}

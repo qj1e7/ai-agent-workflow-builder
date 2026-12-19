@@ -6,14 +6,14 @@ import { createContext, useContext } from 'react'
  */
 export type PanelItem =
   | { readonly kind: 'needs' | 'workflows' | 'watchlist'; readonly id?: undefined }
-  | { readonly kind: 'workflow' | 'run' | 'approval' | 'software' | 'connection' | 'build'; readonly id: string }
+  | { readonly kind: 'workflow' | 'run' | 'approval' | 'software' | 'connection' | 'build' | 'draft'; readonly id: string }
 
 export const panelKey = (item: PanelItem): string => `${item.kind}:${item.id ?? ''}`
 
 export const sameItem = (shown: PanelItem | null, item: PanelItem): boolean => shown !== null && panelKey(shown) === panelKey(item)
 
-/** Only the build view needs the room: the chat narrows to a column and the panel takes the rest (the sketch's `.wide`). */
-export const isWide = (item: PanelItem): boolean => item.kind === 'build'
+/** Only the build view and the draft need the room: the chat narrows to a column and the panel takes the rest (the sketch's `.wide`). */
+export const isWide = (item: PanelItem): boolean => item.kind === 'build' || item.kind === 'draft'
 
 /** What Back says for the item it returns to. A list's title is fixed. A single item's name is read from its data, so the panel uses its own. */
 const BACK_TITLES: Readonly<Record<PanelItem['kind'], string>> = {
@@ -26,6 +26,7 @@ const BACK_TITLES: Readonly<Record<PanelItem['kind'], string>> = {
   software: 'Software',
   connection: 'Connection',
   build: 'Build',
+  draft: 'Draft',
 }
 export const backTitle = (item: PanelItem): string => BACK_TITLES[item.kind]
 

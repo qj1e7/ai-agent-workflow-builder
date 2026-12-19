@@ -6,14 +6,16 @@ import stopped from '../../../../contracts/fixtures/builder/use-case.stopped.jso
 import advice from '../../../../contracts/fixtures/troubleshooting/failure.json'
 import aliceHome from '../../../../contracts/fixtures/builder/home.alice.json'
 import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
+import draftReady from '../../../../contracts/fixtures/builder/drafted.ready.json'
 import capabilities from '../../../../contracts/fixtures/planner/capabilities.json'
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import { ApiProvider } from '../../api/context'
+import { draftedKey } from '../../api/draftedQueries'
 import { createDevSession } from '../../api/session'
-import type { ApprovalItem, CapabilitiesView, HomeOut, Me, NeedsPage, UseCaseView, WatchlistView } from '../../api/types'
+import type { ApprovalItem, CapabilitiesView, DraftedWorkflowView, HomeOut, Me, NeedsPage, UseCaseView, WatchlistView } from '../../api/types'
 import { InChat } from '../../ui/fromChat'
 import { escapeIsFree } from '../../ui/escape'
-import { focusAfterClose, wrapTab, type PanelItem } from '../../ui/sidePanel'
+import { backTitle, focusAfterClose, isWide, wrapTab, type PanelItem } from '../../ui/sidePanel'
 import { countLine } from '../software/software'
 import { needsTotal } from './home'
 import { SidePanel } from './SidePanel'
@@ -29,6 +31,7 @@ const REGISTRY = capabilities as CapabilitiesView
 const EMPTY_PAGE: NeedsPage = { approvals: [], approvals_total: 0, stopped: [], stopped_total: 0, declined: [], declined_total: 0, questions_for_me: [], questions_for_me_total: 0, next: null }
 const ALICE_HOME = aliceHome as HomeOut
 const BOB_HOME: HomeOut = { ...(bobHome as HomeOut), deploy_approvals: [] }
+const DRAFT = draftReady as DraftedWorkflowView
 const OPEN_BESIDE = () => undefined
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
@@ -60,6 +63,7 @@ function draw(
   queryClient.setQueryData(['home', scope], home)
   queryClient.setQueryData(['use-cases', scope], useCases)
   queryClient.setQueryData(['use-case', scope, useCase.use_case_id], useCase)
+  queryClient.setQueryData(draftedKey(scope, DRAFT.drafted_id), DRAFT)
   queryClient.setQueryData(['troubleshoot', scope, STOPPED.last_run?.run_id, 0], advice)
   if (pages) queryClient.setQueryData(['home', scope, 'needs'], { pages, pageParams: pages.map((_, n) => (n === 0 ? null : (pages[n - 1]?.next ?? null))) })
   return renderToStaticMarkup(
@@ -293,5 +297,37 @@ describe('Tab in a panel that covers the window', () => {
   it('comes back inside from its heading, which focus reaches but Tab does not', () => {
     expect(wrapTab(STOPS, 'heading', false)).toBe('More details')
     expect(wrapTab(STOPS, 'heading', true)).toBe('Retry the run')
+  })
+})
+
+describe('the side panel showing a draft', () => {
+  const item: PanelItem = { kind: 'draft', id: DRAFT.drafted_id }
+
+  it('is wide, and Back returns to it as Draft', () => {
+    expect(isWide(item)).toBe(true)
+    expect(isWide({ kind: 'run', id: 'r' })).toBe(false)
+    expect(backTitle(item)).toBe('Draft')
+  })
+
+  it('is titled by the draft’s name, holds its tabs and its one button, and has Close, with no switch, on a wide window', () => {
+    const html = draw(item)
+    expect(html).toContain('data-wide="true"')
+    expect(text(/<h2[^>]*>(.*?)<\/h2>/.exec(html)?.[1] ?? '')).toBe('Release check')
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Close', 'Steps', 'Overview', 'Safety check', 'Checks', 'Send for approval']))
+    expect(buttons(html)).not.toContain('Chat')
+    expect(html).toContain('role="complementary"')
+  })
+
+  it('shows Chat and Workflow in place of Close on a narrow window, Workflow pressed, over the whole window', () => {
+    const html = draw(item, { narrow: true })
+    expect(html).toContain('role="dialog"')
+    expect(html).toMatch(/aria-label="Show"[^>]*><button[^>]*aria-pressed="false"[^>]*>Chat<\/button><button[^>]*aria-pressed="true"[^>]*>Workflow<\/button>/)
+    expect(buttons(html)).not.toContain('Close')
+  })
+
+  it('has no switch on another panel, narrow or not', () => {
+    const html = draw({ kind: 'software', id: REDIS }, { narrow: true })
+    expect(buttons(html)).toContain('Close')
+    expect(buttons(html)).not.toContain('Chat')
   })
 })
