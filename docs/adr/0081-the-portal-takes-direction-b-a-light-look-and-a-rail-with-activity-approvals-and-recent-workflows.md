@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # The Portal takes Direction B: a light look, and a rail with Activity, Approvals and Recent workflows
