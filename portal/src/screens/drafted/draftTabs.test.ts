@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest'
 import approvalOff from '../../../../contracts/fixtures/builder/drafted.approval-off.json'
 import askAbove from '../../../../contracts/fixtures/builder/drafted.ask-above.json'
 import checkNotFound from '../../../../contracts/fixtures/builder/drafted.check-not-found.json'
+import inN8n from '../../../../contracts/fixtures/builder/drafted.in-n8n.json'
 import question from '../../../../contracts/fixtures/builder/drafted.question.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
 import type { DraftedWorkflowView, RefinementView } from '../../api/types'
-import { CARD_ORDER, DRAFT_TABS, openingTab, tabsNeedingYou, type PieceId } from './draftTabs'
+import { CARD_ORDER, DRAFT_TABS, openingTab, shownTab, tabsNeedingYou, type PieceId } from './draftTabs'
 
 const READY = ready as DraftedWorkflowView
+const QUESTION = question as DraftedWorkflowView
 const SIMULATED = simulated as DraftedWorkflowView
 const OFFERED: RefinementView = { state: 'offered', said: 'A case failed. I can change the draft where it failed.', rounds: [], revision: null, ends_by: null, can_start: true }
 const withSimulation = (state: 'not_run' | 'not_finished' | 'running' | 'unavailable'): DraftedWorkflowView => ({ ...READY, simulation: { ...SIMULATED.simulation!, state, cases: [], tried: 0 } })
@@ -60,6 +62,42 @@ describe('the tab the pane opens on', () => {
   it('is Checks when a refinement is offered, and Steps when it cannot be started', () => {
     expect(openingTab({ ...READY, refinement: OFFERED })).toBe('checks')
     expect(openingTab({ ...READY, refinement: { ...OFFERED, can_start: false } })).toBe('steps')
+  })
+
+  it('is Overview while the draft asks a question, where the question is', () => {
+    expect(openingTab(QUESTION)).toBe('overview')
+    expect(DRAFT_TABS.find((tab) => tab.id === 'overview')?.sections).toContain('settings')
+  })
+
+  it('is Steps for a question once the draft is in n8n or no longer a draft, as nothing then asks', () => {
+    expect(openingTab({ ...QUESTION, in_n8n: (inN8n as DraftedWorkflowView).in_n8n })).toBe('steps')
+    expect(openingTab({ ...QUESTION, state: 'waiting' })).toBe('steps')
+  })
+})
+
+describe('the tab the pane shows', () => {
+  const next = (view: DraftedWorkflowView): DraftedWorkflowView => ({ ...view, revision: QUESTION.revision + 1 })
+
+  it('is the opening tab on the first revision the pane shows', () => {
+    expect(shownTab(QUESTION, null)).toBe('overview')
+    expect(shownTab(READY, null)).toBe('steps')
+  })
+
+  it('is the tab it showed on the same revision, such as the person’s choice, even where the draft asks', () => {
+    expect(shownTab(QUESTION, { revision: QUESTION.revision, tab: 'steps' })).toBe('steps')
+  })
+
+  it('moves to the next question when an answer makes a new revision that asks again', () => {
+    expect(shownTab(next(QUESTION), { revision: QUESTION.revision, tab: 'steps' })).toBe('overview')
+  })
+
+  it('stays where it was on a newer revision that asks nothing, so an answer to the last question leaves the person in Overview', () => {
+    expect(shownTab(next(READY), { revision: QUESTION.revision, tab: 'overview' })).toBe('overview')
+    expect(shownTab(next(READY), { revision: QUESTION.revision, tab: 'safety' })).toBe('safety')
+  })
+
+  it('moves to Checks when a newer revision’s practice failed', () => {
+    expect(shownTab(next(SIMULATED), { revision: QUESTION.revision, tab: 'overview' })).toBe('checks')
   })
 })
 

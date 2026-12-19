@@ -67,6 +67,31 @@ test('a failed check opens the pane on Checks, with a dot on that tab', async ({
   await shot(page, 'pane-checks-failed-1440')
 })
 
+test('a draft that asks opens on Overview, and the question an answer brings next shows there too, never in a closed tab', async ({ page }) => {
+  await open(page, 'drafted.question')
+  const first = fixture('drafted.question')
+  // Each answer makes a new revision, as the platform's does: the next asks again, and the one after asks nothing.
+  const after = [
+    { ...fixture('drafted.ask-above-question'), revision: 2 },
+    { ...fixture('drafted.ask-above'), revision: 3 },
+  ]
+  let now: object = first
+  await page.route((url) => url.pathname.startsWith(`/api/v1/drafted-workflows/${first.drafted_id}`), async (route) => {
+    if (route.request().method() === 'POST' && route.request().url().endsWith('/answers')) now = after.shift() ?? now
+    await route.fulfill({ json: now })
+  })
+  await expect(pane(page)).toBeVisible()
+  await expect(tabs(page).nth(1), 'the tab that holds the question is the open one').toHaveAttribute('aria-pressed', 'true')
+  await expect(pane(page).getByText('Mondays, at what time?')).toBeVisible()
+  await shot(page, 'pane-question-1440')
+  await pane(page).getByRole('button', { name: '9:00', exact: true }).click()
+  await expect(pane(page).getByText('When should “Ask an Approver” ask?'), 'the next question is in view').toBeVisible()
+  await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true')
+  await pane(page).getByRole('button', { name: 'Only above 20 records', exact: true }).click()
+  await expect(pane(page).getByRole('listitem').filter({ hasText: 'Approval step' }).getByLabel('Records, 1 to 100'), 'the answered step stays in view').toBeVisible()
+  await expect(tabs(page).nth(1), 'a revision that asks nothing keeps the tab').toHaveAttribute('aria-pressed', 'true')
+})
+
 test('a number typed in the settings stays when another tab is open and the button keeps waiting for it', async ({ page }) => {
   await open(page, 'drafted.ask-above')
   await draftTab(pane(page), 'Overview')

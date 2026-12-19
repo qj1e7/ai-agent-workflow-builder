@@ -8,6 +8,7 @@ import checkNotFound from '../../../../contracts/fixtures/builder/drafted.check-
 import discarded from '../../../../contracts/fixtures/builder/drafted.discarded.json'
 import drafting from '../../../../contracts/fixtures/builder/drafted.drafting.json'
 import inN8n from '../../../../contracts/fixtures/builder/drafted.in-n8n.json'
+import question from '../../../../contracts/fixtures/builder/drafted.question.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
 import sandboxRefused from '../../../../contracts/fixtures/builder/drafted.sandbox-refused.json'
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
@@ -73,6 +74,13 @@ describe('the draft pane', () => {
     const html = draw(SIMULATED)
     expect(openTab(html)).toBe('Checks')
     expect([...html.matchAll(/<button type="button" aria-pressed="(?:true|false)">([^<]*)<span[^>]*><\/span><span class="visually-hidden"> \(needs you\)/g)].map((m) => m[1])).toEqual(['Checks'])
+  })
+
+  it('opens on Overview while the draft asks a question, so the question is in view, with the dot on Overview', () => {
+    const html = draw(question as DraftedWorkflowView)
+    expect(openTab(html)).toBe('Overview')
+    expect(text(tab(html, 'overview'))).toContain('Mondays, at what time?')
+    expect(html).not.toMatch(/data-tab="overview"[^>]*hidden|hidden=""[^>]*data-tab="overview"/)
   })
 
   it('puts the run line and the canvas under Steps', () => {

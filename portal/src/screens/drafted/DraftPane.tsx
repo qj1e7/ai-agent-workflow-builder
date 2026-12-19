@@ -4,7 +4,7 @@ import type { DraftedWorkflowView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { DISCARDED_WORDS, draftedPill, notDraftedWords, revisionWords } from './drafted'
 import { DraftPill } from '../home/Building'
-import { DRAFT_TABS, openingTab, tabsNeedingYou, type DraftTabId } from './draftTabs'
+import { DRAFT_TABS, shownTab, tabsNeedingYou, type DraftTabId, type TabShown } from './draftTabs'
 import { Elapsed, Foot, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
 import styles from './DraftPane.module.css'
 
@@ -15,10 +15,9 @@ export const NO_CHECK_YET = 'There is no check result yet.'
  * The newest revision of a drafted workflow, beside the chat (ADR 0081, point 7): its head, four tabs, and at the foot the status line
  * and the one button. Every tab stays drawn, so what the person typed in the settings is never lost by looking at another tab.
  */
-function Workspace({ view }: { view: DraftedWorkflowView }) {
+function Workspace({ view, tab, onTab }: { view: DraftedWorkflowView; tab: DraftTabId; onTab: (tab: DraftTabId) => void }) {
   const work = useDraftWork(view)
   const life = useLife(view)
-  const [tab, setTab] = useState<DraftTabId>(() => openingTab(view))
   const pieces = piecesOf(view, work)
   const needing = tabsNeedingYou(view, work.ask.edits)
   const pill = draftedPill(view.state, life)
@@ -31,7 +30,7 @@ function Workspace({ view }: { view: DraftedWorkflowView }) {
       </div>
       <div className={styles['tabs']} role="group" aria-label="Draft sections">
         {DRAFT_TABS.map(({ id, label }) => (
-          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
+          <button key={id} type="button" aria-pressed={tab === id} onClick={() => onTab(id)}>
             {label}
             {needing.has(id) ? (
               <>
@@ -63,10 +62,15 @@ function Workspace({ view }: { view: DraftedWorkflowView }) {
   )
 }
 
-/** The draft the side panel shows. While a newer revision is being drafted, or after a discard, it says so in place of the tabs. */
+/**
+ * The draft the side panel shows. While a newer revision is being drafted, or after a discard, it says so in place of the tabs. Each
+ * revision draws afresh, but the tab it shows is kept here, for this draft only, so a new revision opens where the last one was
+ * unless it asks the person something.
+ */
 export function DraftPane({ id }: { id: string }) {
   const query = useDrafted(id)
   const view = query.data
+  const [shown, setShown] = useState<(TabShown & { readonly draft: string }) | null>(null)
   if (view === undefined) {
     return query.isError ? (
       <p className="muted" role="alert">
@@ -81,5 +85,9 @@ export function DraftPane({ id }: { id: string }) {
   if (view.state === 'discarded') return <p className="muted">{DISCARDED_WORDS}</p>
   if (view.state === 'drafting') return <Elapsed since={Date.parse(view.started_at)} />
   if (view.state === 'not_drafted') return <p className="muted">{notDraftedWords(view.said ?? null)}</p>
-  return <Workspace key={view.revision} view={view} />
+  const revision = view.revision
+  const tab = shownTab(view, shown?.draft === id ? shown : null)
+  // Kept as it is drawn, so the next revision starts from it.
+  if (shown?.draft !== id || shown.revision !== revision || shown.tab !== tab) setShown({ draft: id, revision, tab })
+  return <Workspace key={revision} view={view} tab={tab} onTab={(next) => setShown({ draft: id, revision, tab: next })} />
 }

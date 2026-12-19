@@ -61,9 +61,37 @@ export const CARD_ORDER: readonly PieceId[] = [
 
 const refinementOffered = (view: Pick<DraftedWorkflowView, 'refinement'>): boolean => view.refinement?.state === 'offered' && view.refinement.can_start
 
-/** The tab the pane opens on: Checks when practice failed or gave no answer, or a refinement is offered, otherwise Steps. */
-export function openingTab(view: Pick<DraftedWorkflowView, 'simulation' | 'refinement'>): DraftTabId {
-  return checkOf(view.simulation)?.stops === true || refinementOffered(view) ? 'checks' : 'steps'
+type AskingView = Pick<DraftedWorkflowView, 'simulation' | 'refinement' | 'state' | 'in_n8n' | 'question'>
+
+/**
+ * The tab that holds what the draft asks of the person now, or null when it asks nothing: Checks when practice failed or gave no
+ * answer, or a refinement is offered, then Overview for a question the draft asks.
+ */
+export function askingTab(view: AskingView): DraftTabId | null {
+  if (checkOf(view.simulation)?.stops === true || refinementOffered(view)) return 'checks'
+  if (view.state === 'draft' && view.in_n8n === null && view.question !== null) return 'overview'
+  return null
+}
+
+/** The tab the pane opens on: the one that asks the person something, otherwise Steps. */
+export function openingTab(view: AskingView): DraftTabId {
+  return askingTab(view) ?? 'steps'
+}
+
+/** The tab the pane showed, chosen by the person or opened by the pane, and the revision it showed it on. */
+export interface TabShown {
+  readonly revision: number
+  readonly tab: DraftTabId
+}
+
+/**
+ * The tab the pane shows. It keeps the tab it showed while that revision is shown, and after it too, unless a newer revision asks
+ * the person something. Then it shows the tab that asks, as an answer makes a new revision whose next question would otherwise sit
+ * in a tab nobody has open.
+ */
+export function shownTab(view: AskingView & Pick<DraftedWorkflowView, 'revision'>, before: TabShown | null): DraftTabId {
+  if (before?.revision === view.revision) return before.tab
+  return askingTab(view) ?? before?.tab ?? 'steps'
 }
 
 /** The tabs whose content waits for the person: a failed check, a question or a number to fix. */
