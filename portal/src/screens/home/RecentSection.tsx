@@ -43,7 +43,7 @@ export function RecentSection({ now }: { now: Date }) {
                   <ProtoIcon name="flow" size={21} />
                 </Tile>
                 <span className={styles['recentCopy']}>
-                  <b>{one.name}</b>
+                  <b>{one.name}</b>{' '}
                   <span className={styles['recentSub']}>{last ? last.line : NO_RUNS}</span>
                 </span>
                 {useCase ? <RecentPill useCase={useCase} /> : null}

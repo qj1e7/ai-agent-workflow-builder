@@ -355,7 +355,7 @@ export function NeedRow({ need, now, tile = false, plain = false, state }: { nee
         <span id={wordsId} className={plain ? styles['needWords'] : undefined}>
           {plain ? (
             <>
-              <b className={styles['needTitle']}>{subject}</b>
+              <b className={styles['needTitle']}>{subject}</b>{' '}
               <span className={styles['needSub']}>{rest}</span>
             </>
           ) : (
