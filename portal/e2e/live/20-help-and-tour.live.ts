@@ -434,7 +434,7 @@ for (const size of SIZES) {
     await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible()
     await expectNeverCovers(page, ['Approve', 'Decline'], 'a run’s approval')
 
-    await page.goto('/settings?tab=people')
+    await page.goto('/settings?tab=approval')
     await page.getByText('Ask by risk', { exact: true }).click()
     const confirm = page.getByRole('group', { name: /Ask by risk/ }).getByRole('button').last()
     await expect(confirm).toBeVisible()

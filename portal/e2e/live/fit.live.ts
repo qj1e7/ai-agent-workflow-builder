@@ -48,6 +48,7 @@ const SCREENS: readonly Screen[] = [
   { name: 'Watchlist', path: '/software', heading: 'Software watchlist', lead: /^(?:(?:\d+ (?:has|have) a newer version|\d+ can’t be found|\d+ can’t be checked|\d+ (?:is|are) up to date|\d+ watching)(?: · (?:\d+ (?:has|have) a newer version|\d+ can’t be found|\d+ can’t be checked|\d+ (?:is|are) up to date|\d+ watching))*)$/ },
   { name: 'Settings, Connections', path: '/settings', heading: 'Settings' },
   { name: 'Settings, People', path: '/settings?tab=people', heading: 'Settings' },
+  { name: 'Settings, Approval', path: '/settings?tab=approval', heading: 'Settings' },
   { name: 'Settings, Advanced', path: '/settings?tab=advanced', heading: 'Settings' },
   { name: 'What it can do', path: '/what-it-can-do', heading: 'What it can do', operatorOnly: true },
   { name: 'What it can do, Agents', path: '/what-it-can-do?show=agents', heading: 'Agents', operatorOnly: true },
