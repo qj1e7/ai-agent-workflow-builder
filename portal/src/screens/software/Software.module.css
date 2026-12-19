@@ -23,13 +23,8 @@
 }
 
 .schedule {
-  display: grid;
-  gap: var(--space-3);
-  margin-top: var(--space-5);
-  padding: var(--space-4);
-  border: 1px solid var(--hair);
-  border-radius: var(--r-card);
-  background: var(--surface);
+  composes: card from '../../ui/Card.module.css';
+  gap: var(--space-2);
 }
 
 .scheduleText {
@@ -63,8 +58,13 @@
   gap: var(--space-3);
 }
 
-.notice:has(> p:not(:empty)) {
-  margin-top: var(--space-3);
+/* While it has nothing to say it takes no room, but stays in the page so a screen reader hears each new message. */
+.notice:not(:has(> p:not(:empty))) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* It takes focus by script after a removal the platform says was done already, as Settings' notices do. */
@@ -81,6 +81,7 @@
   display: grid;
   gap: 6px;
   max-width: 420px;
+  margin-bottom: var(--space-3);
 }
 
 .find label,
@@ -88,16 +89,18 @@
   font-weight: var(--fw-semi);
 }
 
+/* The page's field, as Direction B draws it: 16 px words, an 8 px radius and 10 by 11 of padding. */
 .find input,
 .field input,
 .field select {
   min-height: 44px;
-  padding: 0 var(--space-3);
+  padding: 10px 11px;
   border: 1px solid var(--edge);
-  border-radius: var(--r-ctl);
+  border-radius: 8px;
   background: var(--surface);
   color: var(--ink);
-  font-size: var(--fs-body);
+  font-size: var(--fs-h3);
+  line-height: var(--lh-body);
 }
 
 .field {
@@ -125,7 +128,6 @@
 .section {
   display: grid;
   gap: var(--space-5);
-  margin-top: var(--space-5);
 }
 
 .section h2 {
@@ -141,23 +143,16 @@
   font-weight: var(--fw-semi);
 }
 
-/* The sketch's list: one surface on a shadow, rows divided by a hairline, four columns that every row shares. */
+/* The list, as Direction B's .list and .listrow draw it: rows straight on the page with a line between them. In a card or the side panel the rows draw flush. */
 .table {
   container-type: inline-size;
   --cols: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 8rem;
 }
 
-/* On the page the list is its own surface. Inside a card the rows draw flush, on the card's own edge. */
+/* On the page the list has a tile and an arrow, and a line above and below it. */
 .surface {
-  border-radius: var(--r-card);
-  background: var(--surface);
-  box-shadow: var(--shadow-2);
-  overflow: hidden;
-}
-
-.surface .cols,
-.surface .rowLink {
-  padding-inline: var(--space-5);
+  --cols: var(--tile-size) minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 8rem 17px;
+  border-block: 1px solid var(--line);
 }
 
 .cols {
@@ -174,12 +169,30 @@
   grid-column: 2;
 }
 
+/* The headings are Direction B's .listhead: a pale strip, 13 px words. */
+.surface .cols {
+  gap: 13px;
+  padding: 9px 8px;
+  border-radius: 8px 8px 0 0;
+  background: var(--n-50);
+  font-size: var(--fs-tiny);
+  font-weight: var(--fw-bold);
+}
+
+.surface .cols > :first-child {
+  grid-column: 3;
+}
+
 .list {
   list-style: none;
 }
 
 .list > li {
   border-top: 1px solid var(--rule);
+}
+
+.surface .list > li {
+  border-top: 1px solid var(--line);
 }
 
 /* One link for the whole row, 44 px or more. */
@@ -205,9 +218,33 @@
   justify-self: start;
 }
 
+.surface .rowLink {
+  gap: 13px;
+  padding: 15px 8px;
+  font-weight: var(--fw-text);
+  line-height: 1.46;
+}
+
+.surface .rowLink > :nth-last-child(2) {
+  justify-self: start;
+}
+
+.surface .rowLink > .rowArrow {
+  justify-self: end;
+  color: var(--row-arrow);
+}
+
 .rowLink:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: -3px;
+}
+
+.who b {
+  font-size: var(--fs-body);
+}
+
+.who .src {
+  font-size: var(--fs-fine);
 }
 
 .ver {
@@ -228,7 +265,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .rowLink:hover {
-    background: var(--sunk);
+    background: var(--row-hover);
   }
 }
 
@@ -265,6 +302,37 @@
     margin-inline-end: var(--space-2);
     color: var(--muted);
   }
+
+  .surface .rowLink {
+    grid-template-columns: var(--tile-size) minmax(0, 1fr) minmax(0, 1fr) 17px;
+    gap: var(--space-1) 13px;
+  }
+
+  .surface .rowLink > .rowTile {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .surface .rowLink > .who {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .surface .rowLink > :nth-last-child(2) {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .surface .rowLink > .ver {
+    grid-column: 2 / span 2;
+    grid-row: 2;
+  }
+
+  .surface .rowLink > .rowArrow {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+  }
 }
 
 /* A software's own page. */
@@ -275,45 +343,47 @@
 }
 
 .banner {
+  composes: note from '../../ui/Note.module.css';
   display: grid;
   gap: var(--space-2);
-  padding: 12px 16px;
-  border: 1px solid var(--hair);
-  border-radius: var(--r-card);
-  background: var(--sunk);
-  font-weight: var(--fw-semi);
 }
 
 .banner[data-tone='bad'] {
-  border-color: var(--red-line);
-  background: var(--red-soft);
+  background: var(--stop-bg);
+  color: var(--stop-text);
 }
 
 .banner[data-tone='wait'] {
-  border-color: var(--amber-line);
-  background: var(--amber-soft);
+  background: var(--wait-bg);
+  color: var(--wait-text);
 }
 
 .banner p {
   margin: 0;
 }
 
+/* A software's facts, as Direction B's .kv draws them: a label column, the value, and a line between rows. */
 .facts {
-  display: grid;
-  gap: var(--space-3);
   margin: 0;
 }
 
 .facts > div {
   display: grid;
   grid-template-columns: 120px minmax(0, 1fr);
-  gap: var(--space-3);
+  gap: 10px;
+  align-items: start;
+  padding: 14px 0;
+  line-height: 1.5;
+}
+
+.facts > div + div {
+  border-top: 1px solid var(--line);
 }
 
 .facts dt {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: var(--fs-small);
-  font-weight: var(--fw-semi);
+  font-weight: var(--fw-fact);
 }
 
 .facts dd a {
@@ -330,7 +400,7 @@
 
 .facts dd {
   margin: 0;
-  font-weight: var(--fw-semi);
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 
@@ -343,7 +413,8 @@
 
 .who {
   display: grid;
-  gap: 4px;
+  gap: 3px;
+  line-height: 1.35;
   min-width: 0;
   justify-items: start;
 }
@@ -419,26 +490,16 @@ a.src {
 }
 
 .empty {
-  display: grid;
-  justify-items: start;
-  gap: 4px;
-  padding: var(--space-4);
-  border: 1px dashed var(--edge);
-  border-radius: var(--r-card);
-  color: var(--muted);
+  composes: empty from '../../ui/Empty.module.css';
 }
 
 .empty b {
   color: var(--ink);
+  font-size: var(--fs-lead);
 }
 
 .addForm {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--hair);
-  border-radius: var(--r-card);
-  background: var(--surface);
+  composes: card from '../../ui/Card.module.css';
 }
 
 .addGrid {

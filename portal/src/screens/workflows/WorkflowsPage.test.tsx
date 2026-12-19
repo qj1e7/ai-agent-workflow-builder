@@ -258,9 +258,9 @@ describe('the Workflows list', () => {
 describe('the Workflows table', () => {
   const SCHEDULED_STOPPED: UseCaseView = { ...BUGS, schedule: { day: 'every_day', at: '08:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null }, next_run_at: '2026-11-05T00:00:00Z', last_run: lr({ state: 'failed', at: '2026-11-04T00:00:00Z', reason: 'AgentError', stop: AGENT_STOPPED }) }
 
-  it('gives each row a tool tile, its name with its schedule under it, its last run, its state and a chevron, in that order', () => {
+  it('gives each row a tool tile, its name with its schedule under it, its last run, its state and an arrow, in that order', () => {
     const row = rowOf(render({ useCases: [SCHEDULED_STOPPED] }), 'uc_bugs')
-    const order = ['class="_tile_', '<b id', 'Daily 8:00', 'Stopped today 10:14', 'Live', 'class="_chevron_'].map((needle) => row.search(needle.replace('_', '[^"]*')))
+    const order = ['class="_tile_', '<b id', 'Daily 8:00', 'Stopped today 10:14', 'Live', 'm9 6 6 6-6 6'].map((needle) => row.search(needle.replace('_', '[^"]*')))
     expect(order.every((at) => at >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(row, 'the agents name GitHub, so the tile says so').toContain('data-tool="GitHub"')
@@ -364,7 +364,7 @@ describe('each row', () => {
 describe('Workflows has no main button of its own to press', () => {
   it('keeps every row a link, and offers no primary button even while a run has stopped', () => {
     const html = render({ home: aliceHome as HomeOut, useCases: [{ ...WATCHLIST, last_run: lr({ run_id: 'run_01JB9', state: 'failed', retryable: true, reason: 'AgentError' }) }] })
-    expect(primaries(mainOf(html))).toBe(0)
+    expect(primaries(/<ul[^>]*aria-label="Workflows"[\s\S]*?<\/ul>/.exec(mainOf(html))?.[0] ?? ''), 'a row has no primary button').toBe(0)
     expect(rowOf(html, 'uc_01JB7')).not.toMatch(/See why it stopped|Review and decide|Retry/)
   })
 
@@ -377,10 +377,10 @@ describe('Workflows has no main button of its own to press', () => {
 })
 
 describe('New workflow', () => {
-  it('opens the Planner, which is Home, for an Operator, as a quiet link and never a second main button', () => {
+  it('opens the Planner, which is Home, for an Operator, as the page’s one main button, as Direction B draws it', () => {
     const html = mainOf(render({ me: ALICE }))
     expect([...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>(?:<svg[\s\S]*?<\/svg>)?\s*New workflow\s*<\/a>/g)].map((m) => m[1])).toEqual(['/'])
-    expect(primaries(html)).toBe(0)
+    expect(primaries(html)).toBe(1)
   })
 
   it('shares the heading’s row, with no All workflows sub-heading but the list still named', () => {

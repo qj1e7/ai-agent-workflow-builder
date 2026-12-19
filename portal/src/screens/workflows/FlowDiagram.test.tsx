@@ -22,8 +22,8 @@ const draw = (events: readonly unknown[] | null) =>
 describe('the flow diagram with no run', () => {
   const html = draw(null)
 
-  it('has a Steps heading and a list of boxes, and no time or state word', () => {
-    expect(html).toMatch(/<h2[^>]*>Steps<\/h2>/)
+  it('has a Steps list of boxes with no heading of its own, and no time or state word', () => {
+    expect(html).not.toMatch(/<h2/)
     expect(html).toContain('aria-label="Steps"')
     expect(html.match(/<li /g)).toHaveLength(4)
     expect(html).not.toMatch(/<li [^>]*data-state=/)

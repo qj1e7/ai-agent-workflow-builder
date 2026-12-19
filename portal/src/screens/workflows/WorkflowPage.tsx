@@ -15,6 +15,8 @@ import { PageHead } from '../../shell/PageHead'
 import { tourMark } from '../../tour/mark'
 import { ActionMenu, type MenuItem } from '../../ui/ActionMenu'
 import { Button, ButtonLink } from '../../ui/Button'
+import { Tabs } from '../../ui/Tabs'
+import { ButtonEdit, ButtonPlay } from '../../ui/protoIcons'
 import { changePath } from '../home/edit'
 import { draftedPath } from '../drafted/drafted'
 import { useFocusAfterReread } from '../../ui/focus'
@@ -383,38 +385,22 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
     <>
       <div className={styles['head']}>
         <div className={styles['titleBlock']}>
-          <div className={styles['titleLine']}>
-            <h1 tabIndex={-1}>{useCase.name}</h1>
-          </div>
+          <h1 tabIndex={-1}>{useCase.name}</h1>
           <p className={styles['byline']}>
             Version {useCase.version} · owned by {nameOf(useCase.owner)}
             {howLive ? ` · ${howLive}` : ''}
           </p>
-          <div className={styles['stateLine']}>
-            <StatusPills useCase={useCase} large />
-            {useCase.schedule ? <span className={styles['sub']}>{whenWords(useCase).words}</span> : null}
-          </div>
-          {nextRun ? (
-            <p className={styles['nextRun']} data-next-run>
-              {nextRun}
-            </p>
-          ) : null}
-          {missed ? (
-            <p className={styles['nextRun']} data-missed-runs>
-              {missed}
-            </p>
-          ) : null}
         </div>
         <div className={styles['titleActions']}>
           {draft?.buttons}
           {deciding ? <ButtonLink to={deciding.link}>Review</ButtonLink> : null}
           {changeBeside ? (
-            <ButtonLink to={changePath(id)} variant={runLeads || button?.kind === 'resume' ? 'secondary' : 'primary'}>
+            <ButtonLink to={changePath(id)} variant={runLeads || button?.kind === 'resume' ? 'secondary' : 'primary'} icon={ButtonEdit}>
               Change
             </ButtonLink>
           ) : null}
           {runLeads ? (
-            <Button variant="primary" icon={IconPlay} loading={runNow.pending} onClick={runNow.press}>
+            <Button variant="primary" icon={ButtonPlay} loading={runNow.pending} onClick={runNow.press}>
               Run now
             </Button>
           ) : null}
@@ -426,8 +412,24 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               to={{ run: (runId) => `/runs/${runId}`, change: changePath(id) }}
             />
           ) : null}
-          {menuItems.length > 0 ? <ActionMenu label="More" items={menuItems} buttonRef={moreButton} busy={runNow.pending} place={placeOf('delete')} /> : null}
+          {menuItems.length > 0 ? <ActionMenu label="More" iconOnly items={menuItems} buttonRef={moreButton} busy={runNow.pending} place={placeOf('delete')} /> : null}
         </div>
+      </div>
+      <div className={styles['stateBlock']}>
+        <div className={styles['stateLine']}>
+          <StatusPills useCase={useCase} />
+          {useCase.schedule ? <span className={styles['sub']}>{whenWords(useCase).words}</span> : null}
+        </div>
+        {nextRun ? (
+          <p className={styles['nextRun']} data-next-run>
+            {nextRun}
+          </p>
+        ) : null}
+        {missed ? (
+          <p className={styles['nextRun']} data-missed-runs>
+            {missed}
+          </p>
+        ) : null}
       </div>
       {openChange ? null : changeBanner}
       {withdrawing && waiting ? <WithdrawChange useCaseId={id} change={waiting} say={say} onClose={() => setWithdrawing(false)} /> : null}
@@ -478,12 +480,8 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
         </p>
       ) : null}
       {draft?.problem}
-      <div className={styles['tabs']} role="group" aria-label="Workflow sections" {...tourMark('workflow-history')}>
-        {PAGE_TABS.map(([key, label]) => (
-          <button key={key} type="button" data-tab={key} aria-pressed={tab === key} onClick={() => showTab(key)}>
-            {label}
-          </button>
-        ))}
+      <div {...tourMark('workflow-history')}>
+        <Tabs label="Workflow sections" tabs={PAGE_TABS.map(([value, label]) => ({ value, label }))} value={tab} onChange={showTab} />
       </div>
       {/* The sentence Explain answers with, so the chat and the page say the same thing (principle 7). */}
       <div className={styles['panel']} hidden={tab !== 'overview'} data-panel="overview">
@@ -552,7 +550,7 @@ function PageButtonView({ button, busy, act, to }: PageButtonProps) {
   switch (button.kind) {
     case 'resume':
       return (
-        <Button variant="primary" icon={IconPlay} data-place="switch" loading={busy.resuming} onClick={act.resume}>
+        <Button variant="primary" icon={ButtonPlay} data-place="switch" loading={busy.resuming} onClick={act.resume}>
           Resume
         </Button>
       )

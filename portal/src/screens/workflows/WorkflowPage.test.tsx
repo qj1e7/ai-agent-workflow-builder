@@ -151,7 +151,7 @@ const nextLineOf = (html: string) => text(/<p [^>]*data-next-run[^>]*>([\s\S]*?)
 const lineOf = (html: string) => text(/<div[^>]*class="[^"]*_banner_[^"]*"[^>]*>[\s\S]*?<\/p>/.exec(mainOf(html))?.[0] ?? '')
 const MORE_FACTS: MoreFacts = { controls: [], nothingToRun: false, changeIsButton: false, mayChange: false, mayRollBack: false, canWithdraw: false, canOpenN8n: false }
 const primaries = (html: string) => mainOf(html).match(/_primary_/g) ?? []
-const MORE = /<button[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"[^>]*>More</
+const MORE = /<button[^>]*aria-label="More"[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"/
 
 const PUT_BACK = 'Put back the approved version'
 const PUT_BACK_OR_SANDBOX = 'Put back the approved version, or change it through a sandbox copy.'
@@ -189,7 +189,7 @@ describe('a workflow page', () => {
   it('draws its steps as the flow diagram, with a tag under each, and no state until a run is read', () => {
     const line = text(/<ol[^>]*aria-label="Steps"[\s\S]*?<\/ol>/.exec(mainOf(render()))?.[0] ?? '')
     expect(mainOf(render())).not.toMatch(/<li [^>]*data-state=/)
-    expect(mainOf(render())).toMatch(/<h2 id="flow-steps">Steps<\/h2>/)
+    expect(mainOf(render())).toMatch(/<section[^>]*aria-label="Steps"/)
     expect(line).toContain('Run now Check release')
     expect(line).toContain('Check release Reads only')
     expect(line).toContain('Ask an Approver Bob Create Jira tickets')
@@ -329,7 +329,7 @@ describe('a workflow page', () => {
     const html = render({ useCase: SCHEDULED })
     expect(buttons(html).filter((label) => ['Pause', 'Delete'].includes(label)), 'Pause and Delete are in the menu, which is closed').toEqual([])
     expect(buttons(html)).toContain('Run now')
-    expect(mainOf(html)).toMatch(/<a[^>]*class="[^"]*_secondary_[^"]*"[^>]*href="\/\?change=[^"]*"[^>]*>Change<\/a>|<a[^>]*href="\/\?change=[^"]*"[^>]*class="[^"]*_secondary_[^"]*"[^>]*>Change<\/a>/)
+    expect(mainOf(html)).toMatch(/<a[^>]*class="[^"]*_secondary_[^"]*"[^>]*href="\/\?change=[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change<\/a>|<a[^>]*href="\/\?change=[^"]*"[^>]*class="[^"]*_secondary_[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change<\/a>/)
     expect(mainOf(html)).toMatch(/_primary_[^>]*>(<svg[\s\S]*?<\/svg>)?Run now/)
     expect(primaries(html), 'one primary action for the state').toHaveLength(1)
     expect(mainOf(html)).toMatch(MORE)
@@ -339,7 +339,7 @@ describe('a workflow page', () => {
     const html = render({ useCase: { ...AGENTS, state: 'paused' } })
     expect(primaries(html)).toHaveLength(1)
     expect(mainOf(html)).toMatch(/_primary_[^>]*>(<svg[\s\S]*?<\/svg>)?Resume</)
-    expect(mainOf(html)).toMatch(/_secondary_[^>]*href="\/\?change=[^"]*"[^>]*>Change<|href="\/\?change=[^"]*"[^>]*_secondary_[^>]*>Change</)
+    expect(mainOf(html)).toMatch(/_secondary_[^>]*href="\/\?change=[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change<|href="\/\?change=[^"]*"[^>]*_secondary_[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change</)
     expect(buttons(html)).not.toContain('Run now')
   })
 
@@ -364,7 +364,7 @@ describe('a workflow page', () => {
     const html = render()
     expect(buttons(html)).toContain('Run now')
     expect(primaries(html)).toHaveLength(1)
-    expect(mainOf(html)).toMatch(/_secondary_[^>]*href="\/\?change=[^"]*"[^>]*>Change<|href="\/\?change=[^"]*"[^>]*_secondary_[^>]*>Change</)
+    expect(mainOf(html)).toMatch(/_secondary_[^>]*href="\/\?change=[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change<|href="\/\?change=[^"]*"[^>]*_secondary_[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change</)
     expect(buttons(html)).not.toContain('Delete')
   })
 
@@ -376,10 +376,10 @@ describe('a workflow page', () => {
     expect(mainOf(html)).not.toContain('href="/?change=')
   })
 
-  it('orders the page as the sketch does: the title row with its next run, the tabs, then the steps and the versions and runs panels, with no Agents section', () => {
+  it('orders the page as the sketch does: the title row with its buttons, the state line with its next run, the tabs, then the steps and the versions and runs panels, with no Agents section', () => {
     const html = mainOf(render({ runs: [{ ...(done as RunView), use_case_id: 'uc_01JD0' }], useCase: { ...AGENTS, next_run_at: '2026-11-09T01:00:00Z', schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Carol', held: null } } }))
     const at = (needle: string) => html.indexOf(needle)
-    const order = [at('<h1'), at('Next run'), html.search(MORE), at('>Versions and runs<'), at('Check release'), at('>Recent runs</h2>')]
+    const order = [at('<h1'), html.search(MORE), at('Next run'), at('>Versions and runs<'), at('Check release'), at('>Recent runs</h2>')]
     expect(order.every((place) => place >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(html).not.toContain('Agents')
@@ -739,12 +739,12 @@ describe('the page as the sketch lays it out', () => {
   const at = (html: string, needle: string) => html.indexOf(needle)
   const DRAFT: UseCaseView = { ...AGENTS, state: 'draft' }
 
-  it('puts Change and More in the title row, after the title and its next run, and has no row of buttons at the foot', () => {
+  it('puts Change and More in the title row, after the title, with its next run in the state line under them, and has no row of buttons at the foot', () => {
     const html = mainOf(render({ useCase: SCHEDULED }))
     expect(at(html, 'Next run')).toBeGreaterThan(at(html, '<h1'))
-    expect(at(html, 'href="/?change=')).toBeGreaterThan(at(html, 'Next run'))
-    expect(html.search(MORE)).toBeGreaterThan(at(html, 'Next run'))
-    expect(html.search(MORE)).toBeLessThan(at(html, 'Check release'))
+    expect(at(html, 'href="/?change=')).toBeGreaterThan(at(html, '<h1'))
+    expect(html.search(MORE)).toBeLessThan(at(html, 'Next run'))
+    expect(at(html, 'Next run')).toBeLessThan(at(html, 'Check release'))
     expect(buttons(html)).not.toContain('Pause')
     expect(html).not.toMatch(/class="[^"]*_actions_/)
   })

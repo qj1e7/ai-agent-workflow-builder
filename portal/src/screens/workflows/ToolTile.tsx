@@ -1,24 +1,30 @@
 import type { UseCaseView } from '../../api/types'
-import { IconBrief, IconFork, IconPlay, IconTicket, type Icon } from '../../ui/icons'
-import styles from './Workflows.module.css'
+import { ProtoBook, ProtoFlow, ProtoGithub, ProtoJira, ProtoList } from '../../ui/protoIcons'
+import { Tile, type TileTone } from '../../ui/Tile'
+import type { Icon } from '../../ui/icons'
 
-type Tool = 'GitHub' | 'Jira' | 'Confluence'
+export type Tool = 'GitHub' | 'Jira' | 'Confluence' | 'Watchlist'
 
-const ICON: Readonly<Record<Tool, Icon>> = { GitHub: IconFork, Jira: IconTicket, Confluence: IconBrief }
-const TOOLS: readonly Tool[] = ['GitHub', 'Jira', 'Confluence']
+const ICON: Readonly<Record<Tool, Icon>> = { GitHub: ProtoGithub, Jira: ProtoJira, Confluence: ProtoBook, Watchlist: ProtoList }
+const TONE: Readonly<Record<Tool, TileTone>> = { GitHub: 'github', Jira: 'jira', Confluence: 'blue', Watchlist: 'blue' }
+const NAMED: readonly Tool[] = ['GitHub', 'Jira', 'Confluence']
 
-/** The tool a workflow works with, read from the names of the values its agents run with ("GitHub repository", "Jira project"). Null when none says. */
-export function toolOf(useCase: Pick<UseCaseView, 'agents'>): Tool | null {
+/**
+ * The tool a workflow works with, as the prototype's list shows it: the software watchlist is a list, and any other names its tool in the
+ * values its agents run with ("GitHub repository", "Jira project"). Null when none says, and the row shows the generic workflow mark.
+ */
+export function toolOf(useCase: Pick<UseCaseView, 'agents'> & Partial<Pick<UseCaseView, 'template'>>): Tool | null {
+  if (useCase.template === 'software_watchlist') return 'Watchlist'
   const named = useCase.agents.flatMap((agent) => Object.keys(agent.values))
-  return TOOLS.find((tool) => named.some((key) => key.toLowerCase().includes(tool.toLowerCase()))) ?? null
+  return NAMED.find((tool) => named.some((key) => key.toLowerCase().includes(tool.toLowerCase()))) ?? null
 }
 
-/** The row's square mark: its tool's icon when the agents name a tool, a plain one when they do not. It only decorates, as the name beside it says the rest. */
+/** The row's square mark: its tool's logo when the workflow names a tool, the plain workflow mark when it does not. It only decorates, as the name beside it says the rest. */
 export function ToolTile({ tool }: { tool: Tool | null }) {
-  const Mark = tool ? ICON[tool] : IconPlay
+  const Mark = tool ? ICON[tool] : ProtoFlow
   return (
-    <span className={styles['tile']} data-tool={tool ?? undefined} aria-hidden="true">
-      <Mark size={20} />
-    </span>
+    <Tile tone={tool ? TONE[tool] : 'blue'} data-tool={tool ?? undefined}>
+      <Mark size={21} />
+    </Tile>
   )
 }

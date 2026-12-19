@@ -422,8 +422,9 @@ for (const phone of [false, true]) {
     }
     for (const control of [moreActions(page), changeLink(page), page.getByRole('button', { name: 'Run now', exact: true })]) {
       const box = await control.boundingBox()
-      // A button is 39 px high in a wide window and 44 px on a phone (ADR 0081).
-      expect(box?.height ?? 0, `More, Change and Run now are at least ${phone ? '44' : '39'} px tall`).toBeGreaterThanOrEqual(phone ? 44 : 39)
+      // Change and Run now are 39 px high in a wide window and 44 px on a phone; More is Direction B's 34 px dots button, 44 px on a phone (ADR 0081).
+      const wide = control === undefined ? 39 : 34
+      expect(box?.height ?? 0, `More, Change and Run now are at least ${phone ? '44' : '34'} px tall`).toBeGreaterThanOrEqual(phone ? 44 : wide)
     }
     const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
     expect(widths[0], 'the page does not scroll sideways').toBeLessThanOrEqual(widths[1] ?? 0)

@@ -181,8 +181,10 @@ describe('the Software watchlist page', () => {
     expect(inCard).toContain('data-software-id')
   })
 
-  it('draws no chevron on a row', () => {
-    expect(listRows(render(statuses, ALICE)).some((row) => row.includes('<svg'))).toBe(false)
+  it('draws Direction B’s tile and arrow on each row of the page, and neither in a card', () => {
+    expect(listRows(render(statuses, ALICE)).every((row) => (row.match(/<svg/g) ?? []).length === 2)).toBe(true)
+    const inCard = renderToStaticMarkup(<SoftwareList rows={ROW} checkedBy="Software watchlist" label="x" now={NOW} open={(_row, className, cells) => <button type="button" className={className}>{cells}</button>} />)
+    expect(inCard).not.toContain('<svg')
   })
 
   it('sorts what needs a person first: Can’t find, Can’t check, Newer out, Watching, then Up to date', () => {

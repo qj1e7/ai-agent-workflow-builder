@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react'
 import { Button, ButtonLink } from '../../ui/Button'
 import { FROM_LIST } from '../../ui/fromList'
-import { IconAlert, IconCheck, IconInfo, IconLock, IconPause, IconPlay, type Icon } from '../../ui/icons'
+import { Note as UiNote } from '../../ui/Note'
+import { ButtonPlay, ProtoAlert, ProtoDone, ProtoInfo, ProtoStop } from '../../ui/protoIcons'
+import type { Icon } from '../../ui/icons'
 import { SAVE_AGAIN, UNDO } from './n8nChange'
 import { DEPLOY_AGAIN, OPEN_THE_APPROVAL } from '../drafted/drafted'
 import { putBackButton, type Banner } from './workflow'
 import styles from './Workflows.module.css'
 
-const BANNER_ICON: Record<Banner['tone'], Icon | null> = { ok: IconCheck, wait: IconLock, bad: IconAlert, off: IconPause, new: null }
+const BANNER_ICON: Record<Banner['tone'], Icon | null> = { ok: ProtoDone, wait: ProtoAlert, bad: ProtoStop, off: ProtoInfo, new: null }
 
 type Action = NonNullable<Banner['action']>
 
@@ -66,7 +68,7 @@ function BannerButton({ action, resuming, onResume, onRepublish, republishing, o
   switch (action.kind) {
     case 'resume':
       return (
-        <Button variant={variant} icon={IconPlay} data-place="switch" loading={resuming} onClick={onResume}>
+        <Button variant={variant} icon={ButtonPlay} data-place="switch" loading={resuming} onClick={onResume}>
           Resume
         </Button>
       )
@@ -120,7 +122,7 @@ export function StatusBanner({ banner, resuming, onResume, onRepublish = () => u
   const { action } = banner
   return (
     <div className={styles['banner']} data-tone={banner.tone}>
-      <span className={styles['bannerMark']}>{Mark ? <Mark size={20} /> : null}</span>
+      <span className={styles['bannerMark']}>{Mark ? <Mark size={18} /> : null}</span>
       <p>{banner.text}</p>
       {banner.moved || banner.notes || banner.link ? (
         <div className={styles['bannerMore']}>
@@ -147,9 +149,9 @@ export function StatusBanner({ banner, resuming, onResume, onRepublish = () => u
 /** A short fact about the workflow that needs no box: a small mark and one line. */
 export function Note({ children }: { children: ReactNode }) {
   return (
-    <p className={styles['noteLine']}>
-      <IconInfo size={16} />
-      <span>{children}</span>
-    </p>
+    <UiNote>
+      <ProtoInfo size={18} />
+      <div>{children}</div>
+    </UiNote>
   )
 }

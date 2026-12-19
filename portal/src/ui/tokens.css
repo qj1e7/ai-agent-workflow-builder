@@ -84,6 +84,13 @@
   --seg-bg: #f1f4fa;
   --row-hover: #f5f8fe;
   --row-arrow: #60728c;
+  --node-edge: #ced9e7; /* a step box's edge on the Steps canvas */
+  --shadow-node: 0 2px 5px #1c355408, 0 1px 2px #1c355406;
+  --node-work-edge: #618fea; /* the step a run is at */
+  --node-work-ring: #dae6ff;
+  --node-fail-edge: #db8983; /* the step a run stopped at */
+  --wire: #7a91b2; /* the arrow between two steps */
+  --canvas-dot: #c9d6e7; /* the dots of the Steps canvas */
   --tile-size: 38px;
   --tile-radius: 11px;
   --tile-bg: #e8f0ff; /* a tile with no tone: the link blue */
@@ -149,6 +156,10 @@
   --fw-text: 450; /* a list row's own text */
   --fw-medium: 500; /* a recent workflow's row */
   --fw-nav: 530; /* a rail item */
+  --fw-fact: 550; /* the label of a fact row */
+  --fw-summary: 590; /* a disclosure's summary, such as Safety check */
+  --fw-node: 650; /* a step box's name on the Steps canvas */
+  --fs-node: 0.96875rem; /* a step box's name: 15.5 px */
   --fw-button: 570; /* a button */
   --fw-semi: 575; /* a tab, a summary, a table head */
   --fw-pill: 620; /* a pill */

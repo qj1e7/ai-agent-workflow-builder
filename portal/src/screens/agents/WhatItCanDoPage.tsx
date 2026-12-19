@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link, Navigate, useSearchParams } from 'react-router'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { useCapabilities } from '../../api/capabilityQueries'
 import { isOperator } from '../../api/me'
 import { useAgentCards, useMe, useTools } from '../../api/queries'
 import { PageHead } from '../../shell/PageHead'
 import { Button } from '../../ui/Button'
+import { Tabs } from '../../ui/Tabs'
 import { IconChevronLeft } from '../../ui/icons'
 import { CardDialog, CardTile, PlatformDialog, PlatformTile, tileId, useCloseWithoutHistoryEntry, type ToolIndex } from './AgentCard'
 import { CAN_DO_LEAD_END, countWords, faceId, PLATFORM_AGENTS, toolsUnavailableWords, viewOf, WHAT_IT_CAN_DO_TITLE, whatItCanDoPath, type CanDoView } from './agents'
@@ -16,6 +17,12 @@ export const CARDS_UNAVAILABLE_WORDS = 'The specialist agents are not available 
 export const NOT_FOUND_WORDS = 'That agent is not in the library.'
 
 const TITLES: Record<CanDoView, string> = { can: WHAT_IT_CAN_DO_TITLE, agents: 'Agents', tools: 'Tools' }
+
+const VIEW_TABS: readonly { readonly value: CanDoView; readonly label: string }[] = [
+  { value: 'can', label: 'Tasks' },
+  { value: 'agents', label: 'Agents' },
+  { value: 'tools', label: 'Tools' },
+]
 
 const LEADS: Record<Exclude<CanDoView, 'can'>, string> = {
   agents: 'The agents behind software version checks. A workflow goes live only through Deploy to live.',
@@ -46,6 +53,7 @@ export function WhatItCanDoPage({ now }: { now: Date }) {
 
 function Loaded({ now }: { now: Date }) {
   const [params] = useSearchParams()
+  const navigate = useNavigate()
   const agentId = params.get('agent')
   const cards = useAgentCards()
   const tools = useTools()
@@ -74,6 +82,7 @@ function Loaded({ now }: { now: Date }) {
       <PageHead
         heading={TITLES[view]}
         movesFocus={agentOpen}
+        narrow
         lead={
           view === 'can' ? (
             <>
@@ -87,6 +96,12 @@ function Loaded({ now }: { now: Date }) {
             LEADS[view]
           )
         }
+      />
+      <Tabs
+        label="What it can do"
+        tabs={VIEW_TABS}
+        value={view}
+        onChange={(next) => void navigate(whatItCanDoPath(next === 'can' ? undefined : { show: next }))}
       />
       {agentId !== null && !platform && !card && cards.isSuccess ? (
         <p className={styles['notice']} role="status">

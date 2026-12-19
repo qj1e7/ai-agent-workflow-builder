@@ -78,3 +78,49 @@
     animation: none;
   }
 }
+
+/* Direction B's .icon button: 34 px, no edge, the dots in the muted ink. 44 px in a narrow window and on a touch screen. */
+.dots {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-button);
+  line-height: var(--lh-ui);
+}
+
+.dots:hover,
+.dots[aria-expanded='true'] {
+  border-color: var(--action-edge);
+  background: var(--row-hover);
+  color: var(--action-hover);
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .dots {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 600px) {
+  .wrap:has(> .dots) {
+    width: auto;
+  }
+
+  .wrap > .dots {
+    width: 44px;
+  }
+
+  .wrap:has(> .dots) .menu {
+    right: 0;
+    left: auto;
+    min-width: 220px;
+  }
+}
