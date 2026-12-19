@@ -452,10 +452,6 @@
   border-top: 1px solid var(--rule);
 }
 
-.row[data-paused] {
-  background: var(--sunk);
-}
-
 .rowBtns {
   display: flex;
   flex-wrap: wrap;
