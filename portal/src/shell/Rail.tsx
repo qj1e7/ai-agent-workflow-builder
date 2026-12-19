@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router'
+import { useUseCases } from '../api/queries'
 import { useHome } from '../api/homeQueries'
 import { notOnTheList } from '../api/me'
 import { useJiraBrowseUrl } from '../api/ticketLinks'
@@ -9,6 +10,7 @@ import { tourMark } from '../tour/mark'
 import { useOpenedFrom } from '../ui/fromList'
 import { PersonChip } from './PersonChip'
 import { PRODUCT } from './product'
+import { recentWorkflows } from './recentWorkflows'
 import type { RailMode } from './railLayout'
 import { PAGES, railCountFor, railCurrent, railNameFor, RAIL_PAGE_IDS, type PageId } from './routes'
 import { TeamsButton } from './TeamsPanel'
@@ -51,31 +53,50 @@ interface RailProps {
   readonly mode: RailMode
   /** In the drawer: whether it is open over the page. */
   readonly open: boolean
+  /** In the drawer: the tour holds it open to point at an item. It is then no modal, so the tour's card stays in reach. */
+  readonly pointedAt?: boolean
+  /** Where focus goes when the drawer the tour held open closes with focus inside it. A modal sends it back by itself. */
+  readonly focusBack?: () => void
   readonly onClose: () => void
 }
 
 /**
- * The rail (ADR 0081): Home, Workflows, Activity and Approvals, then Teams, the practice Jira, Settings and the person at its foot.
+ * The rail (ADR 0081): Home, Workflows, Activity and Approvals, Recent workflows, then Teams, the practice Jira, Settings and the person at its foot.
  * A column on the left, with its labels or with icons only. In a narrow window it is a drawer, a modal dialog the header's menu
  * button opens. Home's count is the Needs you count and Approvals' is what waits for the person, both read from Home's one list.
  */
-export function Rail({ person, mode, open, onClose }: RailProps) {
+export function Rail({ person, mode, open, pointedAt = false, focusBack, onClose }: RailProps) {
   const onList = person !== null && !notOnTheList(person)
   const home = useHome({ enabled: onList })
   // With a real Jira configured, ticket keys link there and the practice page has nothing to add.
   const practiceJira = useJiraBrowseUrl() === null
   const { pathname } = useLocation()
   const current = railCurrent(pathname, useOpenedFrom())
+  const useCases = useUseCases({ enabled: onList })
+  const recent = recentWorkflows(useCases.data ?? [])
   const counts = { needs: home.data ? needsTotal(home.data) : undefined, approvals: home.data ? approvalsTotal(home.data) : undefined }
   const dialog = useRef<HTMLDialogElement>(null)
   const drawer = mode === 'drawer'
 
+  // Open by the person's press is a modal. Open for the tour it is not, or the dialog would shut the tour's card out.
+  const shown = open || pointedAt
+  const modal = open
+  const was = useRef<'modal' | 'plain' | null>(null)
   useEffect(() => {
     const node = dialog.current
     if (!node) return
-    if (open && !node.open) node.showModal()
-    if (!open && node.open) node.close()
-  }, [open, drawer])
+    const how = shown ? (modal ? 'modal' : 'plain') : null
+    if (how === was.current && node.open === (how !== null)) return
+    if (node.open) {
+      const keptFocus = was.current === 'plain' && node.contains(document.activeElement)
+      node.close()
+      if (keptFocus && how === null) focusBack?.()
+    }
+    if (how === 'modal') node.showModal()
+    else if (how === 'plain') node.show()
+    was.current = how
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, modal, drawer])
 
   useEffect(() => {
     const node = dialog.current
@@ -110,6 +131,26 @@ export function Rail({ person, mode, open, onClose }: RailProps) {
           )
         })}
       </ul>
+      {recent.length > 0 ? (
+        <section className={styles['recent']} aria-labelledby="rail-recent">
+          <h2 id="rail-recent" className={styles['eyebrow']}>
+            Recent workflows
+          </h2>
+          <ul>
+            {recent.map((one) => {
+              const path = `${PAGES.workflows.path}/${encodeURIComponent(one.id)}`
+              return (
+                <li key={one.id}>
+                  <Link to={path} aria-current={pathname === path ? 'page' : undefined} className={styles['recentLink']} title={one.name} onClick={onClose}>
+                    <span className={styles['dot']} aria-hidden="true" />
+                    <span className={styles['recentName']}>{one.name}</span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ) : null}
       <div className={styles['foot']}>
         {/* Teams' badge polls runs and Teams messages, and the practice Jira reads tickets: the platform refuses both to someone not on the People list. */}
         {onList ? <TeamsButton person={person} className={styles['item']} labelClassName={styles['label']} countClassName={styles['count']} /> : null}

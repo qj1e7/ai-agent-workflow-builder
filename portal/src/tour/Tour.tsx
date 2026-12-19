@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref, type RefObject } from 'react'
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { useLocation } from 'react-router'
 import type { Me } from '../api/types'
 import { IconCheck } from '../ui/icons'
 import { escapeIsFree } from '../ui/escape'
 import { motionAllowed } from '../ui/motion'
+import { tourNeedsDrawer, TourDrawerContext, useTourDrawer } from './drawer'
 import { changeTour, useKeptTour, type TourProgress } from './kept'
 import { keepClear, placeOnPage, PLACES } from './places'
 import { lookOf, moveTour, stepNow, type Said, type TourAction } from './progress'
@@ -39,6 +40,9 @@ export function Tour({ person }: { person: Me }) {
   const ticked = step !== null && metId === step.id
   const { said, box, corner, fold, away, view, covered } = useFollow(step, pathname, card, opened)
   useStepMet(step, setMetId)
+  // In a narrow window the rail is a drawer. While the step points into it, the drawer is open and the ring sits on the item.
+  const { drawerMode } = useContext(TourDrawerContext)
+  useTourDrawer(tourNeedsDrawer(step, drawerMode, ticked, (place) => placeOnPage(place) !== null, pathname))
   useFoldAgain(card, opened)
 
   useEffect(() => {
@@ -74,7 +78,7 @@ export function Tour({ person }: { person: Me }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.isComposing || !escapeIsFree(event, document.querySelector('dialog[open]') !== null)) return
+      if (event.isComposing || !escapeIsFree(event, document.querySelector('dialog[open]:modal') !== null)) return
       event.preventDefault()
       const on = document.activeElement
       // Someone who was typing in the page stays there.
@@ -363,7 +367,7 @@ function useFollow(step: TourStep | null, pathname: string, card: RefObject<HTML
       const box = element ? boxOf(element) : null
       const spot = spotNow(view, box)
       at.current = spot.corner
-      const next: Seen = { said, box: element && box && !underMenu(element, box) ? box : null, ...spot, view, covered: document.querySelector('dialog[open]') !== null }
+      const next: Seen = { said, box: element && box && !underMenu(element, box) ? box : null, ...spot, view, covered: document.querySelector('dialog[open]:modal') !== null }
       const key = JSON.stringify(next)
       if (key !== last) {
         last = key

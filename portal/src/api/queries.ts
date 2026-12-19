@@ -112,6 +112,7 @@ export function useUseCases(options?: QueryOptions) {
     queryKey: keys.useCases(user),
     queryFn: async () => unwrap(await client.GET('/api/v1/use-cases')).use_cases,
     refetchInterval: pollEvery(options),
+    enabled: options?.enabled ?? true,
   })
 }
 

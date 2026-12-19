@@ -164,7 +164,7 @@ The one line at the top of a conversation that names the most urgent item in Nee
 _Avoid_: Banner, alert
 
 **Rail**:
-The light column on the left of the app. Home, Workflows, Activity and Approvals are at the top, then Recent workflows, then Teams, Jira, Settings, Help and tour and the signed-in person at its foot. A slim header above the page names it and links one level up. Home's count is how many things need the person. Approvals' count is how many of those the person may decide. Each item opens a full page, and the chat shows only on Home. At 1150 px and narrower it shows icons only, and at 860 px and narrower it folds behind a menu button in the header (ADR 0043, ADR 0081).
+The light column on the left of the app. Home, Workflows, Activity and Approvals are at the top, then Recent workflows: up to four live workflows, the newest run first, each opening its page, and hidden when the rail shows icons only. Teams, Jira, Settings and the signed-in person are at its foot. Help and tour and What it can do are in the person's menu, not in the rail itself. A slim header above the page names it and links one level up. Home's count is how many things need the person. Approvals' count is how many of those the person may decide. Each item opens a full page, and the chat shows only on Home. At 1150 px and narrower it shows icons only, and at 860 px and narrower it folds behind a menu button in the header. While the tour points at one of its items, it opens by itself and closes when the step is done (ADR 0043, ADR 0081).
 _Avoid_: Tabs, menu, sidebar
 
 **Activity**:

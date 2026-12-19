@@ -16,6 +16,7 @@ import { PRODUCT } from './shell/product'
 import { Rail } from './shell/Rail'
 import { useRailLayout } from './shell/railLayout'
 import { AppRoutes } from './shell/routes'
+import { TourDrawerContext } from './tour/drawer'
 import { TourProvider } from './tour/TourProvider'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { Toast } from './ui/Toast'
@@ -98,6 +99,9 @@ export function App({ now = WALL_CLOCK }: { now?: () => Date }) {
   const menuButton = useRef<HTMLButtonElement>(null)
   const { mode, canCollapse } = useRailLayout(collapsed)
   const drawer = mode === 'drawer'
+  // The tour may hold the drawer open while a step points at one of its items. It asks here, and never presses the menu button.
+  const [tourWants, setTourWants] = useState(false)
+  const tourDrawer = useMemo(() => ({ drawerMode: drawer, request: setTourWants }), [drawer])
   useHeadingFocus()
 
   const ready = me.data !== undefined && me.data.on_list !== false
@@ -109,12 +113,13 @@ export function App({ now = WALL_CLOCK }: { now?: () => Date }) {
 
   return (
     <ChatProvider>
+      <TourDrawerContext.Provider value={tourDrawer}>
       <TourProvider person={me.data ?? null}>
         <button type="button" className={styles['skip']} onClick={skipToMain}>
           Skip to main content
         </button>
         <div className={styles['shell']} data-rail={mode}>
-          <Rail person={me.data ?? null} mode={mode} open={menuOpen && drawer} onClose={() => setMenuOpen(false)} />
+          <Rail person={me.data ?? null} mode={mode} open={menuOpen && drawer} pointedAt={tourWants && drawer} focusBack={() => menuButton.current?.focus()} onClose={() => setMenuOpen(false)} />
           <div className={styles['maincol']}>
             <Header ref={menuButton} drawer={drawer} canCollapse={canCollapse} collapsed={collapsed} onCollapse={() => setCollapsed((value) => !value)} onMenu={() => setMenuOpen(true)} />
             <ApprovalColumn now={at}>
@@ -129,6 +134,7 @@ export function App({ now = WALL_CLOCK }: { now?: () => Date }) {
         </div>
         <ActAsNotice />
       </TourProvider>
+      </TourDrawerContext.Provider>
     </ChatProvider>
   )
 }

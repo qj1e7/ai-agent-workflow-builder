@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
+import liveUseCase from '../../../contracts/fixtures/builder/use-case.turned-on.json'
 import aliceHome from '../../../contracts/fixtures/builder/home.alice.json'
 import bobHome from '../../../contracts/fixtures/builder/home.bob.json'
 import capabilities from '../../../contracts/fixtures/planner/capabilities.json'
@@ -10,7 +11,7 @@ import { ApiError } from '../api/client'
 import { ApiProvider } from '../api/context'
 import { TicketLinksProvider } from '../api/ticketLinks'
 import { createDevSession, SIGNED_IN, type Session } from '../api/session'
-import type { DraftedItemView, HomeOut, Me, RunView, WatchlistView } from '../api/types'
+import type { DraftedItemView, HomeOut, Me, RunView, UseCaseView, WatchlistView } from '../api/types'
 import drafted from '../../../contracts/fixtures/builder/drafted.list.json'
 import { fromPage } from '../ui/fromList'
 import { whatItCanDoPath } from '../screens/agents/agents'
@@ -49,9 +50,10 @@ interface Setup {
   readonly state?: unknown
   readonly runs?: readonly RunView[]
   readonly drafted?: readonly DraftedItemView[]
+  readonly useCases?: readonly UseCaseView[]
 }
 
-function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = null, home, watchlist, now = MORNING, approvalReady = false, state, runs, drafted }: Setup = {}): string {
+function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = null, home, watchlist, now = MORNING, approvalReady = false, state, runs, drafted, useCases }: Setup = {}): string {
   const session = oidc ? oidcSession : createDevSession(null)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   const key = ['me', session.cacheScope()]
@@ -62,6 +64,7 @@ function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = nul
     queryClient.setQueryData(['capabilities', session.cacheScope()], { ...capabilities, capabilities: ready })
   }
   if (home) queryClient.setQueryData(['home', session.cacheScope()], home)
+  if (useCases) queryClient.setQueryData(['use-cases', session.cacheScope()], useCases)
   if (runs) queryClient.setQueryData(['runs', session.cacheScope()], runs)
   if (drafted) queryClient.setQueryData(['drafted', session.cacheScope(), 'list', null], drafted)
   if (watchlist) queryClient.setQueryData(['watchlist', session.cacheScope()], watchlist)
@@ -193,6 +196,31 @@ const linkNames = (html: string) => {
   return [...items.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map((match) => /aria-label="([^"]*)"/.exec(match[1] ?? '')?.[1] ?? plain(match[2] ?? ''))
 }
 
+
+describe('Recent workflows in the rail', () => {
+  const live = { ...(liveUseCase as UseCaseView), use_case_id: 'uc_live', name: 'Release check', last_run: null }
+  const paused = { ...live, use_case_id: 'uc_paused', name: 'Old check', state: 'paused' as const }
+  const recentOf = (html: string) => /<section\b[^>]*aria-labelledby="rail-recent"[\s\S]*?<\/section>/.exec(railOf(html))?.[0] ?? ''
+
+  it('lists each live workflow under the main items, as a link to its page', () => {
+    const html = render({ useCases: [live, paused] })
+    const recent = recentOf(html)
+    expect(text(recent)).toBe('Recent workflows Release check')
+    expect(recent).toContain('href="/workflows/uc_live"')
+    expect(recent).not.toContain('uc_paused')
+    expect(railLabels(html)).toEqual(['Home', 'Workflows', 'Activity', 'Approvals'])
+  })
+
+  it('marks the one whose page the person is on', () => {
+    expect(recentOf(render({ path: '/workflows/uc_live', useCases: [live] }))).toContain('aria-current="page"')
+    expect(recentOf(render({ path: '/workflows', useCases: [live] }))).not.toContain('aria-current')
+  })
+
+  it('shows no heading when nothing is live', () => {
+    expect(recentOf(render({ useCases: [paused] }))).toBe('')
+    expect(railOf(render({ useCases: [] }))).not.toContain('Recent workflows')
+  })
+})
 
 describe('the rail’s counts', () => {
   const needs = needsTotal(ALICE_HOME)

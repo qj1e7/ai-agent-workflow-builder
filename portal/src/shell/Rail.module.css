@@ -117,6 +117,78 @@
   color: var(--rail-hot-text);
 }
 
+/* Recent workflows (ADR 0081): quiet rows under the main ones, like the prototype's. Icons only hides them. */
+.recent {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.eyebrow {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-1);
+  color: var(--text-2);
+  font-size: var(--fs-tiny);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+}
+
+.recent ul {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.recentLink {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 40px;
+  padding: 9px var(--space-3);
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-regular);
+  text-decoration: none;
+}
+
+.recentLink:focus-visible {
+  outline: 3px solid var(--focus-on-rail);
+  outline-offset: -1px;
+}
+
+.recentLink[aria-current='page'] {
+  background: var(--rail-active);
+  color: var(--rail-active-text);
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.recentName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .recentLink:not([aria-current='page']):hover {
+    background: var(--rail-hover);
+    color: var(--ink);
+  }
+}
+
+.rail[data-rail='icons'] .recent {
+  display: none;
+}
+
 .foot {
   display: grid;
   gap: var(--space-1);
@@ -182,6 +254,8 @@
   background: var(--rail-bg);
   box-shadow: var(--shadow-3);
   overflow: visible;
+  /* Held open for the tour it is no modal, so it sits above the page and below the tour's card. */
+  z-index: var(--z-overlay);
 }
 
 .drawer::backdrop {
