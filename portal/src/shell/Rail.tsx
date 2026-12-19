@@ -77,12 +77,14 @@ export function Rail({ person, mode, open, onClose }: RailProps) {
     if (!open && node.open) node.close()
   }, [open, drawer])
 
-  // The nav fills the drawer, so a press on the dialog itself is a press on its backdrop, outside the menu.
   useEffect(() => {
     const node = dialog.current
     if (!node) return
+    // A press on the dialog itself is outside the menu. A choice in the person's menu, such as Help and tour, leaves the drawer too.
     const outside = (event: Event) => {
       if (event.target === node) onClose()
+      // After the item's own handler has run, which the menu closing first would stop.
+      else if (event.target instanceof Element && event.target.closest('[role="menuitem"]')) setTimeout(onClose, 0)
     }
     node.addEventListener('click', outside)
     return () => node.removeEventListener('click', outside)
