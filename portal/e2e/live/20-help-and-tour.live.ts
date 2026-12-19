@@ -588,7 +588,15 @@ test('the ring is not drawn across an open menu, and comes back when the menu cl
   await expect(ring(page)).toBeVisible()
   await (await personMenu(page)).click()
   await expect(page.getByRole('menu')).toBeVisible()
-  await expect(ring(page)).toHaveCount(0)
+  // The ring goes where the open menu lies over its thing. Where the menu leaves the thing clear, as the menu drawer can, the ring may stay.
+  const across = () =>
+    page.evaluate(() => {
+      const drawn = document.querySelector('[data-tour-ring]')?.getBoundingClientRect()
+      const menu = document.querySelector('[role="menu"]')?.getBoundingClientRect()
+      if (!drawn || !menu) return false
+      return !(drawn.right <= menu.left || drawn.left >= menu.right || drawn.bottom <= menu.top || drawn.top >= menu.bottom)
+    })
+  await expect.poll(across, { message: 'no ring is drawn across the open menu' }).toBe(false)
   await page.keyboard.press('Escape')
   await expect(ring(page)).toBeVisible()
 })

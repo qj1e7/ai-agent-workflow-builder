@@ -261,7 +261,8 @@ for (const [size, options] of [
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menu', { name: 'You' })).toBeHidden()
     await page.getByRole('button', { name: /^Teams, practice copy/ }).click()
-    await expect(page.getByRole('dialog')).toBeVisible()
+    // In a narrow window the menu drawer is a dialog too, and Teams opens from inside it.
+    await expect(page.getByRole('dialog', { name: 'Teams, practice copy' })).toBeVisible()
     await settled(page)
     await expectAccessible(page, path.join(OUT, 'axe'), `home-teams-${size}`)
     await shot(page, info, `p1-08-teams-${size}`)
