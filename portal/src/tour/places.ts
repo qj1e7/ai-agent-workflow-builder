@@ -1,11 +1,10 @@
-import { settingsTabsFor, type SettingsTab } from '../screens/settings/settings'
+import type { SettingsTab } from '../screens/settings/settings'
 import type { DECISION_ID } from '../screens/run/Chat'
 import type { MarkedPlace } from './mark'
 
 const marked = (place: MarkedPlace) => `[data-tour="${place}"]`
 
-/** Settings draws one button per entry of its own list, in order. */
-const settingsTab = (id: SettingsTab) => `[aria-label="Settings sections"] > button:nth-of-type(${settingsTabsFor().findIndex((tab) => tab.id === id) + 1})`
+const settingsTab = (id: SettingsTab) => `[aria-label="Settings sections"] > button[data-tab="${id}"]`
 
 /** How to find each place on the page. */
 export const PLACES = {

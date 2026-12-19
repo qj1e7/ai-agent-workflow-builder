@@ -100,11 +100,11 @@ describe('the Settings tabs', () => {
   it('offer Connections, People, Approval and Advanced, in that order, with the one shown marked pressed', () => {
     const html = render({ tab: 'systems' })
     expect(html).toMatch(/role="group" aria-label="Settings sections"/)
-    expect(html).toMatch(/<button type="button" aria-pressed="true">Connections.*<button type="button" aria-pressed="false">People.*<button type="button" aria-pressed="false">Approval.*<button type="button" aria-pressed="false">Advanced/s)
-    expect(render({ tab: 'people' })).toMatch(/<button type="button" aria-pressed="true">People/)
-    expect(render({ tab: 'approval' })).toMatch(/<button type="button" aria-pressed="true">Approval/)
-    expect(render({ tab: 'model' })).toMatch(/<button type="button" aria-pressed="true">Advanced/)
-    expect(render({ tab: 'defaults' })).toMatch(/<button type="button" aria-pressed="true">Advanced/)
+    expect(html).toMatch(/<button type="button" data-tab="[a-z]+" aria-pressed="true">Connections.*<button type="button" data-tab="[a-z]+" aria-pressed="false">People.*<button type="button" data-tab="[a-z]+" aria-pressed="false">Approval.*<button type="button" data-tab="[a-z]+" aria-pressed="false">Advanced/s)
+    expect(render({ tab: 'people' })).toMatch(/<button type="button" data-tab="[a-z]+" aria-pressed="true">People/)
+    expect(render({ tab: 'approval' })).toMatch(/<button type="button" data-tab="[a-z]+" aria-pressed="true">Approval/)
+    expect(render({ tab: 'model' })).toMatch(/<button type="button" data-tab="[a-z]+" aria-pressed="true">Advanced/)
+    expect(render({ tab: 'defaults' })).toMatch(/<button type="button" data-tab="[a-z]+" aria-pressed="true">Advanced/)
   })
 
   it('keep no link to What it can do, which the person menu opens', () => {
@@ -122,7 +122,7 @@ describe('the Settings tabs', () => {
     const html = render({ me: BOB, tab: 'how' })
     expect(buttonsIn(html).slice(0, 4)).toEqual(['Connections', 'People', 'Approval', 'Advanced'])
     expect(html).toContain('What it can do is for Operators, so this shows Connections.')
-    expect(html).toMatch(/<button type="button" aria-pressed="true">Connections/)
+    expect(html).toMatch(/<button type="button" data-tab="[a-z]+" aria-pressed="true">Connections/)
   })
 
   it('leaves the page for an Operator who opens the old How it works address, to What it can do', () => {
@@ -170,7 +170,7 @@ describe('the Connections tab mark', () => {
 
   it('is what an old Connections address opens', () => {
     const html = render({ tab: 'systems', systems: ALICE_SYSTEMS, address: '/settings?tab=connections' })
-    expect(html).toMatch(/<button type="button" aria-pressed="true">Connections/)
+    expect(html).toMatch(/<button type="button" data-tab="[a-z]+" aria-pressed="true">Connections/)
     expect(text(html)).toContain('4 of 4 working.')
   })
 })

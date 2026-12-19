@@ -12,7 +12,7 @@ import { PeopleTab } from './PeopleTab'
 import { systemsNeedYou } from './systems'
 import { SystemsTab } from './SystemsTab'
 import { TeamDefaultsTab } from './TeamDefaultsTab'
-import { APPROVAL_NOT_READY_WORDS, APPROVAL_TAB_KINDS, modelNeedsYou, needsYou, PEOPLE_TAB_KINDS, sectionFrom, settingsTabsFor, tabFrom, WHAT_IT_CAN_DO_OPERATORS_ONLY, type SettingsTab } from './settings'
+import { APPROVAL_TAB_KINDS, modelNeedsYou, needsYou, PEOPLE_TAB_KINDS, sectionFrom, settingsTabsFor, tabFrom, WHAT_IT_CAN_DO_OPERATORS_ONLY, type SettingsTab } from './settings'
 import styles from './Settings.module.css'
 
 function useNeedsAttention(): Record<SettingsTab, boolean> {
@@ -33,7 +33,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
   const me = useMe().data
   const operator = isOperator(me)
   const approvalReady = useApprovalControlReady()
-  const tab = tabFrom(params.get('tab'))
+  const tab = tabFrom(params.get('tab'), approvalReady)
   const section = sectionFrom(params.get('tab'))
   const attention = useNeedsAttention()
   // An old address names a section, such as Approval or AI model, and the page lands on it.
@@ -47,10 +47,11 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
   return (
     <>
       <div className={styles['tabs']} role="group" aria-label="Settings sections">
-        {settingsTabsFor().map(({ id, label }) => (
+        {settingsTabsFor(approvalReady).map(({ id, label }) => (
           <button
             key={id}
             type="button"
+            data-tab={id}
             aria-pressed={tab === id}
             onClick={() => setParams(id === 'connections' ? {} : { tab: id }, { replace: true })}
           >
@@ -79,13 +80,9 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
         </div>
       ) : tab === 'approval' ? (
         <div className={styles['section']}>
-          {approvalReady ? (
-            <div id="settings-approval">
-              <ApprovalTab myId={me?.id} now={now} />
-            </div>
-          ) : (
-            <p className="muted">{APPROVAL_NOT_READY_WORDS}</p>
-          )}
+          <div id="settings-approval">
+            <ApprovalTab myId={me?.id} now={now} />
+          </div>
         </div>
       ) : (
         <div className={styles['section']}>

@@ -35,8 +35,9 @@ const SETTINGS_TAB_LIST: readonly SettingsTabEntry[] = [
   { id: 'advanced', label: 'Advanced' },
 ]
 
-export function settingsTabsFor(): readonly SettingsTabEntry[] {
-  return SETTINGS_TAB_LIST
+/** The Approval tab shows only once the platform offers the approval control, so no tab leads nowhere. */
+export function settingsTabsFor(approvalReady: boolean): readonly SettingsTabEntry[] {
+  return approvalReady ? SETTINGS_TAB_LIST : SETTINGS_TAB_LIST.filter((entry) => entry.id !== 'approval')
 }
 
 const TAB_OF_ADDRESS: Readonly<Record<string, SettingsTab>> = {
@@ -52,10 +53,12 @@ const TAB_OF_ADDRESS: Readonly<Record<string, SettingsTab>> = {
 /**
  * Each address opens one tab, and an old one still works: systems opens Connections, and model and defaults open Advanced.
  * Approval has its own tab now (ADR 0081, point 6). The old How it works address is What it can do now, which SettingsTabs
- * leads an Operator to. Any other address opens Connections.
+ * leads an Operator to. Any other address opens Connections. Before the platform offers the approval control, its address opens
+ * People, as it did before the tab.
  */
-export function tabFrom(param: string | null): SettingsTab {
-  return (param !== null && Object.hasOwn(TAB_OF_ADDRESS, param) ? TAB_OF_ADDRESS[param] : undefined) ?? 'connections'
+export function tabFrom(param: string | null, approvalReady: boolean): SettingsTab {
+  const tab = (param !== null && Object.hasOwn(TAB_OF_ADDRESS, param) ? TAB_OF_ADDRESS[param] : undefined) ?? 'connections'
+  return tab === 'approval' && !approvalReady ? 'people' : tab
 }
 
 /** The section an old address names, so the page lands on it. */
@@ -64,7 +67,6 @@ export function sectionFrom(param: string | null): SettingsSection | null {
 }
 
 export const WHAT_IT_CAN_DO_OPERATORS_ONLY = 'What it can do is for Operators, so this shows Connections.'
-export const APPROVAL_NOT_READY_WORDS = 'Choosing how approval works is not available on this platform yet.'
 export const ONLY_ADMINS_WORDS = 'Only Admins change settings.'
 export const NOT_SIGNED_IN_WORDS = 'Hasn’t signed in yet'
 export const NO_KEY_IN_HISTORY_WORDS = 'The history never holds a key, only its last 2 characters.'

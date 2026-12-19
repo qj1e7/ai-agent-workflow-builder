@@ -22,7 +22,7 @@ import { approvalControlReady, sendApproval } from '../../api/settingsQueries'
 import type { ApprovalChoice, ApprovalControlView } from '../../api/types'
 import type { Me } from '../../api/types'
 import { APPROVAL_RULES, APPROVAL_RULES_TITLE, ApprovalPanel, askedWords, CHOICES, CONTROL_NAME, stepControl } from './ApprovalTab'
-import { APPROVAL_NOT_READY_WORDS, sectionFrom, settingsErrorWords, settingsTabsFor, tabFrom } from './settings'
+import { sectionFrom, settingsErrorWords, settingsTabsFor, tabFrom } from './settings'
 import { SettingsTabs } from './SettingsTabs'
 
 const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver', 'admin'], on_list: true }
@@ -77,16 +77,18 @@ describe('ADR 0070: no rule says a workflow’s own step asks on each run', () =
 })
 
 describe('the Approval tab while the capability is planned', () => {
-  it('says the choice is not available yet, and draws no control', () => {
+  it('has no tab, so its address opens People and no control is drawn', () => {
     const html = render({ state: 'planned' })
-    expect(html).toMatch(/<button type="button" aria-pressed="true">Approval/)
-    expect(text(html)).toContain(APPROVAL_NOT_READY_WORDS)
+    expect(html).not.toMatch(/>Approval</)
+    expect(html).toMatch(/aria-pressed="true">People/)
     expect(html).not.toContain(CONTROL_NAME)
   })
 
   it('is its own tab, with its address, and its old section anchor', () => {
-    expect(settingsTabsFor().map((tab) => tab.id)).toEqual(['connections', 'people', 'approval', 'advanced'])
-    expect(tabFrom('approval')).toBe('approval')
+    expect(settingsTabsFor(true).map((tab) => tab.id)).toEqual(['connections', 'people', 'approval', 'advanced'])
+    expect(settingsTabsFor(false).map((tab) => tab.id)).toEqual(['connections', 'people', 'advanced'])
+    expect(tabFrom('approval', true)).toBe('approval')
+    expect(tabFrom('approval', false)).toBe('people')
     expect(sectionFrom('approval')).toBe('approval')
     expect(approvalControlReady(registry('planned').capabilities)).toBe(false)
     expect(approvalControlReady(registry('ready').capabilities)).toBe(true)
@@ -97,7 +99,7 @@ describe('the Approval tab while the capability is planned', () => {
 describe('the Approval tab once it is ready', () => {
   it('opens on its own tab from its address, and People no longer holds it', () => {
     const html = render()
-    expect(html).toMatch(/<button type="button" aria-pressed="true">Approval.*id="settings-approval"/s)
+    expect(html).toMatch(/<button type="button" data-tab="[a-z]+" aria-pressed="true">Approval.*id="settings-approval"/s)
     expect(html).not.toContain('id="settings-people"')
     expect(html).toMatch(/<h2[^>]*>\s*Approval\s*<\/h2>/)
     const people = render({ tab: 'people' })
@@ -131,7 +133,7 @@ describe('the Approval tab once it is ready', () => {
   it('shows the Approval tab to a non-Admin, read only, with no control and no button but the tabs', () => {
     for (const me of [CAROL, { id: 'erin', display: 'Erin', roles: ['approver'], on_list: true } satisfies Me]) {
       const html = render({ me, view: offCarol as ApprovalControlView })
-      expect(html).toMatch(/<button type="button" aria-pressed="true">Approval/)
+      expect(html).toMatch(/<button type="button" data-tab="[a-z]+" aria-pressed="true">Approval/)
       expect(radios(html)).toEqual([])
       expect(html).not.toMatch(/<form|disabled=""|aria-disabled="true"/)
       expect(buttonsOf(html).filter((name) => !['Connections', 'People', 'Approval', 'Advanced'].includes(name))).toEqual([])

@@ -397,7 +397,7 @@ describe('the AI model', () => {
 
 describe('the tabs', () => {
   it('list Connections, People, Approval and Advanced, in that order', () => {
-    expect(settingsTabsFor().map((tab) => [tab.id, tab.label])).toEqual([
+    expect(settingsTabsFor(true).map((tab) => [tab.id, tab.label])).toEqual([
       ['connections', 'Connections'],
       ['people', 'People'],
       ['approval', 'Approval'],
@@ -418,7 +418,7 @@ describe('the tabs', () => {
     ['nonsense', 'connections'],
     ['constructor', 'connections'],
   ])('map the address %s to the %s tab', (address, tab) => {
-    expect(tabFrom(address)).toBe(tab)
+    expect(tabFrom(address, true)).toBe(tab)
   })
 
   it('keep each section anchor an old address names', () => {
@@ -426,7 +426,7 @@ describe('the tabs', () => {
   })
 
   it('have no How it works tab, so its old address opens Connections here', () => {
-    expect(tabFrom('how')).toBe('connections')
-    expect(settingsTabsFor().map((tab) => tab.label)).toEqual(['Connections', 'People', 'Approval', 'Advanced'])
+    expect(tabFrom('how', true)).toBe('connections')
+    expect(settingsTabsFor(true).map((tab) => tab.label)).toEqual(['Connections', 'People', 'Approval', 'Advanced'])
   })
 })
