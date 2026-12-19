@@ -256,6 +256,39 @@
   white-space: nowrap;
 }
 
+/* Direction B's Examples link at the box's foot, left of Send. It opens the list of sample requests. */
+.examples {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: 6px;
+  min-height: 39px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--action);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+
+.examples:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.examples[aria-disabled] {
+  cursor: default;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .examples {
+    min-height: 44px;
+  }
+}
+
 .send {
   display: grid;
   flex: none;

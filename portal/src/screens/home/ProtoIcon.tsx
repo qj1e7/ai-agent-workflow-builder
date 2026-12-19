@@ -11,6 +11,7 @@ const SHAPES: Record<string, ReactNode> = {
   ),
   jira: <path stroke="none" fill="currentColor" d="M9 2h12a1 1 0 0 1 1 1v12a5 5 0 0 1-5-5V7h-3a5 5 0 0 1-5-5ZM5 8h10a1 1 0 0 1 1 1v10a5 5 0 0 1-5-5v-1h-1a5 5 0 0 1-5-5ZM1 14h8a1 1 0 0 1 1 1v8a5 5 0 0 1-5-5 5 5 0 0 1-4-4Z" />,
   up: <path d="M12 20V4m-7 7 7-7 7 7" />,
+  spark: <path d="m11 4 2.4 6.6L20 13l-6.6 2.4L11 22l-2.4-6.6L2 13l6.6-2.4z M19 2v6m-3-3h6" />,
   right: <path d="m9 6 6 6-6 6" />,
   arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
   shield: <path d="M12 2c2 2 6 3 8 3v7c0 5-5 8-8 10-3-2-8-5-8-10V5c2 0 6-1 8-3Zm-3 10 2 2 4-4" />,

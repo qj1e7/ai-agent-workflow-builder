@@ -675,6 +675,30 @@
       "text": "What can you do?",
       "kind": "learn",
       "needs": []
+    },
+    {
+      "text": "Watch Kubernetes for new versions",
+      "kind": "monitor",
+      "needs": [
+        "packages.versions"
+      ]
+    },
+    {
+      "text": "If LangGraph has a new release, raise an upgrade ticket after an Approver says yes",
+      "kind": "automate",
+      "needs": [
+        "github.releases",
+        "jira.create",
+        "teams.ask"
+      ]
+    },
+    {
+      "text": "Every Friday, sum up the tickets we closed this week",
+      "kind": "automate",
+      "needs": [
+        "jira.read",
+        "summarise"
+      ]
     }
   ]
 }

@@ -221,7 +221,7 @@ describe('the lists Home shows without being asked', () => {
   })
 
   it('offers only examples that set something up, which the platform vouches for', () => {
-    expect(startingPoints(CAPS)).toEqual(['Keep track of the LangGraph version'])
+    expect(startingPoints(CAPS)).toEqual(['Keep track of the LangGraph version', 'Watch Kubernetes for new versions', 'If LangGraph has a new release, raise an upgrade ticket after an Approver says yes', 'Every Friday, sum up the tickets we closed this week'])
   })
 })
 

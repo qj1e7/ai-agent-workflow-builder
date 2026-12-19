@@ -531,7 +531,25 @@ EXAMPLES: Final = (
         text="Keep track of the LangGraph version", kind="monitor", needs=["github.releases"]
     ),
     ExampleSpec(text="What can you do?", kind="learn", needs=[]),
+    ExampleSpec(
+        text="Watch Kubernetes for new versions", kind="monitor", needs=["packages.versions"]
+    ),
+    ExampleSpec(
+        text="If LangGraph has a new release, raise an upgrade ticket after an Approver says yes",
+        kind="automate",
+        needs=["github.releases", "jira.create", "teams.ask"],
+    ),
+    ExampleSpec(
+        text="Every Friday, sum up the tickets we closed this week",
+        kind="automate",
+        needs=["jira.read", "summarise"],
+    ),
 )
+"""Home's ideas, each built only from Ready capabilities. The first three are the chips under
+Home's box, and all of them are in its Examples list (ADR 0081). The wording of the last three is
+the wording the Planner's evals already answer."""
+CHIP_EXAMPLES: Final = EXAMPLES[:3]
+"""The examples Home shows as chips under its box, and the Planner offers as choices."""
 TURNED_ON_HERE: Final = frozenset({"workflows.simulate"})
 """The planned capabilities the platform may turn on where it has what they need."""
 

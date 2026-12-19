@@ -19,12 +19,13 @@ import { Toast } from '../../ui/Toast'
 import { PlannerBot, type BotState } from '../../ui/PlannerBot'
 import { HeroArt } from './HeroArt'
 import { RecentSection } from './RecentSection'
+import { ExamplesDialog } from './ExamplesDialog'
 import { ToolIcon } from './ToolIcon'
 import { restoreDraft } from './card'
 import { changeReply } from './edit'
 import { NEEDS_YOU_ANCHOR, type Page } from './AnswerCards'
 import { CapabilityLists } from './CapabilityLists'
-import { APPROVER_SUGGESTIONS, approverHeading, approverLine, needsOf, suggestionsOf, type Needs } from './home'
+import { APPROVER_SUGGESTIONS, approverHeading, approverLine, examplesListOf, needsOf, suggestionsOf, type Needs, type Suggestion } from './home'
 import { NeedsMore } from './panels/NeedsMore'
 import { usePagedNeeds } from './usePagedNeeds'
 import { NeedsSection, useArrival } from './NeedsSection'
@@ -166,6 +167,8 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   const watching = watchlist.data === undefined ? undefined : (watchlist.data?.software.length ?? 0)
   const watched = !operator || (watching !== undefined && watching > 0)
   const suggestions = useMemo(() => (operator ? suggestionsOf(watching, capabilities.data) : APPROVER_SUGGESTIONS), [operator, watching, capabilities.data])
+  const examples = useMemo(() => examplesListOf(operator, watching, capabilities.data), [operator, watching, capabilities.data])
+  const [showExamples, setShowExamples] = useState(false)
   const { resume, type, setProblem } = chat
 
   useSweepOnFocus(operator)
@@ -341,8 +344,16 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
       onSend={() => send(chat.sendText)}
       bot={bot}
       changing={chat.changing ? { name: chat.changing.name, revision: chat.changing.revision, onCancel: () => { chat.cancelChange(); boxRef.current?.focus() } } : null}
+      onExamples={chat.changing || examples.length === 0 ? null : () => setShowExamples(true)}
     />
   )
+  /** A chip or an example from the list: sent to the Planner at once, or answered from the watchlist. */
+  const pick = (suggestion: Suggestion) => {
+    if (busy) return
+    send(() => (suggestion.local === 'behind' ? chat.askBehind(suggestion.label) : chat.send(suggestion.ask, suggestion.label, null)))
+    boxRef.current?.focus()
+  }
+  const examplesList = showExamples ? <ExamplesDialog examples={examples} onPick={pick} onClose={() => setShowExamples(false)} /> : null
   const chips = (
     <div className={styles['chips']} role="group" aria-label={watched ? 'Suggestions' : 'Starting points'}>
       {suggestions.map((suggestion) => (
@@ -351,11 +362,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
           type="button"
           className={styles['chip']}
           aria-disabled={busy || undefined}
-          onClick={() => {
-            if (busy) return
-            send(() => (suggestion.local === 'behind' ? chat.askBehind(suggestion.label) : chat.send(suggestion.ask, suggestion.label, null)))
-            boxRef.current?.focus()
-          }}
+          onClick={() => pick(suggestion)}
         >
           {suggestion.tool ? <ToolIcon tool={suggestion.tool} size={16} className={styles['chipIcon']} /> : null}
           {suggestion.label}
@@ -371,7 +378,12 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
           home={home}
           now={now}
           page={page}
-          box={box()}
+          box={
+            <>
+              {box()}
+              {examplesList}
+            </>
+          }
           chips={chips}
           toast={toast}
           onNewChat={() => {
@@ -393,6 +405,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
         <div className={styles['dock']}>
           {toast}
           {box()}
+          {examplesList}
           {chips}
         </div>
         {operator ? <SavedDrafts now={now} /> : null}

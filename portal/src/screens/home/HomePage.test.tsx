@@ -141,15 +141,15 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
     expect(primaries(html)).toBe(0)
   })
 
-  it('shows the day-one pair while nothing is watched', () => {
+  it('shows the platform’s first three examples while nothing is watched', () => {
     const empty = mainOf(render(ALICE, ALICE_HOME))
     expect(empty).toContain('aria-label="Starting points"')
-    expect(chipsOf(empty, 'Starting points')).toEqual(['Keep track of the LangGraph version', 'What can you do?'])
+    expect(chipsOf(empty, 'Starting points')).toEqual(['Keep track of the LangGraph version', 'What can you do?', 'Watch Kubernetes for new versions'])
   })
 
-  it('shows the day-one pair when no software was ever added and the platform answers null for the watchlist', () => {
+  it('shows the platform’s first three examples when no software was ever added and the platform answers null for the watchlist', () => {
     const fresh = mainOf(render(ALICE, ALICE_HOME, { neverAdded: true }))
-    expect(chipsOf(fresh, 'Starting points')).toEqual(['Keep track of the LangGraph version', 'What can you do?'])
+    expect(chipsOf(fresh, 'Starting points')).toEqual(['Keep track of the LangGraph version', 'What can you do?', 'Watch Kubernetes for new versions'])
   })
 
   it('keeps the three chips of an Operator who watches software when a later read of the watchlist fails', () => {
@@ -241,12 +241,17 @@ describe('Home for the Operator who started that run', () => {
 describe('Home on day one', () => {
   const html = mainOf(render(ERIN, DAY_ONE))
 
-  it('asks the sketch’s question, with the box and the platform’s two starting points as chips', () => {
+  it('asks the sketch’s question, with the box and the platform’s first three examples as chips', () => {
     expect(headingsOf(html)).toEqual(['What can I help you with today?'])
     expect(html).toContain('<textarea')
-    expect(chipsOf(html, 'Starting points')).toEqual(CAPABILITIES.examples.map((example) => example.text))
+    expect(chipsOf(html, 'Starting points')).toEqual(CAPABILITIES.examples.slice(0, 3).map((example) => example.text))
     expect(text(html)).not.toContain('Start your first workflow')
     expect(keysOf(html)).toEqual([])
+  })
+
+  it('puts Examples in the box, which opens the Try the Planner list and is shut until pressed', () => {
+    expect(html).toMatch(/<button type="button"[^>]*aria-haspopup="dialog"[^>]*>(?:(?!<\/button>).)*Examples<\/button>/)
+    expect(html).not.toContain('<dialog')
   })
 
   it('leaves what the Planner can do to the What can you do? chip, with no list on Home', () => {

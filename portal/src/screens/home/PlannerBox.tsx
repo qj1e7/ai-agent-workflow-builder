@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject }
 import { tourMark } from '../../tour/mark'
 import { cx } from '../../ui/cx'
 import { CHANGE_PLACEHOLDER, changingWords } from '../drafted/drafted'
+import { EXAMPLES_LINK } from './ExamplesDialog'
 import { ProtoIcon } from './ProtoIcon'
 import styles from './Planner.module.css'
 
@@ -18,13 +19,15 @@ interface PlannerBoxProps {
   readonly bot?: ReactNode
   /** Set while the next message changes a drafted workflow. The box says so, and Cancel goes back to the Planner. */
   readonly changing?: { readonly name: string; readonly revision: number; readonly onCancel: () => void } | null
+  /** Opens Direction B's Examples list, from a link at the box's foot, left of Send. */
+  readonly onExamples?: (() => void) | null
 }
 
 /** The sketch's words, the same for everyone and before and after the first message. */
 export const BOX_WORDS = 'Ask, or describe a task'
 
 /** The Planner's box. Enter sends, Shift+Enter starts a new line, and the box grows with the text. */
-export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSend, bot = null, changing = null }: PlannerBoxProps) {
+export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSend, bot = null, changing = null, onExamples = null }: PlannerBoxProps) {
   const grown = useRef(0)
   useEffect(() => {
     const box = boxRef.current
@@ -75,6 +78,12 @@ export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSen
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={onKeyDown}
         />
+        {onExamples ? (
+          <button type="button" className={styles['examples']} aria-disabled={busy || undefined} aria-haspopup="dialog" onClick={() => (busy ? undefined : onExamples())}>
+            <ProtoIcon name="spark" size={16} />
+            {EXAMPLES_LINK}
+          </button>
+        ) : null}
         <button type="submit" className={styles['send']} aria-label="Send" aria-disabled={busy || undefined}>
           <ProtoIcon name="up" size={22} />
         </button>
