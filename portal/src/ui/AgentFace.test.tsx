@@ -63,9 +63,9 @@ describe('the Planner', () => {
     expect(html).toContain('aria-hidden="true"')
   })
 
-  it('shows the same bot as Home, with the visor and its ear lights', () => {
+  it('shows the same blue bot as Home, with its dark visor', () => {
     const html = draw('idle', 'planner', 48)
-    expect(html).toContain('radialGradient')
+    expect(html).toContain('linearGradient')
     expect(html).toContain('width="48"')
     expect(html).not.toContain('data-job')
   })
@@ -83,9 +83,9 @@ describe('the Planner', () => {
     expect(new Set([...four, bot('idle')]).size).toBe(5)
     expect(eyes('error')).not.toContain('<path')
     expect(eyes('waiting')).not.toBe('')
-    expect(draw('error', 'planner')).toContain('M13.5 17l4.5-2')
+    expect(draw('error', 'planner')).toContain('M17.5 26l8-3')
     expect(draw('success', 'planner')).toContain('data-part="happy"')
-    expect(eyes('stopped')).toContain('height="1.8"')
-    expect(eyes('waiting')).toContain('height="5.6"')
+    expect(eyes('stopped')).toContain('height="2.4"')
+    expect(eyes('waiting')).toContain('height="8"')
   })
 })

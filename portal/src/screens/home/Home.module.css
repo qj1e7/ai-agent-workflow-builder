@@ -604,68 +604,63 @@
   color: var(--on-status);
 }
 
-/* Needs you's heading on Home, the same size as the board's. */
+/* Needs you's and Recent workflows' heading on Home: Direction B's .sectionline, an h2 of 17 px with its action at the right. */
 .block {
   display: grid;
-  gap: var(--space-3);
+  gap: 10px;
 }
 
 .blockTop {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: 10px;
 }
 
+.blockHead {
+  font-size: var(--fs-head);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--ls-h2);
+  line-height: var(--lh-head);
+}
+
+/* The one count after Needs you: Direction B's .counter. */
+.blockCount {
+  display: inline;
+  margin-inline-start: 6px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: var(--rail-hot);
+  color: var(--rail-hot-text);
+  font-size: var(--fs-tiny);
+  font-weight: var(--fw-label);
+  letter-spacing: -0.408px;
+  font-variant-numeric: tabular-nums;
+  vertical-align: 2px;
+}
+
+/* "View all": Direction B's .link, its arrow before the words. */
 .viewAll {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  min-height: 44px;
+  gap: var(--space-2);
+  min-height: 30px;
   color: var(--action);
   font-size: var(--fs-small);
-  font-weight: var(--fw-semi);
+  font-weight: var(--fw-button);
+  line-height: var(--lh-ui);
   text-decoration: none;
 }
 
 .viewAll:hover {
   text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-/* Filter tabs: one pale track, the shown tab raised on white. */
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  width: max-content;
-  max-width: 100%;
-  padding: 2px;
-  border-radius: var(--r-md);
-  background: var(--sunk);
-}
-
-.tab {
-  min-height: 44px;
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-small);
-  font-weight: var(--fw-semi);
-  cursor: pointer;
-}
-
-.tab[aria-pressed='true'] {
-  background: var(--surface);
-  box-shadow: var(--shadow-1);
-  color: var(--action-hover);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .tab:not([aria-pressed='true']):hover {
-    color: var(--ink);
+@media (max-width: 640px), (pointer: coarse) {
+  .viewAll {
+    min-height: 44px;
   }
 }
 
@@ -673,105 +668,138 @@
   padding-block: var(--space-3);
 }
 
-/* Home's rows (Direction B): plain white rows, a small tinted icon tile, a bold title, a grey second line and a chevron. */
-.listed .needRows,
-.recentList {
+/* Home's rows (Direction B): a white box with a hair edge and a 12 px radius, a 31 px tinted tile, a bold title over a grey line, and an arrow. */
+.listed .needRows {
   display: grid;
-  gap: var(--space-2);
+  gap: 8px;
+  margin-top: 0;
   list-style: none;
 }
 
-.listed .need,
-.recentRow {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
+.listed .need {
+  display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: 12px;
   width: 100%;
-  min-height: 64px;
-  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
+  min-height: 0;
+  padding: 12px 14px 12px 13px;
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   background: var(--surface);
   color: var(--ink);
+  font-weight: var(--fw-text);
+  line-height: 1.35;
   text-align: left;
   text-decoration: none;
 }
 
-.listed .need:active,
-.recentRow:active {
+.listed .need:active {
   transform: none;
 }
 
 .listed [data-tone='err'] > .need {
-  border-color: var(--stop-edge);
+  border-color: var(--urgent-edge);
+  background: var(--urgent-bg);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .listed .need:hover,
-  .recentRow:hover {
-    border-color: var(--line-strong);
-    box-shadow: var(--shadow-1);
+  .listed [data-tone='err'] > .need:hover {
+    border-color: var(--action-edge);
   }
 }
 
-.markTile {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--r-sm);
-  background: var(--wait-bg);
-  color: var(--wait-text);
+.listed .needText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
-.markTile[data-mark='stop'] {
-  background: var(--stop-bg);
-  color: var(--stop-text);
-}
-
-.markTile[data-mark='info'] {
-  background: var(--run-bg);
-  color: var(--run-text);
-}
-
-.markTile[data-mark='plain'] {
-  background: var(--sunk);
-  color: var(--text-2);
+.needWords {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
 .needTitle {
   display: block;
+  font-size: var(--fs-body);
   font-weight: var(--fw-bold);
 }
 
 .needSub {
-  display: block;
+  display: -webkit-box;
+  overflow: hidden;
   color: var(--text-2);
   font-size: var(--fs-small);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.arr {
+  display: inline-flex;
+  flex: none;
+  color: var(--row-arrow);
 }
 
 .listed .dismissible {
-  --words-at: calc(var(--space-3) + 40px + var(--space-3));
+  --words-at: calc(13px + 31px + 12px);
 }
 
-.blockHead {
-  font-size: var(--fs-head);
-  font-weight: var(--fw-semi);
-  line-height: 1.3;
+/* Recent workflows: Direction B's .list and .listrow, a hair rule above and below, and a hair between the rows. */
+.recentList {
+  display: grid;
+  border-block: 1px solid var(--line);
+  list-style: none;
 }
 
-.blockCount {
-  display: inline-block;
-  margin-inline-start: var(--space-1);
-  padding: 1px var(--space-2);
-  border-radius: var(--r-sm);
-  background: var(--rail-hot);
-  color: var(--rail-hot-text);
-  font-size: var(--fs-tiny);
+.recentList li + li {
+  border-top: 1px solid var(--line);
+}
+
+.recentRow {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  padding: 15px 8px;
+  color: var(--ink);
+  font-weight: var(--fw-text);
+  line-height: 1.46;
+  text-align: left;
+  text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .recentRow:hover {
+    background: var(--row-hover);
+  }
+}
+
+.recentCopy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.recentCopy b {
+  font-size: var(--fs-body);
   font-weight: var(--fw-bold);
-  font-variant-numeric: tabular-nums;
-  vertical-align: 2px;
+}
+
+.recentSub {
+  color: var(--text-2);
+  font-size: var(--fs-fine);
+}
+
+@media (max-width: 640px) {
+  .recentRow {
+    gap: 9px;
+    padding: 14px 1px;
+  }
 }
 
 .nothing {

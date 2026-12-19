@@ -13,7 +13,7 @@ import type { DraftItem, LiveCheckItem, Me, WaitingItem } from '../../api/types'
 import { AgentFace } from '../../ui/AgentFace'
 import { Button, ButtonLink } from '../../ui/Button'
 import { cx } from '../../ui/cx'
-import { IconAlert, IconChevronRight, IconClock, IconExternal, IconInfo, IconMessage, IconShield, IconX, type Icon } from '../../ui/icons'
+import { IconAlert, IconChevronRight, IconExternal, IconInfo, IconShield, IconX, type Icon } from '../../ui/icons'
 import { OpenButton, OpenLink } from '../../ui/OpenItem'
 import { useAfterPanelAction, useShownInPanel } from '../../ui/sidePanel'
 import { useRunPlace } from '../run/place'
@@ -27,8 +27,13 @@ import { movedPress, movedStep, viewerOf } from '../workflows/workflow'
 import { draftPath } from './card'
 import { useNote } from './ChatProvider'
 import { actionsOf, CONNECT_ABOVE, draftWords, isModelNeed, lineOf, movedStepOf, NO_MODEL_TITLE, openPathOf, panelItemOf, retriedFirstWords, retryProblem, waitingWords, wordsOf, type Action, type Need, type Tone } from './home'
-import { markToneOf } from './needTabs'
+import { markToneOf, type MarkTone } from './needTabs'
+import { ProtoIcon } from './ProtoIcon'
+import { Tile, type TileTone } from '../../ui/Tile'
 import styles from './Home.module.css'
+
+/** A row's mark tone as the tile paints it: gold for what waits on the person, red for what broke, blue for news. */
+const TILE_OF: Record<MarkTone, TileTone> = { stop: 'stop', wait: 'wait', info: 'blue' }
 
 const TONE_ICON: Record<Tone, Icon> = { wait: IconShield, tool: IconShield, bad: IconAlert, info: IconInfo, off: IconX }
 
@@ -311,16 +316,16 @@ function plainIcon(need: Need, tone: 'err' | 'wait'): ReactNode {
     case 'approval':
     case 'deploy':
     case 'confirmation':
-      return <IconShield size={18} />
+      return <ProtoIcon name="shield" size={17} />
     case 'question':
     case 'reply':
-      return <IconMessage size={18} />
+      return <ProtoIcon name="question" size={17} />
     case 'unanswered':
-      return <IconClock size={18} />
+      return <ProtoIcon name="clock" size={17} />
     case 'news':
-      return <IconInfo size={18} />
+      return <ProtoIcon name="info" size={17} />
     default:
-      return tone === 'err' ? <IconX size={18} /> : <IconAlert size={18} />
+      return <ProtoIcon name={tone === 'err' ? 'stop' : 'alert'} size={17} />
   }
 }
 
@@ -336,9 +341,9 @@ export function NeedRow({ need, now, tile = false, plain = false, state }: { nee
   const words = (
     <>
       {plain ? (
-        <span className={styles['markTile']} data-mark={markToneOf(need, tone)} aria-hidden="true">
+        <Tile small tone={TILE_OF[markToneOf(need, tone)]}>
           {plainIcon(need, tone)}
-        </span>
+        </Tile>
       ) : tile ? (
         <span className={styles['mark']} aria-hidden="true">
           {tone === 'err' ? <IconX size={18} /> : <IconAlert size={18} />}
@@ -347,10 +352,11 @@ export function NeedRow({ need, now, tile = false, plain = false, state }: { nee
         <span className={styles['dot']} aria-hidden="true" />
       )}
       <span className={styles['needText']}>
-        <span id={wordsId}>
+        <span id={wordsId} className={plain ? styles['needWords'] : undefined}>
           {plain ? (
             <>
-              <b className={styles['needTitle']}>{subject}</b> <span className={styles['needSub']}>{rest}</span>
+              <b className={styles['needTitle']}>{subject}</b>
+              <span className={styles['needSub']}>{rest}</span>
             </>
           ) : (
             <>
@@ -367,7 +373,13 @@ export function NeedRow({ need, now, tile = false, plain = false, state }: { nee
         {rich && need.kind === 'live_check' ? <LiveCheckNext item={need.item} /> : null}
         {away ? <span className={styles['needNext']}>{wordsOf(need, now).note}</span> : null}
       </span>
-      <IconChevronRight size={16} aria-hidden="true" />
+      {plain ? (
+        <span className={styles['arr']} aria-hidden="true">
+          <ProtoIcon name="right" size={17} />
+        </span>
+      ) : (
+        <IconChevronRight size={16} aria-hidden="true" />
+      )}
     </>
   )
   return (

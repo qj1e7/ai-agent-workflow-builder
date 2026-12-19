@@ -23,7 +23,7 @@ const SORRY = new Set(['cant', 'refused', 'offline', 'operators', 'didnt_follow'
 
 const isSorry = (reply: PlannerReply): boolean => SORRY.has(reply.answer) || (reply.answer === 'reply' && reply.form === 'cant')
 const RESUMED = 'Here’s your draft. Pick up where you left off.'
-const FACE = 30
+const FACE = 26
 
 interface ThreadProps {
   readonly thread: ThreadState

@@ -2,11 +2,12 @@ import { useId } from 'react'
 import { useDisplayName } from '../../api/people'
 import { useUseCases } from '../../api/queries'
 import { Link } from '../../ui/Link'
-import { IconChevronRight } from '../../ui/icons'
+import { Pill } from '../../ui/Pill'
+import { Tile } from '../../ui/Tile'
+import { statusPill } from '../workflows/Status'
 import { recentWorkflows } from '../../shell/recentWorkflows'
-import { WorkflowsIcon } from '../../shell/icons'
 import { NO_RUNS, lastRunParts, workflowPath } from '../workflows/workflow'
-import { ArrowRight } from './ToolIcon'
+import { ProtoIcon } from './ProtoIcon'
 import styles from './Home.module.css'
 
 /**
@@ -27,8 +28,8 @@ export function RecentSection({ now }: { now: Date }) {
           Recent workflows
         </h2>
         <Link to="/workflows" className={styles['viewAll']}>
+          <ProtoIcon name="arrow" size={16} />
           View all
-          <ArrowRight />
         </Link>
       </div>
       <ul className={styles['recentList']} aria-label="Recent workflows">
@@ -38,13 +39,17 @@ export function RecentSection({ now }: { now: Date }) {
           return (
             <li key={one.id} data-recent={one.id}>
               <Link to={useCase ? workflowPath(useCase) : `/workflows/${encodeURIComponent(one.id)}`} className={styles['recentRow']}>
-                <span className={styles['markTile']} data-mark="plain" aria-hidden="true">
-                  <WorkflowsIcon size={18} />
+                <Tile>
+                  <ProtoIcon name="flow" size={21} />
+                </Tile>
+                <span className={styles['recentCopy']}>
+                  <b>{one.name}</b>
+                  <span className={styles['recentSub']}>{last ? last.line : NO_RUNS}</span>
                 </span>
-                <span className={styles['needText']}>
-                  <b className={styles['needTitle']}>{one.name}</b> <span className={styles['needSub']}>{last ? last.line : NO_RUNS}</span>
+                {useCase ? <RecentPill useCase={useCase} /> : null}
+                <span className={styles['arr']} aria-hidden="true">
+                  <ProtoIcon name="right" size={17} />
                 </span>
-                <IconChevronRight size={16} aria-hidden="true" />
               </Link>
             </li>
           )
@@ -52,4 +57,9 @@ export function RecentSection({ now }: { now: Date }) {
       </ul>
     </section>
   )
+}
+
+function RecentPill({ useCase }: { useCase: Parameters<typeof statusPill>[0] }) {
+  const { label, tone } = statusPill(useCase)
+  return <Pill tone={tone}>{label}</Pill>
 }

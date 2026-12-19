@@ -7,48 +7,48 @@
   min-height: 0;
 }
 
+/* Direction B's .canvasTop: a white block holding the version line and the tabs, with a hair under it across the pane. */
+.top {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  padding: 0 25px;
+  background: var(--surface);
+  box-shadow: 0 1px var(--line);
+}
+
 .head {
   display: flex;
-  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) var(--space-4) 0;
 }
 
 .version {
   color: var(--text-2);
   font-size: var(--fs-small);
-  font-weight: var(--fw-semi);
 }
 
 .tabs {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  gap: 0 var(--space-4);
-  margin: 0 var(--space-4);
-  border-bottom: 1px solid var(--hair);
+  gap: 20px;
 }
 
-.tabs button {
-  position: relative;
-  min-height: 44px;
-  margin-bottom: -1px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  color: var(--muted);
-  font-weight: var(--fw-semi);
-  white-space: nowrap;
-  transition: color var(--dur-press) ease;
+@media (min-width: 881px) {
+  .top .tabs button {
+    padding-top: 7px;
+  }
 }
 
-.tabs button[aria-pressed='true'] {
-  border-bottom-color: var(--ink);
-  color: var(--ink);
+@media (min-width: 1500px) {
+  .top {
+    padding-inline: 36px;
+  }
+}
+
+@media (max-width: 900px) {
+  .top {
+    padding-inline: 14px;
+  }
 }
 
 .dot {
@@ -68,12 +68,18 @@
   overscroll-behavior: contain;
 }
 
+/* The Steps tab's canvas sits on Direction B's dots. */
+.views[data-shown='steps'] {
+  background-image: radial-gradient(var(--canvas-dot) 0.85px, transparent 1px);
+  background-size: 16px 16px;
+}
+
 .view {
   display: grid;
   align-content: start;
   gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-4);
+  padding: 23px 20px;
 }
 
 .view[hidden] {
@@ -90,10 +96,16 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--hair);
+  gap: 12px;
+  padding: 16px 22px;
+  border-top: 1px solid var(--line);
   background: var(--surface);
+}
+
+@media (max-width: 640px) {
+  .bar {
+    padding: 14px 16px;
+  }
 }
 
 .bar > p {
@@ -105,7 +117,7 @@
   min-width: 0;
   color: var(--text-2);
   font-size: var(--fs-small);
-  font-weight: var(--fw-semi);
+  line-height: 1.45;
 }
 
 .actions {

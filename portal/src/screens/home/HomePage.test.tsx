@@ -91,9 +91,9 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
     expect(html.indexOf('Good afternoon, Alice')).toBeLessThan(html.indexOf('What can I help you with today?'))
   })
 
-  it('draws the Planner’s face at 72 px in the picture above the heading, between two tool tiles, and none inside the box', () => {
+  it('draws the Planner’s face at 70 px in the picture above the heading, between two tool tiles, and none inside the box', () => {
     const art = /<div[^>]*data-hero-art[^>]*>[\s\S]*?<\/div>/.exec(html)?.[0] ?? ''
-    expect(/<svg[^>]*class="[^"]*_bot_[^"]*"[^>]*width="(\d+)"/.exec(art)?.[1] ?? /<svg[^>]*width="(\d+)"[^>]*class="[^"]*_bot_/.exec(art)?.[1]).toBe('72')
+    expect(/<svg[^>]*class="[^"]*_bot_[^"]*"[^>]*width="(\d+)"/.exec(art)?.[1] ?? /<svg[^>]*width="(\d+)"[^>]*class="[^"]*_bot_/.exec(art)?.[1]).toBe('70')
     expect(html.indexOf('data-hero-art')).toBeLessThan(html.indexOf('<h1'))
     expect(html.indexOf('data-hero-art')).toBeLessThan(html.indexOf('<form'))
     const box = /<form[\s\S]*?<\/form>/.exec(html)?.[0] ?? ''

@@ -1,10 +1,11 @@
+import type { ReactNode } from "react";
 import { cx } from "./cx";
 import styles from "./Tabs.module.css";
 
 interface TabsProps<T extends string> {
   /** What the tabs switch between, read out by a screen reader. */
   readonly label: string;
-  readonly tabs: readonly { readonly value: T; readonly label: string }[];
+  readonly tabs: readonly { readonly value: T; readonly label: ReactNode }[];
   readonly value: T;
   readonly onChange: (value: T) => void;
   readonly className?: string;

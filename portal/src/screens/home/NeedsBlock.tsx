@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from 'react'
 import { tourMark } from '../../tour/mark'
-import { ArrowRight } from './ToolIcon'
+import { ProtoIcon } from './ProtoIcon'
 import { Link } from '../../ui/Link'
+import { Segmented } from '../../ui/Segmented'
 import type { Need } from './home'
 import { inTab, NEED_TABS, NOTHING_IN_TAB, type NeedTab } from './needTabs'
 import { NeedRows } from './NeedsSection'
@@ -37,19 +38,13 @@ export function NeedsBlock({ needs, total, more, now, operator }: NeedsBlockProp
         </h2>
         {tab === 'Approvals' ? (
           <Link to="/approvals" className={styles['viewAll']}>
+            <ProtoIcon name="arrow" size={16} />
             View all
-            <ArrowRight />
           </Link>
         ) : null}
       </div>
       {needs.length > 1 ? (
-        <div className={styles['tabs']} role="group" aria-label={FILTER_LABEL}>
-          {NEED_TABS.map((name) => (
-            <button key={name} type="button" className={styles['tab']} aria-pressed={tab === name} onClick={() => setTab(name)}>
-              {name}
-            </button>
-          ))}
-        </div>
+        <Segmented label={FILTER_LABEL} options={NEED_TABS.map((name) => ({ value: name, label: name }))} value={tab} onChange={setTab} />
       ) : null}
       {shown.length > 0 ? <NeedRows needs={shown} now={now} plain more={more} /> : <p className={`muted ${styles['emptyTab']}`}>{NOTHING_IN_TAB}</p>}
       {shown.length === 0 ? more : null}

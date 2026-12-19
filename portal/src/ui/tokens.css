@@ -132,6 +132,26 @@
   --shadow-primary: 0 2px 3px #16398e1a; /* the filled button */
   --shadow-seg: 0 1px 3px #182d451a; /* the pressed filter button */
   --shadow-card: 0 1px 2px #182d4505;
+
+  /* Home, as Direction B draws it (ADR 0081): the ask box, the hero's picture, the page's glow, the chips, the stopped row and the chat's bubble. */
+  --ask-edge: #b9cceb;
+  --shadow-ask: 0 2px 4px #25416e08, 0 12px 32px #1f40730c;
+  --composer-edge: #c6d3e7;
+  --shadow-composer: 0 2px 4px #1f38570a, 0 4px 18px #1f385705;
+  --hero-line: #91ace1;
+  --hero-tile-edge: #bbcae6;
+  --hero-spark: #83a4f7;
+  --hero-jira: #2564e5;
+  --hero-drop: #14379126;
+  --home-glow-1: #ebf2ff;
+  --home-glow-2: #f7faff;
+  --home-dots: #adc3ec;
+  --urgent-bg: #fffafa;
+  --urgent-edge: #eec3bf;
+  --bubble-bg: #eef3fb;
+  --bubble-ink: #1e304d;
+  --gap-chips: 10px; /* between Home's chips */
+  --canvas-dot: #c9d6e7;
   --r-sm: 8px;
   --space-card: 22px; /* a card's padding */
   --r-btn: 9px;
@@ -143,6 +163,10 @@
   /* Atkinson Hyperlegible Next, set as Direction B sets it (ADR 0081): a 15 px body, and the variable font's in-between weights. */
   --font: 'Atkinson Hyperlegible Next', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --fs-display: 2.25rem; /* Home's heading */
+  --fs-hero: clamp(28px, 3vw, 40px); /* Direction B's Home question: 40 px at 1440 */
+  --fs-hero-wide: 41px; /* and from 1500 px */
+  --fs-pane-title: 23px; /* the draft pane's title */
+  --fs-pane-title-narrow: 21px; /* and in a window under 960 px */
   --fs-title: clamp(1.4375rem, 2vw, 1.9375rem); /* page titles: 23 px up to 31 px, 28.8 px at 1440 */
   --fs-h2: 1.25rem; /* an h2 with no size of its own */
   --fs-head: 1.0625rem; /* section heads, tile names and the Planner's lead line */
@@ -178,6 +202,8 @@
   --fw-label: 690; /* a small capital label and a count */
   --fw-key: 550; /* a detail row's label */
   --fw-field: 600; /* a field's label inside a write */
+  --fw-hero: 710; /* Home's question */
+  --fw-chip: 510; /* a suggestion chip */
   --fw-logo: 735; /* the product's name at the rail's top */
 
   --space-1: 4px;

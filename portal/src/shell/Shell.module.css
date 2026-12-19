@@ -102,6 +102,25 @@
   flex-direction: column;
 }
 
+:global(#root):has([data-hero]) .sheet {
+  position: relative;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 50% 4%, var(--home-glow-1) 0%, var(--home-glow-2) 26%, var(--surface) 62%);
+}
+
+/* Direction B's faint dots behind the top of Home, fading out toward the sides and the bottom. */
+:global(#root):has([data-hero]) .sheet::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 350px;
+  background-image: radial-gradient(var(--home-dots) 1px, transparent 1px);
+  background-size: 19px 19px;
+  mask-image: radial-gradient(ellipse 47% 57% at 50% 0%, color-mix(in srgb, var(--ink) 27%, transparent), transparent);
+  pointer-events: none;
+  z-index: -1;
+}
+
 :global(#root):has([data-hero]) .wrap {
   display: flex;
   flex: 1;

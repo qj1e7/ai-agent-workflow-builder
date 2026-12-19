@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject }
 import { tourMark } from '../../tour/mark'
 import { cx } from '../../ui/cx'
 import { CHANGE_PLACEHOLDER, changingWords } from '../drafted/drafted'
+import { ProtoIcon } from './ProtoIcon'
 import styles from './Planner.module.css'
 
 interface PlannerBoxProps {
@@ -75,9 +76,7 @@ export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSen
           onKeyDown={onKeyDown}
         />
         <button type="submit" className={styles['send']} aria-label="Send" aria-disabled={busy || undefined}>
-          <svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true" focusable="false">
-            <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          <ProtoIcon name="up" size={22} />
         </button>
       </div>
       {problem ? (

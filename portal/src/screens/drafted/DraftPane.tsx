@@ -2,6 +2,8 @@ import { Fragment, useState } from 'react'
 import { useDrafted } from '../../api/draftedQueries'
 import type { DraftedWorkflowView } from '../../api/types'
 import { Button } from '../../ui/Button'
+import { cx } from '../../ui/cx'
+import { Tabs } from '../../ui/Tabs'
 import { DISCARDED_WORDS, draftedPill, notDraftedWords, revisionWords } from './drafted'
 import { DraftPill } from '../home/Building'
 import { DRAFT_TABS, shownTab, tabsNeedingYou, type DraftTabId, type TabShown } from './draftTabs'
@@ -24,24 +26,31 @@ function Workspace({ view, tab, onTab }: { view: DraftedWorkflowView; tab: Draft
   const nothingChecked = view.simulation == null && view.refinement == null
   return (
     <div className={styles['pane']}>
-      <div className={styles['head']}>
-        <span className={styles['version']}>{revisionWords(view.revision)}</span>
-        {pill ? <DraftPill label={pill.label} tone={pill.tone} /> : null}
-      </div>
-      <div className={styles['tabs']} role="group" aria-label="Draft sections">
-        {DRAFT_TABS.map(({ id, label }) => (
-          <button key={id} type="button" aria-pressed={tab === id} onClick={() => onTab(id)}>
-            {label}
-            {needing.has(id) ? (
+      <div className={styles['top']}>
+        <div className={styles['head']}>
+          <span className={styles['version']}>{revisionWords(view.revision)}</span>
+          {pill ? <DraftPill label={pill.label} tone={pill.tone} /> : null}
+        </div>
+        <Tabs
+          className={cx(styles['tabs'])}
+          label="Draft sections"
+          value={tab}
+          onChange={onTab}
+          tabs={DRAFT_TABS.map(({ id, label }) => ({
+            value: id,
+            label: needing.has(id) ? (
               <>
+                {label}
                 <span className={styles['dot']} aria-hidden="true" />
                 <span className="visually-hidden"> (needs you)</span>
               </>
-            ) : null}
-          </button>
-        ))}
+            ) : (
+              label
+            ),
+          }))}
+        />
       </div>
-      <div className={styles['views']}>
+      <div className={styles['views']} data-shown={tab}>
         {DRAFT_TABS.map(({ id, sections }) => (
           <div key={id} className={styles['view']} hidden={tab !== id} data-tab={id}>
             {sections.map((section) => (

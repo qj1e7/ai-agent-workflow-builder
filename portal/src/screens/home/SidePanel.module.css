@@ -4,8 +4,8 @@
   flex: 0 0 clamp(380px, 38%, 460px);
   flex-direction: column;
   min-width: 0;
-  border-left: 1px solid var(--hair);
-  background: var(--bg);
+  border-left: 1px solid var(--line);
+  background: var(--surface);
 }
 
 /* Only the build view needs room: the chat narrows to a column and the panel takes the rest (the sketch's `.split.wide`). */
@@ -80,4 +80,64 @@
   flex-direction: column;
   padding: 0;
   overflow: hidden;
+}
+
+/* The draft's head, as Direction B's .canvasTop draws it: a 23 px title at the left, Close at the right, white, with the tabs just under. */
+.panel[data-panel='draft'] {
+  background: var(--surface);
+}
+
+@media (min-width: 901px) {
+  .panel[data-panel='draft'] .bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px;
+    padding: 21px 25px 8px;
+    border-bottom: 0;
+    background: var(--surface);
+  }
+
+  .panel[data-panel='draft'] .bar h2 {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: var(--fs-pane-title);
+    letter-spacing: var(--ls-title);
+    line-height: var(--lh-head);
+  }
+
+  .panel[data-panel='draft'] .btns {
+    order: 0;
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+@media (min-width: 1500px) {
+  .panel[data-panel='draft'] .bar {
+    padding-inline: 36px;
+  }
+}
+
+/* In a narrow window the draft covers the chat: Chat and Workflow fill the first line, then the title, as Direction B's .switcher does. */
+@media (max-width: 900px) {
+  .panel[data-panel='draft'] .bar {
+    gap: 12px;
+    padding: 12px 14px 8px;
+    border-bottom: 0;
+    background: var(--surface);
+  }
+
+  .panel[data-panel='draft'] .bar h2 {
+    font-size: var(--fs-pane-title-narrow);
+    letter-spacing: var(--ls-title);
+    line-height: var(--lh-head);
+  }
+
+  .btns .switch {
+    width: 100%;
+  }
+
+  .btns .switch button {
+    flex: 1;
+  }
 }

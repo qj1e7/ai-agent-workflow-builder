@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, type ReactNode } from '
 import { useHome } from '../../api/homeQueries'
 import { useDrafted } from '../../api/draftedQueries'
 import { useRun, useUseCase, useWatchlist } from '../../api/queries'
+import { Segmented } from '../../ui/Segmented'
 import { Button, ButtonLink } from '../../ui/Button'
 import { escapeIsFree } from '../../ui/escape'
 import { IconChevronLeft } from '../../ui/icons'
@@ -138,12 +139,18 @@ export function SidePanel({ item, back = null, now, narrow, onClose, onBack, onO
             {head.page ? <ButtonLink to={head.page}>More details</ButtonLink> : null}
           </span>
           {narrow && item.kind === 'draft' ? (
-            <span className={styles['lefts']} role="group" aria-label="Show">
-              <Button aria-pressed={false} onClick={onClose}>
-                {CHAT}
-              </Button>
-              <Button aria-pressed>{WORKFLOW}</Button>
-            </span>
+            <Segmented
+              className={cx(styles['switch'])}
+              label="Show"
+              value="workflow"
+              onChange={(value) => {
+                if (value === 'chat') onClose()
+              }}
+              options={[
+                { value: 'chat', label: CHAT },
+                { value: 'workflow', label: WORKFLOW },
+              ]}
+            />
           ) : (
             <Button onClick={onClose}>Close</Button>
           )}

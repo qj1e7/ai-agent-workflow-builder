@@ -999,13 +999,13 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  // Direction B's measures (ADR 0081): a 72 px Visor bot above the question, between two tool tiles (61 px on a phone), a 134 px box with Send inside it, 34 px chips, the question on one line, two on a phone.
+  // Direction B's measures (ADR 0081): a 70 px blue robot above the question, between two tool tiles (60 px on a phone), a 141 px box with Send inside it (131 px on a phone), 35 px chips, the question on one line, two on a phone.
   // The sketch does not grow with the window. Home does, as one block: 1.25 times at 1920 px and 1.4 times at 2560 px.
   for (const { width, height, phone, face: faceSize, box: boxHeight, chip: chipHeight } of [
-    { width: 390, height: 844, phone: true, face: 61, box: 134, chip: 34 },
-    { width: 1440, height: 900, phone: false, face: 72, box: 134, chip: 34 },
-    { width: 1920, height: 1080, phone: false, face: 90, box: 167, chip: 43 },
-    { width: 2560, height: 1440, phone: false, face: 101, box: 189, chip: 48 },
+    { width: 390, height: 844, phone: true, face: 60, box: 131, chip: 35 },
+    { width: 1440, height: 900, phone: false, face: 70, box: 141, chip: 35 },
+    { width: 1920, height: 1080, phone: false, face: 88, box: 176, chip: 44 },
+    { width: 2560, height: 1440, phone: false, face: 98, box: 197, chip: 49 },
   ]) {
     test(`Home at ${String(width)} px: a ${String(faceSize)} px face above the question, a ${String(boxHeight)} px box, ${String(chipHeight)} px chips, the question on ${phone ? 'two lines at most' : 'one line'}, and the box, chips and Needs you in the first window`, async ({ browser }) => {
       const context = await devContext(browser, 'alice', { phone })
