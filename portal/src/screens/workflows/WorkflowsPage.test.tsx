@@ -159,7 +159,7 @@ describe('the Workflows list', () => {
 
   it('says no schedule and no runs yet for a workflow that never ran, with only the Live or Paused pill', () => {
     const html = render({ useCases: [BUGS, LANGGRAPH] })
-    expect(rowText(html, 'uc_bugs')).toContain('Runs Not scheduled Last run – No runs yet')
+    expect(rowText(html, 'uc_bugs')).toContain('Runs Not scheduled Last run No runs yet')
     expect(rowOf(html, 'uc_bugs')).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
   })
 
@@ -281,7 +281,7 @@ describe('the Workflows table', () => {
 
   it('says a workflow that never ran has no runs yet and is not scheduled', () => {
     const row = text(rowOf(render({ useCases: [BUGS] }), 'uc_bugs'))
-    expect(row, 'a dash to the eye and the words to a screen reader').toContain('Last run – No runs yet')
+    expect(row, 'the same words to the eye and to a screen reader').toContain('Last run No runs yet')
     expect(row).toContain('Runs Not scheduled')
   })
 

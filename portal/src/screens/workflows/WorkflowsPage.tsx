@@ -68,15 +68,8 @@ const Label = ({ children }: { children: string }) => (
   <span className={styles['cellLabel']}>{children}</span>
 )
 
-/** A fact the row has none of: a dash to the eye, and the words to a screen reader. */
-const Dash = ({ words }: { words: string }) => (
-  <>
-    <span className={styles['dash']} aria-hidden="true">
-      –
-    </span>
-    <span className="visually-hidden">{words}</span>
-  </>
-)
+/** A fact the row has none of, said in quiet words as the prototype does ("No runs yet"). */
+const Dash = ({ words }: { words: string }) => <span className={styles['dash']}>{words}</span>
 
 /** Said under Runs on a row the platform turned off, since its Paused pill no longer says it (ADR 0066, point 3). */
 const TURNED_OFF_NOTE = 'Turned off by the platform'
