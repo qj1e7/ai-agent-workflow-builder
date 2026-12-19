@@ -1,18 +1,18 @@
-/* Mission control, light (ADR 0052). Values come from the chat-first sketch, docs/design/chat-first/prototype.html, and its README. Light only, on purpose. */
+/* Mission control, light (ADR 0052), with Direction B's light look (ADR 0081). Values come from docs/design/direction-b/prototype.html. Light only, on purpose. */
 :root {
   color-scheme: light;
 
   /* Neutrals, from ink to the page. */
   --n-0: #ffffff;
-  --n-25: #f8f9fb;
-  --n-50: #f1f4f8;
-  --n-100: #e8ecf2;
-  --n-200: #dbe1ea;
-  --n-300: #c2cad7;
+  --n-25: #f7f9fc;
+  --n-50: #f5f7fb;
+  --n-100: #e9edf4;
+  --n-200: #dee4ed;
+  --n-300: #c8d2e0;
   --n-500: #5d6a7e;
-  --n-600: #475569;
-  --n-800: #1c2942;
-  --n-900: #0f1a2b;
+  --n-600: #55667d;
+  --n-800: #34445c;
+  --n-900: #14233b;
   --n-950: #0a1222;
 
   --bg-app: var(--n-50);
@@ -24,33 +24,33 @@
   --line: var(--n-200);
   --line-strong: var(--n-300);
   --edge: #7d8899; /* a field's edge, 3:1 or more on white and on the page */
-  --action: var(--n-900); /* the one filled button */
-  --action-hover: var(--n-800);
+  --action: #2056d8; /* the one filled button */
+  --action-hover: #1746b5;
   --on-ink: #ffffff;
-  --focus: var(--n-900); /* a 3 px ink ring */
-  --focus-on-rail: #ffffff;
-  --focus-halo: rgb(15 26 43 / 0.14); /* around a box whose edge turns ink, such as the Planner's */
+  --focus: #2056d8; /* a 3 px blue ring */
+  --focus-on-rail: #2056d8;
+  --focus-halo: rgb(20 35 59 / 0.14); /* around a box whose edge turns ink, such as the Planner's */
 
   /* Status: one meaning per colour, always with a word and a shape. */
-  --ok: #1e9e58; /* fine: On, Done, Working, Up to date */
-  --ok-bg: #e6f6ec;
-  --ok-text: #11693a;
+  --ok: #159167; /* fine: On, Done, Working, Up to date */
+  --ok-bg: #e3f6ed;
+  --ok-text: #086746;
   --ok-edge: #b2dbbf;
   --wait: #f0a21b; /* a person needs to act */
-  --wait-bg: #fff3da;
-  --wait-text: #7a4500;
+  --wait-bg: #fff1d7;
+  --wait-text: #824606;
   --wait-line: #c27803;
-  --wait-edge: #f3d79c;
+  --wait-edge: #f2dfc4;
   --stop: #e2483c; /* stopped */
-  --stop-bg: #fdebe8;
-  --stop-text: #b0261c;
+  --stop-bg: #ffedeb;
+  --stop-text: #ab302c;
   --stop-edge: #f2c4c1;
-  --run: #3e6ff6; /* at work right now */
-  --run-bg: #e8eeff;
-  --run-text: #1d4cd0;
+  --run: #2056d8; /* at work right now */
+  --run-bg: #eaf1ff;
+  --run-text: #1746b5;
   --off: var(--n-500); /* paused, draft, declined or not reached */
-  --off-bg: var(--n-100);
-  --off-text: var(--n-600);
+  --off-bg: #edf1f6;
+  --off-text: #485972;
   --on-status: #ffffff;
   --on-wait: var(--n-950);
 
@@ -63,18 +63,21 @@
   --brand-ink: #0b78a8; /* the logo's square, dark enough for its letters */
 
   /* The rail. */
-  --rail-bg: var(--n-950);
-  --rail-text: #c3ccdb;
-  --rail-active: var(--n-800);
-  --rail-hover: #151f33;
-  --rail-count: #26344f;
-  --rail-count-text: #e9eef6;
+  --rail-bg: #f7f9fc;
+  --rail-text: #3e4f66;
+  --rail-active: #e4edff;
+  --rail-active-text: #1849c0;
+  --rail-hover: #e9edf4;
+  --rail-count: #dfe6f0;
+  --rail-count-text: #425876;
+  --rail-hot: #ffeac7; /* Approvals' and Teams' count while a yes waits */
+  --rail-hot-text: #78460b;
   --alert-bg: #ffd7d2; /* Home's count while anything needs the person */
   --alert-text: #7d1209;
 
   /* The light stage. */
   --stage: #fbfcfe;
-  --stage-grid: #dfe5ee;
+  --stage-grid: #dee4ed;
   --stage-dim: #7d8899;
   --stage-wire: #5d6a7e;
 

@@ -89,8 +89,10 @@ const TEXT_ON: readonly (readonly [text: string, background: string])[] = [
   ] as const),
   ['rail-text', 'rail-bg'],
   ['rail-text', 'rail-hover'],
-  ['on-ink', 'rail-active'],
+  ['rail-active-text', 'rail-active'],
   ['rail-count-text', 'rail-count'],
+  ['rail-hot-text', 'rail-hot'],
+  ['rail-text', 'rail-active'],
   ['alert-text', 'alert-bg'],
   ['on-ink', 'teams'],
   ['on-ink', 'lead'],
@@ -283,9 +285,9 @@ describe('every stylesheet', () => {
 })
 
 describe('the rail’s two colours', () => {
-  it('keeps --rail the light grey line the screens draw edges with, and --rail-bg the navy of the shell', () => {
+  it('keeps --rail the light grey line the screens draw edges with, and --rail-bg a light ground, as Direction B draws it (ADR 0081)', () => {
     expect(luminance(channels(light, 'rail'))).toBeGreaterThan(0.5)
-    expect(luminance(channels(light, 'rail-bg'))).toBeLessThan(0.02)
+    expect(luminance(channels(light, 'rail-bg'))).toBeGreaterThan(0.9)
   })
 
   it('draws an unreached step, an idle node and a field’s edge as a light line, not as navy', () => {

@@ -71,7 +71,7 @@
 
 .item[aria-current='page'] {
   background: var(--rail-active);
-  color: var(--on-ink);
+  color: var(--rail-active-text);
 }
 
 .item[aria-current='page']::before {
@@ -82,7 +82,7 @@
   inset-inline-start: calc(-1 * var(--space-2));
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: var(--on-ink);
+  background: var(--rail-active-text);
 }
 
 /* A quiet total. Home's turns red while anything needs the person, and Teams' is amber while an approval waits there. */
@@ -108,8 +108,8 @@
 }
 
 .count[data-tone='wait'] {
-  background: var(--wait);
-  color: var(--on-wait);
+  background: var(--rail-hot);
+  color: var(--rail-hot-text);
 }
 
 .foot {
@@ -130,7 +130,7 @@
 @media (hover: hover) and (pointer: fine) {
   .item:not([aria-current='page']):hover {
     background: var(--rail-hover);
-    color: var(--on-ink);
+    color: var(--ink);
   }
 }
 
