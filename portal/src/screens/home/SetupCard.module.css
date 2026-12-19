@@ -206,11 +206,9 @@ button.chip:hover {
   min-width: 0;
 }
 
-/* A part's pill, such as I guessed, keeps its words whole. The words beside it wrap instead. It sits after a chip on a fraction of a
-   pixel, so a little more room on its right keeps the words inside it in every window (the fit check, 901 px). */
+/* A part's pill, such as I guessed, keeps its words whole. The words beside it wrap instead. */
 .piece > [data-tone] {
   flex: none;
-  padding-inline-end: var(--space-3);
 }
 
 .after {
