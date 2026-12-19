@@ -41,12 +41,12 @@ test('Settings opens on Connections, and People lists everyone with their roles'
   await shot(page, info, 'p10-01-people')
 })
 
-test('while approval.switch is planned, the Approval tab says the choice is not available and People shows no approval control', async ({ page, backend }) => {
+test('while approval.switch is planned, there is no Approval tab, its address opens People, and People shows no approval control', async ({ page, backend }) => {
   const registry = await backend.get<{ capabilities: { id: string; state: string }[] }>('alice', '/api/v1/capabilities')
   test.skip(registry.capabilities.find((capability) => capability.id === 'approval.switch')?.state !== 'planned', 'the approval control is ready on this stack')
   await page.goto('/settings?tab=approval')
-  await expect(settingsTab(page, 'Approval')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('main')).toContainText('Choosing how approval works is not available on this platform yet.')
+  await expect(settingsTab(page, 'People')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('group', { name: 'Settings sections' }).getByRole('button', { name: /^Approval/ })).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 2, name: 'Approval', exact: true })).toHaveCount(0)
   await page.goto('/settings?tab=people')
   await expect(page.getByRole('heading', { level: 2, name: 'People' })).toBeVisible()
