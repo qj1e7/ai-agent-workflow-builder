@@ -57,8 +57,8 @@ const OPEN_WORKFLOW: Doing = {
 
 const SEE_HISTORY: Doing = {
   title: 'See what it has done',
-  at: (page) => page.locator('summary', { hasText: /^History/ }),
-  act: (page) => page.locator('summary', { hasText: /^History/ }).click(),
+  at: (page) => page.getByRole('main').getByRole('button', { name: 'Versions and runs', exact: true }),
+  act: (page) => page.getByRole('main').getByRole('button', { name: 'Versions and runs', exact: true }).click(),
 }
 
 const TOURS: readonly { readonly role: string; readonly person: Person; readonly home: unknown; readonly steps: readonly Doing[] }[] = [

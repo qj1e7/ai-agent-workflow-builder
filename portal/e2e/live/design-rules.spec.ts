@@ -374,7 +374,7 @@ test('a workflow’s page has at most one primary button in each of its states, 
   await page.goto(`/workflows/${useCaseId}`)
   await expect(more).toBeVisible()
   await allRules(page, [], 'a live workflow, last run fine, as Alice')
-  expect(await primaryOf(), 'Live, last run fine: Change').toEqual(['Change'])
+  expect(await primaryOf(), 'Live, last run fine: Run now, with Change beside it').toEqual(['Run now'])
   await more.click()
   await allRules(page, [], 'a live workflow with More open')
   await page.keyboard.press('Escape')

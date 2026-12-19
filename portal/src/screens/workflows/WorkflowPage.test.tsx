@@ -231,19 +231,21 @@ describe('a workflow page', () => {
     expect(whoOf(render({ useCase: proposed }))).toBe('Bob, when it proposes a change')
   })
 
-  it('says from its deploy record how its version went live, inside the History fold, and who turned approval off (walk 4, minor 12)', () => {
+  it('says from its deploy record how its version went live, under the title, with the whole record in Versions and runs, and who turned approval off (walk 4, minor 12)', () => {
+    const byline = (html: string) => text(/<p class="[^"]*byline[^"]*">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '')
     const approved = mainOf(render({ useCase: turnedOn as UseCaseView }))
-    expect(approved).toMatch(/<summary>History<span[^>]*> · approved by Bob<\/span><\/summary>/)
-    expect(text(/<details[^>]*>\s*<summary>History[\s\S]*?<\/details>/.exec(approved)?.[0] ?? '')).toContain('Approved by Bob, and deployed to live.')
-    expect(text(approved.replace(/<details[\s\S]*?<\/details>/g, ''))).not.toContain('deployed to live')
+    expect(byline(approved)).toBe('Version 1 · owned by Alice · approved by Bob')
+    const [before = '', history = ''] = approved.split('data-panel="history"')
+    expect(text(history)).toContain('Approved by Bob, and deployed to live.')
+    expect(text(before)).not.toContain('deployed to live')
     const offHtml = mainOf(render({ useCase: liveApprovalOff as UseCaseView }))
     const off = text(offHtml)
     expect(off).toContain('Deployed to live with approval off. Bob turned it off today, 10:30.')
-    expect(offHtml).toMatch(/<summary>History<span[^>]*> · deployed with approval off<\/span><\/summary>/)
+    expect(byline(offHtml)).toMatch(/ · deployed with approval off$/)
     expect(off).not.toContain('Approved by')
     const readsHtml = mainOf(render({ useCase: liveReadsOnly as UseCaseView }))
     expect(text(readsHtml)).toContain('Deployed to live without an Approver, as it only reads and reports. Alice deployed it.')
-    expect(readsHtml).toMatch(/<summary>History<span[^>]*> · deployed without an Approver<\/span><\/summary>/)
+    expect(byline(readsHtml)).toMatch(/ · deployed without an Approver$/)
     expect(text(mainOf(render())), 'a workflow with no record of its deploy says nothing of it').not.toMatch(/deployed to live|Deployed to live/)
   })
 
@@ -323,13 +325,22 @@ describe('a workflow page', () => {
     expect(text(mainOf(html))).not.toContain('Not running')
   })
 
-  it('gives an Operator Change as the one main button, with Run now and Pause in the closed More menu and Delete last in it', () => {
+  it('gives an Operator Change as the one secondary button and Run now as the one main button, with Pause and Delete last in the closed More menu', () => {
     const html = render({ useCase: SCHEDULED })
-    expect(buttons(html), 'Run now, Pause and Delete are in the menu, which is closed').not.toEqual(expect.arrayContaining(['Run now']))
-    expect(buttons(html).filter((label) => ['Run now', 'Pause', 'Delete'].includes(label))).toEqual([])
-    expect(mainOf(html)).toMatch(/<a[^>]*class="[^"]*_primary_[^"]*"[^>]*href="\/\?change=[^"]*"[^>]*>Change<\/a>|<a[^>]*href="\/\?change=[^"]*"[^>]*class="[^"]*_primary_[^"]*"[^>]*>Change<\/a>/)
+    expect(buttons(html).filter((label) => ['Pause', 'Delete'].includes(label)), 'Pause and Delete are in the menu, which is closed').toEqual([])
+    expect(buttons(html)).toContain('Run now')
+    expect(mainOf(html)).toMatch(/<a[^>]*class="[^"]*_secondary_[^"]*"[^>]*href="\/\?change=[^"]*"[^>]*>Change<\/a>|<a[^>]*href="\/\?change=[^"]*"[^>]*class="[^"]*_secondary_[^"]*"[^>]*>Change<\/a>/)
+    expect(mainOf(html)).toMatch(/_primary_[^>]*>(<svg[\s\S]*?<\/svg>)?Run now/)
     expect(primaries(html), 'one primary action for the state').toHaveLength(1)
     expect(mainOf(html)).toMatch(MORE)
+  })
+
+  it('gives a paused workflow Change as the secondary button beside Resume, the one main button', () => {
+    const html = render({ useCase: { ...AGENTS, state: 'paused' } })
+    expect(primaries(html)).toHaveLength(1)
+    expect(mainOf(html)).toMatch(/_primary_[^>]*>(<svg[\s\S]*?<\/svg>)?Resume</)
+    expect(mainOf(html)).toMatch(/_secondary_[^>]*href="\/\?change=[^"]*"[^>]*>Change<|href="\/\?change=[^"]*"[^>]*_secondary_[^>]*>Change</)
+    expect(buttons(html)).not.toContain('Run now')
   })
 
   it('I7: gives an Approver who is not an Operator no Run now on a scheduled workflow either', () => {
@@ -349,11 +360,11 @@ describe('a workflow page', () => {
     expect(mainOf(render({ useCase: WATCHLIST }))).not.toContain('?change=')
   })
 
-  it('keeps Change the one main button of a workflow with no schedule too, with Run now in the closed menu', () => {
+  it('gives a workflow with no schedule the same two buttons, Change and Run now', () => {
     const html = render()
-    expect(buttons(html)).not.toContain('Run now')
+    expect(buttons(html)).toContain('Run now')
     expect(primaries(html)).toHaveLength(1)
-    expect(mainOf(html)).toMatch(/_primary_[^>]*href="\/\?change=[^"]*"[^>]*>Change<|href="\/\?change=[^"]*"[^>]*_primary_[^>]*>Change</)
+    expect(mainOf(html)).toMatch(/_secondary_[^>]*href="\/\?change=[^"]*"[^>]*>Change<|href="\/\?change=[^"]*"[^>]*_secondary_[^>]*>Change</)
     expect(buttons(html)).not.toContain('Delete')
   })
 
@@ -365,10 +376,10 @@ describe('a workflow page', () => {
     expect(mainOf(html)).not.toContain('href="/?change=')
   })
 
-  it('orders the page as the sketch does: the title row with its next run, the steps, then History folded, with no Agents section', () => {
+  it('orders the page as the sketch does: the title row with its next run, the tabs, then the steps and the versions and runs panels, with no Agents section', () => {
     const html = mainOf(render({ runs: [{ ...(done as RunView), use_case_id: 'uc_01JD0' }], useCase: { ...AGENTS, next_run_at: '2026-11-09T01:00:00Z', schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Carol', held: null } } }))
     const at = (needle: string) => html.indexOf(needle)
-    const order = [at('<h1'), at('Next run'), html.search(MORE), at('Check release'), at('<summary>History</summary>'), at('>Recent runs</h2>')]
+    const order = [at('<h1'), at('Next run'), html.search(MORE), at('>Versions and runs<'), at('Check release'), at('>Recent runs</h2>')]
     expect(order.every((place) => place >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(html).not.toContain('Agents')
@@ -555,7 +566,7 @@ const versionsOf = (html: string) => text(/<h2[^>]*>Versions<\/h2>([\s\S]*?)<\/s
 
 describe('the Versions list', () => {
   it('is not shown while the workflow has one version', () => {
-    expect(text(mainOf(render()))).not.toContain('Versions')
+    expect(mainOf(render())).not.toMatch(/<h2[^>]*>Versions<\/h2>/)
   })
 
   it('lists each version newest first, with when, who and what changed, as the prototype says it', () => {
@@ -762,11 +773,15 @@ describe('the page as the sketch lays it out', () => {
     expect(text(html).match(/Paused\. It won’t run/g)).toHaveLength(1)
   })
 
-  it('shows the steps, then History folded, closed until opened', () => {
+  it('shows three tabs, Overview open, with the steps and the versions and runs in panels that stay shut until their tab is pressed', () => {
     const html = mainOf(render({ useCase: SCHEDULED }))
-    const order = ['Next run', 'Check release', '<summary>History</summary>'].map((needle) => at(html, needle))
+    const order = ['Next run', '>Overview<', '>Steps<', '>Versions and runs<'].map((needle) => at(html, needle))
     expect(order.every((place) => place >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Overview</)
+    expect(html).toMatch(/<div[^>]*hidden=""[^>]*data-panel="steps"/)
+    expect(html).toMatch(/<div[^>]*hidden=""[^>]*data-panel="history"/)
+    expect(html).not.toMatch(/<div[^>]*hidden=""[^>]*data-panel="overview"/)
     expect(html).not.toMatch(/<details[^>]*\sopen/)
   })
 

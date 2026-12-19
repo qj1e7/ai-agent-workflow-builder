@@ -16,17 +16,18 @@ import { Button, ButtonLink } from '../../ui/Button'
 import { tourMark } from '../../tour/mark'
 import { useFocusWhenReady } from '../../ui/focus'
 import { FROM_LIST } from '../../ui/fromList'
-import { IconPlus, IconSearch, IconX } from '../../ui/icons'
+import { IconChevronRight, IconPlus, IconSearch, IconX } from '../../ui/icons'
 import { OpenLink } from '../../ui/OpenItem'
 import { Toast, UNDO_ID, type ToastMessage } from '../../ui/Toast'
 import { draftedPill, draftedRowPath, draftedRowWords, type PillWords } from '../drafted/drafted'
 import { useArrivalScroll } from './arrival'
 import { StatusPills } from './Status'
+import { ToolTile, toolOf } from './ToolTile'
 import { STATE_LABEL } from './stateWords'
 import { RequestView } from './RequestView'
 import { REQUEST_PARAM } from './requests'
 import { FollowingSection } from './Sections'
-import { changeProblem, changeWords, FILTERS, isOff, lastRunParts, meansOutOfDate, missedRunsShort, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rowsOf, runsOnlyByHand, viewerOf, workflowPath, type Filter, type Row } from './workflow'
+import { changeProblem, changeWords, FILTERS, isOff, lastRunParts, meansOutOfDate, missedRunsShort, NO_RUNS, pressChange, REFRESH_MS, rowsOf, viewerOf, workflowPath, type Filter, type Row } from './workflow'
 import styles from './Workflows.module.css'
 import { Pill } from '../../ui/Pill'
 
@@ -45,9 +46,6 @@ export function deletedIn(state: unknown): Deleted | null {
 
 type Note = { readonly kind: 'deleted'; readonly id: number; readonly row: Deleted } | { readonly kind: 'said'; readonly id: number; readonly text: string }
 
-/** More rows than this and the list gets its search box and filters. */
-export const SEARCH_AFTER = 10
-
 interface RowProps {
   readonly row: Row
   readonly index: number
@@ -61,20 +59,7 @@ interface RowProps {
 /** The list's class. */
 export const listClass = (_rows: readonly Row[], extra = ''): string => [styles['list'], extra].filter(Boolean).join(' ')
 
-const COLUMNS = ['State', 'Workflow', 'Runs', 'Last run', 'Next run'] as const
-
-/** The column names. Each row's link already names its facts, so the head is for the eye only. On a narrow screen each fact carries its own name instead. */
-function TableHead() {
-  return (
-    <div className={styles['tableHead']} data-table-head aria-hidden="true">
-      {COLUMNS.map((name) => (
-        <span key={name}>{name}</span>
-      ))}
-    </div>
-  )
-}
-
-/** A fact's name. It is read aloud on every screen, and drawn only where the table's head is not. */
+/** A fact's name. It is read aloud on every screen, and drawn only where the row has room for it. */
 const Label = ({ children }: { children: string }) => (
   <span className={styles['cellLabel']}>{children}</span>
 )
@@ -95,17 +80,16 @@ const TURNED_OFF_NOTE = 'Turned off by the platform'
 const NOT_SCHEDULED = 'Not scheduled'
 
 /**
- * One workflow, as the sketch's table draws it: its state, its name, when it runs, its last run and its next run. The whole row is one
- * link of 44 px or more. In the chat the same workflow is a row of its own, which opens it in the side panel.
+ * One workflow, as the prototype's list draws it: a tool tile, its name with its schedule under it, its last run, its state and a chevron. The whole
+ * row is one link of 44 px or more. In the chat the same workflow is a row of its own, which opens it in the side panel.
  */
 export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
   const { useCase } = row
   const path = workflowPath(useCase)
   const item = { kind: 'workflow', id: useCase.use_case_id } as const
   const ids = useId()
-  const link = { 'aria-labelledby': `${ids}-name`, 'aria-describedby': `${ids}-pill ${ids}-when ${ids}-last ${ids}-next` }
+  const link = { 'aria-labelledby': `${ids}-name`, 'aria-describedby': `${ids}-pill ${ids}-when ${ids}-last` }
   const last = lastRunParts(useCase, now, nameOf)
-  const next = runsOnlyByHand(useCase) ? NOT_SCHEDULED : nextRunWords(useCase, now)
   const missed = missedRunsShort(useCase)
   const notes = [useCase.move_refused ? 'Not running' : null, useCase.state === 'changed_outside' ? TURNED_OFF_NOTE : null].filter(Boolean)
   return (
@@ -117,22 +101,20 @@ export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
       data-paused={isOff(useCase.state) || undefined}
     >
       <OpenLink item={item} id={rowLinkId(useCase.use_case_id)} to={path} state={FROM_LIST} className={`${styles['rowLink']} ${styles['tableLink']}`} {...link}>
-        <span id={`${ids}-pill`} className={styles['cState']}>
-          <StatusPills useCase={useCase} />
-        </span>
+        <ToolTile tool={toolOf(useCase)} />
         <span className={styles['cName']}>
           <b id={`${ids}-name`}>{useCase.name}</b>
-        </span>
-        <span id={`${ids}-when`} className={styles['cFact']}>
-          <Label>Runs</Label>
-          {useCase.schedule ? <b>{scheduleShort(useCase.schedule)}</b> : <Dash words="No schedule" />}
+          <span id={`${ids}-when`} className={styles['sub']}>
+            <Label>Runs</Label>
+            {useCase.schedule ? scheduleShort(useCase.schedule) : NOT_SCHEDULED}
+          </span>
           {notes.map((note) => (
             <span key={note} className={styles['sub']}>
               {note}
             </span>
           ))}
         </span>
-        <span id={`${ids}-last`} className={styles['cFact']} data-tone={last?.stopped ? 'bad' : undefined}>
+        <span id={`${ids}-last`} className={styles['cLast']} data-tone={last?.stopped ? 'bad' : undefined}>
           <Label>Last run</Label>
           {last ? (
             <span className={styles['lastRun']}>
@@ -144,9 +126,11 @@ export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
           )}
           {missed ? <span className={styles['sub']}>{missed}</span> : null}
         </span>
-        <span id={`${ids}-next`} className={styles['cFact']}>
-          <Label>Next run</Label>
-          {next === NOT_SCHEDULED ? <Dash words={NOT_SCHEDULED} /> : <b>{next}</b>}
+        <span id={`${ids}-pill`} className={styles['cState']}>
+          <StatusPills useCase={useCase} />
+        </span>
+        <span className={styles['chevron']} aria-hidden="true">
+          <IconChevronRight size={16} />
         </span>
       </OpenLink>
     </li>
@@ -212,23 +196,19 @@ function DraftRow({ to, words, index, arrive, mark, pill }: DraftRowProps) {
   return (
     <li className={arrive ? `${styles['row']} ${styles['arrive']}` : styles['row']} style={{ '--i': index } as CSSProperties} {...mark}>
       <Link to={to} className={`${styles['rowLink']} ${styles['tableLink']}`} aria-labelledby={`${ids}-name`} aria-describedby={`${ids}-pill ${ids}-sub`}>
-        <span id={`${ids}-pill`} className={`${styles['pills']} ${styles['cState']}`}>
-          <Pill tone={pill.tone}>{pill.label}</Pill>
-        </span>
+        <ToolTile tool={null} />
         <span className={styles['cName']}>
           <b id={`${ids}-name`}>{words.name}</b>
           <span id={`${ids}-sub`} className={styles['sub']}>
             {words.sub}
           </span>
         </span>
-        <span className={styles['cNone']} aria-hidden="true">
-          –
+        <span className={styles['cLast']} aria-hidden="true" />
+        <span id={`${ids}-pill`} className={`${styles['pills']} ${styles['cState']}`}>
+          <Pill tone={pill.tone}>{pill.label}</Pill>
         </span>
-        <span className={styles['cNone']} aria-hidden="true">
-          –
-        </span>
-        <span className={styles['cNone']} aria-hidden="true">
-          –
+        <span className={styles['chevron']} aria-hidden="true">
+          <IconChevronRight size={16} />
         </span>
       </Link>
     </li>
@@ -278,7 +258,7 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
   const draftedRows = drafted.map((item) => ({ item, words: draftedRowWords(item, now) })).filter(({ item, words }) => draftShown(words.name, draftedPill(item.state)?.label, filter, query))
   const listed = useCases.length + drafted.length
   const shown = rows.length + draftedRows.length
-  const searchable = useCases.length > SEARCH_AFTER
+  const searchable = listed > 0
 
   function undo(row: Deleted) {
     pressChange(changes, (outcome) => move.mutate({ move: 'restore', useCaseId: row.id }, outcome), {
@@ -332,7 +312,6 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
         ) : null}
         {shown > 0 ? (
           <div className={styles['table']}>
-            <TableHead />
             <ul className={listClass(rows)} aria-label="Workflows">
               {rows.map((row, index) => (
                 <WorkflowRow key={row.useCase.use_case_id} row={row} index={index} arrive={!back} now={now} nameOf={nameOf} />

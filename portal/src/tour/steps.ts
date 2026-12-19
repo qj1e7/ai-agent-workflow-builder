@@ -92,7 +92,7 @@ export const STEPS: readonly TourStep[] = [
     roles: ['operator', 'approver'],
     label: 'See what it has done',
     looks: [
-      { place: 'workflow-history', say: 'Press History to see its runs.' },
+      { place: 'workflow-history', say: 'Press Versions and runs to see its runs.' },
       { place: 'workflow-row', say: 'Open a workflow first.' },
       { place: 'workflows', say: 'There is no workflow to open yet, so there is no history to see.', absent: true },
       WORKFLOWS,

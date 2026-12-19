@@ -30,6 +30,8 @@ import { useFlowRun } from './useFlowRun'
 import { RecentRuns } from './RecentRuns'
 import { backToVersionToast, SAVE_AGAIN, UNDO } from './n8nChange'
 import { StatusPills } from './Status'
+import { Overview } from './Overview'
+import { PAGE_TABS, tabOf, type PageTab } from './pageTabs'
 import { Versions } from './Versions'
 import { useDraft } from './DraftActions'
 import { UseCaseSimulation } from './UseCaseSimulation'
@@ -79,7 +81,7 @@ import {
   type PageButton,
   type Place,
   newestLiveRun,
-  sentenceOf,
+  whenWords,
 } from './workflow'
 import { MovedRepositories } from './MovedRepositories'
 import styles from './Workflows.module.css'
@@ -196,7 +198,20 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const rereadIfOutOfDate = rereadWhenOutOfDate(id, onReread, reread)
   const runNow = useRunNow(id, rereadIfOutOfDate('more'))
   const moreButton = useRef<HTMLButtonElement>(null)
-  const history = useRef<HTMLDetailsElement>(null)
+  const [params, setParams] = useSearchParams()
+  const tab = tabOf(params.get('tab'))
+  const showTab = (to: PageTab) =>
+    setParams(
+      (before) => {
+        const next = new URLSearchParams(before)
+        if (to === 'overview') next.delete('tab')
+        else next.set('tab', to)
+        return next
+      },
+      { replace: true },
+    )
+  const versionsPanel = useRef<HTMLDivElement>(null)
+  const rolledBack = useRef(0)
   const [asking, setAsking] = useState(false)
   const [withdrawing, setWithdrawing] = useState(false)
   const [rollBacks, setRollBacks] = useState(0)
@@ -249,13 +264,18 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const nextRun = !isDraft && banner.calm === true ? nextRunLine(useCase, now) : null
   const missed = missedRunsWords(useCase)
 
-  // Roll back goes to a version, so it opens History at the versions, where each one has its own Roll back.
+  // Roll back goes to a version, so it opens Versions and runs at the versions, where each one has its own Roll back.
   useEffect(() => {
-    const fold = history.current
-    if (rollBacks === 0 || !fold) return
-    fold.open = true
-    fold.querySelector<HTMLElement>('[data-version] button')?.focus()
-  }, [rollBacks])
+    if (rollBacks === 0 || rolledBack.current === rollBacks) return
+    if (tab !== 'history') {
+      showTab('history')
+      return
+    }
+    rolledBack.current = rollBacks
+    versionsPanel.current?.querySelector<HTMLElement>('[data-version] button')?.focus()
+    // showTab only changes the address, so it is not a reason to run again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rollBacks, tab])
 
   function pauseOrResume(what: 'pause' | 'resume') {
     pressChange(changes, (outcome) => move.mutate({ move: what, useCaseId: id }, outcome), {
@@ -343,11 +363,15 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const items = moreOf({ controls, nothingToRun, changeIsButton: button?.kind === 'change' || draft?.changeIsButton === true, mayChange, mayRollBack, canWithdraw: !isDraft && waiting?.can_discard === true && viewer.operator, canOpenN8n }).map((key) => MENU[key])
   // Send anyway sits in More while a practice result stopped the press, so a result never blocks a deploy.
   if (draft?.anyway) items.unshift(draft.anyway)
+  // The prototype's layout: Change is the one secondary button, and the primary is Resume, or Run now on a live workflow. The menu keeps the rest, with Delete last.
+  const runLeads = button?.kind === 'change' && items.some((item) => item.key === 'run')
+  const changeBeside = button?.kind === 'change' || (button?.kind === 'resume' && items.some((item) => item.key === 'change'))
+  const menuItems = items.filter((item) => !(runLeads && item.key === 'run') && !(changeBeside && item.key === 'change'))
 
   const say = (text: string) => setSaid((before) => ({ id: (before?.id ?? 0) + 1, text }))
   // The Software watchlist is a workflow like the rest. Its list, and each software's page, are drawn inside it.
   const listed = isWatchlist(useCase)
-  const software = useSearchParams()[0].get('software')
+  const software = params.get('software')
   if (listed && software !== null) return <SoftwareRoute now={now} rowId={software} />
   const message: ToastMessage | null = said ? { id: said.id, text: said.text } : null
   // A draft keeps the banner it had. Any other workflow's one sentence is the page's line, with the banner's notes under it.
@@ -361,7 +385,14 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
         <div className={styles['titleBlock']}>
           <div className={styles['titleLine']}>
             <h1 tabIndex={-1}>{useCase.name}</h1>
+          </div>
+          <p className={styles['byline']}>
+            Version {useCase.version} · owned by {nameOf(useCase.owner)}
+            {howLive ? ` · ${howLive}` : ''}
+          </p>
+          <div className={styles['stateLine']}>
             <StatusPills useCase={useCase} large />
+            {useCase.schedule ? <span className={styles['sub']}>{whenWords(useCase).words}</span> : null}
           </div>
           {nextRun ? (
             <p className={styles['nextRun']} data-next-run>
@@ -377,7 +408,17 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
         <div className={styles['titleActions']}>
           {draft?.buttons}
           {deciding ? <ButtonLink to={deciding.link}>Review</ButtonLink> : null}
-          {button ? (
+          {changeBeside ? (
+            <ButtonLink to={changePath(id)} variant={runLeads || button?.kind === 'resume' ? 'secondary' : 'primary'}>
+              Change
+            </ButtonLink>
+          ) : null}
+          {runLeads ? (
+            <Button variant="primary" icon={IconPlay} loading={runNow.pending} onClick={runNow.press}>
+              Run now
+            </Button>
+          ) : null}
+          {button && button.kind !== 'change' ? (
             <PageButtonView
               button={button}
               busy={{ resuming: move.isPending, republishing: rollback.isPending || saveAgain.isPending, deployingAgain: deployAgain.isPending }}
@@ -385,7 +426,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               to={{ run: (runId) => `/runs/${runId}`, change: changePath(id) }}
             />
           ) : null}
-          {items.length > 0 ? <ActionMenu label="More" items={items} buttonRef={moreButton} busy={runNow.pending} place={placeOf('delete')} /> : null}
+          {menuItems.length > 0 ? <ActionMenu label="More" items={menuItems} buttonRef={moreButton} busy={runNow.pending} place={placeOf('delete')} /> : null}
         </div>
       </div>
       {openChange ? null : changeBanner}
@@ -394,8 +435,6 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       {isDraft || page.calm || (waiting && page.line === CHANGE_WAITS) ? null : (
         <StatusBanner banner={{ ...banner, text: page.line, tone: page.tone, action: null }} resuming={false} onResume={() => undefined} />
       )}
-      {/* The sentence Explain answers with, so the chat and the page say the same thing (principle 7). */}
-      <p className={styles['sentence']}>{sentenceOf(useCase)}</p>
       {leftOutWords(useCase) ? <Note>{leftOutWords(useCase)}</Note> : null}
       <MovedRepositories useCase={useCase} operator={viewer.operator} />
       {keysRenewed(useCase, now).map((key) => (
@@ -439,14 +478,23 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
         </p>
       ) : null}
       {draft?.problem}
-      <FlowDiagram flow={flow} />
-      {listed ? <SoftwareRoute now={now} rowId={null} /> : null}
-      <details className={styles['fold']} ref={history} {...tourMark('workflow-history')}>
-        <summary>
-          History
-          {howLive ? <span className={styles['foldNote']}> · {howLive}</span> : null}
-        </summary>
-        {wentLive ? <p>{wentLive}</p> : null}
+      <div className={styles['tabs']} role="group" aria-label="Workflow sections" {...tourMark('workflow-history')}>
+        {PAGE_TABS.map(([key, label]) => (
+          <button key={key} type="button" data-tab={key} aria-pressed={tab === key} onClick={() => showTab(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {/* The sentence Explain answers with, so the chat and the page say the same thing (principle 7). */}
+      <div className={styles['panel']} hidden={tab !== 'overview'} data-panel="overview">
+        <Overview useCase={useCase} />
+        {listed ? <SoftwareRoute now={now} rowId={null} /> : null}
+      </div>
+      <div className={styles['panel']} hidden={tab !== 'steps'} data-panel="steps">
+        <FlowDiagram flow={flow} />
+      </div>
+      <div className={styles['panel']} hidden={tab !== 'history'} data-panel="history" ref={versionsPanel}>
+        {wentLive ? <p className={styles['wentLive']}>{wentLive}</p> : null}
         <div className={useCase.version >= 2 ? styles['duo'] : undefined}>
           {runs.data ? (
             <RecentRuns runs={recent} now={now} nameOf={nameOf} firstRun={useCase.next_run_at && !paused ? nextRunWords(useCase, now) : null} />
@@ -466,7 +514,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
           )}
           {useCase.version >= 2 ? <Versions useCase={useCase} now={now} nameOf={nameOf} operator={viewer.operator} say={say} /> : null}
         </div>
-      </details>
+      </div>
       {isDraft ? <UseCaseSimulation useCaseId={id} onWorkflowPage testLineShown={draft !== null} /> : null}
       {asking ? (
         <DeleteDialog

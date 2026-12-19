@@ -133,16 +133,30 @@ export async function showRun(page: Page, opener: Locator): Promise<void> {
   else await opener.click()
 }
 
-/** Opens the workflow page's More menu and picks one item. Run now, Pause, Roll back, Open in n8n and Delete are all in it (ADR 0066, point 4). */
+/**
+ * Picks one action on the workflow page. Pause, Roll back, Open in n8n and Delete are in the More menu (ADR 0066, point 4). Run now is the page's
+ * main button on a workflow with a Change button (the prototype's layout), and in More on any other, so it is pressed where it is.
+ */
 export async function pickFromMore(page: Page, name: string): Promise<void> {
+  const button = page.getByRole('main').getByRole('button', { name, exact: true })
+  if ((await button.count()) > 0) {
+    await button.click()
+    return
+  }
   await page.getByRole('main').getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('menuitem', { name }).click()
 }
 
-/** Opens History on a workflow page. It is folded, so its rows are out of the accessibility tree until then. */
+/** Opens one tab of a workflow page. The other tabs' panels are out of the accessibility tree until their tab is pressed. */
+export async function openTab(page: Page, tab: 'Overview' | 'Steps' | 'Versions and runs'): Promise<void> {
+  const button = page.getByRole('main').getByRole('group', { name: 'Workflow sections' }).getByRole('button', { name: tab, exact: true })
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click()
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+}
+
+/** Opens the runs and versions on a workflow page. They used to be a fold called History. */
 export async function openFold(page: Page, summary: 'History'): Promise<void> {
-  const fold = page.getByRole('main').locator('details').filter({ has: page.locator('summary', { hasText: summary }) })
-  if ((await fold.getAttribute('open')) === null) await fold.locator('summary').click()
+  if (summary === 'History') await openTab(page, 'Versions and runs')
 }
 
 /**

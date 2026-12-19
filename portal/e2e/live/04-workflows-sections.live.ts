@@ -252,7 +252,7 @@ test('I5: a Planner card that is not set up is never a row on Workflows, so the 
   }
 })
 
-test('the search and the filters show once there are more than ten workflows, and narrow the list', async ({ browser, backend, request }, info) => {
+test('the search and the filters narrow the list', async ({ browser, backend, request }, info) => {
   await backend.waitingRun('alice')
   const listed = async () => ((await (await request.get('/api/v1/use-cases', { headers: { 'X-Dev-User': 'alice' } })).json()) as { use_cases: unknown[] }).use_cases.length
   for (let have = await listed(); have <= 10; have += 1) {
@@ -320,7 +320,7 @@ for (const phone of [false, true]) {
   })
 }
 
-const LAST_RUN = /Last run\s*(?:–No runs yet|(?:Today|Stopped|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2})[^]*?)Next run/s
+const LAST_RUN = /Last run\s*(?:–No runs yet|(?:Today|Stopped|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}))/s
 
 /** Every second line is whole: none is cut with an ellipsis or runs past its row. It may wrap, as the sketch's rows do. */
 async function lineFits(lines: Locator): Promise<{ rows: number; broken: string[] }> {

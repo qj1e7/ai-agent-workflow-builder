@@ -112,7 +112,7 @@ describe('the step table', () => {
     'what-it-can-do': () => [renderToStaticMarkup(<PersonMenu id="m" person={CAROL} people={null} failed={false} onActAs={() => undefined} onWhatItCanDo={() => undefined} onTour={null} onSignOut={null} />), /<button [^>]*data-tour="what-it-can-do"[^>]*>What it can do/],
     workflows: () => [page('/workflows'), /data-tour="workflows"/],
     'workflow-row': () => [page('/workflows'), /<li [^>]*data-tour="workflow-row"[^>]*><a /],
-    'workflow-history': () => [page(`/workflows/${WORKFLOW.use_case_id}`), /<details[^>]*data-tour="workflow-history"[^>]*><summary>History/],
+    'workflow-history': () => [page(`/workflows/${WORKFLOW.use_case_id}`), /<div[^>]*data-tour="workflow-history"[^>]*><button[^>]*data-tab="overview"/],
     'approval-details': () => [draw(<DeployApproval view={approvalOfBob as DeployApprovalView} />, '/'), /data-details="true"[^>]*><details[^>]*><summary[^>]*>Details/],
     'settings-people': () => [draw(<SettingsTabs />, '/settings'), /aria-label="Settings sections"><button[^>]*>Connections[\s\S]*?<\/button><button[^>]*>People/],
     'settings-advanced': () => [draw(<SettingsTabs />, '/settings'), /aria-label="Settings sections">[\s\S]*<button[^>]*data-tab="advanced"[^>]*>Advanced/],
