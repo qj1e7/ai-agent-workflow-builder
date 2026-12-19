@@ -1,5 +1,10 @@
+/* One centred column, as Direction B's run page is: title, status box, the write, the live stage, then the history. */
 .page {
   display: grid;
+  width: 100%;
+  max-width: 54rem;
+  min-width: 0;
+  margin-inline: auto;
 }
 
 .back {
@@ -25,7 +30,7 @@
 .head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 4px 12px;
   min-width: 0;
 }
@@ -36,17 +41,10 @@
   line-height: 1.2;
 }
 
-/* "run by Carol", after the name. */
-.by {
-  color: var(--muted);
-  font-weight: var(--fw-semi);
-  min-width: 0;
-}
-
-/* The status sits at the right of the top line, and wraps under it on a narrow window. */
-.head > [data-run-pill] {
-  align-self: center;
-  margin-left: auto;
+/* "version 1 · started by Carol · Tue 3 Nov, 10:14", in grey under the title. */
+.sub {
+  margin: var(--space-1) 0 var(--space-4);
+  color: var(--text-2);
 }
 
 .kind {
@@ -145,13 +143,13 @@
   display: none;
 }
 
-/* The light stage, then the decision and the history. From 1240 px they sit beside the stage, as the sketch has it. */
+/* One column: the status box and the decision, the live stage, then the history. */
 .body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   align-items: start;
-  margin-top: var(--space-5);
+  min-width: 0;
 }
 
 .stageCol {
@@ -160,19 +158,6 @@
   align-content: start;
   min-width: 0;
 }
-
-.side {
-  display: grid;
-  gap: var(--space-5);
-  min-width: 0;
-}
-
-@media (min-width: 1240px) {
-  .withStage {
-    grid-template-columns: minmax(0, 1fr) 340px;
-  }
-}
-
 
 .panelView {
   display: grid;

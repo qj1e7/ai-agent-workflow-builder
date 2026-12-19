@@ -43,15 +43,29 @@
   line-height: 1.2;
 }
 
+/* Direction B's key-and-value table: a grey label, its lines, and a hairline between the rows. */
 .rows {
   display: grid;
-  gap: var(--space-3);
+  margin: 0;
 }
 
 .rows > div {
   display: grid;
   grid-template-columns: 7.5rem minmax(0, 1fr);
   gap: var(--space-1) var(--space-4);
+  padding-block: var(--space-3);
+}
+
+.rows > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.rows > div:first-child {
+  padding-top: 0;
+}
+
+.rows > div:last-child {
+  padding-bottom: 0;
 }
 
 .rows dt {

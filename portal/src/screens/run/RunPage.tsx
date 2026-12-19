@@ -14,13 +14,13 @@ import { motionAllowed } from '../../ui/motion'
 import { nextRunOf, workflowPath } from '../workflows/workflow'
 import { DECISION_ID, DecisionArea } from './Chat'
 import { FixSection, useFixLeads } from './FixPanel'
-import { foundLine, holdsARequest, plannerTookPart, ranWords, runByWords, statusOf, workingLine } from './happened'
+import { foundLine, holdsARequest, plannerTookPart, ranWords, statusOf } from './happened'
 import { Ran } from './Ran'
 import { History } from './History'
 import { useMayOpenInN8n } from '../home/HomeItem'
 import { RunMore } from './RunMore'
 import { stoppedActions } from '../home/home'
-import { partyOf, useDecision } from './decision'
+import { canDecideNow, partyOf, useDecision } from './decision'
 import { POLL_FAILED_MS, useReconnectWhenBehind } from './follow'
 import { useLiveRun, type LiveRun } from './liveRun'
 import { Outcome, StopAnswers, StopNext } from './Outcome'
@@ -28,6 +28,8 @@ import { useQuestions } from './questions'
 import { RunDecision } from './RunDecision'
 import { LiveCheckStop, opensN8nFor } from './LiveCheckStop'
 import { RunStage } from './RunStage'
+import { approvalStatusWords, askedLine, startedLine, statusWordsOf } from './runHead'
+import { StatusBox } from './StatusBox'
 import { RunBody } from './RunBody'
 import { stoppedAt } from './stage'
 import { TroubleCard } from './TroubleCard'
@@ -218,10 +220,10 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const announce = newest && newest.seq > loadedUpTo ? announcementOf(newest, nameOf, next) : null
   const status = statusOf(facts, nameOf)
 
-  const title = `${run.use_case_name}: ${status.label}`
+  const pageTitle = `${run.use_case_name}: ${status.label}`
   useEffect(() => {
-    document.title = `${title} · ${PRODUCT}`
-  }, [title])
+    document.title = `${pageTitle} · ${PRODUCT}`
+  }, [pageTitle])
 
   useEffect(() => {
     if (lands === null) return
@@ -248,8 +250,17 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const checked = failure?.reason === 'LiveCheck' ? shown.liveCheck : null
   /** A test run compares with nothing: only live runs say whether the workflow works. */
   const sinceItWorked = run.test ? null : <WhatChanged runId={run.run_id} attempt={shown.chat.filter((item) => item.kind === 'retried').length} />
+  const mayDecide = approval !== undefined && approval.card.state === 'waiting' && canDecideNow(approval, decision)
+  const words = fromApproval ? approvalStatusWords(statusWordsOf(facts, nameOf), mayDecide, (approval?.steps.length ?? 1) > 1) : statusWordsOf(facts, nameOf)
+  const box = (
+    <StatusBox {...words}>
+      <RunMore runId={run.run_id} useCaseId={run.use_case_id} retry={retryInMore} n8n={n8nAccess && !(checked !== null && opensN8nFor(checked, useCase?.live_check ?? null, mayOpenN8n))} />
+    </StatusBox>
+  )
+  /** A stop under a drawn stage has its box on top, and its card, with the one place the person acts, under the stage where its notch points. */
+  const head = stoppedBelow ? undefined : box
   const main = failure && checked ? (
-    <DecisionArea label="Why it stopped">
+    <DecisionArea label="Why it stopped" head={head}>
       <RunPlaceContext.Provider value={place}>
         <LiveCheckStop runId={run.run_id} useCaseId={run.use_case_id} stop={checked} check={useCase?.live_check ?? null} mayOpenN8n={mayOpenN8n} retryable={failure.retryable} operator={story.stopped.me?.operator === true}>
           {sinceItWorked}
@@ -257,7 +268,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
       </RunPlaceContext.Provider>
     </DecisionArea>
   ) : failure ? (
-    <DecisionArea label="Why it stopped">
+    <DecisionArea label="Why it stopped" head={head}>
       <TroubleCard face={troubleFace} at={at}>
         <StopAnswers failure={failure} {...story.stopped} safeId={safeId} named />
         <RunPlaceContext.Provider value={place}>
@@ -270,7 +281,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
       </TroubleCard>
     </DecisionArea>
   ) : requested ? (
-    <DecisionArea label="Approval">
+    <DecisionArea label="Approval" head={head}>
       {approval ? (
         <RunDecision
           approval={approval}
@@ -292,11 +303,16 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
       {shown.phase.state === 'rejected' ? <Outcome declinedNext={next} testAgain={testAgainOf({ ...run, state: shown.phase.state }, me, story.stopped.modelOff ?? false)} /> : null}
     </DecisionArea>
   ) : (
-    <DecisionArea label="Run">
+    <DecisionArea label="Run" head={head}>
       {found ? <p className={styles['found']}>{found}</p> : null}
-      {modelFinished && shown.phase.state === 'succeeded' ? <Ran words={ranWords(shown, stations)} ending={stageWords(facts, nameOf)} /> : <p>{modelFinished ? stageWords(facts, nameOf) : workingLine(facts)}</p>}
+      {modelFinished && shown.phase.state === 'succeeded' ? <Ran words={ranWords(shown, stations)} ending={stageWords(facts, nameOf)} /> : null}
     </DecisionArea>
   )
+  const asOf = new Date()
+  const title = fromApproval ? 'Run approval' : run.use_case_name
+  const subLine = fromApproval
+    ? askedLine(run.use_case_name, run, approval ? nameOf(approval.requester) : null, asOf)
+    : startedLine(run, shown.trigger, shown.startedBy, nameOf, asOf)
 
   return (
     <div className={styles['page']}>
@@ -308,24 +324,19 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
       )}
       <div className={styles['head']}>
         <h1 ref={heading} tabIndex={-1} data-page-moves-focus={lands !== null || undefined}>
-          {run.use_case_name}
+          {title}
         </h1>
-        <span className={styles['by']}>{runByWords(shown.trigger, shown.startedBy, nameOf, run.test)}</span>
         <RunPill facts={facts} nameOf={nameOf} />
-        <RunMore runId={run.run_id} useCaseId={run.use_case_id} retry={retryInMore} n8n={n8nAccess && !(checked !== null && opensN8nFor(checked, useCase?.live_check ?? null, mayOpenN8n))} />
       </div>
+      <p className={styles['sub']}>{subLine}</p>
       <p className={styles['status']} role="status">
         {statusWords(live)}
       </p>
       <RunBody
+        top={stoppedBelow ? box : main}
         stage={<RunStage stations={stations} arrivedLive={arrivedLive} phase={shown.phase.state} plannerTookPart={plannerTookPart(shown)} />}
         below={stoppedBelow ? main : null}
-        side={
-          <>
-            {stoppedBelow ? null : main}
-            <History rows={rows} messages={messages} loadedUpTo={loadedUpTo} open={open} onToggle={detail.choose} listRef={logList} />
-          </>
-        }
+        rest={<History rows={rows} messages={messages} loadedUpTo={loadedUpTo} open={open} onToggle={detail.choose} listRef={logList} />}
       />
       <div className="visually-hidden" aria-live="polite">
         {announce ?? ''}

@@ -205,7 +205,7 @@ for (const phone of [false, true]) {
     await page.getByText('Show full text', { exact: true }).click()
     await expect(page.locator('#decision')).toContainText(/Where\s*Jira project MOCK on the practice Jira\s*Summary/)
     await expect(page.locator('#decision'), 'when it went to Teams').toContainText(/Notice in Teams (\d{1,2}:\d{2}|\w{3} \d{1,2} \w{3}, \d{1,2}:\d{2})\./)
-    await expect(page.getByRole('main'), 'nothing it checked was left out, and the old rows are gone').not.toContainText(/Not checked|Why you|What will be written/)
+    await expect(page.getByRole('main'), 'nothing it checked was left out, and the old rows are gone').not.toContainText(/Not checked|Why you/)
     await expect(part(page, 'What the run read'), 'the run’s items show in full, and the agents’ report is one of them (DG-ASK)').toContainText(answered.found)
     expect(await outsideWhatItRead(page), 'the agents’ report is nowhere else on the page').not.toContain(answered.found)
     await expect(part(page, 'What the run read'), 'the findings read as rows under plain labels, with List beside them').toContainText(/Findings\s*List\s*Software id\s*sw_\w+\s*State\s*behind/)

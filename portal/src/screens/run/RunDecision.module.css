@@ -23,18 +23,39 @@
   line-height: 1.35;
 }
 
-/* The ticket as a preview: the title, a one-line gist and Show full text. The whole text opens in place. */
+/* The writes: a heading, then each as a bordered card with its icon tile, its title and a one-line gist. The whole text opens in place. */
+.writes {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-5);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+
+@media (max-width: 520px) {
+  .writes {
+    padding: var(--space-4);
+  }
+}
+
+.writesLabel {
+  margin: 0;
+  font-size: var(--fs-head);
+  font-weight: var(--fw-bold);
+}
+
 .ticket {
   min-width: 0;
-  border: 1px solid var(--hair);
-  border-radius: var(--r-card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
   background: var(--surface);
 }
 
 .ticket > summary {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
   gap: 12px;
   min-height: 44px;
   padding: 12px 14px;
@@ -49,11 +70,23 @@
 .ticket > summary:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
-  border-radius: var(--r-card);
+  border-radius: var(--r-md);
+}
+
+.tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  background: var(--run-bg);
+  color: var(--run-text);
 }
 
 .preview {
   display: grid;
+  flex: 1;
   gap: 2px;
   min-width: 0;
 }
@@ -64,7 +97,7 @@
 
 /* The gist is cut by code to one sentence's worth, so it fits one line on a wide window and wraps on a narrow one, never cut off. */
 .gist {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
@@ -254,4 +287,16 @@
 .long[open] .showAll,
 .long:not([open]) .showLess {
   display: none;
+}
+
+/* On a narrow window Show full text drops under the title, in line with it, so the title keeps its width. */
+@media (max-width: 520px) {
+  .ticket > summary {
+    flex-wrap: wrap;
+  }
+
+  .more {
+    flex-basis: 100%;
+    padding-left: 44px;
+  }
 }

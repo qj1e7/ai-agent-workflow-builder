@@ -1,0 +1,96 @@
+/* The status box: one tinted box under the title. Its tint is the state's own colour pair, so wait, stop, done and running read as they do on the pills. */
+.box {
+  --tint: var(--off-bg);
+  --edge-tint: var(--line);
+  --mark: var(--off-text);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3) var(--space-4);
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--edge-tint);
+  border-radius: var(--r-lg);
+  background: var(--tint);
+}
+
+.box[data-tone='wait'] {
+  --tint: var(--wait-bg);
+  --edge-tint: var(--wait-edge);
+  --mark: var(--wait-text);
+}
+
+.box[data-tone='bad'] {
+  --tint: var(--stop-bg);
+  --edge-tint: var(--stop-edge);
+  --mark: var(--stop-text);
+}
+
+.box[data-tone='ok'] {
+  --tint: var(--ok-bg);
+  --edge-tint: var(--ok-edge);
+  --mark: var(--ok-text);
+}
+
+.box[data-tone='new'] {
+  --tint: var(--run-bg);
+  --edge-tint: var(--run-bg);
+  --mark: var(--run-text);
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--mark) 14%, var(--surface));
+  color: var(--mark);
+}
+
+.words {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.words p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A paragraph, not a heading: the box sits inside a card on the approval pages, and a card holds one heading, its title. */
+.heading {
+  font-size: var(--fs-head);
+  font-weight: var(--fw-bold);
+  line-height: 1.3;
+}
+
+.line {
+  color: var(--ink);
+}
+
+/* Under the words, in line with them, so a button never hangs under the icon tile. */
+.actions {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.actions:empty {
+  display: none;
+}
+
+@media (max-width: 520px) {
+  .box {
+    padding: var(--space-4);
+  }
+}
+
+/* A box with a heading and no line centres its tile on the heading. */
+.box:has(.words > .heading:only-child) {
+  align-items: center;
+}
