@@ -1000,15 +1000,15 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  // The sketch's measures (ADR 0052, measured on prototype.html at each width: a 38 px Visor bot in the box, a 68 px box, 34 px chips, the question on one line, two on a phone).
+  // Direction B's measures (ADR 0081): a 72 px Visor bot above the question, between two tool tiles (61 px on a phone), a 134 px box with Send inside it, 34 px chips, the question on one line, two on a phone.
   // The sketch does not grow with the window. Home does, as one block: 1.25 times at 1920 px and 1.4 times at 2560 px.
   for (const { width, height, phone, face: faceSize, box: boxHeight, chip: chipHeight } of [
-    { width: 390, height: 844, phone: true, face: 38, box: 68, chip: 34 },
-    { width: 1440, height: 900, phone: false, face: 38, box: 68, chip: 34 },
-    { width: 1920, height: 1080, phone: false, face: 48, box: 85, chip: 43 },
-    { width: 2560, height: 1440, phone: false, face: 53, box: 96, chip: 48 },
+    { width: 390, height: 844, phone: true, face: 61, box: 134, chip: 34 },
+    { width: 1440, height: 900, phone: false, face: 72, box: 134, chip: 34 },
+    { width: 1920, height: 1080, phone: false, face: 90, box: 167, chip: 43 },
+    { width: 2560, height: 1440, phone: false, face: 101, box: 189, chip: 48 },
   ]) {
-    test(`Home at ${String(width)} px: a ${String(faceSize)} px face in the box, a ${String(boxHeight)} px box, ${String(chipHeight)} px chips, the question on ${phone ? 'two lines at most' : 'one line'}, and the box, chips and Needs you in the first window`, async ({ browser }) => {
+    test(`Home at ${String(width)} px: a ${String(faceSize)} px face above the question, a ${String(boxHeight)} px box, ${String(chipHeight)} px chips, the question on ${phone ? 'two lines at most' : 'one line'}, and the box, chips and Needs you in the first window`, async ({ browser }) => {
       const context = await devContext(browser, 'alice', { phone })
       const page = await context.newPage()
       await page.setViewportSize({ width, height })
@@ -1022,7 +1022,7 @@ test.describe('with the AI model on', () => {
       await page.goto('/')
       await expect(box(page)).toBeVisible()
       await page.evaluate(() => document.fonts.ready)
-      const face = await main(page).locator('svg').first().boundingBox()
+      const face = await main(page).locator('[data-hero-art] svg[data-state]').boundingBox()
       const composer = await box(page).locator('xpath=..').boundingBox()
       const chip = await page.getByRole('group', { name: /^(Suggestions|Starting points)$/ }).getByRole('button').first().boundingBox()
       expect(Math.round(face?.width ?? 0), 'the Planner’s face').toBe(faceSize)
@@ -1033,7 +1033,7 @@ test.describe('with the AI model on', () => {
       expect(lines, phone ? 'the question takes two lines at most' : 'the question stays on one line').toBeLessThanOrEqual(phone ? 2 : 1)
       // The sketch promises the box, the chips and Needs you in the first window. Saved drafts under them may be longer than the window and scroll.
       const windowHeight = await page.evaluate(() => window.innerHeight)
-      expect(face?.y ?? 0, 'the face sits inside the box').toBeGreaterThan((composer?.y ?? 0) - 1)
+      expect((face?.y ?? 0) + (face?.height ?? 0), 'the face sits above the box').toBeLessThanOrEqual(composer?.y ?? 0)
       expect((composer?.y ?? 0) + (composer?.height ?? 0), 'the box is in the first window').toBeLessThanOrEqual(windowHeight)
       expect((chip?.y ?? 0) + (chip?.height ?? 0), 'the chips are in the first window').toBeLessThanOrEqual(windowHeight)
       const needs = await main(page).getByText('Nothing needs you.').boundingBox()

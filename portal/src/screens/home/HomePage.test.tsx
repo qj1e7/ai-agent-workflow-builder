@@ -74,7 +74,7 @@ function itemOf(html: string, key: string): string {
   const end = rest.slice(1).search(/<li[^>]*data-home-item=|<\/section>/)
   return end < 0 ? rest : rest.slice(0, end + 1)
 }
-const sectionOf = (html: string, heading: string) => new RegExp(`<section[^>]*>\\s*<h2[^>]*>${heading}[\\s\\S]*?</section>`).exec(html)?.[0] ?? ''
+const sectionOf = (html: string, heading: string) => new RegExp(`<section[^>]*>\\s*(?:<div[^>]*>\\s*)?<h2[^>]*>${heading}[\\s\\S]*?</section>`).exec(html)?.[0] ?? ''
 const linksIn = (html: string) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [text(m[2] ?? ''), m[1]])
 const buttonsIn = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
 const headingsOf = (html: string) => [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => text(m[1] ?? ''))
@@ -91,11 +91,13 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
     expect(html.indexOf('Good afternoon, Alice')).toBeLessThan(html.indexOf('What can I help you with today?'))
   })
 
-  it('has the Planner’s face at 38 px inside the box, at its left, as the sketch draws it', () => {
-    const face = /<svg[^>]*width="(\d+)"/.exec(html)
-    expect(face?.[1]).toBe('38')
-    expect(html.indexOf(face?.[0] ?? '-')).toBeGreaterThan(html.indexOf('<form'))
-    expect(html.indexOf(face?.[0] ?? '-')).toBeLessThan(html.indexOf('<textarea'))
+  it('draws the Planner’s face at 72 px in the picture above the heading, between two tool tiles, and none inside the box', () => {
+    const art = /<div[^>]*data-hero-art[^>]*>[\s\S]*?<\/div>/.exec(html)?.[0] ?? ''
+    expect(/<svg[^>]*class="[^"]*_bot_[^"]*"[^>]*width="(\d+)"/.exec(art)?.[1] ?? /<svg[^>]*width="(\d+)"[^>]*class="[^"]*_bot_/.exec(art)?.[1]).toBe('72')
+    expect(html.indexOf('data-hero-art')).toBeLessThan(html.indexOf('<h1'))
+    expect(html.indexOf('data-hero-art')).toBeLessThan(html.indexOf('<form'))
+    const box = /<form[\s\S]*?<\/form>/.exec(html)?.[0] ?? ''
+    expect(box).not.toMatch(/_bot_/)
     expect(html.indexOf('Good afternoon, Alice')).toBeLessThan(html.indexOf('<form'))
   })
 
@@ -124,7 +126,8 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
       ['Bob replied to your report', '/workflows?request=trq_01JD5RP'],
       ['GitHub key expires Wed 18 Nov', '/settings?tab=systems'],
     ])
-    expect(rows).toContain('<b>Software watchlist</b> stopped Wed 4 Nov at 10:14')
+    expect(text(rows.replace(/<\/(b|span)>/g, ' </$1>'))).toContain('Software watchlist stopped Wed 4 Nov at 10:14')
+    expect(rows).toMatch(/<b[^>]*>Software watchlist<\/b>/)
     expect(buttonsIn(rows)).toEqual([])
     expect(linksIn(html), 'Workflows no longer lists Needs you, so Home lists every row').not.toContainEqual(['1 more that need you', '/workflows'])
   })

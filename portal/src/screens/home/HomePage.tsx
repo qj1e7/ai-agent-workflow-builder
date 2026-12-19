@@ -17,6 +17,9 @@ import { useMediaQuery } from '../../ui/media'
 import { motionAllowed } from '../../ui/motion'
 import { Toast } from '../../ui/Toast'
 import { PlannerBot, type BotState } from '../../ui/PlannerBot'
+import { HeroArt } from './HeroArt'
+import { RecentSection } from './RecentSection'
+import { ToolIcon } from './ToolIcon'
 import { restoreDraft } from './card'
 import { changeReply } from './edit'
 import { NEEDS_YOU_ANCHOR, type Page } from './AnswerCards'
@@ -354,6 +357,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
             boxRef.current?.focus()
           }}
         >
+          {suggestion.tool ? <ToolIcon tool={suggestion.tool} size={16} className={styles['chipIcon']} /> : null}
           {suggestion.label}
         </button>
       ))}
@@ -383,16 +387,18 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   return (
     <div className={styles['hero']} data-hero {...tourMark('home')}>
       <div className={styles['intro']}>
+        <HeroArt state={hero} keys={keys} look={look} />
         <p className={styles['hi']}>{greeting}</p>
         <h1 tabIndex={-1}>{operator ? OPERATOR_HEADING : approverHeading(home)}</h1>
         <div className={styles['dock']}>
           {toast}
-          {box(<PlannerBot state={hero} size={38} keys={keys} look={look} />)}
+          {box()}
           {chips}
         </div>
         {operator ? <SavedDrafts now={now} /> : null}
       </div>
       <NeedsBlock needs={needs.shown} total={needs.total} more={<More needs={needs} pager={pager} />} now={now} operator={operator} />
+      <RecentSection now={now} />
     </div>
   )
 }

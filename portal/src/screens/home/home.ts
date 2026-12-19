@@ -9,6 +9,7 @@ import { liveCheckLine, START_AGAIN, stopLead } from '../liveCheckWords'
 import { endsWhen, lineWhen, newNamesLabel, newNamesOffer, OPEN_IN_N8N, renamingWords, runWhen, STILL_READS, TURN_IT_BACK_ON } from '../workflows/workflow'
 import type { PanelItem } from '../../ui/sidePanel'
 import { TEST_AGAIN } from '../run/testAgain'
+import { toolOfCapability, type Tool } from './tool'
 
 /** Where Settings holds a connection: the AI model has its own tab, and every other connection is under Systems. */
 export const connectionPath = (id: string): string => (id === 'model' ? '/settings?tab=model' : '/settings?tab=systems')
@@ -159,6 +160,8 @@ export interface Suggestion {
   readonly ask: PlannerAnswerIn
   /** Answered on the page from the watchlist, with no model, instead of going to the Planner. */
   readonly local?: 'behind'
+  /** The tool the chip is about, when the platform names one, so the chip can wear its mark. */
+  readonly tool?: Tool
 }
 
 /** The sketch’s three chips for someone who isn’t an Operator. Each is an intent, so none asks the model. */
@@ -171,7 +174,7 @@ export const APPROVER_SUGGESTIONS: readonly Suggestion[] = [
 /** The sketch’s three once software is on the watchlist. None asks the model: two are intents the platform answers, and the middle one is read from the watchlist itself. */
 const WATCHED_CHIPS: readonly Suggestion[] = [
   { label: 'What needs me?', ask: { intent: 'needs_me' } },
-  { label: 'Which software is behind?', ask: { text: 'Which software has a newer version?' }, local: 'behind' },
+  { label: 'Which software is behind?', ask: { text: 'Which software has a newer version?' }, local: 'behind', tool: 'list' },
   { label: 'What can you do?', ask: { intent: 'abilities' } },
 ]
 
@@ -180,12 +183,20 @@ const WATCHED_CHIPS: readonly Suggestion[] = [
  * watched, they are the platform’s own examples, where “What can you do?” is an intent. Until the watchlist has loaded there are
  * none, so the set never flips.
  */
+/** The chip's tool, only when every capability the example needs belongs to the same tool. */
+function toolFor(needs: readonly string[]): { tool: Tool } | Record<string, never> {
+  const tools = new Set(needs.map((id) => toolOfCapability(id)))
+  const [only] = tools
+  return tools.size === 1 && only ? { tool: only } : {}
+}
+
 export function suggestionsOf(watched: number | undefined, capabilities: CapabilitiesView | undefined): readonly Suggestion[] {
   if (watched === undefined) return []
   if (watched > 0) return WATCHED_CHIPS
   return (capabilities?.examples ?? []).map((example) => ({
     label: example.text,
     ask: example.kind === 'learn' ? { intent: 'abilities' } : { text: example.text },
+    ...toolFor(example.needs),
   }))
 }
 

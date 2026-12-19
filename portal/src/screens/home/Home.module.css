@@ -610,6 +610,151 @@
   gap: var(--space-3);
 }
 
+.blockTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.viewAll {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  color: var(--action);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semi);
+  text-decoration: none;
+}
+
+.viewAll:hover {
+  text-decoration: underline;
+}
+
+/* Filter tabs: one pale track, the shown tab raised on white. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  width: max-content;
+  max-width: 100%;
+  padding: 2px;
+  border-radius: var(--r-md);
+  background: var(--sunk);
+}
+
+.tab {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semi);
+  cursor: pointer;
+}
+
+.tab[aria-pressed='true'] {
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  color: var(--action-hover);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tab:not([aria-pressed='true']):hover {
+    color: var(--ink);
+  }
+}
+
+.emptyTab {
+  padding-block: var(--space-3);
+}
+
+/* Home's rows (Direction B): plain white rows, a small tinted icon tile, a bold title, a grey second line and a chevron. */
+.listed .needRows,
+.recentList {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.listed .need,
+.recentRow {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  text-decoration: none;
+}
+
+.listed .need:active,
+.recentRow:active {
+  transform: none;
+}
+
+.listed [data-tone='err'] > .need {
+  border-color: var(--stop-edge);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .listed .need:hover,
+  .recentRow:hover {
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-1);
+  }
+}
+
+.markTile {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-sm);
+  background: var(--wait-bg);
+  color: var(--wait-text);
+}
+
+.markTile[data-mark='stop'] {
+  background: var(--stop-bg);
+  color: var(--stop-text);
+}
+
+.markTile[data-mark='info'] {
+  background: var(--run-bg);
+  color: var(--run-text);
+}
+
+.markTile[data-mark='plain'] {
+  background: var(--sunk);
+  color: var(--text-2);
+}
+
+.needTitle {
+  display: block;
+  font-weight: var(--fw-bold);
+}
+
+.needSub {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.listed .dismissible {
+  --words-at: calc(var(--space-3) + 40px + var(--space-3));
+}
+
 .blockHead {
   font-size: var(--fs-head);
   font-weight: var(--fw-semi);
@@ -617,10 +762,16 @@
 }
 
 .blockCount {
+  display: inline-block;
   margin-inline-start: var(--space-1);
-  color: var(--text-2);
-  font-weight: var(--fw-regular);
+  padding: 1px var(--space-2);
+  border-radius: var(--r-sm);
+  background: var(--rail-hot);
+  color: var(--rail-hot-text);
+  font-size: var(--fs-tiny);
+  font-weight: var(--fw-bold);
   font-variant-numeric: tabular-nums;
+  vertical-align: 2px;
 }
 
 .nothing {

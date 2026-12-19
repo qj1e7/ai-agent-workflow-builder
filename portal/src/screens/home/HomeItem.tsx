@@ -1,4 +1,4 @@
-import { useId, useState, type AnimationEvent, type CSSProperties } from 'react'
+import { useId, useState, type AnimationEvent, type CSSProperties, type ReactNode } from 'react'
 import { Link } from '../../ui/Link'
 import { useChatNavigate } from '../../ui/fromChat'
 import { useErrorWords } from '../../api/context'
@@ -13,7 +13,7 @@ import type { DraftItem, LiveCheckItem, Me, WaitingItem } from '../../api/types'
 import { AgentFace } from '../../ui/AgentFace'
 import { Button, ButtonLink } from '../../ui/Button'
 import { cx } from '../../ui/cx'
-import { IconAlert, IconChevronRight, IconExternal, IconInfo, IconShield, IconX, type Icon } from '../../ui/icons'
+import { IconAlert, IconChevronRight, IconClock, IconExternal, IconInfo, IconMessage, IconShield, IconX, type Icon } from '../../ui/icons'
 import { OpenButton, OpenLink } from '../../ui/OpenItem'
 import { useAfterPanelAction, useShownInPanel } from '../../ui/sidePanel'
 import { useRunPlace } from '../run/place'
@@ -27,6 +27,7 @@ import { movedPress, movedStep, viewerOf } from '../workflows/workflow'
 import { draftPath } from './card'
 import { useNote } from './ChatProvider'
 import { actionsOf, CONNECT_ABOVE, draftWords, isModelNeed, lineOf, movedStepOf, NO_MODEL_TITLE, openPathOf, panelItemOf, retriedFirstWords, retryProblem, waitingWords, wordsOf, type Action, type Need, type Tone } from './home'
+import { markToneOf } from './needTabs'
 import styles from './Home.module.css'
 
 const TONE_ICON: Record<Tone, Icon> = { wait: IconShield, tool: IconShield, bad: IconAlert, info: IconInfo, off: IconX }
@@ -304,17 +305,41 @@ function PutAway({ of, describedBy }: { of: PutAwayOf; describedBy: string }) {
  * whole row opens the item, beside the chat when the chat drew it and as its page anywhere else. A request nobody answered also has its
  * next step, and a change another Admin made what changed, with Put away in both looks, because nothing else takes the row off the list.
  */
-export function NeedRow({ need, now, tile = false, state }: { need: Need; now: Date; tile?: boolean; /** Passed to the link, so the page it opens knows where it was opened from. */ state?: unknown }) {
+/** The icon on a plain row's tile: a shield for a yes, a message for a question or reply, a clock for a request that ended, and a cross or alert for what broke. */
+function plainIcon(need: Need, tone: 'err' | 'wait'): ReactNode {
+  switch (need.kind) {
+    case 'approval':
+    case 'deploy':
+    case 'confirmation':
+      return <IconShield size={18} />
+    case 'question':
+    case 'reply':
+      return <IconMessage size={18} />
+    case 'unanswered':
+      return <IconClock size={18} />
+    case 'news':
+      return <IconInfo size={18} />
+    default:
+      return tone === 'err' ? <IconX size={18} /> : <IconAlert size={18} />
+  }
+}
+
+export function NeedRow({ need, now, tile = false, plain = false, state }: { need: Need; now: Date; tile?: boolean; /** Home's look (Direction B): a white row, a small tinted icon tile, a bold title and a grey second line. */ plain?: boolean; /** Passed to the link, so the page it opens knows where it was opened from. */ state?: unknown }) {
   const { tone, subject, rest } = lineOf(need, now)
   const wordsId = useId()
   const item = panelItemOf(need)
   const to = openPathOf(need)
   const away = putAwayOf(need)
   // A turned-off workflow's tile says the next step the platform gives, so the person reads what to do without opening it.
-  const next = tile && need.kind === 'fix' ? wordsOf(need, now).why : null
+  const rich = tile || plain
+  const next = rich && need.kind === 'fix' ? wordsOf(need, now).why : null
   const words = (
     <>
-      {tile ? (
+      {plain ? (
+        <span className={styles['markTile']} data-mark={markToneOf(need, tone)} aria-hidden="true">
+          {plainIcon(need, tone)}
+        </span>
+      ) : tile ? (
         <span className={styles['mark']} aria-hidden="true">
           {tone === 'err' ? <IconX size={18} /> : <IconAlert size={18} />}
         </span>
@@ -323,7 +348,15 @@ export function NeedRow({ need, now, tile = false, state }: { need: Need; now: D
       )}
       <span className={styles['needText']}>
         <span id={wordsId}>
-          <b>{subject}</b> {rest}
+          {plain ? (
+            <>
+              <b className={styles['needTitle']}>{subject}</b> <span className={styles['needSub']}>{rest}</span>
+            </>
+          ) : (
+            <>
+              <b>{subject}</b> {rest}
+            </>
+          )}
         </span>
         {next ? (
           <span className={styles['needNext']}>
@@ -331,7 +364,7 @@ export function NeedRow({ need, now, tile = false, state }: { need: Need; now: D
             <MovedStep need={need} />
           </span>
         ) : null}
-        {tile && need.kind === 'live_check' ? <LiveCheckNext item={need.item} /> : null}
+        {rich && need.kind === 'live_check' ? <LiveCheckNext item={need.item} /> : null}
         {away ? <span className={styles['needNext']}>{wordsOf(need, now).note}</span> : null}
       </span>
       <IconChevronRight size={16} aria-hidden="true" />
