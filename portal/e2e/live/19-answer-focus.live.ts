@@ -9,7 +9,8 @@ const NO_PARTS = { parts: [], trace_id: null }
 const WORKFLOW = 'uc_focus'
 const WEEKDAYS_8 = { day: 'weekdays', at: '08:00' }
 const MONDAY_8 = { day: 'monday', at: '08:00' }
-const workflowAt = (version: number, schedule: typeof WEEKDAYS_8) => ({ use_case_id: WORKFLOW, name: 'Morning check', state: 'live', version, schedule: { ...schedule, time_zone: 'Asia/Singapore' }, next_run_at: null })
+// The platform's words for a workflow that runs: state on, and no run yet, so the rail can list it under Recent workflows.
+const workflowAt = (version: number, schedule: typeof WEEKDAYS_8) => ({ use_case_id: WORKFLOW, name: 'Morning check', state: 'on', version, schedule: { ...schedule, time_zone: 'Asia/Singapore' }, next_run_at: null, last_run: null, created_at: '2026-11-02T00:00:00Z' })
 
 const EDIT = { ...NO_PARTS, answer: 'edit', use_case_id: WORKFLOW, name: 'Morning check', watchlist: false, missing: null, software: null, choices: [], before: WEEKDAYS_8, after: MONDAY_8, hour: null, cant: null, holds_save: false, leaves_out_days: false }
 const OPENS_WATCHLIST = { ...EDIT, watchlist: true, after: null, cant: 'only_schedule' }

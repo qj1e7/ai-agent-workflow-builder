@@ -261,6 +261,8 @@ test('Approvals counts the same on its rail item and its Waiting for you list, a
   const context = await devContext(browser, 'bob')
   const page = await context.newPage()
   await page.goto('/')
+  // Alice's run waits for Bob, so the rail's Approvals count shows once Home's list has loaded. Read the counts only then.
+  await expect(rail(page).getByRole('link', { name: /^Approvals/ })).toHaveAttribute('aria-label', /(?:thing waits|things wait) for you$/)
   const onHome = await railCount(page, 'Home')
   const waiting = async () => Number(/, (\d+) (?:thing waits|things wait) for you$/.exec((await rail(page).getByRole('link', { name: /^Approvals/ }).getAttribute('aria-label')) ?? '')?.[1] ?? 0)
   const asked = await waiting()

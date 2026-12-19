@@ -153,7 +153,7 @@
   flex-wrap: wrap;
   align-content: space-between;
   min-height: 132px;
-  padding: var(--space-4) var(--space-4) var(--space-3) var(--space-5);
+  padding: 4px;
   border-radius: 18px;
   box-shadow: var(--shadow-2);
 }
@@ -165,12 +165,12 @@
 }
 
 .composer.fresh .send {
-  margin-inline-start: auto;
+  margin: 0 calc(var(--space-4) - 4px) calc(var(--space-3) - 4px) auto;
 }
 
-/* The hero's box is a little taller than its line, so its focus ring sits within 8 px of the text, where a keyboard walk's shot of it catches it. */
+/* The box's inner space is the text's own padding, so the text fills the box and its focus ring sits within 8 px of it, where a keyboard walk's shot of it catches it. */
 .composer.fresh textarea {
-  padding-block: 0;
+  padding: calc(var(--space-4) - 4px) calc(var(--space-4) - 4px) 0 calc(var(--space-5) - 4px);
   font-size: var(--fs-head);
 }
 

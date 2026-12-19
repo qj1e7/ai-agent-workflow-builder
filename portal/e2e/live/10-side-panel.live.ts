@@ -304,7 +304,7 @@ test('APPR-panel: Alice declines in the side panel, focus goes to its heading, t
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/')
   await openRequest(page, runId)
-  await expect(panel(page), 'exactly what will be written, from the request').toContainText(/approve 1 change[\s\S]*Where[\s\S]*Summary/)
+  await expect(panel(page), 'exactly what will be written, from the request').toContainText(/What will be written[\s\S]*Where[\s\S]*Summary[\s\S]*approve 1 change/)
   await expect(heading(page), 'focus is on the heading once the request has loaded').toBeFocused()
   await expect(panel(page), 'and the AI’s words in a box of their own').toContainText('AI summary, to help you read')
   await expectAccessible(page, path.join(OUT, 'axe'), 'side-panel-approval-1280')

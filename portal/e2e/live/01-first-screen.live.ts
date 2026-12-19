@@ -257,6 +257,9 @@ for (const [size, options] of [
     await expect(page.getByRole('menu', { name: 'You' })).toBeVisible()
     await settled(page)
     await expectAccessible(page, path.join(OUT, 'axe'), `home-person-menu-${size}`)
+    // The person menu covers the rail above the person in a narrow window, so it closes before Teams is pressed, as a person would close it.
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu', { name: 'You' })).toBeHidden()
     await page.getByRole('button', { name: /^Teams, practice copy/ }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await settled(page)

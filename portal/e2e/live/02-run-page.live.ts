@@ -338,6 +338,8 @@ test('the waiting gate pulses while the page is in view and pauses while the tab
   const page = await context.newPage()
   await page.goto(`/runs/${runId}`)
   await expect(page.locator('li[data-state="wait"]')).toBeVisible()
+  // The diagram sits under the status and the decision (ADR 0081), so it may start below the fold, where its loops rest.
+  await page.locator('li[data-state="wait"]').scrollIntoViewIfNeeded()
   await expect.poll(() => ringState(page), { message: 'the ring around the gate that waits runs' }).toEqual(['running'])
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
@@ -983,7 +985,7 @@ test.describe('what a run didn’t check', () => {
         await expect(newest(page)).toHaveAttribute('data-answer', 'true')
         await newest(page).locator(`[data-opens="approval:${run.runId}"]`).click()
         const panel = sidePanel(page)
-        await expect(panel, 'what the run wants to do, then the whole ticket one click away').toContainText(/approve 1 change[\s\S]*Where[\s\S]*Summary/)
+        await expect(panel, 'what the run wants to do, then the whole ticket one click away').toContainText(/What will be written[\s\S]*Where[\s\S]*Summary[\s\S]*approve 1 change/)
         await expect(unchecked(panel), 'nothing was left unchecked, so the card has no row for it').toHaveCount(0)
         await noSidewaysScroll(page)
         if (width === 1280) await expectAccessible(page, path.join(OUT, 'axe'), `r14-not-checked-panel-${kind}-1280`)
