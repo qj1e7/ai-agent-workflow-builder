@@ -1,25 +1,35 @@
-/* The sketch's dark rail: 92 px wide and as tall as the window, its three items on top and its foot at the bottom. */
+/* Direction B's light rail (ADR 0081): a column with labels, with icons only, or a drawer in a narrow window. Its width is set on the shell. */
 .rail {
   position: sticky;
   top: 0;
   z-index: var(--z-nav);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-5);
   height: 100dvh;
-  padding: 18px var(--space-2) var(--space-4);
+  padding: 0 13px 15px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
   background: var(--rail-bg);
   color: var(--rail-text);
 }
 
-/* The AI mark, on the logo's NCS blue. */
 .logo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 66px;
+  padding-inline: var(--space-2);
+}
+
+/* The AI mark, on the logo's NCS blue. */
+.mark {
   display: grid;
   flex: none;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  margin: 0 auto 18px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
   background: var(--brand-ink);
   color: var(--on-ink);
@@ -27,27 +37,34 @@
   font-weight: var(--fw-bold);
 }
 
+.name {
+  color: var(--ink);
+  font-size: var(--fs-head);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+
 .items {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  gap: var(--space-1);
 }
 
 .item {
   position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-3);
   width: 100%;
-  padding: 10px 2px 9px;
+  min-height: 44px;
+  padding: 9px var(--space-3);
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--rail-text);
-  font-size: var(--fs-small);
+  font-size: var(--fs-body);
   font-weight: var(--fw-semi);
   line-height: 1.2;
+  text-align: left;
   text-decoration: none;
   transition:
     background-color var(--dur-press) ease,
@@ -66,7 +83,8 @@
 }
 
 .item:focus-visible {
-  outline-color: var(--focus-on-rail);
+  outline: 3px solid var(--focus-on-rail);
+  outline-offset: -1px;
 }
 
 .item[aria-current='page'] {
@@ -74,26 +92,13 @@
   color: var(--rail-active-text);
 }
 
-.item[aria-current='page']::before {
-  content: '';
-  position: absolute;
-  top: 12px;
-  bottom: 12px;
-  inset-inline-start: calc(-1 * var(--space-2));
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--rail-active-text);
-}
-
-/* A quiet total. Home's turns red while anything needs the person, and Teams' is amber while an approval waits there. */
+/* A quiet total. Home's turns red while anything needs the person, and Approvals' and Teams' are amber while a yes waits. */
 .count {
-  position: absolute;
-  top: var(--space-1);
-  inset-inline-end: 10px;
+  margin-inline-start: auto;
   min-width: 21px;
   height: 21px;
-  padding: 0 6px;
-  border-radius: 11px;
+  padding: 0 7px;
+  border-radius: 7px;
   background: var(--rail-count);
   color: var(--rail-count-text);
   font-size: var(--fs-tiny);
@@ -113,18 +118,11 @@
 }
 
 .foot {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
+  display: grid;
+  gap: var(--space-1);
   margin-top: auto;
-}
-
-/* A short window scrolls the rail, so its foot stays in reach. */
-@media (min-width: 861px) and (max-height: 40rem) {
-  .rail {
-    overflow-y: auto;
-  }
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -134,107 +132,82 @@
   }
 }
 
-/* At 860 px and narrower the rail is a bar across the top: the mark and the three items on the left, the foot on the right. */
-@media (max-width: 860px) {
-  .rail {
-    flex-flow: row wrap;
-    align-items: center;
-    height: auto;
-    padding: var(--space-2) 10px;
-    padding-left: max(10px, env(safe-area-inset-left, 0px));
-    padding-right: max(10px, env(safe-area-inset-right, 0px));
-  }
+/* Icons only: each label is read out and shown as a title, and a count sits on the icon's corner. */
+.rail[data-rail='icons'] {
+  padding-inline: var(--space-2);
+}
 
-  .logo {
-    width: 34px;
-    height: 34px;
-    margin: 0 6px 0 0;
-  }
+.rail[data-rail='icons'] .logo {
+  justify-content: center;
+  padding-inline: 0;
+}
 
-  .items {
-    flex-flow: row wrap;
-  }
+.rail[data-rail='icons'] .name,
+.rail[data-rail='icons'] .label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
-  .item {
-    flex-direction: row;
-    gap: 6px;
-    width: auto;
-    min-height: 36px;
-    padding: 7px 10px;
-  }
+.rail[data-rail='icons'] .item {
+  justify-content: center;
+  padding-inline: 0;
+}
 
-  .item > svg {
-    width: 18px;
-    height: 18px;
-  }
+.rail[data-rail='icons'] .count {
+  position: absolute;
+  top: 2px;
+  inset-inline-end: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  font-size: var(--fs-tiny);
+  line-height: 18px;
+}
 
-  /* The sketch drops the marker in the bar. It moves under the item instead, so the current page is never shown by colour alone. */
-  .item[aria-current='page']::before {
-    inset: auto 10px 0;
-    width: auto;
-    height: 3px;
-    border-radius: 3px 3px 0 0;
-  }
+/* In a narrow window the rail is a modal drawer. The nav fills it, so a press on the dialog itself is a press outside the menu. */
+.drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(300px, 86vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--rail-bg);
+  box-shadow: var(--shadow-3);
+  overflow: visible;
+}
 
-  .count {
-    position: static;
-  }
+.drawer::backdrop {
+  background: var(--scrim);
+}
 
-  .foot {
-    flex-direction: row;
-    margin: 0 0 0 auto;
+.drawer[open] {
+  animation: drawer-in var(--dur-panel) var(--ease-drawer);
+}
+
+@keyframes drawer-in {
+  from {
+    translate: -24px 0;
+    opacity: 0;
   }
 }
 
-/* Narrower still, the foot keeps its icons and the person, and each label is read out but not shown. */
-@media (max-width: 720px) {
-  .foot .label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
+.drawer .rail {
+  position: static;
+  width: 100%;
+  border-right: 0;
 }
 
-/* On a phone the bar keeps one row: the mark shrinks and the items tighten, so the icons, the counts and the foot all fit, whatever the counts are. */
-@media (max-width: 480px) {
+/* A short window scrolls the rail, so its foot stays in reach. */
+@media (max-height: 40rem) {
   .rail {
-    flex-wrap: nowrap;
-    gap: 2px;
-    padding-inline: max(6px, env(safe-area-inset-left, 0px));
-  }
-
-  .logo {
-    width: 28px;
-    height: 28px;
-    margin: 0 2px 0 0;
-    border-radius: 8px;
-    font-size: var(--fs-small);
-  }
-
-  .items {
-    flex-wrap: nowrap;
-    gap: 0;
-  }
-
-  .item {
-    gap: 4px;
-    padding: 7px 8px;
-  }
-
-  .foot {
-    gap: 0;
-  }
-
-  /* Home and Workflows keep their icons and their counts, and say their names to a screen reader and on hover, as the foot does. */
-  .items .label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    overflow-y: auto;
   }
 }

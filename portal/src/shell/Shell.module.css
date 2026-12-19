@@ -16,18 +16,42 @@
   top: var(--space-3);
 }
 
-/* The sketch's frame: the 92 px dark rail beside the page, with no top bar. */
+/* Direction B's frame (ADR 0081): the rail beside a column that holds the slim header and the page. The rail is 221 px with its labels,
+   242 px in a wide window, and 72 px with icons only. In a narrow window it is a drawer, and the column fills the window. */
 .shell {
+  --rail-width: 221px;
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
   align-items: start;
-  /* The rail's column stays navy below the sticky rail, however long the page. */
-  background: linear-gradient(to right, var(--rail-bg) 92px, var(--bg-app) 92px);
+  min-height: 100dvh;
+  background: var(--bg-app);
+}
+
+@media (min-width: 1500px) {
+  .shell {
+    --rail-width: 242px;
+  }
+}
+
+.shell[data-rail='icons'] {
+  --rail-width: 72px;
+}
+
+.shell[data-rail='drawer'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.maincol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100dvh;
 }
 
 .sheet {
+  flex: 1;
   min-width: 0;
-  min-height: 100dvh;
+  min-height: 0;
   background: var(--bg-app);
 }
 
@@ -37,26 +61,6 @@
   padding-block: var(--space-6) 150px;
   padding-left: max(var(--space-4), env(safe-area-inset-left, 0px));
   padding-right: max(var(--space-4), env(safe-area-inset-right, 0px));
-}
-
-/* At 860 px and narrower the rail is a bar on top, and the page fills the rest of the window, however many rows the bar takes. */
-@media (max-width: 860px) {
-  .shell {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    min-height: 100dvh;
-    background: var(--bg-app);
-  }
-
-  .shell > nav {
-    flex: none;
-  }
-
-  .sheet {
-    flex: 1;
-    min-height: 0;
-  }
 }
 
 /* Home's hero stretches to the sheet, which is as tall as the window, so it never adds a scroll; the page only scrolls when its
@@ -89,6 +93,11 @@
   align-items: stretch;
 }
 
+:global(#root):has([data-chat]) .maincol {
+  min-height: 0;
+  height: 100%;
+}
+
 :global(#root):has([data-chat]) .sheet {
   display: flex;
   flex-direction: column;
@@ -105,10 +114,4 @@
   max-width: none;
   margin: 0;
   padding: 0;
-}
-
-@media (max-width: 860px) {
-  :global(#root):has([data-chat]) .shell {
-    min-height: 0;
-  }
 }

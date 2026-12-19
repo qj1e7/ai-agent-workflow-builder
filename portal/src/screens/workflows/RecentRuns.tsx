@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { Link } from 'react-router'
 import type { RunView } from '../../api/types'
 import { Button } from '../../ui/Button'
+import { FROM_LIST } from '../../ui/fromList'
 import { stageWords } from '../run/words'
 import { RunPill } from './Status'
 import { runAt, runWhen, stageOfRun } from './workflow'
@@ -39,7 +40,7 @@ export function RecentRuns({ runs, now, nameOf, firstRun }: RecentRunsProps) {
             const stage = stageOfRun(run)
             return (
               <li key={run.run_id} data-run-id={run.run_id} data-state={run.state}>
-                <Link to={`/runs/${run.run_id}`} className={styles['runLink']}>
+                <Link to={`/runs/${run.run_id}`} state={FROM_LIST} className={styles['runLink']}>
                   <span className={styles['main']}>
                     <b>{runWhen(runAt(run), now)}</b>
                     <span className={styles['sub']}>{stageWords(stage, nameOf)}</span>

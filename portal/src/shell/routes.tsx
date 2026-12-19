@@ -3,15 +3,19 @@ import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from
 import { HomePage } from '../screens/home/HomePage'
 import { SettingsPage } from '../screens/settings/SettingsPage'
 import type { Icon } from '../ui/icons'
+import { ActivityPage } from '../screens/activity/ActivityPage'
+import { ApprovalsPage } from '../screens/approvals/ApprovalsPage'
 import { WorkflowRoute } from '../screens/workflows/WorkflowPage'
 import { WorkflowsPage } from '../screens/workflows/WorkflowsPage'
 import { useWatchlist } from '../api/queries'
+import type { FromPage } from '../ui/fromList'
 import { WATCHLIST_PATH } from '../screens/software/software'
 import { WhatItCanDoPage } from '../screens/agents/WhatItCanDoPage'
 import { WHAT_IT_CAN_DO_PATH, whatItCanDoPath } from '../screens/agents/agents'
 import { JIRA_PATH } from '../screens/jira/tickets'
-import { HomeIcon, SettingsIcon, TicketIcon, WorkflowsIcon } from './icons'
+import { ActivityIcon, ApprovalsIcon, HomeIcon, SettingsIcon, TicketIcon, WorkflowsIcon } from './icons'
 import { NotFoundPage } from './NotFoundPage'
+import { PRODUCT } from './product'
 import { PageHead } from './PageHead'
 import { greeting, today } from './today'
 
@@ -32,7 +36,7 @@ export interface PageEntry {
   readonly inRail: boolean
 }
 
-export const PAGE_IDS = ['home', 'workflows', 'jira', 'settings'] as const
+export const PAGE_IDS = ['home', 'workflows', 'activity', 'approvals', 'jira', 'settings'] as const
 export type PageId = (typeof PAGE_IDS)[number]
 
 export const PAGES: Readonly<Record<PageId, PageEntry>> = {
@@ -49,6 +53,22 @@ export const PAGES: Readonly<Record<PageId, PageEntry>> = {
     railLabel: 'Workflows',
     icon: WorkflowsIcon,
     heading: 'Workflows',
+    lead: '',
+    inRail: true,
+  },
+  activity: {
+    path: '/activity',
+    railLabel: 'Activity',
+    icon: ActivityIcon,
+    heading: 'Activity',
+    lead: 'The runs of every workflow, newest first.',
+    inRail: true,
+  },
+  approvals: {
+    path: '/approvals',
+    railLabel: 'Approvals',
+    icon: ApprovalsIcon,
+    heading: 'Approvals',
     lead: '',
     inRail: true,
   },
@@ -93,30 +113,73 @@ export const RAIL_PAGE_IDS: readonly PageId[] = PAGE_IDS.filter((id) => PAGES[id
 
 const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`)
 
-/** The rail item marked current: Home only at Home, Workflows on the addresses under it, and on a run or approval page, whichever workflow it is. */
-export function railCurrent(pathname: string): PageId | null {
+/** The rail pages that have pages under them, each address prefix with the rail page it belongs to. The first prefix a path is under wins. */
+const SECTIONS: readonly (readonly [prefix: string, page: FromPage])[] = [
+  [PAGES.workflows.path, 'workflows'],
+  [PAGES.activity.path, 'activity'],
+  ['/runs', 'activity'],
+  [PAGES.approvals.path, 'approvals'],
+  ['/deploy-approvals', 'approvals'],
+]
+
+/**
+ * The rail item marked current: Home only at Home, and on a page under Workflows, Activity or Approvals that rail page. A run page
+ * belongs to Activity and an approval page to Approvals, unless it was opened from another rail page, which then wins: a run opened
+ * from a workflow's page marks Workflows.
+ */
+export function railCurrent(pathname: string, from: FromPage | null = null): PageId | null {
   if (pathname === PAGES.home.path) return 'home'
-  if (under(pathname, PAGES.workflows.path)) return 'workflows'
-  if (under(pathname, '/runs') || under(pathname, '/approvals') || under(pathname, '/deploy-approvals')) return 'workflows'
-  return null
+  const section = SECTIONS.find(([prefix]) => under(pathname, prefix))
+  return section ? (from ?? section[1]) : null
 }
 
-/** What the rail counts: Needs you, on Home's item and nowhere else (ADR 0066, point 5). */
+/** The rail page a page leads one level up to: the one marked current, for a page under it. None for the rail page itself, and for every page outside the three. */
+export function upFrom(pathname: string, from: FromPage | null = null): FromPage | null {
+  const current = railCurrent(pathname, from)
+  if (current !== 'workflows' && current !== 'activity' && current !== 'approvals') return null
+  return pathname === PAGES[current].path ? null : current
+}
+
+/** What the header calls an address under a rail page, by what it is. */
+const TITLES: readonly (readonly [prefix: string, title: string])[] = [
+  [PAGES.workflows.path, 'Workflow'],
+  ['/runs', 'Run'],
+  [PAGES.approvals.path, 'Approval'],
+  ['/deploy-approvals', 'Approval'],
+  ['/setup-approvals', 'Approval'],
+  [WHAT_IT_CAN_DO_PATH, 'What it can do'],
+]
+
+/** What the header names the page: a rail page by its label, and any other by what it is. */
+export function headerTitle(pathname: string): string {
+  const pages = PAGE_IDS.map((id) => PAGES[id])
+  const own = pages.find((page) => page.path === pathname) ?? TITLES.flatMap(([prefix, title]) => (under(pathname, prefix) ? [{ railLabel: title }] : []))[0] ?? pages.find((page) => page.path !== PAGES.home.path && under(pathname, page.path))
+  return own?.railLabel ?? PRODUCT
+}
+
+/** What the rail counts: Needs you on Home's item and what the person may decide on Approvals' (ADR 0081). */
 export interface RailCounts {
   /** Needs you's count, from `needsTotal`, the same as Home's Needs you. */
   readonly needs?: number | undefined
+  /** What the person may decide, from `approvalsTotal`, the same as Approvals' Waiting for you. */
+  readonly approvals?: number | undefined
 }
 
-/** Home's count is the Needs you count. None shows for nothing, or before the number has loaded, and no other item has one. */
+const COUNTED: Partial<Record<PageId, keyof RailCounts>> = { home: 'needs', approvals: 'approvals' }
+
+/** Home's count is the Needs you count and Approvals' is what waits for the person. None shows for nothing, or before the number has loaded, and no other item has one. */
 export function railCountFor(id: PageId, counts: RailCounts): number | null {
-  const count = id === 'home' ? counts.needs : undefined
+  const which = COUNTED[id]
+  const count = which === undefined ? undefined : counts[which]
   return count !== undefined && count > 0 ? count : null
 }
 
-/** The item's name with its count: "Home, 2 things need you". */
+/** The item's name with its count: "Home, 2 things need you", "Approvals, 1 thing waits for you". */
 export function railNameFor(id: PageId, count: number | null): string | undefined {
-  if (count === null || id !== 'home') return undefined
-  return `${PAGES[id].railLabel}, ${count === 1 ? '1 thing needs' : `${String(count)} things need`} you`
+  if (count === null) return undefined
+  if (id === 'home') return `${PAGES[id].railLabel}, ${count === 1 ? '1 thing needs' : `${String(count)} things need`} you`
+  if (id === 'approvals') return `${PAGES[id].railLabel}, ${count === 1 ? '1 thing waits' : `${String(count)} things wait`} for you`
+  return undefined
 }
 
 export function wordsOf(words: Words, context: PageContext): string {
@@ -199,6 +262,8 @@ export function AppRoutes({ context }: { context: PageContext }) {
         path={PAGES.workflows.path}
         element={<WorkflowsPage heading={wordsOf(PAGES.workflows.heading, context)} now={context.now} />}
       />
+      <Route path={PAGES.activity.path} element={<ActivityPage heading={wordsOf(PAGES.activity.heading, context)} lead={wordsOf(PAGES.activity.lead, context)} now={context.now} />} />
+      <Route path={PAGES.approvals.path} element={<ApprovalsPage heading={wordsOf(PAGES.approvals.heading, context)} lead={wordsOf(PAGES.approvals.lead, context)} now={context.now} />} />
       <Route path={WHAT_IT_CAN_DO_PATH} element={<WhatItCanDoPage now={context.now} />} />
       <Route path={`${PAGES.workflows.path}/:useCaseId`} element={<WorkflowRoute now={context.now} />} />
       <Route path={`${PAGES.workflows.path}/:useCaseId/explain`} element={<OldExplainAddress />} />

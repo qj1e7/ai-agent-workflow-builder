@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Button, ButtonLink } from '../../ui/Button'
+import { FROM_LIST } from '../../ui/fromList'
 import { IconAlert, IconCheck, IconInfo, IconLock, IconPause, IconPlay, type Icon } from '../../ui/icons'
 import { SAVE_AGAIN, UNDO } from './n8nChange'
 import { DEPLOY_AGAIN, OPEN_THE_APPROVAL } from '../drafted/drafted'
@@ -71,7 +72,7 @@ function BannerButton({ action, resuming, onResume, onRepublish, republishing, o
       )
     case 'decide':
       return (
-        <ButtonLink to={`/runs/${action.runId}`} variant={variant}>
+        <ButtonLink to={`/runs/${action.runId}`} state={FROM_LIST} variant={variant}>
           Review and decide
         </ButtonLink>
       )
@@ -89,7 +90,7 @@ function BannerButton({ action, resuming, onResume, onRepublish, republishing, o
       )
     case 'open':
       return (
-        <ButtonLink to={`/runs/${action.runId}`} variant={variant}>
+        <ButtonLink to={`/runs/${action.runId}`} state={FROM_LIST} variant={variant}>
           Open the run
         </ButtonLink>
       )

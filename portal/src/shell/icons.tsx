@@ -50,6 +50,30 @@ export const WorkflowsIcon = drawn(
   </>,
 )
 
+/** Activity on the rail: a pulse line. */
+export const ActivityIcon = drawn('ActivityIcon', <path d="M3 12h4l3-7 4 14 3-7h4" />)
+
+/** Approvals on the rail: a tick in a shield. */
+export const ApprovalsIcon = drawn(
+  'ApprovalsIcon',
+  <>
+    <path d="M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6z" />
+    <path d="M8.8 12l2.4 2.4 4-4.4" />
+  </>,
+)
+
+/** The header's menu button, which opens the rail in a narrow window. */
+export const MenuIcon = drawn('MenuIcon', <path d="M4 7h16M4 12h16M4 17h16" />)
+
+/** The header's button that folds the rail to its icons. */
+export const CollapseIcon = drawn(
+  'CollapseIcon',
+  <>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+    <path d="M9.5 4.5v15" />
+  </>,
+)
+
 /** Settings at the rail's foot: a gear, as in the sketch. */
 export const SettingsIcon = drawn(
   'SettingsIcon',

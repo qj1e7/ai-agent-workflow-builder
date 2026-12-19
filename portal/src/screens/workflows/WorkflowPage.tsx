@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type MouseEvent, type RefObject } from 'react'
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ApiError } from '../../api/client'
 import { useErrorWords } from '../../api/context'
 import { useDeployAgain, useDeployAgainPress, useDraftedList } from '../../api/draftedQueries'
@@ -18,9 +18,8 @@ import { Button, ButtonLink } from '../../ui/Button'
 import { changePath } from '../home/edit'
 import { draftedPath } from '../drafted/drafted'
 import { useFocusAfterReread } from '../../ui/focus'
-import { useFromChat } from '../../ui/fromChat'
-import { openedFromList } from '../../ui/fromList'
-import { IconChevronLeft, IconExternal, IconPause, IconPlay, IconTrash } from '../../ui/icons'
+import { FROM_LIST } from '../../ui/fromList'
+import { IconExternal, IconPause, IconPlay, IconTrash } from '../../ui/icons'
 import { Toast, type ToastMessage } from '../../ui/Toast'
 import { SoftwareRoute } from '../software/SoftwarePage'
 import { bannerRepeatsThePage, leadsThePage, Note, StatusBanner } from './Banner'
@@ -85,24 +84,6 @@ import {
 import { MovedRepositories } from './MovedRepositories'
 import styles from './Workflows.module.css'
 
-function BackToList() {
-  const location = useLocation()
-  const navigate = useNavigate()
-  const fromChat = useFromChat()
-  const goBack = (event: MouseEvent) => {
-    if (!openedFromList(location.state)) return
-    event.preventDefault()
-    void navigate(-1)
-  }
-  if (fromChat) return null
-  return (
-    <Link to="/workflows" className={styles['back']} onClick={goBack}>
-      <IconChevronLeft size={16} />
-      Workflows
-    </Link>
-  )
-}
-
 interface DeleteDialogProps {
   readonly name: string
   /** Null until the runs have loaded, when the dialog says nothing about them. */
@@ -166,7 +147,7 @@ function useRunNow(useCaseId: string, refused: (error: unknown) => void) {
   const [key, setKey] = useState(newIdempotencyKey)
   const open = (runId: string) => {
     setKey(newIdempotencyKey())
-    void navigate(`/runs/${runId}`)
+    void navigate(`/runs/${runId}`, { state: FROM_LIST })
   }
   const press = () => pressRunNow(latch, start.mutate, { useCaseId, idempotencyKey: key }, { open, refused })
   return { press, pending: start.isPending, error: start.error, reset: start.reset }
@@ -376,7 +357,6 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const openChange = offer?.change?.state === 'open'
   return (
     <>
-      <BackToList />
       <div className={styles['head']}>
         <div className={styles['titleBlock']}>
           <div className={styles['titleLine']}>

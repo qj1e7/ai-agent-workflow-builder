@@ -6,8 +6,9 @@
 .column {
   display: flex;
   flex-direction: column;
+  flex: 1;
   min-width: 0;
-  min-height: 100dvh;
+  min-height: 0;
 }
 
 .column > main {
@@ -58,12 +59,4 @@
 .go:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
-}
-
-/* At 860 px and narrower the rail is a bar on top, and the column takes the rest of the window. */
-@media (max-width: 860px) {
-  .column {
-    flex: 1;
-    min-height: 0;
-  }
 }

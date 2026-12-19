@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { useErrorWords } from '../../api/context'
 import { useDecideDeploy, useDeployApproval } from '../../api/draftedQueries'
 import { useUseCase } from '../../api/queries'
@@ -11,8 +11,6 @@ import { tourMark } from '../../tour/mark'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { cx } from '../../ui/cx'
-import { useFromChat } from '../../ui/fromChat'
-import { IconChevronLeft } from '../../ui/icons'
 import { cutBelow, cutTexts, pressedLate } from '../decision/card'
 import { DecisionCard, Line } from '../decision/DecisionCard'
 import { InFull } from '../decision/InFull'
@@ -28,7 +26,6 @@ import { Compared } from './Compared'
 import { FixEvidence } from './FixEvidence'
 import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
 import styles from './Drafted.module.css'
-import workflowStyles from '../workflows/Workflows.module.css'
 import { runWhen } from '../workflows/times'
 
 const notFound = (error: unknown): boolean => error instanceof ApiError && error.status === 404
@@ -207,16 +204,6 @@ function MoreAboutIt({ view, now }: { view: DeployApprovalView; now: Date }) {
   )
 }
 
-function Back() {
-  if (useFromChat()) return null
-  return (
-    <Link to="/workflows" className={workflowStyles['back']}>
-      <IconChevronLeft size={16} />
-      Workflows
-    </Link>
-  )
-}
-
 /**
  * A deploy's approval page (ADR 0075). It leads with the decision card, whose words are platform-api's, and the practice result, so a
  * failed case is read before the buttons. Then what the card doesn't hold: a change's or a fix's evidence beside it, what differs from
@@ -237,7 +224,6 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
   return (
     <NamesAsText.Provider value>
       <div className={styles['page']}>
-        <Back />
         <div className={cx(styles['layout'], evidence !== null && styles['withEvidence'])}>
           <div className={styles['lead']} {...tourMark('decision')}>
             <DecisionCard card={card} heading="h1" highRisk={view.needs?.level === 'high'} standsRef={stands}>

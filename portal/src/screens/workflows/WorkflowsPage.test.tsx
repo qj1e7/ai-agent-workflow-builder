@@ -605,11 +605,11 @@ describe('a request opened by its link', () => {
     expect(text(html)).not.toMatch(/· Answered/)
   })
 
-  it('replaces the list while it is open, and offers the way back', () => {
+  it('replaces the list while it is open, and leaves the way back to the header', () => {
     const html = open({ request: { id: 'trq_01JD5RP', data: REQUEST } })
     expect(html).not.toContain('aria-label="Workflows"')
     expect(html).not.toContain('aria-label="Needs you"')
-    expect(html).toMatch(/<a[^>]*href="\/workflows"[^>]*>[\s\S]*Workflows<\/a>/)
+    expect(html).not.toMatch(/<a[^>]*href="\/workflows"[^>]*>[\s\S]*Workflows<\/a>/)
   })
 
   it('says plainly when the id is unknown, without a Try again', () => {

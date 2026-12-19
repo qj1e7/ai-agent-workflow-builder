@@ -162,8 +162,7 @@ describe('a workflow page', () => {
   it('shows its name and whether it is on, with no kind line above the name', () => {
     const html = render()
     expect(text(/<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? '')).toBe('LangGraph release check')
-    expect(text(mainOf(html))).toContain('Workflows LangGraph release check')
-    expect(text(mainOf(html))).not.toContain('Workflow LangGraph release check')
+    expect(text(mainOf(html))).not.toContain('Workflows LangGraph release check')
     expect(mainOf(html)).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
   })
 
@@ -540,8 +539,8 @@ describe('a workflow page', () => {
     expect(mainOf(render({ useCase: fix }))).not.toMatch(/_primary_[^>]*>(<svg[\s\S]*?<\/svg>)?Run now/)
   })
 
-  it('goes back to the list', () => {
-    expect(mainOf(render())).toMatch(/<a[^>]*href="\/workflows"[^>]*>[\s\S]*Workflows<\/a>/)
+  it('leaves the way back to the list to the header', () => {
+    expect(mainOf(render())).not.toMatch(/<a[^>]*href="\/workflows"[^>]*>[\s\S]*Workflows<\/a>/)
   })
 
   it('keeps Workflows marked in the menu', () => {

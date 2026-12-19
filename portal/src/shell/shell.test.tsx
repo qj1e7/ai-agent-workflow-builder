@@ -10,9 +10,11 @@ import { ApiError } from '../api/client'
 import { ApiProvider } from '../api/context'
 import { TicketLinksProvider } from '../api/ticketLinks'
 import { createDevSession, SIGNED_IN, type Session } from '../api/session'
-import type { HomeOut, Me, WatchlistView } from '../api/types'
+import type { DraftedItemView, HomeOut, Me, RunView, WatchlistView } from '../api/types'
+import drafted from '../../../contracts/fixtures/builder/drafted.list.json'
+import { fromPage } from '../ui/fromList'
 import { whatItCanDoPath } from '../screens/agents/agents'
-import { needsTotal } from '../screens/home/home'
+import { approvalNeedsOf, approvalsTotal, needsOf, needsTotal } from '../screens/home/home'
 import { focusMovedOutside } from './PersonChip'
 import { TEAMS_TITLE } from './TeamsPanel'
 import { oldAgentsDestination, oldExplainDestination, oldDeployApprovalDestination, PAGES, railCountFor, railCurrent, railNameFor, RAIL_PAGE_IDS, softwareDestination } from './routes'
@@ -44,9 +46,12 @@ interface Setup {
   readonly watchlist?: WatchlistView
   readonly now?: Date
   readonly approvalReady?: boolean
+  readonly state?: unknown
+  readonly runs?: readonly RunView[]
+  readonly drafted?: readonly DraftedItemView[]
 }
 
-function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = null, home, watchlist, now = MORNING, approvalReady = false }: Setup = {}): string {
+function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = null, home, watchlist, now = MORNING, approvalReady = false, state, runs, drafted }: Setup = {}): string {
   const session = oidc ? oidcSession : createDevSession(null)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   const key = ['me', session.cacheScope()]
@@ -57,12 +62,14 @@ function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = nul
     queryClient.setQueryData(['capabilities', session.cacheScope()], { ...capabilities, capabilities: ready })
   }
   if (home) queryClient.setQueryData(['home', session.cacheScope()], home)
+  if (runs) queryClient.setQueryData(['runs', session.cacheScope()], runs)
+  if (drafted) queryClient.setQueryData(['drafted', session.cacheScope(), 'list', null], drafted)
   if (watchlist) queryClient.setQueryData(['watchlist', session.cacheScope()], watchlist)
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={session} platformFetch={fetch} origin={ORIGIN}>
         <TicketLinksProvider config={{ jiraBrowseUrl: browseUrl }}>
-          <MemoryRouter initialEntries={[path]}>
+          <MemoryRouter initialEntries={[{ pathname: path.split('?')[0] ?? path, search: path.includes('?') ? `?${path.split('?')[1] ?? ''}` : '', state }]}>
             <App now={() => now} />
           </MemoryRouter>
         </TicketLinksProvider>
@@ -93,16 +100,16 @@ function railLabels(html: string): string[] {
 const DRAWN_AT_ONCE = RAIL_PAGE_IDS
 
 describe('the rail', () => {
-  it('reads Home and Workflows for an Operator, with no Watchlist of its own, no top bar and no Agent library', () => {
+  it('reads Home, Workflows, Activity and Approvals for an Operator, with no Watchlist of its own and no Agent library', () => {
     const html = render()
-    expect(railLabels(html)).toEqual(['Home', 'Workflows'])
+    expect(railLabels(html)).toEqual(['Home', 'Workflows', 'Activity', 'Approvals'])
     expect(html).not.toContain('href="/agents"')
-    expect(html).not.toContain('<header')
+    expect(html).toContain('<header')
   })
 
-  it('has the same two items for an Approver who is not an Operator', () => {
+  it('has the same four items for an Approver who is not an Operator', () => {
     const html = render({ me: BOB })
-    expect(railLabels(html)).toEqual(['Home', 'Workflows'])
+    expect(railLabels(html)).toEqual(['Home', 'Workflows', 'Activity', 'Approvals'])
     expect(html).not.toContain('href="/new"')
     expect(html).not.toContain('href="/agents"')
   })
@@ -154,10 +161,10 @@ describe('the rail', () => {
     expect(currentLinks(render({ path: '/workflows/uc_01JB7' }))).toEqual(['/workflows'])
   })
 
-  it('marks Workflows current on a run page and an approval page, whichever workflow the run is', () => {
-    expect(currentLinks(render({ path: '/runs/run_01JB8' }))).toEqual(['/workflows'])
-    expect(currentLinks(render({ path: '/approvals/apr_01JB8' }))).toEqual(['/workflows'])
-    expect(railCurrent('/runs/run_01JB8')).toBe('workflows')
+  it('marks Activity current on a run page and Approvals on an approval page, whichever workflow the run is', () => {
+    expect(currentLinks(render({ path: '/runs/run_01JB8' }))).toEqual(['/activity'])
+    expect(currentLinks(render({ path: '/approvals/apr_01JB8' }))).toEqual(['/approvals'])
+    expect(railCurrent('/runs/run_01JB8')).toBe('activity')
     expect(railCurrent('/workflows')).toBe('workflows')
     expect(railCurrent('/settings')).toBeNull()
   })
@@ -190,9 +197,9 @@ const linkNames = (html: string) => {
 describe('the rail’s counts', () => {
   const needs = needsTotal(ALICE_HOME)
 
-  it('are Home’s Needs you count in its link’s name, and no other link has one (ADR 0066, point 5)', () => {
+  it('are Home’s Needs you count and Approvals’ count in the links’ names, and no other link has one (ADR 0081)', () => {
     const html = render({ home: ALICE_HOME })
-    expect(linkNames(html)).toEqual([`Home, ${String(needs)} things need you`, 'Workflows'])
+    expect(linkNames(html)).toEqual([`Home, ${String(needs)} things need you`, 'Workflows', 'Activity', 'Approvals'])
   })
 
   it('turn Home’s count red while anything needs the person, and leave Workflows without one', () => {
@@ -203,7 +210,7 @@ describe('the rail’s counts', () => {
 
   it('are the same numbers an Approver who is not an Operator reads on their Home', () => {
     const html = render({ me: BOB, home: BOB_HOME })
-    expect(linkNames(html)).toEqual([`Home, ${String(needsTotal(BOB_HOME))} things need you`, 'Workflows'])
+    expect(linkNames(html)).toEqual([`Home, ${String(needsTotal(BOB_HOME))} things need you`, 'Workflows', 'Activity', railNameFor('approvals', approvalsTotal(BOB_HOME)) ?? 'Approvals'])
   })
 
   it('start the link’s name with its visible label, and show the number once', () => {
@@ -213,7 +220,7 @@ describe('the rail’s counts', () => {
   })
 
   it('show nothing for none, or before the numbers have loaded', () => {
-    expect(linkNames(render())).toEqual(['Home', 'Workflows'])
+    expect(linkNames(render())).toEqual(['Home', 'Workflows', 'Activity', 'Approvals'])
   })
 
   it('leave a calm Home with no count and no red mark', () => {
@@ -224,14 +231,32 @@ describe('the rail’s counts', () => {
     expect(linkNames(render({ home: calm }))[0]).toBe('Home')
   })
 
-  it('follow one rule for every item: only Home has a count', () => {
-    expect(railCountFor('home', { needs: 3 })).toBe(3)
+  it('follow one rule for every item: Home has Needs you and Approvals has what waits for the person', () => {
+    expect(railCountFor('home', { needs: 3, approvals: 2 })).toBe(3)
     expect(railCountFor('home', { needs: 0 })).toBeNull()
-    expect(railCountFor('workflows', { needs: 3 })).toBeNull()
-    expect(railCountFor('workflows', {})).toBeNull()
+    expect(railCountFor('approvals', { needs: 3, approvals: 2 })).toBe(2)
+    expect(railCountFor('approvals', { needs: 3, approvals: 0 })).toBeNull()
+    expect(railCountFor('approvals', { needs: 3 })).toBeNull()
+    expect(railCountFor('workflows', { needs: 3, approvals: 2 })).toBeNull()
+    expect(railCountFor('activity', { needs: 3, approvals: 2 })).toBeNull()
     expect(railNameFor('home', 1)).toBe('Home, 1 thing needs you')
+    expect(railNameFor('approvals', 1)).toBe('Approvals, 1 thing waits for you')
+    expect(railNameFor('approvals', 4)).toBe('Approvals, 4 things wait for you')
     expect(railNameFor('workflows', 4)).toBeUndefined()
     expect(railNameFor('home', null)).toBeUndefined()
+  })
+
+  it('draw Approvals’ count in the amber style, and read it from the same list as Needs you', () => {
+    expect(approvalsTotal(ALICE_HOME)).toBe(0)
+    const home = { ...BOB_HOME, deploy_approvals: (bobHome as HomeOut).deploy_approvals }
+    for (const one of [BOB_HOME, home]) {
+      expect(approvalsTotal(one)).toBeGreaterThan(0)
+      const html = railOf(render({ home: one, me: BOB }))
+      expect(/<a\b[^>]*aria-label="Approvals, [^"]*"[\s\S]*?data-tone="wait"[\s\S]*?<\/a>/.test(html)).toBe(true)
+      expect(approvalNeedsOf(one).total).toBe(approvalsTotal(one))
+      expect(approvalNeedsOf(one).shown).toHaveLength(needsOf(one).shown.filter((need) => ['approval', 'deploy', 'confirmation'].includes(need.kind)).length)
+      expect(approvalNeedsOf(one).shown.length).toBe(approvalsTotal(one))
+    }
   })
 })
 
@@ -262,7 +287,7 @@ describe('a run or an approval link', () => {
     const html = render({ path })
     expect(headings(html)).toEqual([])
     expect(text(mainOf(html))).toBe('Loading')
-    expect(currentLinks(html)).toEqual(['/workflows'])
+    expect(currentLinks(html)).toEqual([path.startsWith('/runs') ? '/activity' : '/approvals'])
   })
 })
 
@@ -375,7 +400,7 @@ describe('when the platform is down', () => {
     expect(text(mainOf(html))).toContain('Check your connection, or try again in a moment.')
     expect(mainOf(html)).toMatch(/<button\b[^>]*>Try again<\/button>/)
     expect(railOf(html)).toContain('aria-label="AI Workflow Builder"')
-    expect(railLabels(html)).toEqual(['Home', 'Workflows'])
+    expect(railLabels(html)).toEqual(['Home', 'Workflows', 'Activity', 'Approvals'])
     expect(railOf(html)).not.toContain('Operator')
   })
 
@@ -432,5 +457,100 @@ describe('the approval-off banner', () => {
   it('leaves the page laid out as before while it is hidden, with a column that draws no box', () => {
     expect(render({ me: OFF })).toMatch(/<div class="[^"]*bare[^"]*"><main /)
     expect(render({ me: OFF, approvalReady: true })).toMatch(/<div class="[^"]*column[^"]*"><p /)
+  })
+})
+
+const headerOf = (html: string) => /<header\b[\s\S]*?<\/header>/.exec(html)?.[0] ?? ''
+
+describe('the header', () => {
+  it('names the page, with no link up on a rail page', () => {
+    for (const [path, name] of [['/', 'Home'], ['/workflows', 'Workflows'], ['/activity', 'Activity'], ['/approvals', 'Approvals']] as const) {
+      const header = headerOf(render({ path }))
+      expect(text(header), path).toBe(name)
+      expect(header, path).not.toContain('<a')
+    }
+  })
+
+  it('links a page under a rail page up to it', () => {
+    expect(headerOf(render({ path: '/workflows/uc_1' }))).toMatch(/<a\b[^>]*href="\/workflows"[^>]*>[\s\S]*Workflows<\/a>/)
+    expect(headerOf(render({ path: '/runs/run_1' }))).toMatch(/<a\b[^>]*href="\/activity"[^>]*>[\s\S]*Activity<\/a>/)
+    expect(headerOf(render({ path: '/approvals/apr_1' }))).toMatch(/<a\b[^>]*href="\/approvals"[^>]*>[\s\S]*Approvals<\/a>/)
+    expect(text(headerOf(render({ path: '/runs/run_1' })))).toBe('Activity / Run')
+  })
+
+  it('leads a run opened from a workflow’s page up to Workflows, and marks Workflows current', () => {
+    const html = render({ path: '/runs/run_1', state: fromPage('workflows') })
+    expect(headerOf(html)).toMatch(/href="\/workflows"/)
+    expect(currentLinks(html)).toEqual(['/workflows'])
+  })
+})
+
+const RUNS = [
+  { run_id: 'run_a', state: 'succeeded', started_at: '2026-10-29T01:00:00Z', use_case_name: 'Release check', written: [], outcome: 'nothing_to_write', started_by: ALICE.id, trigger: 'person', test: false },
+  { run_id: 'run_b', state: 'failed', started_at: '2026-10-29T02:00:00Z', use_case_name: 'Access review', what_happened: 'Jira did not answer.', started_by: ALICE.id, trigger: 'person', test: false },
+] as unknown as RunView[]
+
+describe('Activity', () => {
+  it('lists the runs newest first, each a link to its run page marked as opened from Activity', () => {
+    const html = render({ path: '/activity', runs: RUNS })
+    expect(headings(html)).toEqual(['Activity'])
+    const rows = [...mainOf(html).matchAll(/<li data-run-id="([^"]*)"/g)].map((match) => match[1])
+    expect(rows).toEqual(['run_b', 'run_a'])
+    expect(text(mainOf(html))).toContain('Jira did not answer.')
+    expect(mainOf(html)).toContain('href="/runs/run_b"')
+  })
+
+  it('offers All and a filter for each state that occurs, All pressed first', () => {
+    const html = mainOf(render({ path: '/activity', runs: RUNS }))
+    const buttons = [...html.matchAll(/<button\b[^>]*aria-pressed="(true|false)"[^>]*>([^<]*)<\/button>/g)].map((match) => `${match[2] ?? ''}:${match[1] ?? ''}`)
+    expect(buttons).toEqual(['All:true', 'Stopped:false', 'Done:false'])
+  })
+
+  it('keeps one state with ?state=, and presses its filter', () => {
+    const html = mainOf(render({ path: '/activity?state=stopped', runs: RUNS }))
+    expect([...html.matchAll(/<li data-run-id="([^"]*)"/g)].map((match) => match[1])).toEqual(['run_b'])
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Stopped</)
+  })
+
+  it('says so in plain words with no runs, and while it loads', () => {
+    expect(text(mainOf(render({ path: '/activity', runs: [] })))).toContain('No runs yet.')
+    expect(text(mainOf(render({ path: '/activity' })))).toContain('Loading the runs')
+  })
+
+  it('shows 50 runs and a Show more button for the rest', () => {
+    const many = Array.from({ length: 53 }, (_, index) => ({ ...(RUNS[0] as object), run_id: `run_${String(index)}`, started_at: `2026-10-${String(1 + (index % 28)).padStart(2, '0')}T01:00:00Z` })) as unknown as RunView[]
+    const html = mainOf(render({ path: '/activity', runs: many }))
+    expect(html.match(/<li data-run-id=/g)).toHaveLength(50)
+    expect(html).toMatch(/<button\b[^>]*>Show more<\/button>/)
+  })
+})
+
+describe('Approvals', () => {
+  const waitingForBob = render({ path: '/approvals', me: BOB, home: BOB_HOME, drafted: drafted.drafted as DraftedItemView[] })
+
+  it('has Waiting for you with Needs you’s own rows for the decisions, and You asked', () => {
+    const html = mainOf(waitingForBob)
+    expect(headings(waitingForBob)).toEqual(['Approvals'])
+    expect(html).toMatch(/<h2[^>]*>Waiting for you<\/h2>/)
+    expect(html).toMatch(/<h2[^>]*>You asked<\/h2>/)
+    expect(html).not.toContain('Decided')
+    const kinds = [...html.matchAll(/data-home-item="[^"]*" data-kind="([^"]*)"/g)].map((match) => match[1])
+    expect(kinds.length).toBe(approvalsTotal(BOB_HOME))
+    for (const kind of kinds) expect(['approval', 'deploy', 'confirmation']).toContain(kind)
+  })
+
+  it('draws the person’s own runs and drafts that wait for another’s yes under You asked', () => {
+    const html = mainOf(render({ path: '/approvals', home: ALICE_HOME, drafted: drafted.drafted as DraftedItemView[] }))
+    const asked = [...html.matchAll(/data-asked="([^"]*)"/g)].map((match) => match[1])
+    expect(asked).toContain(`run:${ALICE_HOME.waiting_on_others[0]?.run_id ?? ''}`)
+    expect(asked.filter((key) => key?.startsWith('draft:')).length).toBe(drafted.drafted.filter((item) => item.state === 'waiting' && !item.approval_to_decide).length)
+    expect(html).toContain('Waiting for approval')
+  })
+
+  it('says so in plain words when nothing waits for the person or was asked', () => {
+    const calm: HomeOut = { ...ALICE_HOME, approvals: [], approvals_total: 0, confirmations: [], deploy_approvals: [], waiting_on_others: [], waiting_on_others_total: 0 }
+    const html = text(mainOf(render({ path: '/approvals', home: calm, drafted: [] })))
+    expect(html).toContain('Nothing is waiting for your decision.')
+    expect(html).toContain('Nothing you asked is waiting for another Approver.')
   })
 })

@@ -110,6 +110,7 @@
   --space-7: 48px;
   --space-8: 64px;
   --gutter: var(--space-6);
+  --rail-width: 221px; /* the shell sets it per rail mode */
 
   /* Emil Kowalski's curves: a strong ease-out for anything entering or answering a press, ease-in-out for things moving on screen. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
