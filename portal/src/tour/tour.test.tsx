@@ -115,7 +115,7 @@ describe('the step table', () => {
     'workflow-history': () => [page(`/workflows/${WORKFLOW.use_case_id}`), /<details[^>]*data-tour="workflow-history"[^>]*><summary>History/],
     'approval-details': () => [draw(<DeployApproval view={approvalOfBob as DeployApprovalView} />, '/'), /data-details="true"[^>]*><details[^>]*><summary[^>]*>Details/],
     'settings-people': () => [draw(<SettingsTabs />, '/settings'), /aria-label="Settings sections"><button[^>]*>Connections[\s\S]*?<\/button><button[^>]*>People/],
-    'settings-advanced': () => [draw(<SettingsTabs />, '/settings'), /aria-label="Settings sections">(?:<button[^>]*>(?:(?!<button)[\s\S])*<\/button>){2}<button[^>]*>Advanced/],
+    'settings-advanced': () => [draw(<SettingsTabs />, '/settings'), /aria-label="Settings sections">(?:<button[^>]*>(?:(?!<button)[\s\S])*<\/button>){3}<button[^>]*>Advanced/],
   }
 
   it.each(Object.keys(PLACES) as TourPlace[])('points at something the app draws: %s', (place) => {

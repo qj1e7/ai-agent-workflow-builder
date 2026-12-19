@@ -22,7 +22,7 @@ import { approvalControlReady, sendApproval } from '../../api/settingsQueries'
 import type { ApprovalChoice, ApprovalControlView } from '../../api/types'
 import type { Me } from '../../api/types'
 import { APPROVAL_RULES, APPROVAL_RULES_TITLE, ApprovalPanel, askedWords, CHOICES, CONTROL_NAME, stepControl } from './ApprovalTab'
-import { sectionFrom, settingsErrorWords, settingsTabsFor, tabFrom } from './settings'
+import { APPROVAL_NOT_READY_WORDS, sectionFrom, settingsErrorWords, settingsTabsFor, tabFrom } from './settings'
 import { SettingsTabs } from './SettingsTabs'
 
 const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver', 'admin'], on_list: true }
@@ -77,16 +77,16 @@ describe('ADR 0070: no rule says a workflow’s own step asks on each run', () =
 })
 
 describe('the Approval tab while the capability is planned', () => {
-  it('is not on People until the registry says ready, and its address opens People', () => {
+  it('says the choice is not available yet, and draws no control', () => {
     const html = render({ state: 'planned' })
-    expect(html).not.toContain('>Approval<')
-    expect(html).toMatch(/<button type="button" aria-pressed="true">People/)
+    expect(html).toMatch(/<button type="button" aria-pressed="true">Approval/)
+    expect(text(html)).toContain(APPROVAL_NOT_READY_WORDS)
     expect(html).not.toContain(CONTROL_NAME)
   })
 
-  it('is a section of People, and its old address opens People and lands on it', () => {
-    expect(settingsTabsFor().map((tab) => tab.id)).toEqual(['connections', 'people', 'advanced'])
-    expect(tabFrom('approval')).toBe('people')
+  it('is its own tab, with its address, and its old section anchor', () => {
+    expect(settingsTabsFor().map((tab) => tab.id)).toEqual(['connections', 'people', 'approval', 'advanced'])
+    expect(tabFrom('approval')).toBe('approval')
     expect(sectionFrom('approval')).toBe('approval')
     expect(approvalControlReady(registry('planned').capabilities)).toBe(false)
     expect(approvalControlReady(registry('ready').capabilities)).toBe(true)
@@ -95,10 +95,15 @@ describe('the Approval tab while the capability is planned', () => {
 })
 
 describe('the Approval tab once it is ready', () => {
-  it('sits under the people on the People tab and opens from its address', () => {
+  it('opens on its own tab from its address, and People no longer holds it', () => {
     const html = render()
-    expect(html).toMatch(/<button type="button" aria-pressed="true">People.*id="settings-people".*id="settings-approval"/s)
+    expect(html).toMatch(/<button type="button" aria-pressed="true">Approval.*id="settings-approval"/s)
+    expect(html).not.toContain('id="settings-people"')
     expect(html).toMatch(/<h2[^>]*>\s*Approval\s*<\/h2>/)
+    const people = render({ tab: 'people' })
+    expect(people).toContain('id="settings-people"')
+    expect(people).not.toContain('id="settings-approval"')
+    expect(people).not.toContain(CONTROL_NAME)
   })
 
   it('gives an Admin the three choices under one name, with the one in use picked and marked', () => {
@@ -121,6 +126,16 @@ describe('the Approval tab once it is ready', () => {
     expect(radios(html)).toEqual([])
     expect(text(html)).toContain('Off Workflows go live as soon as an Operator deploys them, and nobody else looks first. In use')
     expect(text(html)).not.toContain('Always ask An Approver')
+  })
+
+  it('shows the Approval tab to a non-Admin, read only, with no control and no button but the tabs', () => {
+    for (const me of [CAROL, { id: 'erin', display: 'Erin', roles: ['approver'], on_list: true } satisfies Me]) {
+      const html = render({ me, view: offCarol as ApprovalControlView })
+      expect(html).toMatch(/<button type="button" aria-pressed="true">Approval/)
+      expect(radios(html)).toEqual([])
+      expect(html).not.toMatch(/<form|disabled=""|aria-disabled="true"/)
+      expect(buttonsOf(html).filter((name) => !['Connections', 'People', 'Approval', 'Advanced'].includes(name))).toEqual([])
+    }
   })
 
   it('keeps the rules folded under one line, for an Admin and for anyone else', () => {

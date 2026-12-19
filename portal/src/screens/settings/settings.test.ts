@@ -32,6 +32,7 @@ import {
   needsYou,
   NOT_ACCEPTED_WORDS,
   NOT_SIGNED_IN_WORDS,
+  APPROVAL_TAB_KINDS,
   PEOPLE_TAB_KINDS,
   peopleRefusalWords,
   pendingDecisionFor,
@@ -171,14 +172,22 @@ describe('a waiting role change', () => {
     expect(daveGrant && pendingDecisionFor(gone, daveGrant, BOB, 'Alice')).toEqual({ can: 'not_now_only', words: decideRefusalWords.asker_gone })
   })
 
-  it('marks the People tab only for someone who can decide one, a request for Ask by risk or Off included', () => {
+  it('marks the People tab only for someone who can decide a role change', () => {
     expect(needsYou(FOR_BOB, PEOPLE_TAB_KINDS)).toBe(true)
     expect(needsYou(FOR_ALICE, PEOPLE_TAB_KINDS)).toBe(true)
     expect(needsYou(FOR_ALICE.filter((c) => c.kind === 'approver'), PEOPLE_TAB_KINDS)).toBe(false)
     expect(needsYou([], PEOPLE_TAB_KINDS)).toBe(false)
     const approval = FOR_BOB.map((c) => ({ ...c, kind: 'approval' as const }))
-    expect(needsYou(approval, PEOPLE_TAB_KINDS)).toBe(true)
+    expect(needsYou(approval, PEOPLE_TAB_KINDS)).toBe(false)
     expect(needsYou(FOR_BOB.filter((c) => c.kind === 'model_address'), PEOPLE_TAB_KINDS)).toBe(false)
+  })
+
+  it('marks the Approval tab only for a request for Ask by risk or Off that the viewer can decide', () => {
+    const approval = FOR_BOB.map((c) => ({ ...c, kind: 'approval' as const }))
+    expect(needsYou(approval, APPROVAL_TAB_KINDS)).toBe(true)
+    expect(needsYou(approval.map((c) => ({ ...c, you_can_decide: false })), APPROVAL_TAB_KINDS)).toBe(false)
+    expect(needsYou(FOR_BOB, APPROVAL_TAB_KINDS)).toBe(false)
+    expect(needsYou([], APPROVAL_TAB_KINDS)).toBe(false)
   })
 
   it('keeps a person who waits to become an Approver from n8n access', () => {
@@ -387,21 +396,37 @@ describe('the AI model', () => {
 })
 
 describe('the tabs', () => {
-  it('open on Connections unless the address names another tab, and map each old address to its new tab and section', () => {
-    expect(tabFrom(null)).toBe('connections')
-    expect(tabFrom('connections')).toBe('connections')
-    expect(tabFrom('systems')).toBe('connections')
-    expect(tabFrom('people')).toBe('people')
-    expect(tabFrom('approval')).toBe('people')
-    expect(tabFrom('model')).toBe('advanced')
-    expect(tabFrom('defaults')).toBe('advanced')
-    expect(tabFrom('advanced')).toBe('advanced')
-    expect(tabFrom('nonsense')).toBe('connections')
-    expect([sectionFrom('approval'), sectionFrom('model'), sectionFrom('defaults'), sectionFrom('systems'), sectionFrom(null)]).toEqual(['approval', 'model', 'defaults', null, null])
+  it('list Connections, People, Approval and Advanced, in that order', () => {
+    expect(settingsTabsFor().map((tab) => [tab.id, tab.label])).toEqual([
+      ['connections', 'Connections'],
+      ['people', 'People'],
+      ['approval', 'Approval'],
+      ['advanced', 'Advanced'],
+    ])
+  })
+
+  it.each([
+    [null, 'connections'],
+    ['connections', 'connections'],
+    ['systems', 'connections'],
+    ['people', 'people'],
+    ['approval', 'approval'],
+    ['advanced', 'advanced'],
+    ['model', 'advanced'],
+    ['defaults', 'advanced'],
+    ['how', 'connections'],
+    ['nonsense', 'connections'],
+    ['constructor', 'connections'],
+  ])('map the address %s to the %s tab', (address, tab) => {
+    expect(tabFrom(address)).toBe(tab)
+  })
+
+  it('keep each section anchor an old address names', () => {
+    expect([sectionFrom('approval'), sectionFrom('people'), sectionFrom('model'), sectionFrom('defaults'), sectionFrom('systems'), sectionFrom(null)]).toEqual(['approval', 'people', 'model', 'defaults', null, null])
   })
 
   it('have no How it works tab, so its old address opens Connections here', () => {
     expect(tabFrom('how')).toBe('connections')
-    expect(settingsTabsFor().map((tab) => tab.label)).toEqual(['Connections', 'People', 'Advanced'])
+    expect(settingsTabsFor().map((tab) => tab.label)).toEqual(['Connections', 'People', 'Approval', 'Advanced'])
   })
 })

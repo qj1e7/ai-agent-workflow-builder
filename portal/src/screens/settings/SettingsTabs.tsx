@@ -12,7 +12,7 @@ import { PeopleTab } from './PeopleTab'
 import { systemsNeedYou } from './systems'
 import { SystemsTab } from './SystemsTab'
 import { TeamDefaultsTab } from './TeamDefaultsTab'
-import { modelNeedsYou, needsYou, PEOPLE_TAB_KINDS, sectionFrom, settingsTabsFor, tabFrom, WHAT_IT_CAN_DO_OPERATORS_ONLY, type SettingsTab } from './settings'
+import { APPROVAL_NOT_READY_WORDS, APPROVAL_TAB_KINDS, modelNeedsYou, needsYou, PEOPLE_TAB_KINDS, sectionFrom, settingsTabsFor, tabFrom, WHAT_IT_CAN_DO_OPERATORS_ONLY, type SettingsTab } from './settings'
 import styles from './Settings.module.css'
 
 function useNeedsAttention(): Record<SettingsTab, boolean> {
@@ -23,6 +23,7 @@ function useNeedsAttention(): Record<SettingsTab, boolean> {
   return {
     connections: systemsNeedYou(systems?.added),
     people: needsYou(confirmations, PEOPLE_TAB_KINDS),
+    approval: needsYou(confirmations, APPROVAL_TAB_KINDS),
     advanced: modelNeedsYou(model, me),
   }
 }
@@ -75,11 +76,16 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
           <div id="settings-people">
             <PeopleTab me={me} />
           </div>
+        </div>
+      ) : tab === 'approval' ? (
+        <div className={styles['section']}>
           {approvalReady ? (
             <div id="settings-approval">
               <ApprovalTab myId={me?.id} now={now} />
             </div>
-          ) : null}
+          ) : (
+            <p className="muted">{APPROVAL_NOT_READY_WORDS}</p>
+          )}
         </div>
       ) : (
         <div className={styles['section']}>

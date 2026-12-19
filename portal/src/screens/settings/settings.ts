@@ -18,8 +18,8 @@ import type {
 } from '../../api/types'
 import { inTeamZone } from '../workflows/times'
 
-/** Three tabs (ADR 0066, point 6). */
-export type SettingsTab = 'connections' | 'people' | 'advanced'
+/** Four tabs (ADR 0081, point 6). */
+export type SettingsTab = 'connections' | 'people' | 'approval' | 'advanced'
 /** What each tab holds, top to bottom. An old link's name picks one of these and the page scrolls to it. */
 export type SettingsSection = 'systems' | 'people' | 'approval' | 'model' | 'defaults'
 
@@ -31,6 +31,7 @@ interface SettingsTabEntry {
 const SETTINGS_TAB_LIST: readonly SettingsTabEntry[] = [
   { id: 'connections', label: 'Connections' },
   { id: 'people', label: 'People' },
+  { id: 'approval', label: 'Approval' },
   { id: 'advanced', label: 'Advanced' },
 ]
 
@@ -38,14 +39,23 @@ export function settingsTabsFor(): readonly SettingsTabEntry[] {
   return SETTINGS_TAB_LIST
 }
 
+const TAB_OF_ADDRESS: Readonly<Record<string, SettingsTab>> = {
+  connections: 'connections',
+  systems: 'connections',
+  people: 'people',
+  approval: 'approval',
+  advanced: 'advanced',
+  model: 'advanced',
+  defaults: 'advanced',
+}
+
 /**
- * Each old tab's address still works: systems and connections open Connections, people and approval open People, and model and
- * defaults open Advanced. The old How it works address is What it can do now, which SettingsTabs leads an Operator to.
+ * Each address opens one tab, and an old one still works: systems opens Connections, and model and defaults open Advanced.
+ * Approval has its own tab now (ADR 0081, point 6). The old How it works address is What it can do now, which SettingsTabs
+ * leads an Operator to. Any other address opens Connections.
  */
 export function tabFrom(param: string | null): SettingsTab {
-  if (param === 'people' || param === 'approval') return 'people'
-  if (param === 'advanced' || param === 'model' || param === 'defaults') return 'advanced'
-  return 'connections'
+  return (param !== null && Object.hasOwn(TAB_OF_ADDRESS, param) ? TAB_OF_ADDRESS[param] : undefined) ?? 'connections'
 }
 
 /** The section an old address names, so the page lands on it. */
@@ -54,6 +64,7 @@ export function sectionFrom(param: string | null): SettingsSection | null {
 }
 
 export const WHAT_IT_CAN_DO_OPERATORS_ONLY = 'What it can do is for Operators, so this shows Connections.'
+export const APPROVAL_NOT_READY_WORDS = 'Choosing how approval works is not available on this platform yet.'
 export const ONLY_ADMINS_WORDS = 'Only Admins change settings.'
 export const NOT_SIGNED_IN_WORDS = 'Hasn’t signed in yet'
 export const NO_KEY_IN_HISTORY_WORDS = 'The history never holds a key, only its last 2 characters.'
@@ -280,8 +291,11 @@ export function needsYou(confirmations: readonly ConfirmationOut[] | undefined, 
   return (confirmations ?? []).some((c) => kinds.includes(c.kind) && c.you_can_decide)
 }
 
-/** What a second Admin confirms on the People tab: a role change, and a move to Ask by risk or Off, as the approval control sits there too. */
-export const PEOPLE_TAB_KINDS: readonly ConfirmationOut['kind'][] = ['approver', 'admin', 'operator', 'approval']
+/** What a second Admin confirms on the People tab: a role change. */
+export const PEOPLE_TAB_KINDS: readonly ConfirmationOut['kind'][] = ['approver', 'admin', 'operator']
+
+/** What a second Admin confirms on the Approval tab: a move to Ask by risk or Off. */
+export const APPROVAL_TAB_KINDS: readonly ConfirmationOut['kind'][] = ['approval']
 
 export function modelNeedsYou(view: ModelSettingsView | undefined, me: Me | undefined): boolean {
   if (!view?.available) return false

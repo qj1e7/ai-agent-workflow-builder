@@ -121,7 +121,7 @@ export const STEPS: readonly TourStep[] = [
     id: 'people',
     roles: ['admin'],
     label: 'See who can do what',
-    looks: [{ place: 'settings-people', say: 'Press People. It lists everyone and their roles, and how approval works.' }, SETTINGS],
+    looks: [{ place: 'settings-people', say: 'Press People. It lists everyone and their roles.' }, SETTINGS],
     why: 'Looking changes nothing.',
     done: 'press',
   },
