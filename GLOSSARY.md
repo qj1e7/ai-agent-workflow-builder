@@ -536,7 +536,7 @@ _Avoid_: Flags (retired)
 ### Watching
 
 **Live activity view**:
-The animated view of a run that shows agents talking, hand-offs, and where something failed.
+A run's page, which shows its steps as a list that fills in live: the agent at each step, the hand-offs between agents, and where the run stopped (ADR 0081, point 10). It was an animated stage with a Replay button until 19 Dec 2026.
 
 **Run line**:
 The row of a run's steps, in plain words, whose links show where the run is: which step is at work, which waits for approval, where it stopped, and which steps are done.

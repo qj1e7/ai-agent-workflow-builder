@@ -399,7 +399,7 @@ test('the side panel draws the same run line, small and without faces, at work, 
   const samePage = async (state: string) => {
     await runPage.goto(`/runs/${runId}`)
     await expect.poll(() => runLinks(runPage), { message: `the run page draws the panel's links ${state}` }).toEqual(await runLinks(panel))
-    await expect(runPage.getByRole('list', { name: 'Steps of this run' }).locator('[data-face]').first(), 'the run page has the faces').toBeVisible()
+    await expect(runPage.getByRole('list', { name: 'Steps of this run' }).locator('li[data-agent]').first(), 'the run page names the agents at its steps').toBeVisible()
   }
   try {
     await page.goto('/')

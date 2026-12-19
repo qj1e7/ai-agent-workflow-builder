@@ -270,8 +270,8 @@ function offending(pattern: RegExp, allowed: RegExp): string[] {
 describe('every stylesheet', () => {
   it('sets text only in the type tokens sizes and weights', () => {
     expect(offending(/font-size:\s*([^;]+);/g, /^(var\(--fs-(display|hero|hero-wide|pane-title|pane-title-narrow|title|h2|lead|head|h3|body|small|fine|tiny|pill|count|eyebrow|node|input|check)\)|inherit)$/)).toEqual([])
-    expect(offending(/font-weight:\s*([^;]+);/g, /^(var\(--fw-(regular|text|medium|nav|button|semi|pill|on|bold|label|key|field|form|term|note|hero|chip|logo|fact|node|summary|step)\)|inherit)$/)).toEqual([])
-    expect(offending(/font:\s*([^;]+);/g, /^(inherit|var\(--fw-(regular|text|medium|nav|button|semi|pill|on|bold|label|key|field|form|term|note|hero|chip|logo|fact|node|summary|step)\) var\(--fs-(display|hero|hero-wide|pane-title|pane-title-narrow|title|h2|lead|head|h3|body|small|fine|tiny|pill|count|eyebrow|node|input|check)\) var\(--font\))$/)).toEqual([])
+    expect(offending(/font-weight:\s*([^;]+);/g, /^(var\(--fw-(regular|text|medium|nav|button|semi|pill|on|bold|label|key|field|form|term|note|hero|chip|logo|hand|fact|node|summary|step)\)|inherit)$/)).toEqual([])
+    expect(offending(/font:\s*([^;]+);/g, /^(inherit|var\(--fw-(regular|text|medium|nav|button|semi|pill|on|bold|label|key|field|form|term|note|hero|chip|logo|hand|fact|node|summary|step)\) var\(--fs-(display|hero|hero-wide|pane-title|pane-title-narrow|title|h2|lead|head|h3|body|small|fine|tiny|pill|count|eyebrow|node|input|check)\) var\(--font\))$/)).toEqual([])
   })
 
   it('names the sizes and weights the sketch uses', () => {

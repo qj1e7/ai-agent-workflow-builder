@@ -1,7 +1,8 @@
 import type { RunView } from '../../api/types'
 import { statusOf, workingLine } from './happened'
 import type { StatusWords } from './StatusBox'
-import { cardTime, stageWords, type NameOf, type StageFacts } from './words'
+import { failureText } from './support'
+import { cardTime, stageWords, withCurrentNames, type NameOf, type StageFacts } from './words'
 
 /** The grey line under the page's title: "version 1 · started by Alice · Tue 3 Nov, 10:14". A run has no run number here, so none is said. */
 export function startedLine(run: Pick<RunView, 'use_case_version' | 'started_at' | 'test'>, trigger: 'person' | 'schedule', startedBy: string | null, nameOf: NameOf, now: Date): string {
@@ -59,4 +60,14 @@ export function askedLine(workflow: string, run: Pick<RunView, 'use_case_version
 /** A finished run that read puts the main sentence of what it found in the box, in place of the line the box would say. */
 export function withFound(words: StatusWords, found: string | null): StatusWords {
   return found === null || found === '' ? words : { ...words, line: found }
+}
+
+/**
+ * A stop's status box says what happened in the AI troubleshooter's own sentence as its heading, and the platform's note on the stop under
+ * it. The events carry neither, so until the troubleshooter answers the box keeps the pill's word.
+ */
+export function stoppedWords(base: StatusWords, happened: string | undefined, message: string): StatusWords {
+  if (happened === undefined || happened.trim() === '') return base
+  const note = failureText(message)
+  return { ...base, heading: withCurrentNames(happened.trim()), line: note === withCurrentNames(happened.trim()) ? '' : note }
 }

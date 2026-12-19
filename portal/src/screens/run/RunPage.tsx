@@ -27,11 +27,10 @@ import { Outcome, StopAnswers, StopNext } from './Outcome'
 import { useQuestions } from './questions'
 import { RunDecision } from './RunDecision'
 import { LiveCheckStop, opensN8nFor } from './LiveCheckStop'
-import { RunStage } from './RunStage'
-import { approvalStatusWords, askedLine, startedLine, statusWordsOf, withFound } from './runHead'
+import { RunSteps } from './RunSteps'
+import { approvalStatusWords, askedLine, startedLine, statusWordsOf, stoppedWords, withFound } from './runHead'
 import { StatusBox } from './StatusBox'
 import { RunBody } from './RunBody'
-import { stoppedAt } from './stage'
 import { TroubleCard } from './TroubleCard'
 import { WhatChanged } from './WhatChanged'
 import { RunPill } from './RunPill'
@@ -171,7 +170,7 @@ interface RunViewProps {
 function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const { shown, loadedUpTo } = live
   const story = useRunStory(run, live)
-  const { me, nameOf, approval, facts, stations, arrivedLive } = story
+  const { me, nameOf, approval, facts, stations } = story
   const fromChat = useFromChat()
   const [lands] = useState(() => landingOf(shown.phase.state, fromApproval))
   const logList = useRef<HTMLOListElement>(null)
@@ -244,9 +243,6 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const safeId = `${run.run_id}-safe`
   const troubleFace = troubleFaceOf(facts.state, shown.fix, now)
   const requested = story.approvalId !== null && holdsARequest(shown.phase.state)
-  /** A stop puts the AI troubleshooter's card under the stage, in the stage's column, as the sketch does. Without a drawn stage it stays in the side column. */
-  const at = stoppedAt(stations)
-  const stoppedBelow = failure !== null && at !== null
   const checked = failure?.reason === 'LiveCheck' ? shown.liveCheck : null
   /** A test run compares with nothing: only live runs say whether the workflow works. */
   const sinceItWorked = run.test ? null : <WhatChanged runId={run.run_id} attempt={shown.chat.filter((item) => item.kind === 'retried').length} />
@@ -256,14 +252,14 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const leadWords = found ?? ran?.lead ?? null
   const leadInBox = ran !== null && !requested && leadWords !== null
   const base = leadInBox ? withFound(statusWordsOf(facts, nameOf), leadWords) : statusWordsOf(facts, nameOf)
-  const words = fromApproval ? approvalStatusWords(base, mayDecide, (approval?.steps.length ?? 1) > 1) : base
+  const stopWords = failure !== null && checked === null ? stoppedWords(base, advice?.answers.what_happened, failure.message) : base
+  const words = fromApproval ? approvalStatusWords(base, mayDecide, (approval?.steps.length ?? 1) > 1) : stopWords
   const box = (
     <StatusBox {...words}>
       <RunMore runId={run.run_id} useCaseId={run.use_case_id} retry={retryInMore} n8n={n8nAccess && !(checked !== null && opensN8nFor(checked, useCase?.live_check ?? null, mayOpenN8n))} />
     </StatusBox>
   )
-  /** A stop under a drawn stage has its box on top, and its card, with the one place the person acts, under the stage where its notch points. */
-  const head = stoppedBelow ? undefined : box
+  const head = box
   const main = failure && checked ? (
     <DecisionArea label="Why it stopped" head={head}>
       <RunPlaceContext.Provider value={place}>
@@ -274,8 +270,8 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
     </DecisionArea>
   ) : failure ? (
     <DecisionArea label="Why it stopped" head={head}>
-      <TroubleCard face={troubleFace} at={at}>
-        <StopAnswers failure={failure} {...story.stopped} safeId={safeId} named />
+      <TroubleCard face={troubleFace}>
+        <StopAnswers failure={failure} {...story.stopped} safeId={safeId} named happenedInBox={advice !== undefined} />
         <RunPlaceContext.Provider value={place}>
           <div className={styles['stopActions']}>
             <StopNext runId={run.run_id} useCaseId={run.use_case_id} failure={failure} {...story.stopped} quiet={fixLeading} safeId={safeId} />
@@ -340,10 +336,9 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
         </p>
       </div>
       <RunBody
-        top={stoppedBelow ? box : main}
-        stage={<RunStage stations={stations} arrivedLive={arrivedLive} phase={shown.phase.state} plannerTookPart={plannerTookPart(shown)} />}
-        below={stoppedBelow ? main : null}
-        rest={<History rows={rows} messages={messages} loadedUpTo={loadedUpTo} open={open} onToggle={detail.choose} listRef={logList} />}
+        top={main}
+        steps={<RunSteps stations={stations} model={shown} nameOf={nameOf} phase={shown.phase.state} plannerTookPart={plannerTookPart(shown)} found={found} />}
+        rest={<History title="Details and history" rows={rows} messages={messages} loadedUpTo={loadedUpTo} open={open} onToggle={detail.choose} listRef={logList} />}
       />
       <div className="visually-hidden" aria-live="polite">
         {announce ?? ''}

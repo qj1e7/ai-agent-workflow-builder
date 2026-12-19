@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { emptyModel, foldWire, stationsOf, type PlanBlock } from './runModel'
 import { RunLine } from './RunLine'
-import { RunStage } from './RunStage'
+import { RunSteps } from './RunSteps'
 
 const SAID = 'Nobody was asked. 12 records, and it asks above 20.'
 const PLAN: PlanBlock[] = [
@@ -41,13 +41,12 @@ describe('a step nobody was asked at (ADR 0070, section 5)', () => {
     expect([...html.matchAll(/data-link="(\w+)"/g)].map((match) => match[1])).toEqual(['solid', 'solid', 'solid'])
   })
 
-  it('draws it on the stage grey, dashed and tagged Not asked, with solid lines each side, and says it to a screen reader', () => {
+  it('draws it in the Steps list muted, tagged Not asked, and says it to a screen reader', () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
-        <RunStage stations={stations} arrivedLive={null} phase="succeeded" stopNote={null} />
+        <RunSteps stations={stations} model={model} nameOf={(id) => id} phase="succeeded" plannerTookPart={false} />
       </MemoryRouter>,
     )
-    expect([...html.matchAll(/data-link="(\w+)"/g)].map((match) => match[1])).toEqual(['solid', 'solid', 'solid'])
     expect(text(html)).toContain('Not asked')
     expect(html).toContain('class="visually-hidden">Not asked: ')
     expect(html).not.toContain('Skipped: ')

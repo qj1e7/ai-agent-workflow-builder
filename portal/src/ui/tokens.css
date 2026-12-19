@@ -94,6 +94,11 @@
   --wire: #7a91b2; /* the arrow between two steps */
   --node-needed-edge: #ddb053; /* a step card that still needs an answer */
   --node-needed-bg: #fffdf7;
+  --node-fail-bg: #fffafa; /* the run page's Steps list: a step that stopped, a step not run, a hand-off chip, a card's soft shadow */
+  --node-idle-bg: #f9fafc;
+  --chip-bg: #eef3fb;
+  --chip-ink: #2a4a86;
+  --shadow-step: 0 2px 5px #1c355408;
   --node-needed-ink: #87500a;
   --canvas-dot: #c9d6e7; /* the dots of the Steps canvas */
   --tile-size: 38px;
@@ -204,6 +209,7 @@
   --fw-node: 650; /* a step box's name on the Steps canvas */
   --fs-node: 0.96875rem; /* a step box's name: 15.5 px */
   --fw-button: 570; /* a button */
+  --fw-hand: 650; /* the agents' names in a hand-off */
   --fw-semi: 575; /* a tab, a summary, a table head */
   --fw-pill: 620; /* a pill */
   --fw-on: 660; /* the pressed tab and the current rail item */

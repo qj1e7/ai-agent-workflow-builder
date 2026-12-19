@@ -110,7 +110,7 @@
 }
 
 .history {
-  border-top: 1px solid var(--rule);
+  min-width: 0;
 }
 
 /* list-item keeps the open or closed triangle every other disclosure on the page draws. */
@@ -118,8 +118,9 @@
   display: list-item;
   min-height: 44px;
   padding: 11px 2px;
-  color: var(--muted);
-  font-weight: var(--fw-bold);
+  color: var(--action);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-summary);
   cursor: pointer;
 }
 
@@ -181,13 +182,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   align-items: start;
-  min-width: 0;
-}
-
-.stageCol {
-  display: grid;
-  gap: var(--space-5);
-  align-content: start;
   min-width: 0;
 }
 

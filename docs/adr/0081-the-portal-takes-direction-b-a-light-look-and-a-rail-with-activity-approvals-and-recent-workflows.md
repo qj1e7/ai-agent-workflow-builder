@@ -53,6 +53,8 @@ The team lead then made four choices, asked one at a time:
 
 9. **The design target.** `docs/design/direction-b/prototype.html` is the design target for the look, the rail, the header, Activity, Approvals, the Settings tabs and the workspace's layout. The chat-first sketch stays the target for flows and words the prototype doesn't show. `AGENTS.md` says so.
 
+10. **A run's page shows its steps as the prototype's Steps list.** One card for each step, with its state, what it did, the agent at it and a state pill, and between two agents' cards a hand-off that names who passed the work to whom. The list fills in live as the run's events arrive, so it still shows which agent did each step, the hand-offs, and where the run stopped. It replaces the animated stage, the Planner above circles with arrows, and its Replay button (ADR 0052's stage). The status box says what happened in its heading, and the AI troubleshooter's card sits right under it. The team lead chose this on 19 Dec 2026.
+
 ## Considered options
 
 - **Home and Workflows only, with Approvals as a filter on Needs you.** This was the prototype's first version. Rejected by the team lead. Finding a failed run meant knowing its workflow first, and an Approver had to open Home and pick a filter every time.

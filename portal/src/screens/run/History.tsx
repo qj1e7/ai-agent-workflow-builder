@@ -14,13 +14,15 @@ interface HistoryProps {
   /** The run line, the live picture of the steps, drawn above the list. */
   readonly line?: ReactNode
   readonly listRef?: Ref<HTMLOListElement> | undefined
+  /** The summary's words. The run page calls it Details and history, as Direction B does. */
+  readonly title?: string
 }
 
 /**
  * "Run history (3 updates)", open while the agents work, and folded once the run needs the person or is over, a stopped run included.
  * The agents' own words stay one more click away, for support, so the AI's report is never read as the check or repeated as a step.
  */
-export function History({ rows, messages, loadedUpTo, open, onToggle, line, listRef }: HistoryProps) {
+export function History({ rows, messages, loadedUpTo, open, onToggle, line, listRef, title = 'Run history' }: HistoryProps) {
   const [said, setSaid] = useState(false)
   const listId = useId()
   // Nothing to list: no heading with a count of 0, which the picture of the steps above it would contradict.
@@ -34,7 +36,7 @@ export function History({ rows, messages, loadedUpTo, open, onToggle, line, list
             onToggle(!open)
           }}
         >
-          Run history{rows.length > 0 ? ` (${count(rows.length, 'update')})` : ''}
+          {title}{rows.length > 0 ? ` (${count(rows.length, 'update')})` : ''}
         </summary>
         <div className={styles['historyBody']}>
           {line}

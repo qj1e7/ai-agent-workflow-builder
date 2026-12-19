@@ -99,7 +99,7 @@ export async function expectReadOnly(page: Page, what: string): Promise<void> {
 }
 
 /** "Run history (3 updates)", the run's history, folded once the run needs the person or is over. */
-const HISTORY = /Run history \(\d+ updates?\)/
+const HISTORY = /(?:Run|Details and) history \(\d+ updates?\)/
 
 /** Opens Run history when it is folded, so its steps, its run line and its agent messages can be read. Shut or open, it leaves it open. */
 export async function showHistory(scope: Page | Locator): Promise<void> {
