@@ -8,7 +8,7 @@ import { escapeIsFree } from '../../ui/escape'
 import { IconChevronLeft } from '../../ui/icons'
 import { backTitle, InSidePanel, isWide, wrapTabIn, type PanelHead, type PanelItem } from '../../ui/sidePanel'
 import { cx } from '../../ui/cx'
-import { DraftPane } from '../drafted/DraftPane'
+import { DraftHeadPill, DraftPane } from '../drafted/DraftPane'
 import { draftedTitle } from '../drafted/drafted'
 import { SoftwarePanel } from '../software/SoftwarePanel'
 import { softwareInWorkflow } from '../software/software'
@@ -126,9 +126,12 @@ export function SidePanel({ item, back = null, now, narrow, onClose, onBack, onO
   return (
     <div ref={panel} id={PANEL_ID} className={cx(styles['panel'], isWide(item) && styles['wide'])} data-panel={item.kind} data-wide={isWide(item) || undefined} role={narrow ? 'dialog' : 'complementary'} aria-modal={narrow || undefined} aria-labelledby={PANEL_HEADING}>
       <div className={styles['bar']}>
-        <h2 ref={heading} id={PANEL_HEADING} tabIndex={-1}>
-          {head.title}
-        </h2>
+        <div className={styles['titleRow']}>
+          <h2 ref={heading} id={PANEL_HEADING} tabIndex={-1}>
+            {head.title}
+          </h2>
+          {item.kind === 'draft' ? <DraftHeadPill id={item.id} /> : null}
+        </div>
         <div className={styles['btns']}>
           <span className={styles['lefts']}>
             {back && onBack ? (

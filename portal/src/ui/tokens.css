@@ -92,6 +92,9 @@
   --node-work-ring: #dae6ff;
   --node-fail-edge: #db8983; /* the step a run stopped at */
   --wire: #7a91b2; /* the arrow between two steps */
+  --node-needed-edge: #ddb053; /* a step card that still needs an answer */
+  --node-needed-bg: #fffdf7;
+  --node-needed-ink: #87500a;
   --canvas-dot: #c9d6e7; /* the dots of the Steps canvas */
   --tile-size: 38px;
   --tile-radius: 11px;
@@ -196,6 +199,8 @@
   --fw-nav: 530; /* a rail item */
   --fw-fact: 550; /* the label of a fact row */
   --fw-summary: 590; /* a disclosure's summary, such as Safety check */
+  --step-w: 474px; /* the column of step cards */
+  --fw-step: 460; /* a step card's words */
   --fw-node: 650; /* a step box's name on the Steps canvas */
   --fs-node: 0.96875rem; /* a step box's name: 15.5 px */
   --fw-button: 570; /* a button */

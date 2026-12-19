@@ -32,6 +32,14 @@
   border-bottom: 1px solid var(--hair);
 }
 
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
 .bar h2 {
   font-size: var(--fs-head);
   overflow-wrap: anywhere;
@@ -97,9 +105,12 @@
     background: var(--surface);
   }
 
-  .panel[data-panel='draft'] .bar h2 {
+  .panel[data-panel='draft'] .titleRow {
     grid-column: 1;
     grid-row: 1;
+  }
+
+  .panel[data-panel='draft'] .bar h2 {
     font-size: var(--fs-pane-title);
     letter-spacing: var(--ls-title);
     line-height: var(--lh-head);

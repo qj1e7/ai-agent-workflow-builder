@@ -59,7 +59,7 @@ describe('the draft pane', () => {
   it('has the revision, the state pill and four tabs in order, each a button that says whether it is pressed', () => {
     const html = draw(READY)
     const head = /^(.*?)<div[^>]*aria-label="Draft sections"/s.exec(html)?.[1] ?? ''
-    expect(text(head)).toBe('Revision 2 Draft')
+    expect(text(head)).toBe('Revision 2')
     expect([...html.matchAll(/<button type="button"[^>]*aria-pressed="(true|false)">([^<]*)/g)].map((m) => `${m[2]}:${m[1]}`)).toEqual(['Steps:true', 'Overview:false', 'Safety check:false', 'Checks:false'])
   })
 

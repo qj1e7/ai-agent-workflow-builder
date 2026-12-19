@@ -40,7 +40,7 @@ test.describe('Drafted workflow', () => {
     await expect(card.locator('[data-draft-pill]'), 'the drafter works, then it is a Draft').toHaveText('Draft', { timeout: 90_000 })
     const pane = await draftPane(alice)
     await expect(card.getByRole('button', { name: 'Send for approval' }), 'the chat’s card is compact: the button is in the pane’s bar').toHaveCount(0)
-    // The step line leaves the Portal start out. The canvas under it in the Steps tab is n8n's own map, so it keeps every block.
+    // The step cards leave the Portal start out. The n8n map under it, in the closed disclosure, keeps every block.
     await draftTab(pane, 'Steps')
     const stepLine = pane.getByRole('list', { name: 'Steps in order' })
     await expect(stepLine).toBeVisible()

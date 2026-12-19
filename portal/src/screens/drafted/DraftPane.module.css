@@ -47,6 +47,12 @@
 
 @media (max-width: 900px) {
   .top {
+    padding-inline: 18px;
+  }
+}
+
+@media (max-width: 640px) {
+  .top {
     padding-inline: 14px;
   }
 }
@@ -68,8 +74,9 @@
   overscroll-behavior: contain;
 }
 
-/* The Steps tab's canvas sits on Direction B's dots. */
+/* The Steps tab's canvas sits on Direction B's dots, over its pale stage. */
 .views[data-shown='steps'] {
+  background-color: var(--stage);
   background-image: radial-gradient(var(--canvas-dot) 0.85px, transparent 1px);
   background-size: 16px 16px;
 }
@@ -80,6 +87,11 @@
   gap: var(--space-3);
   min-width: 0;
   padding: 23px 20px;
+}
+
+.view[data-view='steps'] {
+  min-height: 100%;
+  align-content: center;
 }
 
 .view[hidden] {
@@ -103,6 +115,10 @@
 }
 
 @media (max-width: 640px) {
+  .view {
+    padding: var(--space-4) var(--space-3);
+  }
+
   .bar {
     padding: 14px 16px;
   }

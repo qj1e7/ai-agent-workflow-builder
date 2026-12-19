@@ -42,7 +42,10 @@ test('on a wide window the draft opens by itself beside a compact card, with fou
   await expect(bar(page).getByRole('button', { name: 'Send for approval', exact: true })).toBeVisible()
   await expect(bar(page).getByRole('button', { name: /^test|check again$/i })).toHaveCount(0)
 
-  await expect(pane(page).getByRole('img', { name: /in n8n/ }), 'the canvas is under Steps').toBeVisible()
+  await expect(pane(page).getByRole('list', { name: 'Steps in order' }), 'the step cards are under Steps').toBeVisible()
+  await expect(pane(page).getByRole('img', { name: /in n8n/ }), 'the n8n map waits in a closed disclosure').toBeHidden()
+  await pane(page).getByText('The blocks in n8n', { exact: true }).click()
+  await expect(pane(page).getByRole('img', { name: /in n8n/ }), 'the n8n map is under Steps once it is opened').toBeVisible()
   await shot(page, 'pane-steps-1440')
   await draftTab(pane(page), 'Overview')
   await expect(pane(page).locator('[data-in-short]')).toBeVisible()

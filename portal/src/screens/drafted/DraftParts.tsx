@@ -1,4 +1,5 @@
 import { Canvas } from '../../ui/Canvas'
+import { StepCards } from './StepCards'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useErrorWords } from '../../api/context'
 import { useChangeDrafted, useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useDeployDrafted, useRefine, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
@@ -462,14 +463,21 @@ export function useDraftWork(view: DraftedWorkflowView): DraftWork {
 export const statusOf = (view: DraftedWorkflowView, work: DraftWork): ReactNode => inN8nWords(view) ?? (work.send.line !== null ? <span role="status">{work.send.line}</span> : undefined)
 
 /** Each piece of a revision, or null when it has nothing to say. The card and the pane both lay these out, in their own order. */
-export function piecesOf(view: DraftedWorkflowView, work: DraftWork): Record<PieceId, ReactNode> {
+export function piecesOf(view: DraftedWorkflowView, work: DraftWork, where: 'card' | 'pane' = 'card'): Record<PieceId, ReactNode> {
   const report = view.report
   const { stations, unjoined } = stepLineOf(view.blocks)
   const sandbox = sandboxLine(view)
   const added = report ? addedWords(report.fixed.length) : null
   return {
-    runLine: stations.length > 0 ? <RunLine stations={stations} unjoined={unjoined} arrivedLive={null} settled={null} small noRun wraps /> : null,
-    canvas: view.blocks.length > 0 ? <Canvas blocks={view.blocks} name={draftedTitle(view)} /> : null,
+    runLine: stations.length === 0 ? null : where === 'pane' ? <StepCards view={view} /> : <RunLine stations={stations} unjoined={unjoined} arrivedLive={null} settled={null} small noRun wraps />,
+    // The real blocks, under the step cards and closed: Direction B's plain disclosure (details summary).
+    canvas:
+      view.blocks.length > 0 ? (
+        <details className={styles['blocks']}>
+          <summary>The blocks in n8n</summary>
+          <Canvas blocks={view.blocks} name={draftedTitle(view)} />
+        </details>
+      ) : null,
     inShort: report ? (
       <p className={styles['said']} data-in-short>
         <Words segments={report.in_short} />

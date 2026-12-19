@@ -13,23 +13,31 @@ import styles from './DraftPane.module.css'
 /** Said under the Checks tab while nothing has been tried and no fix is offered. */
 export const NO_CHECK_YET = 'There is no check result yet.'
 
+/** The state pill beside the title in the panel's head, as Direction B puts it. It reads the draft the pane reads, from the same query. */
+export function DraftHeadPill({ id }: { id: string }) {
+  const view = useDrafted(id).data
+  return view ? <HeadPill view={view} /> : null
+}
+
+function HeadPill({ view }: { view: DraftedWorkflowView }) {
+  const pill = draftedPill(view.state, useLife(view))
+  return pill ? <DraftPill label={pill.label} tone={pill.tone} /> : null
+}
+
 /**
  * The newest revision of a drafted workflow, beside the chat (ADR 0081, point 7): its head, four tabs, and at the foot the status line
  * and the one button. Every tab stays drawn, so what the person typed in the settings is never lost by looking at another tab.
  */
 function Workspace({ view, tab, onTab }: { view: DraftedWorkflowView; tab: DraftTabId; onTab: (tab: DraftTabId) => void }) {
   const work = useDraftWork(view)
-  const life = useLife(view)
-  const pieces = piecesOf(view, work)
+  const pieces = piecesOf(view, work, 'pane')
   const needing = tabsNeedingYou(view, work.ask.edits)
-  const pill = draftedPill(view.state, life)
   const nothingChecked = view.simulation == null && view.refinement == null
   return (
     <div className={styles['pane']}>
       <div className={styles['top']}>
         <div className={styles['head']}>
           <span className={styles['version']}>{revisionWords(view.revision)}</span>
-          {pill ? <DraftPill label={pill.label} tone={pill.tone} /> : null}
         </div>
         <Tabs
           className={cx(styles['tabs'])}
