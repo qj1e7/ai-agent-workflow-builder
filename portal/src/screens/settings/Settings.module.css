@@ -28,6 +28,12 @@
   color: var(--ink);
 }
 
+@media (max-width: 480px) {
+  .tabs {
+    column-gap: 0;
+  }
+}
+
 .dot {
   display: inline-block;
   width: 8px;
