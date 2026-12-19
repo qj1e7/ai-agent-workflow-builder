@@ -162,11 +162,10 @@
   flex: none;
 }
 
+/* A long name wraps to a second line and is never cut off (the team's fit rule), where the sketch ends it in an ellipsis. */
 .recentName {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 @media (hover: hover) and (pointer: fine) {

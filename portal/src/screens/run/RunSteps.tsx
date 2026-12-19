@@ -71,6 +71,8 @@ function Mark({ station }: { station: Station }) {
 
 /** What a step did, in a muted line: what it carries (a timer, tickets, who it was sent to), the stop's own words at the step that stopped, what a Read found, who approved. */
 function lineOf(station: Station, stations: readonly Station[], model: RunModel, nameOf: NameOf, found: string | null): ReactNode {
+  // A step passed with nobody asked says so on its pill, so its line doesn't say it again (principle 7).
+  if (station.under?.kind === 'note' && station.notAsked) return null
   if (station.under) return <UnderStep under={station.under} small={false} />
   const { state } = station
   if (state === 'err' && model.phase.state === 'failed') return failureText(model.phase.message) || null

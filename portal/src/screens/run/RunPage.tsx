@@ -29,6 +29,7 @@ import { RunDecision } from './RunDecision'
 import { LiveCheckStop, opensN8nFor } from './LiveCheckStop'
 import { RunSteps } from './RunSteps'
 import { approvalStatusWords, askedLine, startedLine, statusWordsOf, stoppedWords, withFound } from './runHead'
+import { STOPPED_BEFORE } from '../liveCheckWords'
 import { StatusBox } from './StatusBox'
 import { RunBody } from './RunBody'
 import { TroubleCard } from './TroubleCard'
@@ -252,7 +253,9 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const leadWords = found ?? ran?.lead ?? null
   const leadInBox = ran !== null && !requested && leadWords !== null
   const base = leadInBox ? withFound(statusWordsOf(facts, nameOf), leadWords) : statusWordsOf(facts, nameOf)
-  const stopWords = failure !== null && checked === null ? stoppedWords(base, advice?.answers.what_happened, failure.message) : base
+  // A run the live check stopped is headed as Direction B heads it, and the card under it says why (ADR 0081).
+  const liveStopWords = checked !== null ? { ...base, heading: STOPPED_BEFORE.replace(/\.$/, ''), line: '' } : base
+  const stopWords = failure !== null && checked === null ? stoppedWords(base, advice?.answers.what_happened, failure.message) : liveStopWords
   const words = fromApproval ? approvalStatusWords(base, mayDecide, (approval?.steps.length ?? 1) > 1) : stopWords
   const box = (
     <StatusBox {...words}>

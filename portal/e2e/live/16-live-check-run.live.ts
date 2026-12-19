@@ -54,7 +54,7 @@ test.describe('Live check stops', () => {
     const watch = watchPage(page)
     await page.goto(`/runs/${runId}`)
     const stop = page.getByRole('region', { name: 'Why it stopped' })
-    await expect(stop).toContainText(/^Stopped before anything ran\. Jira project MOCK now needs .+ on new tickets\./)
+    await expect(stop, 'headed as Direction B heads it, then why').toContainText(/^Stopped before anything ran\s*Jira project MOCK now needs .+ on new tickets\./)
     await expect(stop, 'who can fix it follows the lead').toContainText(/A Jira admin can give .+ a default or take it off the create screen\./)
     await expect(stop).toContainText('Nothing was read or changed.')
     await expect(page.locator('li[data-state="err"]').first(), 'the first step says who stopped it').toContainText('Stopped by the live check')

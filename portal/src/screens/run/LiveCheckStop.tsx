@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import type { LiveCheckView } from '../../api/types'
 import { OpenInN8nButton, RetryButton } from '../home/HomeItem'
-import { liveCheckWho, opensInN8n, START_AGAIN, stopLead } from '../liveCheckWords'
+import { liveCheckWho, opensInN8n, START_AGAIN } from '../liveCheckWords'
 import { OPEN_IN_N8N } from './RunMore'
 import type { LiveCheckStop as Stop } from './runModel'
 import styles from './panels.module.css'
@@ -22,7 +22,7 @@ export const opensN8nFor = (stop: Stop, check: LiveCheckView | null, mayOpenN8n:
 }
 
 /**
- * Under the stage when the live check stopped the run before any block ran. Start again is the one button for a refused key and no answer,
+ * Under the status box, which says it stopped before anything ran, when the live check stopped the run before any block ran. It says why. Start again is the one button for a refused key and no answer,
  * since starting again is the fix once the key or the system is back. Where a field is missing it is quiet, since someone must change the
  * workflow or Jira first: a line says who can, and for n8n's own block Open in n8n is the main button. There is no Fix it for me: no block
  * failed. A new run is checked again and needs no new approval.
@@ -35,7 +35,7 @@ export function LiveCheckStop({ runId, useCaseId, stop, check, mayOpenN8n, retry
   const showRetry = retryable && operator
   return (
     <div className={styles['panel']}>
-      <p id={lead}>{stopLead(stop)}</p>
+      <p id={lead}>{stop.words}</p>
       {who ? <p>{who}</p> : null}
       <p>{NOTHING_CHANGED}</p>
       {showRetry || opens ? (
