@@ -164,8 +164,16 @@ The one line at the top of a conversation that names the most urgent item in Nee
 _Avoid_: Banner, alert
 
 **Rail**:
-The dark column on the left of the app, with Home and Workflows at the top, and Teams, Jira, Settings and the signed-in person at its foot. There is no top bar. Home's count is how many things need the person, and it turns red while any do. Workflows shows its total. Workflows opens as a full page, and the chat shows only on Home. In a window 860 px wide or narrower it is a bar across the top (ADR 0043, ADR 0052).
+The light column on the left of the app. Home, Workflows, Activity and Approvals are at the top, then Recent workflows, then Teams, Jira, Settings, Help and tour and the signed-in person at its foot. A slim header above the page names it and links one level up. Home's count is how many things need the person. Approvals' count is how many of those the person may decide. Each item opens a full page, and the chat shows only on Home. At 1150 px and narrower it shows icons only, and at 860 px and narrower it folds behind a menu button in the header (ADR 0043, ADR 0081).
 _Avoid_: Tabs, menu, sidebar
+
+**Activity**:
+The page that lists the runs of every workflow, newest first, with a filter by state. Each row opens that run's live activity view (ADR 0081).
+_Avoid_: Run history, Activity log
+
+**Approvals**:
+The page that lists requests waiting for a decision: those the person may decide, and the person's own still waiting. Each row opens the request's own page (ADR 0081).
+_Avoid_: Inbox, Approval queue
 
 **Side panel**:
 Where something opened from a card in the chat shows, beside the chat, so the conversation stays in view. It shows one thing at a time, as a summary, with More details for the full page. A link inside it, or anything opened from the rail or a page, opens as a full page instead. In a narrow window it covers the window, with Close.
