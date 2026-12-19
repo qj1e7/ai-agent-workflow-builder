@@ -34,13 +34,15 @@
   cursor: progress;
 }
 
+/* The one filled button is the link blue, as Direction B draws it (ADR 0081). */
 .primary {
-  background: var(--ink);
+  background: var(--action);
   color: var(--on-ink);
+  box-shadow: var(--shadow-1);
 }
 
 .primary:hover:not([aria-disabled='true']) {
-  filter: brightness(1.15);
+  background: var(--action-hover);
 }
 
 .secondary {
