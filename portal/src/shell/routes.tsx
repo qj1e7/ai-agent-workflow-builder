@@ -69,7 +69,7 @@ export const PAGES: Readonly<Record<PageId, PageEntry>> = {
     railLabel: 'Approvals',
     icon: ApprovalsIcon,
     heading: 'Approvals',
-    lead: '',
+    lead: 'Requests that wait for a decision.',
     inRail: true,
   },
   jira: {

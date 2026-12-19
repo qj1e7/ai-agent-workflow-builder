@@ -5,7 +5,7 @@ import { useHome, useNeedsPages, useWaitingPages } from '../../api/homeQueries'
 import { useMe } from '../../api/queries'
 import { PageHead } from '../../shell/PageHead'
 import { fromPage } from '../../ui/fromList'
-import { IconChevronRight } from '../../ui/icons'
+import { IconCheck, IconChevronRight, IconSend, IconShield } from '../../ui/icons'
 import { Link } from '../../ui/Link'
 import { Pill } from '../../ui/Pill'
 import { ShowMore } from '../../ui/ShowMore'
@@ -65,12 +65,15 @@ export function ApprovalsPage({ heading, lead, now }: { heading: string; lead: s
       <>
         <Section title={WAITING_FOR_YOU}>
           {needs.shown.length === 0 ? (
-            <p className={styles['empty']}>{NOTHING_WAITING}</p>
+            <p className={styles['quiet']}>
+              <IconCheck size={16} aria-hidden="true" />
+              {NOTHING_WAITING}
+            </p>
           ) : (
             <NeedRows
               needs={needs.shown}
               now={now}
-              tiles
+              plain
               label={WAITING_FOR_YOU}
               state={OPENED_FROM_APPROVALS}
               more={<ShowMore shown={needs.shown.length} total={needs.total} pager={needsPager} keys={drawnKeys(needs.shown)} rowAttr="data-home-item" />}
@@ -82,10 +85,13 @@ export function ApprovalsPage({ heading, lead, now }: { heading: string; lead: s
             <p className={styles['empty']}>{NOTHING_ASKED}</p>
           ) : (
             <>
-              <ul className={styles['list']} aria-label={YOU_ASKED}>
+              <ul className={styles['cards']} aria-label={YOU_ASKED}>
                 {asked.map((row) => (
                   <li key={row.key} data-asked={row.key}>
                     <Link to={row.to} state={OPENED_FROM_APPROVALS} className={styles['row']}>
+                      <span className={styles['tile']} data-tone="wait" aria-hidden="true">
+                        {row.key.startsWith('draft:') ? <IconSend size={18} /> : <IconShield size={18} />}
+                      </span>
                       <span className={styles['main']}>
                         <b>{row.name}</b>
                         <span className={styles['sub']}>{row.sub}</span>
@@ -105,9 +111,9 @@ export function ApprovalsPage({ heading, lead, now }: { heading: string; lead: s
   }
 
   return (
-    <>
+    <div className={styles['narrow']}>
       <PageHead heading={heading} lead={lead} />
       {body}
-    </>
+    </div>
   )
 }

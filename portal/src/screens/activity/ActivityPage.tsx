@@ -6,18 +6,29 @@ import { useErrorWords } from '../../api/context'
 import { PageHead } from '../../shell/PageHead'
 import { Button } from '../../ui/Button'
 import { fromPage } from '../../ui/fromList'
-import { IconChevronRight } from '../../ui/icons'
+import { IconCheck, IconChevronRight, IconClock, IconPlay, IconShield, IconX } from '../../ui/icons'
 import { Link } from '../../ui/Link'
 import { Pill } from '../../ui/Pill'
 import styles from '../../shell/PageList.module.css'
+import type { StageTone } from '../run/words'
 import { ACTIVITY_PAGE, ALL_STATES, activityRows, filtered, filtersOf, startedWords, type ActivityRow } from './activity'
 
 const OPENED_FROM_ACTIVITY = fromPage('activity')
+
+function StateTile({ tone }: { tone: StageTone }) {
+  const Icon = tone === 'wait' ? IconShield : tone === 'bad' ? IconX : tone === 'ok' ? IconCheck : tone === 'new' ? IconPlay : IconClock
+  return (
+    <span className={styles['tile']} data-tone={tone} aria-hidden="true">
+      <Icon size={18} />
+    </span>
+  )
+}
 
 function Row({ row, now, nameOf }: { row: ActivityRow; now: Date; nameOf: (id: string) => string }) {
   return (
     <li data-run-id={row.runId} data-state={row.state}>
       <Link to={`/runs/${row.runId}`} state={OPENED_FROM_ACTIVITY} className={styles['row']}>
+        <StateTile tone={row.pill.tone} />
         <span className={styles['main']}>
           <b>{row.workflow}</b>
           <span className={styles['sub']}>{startedWords(row, now, nameOf)}</span>
