@@ -29,6 +29,7 @@ export function Tabs<T extends string>({
         <button
           key={tab.value}
           type="button"
+          data-tab={tab.value}
           aria-pressed={tab.value === value}
           onClick={() => onChange(tab.value)}
         >

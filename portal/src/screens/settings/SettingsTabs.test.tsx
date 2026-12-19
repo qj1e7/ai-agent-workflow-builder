@@ -550,8 +550,8 @@ describe('n8n access on People and permissions', () => {
 })
 
 describe('the Settings tabs, in the taste pass', () => {
-  it('keep the Connections name as a hidden heading, and show a heading for each section that shares a tab', () => {
-    expect(render({ tab: 'systems' })).toMatch(/<h2[^>]*class="[^"]*visually-hidden[^"]*"[^>]*>Systems<\/h2>/)
+  it('show the Connections name as its heading, and show a heading for each section that shares a tab', () => {
+    expect(render({ tab: 'systems' })).toMatch(/<h2 id="systems-heading">Systems<\/h2>/)
     for (const [tab, name] of [['people', 'People'], ['model', 'AI model'], ['defaults', 'Team defaults']] as const) {
       expect(render({ tab })).toMatch(new RegExp(`<h2[^>]*class="[^"]*sectionTitle[^"]*"[^>]*>${name}</h2>`))
     }

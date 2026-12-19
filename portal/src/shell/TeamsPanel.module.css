@@ -1,3 +1,4 @@
+/* Direction B's side dialog (ADR 0081): white, round at the left corners, 440 px wide. */
 .drawer {
   position: fixed;
   overflow: hidden;
@@ -12,10 +13,16 @@
   padding-right: env(safe-area-inset-right, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   border: 0;
-  border-left: 1px solid var(--hair);
-  background: var(--sunk);
+  border-radius: 18px 0 0 18px;
+  background: var(--surface);
   color: var(--ink);
-  box-shadow: var(--shadow-3);
+  box-shadow: var(--shadow-dialog);
+}
+
+@media (max-width: 880px) {
+  .drawer {
+    border-radius: 0;
+  }
 }
 
 .drawer[open] {
@@ -27,7 +34,8 @@
 }
 
 .drawer::backdrop {
-  background: var(--scrim);
+  background: var(--scrim-dialog);
+  backdrop-filter: blur(2px);
   animation: fade var(--dur-small) var(--ease-out);
 }
 
@@ -49,20 +57,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 14px 18px;
-  background: var(--teams);
-  color: #fff;
+  padding: 20px 22px 14px;
+  background: var(--surface);
 }
 
 .head h2 {
-  font-size: var(--fs-body);
+  font-size: var(--fs-h2);
   font-weight: var(--fw-bold);
-}
-
-.head small {
-  display: block;
-  font-size: var(--fs-tiny);
-  opacity: 0.9;
+  letter-spacing: var(--ls-h2);
 }
 
 .close {
@@ -70,66 +72,70 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-width: 40px;
-  height: 40px;
-  padding: 0 12px;
-  font-weight: var(--fw-semi);
-  border: 1px solid rgba(255, 255, 255, 0.4);
-  border-radius: var(--r-ctl);
-  background: transparent;
-  color: #fff;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 9px;
+  border: 1px solid transparent;
+  border-radius: var(--r-btn);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-button);
+  line-height: var(--lh-ui);
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .close:hover {
+    border-color: var(--action-edge);
+    background: var(--action-pale);
+    color: var(--action-hover);
+  }
 }
 
 .close:focus-visible {
-  outline-color: #fff;
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.note {
+  padding: 4px 23px 16px;
 }
 
 .channel {
   margin: 0;
-  padding: 10px 18px;
-  border-bottom: 1px solid var(--hair);
-  background: var(--surface);
+  padding: 0 23px 12px;
+  font-size: var(--fs-small);
 }
 
 .signedIn {
-  color: var(--muted);
-  font-size: var(--fs-small);
+  color: var(--text-2);
 }
 
 .messages {
   display: grid;
   align-content: start;
-  gap: 16px;
+  gap: var(--space-4);
   margin: 0;
-  padding: 16px 18px 40px;
+  padding: 4px 23px 23px;
+  list-style: none;
 }
 
 .empty {
   margin: 0;
-  padding: 16px 18px;
-  color: var(--muted);
+  padding: 4px 23px 23px;
+  color: var(--text-2);
 }
 
 .message {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  gap: 10px;
-}
-
-.app {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--hair);
-  border-radius: 25%;
-  background: var(--surface);
+  min-width: 0;
 }
 
 .meta {
-  margin: 0 0 4px;
-  color: var(--muted);
+  margin: 0 0 6px;
+  color: var(--text-2);
   font-size: var(--fs-small);
 }
 
@@ -139,12 +145,19 @@
 
 .card {
   display: grid;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--hair);
+  gap: var(--space-3);
+  padding: var(--space-card);
+  border: 1px solid var(--line);
   border-radius: var(--r-card);
   background: var(--surface);
+  box-shadow: var(--shadow-card);
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: var(--space-4);
+  }
 }
 
 .card p {
@@ -159,6 +172,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.buttons > * {
+  flex: 1 1 100%;
 }
 
 @keyframes slide {

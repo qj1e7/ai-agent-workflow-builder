@@ -1,12 +1,13 @@
+/* The approval control as Direction B draws it (.se-choices): three cards across, the one in use outlined in blue. */
 .set {
   display: grid;
   gap: var(--space-4);
-  max-width: 760px;
 }
 
 .choices {
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: var(--space-3);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -14,60 +15,86 @@
 }
 
 .choice {
+  position: relative;
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: 14px;
-  padding: 14px 18px;
-  border: 1.5px solid var(--line);
+  gap: 8px;
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--stroke);
   border-radius: var(--r-md);
   background: var(--surface);
+  font-weight: var(--fw-text);
+  line-height: 1.45;
+  text-align: left;
 }
 
 label.choice {
   cursor: pointer;
 }
 
-.choice input {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 3px 0 0;
-  accent-color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  label.choice:hover {
+    border-color: var(--action-edge);
+    background: var(--action-pale);
+  }
 }
 
-.choice:has(input:checked) {
-  border-color: var(--ink);
+/* The radio is the choice's control, kept for the keyboard and the screen reader. The card's outline shows it. */
+.choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.choice:has(input:checked),
+.choice[data-in-use] {
+  padding: 15px;
+  border: 2px solid var(--action);
+  background: var(--choice-on-bg);
 }
 
 .choice:has(input:focus-visible) {
   outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
 
-.choice input:focus-visible,
 .choice:focus {
   outline: none;
 }
 
 .words {
   display: grid;
-  flex: 1 1 auto;
-  gap: 2px;
+  gap: 8px;
   min-width: 0;
 }
 
-/* In use, which keeps its width while the words wrap. */
-.words + span {
-  flex: none;
+.name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.name b {
+  font-size: var(--fs-h3);
+  font-weight: var(--fw-bold);
 }
 
 .ask {
   display: grid;
   gap: var(--space-3);
-  padding: 14px 16px;
-  border-radius: var(--r-md);
-  background: var(--amber-soft);
-  color: var(--amber-ink);
+  padding: 13px 15px;
+  border-radius: 10px;
+  background: var(--wait-bg);
+  color: var(--wait-text);
+  font-size: var(--fs-small);
+  line-height: 1.5;
 }
 
 .ask p {

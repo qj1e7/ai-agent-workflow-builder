@@ -95,7 +95,7 @@ describe('the Systems tab', () => {
     const wiki = { ...(confluenceSaved.system as SystemOut), key_ends, key_ends_on, key_ends_soon }
     const card = cardOf(render({ systems: { ...ALICE_SYSTEMS, added: [wiki] } }), 'confluence')
     expect(text(card)).toContain(words)
-    expect(card.includes('callout')).toBe(key_ends_soon)
+    expect(card.includes('_warn_')).toBe(key_ends_soon)
   })
 
   it('says the app’s secret ends where that is what ends, and not a token', () => {
@@ -135,7 +135,7 @@ describe('the Systems tab', () => {
   })
 
   it('says where each key points and who it signs in as', () => {
-    expect(text(cardOf(html, 'jira'))).toContain('https://codesparks.atlassian.net · workflows@codesparks.example')
+    expect(text(cardOf(html, 'jira'))).toContain('workflows@codesparks.example · https://codesparks.atlassian.net')
     expect(text(cardOf(html, 'slack'))).toContain('https://slack.com/api')
   })
 
@@ -154,7 +154,7 @@ describe('the Systems tab', () => {
 
   it('shows where approved changes are written, right after Jira, read only and with no state of its own', () => {
     const card = cardOf(html, 'approved_changes')
-    expect(text(card)).toContain('Jira, for approved changes https://codesparks.atlassian.net · changes@codesparks.example Set in the platform’s settings, not here.')
+    expect(text(card)).toContain('Jira, for approved changes changes@codesparks.example · https://codesparks.atlassian.net Set in the platform’s settings, not here.')
     expect(text(card)).toContain('The account our Make the approved changes block writes with.')
     expect(text(card)).toContain('Changes Create a Jira ticket')
     expect(buttonsIn(card)).toEqual([])

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Navigate, useSearchParams } from 'react-router'
 import { canChangeSettings, isOperator } from '../../api/me'
 import { useMe, useModelSettings } from '../../api/queries'
+import { Tabs } from '../../ui/Tabs'
 import { useSystems } from '../../api/capabilityQueries'
 import { useApprovalControlReady, useConfirmations } from '../../api/settingsQueries'
 import { whatItCanDoPath } from '../agents/agents'
@@ -46,25 +47,27 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
   if (oldHow && operator) return <Navigate to={whatItCanDoPath({ show: params.get('show'), agent: params.get('agent') })} replace />
   return (
     <>
-      <div className={styles['tabs']} role="group" aria-label="Settings sections">
-        {settingsTabsFor(approvalReady).map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            data-tab={id}
-            aria-pressed={tab === id}
-            onClick={() => setParams(id === 'connections' ? {} : { tab: id }, { replace: true })}
-          >
-            {label}
-            {attention[id] ? (
-              <>
-                <span className={styles['dot']} aria-hidden="true" />
-                <span className="visually-hidden"> (needs you)</span>
-              </>
-            ) : null}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        label="Settings sections"
+        tabs={settingsTabsFor(approvalReady).map(({ id, label }) => ({
+          value: id,
+          label: (
+            <>
+              {label}
+              {attention[id] ? (
+                <>
+                  <span className={styles['dot']} aria-hidden="true">
+                    !
+                  </span>
+                  <span className="visually-hidden"> (needs you)</span>
+                </>
+              ) : null}
+            </>
+          ),
+        }))}
+        value={tab}
+        onChange={(id) => setParams(id === 'connections' ? {} : { tab: id }, { replace: true })}
+      />
       {turnedAway ? (
         <p className="muted" role="status">
           {WHAT_IT_CAN_DO_OPERATORS_ONLY}
@@ -73,16 +76,12 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
       {tab === 'connections' ? (
         <SystemsTab now={now} />
       ) : tab === 'people' ? (
-        <div className={styles['section']}>
-          <div id="settings-people">
-            <PeopleTab me={me} />
-          </div>
+        <div className={styles['section']} id="settings-people">
+          <PeopleTab me={me} />
         </div>
       ) : tab === 'approval' ? (
-        <div className={styles['section']}>
-          <div id="settings-approval">
-            <ApprovalTab myId={me?.id} now={now} />
-          </div>
+        <div className={styles['section']} id="settings-approval">
+          <ApprovalTab myId={me?.id} now={now} />
         </div>
       ) : (
         <div className={styles['section']}>

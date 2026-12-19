@@ -75,6 +75,9 @@ function OpenUrl({ action, onOpen }: { action: CardOpenUrl; onOpen: () => void }
   }
   return (
     <a className={buttonClassName()} href={action.url} onClick={open}>
+      <svg viewBox="0 0 24 24" width={17} height={17} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d="M5 12h14M13 6l6 6-6 6" />
+      </svg>
       {action.title}
     </a>
   )

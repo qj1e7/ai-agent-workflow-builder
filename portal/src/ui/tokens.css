@@ -53,6 +53,7 @@
   --run-text: #1746b5;
   --off: var(--n-500); /* paused, draft, declined or not reached */
   --off-bg: #edf1f6;
+  --gold: #87500a; /* the mark on a tab that has something waiting */
   --off-text: #485972;
   --on-status: #ffffff;
   --on-wait: var(--n-950);
@@ -82,6 +83,7 @@
 
   /* A list's rows and the icon tile at a row's left, as Direction B draws them. */
   --seg-bg: #f1f4fa;
+  --choice-on-bg: #f4f8ff; /* the approval choice in use */
   --row-hover: #f5f8fe;
   --row-arrow: #60728c;
   --node-edge: #ced9e7; /* a step box's edge on the Steps canvas */
@@ -152,6 +154,7 @@
   --bubble-ink: #1e304d;
   --gap-chips: 10px; /* between Home's chips */
   --canvas-dot: #c9d6e7;
+  --shadow-dialog: 0 18px 72px #0a183742; /* a dialog and the Teams drawer */
   --r-sm: 8px;
   --space-card: 22px; /* a card's padding */
   --r-btn: 9px;
@@ -171,6 +174,8 @@
   --fs-h2: 1.25rem; /* an h2 with no size of its own */
   --fs-head: 1.0625rem; /* section heads, tile names and the Planner's lead line */
   --fs-lead: 1.125rem; /* an empty state's bold line: 18 px */
+  --fs-check: 0.90625rem; /* a tick box's words: 14.5 px */
+  --fs-input: 1rem; /* text in a field, which stays 16 px so a phone does not zoom in */
   --fs-h3: 1rem; /* an h3 with no size of its own */
   --fs-body: 0.9375rem; /* the page's text, with a 1.48 line */
   --fs-small: 0.875rem; /* labels, buttons, a lead's or a row's second line at its widest */
@@ -199,6 +204,9 @@
   --fw-pill: 620; /* a pill */
   --fw-on: 660; /* the pressed tab and the current rail item */
   --fw-bold: 675; /* headings and strong text */
+  --fw-term: 550; /* a detail row's name */
+  --fw-note: 420; /* a form field's small print */
+  --fw-form: 590; /* a form field's label */
   --fw-label: 690; /* a small capital label and a count */
   --fw-key: 550; /* a detail row's label */
   --fw-field: 600; /* a field's label inside a write */
@@ -261,6 +269,7 @@
   --person-4-ink: #7a1f45;
   --teams: #4b53bc; /* the practice Teams drawer's bar, in Teams' own colour */
   --scrim: rgba(15, 20, 28, 0.4);
+  --scrim-dialog: #12244257; /* behind the Teams drawer, with a 2 px blur */
 
   /* One stacking scale; nothing uses a z-index outside it. */
   --z-raised: 1;

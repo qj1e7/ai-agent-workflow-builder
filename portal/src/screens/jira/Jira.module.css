@@ -20,49 +20,89 @@
   font-weight: var(--fw-semi);
 }
 
+/* Direction B's Jira list: a heading with its count, then rows on a thin line, each a tile, a title over its date, a state and an arrow. */
 .group {
-  margin-top: var(--space-5);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.groupHead {
+  margin-bottom: 10px;
 }
 
 .group h2 {
-  font-size: var(--fs-body);
+  font-size: var(--fs-head);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--ls-h2);
+  line-height: var(--lh-head);
 }
 
 .group h2 span {
-  color: var(--muted);
-  font-weight: var(--fw-semi);
+  margin-left: 2px;
+  padding: 1px 7px;
+  border-radius: 7px;
+  background: var(--rail-count);
+  color: var(--rail-count-text);
+  font-size: var(--fs-count);
+  font-weight: var(--fw-label);
+  letter-spacing: normal;
+  vertical-align: middle;
 }
 
 .list {
-  margin-top: var(--space-3);
+  margin: 0;
+  padding: 0;
   list-style: none;
-  border: 1px solid var(--hair);
-  border-radius: var(--r-card);
-  background: var(--surface);
-  overflow: clip;
+  border-block: 1px solid var(--line);
 }
 
 .row + .row {
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
 }
 
 .head {
   position: relative;
-  display: grid;
-  grid-template-columns: 6rem minmax(0, 1fr) auto 4.5rem 9rem;
+  display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: 56px;
-  padding: var(--space-2) var(--space-4);
+  gap: 13px;
+  padding: 15px 8px;
+  line-height: 1.46;
+}
+
+.head > * {
+  min-width: 0;
 }
 
 .row[data-open] {
-  background: var(--bg-app);
+  background: var(--row-hover);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row:hover {
+    background: var(--row-hover);
+  }
+}
+
+.copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.35;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
 }
 
 .key {
-  color: var(--muted);
-  font-weight: var(--fw-semi);
+  color: var(--action);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--fs-fine);
+  font-weight: var(--fw-pill);
 }
 
 .title {
@@ -72,7 +112,7 @@
 }
 
 .title[data-done] {
-  color: var(--muted);
+  color: var(--text-2);
 }
 
 .toggle {
@@ -112,69 +152,57 @@
 }
 
 .run {
-  color: var(--link);
+  flex: none;
+  color: var(--action);
   font-size: var(--fs-small);
 }
 
 .date {
-  grid-column: 4;
-  color: var(--muted);
-  font-size: var(--fs-small);
+  color: var(--text-2);
+  font-size: var(--fs-fine);
 }
 
 .mark {
-  grid-column: 5;
-  justify-self: end;
+  flex: none;
+}
+
+.arrow {
+  display: grid;
+  flex: none;
+  color: var(--row-arrow);
 }
 
 .body {
   display: grid;
   gap: var(--space-2);
-  padding: 0 var(--space-4) var(--space-3) calc(var(--space-4) + 6rem + var(--space-3));
+  padding: 0 8px var(--space-3) calc(8px + var(--tile-size) + 13px);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .made {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: var(--fs-small);
-}
-
-.empty {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-  padding: var(--space-4);
-  border: 1px dashed var(--edge);
-  border-radius: var(--r-card);
-  color: var(--muted);
-}
-
-.empty b {
-  color: var(--ink);
 }
 
 @media (max-width: 640px) {
   .head {
-    grid-template-columns: auto auto minmax(0, 1fr);
+    flex-wrap: wrap;
+    gap: 9px;
+    padding: 14px 1px;
   }
 
-  .date {
-    grid-column: 3;
-  }
-
-  .title {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  .mark {
-    grid-column: 1 / -1;
-    justify-self: start;
+  .copy {
+    flex-basis: 130px;
   }
 
   .body {
-    padding-left: var(--space-4);
+    padding-left: 1px;
+  }
+}
+
+@media (max-width: 380px) {
+  .arrow {
+    display: none;
   }
 }

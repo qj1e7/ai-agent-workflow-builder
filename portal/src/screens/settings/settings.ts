@@ -67,6 +67,8 @@ export function sectionFrom(param: string | null): SettingsSection | null {
 }
 
 export const WHAT_IT_CAN_DO_OPERATORS_ONLY = 'What it can do is for Operators, so this shows Connections.'
+export const SETTINGS_LEAD = 'Systems, people, approval and the AI model.'
+export const VIEWER_NOTE = 'You can look at these settings. An Admin can change them.'
 export const ONLY_ADMINS_WORDS = 'Only Admins change settings.'
 export const NOT_SIGNED_IN_WORDS = 'Hasn’t signed in yet'
 export const NO_KEY_IN_HISTORY_WORDS = 'The history never holds a key, only its last 2 characters.'

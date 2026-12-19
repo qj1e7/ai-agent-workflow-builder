@@ -117,16 +117,16 @@ describe('the Approval tab once it is ready', () => {
     ])
     expect(html).toMatch(new RegExp(`<legend[^>]*>${CONTROL_NAME}</legend>`))
     const words = text(html)
-    for (const choice of CHOICES) expect(words).toContain(`${choice.name} ${choice.does}`)
+    for (const choice of CHOICES) expect(words).toContain(choice.id === 'always_ask' ? `${choice.name} In use ${choice.does}` : `${choice.name} ${choice.does}`)
     expect(words.match(/In use/g)).toHaveLength(1)
-    expect(words).toContain('An Approver checks every workflow before it goes live. In use')
+    expect(words).toContain('In use An Approver checks every workflow before it goes live.')
     expect(html).not.toContain('Ask a second Admin')
   })
 
   it('gives anyone else the choice in use and no control', () => {
     const html = render({ me: CAROL, view: offCarol as ApprovalControlView })
     expect(radios(html)).toEqual([])
-    expect(text(html)).toContain('Off Workflows go live as soon as an Operator deploys them, and nobody else looks first. In use')
+    expect(text(html)).toContain('Off In use Workflows go live as soon as an Operator deploys them, and nobody else looks first.')
     expect(text(html)).not.toContain('Always ask An Approver')
   })
 

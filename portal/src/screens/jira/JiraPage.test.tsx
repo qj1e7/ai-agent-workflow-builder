@@ -75,27 +75,27 @@ const rowOf = (html: string, key: string) =>
   [...html.matchAll(/<li\b[^>]*data-ticket="([^"]*)"[^>]*>([\s\S]*?)<\/li>/g)].find((match) => match[1] === key)?.[2] ?? ''
 
 describe('the practice Jira page', () => {
-  it('lists tickets in a To do box and a Done box, newest first, with no status chip on a row', () => {
+  it('lists tickets in a To do box and a Done box, newest first, with each row’s state in a grey or green chip', () => {
     const html = render()
     const keys = [...html.matchAll(/data-ticket="([^"]*)"/g)].map((match) => match[1])
     expect(keys).toEqual(['OPS-142', 'OPS-141'])
     const headings = [...html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/g)].map((match) => text(match[1] ?? ''))
-    expect(headings).toEqual(['To do · 1', 'Done · 1'])
+    expect(headings).toEqual(['To do 1', 'Done 1'])
     const first = text(rowOf(html, 'OPS-142'))
     expect(first).toContain('OPS-142')
     expect(first).toContain('Upgrade LangGraph from 1.2.14 to 1.2.16')
     expect(first).toContain('from a run')
     expect(first).toContain('3 Nov')
-    expect(first).not.toContain('To Do')
-    expect(text(rowOf(html, 'OPS-141'))).not.toMatch(/Done\b(?! OPS)/)
+    expect(first).toContain('To Do')
+    expect(text(rowOf(html, 'OPS-141'))).toMatch(/Done\b/)
     expect(rowOf(html, 'OPS-142')).toContain('href="/runs/run_01JB8"')
     expect(rowOf(html, 'OPS-141')).toContain('href="/runs/run_00A"')
   })
 
   it('leaves out a box with no tickets', () => {
     const headings = (html: string) => [...html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/g)].map((match) => text(match[1] ?? ''))
-    expect(headings(render({ tickets: [FIRST] }))).toEqual(['To do · 1'])
-    expect(headings(render({ tickets: [OLDER] }))).toEqual(['Done · 1'])
+    expect(headings(render({ tickets: [FIRST] }))).toEqual(['To do 1'])
+    expect(headings(render({ tickets: [OLDER] }))).toEqual(['Done 1'])
   })
 
   it('opens from the title, a real button, with no Details button and no control inside another', () => {

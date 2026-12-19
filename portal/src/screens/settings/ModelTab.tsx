@@ -148,7 +148,7 @@ function ModelPanel({ view, now }: { view: ModelSettingsView; now: Date }) {
   }
 
   return (
-    <section className={styles['panel']} aria-labelledby="model-heading">
+    <section className={`${styles['panel']} ${styles['cardPanel']}`} aria-labelledby="model-heading">
       <h2 id="model-heading" className={styles['sectionTitle']}>
         AI model
       </h2>

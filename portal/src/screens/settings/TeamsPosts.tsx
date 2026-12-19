@@ -5,7 +5,9 @@ import { useDisconnectTeamsPost, useSaveTeamsPost, useTeamsPosts } from '../../a
 import type { PostsKind, TeamsPostOut, TeamsPostsView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { ConfirmLine } from '../../ui/ConfirmLine'
-import { AlertMark, SystemMark } from './marks'
+import { Pill } from '../../ui/Pill'
+import { Tile } from '../../ui/Tile'
+import { SettingsNote, ToolMark } from './marks'
 import { FieldError } from './SettingsParts'
 import {
   CANT_KEEP,
@@ -171,13 +173,13 @@ function TeamsPostRow({ row, label, view, now, open, said, onOpen, onClose }: Ro
     })
   return (
     <li className={own['row']} data-kind={row.kind} data-state={row.state}>
+      <Tile>
+        <ToolMark kind="teams" />
+      </Tile>
       <div className={own['words']}>
         <b>{label}</b>
         {paste ? (
-          <p className={styles['callout']}>
-            <AlertMark />
-            <span>{line}</span>
-          </p>
+          <SettingsNote tone="warn">{line}</SettingsNote>
         ) : (
           <span className={own['line']}>{line}</span>
         )}
@@ -188,16 +190,17 @@ function TeamsPostRow({ row, label, view, now, open, said, onOpen, onClose }: Ro
           </span>
         ) : null}
       </div>
+      <Pill tone={connected && !paste ? 'ok' : 'wait'}>{connected && !paste ? 'Connected' : paste ? 'Needs the address' : 'Not connected'}</Pill>
       {open || asking ? null : (
         <span className={own['acts']}>
           {canSave ? (
-            <Button small onClick={onOpen}>
+            <Button variant="light" small onClick={onOpen}>
               {paste ? 'Paste it again' : connected ? 'Change' : 'Connect'}
               <span className="visually-hidden">{paste ? ` for ${name}` : ` ${name}`}</span>
             </Button>
           ) : null}
           {view.can_change && connected ? (
-            <Button small onClick={() => setAsking(true)}>
+            <Button variant="light" small onClick={() => setAsking(true)}>
               Disconnect
               <span className="visually-hidden"> {name}</span>
             </Button>
@@ -242,28 +245,13 @@ export function TeamsPostsCard({ view, now, opened = null, onFormOpen }: { view:
   const [said, setSaid] = useState<{ kind: PostsKind; words: string } | null>(null)
   const rows = new Map(view.rows.map((row) => [row.kind, row]))
   return (
-    <article className={`${styles['connection']} ${own['card']}`} aria-label={TEAMS_POSTS_TITLE}>
-      <div className={styles['connectionTop']}>
-        <span className={styles['sys']} aria-hidden="true">
-          <SystemMark kind="msg" />
-        </span>
-        <div className={styles['connectionName']}>
-          <h3>{TEAMS_POSTS_TITLE}</h3>
-          <p className={styles['when']}>{TEAMS_POSTS_LEAD}</p>
-        </div>
+    <section className={styles['block']} aria-label={TEAMS_POSTS_TITLE}>
+      <div className={styles['sectionLine']}>
+        <h2>{TEAMS_POSTS_TITLE}</h2>
       </div>
-      {view.can_change && !view.hosts_named ? (
-        <p className={styles['callout']}>
-          <AlertMark />
-          <span>{NO_HOSTS}</span>
-        </p>
-      ) : view.can_change && !view.can_keep ? (
-        <p className={styles['callout']}>
-          <AlertMark />
-          <span>{CANT_KEEP}</span>
-        </p>
-      ) : null}
-      <ul className={own['rows']}>
+      <p className={styles['sub']}>{TEAMS_POSTS_LEAD}</p>
+      {view.can_change && !view.hosts_named ? <SettingsNote tone="warn">{NO_HOSTS}</SettingsNote> : view.can_change && !view.can_keep ? <SettingsNote tone="warn">{CANT_KEEP}</SettingsNote> : null}
+      <ul className={own['rows']} aria-label={TEAMS_POSTS_TITLE}>
         {TEAMS_POSTS.map(([kind, label]) => {
           const row = rows.get(kind)
           if (!row) return null
@@ -288,8 +276,8 @@ export function TeamsPostsCard({ view, now, opened = null, onFormOpen }: { view:
           )
         })}
       </ul>
-      <p className={styles['small']}>{view.can_change ? TEAMS_POSTS_OPERATORS : TEAMS_POSTS_READ_ONLY}</p>
-    </article>
+      <p className={styles['sub']}>{view.can_change ? TEAMS_POSTS_OPERATORS : TEAMS_POSTS_READ_ONLY}</p>
+    </section>
   )
 }
 

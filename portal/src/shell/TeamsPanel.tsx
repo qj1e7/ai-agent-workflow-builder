@@ -6,10 +6,11 @@ import { APPROVE, canDecideNow, partyOf, useDecision, type Decision } from '../s
 import { cardTime } from '../screens/run/words'
 import { tourMark } from '../tour/mark'
 import { Button, ButtonLink } from '../ui/Button'
-import { IconX } from '../ui/icons'
+import { IconInfo, IconX } from '../ui/icons'
+import { Note } from '../ui/Note'
 import { motionAllowed } from '../ui/motion'
 import { wrapTabIn } from '../ui/sidePanel'
-import { ChatIcon, Mark } from './icons'
+import { ChatIcon } from './icons'
 import { PRODUCT } from './product'
 import { AdaptiveCardView } from './TeamsCard'
 import styles from './TeamsPanel.module.css'
@@ -124,9 +125,6 @@ function DecideHere({ approvalId, me }: { approvalId: string; me: Me }) {
 export function Message({ message, me, onOpen }: { message: TeamsStubMessage; me: Me; onOpen: () => void }) {
   return (
     <li className={styles['message']} data-approval-id={message.approval_id ?? undefined}>
-      <span className={styles['app']}>
-        <Mark height={14} />
-      </span>
       <div>
         <p className={styles['meta']}>
           <b>{PRODUCT}</b> · {cardTime(message.ts, new Date())}
@@ -164,19 +162,24 @@ function useStuckToBottom(): (node: HTMLDivElement | null) => (() => void) | und
   }, [])
 }
 
-/** The drawer's top bar. Close says its word, so it is no icon to guess. */
+/** The drawer's top bar and its note, as Direction B draws them (ADR 0081). Close says its word, so it is no icon to guess. */
 export function DrawerHead({ note, onClose }: { note: string; onClose: () => void }) {
   return (
-    <div className={styles['head']}>
-      <div>
+    <>
+      <div className={styles['head']}>
         <h2>Microsoft Teams</h2>
-        <small>{note}</small>
+        <button type="button" className={styles['close']} aria-label="Close Teams" onClick={onClose} data-close="">
+          <IconX size={16} />
+          Close
+        </button>
       </div>
-      <button type="button" className={styles['close']} aria-label="Close Teams" onClick={onClose} data-close="">
-        <IconX size={16} />
-        Close
-      </button>
-    </div>
+      <div className={styles['note']}>
+        <Note tone="info">
+          <IconInfo size={18} strokeWidth={1.8} />
+          <div>{note}</div>
+        </Note>
+      </div>
+    </>
   )
 }
 
