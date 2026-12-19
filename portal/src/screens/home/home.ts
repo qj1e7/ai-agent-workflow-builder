@@ -101,6 +101,16 @@ export const needsTotal = (home: HomeOut) =>
   home.live_checks.length +
   home.replied.length
 
+/** What the person may decide: a run, a deploy or a setting that waits for a second Admin. Counted as `needsTotal` counts them, so Home and Approvals never disagree. */
+export const approvalsTotal = (home: HomeOut) => home.approvals_total + home.deploy_approvals.length + home.confirmations.length
+
+const DECIDED_KINDS: ReadonlySet<Need['kind']> = new Set(['approval', 'deploy', 'confirmation'])
+
+/** Needs you's rows for a decision, in Needs you's order, with the count the rail shows. */
+export function approvalNeedsOf(home: HomeOut): Needs {
+  return { shown: needsOf(home).shown.filter((need) => DECIDED_KINDS.has(need.kind)), total: approvalsTotal(home) }
+}
+
 /** The runs Needs you on Workflows offers an action on, so the list of workflows under it need not offer the same run again. */
 export const runsInNeeds = (home: HomeOut): ReadonlySet<string> =>
   new Set(needsOf(home).shown.flatMap((need) => (need.kind === 'approval' || need.kind === 'stopped' ? [need.item.run_id] : [])))

@@ -304,7 +304,7 @@ function PutAway({ of, describedBy }: { of: PutAwayOf; describedBy: string }) {
  * whole row opens the item, beside the chat when the chat drew it and as its page anywhere else. A request nobody answered also has its
  * next step, and a change another Admin made what changed, with Put away in both looks, because nothing else takes the row off the list.
  */
-export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; tile?: boolean }) {
+export function NeedRow({ need, now, tile = false, state }: { need: Need; now: Date; tile?: boolean; /** Passed to the link, so the page it opens knows where it was opened from. */ state?: unknown }) {
   const { tone, subject, rest } = lineOf(need, now)
   const wordsId = useId()
   const item = panelItemOf(need)
@@ -340,11 +340,11 @@ export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; ti
   return (
     <li className={away ? styles['dismissible'] : undefined} data-home-item={need.key} data-kind={need.kind} data-tone={tone}>
       {item ? (
-        <OpenLink item={item} to={to} className={styles['need']}>
+        <OpenLink item={item} to={to} state={state} className={styles['need']}>
           {words}
         </OpenLink>
       ) : (
-        <Link to={to} className={styles['need']}>
+        <Link to={to} state={state} className={styles['need']}>
           {words}
         </Link>
       )}
