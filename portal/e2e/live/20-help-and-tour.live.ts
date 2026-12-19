@@ -640,7 +640,7 @@ test('in a narrow window the tour opens the menu drawer for a step that points i
   await expect(drawer, 'the step points at Workflows, which sits in the drawer').toBeVisible()
   await expectRingOn(page, rail(page, 'Workflows'))
   await shot(page, info, 'tour-drawer-390')
-  await expect(page.getByRole('link', { name: 'Release check' }), 'Recent workflows show in the drawer').toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Browse' }).getByRole('link', { name: 'Release check' }), 'Recent workflows show in the drawer').toBeVisible()
 
   await rail(page, 'Workflows').click()
   await expect(page).toHaveURL(/\/workflows$/)
