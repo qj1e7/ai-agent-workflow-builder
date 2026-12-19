@@ -350,7 +350,18 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
     send(() => (suggestion.local === 'behind' ? chat.askBehind(suggestion.label) : chat.send(suggestion.ask, suggestion.label, null)))
     boxRef.current?.focus()
   }
-  const examplesList = showExamples ? <ExamplesDialog examples={examples} onPick={pick} onClose={() => setShowExamples(false)} /> : null
+  // The pick shuts the list here, not by the dialog's close event: the first message swaps Home for the chat, which would draw the
+  // list again, open, before that event came.
+  const examplesList = showExamples ? (
+    <ExamplesDialog
+      examples={examples}
+      onPick={(example) => {
+        setShowExamples(false)
+        pick(example)
+      }}
+      onClose={() => setShowExamples(false)}
+    />
+  ) : null
 
   if (!empty) {
     return (
