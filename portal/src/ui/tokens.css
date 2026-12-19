@@ -108,9 +108,19 @@
   --tile-done-bg: #e1f5eb;
   --tile-done-ink: #086746;
 
+  /* The run page's status box (Direction B's .ac-verdict): a paler tint than the state's pill, with its own edge. */
+  --box-info-bg: #f3f7ff;
+  --box-info-edge: #cddcf8;
+  --box-wait-bg: #fffaf0;
+  --box-wait-edge: #f0dcb8;
+  --box-ok-bg: #f2faf6;
+  --box-ok-edge: #c7e8d6;
+  --box-bad-bg: #fff6f5;
+  --box-bad-edge: #f1cdc9;
+
   /* The light stage. */
-  --stage: #fbfcfe;
-  --stage-grid: #dee4ed;
+  --stage: #f6f8fc;
+  --stage-grid: #c9d6e7;
   --stage-dim: #7d8899;
   --stage-wire: #5d6a7e;
 
@@ -166,6 +176,8 @@
   --fw-on: 660; /* the pressed tab and the current rail item */
   --fw-bold: 675; /* headings and strong text */
   --fw-label: 690; /* a small capital label and a count */
+  --fw-key: 550; /* a detail row's label */
+  --fw-field: 600; /* a field's label inside a write */
   --fw-logo: 735; /* the product's name at the rail's top */
 
   --space-1: 4px;

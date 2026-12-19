@@ -5,6 +5,8 @@ import { cutBelow, type MoreBelow } from '../decision/card'
 import { InFull } from '../decision/InFull'
 import { MoreToRead } from '../decision/MoreToRead'
 import { IconTicket } from '../../ui/icons'
+import { Tile } from '../../ui/Tile'
+import { ToolIcon } from '../home/ToolIcon'
 import { AskDetails, WHAT_IT_READ_ID } from './ApprovalAsk'
 import { Change, DecideActions } from './ApprovalGate'
 import { canDecideNow, type Decision } from './decision'
@@ -20,11 +22,17 @@ function Ticket({ action, id }: { action: ApprovalActionView; id: string | undef
   const { title, gist } = previewOf(action)
   const [open, setOpen] = useState(false)
   return (
-    <details className={styles['ticket']} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className={styles['ticket']} data-write-item onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary id={id}>
-        <span className={styles['tile']} aria-hidden="true">
-          <IconTicket size={18} />
-        </span>
+        {action.connector === 'jira' ? (
+          <Tile small tone="jira">
+            <ToolIcon tool="jira" size={16} />
+          </Tile>
+        ) : (
+          <Tile small>
+            <IconTicket size={16} />
+          </Tile>
+        )}
         <span className={styles['preview']}>
           <b>{title}</b>
           {gist ? <span className={styles['gist']}>{gist}</span> : null}
@@ -96,7 +104,7 @@ export function RunDecision({ approval, found, decision, reasons, requester, que
   /** The writes come first, under their own heading, ahead of the card. The card keeps only the lines platform-api wrote (ADR 0075). */
   const writes =
     approval.actions.length > 0 ? (
-      <section className={styles['writes']} aria-label={WRITES_LABEL[card.state]}>
+      <section className={styles['writes']} data-writes aria-label={WRITES_LABEL[card.state]}>
         <p className={styles['writesLabel']}>{WRITES_LABEL[card.state]}</p>
         {approval.actions.map((action, index) => (
           <Ticket key={index} action={action} id={index === 0 ? FIRST_CHANGE_ID : undefined} />

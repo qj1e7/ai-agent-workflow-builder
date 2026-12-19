@@ -5,7 +5,7 @@ import { useHome, useNeedsPages, useWaitingPages } from '../../api/homeQueries'
 import { useMe } from '../../api/queries'
 import { PageHead } from '../../shell/PageHead'
 import { fromPage } from '../../ui/fromList'
-import { IconCheck, IconChevronRight, IconSend, IconShield } from '../../ui/icons'
+import { IconCheckCircle, IconChevronRight, IconSend, IconShield } from '../../ui/icons'
 import { Link } from '../../ui/Link'
 import { Pill } from '../../ui/Pill'
 import { ShowMore } from '../../ui/ShowMore'
@@ -65,10 +65,12 @@ export function ApprovalsPage({ heading, lead, now }: { heading: string; lead: s
       <>
         <Section title={WAITING_FOR_YOU}>
           {needs.shown.length === 0 ? (
-            <p className={styles['quiet']}>
-              <IconCheck size={16} aria-hidden="true" />
-              {NOTHING_WAITING}
-            </p>
+            <div className={styles['list']}>
+              <p className={styles['quiet']}>
+                <IconCheckCircle size={16} aria-hidden="true" />
+                {NOTHING_WAITING}
+              </p>
+            </div>
           ) : (
             <NeedRows
               needs={needs.shown}
@@ -82,10 +84,15 @@ export function ApprovalsPage({ heading, lead, now }: { heading: string; lead: s
         </Section>
         <Section title={YOU_ASKED}>
           {asked.length === 0 ? (
-            <p className={styles['empty']}>{NOTHING_ASKED}</p>
+            <div className={styles['list']}>
+              <p className={styles['quiet']}>
+                <IconCheckCircle size={16} aria-hidden="true" />
+                {NOTHING_ASKED}
+              </p>
+            </div>
           ) : (
             <>
-              <ul className={styles['cards']} aria-label={YOU_ASKED}>
+              <ul className={styles['list']} aria-label={YOU_ASKED}>
                 {asked.map((row) => (
                   <li key={row.key} data-asked={row.key}>
                     <Link to={row.to} state={OPENED_FROM_APPROVALS} className={styles['row']}>
@@ -111,9 +118,9 @@ export function ApprovalsPage({ heading, lead, now }: { heading: string; lead: s
   }
 
   return (
-    <div className={styles['narrow']}>
-      <PageHead heading={heading} lead={lead} />
+    <>
+      <PageHead heading={heading} lead={lead} narrow />
       {body}
-    </div>
+    </>
   )
 }

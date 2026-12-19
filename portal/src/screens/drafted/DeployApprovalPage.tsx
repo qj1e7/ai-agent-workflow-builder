@@ -236,7 +236,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
   const evidence = view.change ? <ChangeChecks change={view.change} /> : view.fix ? <FixEvidence fix={view.fix} /> : null
   return (
     <NamesAsText.Provider value>
-      <div className={page['wrap']}>
+      <div className={page['wrap']} data-narrow data-review>
         <div className={styles['page']}>
           <div className={cx(styles['layout'], evidence !== null && styles['withEvidence'])}>
             <div className={styles['lead']} {...tourMark('decision')}>

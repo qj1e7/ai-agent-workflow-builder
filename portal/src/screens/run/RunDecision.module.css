@@ -17,33 +17,41 @@
   gap: var(--space-2);
 }
 
+/* What was found, in the page's own voice: a plain sentence, not a heading. */
 .found {
-  font-size: var(--fs-head);
-  font-weight: var(--fw-bold);
-  line-height: 1.35;
+  color: var(--n-800);
 }
 
-/* The writes: a heading, then each as a bordered card with its icon tile, its title and a one-line gist. The whole text opens in place. */
+/* The writes (Direction B's .ac-decision): a card with its heading, then each write as a bordered item with its tool tile, its title and
+   a one-line gist. The whole text opens in place, as the item's Title and Text fields. */
 .writes {
   display: grid;
   gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-5);
-  border-radius: var(--r-lg);
+  padding: var(--space-card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   background: var(--surface);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--shadow-card);
 }
 
-@media (max-width: 520px) {
-  .writes {
+:global([data-review]) .writes {
+  padding: 24px;
+}
+
+@media (max-width: 640px) {
+  .writes,
+  :global([data-review]) .writes {
     padding: var(--space-4);
   }
 }
 
 .writesLabel {
-  margin: 0;
-  font-size: var(--fs-head);
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-lead);
   font-weight: var(--fw-bold);
+  letter-spacing: -0.024em;
+  line-height: 1.2;
 }
 
 .ticket {
@@ -56,9 +64,9 @@
 .ticket > summary {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
   min-height: 44px;
-  padding: 12px 14px;
+  padding: 15px;
   list-style: none;
   cursor: pointer;
 }
@@ -73,17 +81,6 @@
   border-radius: var(--r-md);
 }
 
-.tile {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--r-sm);
-  background: var(--run-bg);
-  color: var(--run-text);
-}
-
 .preview {
   display: grid;
   flex: 1;
@@ -92,6 +89,7 @@
 }
 
 .preview b {
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
@@ -113,7 +111,7 @@
 }
 
 .full {
-  padding: 0 14px 14px;
+  padding: 0 15px 15px;
 }
 
 /* Next steps and what the run read, on a request that proposes nothing. Values wrap whole and are never cut. */

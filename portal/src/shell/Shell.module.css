@@ -57,6 +57,10 @@
   background: var(--surface);
 }
 
+.sheet:has([data-review]) {
+  background: var(--stage);
+}
+
 .wrap {
   display: flex;
   flex-direction: column;

@@ -6,11 +6,11 @@
   align-items: flex-start;
   gap: var(--space-4);
   min-width: 0;
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-4) var(--space-card);
   border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-card);
   background: var(--surface);
-  box-shadow: var(--shadow-3);
+  box-shadow: var(--shadow-card);
   font-size: var(--fs-body);
 }
 

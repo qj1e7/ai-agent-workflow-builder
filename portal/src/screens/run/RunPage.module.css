@@ -1,21 +1,42 @@
 /* One centred column, as Direction B's run page is: title, status box, the write, the live stage, then the history. */
 .page {
   display: grid;
+  gap: var(--space-5);
   width: 100%;
-  max-width: 54rem;
   min-width: 0;
+}
+
+.page > * {
+  min-width: 0;
+}
+
+/* An approval page is Direction B's .reviewpage: a column of 830 px with 16 px between its parts, on the pale stage colour. */
+.page[data-review] {
+  gap: var(--space-4);
+  max-width: 830px;
   margin-inline: auto;
 }
 
+.page[data-review] .body {
+  gap: var(--space-4);
+}
+
+/* Direction B's .pagehead: the title with its pill beside it, then the grey line under it. The page's 24 px gap sits around it. */
+.pagehead {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+}
+
+/* Where the top bar's link goes somewhere else, a small quiet link above the title. */
 .back {
   display: inline-flex;
   align-items: center;
-  justify-self: start;
-  gap: 6px;
-  min-height: 32px;
-  margin-bottom: 14px;
-  padding: 4px 0;
-  color: var(--muted);
+  gap: 4px;
+  min-height: 24px;
+  margin-bottom: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-fine);
   font-weight: var(--fw-semi);
   text-decoration: none;
   transition: color var(--dur-press) ease;
@@ -27,23 +48,34 @@
   }
 }
 
+.back:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .back {
+    min-height: 44px;
+  }
+}
+
 .head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: 4px 10px;
   min-width: 0;
+  margin-top: 3px;
 }
 
 .head h1 {
-  font-size: var(--fs-title);
-  font-weight: var(--fw-bold);
   line-height: 1.2;
 }
 
 /* "version 1 · started by Carol · Tue 3 Nov, 10:14", in grey under the title. */
 .sub {
-  margin: var(--space-1) 0 var(--space-4);
+  margin: 7px 0 0;
   color: var(--text-2);
 }
 
@@ -179,13 +211,19 @@
   display: none;
 }
 
-/* What a run that read found: the items by key and title, then that nothing was changed, in a quieter voice. */
+/* What a run that read found, in Direction B's calm card (.ac-text): a soft box with a hairline, the items by key and title. */
 .foundList {
   display: grid;
   gap: 4px;
   margin: 0;
-  padding: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg-app);
+  font-size: var(--fs-small);
+  line-height: 1.5;
   list-style: none;
+  overflow-wrap: anywhere;
 }
 
 .foundList b {
@@ -194,5 +232,5 @@
 }
 
 .changed {
-  color: var(--muted);
+  color: var(--text-2);
 }

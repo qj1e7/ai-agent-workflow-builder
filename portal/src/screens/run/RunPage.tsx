@@ -28,7 +28,7 @@ import { useQuestions } from './questions'
 import { RunDecision } from './RunDecision'
 import { LiveCheckStop, opensN8nFor } from './LiveCheckStop'
 import { RunStage } from './RunStage'
-import { approvalStatusWords, askedLine, startedLine, statusWordsOf } from './runHead'
+import { approvalStatusWords, askedLine, startedLine, statusWordsOf, withFound } from './runHead'
 import { StatusBox } from './StatusBox'
 import { RunBody } from './RunBody'
 import { stoppedAt } from './stage'
@@ -251,7 +251,12 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   /** A test run compares with nothing: only live runs say whether the workflow works. */
   const sinceItWorked = run.test ? null : <WhatChanged runId={run.run_id} attempt={shown.chat.filter((item) => item.kind === 'retried').length} />
   const mayDecide = approval !== undefined && approval.card.state === 'waiting' && canDecideNow(approval, decision)
-  const words = fromApproval ? approvalStatusWords(statusWordsOf(facts, nameOf), mayDecide, (approval?.steps.length ?? 1) > 1) : statusWordsOf(facts, nameOf)
+  /** A finished run that read says the main sentence of what it found in its status box, and keeps the list and the rest under it. */
+  const ran = modelFinished && shown.phase.state === 'succeeded' ? ranWords(shown, stations) : null
+  const leadWords = found ?? ran?.lead ?? null
+  const leadInBox = ran !== null && !requested && leadWords !== null
+  const base = leadInBox ? withFound(statusWordsOf(facts, nameOf), leadWords) : statusWordsOf(facts, nameOf)
+  const words = fromApproval ? approvalStatusWords(base, mayDecide, (approval?.steps.length ?? 1) > 1) : base
   const box = (
     <StatusBox {...words}>
       <RunMore runId={run.run_id} useCaseId={run.use_case_id} retry={retryInMore} n8n={n8nAccess && !(checked !== null && opensN8nFor(checked, useCase?.live_check ?? null, mayOpenN8n))} />
@@ -304,8 +309,8 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
     </DecisionArea>
   ) : (
     <DecisionArea label="Run" head={head}>
-      {found ? <p className={styles['found']}>{found}</p> : null}
-      {modelFinished && shown.phase.state === 'succeeded' ? <Ran words={ranWords(shown, stations)} ending={stageWords(facts, nameOf)} /> : null}
+      {found && !leadInBox ? <p>{found}</p> : null}
+      {ran ? <Ran words={ran} ending={stageWords(facts, nameOf)} leadInBox={leadInBox && found === null} endingInBox={!leadInBox} /> : null}
     </DecisionArea>
   )
   const asOf = new Date()
@@ -315,23 +320,25 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
     : startedLine(run, shown.trigger, shown.startedBy, nameOf, asOf)
 
   return (
-    <div className={styles['page']}>
-      {fromChat ? null : (
-        <Link to={workflowPath(run)} className={styles['back']}>
-          <IconChevronLeft size={16} />
-          {BACK_TO_WORKFLOW}
-        </Link>
-      )}
-      <div className={styles['head']}>
-        <h1 ref={heading} tabIndex={-1} data-page-moves-focus={lands !== null || undefined}>
-          {title}
-        </h1>
-        <RunPill facts={facts} nameOf={nameOf} />
+    <div className={styles['page']} data-narrow data-review={fromApproval || undefined}>
+      <div className={styles['pagehead']}>
+        {fromChat ? null : (
+          <Link to={workflowPath(run)} className={styles['back']}>
+            <IconChevronLeft size={14} />
+            {BACK_TO_WORKFLOW}
+          </Link>
+        )}
+        <div className={styles['head']}>
+          <h1 ref={heading} tabIndex={-1} data-page-moves-focus={lands !== null || undefined}>
+            {title}
+          </h1>
+          <RunPill facts={facts} nameOf={nameOf} />
+        </div>
+        <p className={styles['sub']}>{subLine}</p>
+        <p className={styles['status']} role="status">
+          {statusWords(live)}
+        </p>
       </div>
-      <p className={styles['sub']}>{subLine}</p>
-      <p className={styles['status']} role="status">
-        {statusWords(live)}
-      </p>
       <RunBody
         top={stoppedBelow ? box : main}
         stage={<RunStage stations={stations} arrivedLive={arrivedLive} phase={shown.phase.state} plannerTookPart={plannerTookPart(shown)} />}

@@ -107,6 +107,16 @@ export const IconChevronDown = drawn('IconChevronDown', <path d="M6 9.5l6 6 6-6"
 
 export const IconChevronLeft = drawn('IconChevronLeft', <path d="M14.5 6l-6 6 6 6" />, 2.2)
 
+/** Direction B's circled tick: a state that is done. */
+export const IconCheckCircle = drawn(
+  'IconCheckCircle',
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m8 12 3 3 5-6" />
+  </>,
+  2.4,
+)
+
 export const IconAlert = drawn(
   'IconAlert',
   <>

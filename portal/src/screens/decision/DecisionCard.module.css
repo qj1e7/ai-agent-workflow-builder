@@ -3,17 +3,17 @@
 .card {
   container: decision / inline-size;
   min-width: 0;
-  border-radius: var(--r-lg);
-  outline: 1px solid transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
   background: var(--surface);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--shadow-card);
   overflow-wrap: anywhere;
 }
 
 .body {
   display: grid;
   gap: var(--space-4);
-  padding: var(--space-5);
+  padding: var(--space-card);
 }
 
 .body > *,
@@ -33,9 +33,10 @@
   flex: 1 1 14ch;
   min-width: 0;
   margin: 0;
-  font-size: var(--fs-head);
+  font-size: var(--fs-lead);
   font-weight: var(--fw-bold);
-  line-height: 1.3;
+  letter-spacing: -0.024em;
+  line-height: 1.2;
 }
 
 .head > h1 {
@@ -51,9 +52,10 @@
 
 .rows > div {
   display: grid;
-  grid-template-columns: 7.5rem minmax(0, 1fr);
-  gap: var(--space-1) var(--space-4);
-  padding-block: var(--space-3);
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: var(--space-1) 10px;
+  padding-block: 14px;
+  line-height: 1.5;
 }
 
 .rows > div + div {
@@ -70,7 +72,8 @@
 
 .rows dt {
   color: var(--text-2);
-  font-weight: var(--fw-semi);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-key);
 }
 
 .rows dd {
@@ -175,4 +178,32 @@
 
 .full dd {
   margin: 0;
+}
+
+/* On an approval page (Direction B's .reviewpage) the card has 24 px around it and a wider label column with tighter rows. */
+:global([data-review]) .body {
+  padding: 24px;
+}
+
+:global([data-review]) .rows > div {
+  grid-template-columns: 155px minmax(0, 1fr);
+  padding-block: 10px;
+}
+
+:global([data-review]) .rows > div:first-child {
+  padding-top: 0;
+}
+
+:global([data-review]) .rows > div:last-child {
+  padding-bottom: 0;
+}
+
+@container decision (max-width: 30rem) {
+  :global([data-review]) .body {
+    padding: var(--space-4);
+  }
+
+  :global([data-review]) .rows > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

@@ -11,8 +11,8 @@ export function startedLine(run: Pick<RunView, 'use_case_version' | 'started_at'
 }
 
 /**
- * What the status box says: a heading in the pill's own words, and one line only where the page says nothing else about the state.
- * A waiting run says it waits for an Approver. A finished one that read says what it found further down, so its line is empty.
+ * What the status box says: a heading in the pill's own words, and the plain sentence of what happened under it. A waiting run says it
+ * waits for an Approver. A finished one says what it did, and the page puts what a read found in that sentence (see `withFound`).
  */
 export function statusWordsOf(facts: StageFacts, nameOf: NameOf): StatusWords {
   const words = statusLines(facts, nameOf)
@@ -35,6 +35,7 @@ function statusLines(facts: StageFacts, nameOf: NameOf): StatusWords {
     case 'lost':
       return { heading: label, line: stageWords(facts, nameOf), tone }
     case 'succeeded':
+      return { heading: label, line: stageWords(facts, nameOf).replace(/\.?$/, '.'), tone }
     case 'rejected':
     case 'expired':
       return { heading: label, line: '', tone }
@@ -53,4 +54,9 @@ export function approvalStatusWords(base: StatusWords, mayDecide: boolean, twoAp
 /** The approval page's grey line: "Software watchlist · version 1 · asked by Alice · Tue 3 Nov, 10:14". */
 export function askedLine(workflow: string, run: Pick<RunView, 'use_case_version' | 'started_at'>, askedBy: string | null, now: Date): string {
   return [workflow, `version ${String(run.use_case_version)}`, askedBy ? `asked by ${askedBy}` : '', cardTime(run.started_at, now)].filter((part) => part !== '').join(' · ')
+}
+
+/** A finished run that read puts the main sentence of what it found in the box, in place of the line the box would say. */
+export function withFound(words: StatusWords, found: string | null): StatusWords {
+  return found === null || found === '' ? words : { ...words, line: found }
 }

@@ -9,11 +9,11 @@
   min-width: 0;
   padding: var(--space-5);
   border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-card);
   background-color: var(--stage);
-  background-image: radial-gradient(circle, var(--stage-grid) 1px, transparent 1.3px);
-  background-size: 22px 22px;
-  box-shadow: var(--shadow-2);
+  background-image: radial-gradient(var(--stage-grid) 0.85px, transparent 1px);
+  background-size: 16px 16px;
+  box-shadow: var(--shadow-card);
 }
 
 .stage {

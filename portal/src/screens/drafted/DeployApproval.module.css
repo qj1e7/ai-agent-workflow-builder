@@ -2,7 +2,7 @@
    rows, then the practice result, the evidence and Compared in the same white boxes. */
 .wrap {
   width: 100%;
-  max-width: 54rem;
+  max-width: 830px;
   min-width: 0;
   margin-inline: auto;
 }
