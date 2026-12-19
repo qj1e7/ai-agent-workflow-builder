@@ -73,6 +73,26 @@ test('Home is the box, its chips and one Needs you list: no board of workflow ti
   await context.close()
 })
 
+test('Needs you has filter tabs that only narrow the rows already shown, and View all to Approvals shows with the Approvals tab alone', async ({ browser, backend }) => {
+  const { approvalId } = await backend.waitingRun('alice')
+  const context = await devContext(browser, 'bob')
+  const page = await context.newPage()
+  await page.goto('/')
+  await expect(itemOf(page, approvalId)).toBeVisible()
+  const tabs = page.getByRole('group', { name: 'Show in Needs you' })
+  await expect(tabs.getByRole('button'), 'the four tabs').toHaveText(['All', 'Approvals', 'Issues', 'Follow-ups'])
+  const viewAll = page.getByRole('main').getByRole('link', { name: 'View all' })
+  const all = await needsYou(page).locator('li[data-home-item]').count()
+  await tabs.getByRole('button', { name: 'Approvals' }).click()
+  await expect(itemOf(page, approvalId), 'the waiting yes is under Approvals').toBeVisible()
+  await expect(viewAll.first(), 'Approvals lists these rows, so View all there is honest').toHaveAttribute('href', '/approvals')
+  await tabs.getByRole('button', { name: 'Issues' }).click()
+  await expect(itemOf(page, approvalId), 'a yes is not an issue').toHaveCount(0)
+  await tabs.getByRole('button', { name: 'All' }).click()
+  await expect(needsYou(page).locator('li[data-home-item]'), 'All shows every row again').toHaveCount(all)
+  await context.close()
+})
+
 test('alice sees no Waiting on others on Home or Workflows, and the run she started reads Live, waiting for an Approver’s yes, on its workflow’s row', async ({ browser, backend }, info) => {
   const { runId, approvalId } = await backend.waitingRun('alice')
   const context = await devContext(browser, 'alice')

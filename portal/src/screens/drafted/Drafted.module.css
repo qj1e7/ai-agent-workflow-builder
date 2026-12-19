@@ -414,3 +414,30 @@
 .check {
   grid-template-columns: var(--space-5) 1fr;
 }
+
+/* The blocks as n8n shows them, under the step cards: Direction B's plain disclosure (details summary), closed. */
+.blocks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(100%, var(--step-w)) minmax(0, 1fr);
+  gap: 0;
+  justify-items: start;
+  margin-top: var(--space-3);
+}
+
+.blocks > summary {
+  grid-column: 2;
+  color: var(--action);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-summary);
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.blocks[open] > summary {
+  margin-bottom: var(--space-3);
+}
+
+.blocks > :not(summary) {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+}

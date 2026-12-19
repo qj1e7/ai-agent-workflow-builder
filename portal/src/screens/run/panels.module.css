@@ -423,7 +423,7 @@
 
 .chg {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   margin: 0;
   container: chg / inline-size;
 }
@@ -433,40 +433,32 @@
   border-top: 1px solid var(--hair);
 }
 
+/* Direction B's .ac-fields: each field's label over its value, and a long text in a soft box. */
 .chg > div {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  gap: 10px;
+  gap: 3px;
 }
 
 .chg dt {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: var(--fs-tiny);
-  font-weight: var(--fw-semi);
+  font-weight: var(--fw-field);
 }
 
 .chg dd {
   margin: 0;
   min-width: 0;
-  font-weight: var(--fw-semi);
   overflow-wrap: anywhere;
 }
 
 .chg dd.chgBody {
-  padding: 8px 10px;
-  border: 1px solid var(--hair);
-  border-radius: 6px;
-  background: var(--sunk);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg-app);
   font-size: var(--fs-small);
-  font-weight: var(--fw-regular);
+  line-height: 1.5;
   white-space: pre-line;
-}
-
-@container chg (max-width: 300px) {
-  .chg > div {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-  }
 }
 
 .aiSum {

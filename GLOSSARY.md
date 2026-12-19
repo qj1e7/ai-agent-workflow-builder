@@ -164,8 +164,16 @@ The one line at the top of a conversation that names the most urgent item in Nee
 _Avoid_: Banner, alert
 
 **Rail**:
-The dark column on the left of the app, with Home and Workflows at the top, and Teams, Jira, Settings and the signed-in person at its foot. There is no top bar. Home's count is how many things need the person, and it turns red while any do. Workflows shows its total. Workflows opens as a full page, and the chat shows only on Home. In a window 860 px wide or narrower it is a bar across the top (ADR 0043, ADR 0052).
+The light column on the left of the app. Home, Workflows, Activity and Approvals are at the top, then Recent workflows: up to four live workflows, the newest run first, each opening its page, and hidden when the rail shows icons only. Teams, Jira, Settings and Help and tour are at its foot, then the signed-in person, with their name over their roles. What it can do is in the person's menu, not in the rail itself. A slim header above the page names it and links one level up, as in "Workflows > Weekly release check". Home's count is how many things need the person. Approvals' count is how many of those the person may decide. Each item opens a full page, and the chat shows only on Home. At 1150 px and narrower it shows icons only, and at 860 px and narrower it folds behind a menu button in the header. While the tour points at one of its items, it opens by itself and closes when the step is done (ADR 0043, ADR 0081).
 _Avoid_: Tabs, menu, sidebar
+
+**Activity**:
+The page that lists the runs of every workflow, newest first, with a filter by state. Each row opens that run's live activity view (ADR 0081).
+_Avoid_: Run history, Activity log
+
+**Approvals**:
+The page that lists requests waiting for a decision: those the person may decide, and the person's own still waiting. Each row opens the request's own page (ADR 0081).
+_Avoid_: Inbox, Approval queue
 
 **Side panel**:
 Where something opened from a card in the chat shows, beside the chat, so the conversation stays in view. It shows one thing at a time, as a summary, with More details for the full page. A link inside it, or anything opened from the rail or a page, opens as a full page instead. In a narrow window it covers the window, with Close.
@@ -528,7 +536,7 @@ _Avoid_: Flags (retired)
 ### Watching
 
 **Live activity view**:
-The animated view of a run that shows agents talking, hand-offs, and where something failed.
+A run's page, which shows its steps as a list that fills in live: the agent at each step, the hand-offs between agents, and where the run stopped (ADR 0081, point 10). It was an animated stage with a Replay button until 19 Dec 2026.
 
 **Run line**:
 The row of a run's steps, in plain words, whose links show where the run is: which step is at work, which waits for approval, where it stopped, and which steps are done.
@@ -679,7 +687,7 @@ One Admin's try at signing in to a system, from the press of "Sign in with Atlas
 _Avoid_: Session, connection request
 
 **Help and tour**:
-A short tour of the app for each role, opened from the person menu. A small card says one step, a ring marks the real button or box, and a step ticks off when the person does it. It never asks anyone to send, approve, change or delete. How far a person got is kept on their own device only.
+A short tour of the app for each role, opened from the foot of the rail, just above the person. A small card says one step, a ring marks the real button or box, and a step ticks off when the person does it. It never asks anyone to send, approve, change or delete. How far a person got is kept on their own device only.
 _Avoid_: Onboarding, walkthrough, quest
 
 **People list**:

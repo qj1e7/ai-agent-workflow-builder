@@ -10,6 +10,7 @@ import { OUT, personMenuButton, shot } from './support/ui'
  * shared fixtures, so no Planner is asked and the test can prove that the tour sends and changes nothing.
  */
 
+/** 700 px is a drawer: the tour opens it while a step points at one of its items (ADR 0081). */
 const WIDTHS = [1440, 700] as const
 
 interface Person {
@@ -56,8 +57,8 @@ const OPEN_WORKFLOW: Doing = {
 
 const SEE_HISTORY: Doing = {
   title: 'See what it has done',
-  at: (page) => page.locator('summary', { hasText: /^History/ }),
-  act: (page) => page.locator('summary', { hasText: /^History/ }).click(),
+  at: (page) => page.getByRole('main').getByRole('button', { name: 'Versions and runs', exact: true }),
+  act: (page) => page.getByRole('main').getByRole('button', { name: 'Versions and runs', exact: true }).click(),
 }
 
 const TOURS: readonly { readonly role: string; readonly person: Person; readonly home: unknown; readonly steps: readonly Doing[] }[] = [
@@ -78,7 +79,7 @@ const TOURS: readonly { readonly role: string; readonly person: Person; readonly
         title: 'See what it can do',
         at: personMenuButton,
         act: async (page) => {
-          await personMenuButton(page).click()
+          await (await personMenu(page)).click()
           const item = page.getByRole('menuitem', { name: 'What it can do' })
           await expectRingOn(page, item)
           await item.click()
@@ -102,10 +103,10 @@ const TOURS: readonly { readonly role: string; readonly person: Person; readonly
         at: (page) => page.getByRole('button', { name: /^Teams/ }),
         act: async (page) => {
           await page.getByRole('button', { name: /^Teams/ }).click()
-          await expect(page.getByRole('dialog')).toBeVisible()
+          await expect(page.getByRole('dialog', { name: /^Teams/ })).toBeVisible()
           await page.waitForTimeout(1500)
           await expect(card(page).getByRole('heading'), 'the tick waits behind the drawer until it is closed').toHaveText('Look at Teams')
-          await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+          await page.getByRole('dialog', { name: /^Teams/ }).getByRole('button', { name: 'Close' }).click()
         },
       },
       OPEN_WORKFLOW,
@@ -121,7 +122,7 @@ const TOURS: readonly { readonly role: string; readonly person: Person; readonly
       { title: 'Open Settings', at: (page) => rail(page, 'Settings'), act: (page) => rail(page, 'Settings').click() },
       { title: 'See who can do what', at: (page) => settingsTab(page, 'People'), act: (page) => settingsTab(page, 'People').click() },
       { title: 'Find the AI model', at: (page) => settingsTab(page, 'Advanced'), act: (page) => settingsTab(page, 'Advanced').click() },
-      { title: 'Find Act as', at: personMenuButton, act: (page) => personMenuButton(page).click() },
+      { title: 'Find Act as', at: personMenuButton, act: async (page) => (await personMenu(page)).click() },
     ],
   },
 ]
@@ -131,9 +132,30 @@ async function signIn(page: Page, person: Person, answers: Readonly<Record<strin
   return mockApi(page, { '/me': { on_list: true, n8n_access: false, time_zone: 'Asia/Singapore', approval_off: null, real_person: null, can_act_as: false, ...person }, ...answers })
 }
 
+/** In a window of 860 px or narrower the person sits in the menu drawer, which the header's button opens. */
+async function personMenu(page: Page): Promise<Locator> {
+  const menu = page.getByRole('button', { name: 'Open the menu' })
+  if (!(await personMenuButton(page).isVisible()) && (await menu.isVisible())) await menu.click()
+  return personMenuButton(page)
+}
+
+/** Shuts the menu drawer the person opened by hand. Escape closes it, as it does for anyone using the keyboard. */
+async function closeMenu(page: Page): Promise<void> {
+  if (await page.getByRole('dialog', { name: /menu$/ }).isVisible()) await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: /menu$/ })).toBeHidden()
+}
+
+/** Help and tour, at the rail's foot above the person (ADR 0081). In a narrow window it is in the menu drawer. */
+const helpButton = (page: Page): Locator => page.getByRole('navigation', { name: 'Browse' }).getByRole('button', { name: 'Help and tour' })
+
+async function pressHelp(page: Page): Promise<void> {
+  const menu = page.getByRole('button', { name: 'Open the menu' })
+  if (!(await helpButton(page).isVisible()) && (await menu.isVisible())) await menu.click()
+  await helpButton(page).click()
+}
+
 async function openTour(page: Page): Promise<void> {
-  await personMenuButton(page).click()
-  await page.getByRole('menuitem', { name: 'Help and tour' }).click()
+  await pressHelp(page)
   await expect(card(page)).toBeVisible()
 }
 
@@ -203,13 +225,11 @@ for (const { role, person, home, steps } of TOURS) {
   })
 }
 
-test('the tour works by keyboard alone, keeps its place, and gives focus back to the person menu', async ({ page }) => {
+test('the tour works by keyboard alone, keeps its place, and gives focus back to Help and tour', async ({ page }) => {
   await signIn(page, CAROL, { '/home': homeOf('alice') })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
-  await personMenuButton(page).focus()
-  await page.keyboard.press('Enter')
-  await page.getByRole('menuitem', { name: 'Help and tour' }).focus()
+  await helpButton(page).focus()
   await page.keyboard.press('Enter')
   await expect(card(page), 'focus goes to the card, so a screen reader reads it').toBeFocused()
   await expect(ring(page)).toBeVisible()
@@ -233,7 +253,7 @@ test('the tour works by keyboard alone, keeps its place, and gives focus back to
   await page.keyboard.press('Enter')
   await expect(card(page)).toHaveCount(0)
   await expect(ring(page)).toHaveCount(0)
-  await expect(personMenuButton(page)).toBeFocused()
+  await expect(helpButton(page)).toBeFocused()
 
   await openTour(page)
   await expect(card(page).getByRole('heading'), 'Help and tour goes on from there').toHaveText('Open a workflow')
@@ -373,7 +393,7 @@ test('two tabs keep one tour, and neither takes back a step the other did', asyn
   await expect(card(page)).toHaveCount(0)
 })
 
-/** 640 by 360 is a 1280 by 720 window at 200% zoom. */
+/** 640 by 360 is a 1280 by 720 window at 200% zoom. The three narrow sizes have the rail as a drawer, which the tour opens for its steps. */
 const SIZES = [
   { width: 1440, height: 900 },
   { width: 700, height: 900 },
@@ -417,10 +437,13 @@ for (const size of SIZES) {
     await page.goto('/')
     await openTour(page)
     const heading = card(page).getByRole('heading')
-    await personMenuButton(page).click()
+    await (await personMenu(page)).click()
     await expect(page.getByRole('menuitem', { name: /^Carol/ })).toBeVisible()
     await expectNeverCovers(page, ['the menu'], 'the person menu')
-    await personMenuButton(page).click()
+    // Escape shuts the menu where, in a drawer, it lies over the person's button.
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await closeMenu(page)
 
     await needRow(page, 'needs your approval to go live').click()
     await expect(heading).toHaveText('Read before you approve')
@@ -434,7 +457,12 @@ for (const size of SIZES) {
     await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible()
     await expectNeverCovers(page, ['Approve', 'Decline'], 'a run’s approval')
 
-    await page.goto('/settings?tab=people')
+    // The tour holds the drawer open while a step points into it, and in a narrow window that covers the page. Go on to the Settings steps.
+    await page.evaluate(() => {
+      const skipped = Object.fromEntries(['needs-you', 'read-approval', 'teams', 'open-workflow', 'history', 'settings'].map((id) => [id, 'skipped']))
+      window.localStorage.setItem('portal.tour.bob', JSON.stringify({ open: true, passed: skipped }))
+    })
+    await page.goto('/settings?tab=approval')
     await page.getByText('Ask by risk', { exact: true }).click()
     const confirm = page.getByRole('group', { name: /Ask by risk/ }).getByRole('button').last()
     await expect(confirm).toBeVisible()
@@ -443,7 +471,7 @@ for (const size of SIZES) {
   })
 }
 
-test('at 200% zoom Help and tour can be reached at the end of the longest person menu', async ({ page }) => {
+test('at 200% zoom Help and tour can be reached at the foot of the menu drawer, under its longest list', async ({ page }) => {
   await signIn(page, { ...BOB, roles: ['operator', 'approver', 'admin'], can_act_as: true }, { '/home': homeOf('bob') })
   await page.setViewportSize({ width: 640, height: 360 })
   await page.goto('/')
@@ -507,11 +535,10 @@ test('Help and tour says so when its code can’t be loaded', async ({ page }) =
   await signIn(page, CAROL, { '/home': homeOf('alice') })
   await page.route(/\/Tour-[^/]*\.js$/, (route) => route.abort())
   await page.goto('/')
-  await personMenuButton(page).click()
-  await page.getByRole('menuitem', { name: 'Help and tour' }).click()
+  await pressHelp(page)
   await expect(page.getByRole('status').filter({ hasText: 'Help and tour didn’t load. Reload the page, then try again.' })).toBeAttached()
   await expect(card(page)).toHaveCount(0)
-  await expect(personMenuButton(page), 'focus is not lost').toBeFocused()
+  await expect(helpButton(page), 'focus is not lost').toBeFocused()
 })
 
 test('the Teams drawer itself says that its Approve and Decline are real, with no tour going', async ({ page }) => {
@@ -519,6 +546,7 @@ test('the Teams drawer itself says that its Approve and Decline are real, with n
   for (const size of [{ width: 720, height: 450 }, { width: 512, height: 384 }]) {
     await page.setViewportSize(size)
     await page.goto('/')
+    await (await personMenu(page)).waitFor()
     await page.getByRole('button', { name: /^Teams/ }).click()
     await expect(page.getByRole('dialog').getByText(TEAMS_WORDS)).toBeInViewport({ ratio: 1 })
   }
@@ -529,7 +557,7 @@ test('Escape leaves the tour, after whatever lies above the page has taken its o
   await page.goto('/')
   await openTour(page)
 
-  await personMenuButton(page).click()
+  await (await personMenu(page)).click()
   await expect(page.getByRole('menu')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
@@ -549,7 +577,7 @@ test('Escape leaves the tour, after whatever lies above the page has taken its o
   await openTour(page)
   await page.keyboard.press('Escape')
   await expect(card(page)).toHaveCount(0)
-  await expect(personMenuButton(page), 'focus was on the card').toBeFocused()
+  await expect(helpButton(page), 'focus was on the card, so it goes back to Help and tour').toBeFocused()
 })
 
 test('the ring is not drawn across an open menu, and comes back when the menu closes', async ({ page }) => {
@@ -558,9 +586,17 @@ test('the ring is not drawn across an open menu, and comes back when the menu cl
   await page.goto('/')
   await openTour(page)
   await expect(ring(page)).toBeVisible()
-  await personMenuButton(page).click()
+  await (await personMenu(page)).click()
   await expect(page.getByRole('menu')).toBeVisible()
-  await expect(ring(page)).toHaveCount(0)
+  // The ring goes where the open menu lies over its thing. Where the menu leaves the thing clear, as the menu drawer can, the ring may stay.
+  const across = () =>
+    page.evaluate(() => {
+      const drawn = document.querySelector('[data-tour-ring]')?.getBoundingClientRect()
+      const menu = document.querySelector('[role="menu"]')?.getBoundingClientRect()
+      if (!drawn || !menu) return false
+      return !(drawn.right <= menu.left || drawn.left >= menu.right || drawn.bottom <= menu.top || drawn.top >= menu.bottom)
+    })
+  await expect.poll(across, { message: 'no ring is drawn across the open menu' }).toBe(false)
   await page.keyboard.press('Escape')
   await expect(ring(page)).toBeVisible()
 })
@@ -574,9 +610,18 @@ test('the ring comes back when opening a menu has scrolled the page away from it
   await expect(ring(page)).toBeInViewport()
   const top = async () => (await ring(page).boundingBox())?.y ?? 0
   const brought = await top()
-  await personMenuButton(page).click()
+  await (await personMenu(page)).click()
   await expect(page.getByRole('menu')).toBeVisible()
-  await expect.poll(top, 'the menu scrolled the page, and the ring went along').toBeGreaterThan(brought)
+  // The ring goes along with the page, or, where the open menu now lies over Needs you, it is not drawn across the menu (the test
+  // above). Which one depends on how tall the menu drawer is in this window. A ring that is gone while its thing is clear fails.
+  const along = async (): Promise<boolean> => {
+    const drawn = await ring(page).boundingBox()
+    if (drawn) return drawn.y > brought
+    const [thing, menu] = await Promise.all([needsYou(page).boundingBox(), page.getByRole('menu').boundingBox()])
+    if (!thing || !menu) return false
+    return !(thing.x + thing.width <= menu.x || thing.x >= menu.x + menu.width || thing.y + thing.height <= menu.y || thing.y >= menu.y + menu.height)
+  }
+  await expect.poll(along, 'the menu scrolled the page, and the ring went along, or stepped aside for the menu').toBe(true)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(ring(page)).toBeInViewport()
@@ -590,8 +635,44 @@ test('an Admin’s person menu opens on its first entry, however late the People
   })
   await page.setViewportSize({ width: 640, height: 360 })
   await page.goto('/')
-  await personMenuButton(page).click()
+  await (await personMenu(page)).click()
   await expect(page.getByRole('menu')).toBeFocused()
   await expect(page.getByRole('menuitem', { name: /^Alice/ })).toBeFocused()
   await expect(page.getByRole('menuitem').first()).toBeFocused()
+})
+
+test('in a narrow window the tour opens the menu drawer for a step that points into it, and shuts it when the step or the tour ends', async ({ page }, info) => {
+  await signIn(page, CAROL, { '/home': homeOf('alice') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await openTour(page)
+  const drawer = page.getByRole('dialog', { name: /menu$/ })
+  const skip = card(page).getByRole('button', { name: 'Skip this step' })
+  await expect(card(page).getByRole('heading')).toHaveText('Say what you want done')
+  await expect(drawer, 'a step that points at the page leaves the drawer shut').toBeHidden()
+
+  await skip.click()
+  await skip.click()
+  await expect(card(page).getByRole('heading')).toHaveText('Open a workflow')
+  await expect(drawer, 'the step points at Workflows, which sits in the drawer').toBeVisible()
+  await expectRingOn(page, rail(page, 'Workflows'))
+  await shot(page, info, 'tour-drawer-390')
+  await expect(page.getByRole('navigation', { name: 'Browse' }).getByRole('link', { name: 'Release check' }), 'Recent workflows show in the drawer').toBeVisible()
+
+  await rail(page, 'Workflows').click()
+  await expect(page).toHaveURL(/\/workflows$/)
+  await expect(drawer, 'pressing the item is the step, and the drawer closes after the page opens').toBeHidden()
+
+  await page.goto('/')
+  await expect(card(page).getByRole('heading')).toHaveText('Open a workflow')
+  await expect(drawer).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(card(page), 'Escape leaves the tour').toHaveCount(0)
+  await expect(drawer, 'and shuts the drawer the tour opened').toBeHidden()
+  await expect(page.getByRole('button', { name: 'Open the menu' }), 'focus is not lost with it').toBeFocused()
+
+  await page.getByRole('button', { name: 'Open the menu' }).click()
+  await expect(drawer, 'the person can still open it by hand').toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
 })

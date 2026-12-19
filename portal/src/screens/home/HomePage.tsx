@@ -17,11 +17,14 @@ import { useMediaQuery } from '../../ui/media'
 import { motionAllowed } from '../../ui/motion'
 import { Toast } from '../../ui/Toast'
 import { PlannerBot, type BotState } from '../../ui/PlannerBot'
+import { HeroArt } from './HeroArt'
+import { RecentSection } from './RecentSection'
+import { ExamplesDialog } from './ExamplesDialog'
 import { restoreDraft } from './card'
 import { changeReply } from './edit'
 import { NEEDS_YOU_ANCHOR, type Page } from './AnswerCards'
 import { CapabilityLists } from './CapabilityLists'
-import { APPROVER_SUGGESTIONS, approverHeading, approverLine, needsOf, suggestionsOf, type Needs } from './home'
+import { approverHeading, approverLine, examplesListOf, needsOf, type Needs, type Suggestion } from './home'
 import { NeedsMore } from './panels/NeedsMore'
 import { usePagedNeeds } from './usePagedNeeds'
 import { NeedsSection, useArrival } from './NeedsSection'
@@ -116,7 +119,7 @@ function ConnectModel({ primary }: { primary: boolean }) {
   )
 }
 
-/** The fold's view transition: the box and its chips glide to the bottom. None when motion is reduced or the browser has none. */
+/** The fold's view transition: the box glides to the bottom. None when motion is reduced or the browser has none. */
 function viewTransition(): Transition | null {
   if (typeof document.startViewTransition !== 'function' || !motionAllowed()) return null
   return (update) => void document.startViewTransition(() => flushSync(update))
@@ -124,7 +127,7 @@ function viewTransition(): Transition | null {
 
 /**
  * Home, the chat with the Planner (spec 5). An Operator asks for anything. Someone who isn’t an Operator gets the same calm Home with
- * the box for questions only, their three questions as suggestions and Needs you in full (spec 5.3). The server refuses them every
+ * the box for questions only, their three questions under Examples and Needs you in full (spec 5.3). The server refuses them every
  * change, so the Portal only draws no control that changes anything.
  */
 function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting: string; home: HomeOut; now: Date; operator: boolean; admin: boolean; roles: Me['roles'] }) {
@@ -161,8 +164,8 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   const watchlist = useWatchlist({ enabled: operator })
   // The platform answers null until the first software is added, which is none watched, not still loading.
   const watching = watchlist.data === undefined ? undefined : (watchlist.data?.software.length ?? 0)
-  const watched = !operator || (watching !== undefined && watching > 0)
-  const suggestions = useMemo(() => (operator ? suggestionsOf(watching, capabilities.data) : APPROVER_SUGGESTIONS), [operator, watching, capabilities.data])
+  const examples = useMemo(() => examplesListOf(operator, watching, capabilities.data), [operator, watching, capabilities.data])
+  const [showExamples, setShowExamples] = useState(false)
   const { resume, type, setProblem } = chat
 
   useSweepOnFocus(operator)
@@ -338,27 +341,16 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
       onSend={() => send(chat.sendText)}
       bot={bot}
       changing={chat.changing ? { name: chat.changing.name, revision: chat.changing.revision, onCancel: () => { chat.cancelChange(); boxRef.current?.focus() } } : null}
+      onExamples={chat.changing || examples.length === 0 ? null : () => setShowExamples(true)}
     />
   )
-  const chips = (
-    <div className={styles['chips']} role="group" aria-label={watched ? 'Suggestions' : 'Starting points'}>
-      {suggestions.map((suggestion) => (
-        <button
-          key={suggestion.label}
-          type="button"
-          className={styles['chip']}
-          aria-disabled={busy || undefined}
-          onClick={() => {
-            if (busy) return
-            send(() => (suggestion.local === 'behind' ? chat.askBehind(suggestion.label) : chat.send(suggestion.ask, suggestion.label, null)))
-            boxRef.current?.focus()
-          }}
-        >
-          {suggestion.label}
-        </button>
-      ))}
-    </div>
-  )
+  /** An example from the box's list: sent to the Planner at once, or answered from the watchlist. */
+  const pick = (suggestion: Suggestion) => {
+    if (busy) return
+    send(() => (suggestion.local === 'behind' ? chat.askBehind(suggestion.label) : chat.send(suggestion.ask, suggestion.label, null)))
+    boxRef.current?.focus()
+  }
+  const examplesList = showExamples ? <ExamplesDialog examples={examples} onPick={pick} onClose={() => setShowExamples(false)} /> : null
 
   if (!empty) {
     return (
@@ -367,8 +359,12 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
           home={home}
           now={now}
           page={page}
-          box={box()}
-          chips={chips}
+          box={
+            <>
+              {box()}
+              {examplesList}
+            </>
+          }
           toast={toast}
           onNewChat={() => {
             chat.newChat()
@@ -383,16 +379,18 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   return (
     <div className={styles['hero']} data-hero {...tourMark('home')}>
       <div className={styles['intro']}>
+        <HeroArt state={hero} keys={keys} look={look} />
         <p className={styles['hi']}>{greeting}</p>
         <h1 tabIndex={-1}>{operator ? OPERATOR_HEADING : approverHeading(home)}</h1>
         <div className={styles['dock']}>
           {toast}
-          {box(<PlannerBot state={hero} size={38} keys={keys} look={look} />)}
-          {chips}
+          {box()}
+          {examplesList}
         </div>
         {operator ? <SavedDrafts now={now} /> : null}
       </div>
       <NeedsBlock needs={needs.shown} total={needs.total} more={<More needs={needs} pager={pager} />} now={now} operator={operator} />
+      <RecentSection now={now} />
     </div>
   )
 }

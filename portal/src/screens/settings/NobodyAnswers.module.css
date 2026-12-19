@@ -1,8 +1,6 @@
 .set {
   display: grid;
-  gap: var(--space-3);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--line);
+  gap: var(--space-4);
 }
 
 .set p,
@@ -11,7 +9,11 @@
 }
 
 .title {
-  font-size: inherit;
+  margin-bottom: 10px;
+  font-size: var(--fs-head);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--ls-h2);
+  line-height: var(--lh-head);
 }
 
 .choices {
@@ -27,14 +29,16 @@
 .choices legend {
   margin-bottom: var(--space-2);
   padding: 0;
-  font-weight: var(--fw-bold);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-form);
 }
 
 .choices label {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 32px;
+  min-height: 44px;
+  font-size: var(--fs-small);
   cursor: pointer;
 }
 

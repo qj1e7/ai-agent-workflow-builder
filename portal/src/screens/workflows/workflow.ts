@@ -495,10 +495,10 @@ export type Filter = 'all' | WorkflowState
 
 export const FILTERS: readonly (readonly [Filter, string])[] = [
   ['all', 'All'],
-  ['draft', STATE_LABEL.draft],
-  ['waiting', STATE_LABEL.waiting],
   ['live', STATE_LABEL.live],
   ['paused', STATE_LABEL.paused],
+  ['waiting', STATE_LABEL.waiting],
+  ['draft', STATE_LABEL.draft],
 ]
 
 export interface Row {

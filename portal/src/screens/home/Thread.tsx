@@ -23,7 +23,7 @@ const SORRY = new Set(['cant', 'refused', 'offline', 'operators', 'didnt_follow'
 
 const isSorry = (reply: PlannerReply): boolean => SORRY.has(reply.answer) || (reply.answer === 'reply' && reply.form === 'cant')
 const RESUMED = 'Here’s your draft. Pick up where you left off.'
-const FACE = 30
+const FACE = 26
 
 interface ThreadProps {
   readonly thread: ThreadState
@@ -148,7 +148,9 @@ export function Thread({ thread, now, page, memory }: ThreadProps) {
                   <div className={styles['cards']}>
                     <span className="visually-hidden">Planner: </span>
                     <NewestAnswer.Provider value={message.id === newest}>
-                      <DraftedCard draftedId={message.draftedId} revision={message.revision} />
+                      <CardLive.Provider value={message.id === newest}>
+                        <DraftedCard draftedId={message.draftedId} revision={message.revision} />
+                      </CardLive.Provider>
                     </NewestAnswer.Provider>
                   </div>
                 ) : message.kind === 'thinking' ? (

@@ -4,6 +4,9 @@ import { DecisionCard } from '../decision/DecisionCard'
 import { cutBelow, type MoreBelow } from '../decision/card'
 import { InFull } from '../decision/InFull'
 import { MoreToRead } from '../decision/MoreToRead'
+import { IconTicket } from '../../ui/icons'
+import { Tile } from '../../ui/Tile'
+import { ToolIcon } from '../home/ToolIcon'
 import { AskDetails, WHAT_IT_READ_ID } from './ApprovalAsk'
 import { Change, DecideActions } from './ApprovalGate'
 import { canDecideNow, type Decision } from './decision'
@@ -19,8 +22,17 @@ function Ticket({ action, id }: { action: ApprovalActionView; id: string | undef
   const { title, gist } = previewOf(action)
   const [open, setOpen] = useState(false)
   return (
-    <details className={styles['ticket']} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className={styles['ticket']} data-write-item onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary id={id}>
+        {action.connector === 'jira' ? (
+          <Tile small tone="jira">
+            <ToolIcon tool="jira" size={16} />
+          </Tile>
+        ) : (
+          <Tile small>
+            <IconTicket size={16} />
+          </Tile>
+        )}
         <span className={styles['preview']}>
           <b>{title}</b>
           {gist ? <span className={styles['gist']}>{gist}</span> : null}
@@ -35,6 +47,15 @@ function Ticket({ action, id }: { action: ApprovalActionView; id: string | undef
 }
 
 const FIRST_CHANGE_ID = 'each-change'
+
+/** The heading over the writes: what will be written while the request waits, and what was asked once it has an answer. */
+const WRITES_LABEL: Readonly<Record<ApprovalView['card']['state'], string>> = {
+  waiting: 'What will be written',
+  approved: 'What was approved',
+  declined: 'What was asked',
+  ended: 'What was asked',
+  invalid: 'What was asked',
+}
 
 /** What platform-api shortens before the card: a ticket's title, the end of an item's value, or an item's fields past the eighth. `full` marks what the card cut itself. */
 const isShortened = ({ text, full }: DecisionPiece): boolean => typeof full !== 'string' && (text.includes('…') || /· and \d+ more$/.test(text))
@@ -80,9 +101,20 @@ export function RunDecision({ approval, found, decision, reasons, requester, que
   const why = waiting && !canDecide ? whyNotYou(decision.recorded === null ? approval.why_not : 'decided_earlier_step', party) : null
   const notice = waiting ? noticeLine(decision.steps ?? approval.steps, now) : null
   const thread = useFocusAfter<HTMLHeadingElement>()
+  /** The writes come first, under their own heading, ahead of the card. The card keeps only the lines platform-api wrote (ADR 0075). */
+  const writes =
+    approval.actions.length > 0 ? (
+      <section className={styles['writes']} data-writes aria-label={WRITES_LABEL[card.state]}>
+        <p className={styles['writesLabel']}>{WRITES_LABEL[card.state]}</p>
+        {approval.actions.map((action, index) => (
+          <Ticket key={index} action={action} id={index === 0 ? FIRST_CHANGE_ID : undefined} />
+        ))}
+      </section>
+    ) : undefined
 
   return (
     <div className={styles['decision']}>
+      {writes}
       <DecisionCard card={card} heading="h2">
         {decision.error ? (
           <p className={panels['error']} role="alert">
@@ -100,9 +132,6 @@ export function RunDecision({ approval, found, decision, reasons, requester, que
       </DecisionCard>
       <QuestionThread approval={approval} me={me} nameOf={nameOf} answer={questions.answer} heading={thread} level={3} />
       {found ? <p className={styles['found']}>{found}</p> : null}
-      {approval.actions.map((action, index) => (
-        <Ticket key={index} action={action} id={index === 0 ? FIRST_CHANGE_ID : undefined} />
-      ))}
       {/* Approving passes the items on with a proposal too, so the Approver sees them either way. */}
       <AskDetails approval={approval} />
       <InFull card={card} heading="h3" />

@@ -6,8 +6,6 @@ import { useMe } from '../../api/queries'
 import { useMarkRequestSeen, useReplyToRequest, useTeamRequest } from '../../api/requestQueries'
 import type { TeamRequestView } from '../../api/types'
 import { Button } from '../../ui/Button'
-import { useFromChat } from '../../ui/fromChat'
-import { IconChevronLeft } from '../../ui/icons'
 import { lineWhen } from './times'
 import { MAX_REPLY, newestReplyToAsker, replyWords, requestKindWords, requestProblem, requestStatusWords } from './requests'
 import styles from './Workflows.module.css'
@@ -19,23 +17,12 @@ const NOT_POSTED: Record<NonNullable<TeamRequestView['not_posted_because']>, str
   failed: 'The card did not reach Teams, so the team sees this request only here.',
 }
 
-function Back() {
-  if (useFromChat()) return null
-  return (
-    <Link to="/workflows" className={styles['back']}>
-      <IconChevronLeft size={16} />
-      Workflows
-    </Link>
-  )
-}
-
 export function RequestView({ requestId, now }: { requestId: string; now: Date }) {
   const request = useTeamRequest(requestId)
   if (request.isError) {
     const missing = requestProblem(request.error) === 'missing'
     return (
       <>
-        <Back />
         <section className={styles['request']} aria-labelledby="request-problem">
           <h2 id="request-problem">{missing ? 'There is no request with that link' : 'The request could not be loaded'}</h2>
           <p>{missing ? 'The link may be wrong, or the request may have been removed. Your own requests are under Following up on Workflows.' : 'The platform did not answer as it should.'}</p>
@@ -47,7 +34,6 @@ export function RequestView({ requestId, now }: { requestId: string; now: Date }
   if (!request.data) {
     return (
       <>
-        <Back />
         <p className="muted" role="status">
           Loading the request
         </p>
@@ -56,7 +42,6 @@ export function RequestView({ requestId, now }: { requestId: string; now: Date }
   }
   return (
     <>
-      <Back />
       <Request request={request.data} now={now} />
     </>
   )

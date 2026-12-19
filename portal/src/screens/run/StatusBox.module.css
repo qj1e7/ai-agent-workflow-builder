@@ -1,0 +1,111 @@
+/* The status box (Direction B's .ac-verdict): one tinted box under the title. Its tint is a paler cousin of the state's pill, so wait,
+   stop, done and running read as they do on the pills. The buttons sit under the words, from the box's left edge. */
+.box {
+  --tint: var(--surface);
+  --edge-tint: var(--line);
+  --tile-tint: var(--tile-github-bg);
+  --mark: var(--tile-github-ink);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4) 10px;
+  min-width: 0;
+  padding: 20px var(--space-card);
+  border: 1px solid var(--edge-tint);
+  border-radius: var(--r-card);
+  background: var(--tint);
+  box-shadow: var(--shadow-card);
+}
+
+.box[data-tone='quiet'] {
+  --tint: var(--bg-app);
+}
+
+.box[data-tone='wait'] {
+  --tint: var(--box-wait-bg);
+  --edge-tint: var(--box-wait-edge);
+  --tile-tint: var(--tile-wait-bg);
+  --mark: var(--tile-wait-ink);
+}
+
+.box[data-tone='bad'] {
+  --tint: var(--box-bad-bg);
+  --edge-tint: var(--box-bad-edge);
+  --tile-tint: var(--tile-stop-bg);
+  --mark: var(--tile-stop-ink);
+}
+
+.box[data-tone='ok'] {
+  --tint: var(--box-ok-bg);
+  --edge-tint: var(--box-ok-edge);
+  --tile-tint: var(--tile-done-bg);
+  --mark: var(--tile-done-ink);
+}
+
+.box[data-tone='new'] {
+  --tint: var(--box-info-bg);
+  --edge-tint: var(--box-info-edge);
+  --tile-tint: var(--tile-bg);
+  --mark: var(--tile-ink);
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--tile-radius);
+  background: var(--tile-tint);
+  color: var(--mark);
+}
+
+.words {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.words p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A paragraph, not a heading: the box sits inside a card on the approval pages, and a card holds one heading, its title. */
+.heading {
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-bold);
+  letter-spacing: -0.024em;
+  line-height: 1.2;
+}
+
+.line {
+  color: var(--n-800);
+}
+
+.actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.actions:empty {
+  display: none;
+}
+
+@media (max-width: 520px) {
+  .box {
+    padding: var(--space-4);
+  }
+}
+
+/* A box with a heading and no line centres its tile on the heading. */
+.box:has(.words > .heading:only-child) {
+  align-items: center;
+}
+
+.box:has(.words > .heading:only-child) > .actions {
+  align-self: start;
+}

@@ -52,12 +52,14 @@ export function RemoveAsk({ systemName, asks, busy, onKeep, onYes }: AskProps) {
 interface Props {
   readonly system: SystemOut
   readonly onRemoved: () => void
-  /** The card's other buttons, which the question takes the place of. */
+  /** The buttons in plain sight on the card, which the question takes the place of. */
   readonly children: ReactNode
+  /** The buttons folded under Change or remove, before Remove key, which the question takes the place of too. */
+  readonly folded?: ReactNode
 }
 
 /** The card's buttons for an Admin, with Remove key last (ADR 0080). */
-export function WithRemoveKey({ system, onRemoved, children }: Props) {
+export function WithRemoveKey({ system, onRemoved, children, folded }: Props) {
   const remove = useRemoveSystem(system.system)
   const latch = useLatch()
   const words = useErrorWords()
@@ -67,7 +69,7 @@ export function WithRemoveKey({ system, onRemoved, children }: Props) {
   useEffect(() => {
     if (asks !== null || !kept.current) return
     kept.current = false
-    const removeButton = row.current?.lastElementChild
+    const removeButton = row.current?.querySelector('[data-remove-key]')
     if (removeButton instanceof HTMLElement) removeButton.focus()
   }, [asks])
   const press = (yes: string | null) =>
@@ -106,16 +108,20 @@ export function WithRemoveKey({ system, onRemoved, children }: Props) {
   }
   return (
     <>
-      <div className={styles['buttons']} ref={row}>
-        {children}
-        {system.from_settings ? null : (
-          <Button small variant="danger-outline" loading={remove.isPending} onClick={() => press(null)}>
-            Remove key
-            <span className="visually-hidden"> for {system.name}</span>
-          </Button>
-        )}
-      </div>
-      {system.from_settings ? <p className={styles['small']}>{KEY_IN_SETTINGS_WORDS}</p> : null}
+      <div className={styles['buttons']}>{children}</div>
+      <details className={styles['fold']}>
+        <summary>{system.from_settings ? 'Change' : 'Change or remove'}</summary>
+        <div className={styles['buttons']} ref={row}>
+          {folded}
+          {system.from_settings ? null : (
+            <Button variant="light" data-remove-key="" loading={remove.isPending} onClick={() => press(null)}>
+              Remove key
+              <span className="visually-hidden"> for {system.name}</span>
+            </Button>
+          )}
+        </div>
+        {system.from_settings ? <p className={styles['sub']}>{KEY_IN_SETTINGS_WORDS}</p> : null}
+      </details>
       {failed}
     </>
   )

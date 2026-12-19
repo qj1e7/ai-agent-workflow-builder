@@ -220,7 +220,7 @@ test('Needs you counts the same on Home’s rail item, Home’s heading, its row
   await expect(main(page).getByRole('list', { name: 'Workflows' }), 'the list of workflows is drawn').toBeVisible()
   await expect(main(page).getByRole('heading', { name: /^Needs you/ }), 'ADR 0066: Workflows has no Needs you section').toHaveCount(0)
   await expect(main(page).locator('li[data-home-item]'), 'ADR 0066: no Needs you row on Workflows').toHaveCount(0)
-  expect(await railCount(page, 'Workflows'), 'ADR 0066: only Home’s rail item has the count').toBe(0)
+  expect(await railCount(page, 'Workflows'), 'ADR 0081: only Home’s and Approvals’ rail items have a count').toBe(0)
   expect(await railCount(page, 'Home'), 'Principle 7: Home’s count stays on the rail while she is on Workflows').toBe(total)
 
   await page.goto('/software')
@@ -252,7 +252,27 @@ test('an Approver who is not an Operator has his Needs you count in his heading 
   await expect(page).toHaveURL(/\/workflows$/)
   await expect(main(page).getByRole('heading', { name: /^Needs you/ }), 'ADR 0066: Workflows has no Needs you section').toHaveCount(0)
   await expect(main(page).locator('li[data-home-item]'), 'ADR 0066: no Needs you row on Workflows').toHaveCount(0)
-  expect(await railCount(page, 'Workflows'), 'ADR 0066: only Home’s rail item has the count').toBe(0)
+  expect(await railCount(page, 'Workflows'), 'ADR 0081: only Home’s and Approvals’ rail items have a count').toBe(0)
+  await context.close()
+})
+
+test('Approvals counts the same on its rail item and its Waiting for you list, and Home’s count does not change on it', async ({ browser, backend }) => {
+  await backend.waitingRun('alice')
+  const context = await devContext(browser, 'bob')
+  const page = await context.newPage()
+  await page.goto('/')
+  // Alice's run waits for Bob, so the rail's Approvals count shows once Home's list has loaded. Read the counts only then.
+  await expect(rail(page).getByRole('link', { name: /^Approvals/ })).toHaveAttribute('aria-label', /(?:thing waits|things wait) for you$/)
+  const onHome = await railCount(page, 'Home')
+  const waiting = async () => Number(/, (\d+) (?:thing waits|things wait) for you$/.exec((await rail(page).getByRole('link', { name: /^Approvals/ }).getAttribute('aria-label')) ?? '')?.[1] ?? 0)
+  const asked = await waiting()
+  await rail(page).getByRole('link', { name: /^Approvals/ }).click()
+  await expect(page).toHaveURL(/\/approvals$/)
+  await expect(main(page).getByRole('heading', { name: 'Waiting for you' })).toBeVisible()
+  await expect(main(page).getByRole('heading', { name: 'You asked' })).toBeVisible()
+  await expect(main(page).getByRole('status').filter({ hasText: /^Loading/ })).toHaveCount(0)
+  expect(await main(page).locator('li[data-home-item]').count(), 'Principle 7: the rail’s Approvals count is the rows of Waiting for you').toBe(asked)
+  expect(await railCount(page, 'Home'), 'Principle 7: Home’s count is the same on Approvals').toBe(onHome)
   await context.close()
 })
 
@@ -293,7 +313,7 @@ test('a declined run never claims a write, on its page, in its chat, on Workflow
     await expect(page.getByRole('heading', { level: 1 }), 'the page is named for the workflow').toHaveText('Software watchlist')
     await expect(page.locator('[data-run-pill]')).toHaveText('Declined')
     await expect(main(page), 'its decision says who declined and that nothing was written').toContainText(/Declined by Bob (at|on \w{3} \d{1,2} \w{3} at) \d{1,2}:\d{2}: Wrong version\. Nothing was written\./)
-    await expect(page.locator('summary', { hasText: /^Run history \(\d+ updates?\)$/ })).toBeVisible()
+    await expect(page.locator('summary', { hasText: /^(?:Run history|Details and history) \(\d+ updates?\)$/ })).toBeVisible()
     await noWriteClaimed(main(page), `the declined run’s page and chat, as ${user}`)
     await page.goto('/workflows')
     await noWriteClaimed(main(page).locator('li[data-workflow-id]').filter({ hasText: 'Declined by Bob' }), `the declined run’s Workflows row, as ${user}`)
@@ -356,7 +376,7 @@ test('a workflow’s page has at most one primary button in each of its states, 
   await page.goto(`/workflows/${useCaseId}`)
   await expect(more).toBeVisible()
   await allRules(page, [], 'a live workflow, last run fine, as Alice')
-  expect(await primaryOf(), 'Live, last run fine: Change').toEqual(['Change'])
+  expect(await primaryOf(), 'Live, last run fine: Run now, with Change beside it').toEqual(['Run now'])
   await more.click()
   await allRules(page, [], 'a live workflow with More open')
   await page.keyboard.press('Escape')
@@ -473,7 +493,7 @@ test('Workflows, a workflow, the Watchlist and a software page keep the design r
     await agentRow.getByRole('link', { name: /^(?!Explain )/ }).click()
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await rules('a workflow page')
-    expect((await main(page).locator('div[class*="head"] span[data-life]').innerText()).trim(), 'Principle 7: a workflow reads the same on Workflows and on its page').toBe(rowPill)
+    expect((await main(page).locator('div[class*="stateLine"] span[data-life]').innerText()).trim(), 'Principle 7: a workflow reads the same on Workflows and on its page').toBe(rowPill)
   }
   expect(onList, 'the waiting check reads Live, and its last-run line says it waits').toBe('Live')
   await context.close()
@@ -487,9 +507,9 @@ test('Principle 11: Home’s box shows where focus is, with an ink edge and a ha
   const look = () => composer.evaluate((element) => ({ border: getComputedStyle(element).borderTopColor, shadow: getComputedStyle(element).boxShadow }))
   const rest = await look()
   await box(page).focus()
-  await expect(composer).toHaveCSS('box-shadow', /rgba?\(15, 26, 43, 0\.14\)/)
+  await expect(composer).toHaveCSS('box-shadow', /rgba?\(20, 35, 59, 0\.14\)/)
   // The halo shows at once, and the edge eases to ink over --dur-small, as the sketch's box does.
-  await expect(composer, 'the edge turns ink').toHaveCSS('border-top-color', 'rgb(15, 26, 43)')
+  await expect(composer, 'the edge turns ink').toHaveCSS('border-top-color', 'rgb(20, 35, 59)')
   const focused = await look()
   expect(focused.border).not.toBe(rest.border)
   expect(focused.shadow).not.toBe(rest.shadow)
@@ -497,19 +517,19 @@ test('Principle 11: Home’s box shows where focus is, with an ink edge and a ha
 })
 
 /**
- * ADR 0066, point 6: Settings has three tabs, Connections, People and Advanced, and each one keeps the rules for each person who may
+ * ADR 0081, point 6: Settings has four tabs, Connections, People, Approval and Advanced, and each one keeps the rules for each person who may
  * open it. An Approver who is not an Operator sees the same tabs with no button to change anything.
  */
-test('Settings has three tabs, and each keeps the design rules for an Operator and for an Approver who is not an Operator', async ({ browser }) => {
+test('Settings has four tabs, and each keeps the design rules for an Operator and for an Approver who is not an Operator', async ({ browser }) => {
   for (const [user, role] of [['alice', 'an Operator'], ['bob', 'an Approver']] as const) {
     const context = await devContext(browser, user)
     const page = await context.newPage()
-    for (const [tab, label] of [['connections', 'Connections'], ['people', 'People'], ['advanced', 'Advanced']] as const) {
+    for (const [tab, label] of [['connections', 'Connections'], ['people', 'People'], ['approval', 'Approval'], ['advanced', 'Advanced']] as const) {
       const state = `Settings, ${label}, as ${role}`
       await page.goto(`/settings?tab=${tab}`)
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings')
       const tabs = page.getByRole('group', { name: 'Settings sections' }).getByRole('button')
-      await expect(tabs, `${state}: three tabs`).toHaveText([/^Connections/, /^People/, /^Advanced/])
+      await expect(tabs, `${state}: four tabs`).toHaveText([/^Connections/, /^People/, /^Approval/, /^Advanced/])
       await expect(page.getByRole('group', { name: 'Settings sections' }).getByRole('button', { name: new RegExp(`^${label}`) })).toHaveAttribute('aria-pressed', 'true')
       await expect(main(page).getByRole('heading', { level: 2 }).first()).toBeVisible()
       await allRules(page, [], state)

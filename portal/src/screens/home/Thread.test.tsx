@@ -57,7 +57,7 @@ describe('the thread', () => {
 
   it('shows only the Planner’s thinking face and three dots while the answer is pending, with no words on screen', () => {
     const pending = /<li[^>]*>(?:(?!<\/li>)[\s\S])*_dots_[\s\S]*?<\/li>/.exec(draw(question as PlannerReply, true))?.[0] ?? ''
-    expect(pending).toMatch(/<svg[^>]*width="30"/)
+    expect(pending).toMatch(/<svg[^>]*width="26"/)
     expect(pending.match(/<i><\/i>/g)).toHaveLength(3)
     expect(text(pending)).toBe('')
   })
@@ -66,9 +66,9 @@ describe('the thread', () => {
     expect(draw(question as PlannerReply)).toMatch(/<span class="visually-hidden">You: <\/span>what about Redis\?/)
   })
 
-  it('names the Planner on an answer that is only words, beside its 30 px face, with a colon only a screen reader hears', () => {
+  it('names the Planner on an answer that is only words, beside its 26 px face, with a colon only a screen reader hears', () => {
     const answer = said(draw({ ...(question as PlannerReply), about_software: [] } as PlannerReply, false, ALICE))
-    expect(answer).toMatch(/<svg[^>]*width="30"/)
+    expect(answer).toMatch(/<svg[^>]*width="26"/)
     expect(answer).toMatch(/>Planner<span class="visually-hidden">:<\/span><\/span>/)
     expect(text(answer)).toMatch(/^Planner : LangGraph is behind\./)
   })

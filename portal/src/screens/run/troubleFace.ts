@@ -1,4 +1,5 @@
 import type { FaceState } from '../../ui/AgentFace'
+import type { BotState } from '../../ui/PlannerBot'
 import { fixEnd, type FixState } from './runModel'
 import type { RunState } from './words'
 
@@ -23,4 +24,9 @@ export function troubleFaceOf(state: RunState, fix: FixState | null, now: number
   const end = fixEnd(fix, now)
   if (end === null) return 'working'
   return end === 'proposed' ? 'success' : 'idle'
+}
+
+/** The same mood on Direction B's blue robot, which draws the troubleshooter as it draws the Planner: at work reads as thinking. */
+export function botOf(face: FaceState): BotState {
+  return face === 'working' ? 'thinking' : face
 }

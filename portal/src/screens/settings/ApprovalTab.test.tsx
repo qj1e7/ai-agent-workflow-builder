@@ -77,16 +77,18 @@ describe('ADR 0070: no rule says a workflow’s own step asks on each run', () =
 })
 
 describe('the Approval tab while the capability is planned', () => {
-  it('is not on People until the registry says ready, and its address opens People', () => {
+  it('has no tab, so its address opens People and no control is drawn', () => {
     const html = render({ state: 'planned' })
-    expect(html).not.toContain('>Approval<')
-    expect(html).toMatch(/<button type="button" aria-pressed="true">People/)
+    expect(html).not.toMatch(/>Approval</)
+    expect(html).toMatch(/aria-pressed="true">People/)
     expect(html).not.toContain(CONTROL_NAME)
   })
 
-  it('is a section of People, and its old address opens People and lands on it', () => {
-    expect(settingsTabsFor().map((tab) => tab.id)).toEqual(['connections', 'people', 'advanced'])
-    expect(tabFrom('approval')).toBe('people')
+  it('is its own tab, with its address, and its old section anchor', () => {
+    expect(settingsTabsFor(true).map((tab) => tab.id)).toEqual(['connections', 'people', 'approval', 'advanced'])
+    expect(settingsTabsFor(false).map((tab) => tab.id)).toEqual(['connections', 'people', 'advanced'])
+    expect(tabFrom('approval', true)).toBe('approval')
+    expect(tabFrom('approval', false)).toBe('people')
     expect(sectionFrom('approval')).toBe('approval')
     expect(approvalControlReady(registry('planned').capabilities)).toBe(false)
     expect(approvalControlReady(registry('ready').capabilities)).toBe(true)
@@ -95,10 +97,15 @@ describe('the Approval tab while the capability is planned', () => {
 })
 
 describe('the Approval tab once it is ready', () => {
-  it('sits under the people on the People tab and opens from its address', () => {
+  it('opens on its own tab from its address, and People no longer holds it', () => {
     const html = render()
-    expect(html).toMatch(/<button type="button" aria-pressed="true">People.*id="settings-people".*id="settings-approval"/s)
+    expect(html).toMatch(/<button type="button" data-tab="[a-z]+" aria-pressed="true">Approval.*id="settings-approval"/s)
+    expect(html).not.toContain('id="settings-people"')
     expect(html).toMatch(/<h2[^>]*>\s*Approval\s*<\/h2>/)
+    const people = render({ tab: 'people' })
+    expect(people).toContain('id="settings-people"')
+    expect(people).not.toContain('id="settings-approval"')
+    expect(people).not.toContain(CONTROL_NAME)
   })
 
   it('gives an Admin the three choices under one name, with the one in use picked and marked', () => {
@@ -110,17 +117,27 @@ describe('the Approval tab once it is ready', () => {
     ])
     expect(html).toMatch(new RegExp(`<legend[^>]*>${CONTROL_NAME}</legend>`))
     const words = text(html)
-    for (const choice of CHOICES) expect(words).toContain(`${choice.name} ${choice.does}`)
+    for (const choice of CHOICES) expect(words).toContain(choice.id === 'always_ask' ? `${choice.name} In use ${choice.does}` : `${choice.name} ${choice.does}`)
     expect(words.match(/In use/g)).toHaveLength(1)
-    expect(words).toContain('An Approver checks every workflow before it goes live. In use')
+    expect(words).toContain('In use An Approver checks every workflow before it goes live.')
     expect(html).not.toContain('Ask a second Admin')
   })
 
   it('gives anyone else the choice in use and no control', () => {
     const html = render({ me: CAROL, view: offCarol as ApprovalControlView })
     expect(radios(html)).toEqual([])
-    expect(text(html)).toContain('Off Workflows go live as soon as an Operator deploys them, and nobody else looks first. In use')
+    expect(text(html)).toContain('Off In use Workflows go live as soon as an Operator deploys them, and nobody else looks first.')
     expect(text(html)).not.toContain('Always ask An Approver')
+  })
+
+  it('shows the Approval tab to a non-Admin, read only, with no control and no button but the tabs', () => {
+    for (const me of [CAROL, { id: 'erin', display: 'Erin', roles: ['approver'], on_list: true } satisfies Me]) {
+      const html = render({ me, view: offCarol as ApprovalControlView })
+      expect(html).toMatch(/<button type="button" data-tab="[a-z]+" aria-pressed="true">Approval/)
+      expect(radios(html)).toEqual([])
+      expect(html).not.toMatch(/<form|disabled=""|aria-disabled="true"/)
+      expect(buttonsOf(html).filter((name) => !['Connections', 'People', 'Approval', 'Advanced'].includes(name))).toEqual([])
+    }
   })
 
   it('keeps the rules folded under one line, for an Admin and for anyone else', () => {

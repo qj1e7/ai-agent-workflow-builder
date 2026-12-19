@@ -8,6 +8,9 @@ import { needsWords } from '../drafted/drafted'
 import { backToVersionToast, goingBackToast } from './n8nChange'
 import { versionLine } from './workflow'
 import styles from './Workflows.module.css'
+import pageList from '../../shell/PageList.module.css'
+import { Tile } from '../../ui/Tile'
+import { ProtoClock, ProtoDone } from '../../ui/protoIcons'
 
 interface VersionsProps {
   readonly useCase: UseCaseView
@@ -69,16 +72,19 @@ export function Versions({ useCase, now, nameOf, operator, say }: VersionsProps)
     <section className={styles['section']} aria-labelledby={headingId}>
       <h2 id={headingId}>Versions</h2>
       {versions.data ? (
-        <ol className={styles['rows']} aria-label="Versions, newest first">
+        <ol className={pageList['list']} aria-label="Versions, newest first">
           {versions.data.map((version) => (
-            <li key={version.version} data-version={version.version} className={styles['plainRow']}>
-              <span className={styles['main']}>
+            <li key={version.version} data-version={version.version} className={pageList['row']}>
+              <Tile tone={version.running ? 'done' : 'blue'} small>
+                {version.running ? <ProtoDone size={17} /> : <ProtoClock size={17} />}
+              </Tile>
+              <span className={pageList['main']}>
                 <b>
                   Version {version.version}
                   {version.running ? ', in use' : ''}
                 </b>
-                <span className={styles['sub']}>{versionLine(version, now, nameOf)}</span>
-                {operator && version.needs ? <span className={styles['sub']}>{needsWords(version.needs)}</span> : null}
+                <span className={pageList['sub']}>{versionLine(version, now, nameOf)}</span>
+                {operator && version.needs ? <span className={pageList['sub']}>{needsWords(version.needs)}</span> : null}
               </span>
               {operator && !draft && !version.running && version.grade ? (
                 <span className={styles['rowBtns']}>

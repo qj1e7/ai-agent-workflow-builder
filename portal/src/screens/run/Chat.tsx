@@ -43,9 +43,10 @@ export function StepLog({ rows, loadedUpTo, ref, label = 'Run history' }: { rows
 export const DECISION_ID = 'decision'
 
 /** The one place the run asks for the person, kept above the log: the gate's request, or the stop's answers. */
-export function DecisionArea({ children, label }: { children: ReactNode; label: string }) {
+export function DecisionArea({ children, label, head }: { children: ReactNode; label: string; head?: ReactNode }) {
   return (
     <section className={styles['decision']} id={DECISION_ID} tabIndex={-1} aria-label={label}>
+      {head}
       {children}
     </section>
   )

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { plannerTookPart, ranWords } from './happened'
 import { emptyModel, foldWire } from './runModel'
-import { plannerFaceOf } from './stage'
 import { storyOf } from './useRunStory'
 
 const PLATFORM = { kind: 'platform', id: 'platform', display: 'Platform' }
@@ -96,16 +95,7 @@ describe('a run refused at the start', () => {
   it('draws the stop at the start and every later step as not reached', () => {
     expect(story.stations.map((station) => station.state)).toEqual(['err', 'todo', 'todo'])
   })
-  it('keeps the Planner calm, as it had no part in the run', () => {
+  it('says the Planner had no part in the run, so the Steps list draws no hand-off from it', () => {
     expect(plannerTookPart(model)).toBe(false)
-    expect(plannerFaceOf(model.phase.state, plannerTookPart(model))).toBe('idle')
-  })
-})
-
-describe('the Planner’s face', () => {
-  it('follows the run once the Planner took part', () => {
-    const model = foldWire(emptyModel, [created, { ...event(2, 'agent_joined', { agent: { id: 'version_checker', display: 'Version checker' } }), actor: { kind: 'agent', id: 'planner', display: 'Planner' } }, event(3, 'run_failed', { stage: 'working', reason: 'X', retryable: true, message: 'm' })], 'run_1')
-    expect(plannerTookPart(model)).toBe(true)
-    expect(plannerFaceOf(model.phase.state, true)).toBe('error')
   })
 })

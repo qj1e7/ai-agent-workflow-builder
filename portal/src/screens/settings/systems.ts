@@ -10,7 +10,7 @@ import type {
   WayOut,
 } from "../../api/types";
 import { lineWhen, runWhen } from "../workflows/times";
-import type { SystemIcon } from "./marks";
+import type { LogoKind, SystemIcon } from "./marks";
 
 export type Health = "ok" | "warn" | "off";
 
@@ -129,6 +129,31 @@ export const isSystemId = (id: string): id is SystemId =>
   Object.hasOwn(ICON, id);
 
 export const iconOf = (system: SystemId): SystemIcon => ICON[system];
+
+const LOGO: Readonly<Partial<Record<SystemId, LogoKind>>> = {
+  github: "github",
+  jira: "jira",
+  teams: "teams",
+  confluence: "book",
+  sheets: "list",
+};
+
+/** The mark on a system's tile: its own logo where Direction B draws one, the flow mark for the rest. */
+export const logoOf = (system: SystemId): LogoKind => LOGO[system] ?? "flow";
+
+/** The system's tile tone: GitHub and Jira have their own, every other one is blue. */
+export const toneOf = (system: SystemId): "github" | "jira" | "blue" =>
+  system === "github" ? "github" : system === "jira" ? "jira" : "blue";
+
+/** The line under a system's name, as Direction B writes it: the account, then where it is. */
+export function accountLine(
+  system: Pick<SystemOut, "address" | "account">,
+): string | null {
+  const parts = [system.account, system.address].filter(
+    (part): part is string => part !== null && part !== "",
+  );
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
 
 export const SYSTEMS_PATH = "/settings?tab=systems";
 export const ADD_SYSTEM_PATH = `${SYSTEMS_PATH}&add=1`;

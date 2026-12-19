@@ -135,7 +135,7 @@ describe('the Workflows list', () => {
   it('filters by the four states', () => {
     const many = Array.from({ length: 11 }, (_, n) => ({ ...BUGS, use_case_id: `uc_n${String(n)}`, name: `Workflow ${String(n)}` }))
     const filters = [...(/<div[^>]*aria-label="Show"[\s\S]*?<\/div>/.exec(mainOf(render({ useCases: many })))?.[0] ?? '').matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1])
-    expect(filters).toEqual(['All', 'Draft', 'Waiting for approval', 'Live', 'Paused'])
+    expect(filters).toEqual(['All', 'Live', 'Paused', 'Waiting for approval', 'Draft'])
   })
 
   it('says each row’s schedule and its last run, as the sketch does', () => {
@@ -146,7 +146,7 @@ describe('the Workflows list', () => {
   it('says under its last run how many runs its schedule missed, as its page does', () => {
     const missed = { count: 2, first_at: '2026-11-02T00:00:41Z', last_at: '2026-11-03T00:00:41Z' }
     const html = render({ useCases: [{ ...BUGS, schedule: { day: 'every_day', at: '08:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null }, last_run: lr({ at: '2026-11-01T00:00:05Z' }), missed_runs: missed }] })
-    expect(rowText(html, 'uc_bugs')).toMatch(/Last run .* Missed 2 runs Next run/)
+    expect(rowText(html, 'uc_bugs')).toMatch(/Last run .* Missed 2 runs/)
     expect(rowText(render({ useCases: [BUGS] }), 'uc_bugs')).not.toContain('Missed')
   })
 
@@ -159,13 +159,13 @@ describe('the Workflows list', () => {
 
   it('says no schedule and no runs yet for a workflow that never ran, with only the Live or Paused pill', () => {
     const html = render({ useCases: [BUGS, LANGGRAPH] })
-    expect(rowText(html, 'uc_bugs')).toContain('Runs – No schedule Last run – No runs yet Next run – Not scheduled')
+    expect(rowText(html, 'uc_bugs')).toContain('Runs Not scheduled Last run No runs yet')
     expect(rowOf(html, 'uc_bugs')).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
   })
 
   it('names who declined, writes no ticket claim and gives no pill for it', () => {
     const html = render({ useCases: [DECLINED_WATCHLIST] })
-    expect(rowText(html, 'uc_01JB7')).toMatch(/Last run Thu 5 Nov · Declined by Bob\. Nothing was written\. Next run /)
+    expect(rowText(html, 'uc_01JB7')).toMatch(/Last run Thu 5 Nov · Declined by Bob\. Nothing was written\./)
     expect(rowOf(html, 'uc_01JB7')).toMatch(/data-life="on"[^>]*>.*Live<\/span>/)
     expect(text(rowOf(html, 'uc_01JB7'))).not.toContain('Test run')
   })
@@ -179,7 +179,7 @@ describe('the Workflows list', () => {
     const paused = { ...STOPPED_BUGS, state: 'paused' } as UseCaseView
     const html = render({ me: CAROL, useCases: [paused] })
     expect(rowOf(html, 'uc_bugs')).toMatch(/data-life="paused"[^>]*>.*Paused<\/span>/)
-    expect(rowText(html, 'uc_bugs')).toMatch(/Last run Stopped today 10:14 Next run /)
+    expect(rowText(html, 'uc_bugs')).toMatch(/Last run Stopped today 10:14/)
     expect(rowOf(render({ useCases: [paused] }), 'uc_bugs'), 'Home’s Needs you is no state: the pill stays Paused').toMatch(/data-life="paused"[^>]*>.*Paused<\/span>/)
   })
 
@@ -209,14 +209,14 @@ describe('the Workflows list', () => {
     expect(main).not.toContain('/agents/')
   })
 
-  it('has no lead sentence under the title, and no search or filters for a short list', () => {
+  it('has no lead sentence under the title, and the search and the filters above the list, as the prototype has them', () => {
     const main = mainOf(render())
-    expect(main).not.toContain('find-workflows')
-    expect(main).not.toContain('aria-pressed')
+    expect(main).toContain('id="find-workflows"')
+    expect(main).toContain('aria-pressed')
     expect(text(main)).not.toContain('The jobs that run by themselves')
   })
 
-  it('offers the search and the filters once there are more than ten workflows', () => {
+  it('keeps the search and the filters for a long list too', () => {
     const many = Array.from({ length: 11 }, (_, n) => ({ ...BUGS, use_case_id: `uc_n${String(n)}`, name: `Workflow ${String(n)}` }))
     const main = mainOf(render({ useCases: many }))
     expect(main).toContain('id="find-workflows"')
@@ -258,17 +258,20 @@ describe('the Workflows list', () => {
 describe('the Workflows table', () => {
   const SCHEDULED_STOPPED: UseCaseView = { ...BUGS, schedule: { day: 'every_day', at: '08:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null }, next_run_at: '2026-11-05T00:00:00Z', last_run: lr({ state: 'failed', at: '2026-11-04T00:00:00Z', reason: 'AgentError', stop: AGENT_STOPPED }) }
 
-  it('heads its columns State, Workflow, Runs, Last run and Next run, in that order', () => {
-    const html = mainOf(render({ useCases: [SCHEDULED_STOPPED] }))
-    const head = /<div[^>]*data-table-head[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? ''
-    expect([...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1])).toEqual(['State', 'Workflow', 'Runs', 'Last run', 'Next run'])
+  it('gives each row a tool tile, its name with its schedule under it, its last run, its state and an arrow, in that order', () => {
+    const row = rowOf(render({ useCases: [SCHEDULED_STOPPED] }), 'uc_bugs')
+    const order = ['class="_tile_', '<b id', 'Daily 8:00', 'Stopped today 10:14', 'Live', 'm9 6 6 6-6 6'].map((needle) => row.search(needle.replace('_', '[^"]*')))
+    expect(order.every((at) => at >= 0)).toBe(true)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(row, 'the agents name GitHub, so the tile says so').toContain('data-tool="GitHub"')
   })
 
-  it('gives a row its last run, its schedule and its next run as separate facts', () => {
-    const row = text(rowOf(render({ useCases: [SCHEDULED_STOPPED] }), 'uc_bugs'))
+  it('gives a row its last run and its schedule as separate facts, and has no table head', () => {
+    const html = render({ useCases: [SCHEDULED_STOPPED] })
+    const row = text(rowOf(html, 'uc_bugs'))
     expect(row).toContain('Daily 8:00')
     expect(row).toContain('Stopped today 10:14')
-    expect(row).toContain('Thu 5 Nov, 8:00')
+    expect(html).not.toContain('data-table-head')
   })
 
   it('marks a stopped last run on the failing fact, with a mark and the red tone, not in the grey prose', () => {
@@ -276,14 +279,13 @@ describe('the Workflows table', () => {
     expect(row).toMatch(/data-tone="bad"[^>]*>[\s\S]*<svg[\s\S]*Stopped today 10:14/)
   })
 
-  it('says a workflow that never ran has no runs yet and no next run', () => {
+  it('says a workflow that never ran has no runs yet and is not scheduled', () => {
     const row = text(rowOf(render({ useCases: [BUGS] }), 'uc_bugs'))
-    expect(row, 'a dash to the eye and the words to a screen reader').toContain('Last run – No runs yet')
-    expect(row, 'a workflow with no schedule has no next run to give').toContain('Next run – Not scheduled')
-    expect(row).not.toMatch(/Next run [A-Z][a-z]{2} \d/)
+    expect(row, 'the same words to the eye and to a screen reader').toContain('Last run No runs yet')
+    expect(row).toContain('Runs Not scheduled')
   })
 
-  it('names each fact for a screen reader: the row link’s description carries Runs, Last run and Next run, and no label is hidden from it', () => {
+  it('names each fact for a screen reader: the row link’s description carries the state, Runs and Last run, and no label is hidden from it', () => {
     const row = rowOf(render({ useCases: [SCHEDULED_STOPPED] }), 'uc_bugs')
     expect(row).not.toMatch(/cellLabel[^"]*"[^>]*aria-hidden/)
     const described = /<a[^>]*aria-describedby="([^"]+)"/.exec(row)?.[1] ?? ''
@@ -293,7 +295,7 @@ describe('the Workflows table', () => {
       .join(' ')
     expect(said).toContain('Runs')
     expect(said).toContain('Last run')
-    expect(said).toContain('Next run')
+    expect(said).toContain('Live')
   })
 
   it('gives a workflow with a test run one state mark, not Test run beside it', () => {
@@ -362,7 +364,7 @@ describe('each row', () => {
 describe('Workflows has no main button of its own to press', () => {
   it('keeps every row a link, and offers no primary button even while a run has stopped', () => {
     const html = render({ home: aliceHome as HomeOut, useCases: [{ ...WATCHLIST, last_run: lr({ run_id: 'run_01JB9', state: 'failed', retryable: true, reason: 'AgentError' }) }] })
-    expect(primaries(mainOf(html))).toBe(0)
+    expect(primaries(/<ul[^>]*aria-label="Workflows"[\s\S]*?<\/ul>/.exec(mainOf(html))?.[0] ?? ''), 'a row has no primary button').toBe(0)
     expect(rowOf(html, 'uc_01JB7')).not.toMatch(/See why it stopped|Review and decide|Retry/)
   })
 
@@ -375,10 +377,10 @@ describe('Workflows has no main button of its own to press', () => {
 })
 
 describe('New workflow', () => {
-  it('opens the Planner, which is Home, for an Operator, as a quiet link and never a second main button', () => {
+  it('opens the Planner, which is Home, for an Operator, as the page’s one main button, as Direction B draws it', () => {
     const html = mainOf(render({ me: ALICE }))
     expect([...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>(?:<svg[\s\S]*?<\/svg>)?\s*New workflow\s*<\/a>/g)].map((m) => m[1])).toEqual(['/'])
-    expect(primaries(html)).toBe(0)
+    expect(primaries(html)).toBe(1)
   })
 
   it('shares the heading’s row, with no All workflows sub-heading but the list still named', () => {
@@ -498,12 +500,12 @@ describe('the rest of the page under Needs you', () => {
     const open: DraftedItemView = { ...unsent, drafted_id: 'dw_04', use_case_id: 'uc_dw04', name: 'Patch notes digest', in_n8n: true }
     const html = mainOf(render({ home: HOME, drafted: [unsent, sent, declined, open] }))
     const row = (id: string) => new RegExp(`<li[^>]*data-drafted="${id}"[\\s\\S]*?</li>`).exec(html)?.[0] ?? ''
-    expect(text(row('dw_01'))).toBe('Draft Weekly LangGraph releases to Teams Last saved Today, 14:24. – – –')
+    expect(text(row('dw_01'))).toBe('Weekly LangGraph releases to Teams Last saved Today, 14:24. Draft')
     expect(row('dw_01')).toMatch(/<a[^>]*href="\/\?drafted=dw_01"/)
     expect(row('dw_01')).not.toContain('<button')
-    expect(text(row('dw_02'))).toBe('Waiting for approval Morning Hacker News digest Sent for approval Today, 14:30. – – –')
-    expect(text(row('dw_03')), 'a declined draft is still a Draft (W16h A2)').toBe('Draft Weekly closed tickets digest Bob declined it: Not needed. – – –')
-    expect(text(row('dw_04'))).toBe('Draft Patch notes digest Open for editing in n8n. Last saved Today, 14:24. – – –')
+    expect(text(row('dw_02'))).toBe('Morning Hacker News digest Sent for approval Today, 14:30. Waiting for approval')
+    expect(text(row('dw_03')), 'a declined draft is still a Draft (W16h A2)').toBe('Weekly closed tickets digest Bob declined it: Not needed. Draft')
+    expect(text(row('dw_04'))).toBe('Patch notes digest Open for editing in n8n. Last saved Today, 14:24. Draft')
     expect(html.indexOf('data-drafted=')).toBeGreaterThan(html.indexOf('aria-label="Workflows"'))
   })
 
@@ -518,7 +520,7 @@ describe('the rest of the page under Needs you', () => {
     const waiting: DraftedItemView = { drafted_id: 'dw_02', use_case_id: 'uc_dw02', name: 'Post open Jira bugs weekly', state: 'waiting', in_n8n: false, saved_at: '2026-11-04T06:24:00Z', sent_at: '2026-11-04T06:30:00Z', approval_to_decide: 'apr_01' }
     const html = mainOf(render({ me: BOB, home: bobHome as HomeOut, drafted: [waiting] }))
     const row = new RegExp('<li[^>]*data-drafted="dw_02"[\\s\\S]*?</li>').exec(html)?.[0] ?? ''
-    expect(text(row)).toBe('Waiting for approval Post open Jira bugs weekly Needs your approval to go live. – – –')
+    expect(text(row)).toBe('Post open Jira bugs weekly Needs your approval to go live. Waiting for approval')
     expect(row).toMatch(/<a[^>]*href="\/deploy-approvals\/apr_01"/)
   })
 
@@ -605,11 +607,11 @@ describe('a request opened by its link', () => {
     expect(text(html)).not.toMatch(/· Answered/)
   })
 
-  it('replaces the list while it is open, and offers the way back', () => {
+  it('replaces the list while it is open, and leaves the way back to the header', () => {
     const html = open({ request: { id: 'trq_01JD5RP', data: REQUEST } })
     expect(html).not.toContain('aria-label="Workflows"')
     expect(html).not.toContain('aria-label="Needs you"')
-    expect(html).toMatch(/<a[^>]*href="\/workflows"[^>]*>[\s\S]*Workflows<\/a>/)
+    expect(html).not.toMatch(/<a[^>]*href="\/workflows"[^>]*>[\s\S]*Workflows<\/a>/)
   })
 
   it('says plainly when the id is unknown, without a Try again', () => {

@@ -125,7 +125,7 @@ describe('a list in the chat says what its page says', () => {
   it('says each row’s last run in the same words on the page and in the chat, whatever the case', () => {
     const lastOf = (html: string) =>
       new Map(
-        [...html.matchAll(/<li[^>]*data-workflow-id="([^"]+)"[^>]*>([\s\S]*?)<\/li>/g)].map((match) => [match[1] ?? '', text(/<span[^>]*class="[^"]*sub[^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(match[2] ?? '')?.[1] ?? '').toLowerCase()]),
+        [...html.matchAll(/<li[^>]*data-workflow-id="([^"]+)"[^>]*>([\s\S]*?)<\/li>/g)].map((match) => [match[1] ?? '', text(/class="cLast"[^>]*>[\s\S]*?<span[^>]*class="[^"]*sub[^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(match[2] ?? '')?.[1] ?? '').toLowerCase()]),
       )
     const page = lastOf(render(<WorkflowsPage heading="Workflows" now={NOW} />, { path: '/workflows' }))
     const chat = rowsIn(panel({ kind: 'workflows' }), 'data-workflow-id')

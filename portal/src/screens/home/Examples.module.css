@@ -1,0 +1,105 @@
+/* Direction B's "Try the Planner" (ADR 0081): a dialog with a head, one line, and the examples as list rows. */
+.dialog {
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: var(--space-5);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-sheet);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: start;
+  box-shadow: var(--float);
+  overflow-wrap: anywhere;
+}
+
+.dialog[open] {
+  display: grid;
+  gap: var(--space-3);
+  animation: open var(--dur-panel) var(--ease-out);
+}
+
+.dialog::backdrop {
+  background: var(--scrim);
+}
+
+@keyframes open {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog[open] {
+    animation: none;
+  }
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.head h2 {
+  margin: 0;
+  font-size: var(--fs-head);
+}
+
+
+.sub {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 56px;
+  padding: var(--space-3) var(--space-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: var(--fw-medium);
+  text-align: start;
+  cursor: pointer;
+}
+
+.row > svg {
+  flex: none;
+  color: var(--row-arrow);
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}
+
+.row:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row:hover {
+    background: var(--row-hover);
+  }
+}
+

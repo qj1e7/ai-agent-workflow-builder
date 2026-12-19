@@ -16,10 +16,9 @@ interface ChatViewProps {
   readonly home: HomeOut
   readonly now: Date
   readonly page: Page
-  /** The Planner's box and the chips that stay under it, docked at the bottom. */
+  /** The Planner's box, docked at the bottom. */
   readonly box: ReactNode
-  readonly chips: ReactNode
-  /** Home's toast, drawn in the dock above the box, so it never covers the box, the chips or a card's buttons. */
+  /** Home's toast, drawn in the dock above the box, so it never covers the box or a card's buttons. */
   readonly toast: ReactNode
   readonly onNewChat: () => void
 }
@@ -30,10 +29,10 @@ const openersOf = (root: HTMLElement | null, item: PanelItem): HTMLElement[] => 
 
 /**
  * Home once the first message is sent (the sketch's chat): the needs strip on top, the conversation scrolling in the middle, and
- * the box with its chips and New chat docked at the bottom. The scroll position is kept by the chat, so coming back from another page
+ * the box and New chat docked at the bottom. The scroll position is kept by the chat, so coming back from another page
  * finds the conversation where it was left. An item opened from a card shows in the side panel beside it (spec 3.3).
  */
-export function ChatView({ home, now, page, box, chips, toast, onNewChat }: ChatViewProps) {
+export function ChatView({ home, now, page, box, toast, onNewChat }: ChatViewProps) {
   const chat = useChat()
   const layout = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -183,7 +182,6 @@ export function ChatView({ home, now, page, box, chips, toast, onNewChat }: Chat
               {toast}
               {box}
               <div className={styles['dockRow']}>
-                {chips}
                 <button type="button" className={styles['linkButton']} onClick={onNewChat}>
                   New chat
                 </button>

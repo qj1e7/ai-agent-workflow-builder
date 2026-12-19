@@ -159,7 +159,7 @@ export function TeamDefaultsTab() {
   const [problem, setProblem] = useState<string | undefined>()
   const [typed, setTyped] = useState('')
   return (
-    <section className={styles['panel']} aria-labelledby="defaults-heading">
+    <section className={`${styles['panel']} ${styles['cardPanel']}`} aria-labelledby="defaults-heading">
       <h2 id="defaults-heading" className={styles['sectionTitle']}>
         Team defaults
       </h2>

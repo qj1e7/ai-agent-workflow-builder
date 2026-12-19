@@ -14,6 +14,8 @@ export interface Stop {
   right: number
   rest: Ring
   focused: Ring
+  /** Whether the stop is in the rail, the column of the shell's left edge. */
+  inRail: boolean
   /** Set only when the styles show no ring (the range input draws it on its thumb), by comparing shots of the focused and unfocused element. */
   pixelsChange: boolean | null
 }
@@ -66,7 +68,7 @@ async function stampTabbables(page: Page): Promise<number> {
 // Runs inside the page after each Tab.
 function describeFocus(): Omit<Stop, 'id' | 'pixelsChange'> & { id: number | null; atBody: boolean } {
   const el = document.activeElement as HTMLElement | null
-  if (!el || el === document.body || el === document.documentElement) return { id: null, atBody: true, label: '', top: 0, bottom: 0, left: 0, right: 0, rest: { style: '', width: 0 }, focused: { style: '', width: 0 } }
+  if (!el || el === document.body || el === document.documentElement) return { id: null, atBody: true, label: '', top: 0, bottom: 0, left: 0, right: 0, rest: { style: '', width: 0 }, focused: { style: '', width: 0 }, inRail: false }
   const style = getComputedStyle(el, el instanceof HTMLInputElement && el.type === 'range' ? '::-webkit-slider-thumb' : null)
   const outlineWidth = style.outlineStyle !== 'none' ? parseFloat(style.outlineWidth) : 0
   const outline = outlineWidth > 0 ? `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor} +${style.outlineOffset}` : 'none'
@@ -90,7 +92,19 @@ function describeFocus(): Omit<Stop, 'id' | 'pixelsChange'> & { id: number | nul
     right: rect.right + window.scrollX,
     rest: { style: el.dataset['e2eRest'] ?? '', width: 0 },
     focused: { style: `${outline} | ${shadow}`, width: Math.max(outlineWidth, shadow !== 'none' ? 1 : 0) },
+    inRail: el.closest('nav[data-rail]') !== null,
   }
+}
+
+/** The ring styles of the focused thing's three nearest boxes. A text field in a box, such as Home's ask box, has its ring drawn on the box (`:focus-within`), which can sit more than the clip's 8 px from the field. */
+function boxRings(): string[] {
+  const rings: string[] = []
+  let at = (window as unknown as { e2eFocused: HTMLElement }).e2eFocused.parentElement
+  for (let level = 0; at && level < 3; level += 1, at = at.parentElement) {
+    const style = getComputedStyle(at)
+    rings.push(`${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor} | ${style.boxShadow} | ${style.borderColor}`)
+  }
+  return rings
 }
 
 async function pixelsChange(page: Page): Promise<boolean> {
@@ -107,11 +121,13 @@ async function pixelsChange(page: Page): Promise<boolean> {
   const clip = { x, y, width: Math.min(viewport.width - x, box.width + 2 * pad), height: Math.min(viewport.height - y, box.height + 2 * pad) }
   await page.waitForTimeout(250)
   const focused = await page.screenshot({ clip })
+  const focusedBoxes = await page.evaluate(boxRings)
   await page.evaluate(() => (window as unknown as { e2eFocused: HTMLElement }).e2eFocused.blur())
   await page.waitForTimeout(250)
   const rest = await page.screenshot({ clip })
+  const restBoxes = await page.evaluate(boxRings)
   await page.evaluate(() => (window as unknown as { e2eFocused: HTMLElement }).e2eFocused.focus())
-  return !focused.equals(rest)
+  return !focused.equals(rest) || focusedBoxes.some((ring, index) => ring !== restBoxes[index])
 }
 
 /** Presses Tab from the top of the page until focus comes round again, recording each stop. */
@@ -133,16 +149,17 @@ export async function walkTabs(page: Page): Promise<Walk> {
     if (at.atBody || at.id === null || seen.has(at.id)) break
     seen.add(at.id)
     const noRingInStyles = at.focused.width === 0 || at.focused.style === at.rest.style
-    stops.push({ id: at.id, label: at.label, top: at.top, bottom: at.bottom, left: at.left, right: at.right, rest: at.rest, focused: at.focused, pixelsChange: noRingInStyles ? await pixelsChange(page) : null })
+    stops.push({ id: at.id, label: at.label, top: at.top, bottom: at.bottom, left: at.left, right: at.right, rest: at.rest, focused: at.focused, inRail: at.inRail, pixelsChange: noRingInStyles ? await pixelsChange(page) : null })
   }
   const labels = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-e2e-stop]')].map((el) => [el.dataset['e2eStop'] ?? '', el.dataset['e2eName'] ?? el.tagName] as const))
   const unreached = labels.filter(([id]) => !seen.has(Number(id)) && Number(id) < total).map(([, label]) => label)
   return { stops, unreached }
 }
 
-/** The dark rail's width, in the window wider than 860 px. */
-const RAIL_WIDTH = 92
-
+/**
+ * Whether each Tab moves on in reading order: along a row, then down. The shell has two columns, the rail and the page beside it
+ * with its header on top, and reading goes down the rail first. So from the rail's foot, Tab may go up to the top of the page's column.
+ */
 export function outOfVisualOrder(stops: readonly Stop[]): string[] {
   const problems: string[] = []
   for (let index = 1; index < stops.length; index += 1) {
@@ -151,8 +168,8 @@ export function outOfVisualOrder(stops: readonly Stop[]): string[] {
     if (!before || !after) continue
     const overlap = Math.min(before.bottom, after.bottom) - Math.max(before.top, after.top)
     const sameRow = overlap > Math.min(before.bottom - before.top, after.bottom - after.top) / 2
-    // From the 92 px rail's foot into the page beside it, the page's column starts from its top.
-    const nextColumn = before.right <= RAIL_WIDTH + 1 && after.left >= RAIL_WIDTH
+    // From the rail's foot into the page beside it, the page's column starts from its top.
+    const nextColumn = before.inRail && !after.inRail && after.left >= before.right
     const inOrder = nextColumn || (sameRow ? after.left >= before.left - 1 : after.top >= before.top - 1)
     if (!inOrder) problems.push(`"${before.label}" (top ${Math.round(before.top)}, left ${Math.round(before.left)}) then "${after.label}" (top ${Math.round(after.top)}, left ${Math.round(after.left)})`)
   }
@@ -163,11 +180,14 @@ export function withoutVisibleFocus(stops: readonly Stop[]): string[] {
   return stops.filter((stop) => (stop.focused.width === 0 || stop.focused.style === stop.rest.style) && stop.pixelsChange !== true).map((stop) => `"${stop.label}" focused: ${stop.focused.style}, at rest: ${stop.rest.style}`)
 }
 
-/** Presses Tab until the target has focus, so a control is reached the way a keyboard user reaches it. */
-export async function tabTo(page: Page, target: Locator, limit = MAX_TABS): Promise<void> {
+/**
+ * Presses Tab until the target has focus, so a control is reached the way a keyboard user reaches it. Shift+Tab goes back up the
+ * page, for a control just above where focus is.
+ */
+export async function tabTo(page: Page, target: Locator, limit = MAX_TABS, key: 'Tab' | 'Shift+Tab' = 'Tab'): Promise<void> {
   for (let press = 0; press < limit; press += 1) {
-    await page.keyboard.press('Tab')
+    await page.keyboard.press(key)
     if (await target.evaluate((el) => el === document.activeElement)) return
   }
-  throw new Error(`Tab never reached the target in ${limit} presses (see the call site in the stack)`)
+  throw new Error(`${key} never reached the target in ${limit} presses (see the call site in the stack)`)
 }

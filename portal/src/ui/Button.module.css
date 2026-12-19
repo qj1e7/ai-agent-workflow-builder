@@ -1,21 +1,38 @@
+/* Direction B's .btn (ADR 0081): 39 px high, 14 px words, 9 px corners, a thin stroke and a small shadow. Under a finger, in a narrow window or on a
+   touch screen, it is 44 px high, as the touch-target rule asks. */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 var(--space-4);
-  border: 1px solid transparent;
-  border-radius: var(--radius-button);
-  font-size: var(--fs-body);
-  font-weight: var(--fw-semi);
-  line-height: 1.2;
+  min-width: var(--btn-h);
+  min-height: var(--btn-h);
+  padding: 9px 14px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-btn);
+  background: var(--surface);
+  box-shadow: var(--shadow-btn);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-button);
+  line-height: var(--lh-ui);
   text-align: center;
   text-decoration: none;
   white-space: nowrap;
   user-select: none;
-  transition: transform 80ms var(--ease-out);
+  transition:
+    transform 80ms var(--ease-out),
+    background-color var(--dur-press) ease,
+    color var(--dur-press) ease,
+    border-color var(--dur-press) ease,
+    box-shadow var(--dur-press) ease;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .button:active:not([aria-disabled='true']) {
@@ -34,40 +51,55 @@
   cursor: progress;
 }
 
+/* The one filled button is the link blue, as Direction B draws it (ADR 0081). */
 .primary {
-  background: var(--ink);
+  background: var(--action);
+  border-color: var(--action);
+  box-shadow: var(--shadow-primary);
   color: var(--on-ink);
 }
 
 .primary:hover:not([aria-disabled='true']) {
-  filter: brightness(1.15);
+  background: var(--action-hover);
+  border-color: var(--action-hover);
+  color: var(--on-ink);
 }
 
-.secondary {
-  background: var(--surface);
-  border-color: var(--line);
-  color: var(--ink);
-}
-
-/* A button that shows it is chosen keeps its own colours under the mouse, or its light words would land on a light hover. */
 .secondary:hover:not([aria-disabled='true'], [aria-pressed='true']) {
-  background: var(--mist);
-  border-color: var(--muted);
+  background: var(--action-pale);
+  border-color: var(--action-edge);
+  color: var(--action-hover);
 }
 
+/* No box until it is under the mouse: for the quiet third choice beside two buttons. */
+.light {
+  padding-inline: 9px;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  color: var(--text-2);
+}
+
+.light:hover:not([aria-disabled='true']) {
+  background: var(--action-pale);
+  border-color: var(--action-edge);
+  color: var(--action-hover);
+}
+
+/* Direction B's .btn.danger: the words are red and the box is a plain button's. */
 .dangerOutline {
-  background: var(--surface);
-  border-color: var(--fail-line);
-  color: var(--fail);
+  color: var(--stop-text);
 }
 
 .dangerOutline:hover:not([aria-disabled='true']) {
-  background: var(--fail-tint);
-  border-color: var(--fail);
+  background: var(--stop-bg);
+  border-color: var(--stop-edge);
+  color: var(--stop-text);
 }
 
 .approve {
   background: var(--ok-text);
+  border-color: var(--ok-text);
   color: var(--on-status);
 }
 
@@ -92,7 +124,7 @@
 
 .small {
   min-width: 0;
-  min-height: 32px;
-  padding: 0 var(--space-3);
-  font-size: var(--fs-small);
+  min-height: 33px;
+  padding: 6px 10px;
+  font-size: var(--fs-tiny);
 }

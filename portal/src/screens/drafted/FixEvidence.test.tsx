@@ -106,7 +106,7 @@ describe('the approval page for a fix', () => {
 
   it('leads to its run’s page after the yes, where Deploy to live is', () => {
     const approved = view({ card: { ...BASE.card, state: 'approved' }, approval: { ...BASE.approval, status: 'approved', approved_by: ['Bob'], decided_by: 'Bob' }, you_can_decide: false })
-    expect(links(draw({ ...approved, after_yes: { state: 'approved', words: 'An Approver approved it.' } }))).toEqual([['Workflows', '/workflows'], ['Open the run', `/runs/${EVIDENCE.run_id}`]])
+    expect(links(draw({ ...approved, after_yes: { state: 'approved', words: 'An Approver approved it.' } }))).toEqual([['Open the run', `/runs/${EVIDENCE.run_id}`]])
   })
 
   it('shows none of it for a drafted workflow', () => {

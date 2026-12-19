@@ -1,0 +1,103 @@
+/* Direction B's .nodes, .node and .wire: a centred column of cards on the dotted canvas, joined by small down arrows. */
+.steps {
+  display: grid;
+  width: min(100%, 474px);
+  justify-self: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: grid;
+}
+
+.wire {
+  display: grid;
+  place-items: center;
+  height: 23px;
+  color: var(--wire);
+}
+
+.wire svg {
+  height: 100%;
+  max-height: 20px;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 68px;
+  padding: 13px 15px;
+  border: 1px solid var(--node-edge);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-node);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-step);
+  line-height: var(--lh-ui);
+}
+
+.card[data-needed] {
+  border-color: var(--node-needed-edge);
+  background: var(--node-needed-bg);
+}
+
+.copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.copy b {
+  font-size: var(--fs-node);
+  font-weight: var(--fw-node);
+}
+
+.line {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.needed {
+  color: var(--node-needed-ink);
+  font-size: var(--fs-tiny);
+}
+
+@media (min-width: 1500px) {
+  .steps {
+    width: min(100%, 530px);
+  }
+
+  .card {
+    min-height: 78px;
+    padding-inline: 19px;
+  }
+
+  .wire {
+    height: 29px;
+  }
+}
+
+@media (max-width: 640px) {
+  .card {
+    gap: 11px;
+    padding: 12px;
+  }
+
+  .wire {
+    height: 20px;
+  }
+
+  .copy b {
+    font-size: var(--fs-body);
+  }
+
+  .line {
+    font-size: var(--fs-tiny);
+  }
+}

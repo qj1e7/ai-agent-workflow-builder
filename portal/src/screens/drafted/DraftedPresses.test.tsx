@@ -14,7 +14,8 @@ import { buttonIn, press, wordsOf, type Drawn } from '../../ui/testing'
 import { DraftedCard } from './DraftedCard'
 import { DONE, EDIT_IN_SANDBOX, STOP_EDITING } from './drafted'
 
-vi.mock('react', async (importOriginal) => (await import('../../ui/testHooks')).withTestHooks(await importOriginal<object>()))
+// The card is drawn outside the chat here, where nothing opens a side panel, so it is the whole card.
+vi.mock('react', async (importOriginal) => ({ ...(await import('../../ui/testHooks')).withTestHooks(await importOriginal<object>()), useContext: () => null }))
 
 interface Asked {
   readonly hook: string
@@ -76,7 +77,7 @@ vi.mock('../home/ChatProvider', () => ({
 vi.mock('../../ui/newTab', () => ({ openPendingTab: () => ({ go: (url: string) => world.tab.push(`go ${url}`), close: () => world.tab.push('close') }) }))
 
 /** The card's own parts are not exported, so they are drawn out by name, with the shared chrome, as React would draw them. */
-const PARTS = new Set(['Revision', 'ApprovalSteps', 'PartsList', 'Foot', 'InN8nActions', 'EditInN8n', 'StopEditing', 'DiscardDrafted', 'TestRunDrafted'])
+const PARTS = new Set(['Revision', 'ApprovalSteps', 'PartsList', 'Foot', 'InN8nActions', 'EditInN8n', 'StopEditing', 'DiscardDrafted', 'TestRunDrafted', 'ProblemLine'])
 const SHARED: readonly unknown[] = [Card, Button, ConfirmLine]
 
 function elementsOf(node: ReactNode): Drawn[] {

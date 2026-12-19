@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { useErrorWords } from '../../api/context'
 import { useDecideDeploy, useDeployApproval } from '../../api/draftedQueries'
 import { useUseCase } from '../../api/queries'
@@ -11,14 +11,14 @@ import { tourMark } from '../../tour/mark'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { cx } from '../../ui/cx'
-import { useFromChat } from '../../ui/fromChat'
-import { IconChevronLeft } from '../../ui/icons'
 import { cutBelow, cutTexts, pressedLate } from '../decision/card'
 import { DecisionCard, Line } from '../decision/DecisionCard'
 import { InFull } from '../decision/InFull'
 import { MoreToRead } from '../decision/MoreToRead'
 import { Checks, NamesAsText, Settings, Touches } from '../explain/Report'
 import { useFocusAfter } from '../run/questions'
+import { StatusBox } from '../run/StatusBox'
+import type { StageTone } from '../run/words'
 import { renewedWords } from '../settings/systems'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { StatusPills } from '../workflows/Status'
@@ -28,7 +28,7 @@ import { Compared } from './Compared'
 import { FixEvidence } from './FixEvidence'
 import { NO_TRY_AGAIN as NO_TRY, SimulationResult } from './SimulationResult'
 import styles from './Drafted.module.css'
-import workflowStyles from '../workflows/Workflows.module.css'
+import page from './DeployApproval.module.css'
 import { runWhen } from '../workflows/times'
 
 const notFound = (error: unknown): boolean => error instanceof ApiError && error.status === 404
@@ -38,6 +38,16 @@ export const PICK_A_REASON = 'Pick a reason first'
 const OPEN_THE_RUN = 'Open the run'
 const OPEN_THE_WORKFLOW = 'Open the workflow'
 const DELETED_SINCE = 'The workflow was deleted since.'
+
+const TONE: Readonly<Record<DeployApprovalView['card']['state'], StageTone>> = { waiting: 'wait', approved: 'ok', declined: 'bad', ended: 'quiet', invalid: 'bad' }
+
+/** The box under the title says where the request stands: whether this person decides, or the card's own word for it. It holds no button. */
+function Standing({ view }: { view: DeployApprovalView }) {
+  const { card } = view
+  const decides = card.state === 'waiting' && view.you_can_decide
+  const heading = decides ? 'Needs your decision' : card.state === 'waiting' ? 'Waiting for an Approver' : card.tag
+  return <StatusBox heading={heading} line={card.state === 'waiting' ? (decides ? 'Nothing goes live unless you approve.' : 'Nothing goes live until an Approver approves it.') : ''} tone={TONE[card.state]} />
+}
 
 const workflowPage = (useCaseId: string) => `/workflows/${encodeURIComponent(useCaseId)}`
 
@@ -207,16 +217,6 @@ function MoreAboutIt({ view, now }: { view: DeployApprovalView; now: Date }) {
   )
 }
 
-function Back() {
-  if (useFromChat()) return null
-  return (
-    <Link to="/workflows" className={workflowStyles['back']}>
-      <IconChevronLeft size={16} />
-      Workflows
-    </Link>
-  )
-}
-
 /**
  * A deploy's approval page (ADR 0075). It leads with the decision card, whose words are platform-api's, and the practice result, so a
  * failed case is read before the buttons. Then what the card doesn't hold: a change's or a fix's evidence beside it, what differs from
@@ -236,50 +236,51 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
   const evidence = view.change ? <ChangeChecks change={view.change} /> : view.fix ? <FixEvidence fix={view.fix} /> : null
   return (
     <NamesAsText.Provider value>
-      <div className={styles['page']}>
-        <Back />
-        <div className={cx(styles['layout'], evidence !== null && styles['withEvidence'])}>
-          <div className={styles['lead']} {...tourMark('decision')}>
-            <DecisionCard card={card} heading="h1" highRisk={view.needs?.level === 'high'} standsRef={stands}>
-              {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'approval' : 'none'} decides={view.you_can_decide} line /> : null}
-              {decide.error ? (
-                <p className={styles['problem']} role="alert">
-                  {late ? <Line line={late} /> : words(decide.error)}
-                </p>
-              ) : null}
-              {waiting && view.you_can_decide ? <MoreToRead parts={cutBelow(card)} /> : null}
-              {waiting ? view.you_can_decide ? <Decide view={view} pending={decide.isPending} send={send} /> : <p className={styles['stand']}>{view.why_not}</p> : <After view={view} />}
-              {view.approval.reminded.map((one) => (
-                <p key={one.at} className={styles['note']}>
-                  {runWhen(one.at, now)}: {one.said}
-                </p>
-              ))}
-            </DecisionCard>
-          </div>
-          {evidence ? <div className={cx(styles['box'], styles['evidence'])}>{evidence}</div> : null}
-          <div className={styles['rest']}>
-            <MoreAboutIt view={view} now={now} />
-            {view.compared ? <Compared compared={view.compared} /> : null}
-            <div className={styles['box']} data-details>
-              <CardFold summary="Details">
-                <WhoApproves view={view} />
-                <section className={styles['more']} aria-label="What it reads and changes">
-                  <h2 className={styles['section']}>What it reads and changes</h2>
-                  <Touches touches={report.touches} />
-                </section>
-                {report.settings.length > 0 ? (
-                  <section className={styles['more']} aria-label="Settings">
-                    <h2 className={styles['section']}>Settings</h2>
-                    <Settings settings={report.settings} />
-                  </section>
+      <div className={page['wrap']} data-narrow data-review>
+        <div className={styles['page']}>
+          <div className={cx(styles['layout'], evidence !== null && styles['withEvidence'])}>
+            <div className={styles['lead']} {...tourMark('decision')}>
+              <DecisionCard card={card} heading="h1" highRisk={view.needs?.level === 'high'} standsRef={stands} lead={<Standing view={view} />}>
+                {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'approval' : 'none'} decides={view.you_can_decide} line /> : null}
+                {decide.error ? (
+                  <p className={styles['problem']} role="alert">
+                    {late ? <Line line={late} /> : words(decide.error)}
+                  </p>
                 ) : null}
-                {report.fixed.length + report.passed.length > 0 ? (
-                  <section className={styles['more']} aria-label="What the platform added and checked">
-                    <h2 className={styles['section']}>What the platform added and checked</h2>
-                    <Checks report={report} />
+                {waiting && view.you_can_decide ? <MoreToRead parts={cutBelow(card)} /> : null}
+                {waiting ? view.you_can_decide ? <Decide view={view} pending={decide.isPending} send={send} /> : <p className={styles['stand']}>{view.why_not}</p> : <After view={view} />}
+                {view.approval.reminded.map((one) => (
+                  <p key={one.at} className={styles['note']}>
+                    {runWhen(one.at, now)}: {one.said}
+                  </p>
+                ))}
+              </DecisionCard>
+            </div>
+            {evidence ? <div className={cx(styles['box'], styles['evidence'])}>{evidence}</div> : null}
+            <div className={styles['rest']}>
+              <MoreAboutIt view={view} now={now} />
+              {view.compared ? <Compared compared={view.compared} /> : null}
+              <div className={styles['box']} data-details>
+                <CardFold summary="Details">
+                  <WhoApproves view={view} />
+                  <section className={styles['more']} aria-label="What it reads and changes">
+                    <h2 className={styles['section']}>What it reads and changes</h2>
+                    <Touches touches={report.touches} />
                   </section>
-                ) : null}
-              </CardFold>
+                  {report.settings.length > 0 ? (
+                    <section className={styles['more']} aria-label="Settings">
+                      <h2 className={styles['section']}>Settings</h2>
+                      <Settings settings={report.settings} />
+                    </section>
+                  ) : null}
+                  {report.fixed.length + report.passed.length > 0 ? (
+                    <section className={styles['more']} aria-label="What the platform added and checked">
+                      <h2 className={styles['section']}>What the platform added and checked</h2>
+                      <Checks report={report} />
+                    </section>
+                  ) : null}
+                </CardFold>
+              </div>
             </div>
           </div>
         </div>

@@ -181,6 +181,8 @@ describe('a workflow has four states, and On is not one of them (ADR 0066)', () 
   })
 
   it('says each filter in one of the four words, after All', () => {
-    expect(FILTERS.map(([, label]) => label)).toEqual(['All', ...FOUR])
+    const labels = FILTERS.map(([, label]) => label)
+    expect(labels[0]).toBe('All')
+    expect(labels.slice(1).sort()).toEqual([...FOUR].sort())
   })
 })

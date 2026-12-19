@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 import { useActAs } from './api/context'
 import { isOperator } from './api/me'
@@ -10,10 +10,13 @@ import { setTeamZone } from './screens/workflows/times'
 import { ApprovalColumn } from './shell/ApprovalBanner'
 import { AskToBeAdded } from './shell/AskToBeAdded'
 import { BackToChat } from './shell/BackToChat'
+import { Header } from './shell/Header'
 import { PlatformDown, platformIsDown } from './shell/PlatformDown'
 import { PRODUCT } from './shell/product'
 import { Rail } from './shell/Rail'
+import { useRailLayout } from './shell/railLayout'
 import { AppRoutes } from './shell/routes'
+import { TourDrawerContext } from './tour/drawer'
 import { TourProvider } from './tour/TourProvider'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { Toast } from './ui/Toast'
@@ -91,6 +94,14 @@ export function App({ now = WALL_CLOCK }: { now?: () => Date }) {
   const at = useNow(now)
   const { pathname } = useLocation()
   const fromChat = useFromChat()
+  const [collapsed, setCollapsed] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const { mode, canCollapse } = useRailLayout(collapsed)
+  const drawer = mode === 'drawer'
+  // The tour may hold the drawer open while a step points at one of its items. It asks here, and never presses the menu button.
+  const [tourWants, setTourWants] = useState(false)
+  const tourDrawer = useMemo(() => ({ drawerMode: drawer, request: setTourWants }), [drawer])
   useHeadingFocus()
 
   const ready = me.data !== undefined && me.data.on_list !== false
@@ -102,23 +113,28 @@ export function App({ now = WALL_CLOCK }: { now?: () => Date }) {
 
   return (
     <ChatProvider>
+      <TourDrawerContext.Provider value={tourDrawer}>
       <TourProvider person={me.data ?? null}>
         <button type="button" className={styles['skip']} onClick={skipToMain}>
           Skip to main content
         </button>
-        <div className={styles['shell']}>
-          <Rail person={me.data ?? null} />
-          <ApprovalColumn now={at}>
-            <main id="main" tabIndex={-1} className={styles['sheet']}>
-              <div className={styles['wrap']}>
-                {fromChat ? <BackToChat /> : null}
-                <ErrorBoundary resetKey={pathname}>{ready ? <SoftwareLinksProvider>{content}</SoftwareLinksProvider> : content}</ErrorBoundary>
-              </div>
-            </main>
-          </ApprovalColumn>
+        <div className={styles['shell']} data-rail={mode}>
+          <Rail person={me.data ?? null} mode={mode} open={menuOpen && drawer} pointedAt={tourWants && drawer} focusBack={() => menuButton.current?.focus()} onClose={() => setMenuOpen(false)} />
+          <div className={styles['maincol']}>
+            <Header ref={menuButton} drawer={drawer} canCollapse={canCollapse} collapsed={collapsed} onCollapse={() => setCollapsed((value) => !value)} onMenu={() => setMenuOpen(true)} />
+            <ApprovalColumn now={at}>
+              <main id="main" tabIndex={-1} className={styles['sheet']}>
+                <div className={styles['wrap']}>
+                  {fromChat ? <BackToChat /> : null}
+                  <ErrorBoundary resetKey={pathname}>{ready ? <SoftwareLinksProvider>{content}</SoftwareLinksProvider> : content}</ErrorBoundary>
+                </div>
+              </main>
+            </ApprovalColumn>
+          </div>
         </div>
         <ActAsNotice />
       </TourProvider>
+      </TourDrawerContext.Provider>
     </ChatProvider>
   )
 }

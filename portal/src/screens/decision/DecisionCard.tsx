@@ -18,6 +18,8 @@ interface DecisionCardProps {
   readonly highRisk?: boolean
   /** Where it stands, for a page that moves focus there once this person answered. */
   readonly standsRef?: Ref<HTMLParagraphElement>
+  /** What the request writes, as small cards between the title and the rows. Only the page that shows the writes whole passes it. */
+  readonly lead?: ReactNode
   /** What this person can do about it now. The card itself holds no button (ADR 0075, section 3). */
   readonly children?: ReactNode
 }
@@ -26,7 +28,7 @@ interface DecisionCardProps {
  * The decision card (ADR 0075): what an approval request says, in the lines platform-api wrote, in its order. It adds no words of its
  * own, so the app, the Teams channel and the practice drawer can't disagree. The AI summary sits in its own box under code's lines.
  */
-export function DecisionCard({ card, heading: Heading, highRisk = false, standsRef, children }: DecisionCardProps) {
+export function DecisionCard({ card, heading: Heading, highRisk = false, standsRef, lead, children }: DecisionCardProps) {
   const title = useId()
   return (
     <article className={styles['card']} aria-labelledby={title} data-decision-card={card.state}>
@@ -39,6 +41,7 @@ export function DecisionCard({ card, heading: Heading, highRisk = false, standsR
             {card.tag}
           </Pill>
         </div>
+        {lead}
         <dl className={styles['rows']}>
           {card.rows.map((row, at) => (
             <div key={at} data-about={row.about}>

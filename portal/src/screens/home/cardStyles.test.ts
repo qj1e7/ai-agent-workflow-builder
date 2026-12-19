@@ -54,12 +54,11 @@ describe('the answer and set-up cards (ADR 0052)', () => {
     expect(found).toEqual([])
   })
 
-  it('draw one surface: the sketch’s radius and soft shadow, with no border', () => {
+  it('draw one surface: Direction B’s 14 px radius, thin line and faint shadow (ADR 0081)', () => {
     const card = rules(sheets[0]?.css ?? '').find((rule) => rule.selector === '.card')?.body ?? ''
-    expect(card).toContain('border-radius: var(--r-lg)')
-    expect(card).toContain('box-shadow: var(--shadow-2)')
-    expect(card).not.toMatch(/\bborder\s*:/)
-    expect(card).toContain('outline: 1px solid transparent')
+    expect(card).toContain('border-radius: var(--r-card)')
+    expect(card).toContain('border: 1px solid var(--line)')
+    expect(card).toContain('box-shadow: var(--shadow-card)')
   })
 
   it('put no box inside a card: no border, ring, outline or shadow except on a surface, an exact control or a hairline', () => {

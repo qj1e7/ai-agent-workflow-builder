@@ -1,8 +1,4 @@
-/* Teams posts, as the sketch draws it: one wide card under the systems, three rows, each with its form under it (ADR 0063). */
-.card {
-  margin-top: var(--space-4);
-}
-
+/* Teams posts, as Direction B draws a list: three rows on a thin line, each with its form under it (ADR 0063). */
 .rows {
   display: grid;
   margin: 0;
@@ -12,22 +8,32 @@
 
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 10px 14px;
-  padding: 12px 0;
+  gap: 8px 13px;
+  padding: 15px 8px;
+  line-height: 1.46;
+}
+
+.row + .row {
   border-top: 1px solid var(--line);
 }
 
 .words {
   display: grid;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
+  line-height: 1.35;
+}
+
+.words b {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
 }
 
 .line {
-  color: var(--muted);
-  font-size: var(--fs-small);
+  color: var(--text-2);
+  font-size: var(--fs-fine);
   overflow-wrap: anywhere;
 }
 
@@ -41,7 +47,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--space-2);
+  gap: 9px;
 }
 
 .wide {
@@ -57,4 +63,16 @@
 .emails {
   min-height: 72px;
   resize: vertical;
+}
+
+@media (max-width: 640px) {
+  .row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: 14px 1px;
+  }
+
+  .acts {
+    grid-column: 2 / -1;
+    justify-content: flex-start;
+  }
 }

@@ -145,10 +145,16 @@ def test_every_example_needs_only_ready_capabilities():
             assert BY_ID[needed].state == "ready", (example.text, needed)
 
 
-def test_the_day_one_examples_are_about_software_versioning():
+def test_home_offers_the_examples_the_platform_can_do_now_with_its_chips_first():
     assert [(e.text, e.kind) for e in EXAMPLES] == [
         ("Keep track of the LangGraph version", "monitor"),
         ("What can you do?", "learn"),
+        ("Watch Kubernetes for new versions", "monitor"),
+        (
+            "If LangGraph has a new release, raise an upgrade ticket after an Approver says yes",
+            "automate",
+        ),
+        ("Every Friday, sum up the tickets we closed this week", "automate"),
     ]
 
 

@@ -1,3 +1,7 @@
+/* Direction B's Settings page (ADR 0081): the title, the lead, a note for someone who can only look, the tabs and what they hold, 24 px apart. */
 .page {
-  max-width: 1120px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
 }

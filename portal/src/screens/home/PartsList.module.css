@@ -135,6 +135,18 @@
   }
 }
 
+/* In the chat beside an open draft (about 900 to 1000 px windows), even the short keys leave too little room for the words and a
+   pill, so each key sits above its words there. */
+@container parts (max-width: 260px) {
+  .parts[data-short] .part:not([data-wide]) {
+    grid-template-columns: var(--space-5) minmax(0, 1fr);
+  }
+
+  .parts[data-short] .part:not([data-wide]) .body {
+    grid-column: 2;
+  }
+}
+
 /* A cross's next step sits under its words, wrapped so a long label never widens the row. */
 .next {
   display: grid;
