@@ -164,19 +164,15 @@ export interface Suggestion {
   readonly tool?: Tool
 }
 
-/** The sketch’s three chips for someone who isn’t an Operator. Each is an intent, so none asks the model. */
+/** The Examples list for someone who isn’t an Operator. Each is an intent, so none asks the model. */
 export const APPROVER_SUGGESTIONS: readonly Suggestion[] = [
   { label: 'What waits for me?', ask: { intent: 'needs_me' } },
   { label: 'What did I decide?', ask: { intent: 'decided' } },
   { label: 'What can you do?', ask: { intent: 'abilities' } },
 ]
 
-/** The sketch’s three once software is on the watchlist. None asks the model: two are intents the platform answers, and the middle one is read from the watchlist itself. */
-const WATCHED_CHIPS: readonly Suggestion[] = [
-  { label: 'What needs me?', ask: { intent: 'needs_me' } },
-  { label: 'Which software is behind?', ask: { text: 'Which software has a newer version?' }, local: 'behind', tool: 'list' },
-  { label: 'What can you do?', ask: { intent: 'abilities' } },
-]
+/** Asked once software is on the watchlist, and read from the watchlist itself, with no model. */
+const BEHIND: Suggestion = { label: 'Which software is behind?', ask: { text: 'Which software has a newer version?' }, local: 'behind', tool: 'list' }
 
 /** The chip's tool, only when every capability the example needs belongs to the same tool. */
 function toolFor(needs: readonly string[]): { tool: Tool } | Record<string, never> {
@@ -185,7 +181,7 @@ function toolFor(needs: readonly string[]): { tool: Tool } | Record<string, neve
   return tools.size === 1 && only ? { tool: only } : {}
 }
 
-/** The platform's examples as suggestions. Its first three are Home's chips, as the registry orders them (`CHIP_EXAMPLES`). */
+/** The platform's examples as suggestions, as the registry orders them. */
 function examplesOf(capabilities: CapabilitiesView | undefined): Suggestion[] {
   return (capabilities?.examples ?? []).map((example) => ({
     label: example.text,
@@ -194,33 +190,20 @@ function examplesOf(capabilities: CapabilitiesView | undefined): Suggestion[] {
   }))
 }
 
-const CHIPS = 3
-
 /**
- * The chips under the box. The team’s focus is software versioning (8 Nov 2026), so they are about the watchlist. With none
- * watched, they are the platform’s first three examples, where “What can you do?” is an intent. Until the watchlist has loaded
- * there are none, so the set never flips.
- */
-export function suggestionsOf(watched: number | undefined, capabilities: CapabilitiesView | undefined): readonly Suggestion[] {
-  if (watched === undefined) return []
-  if (watched > 0) return WATCHED_CHIPS
-  return examplesOf(capabilities).slice(0, CHIPS)
-}
-
-/**
- * The box's Examples list (Direction B's "Try the Planner", ADR 0081). An Operator sees the platform's example requests, each built
- * from what it can do now, then the questions anyone may ask. Someone who isn't an Operator sees their own three questions. Which
- * software is behind is there once something is watched, since the watchlist answers it.
+ * The box's Examples list (Direction B's "Try the Planner", ADR 0081), which stands in for chips under the box (team lead, 20 Dec
+ * 2026). An Operator sees the platform's example requests, each built from what it can do now, then the questions anyone may ask.
+ * Someone who isn't an Operator sees their own three questions. Which software is behind is there once something is watched, since
+ * the watchlist answers it.
  */
 export function examplesListOf(operator: boolean, watched: number | undefined, capabilities: CapabilitiesView | undefined): readonly Suggestion[] {
   if (!operator) return APPROVER_SUGGESTIONS
   const requests = examplesOf(capabilities).filter((example) => !('intent' in example.ask))
-  const behind = WATCHED_CHIPS.filter((chip) => chip.local === 'behind' && (watched ?? 0) > 0)
   return [
     ...requests,
     { label: 'What needs me?', ask: { intent: 'needs_me' } },
     { label: 'What did I decide?', ask: { intent: 'decided' } },
-    ...behind,
+    ...((watched ?? 0) > 0 ? [BEHIND] : []),
     { label: 'What can you do?', ask: { intent: 'abilities' } },
   ]
 }

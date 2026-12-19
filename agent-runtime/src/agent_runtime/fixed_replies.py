@@ -9,7 +9,7 @@ name is data: an explanation of a workflow keeps its answer whatever the name sa
 import re
 from typing import Final
 
-from agent_runtime.abilities import CHIP_EXAMPLES, EXAMPLES, can_sentence
+from agent_runtime.abilities import CHOICE_EXAMPLES, EXAMPLES, can_sentence
 from agent_runtime.contract import AnswerRequest, DidntFollowAnswer, FreeReplyAnswer
 from agent_runtime.planner import visible_words
 from agent_runtime.reading import clauses_of, polite
@@ -78,9 +78,9 @@ def asks_what_the_planner_is(message: str) -> bool:
 
 
 def choices_for(sets_up: bool) -> list[str]:
-    """What the person can tap next: Home's chips for an Operator, and what an Approver can ask
-    for anyone else."""
-    return [e.text for e in CHIP_EXAMPLES] if sets_up else APPROVER_CHOICES
+    """What the person can tap next: the first of Home's examples for an Operator, and what an
+    Approver can ask for anyone else."""
+    return [e.text for e in CHOICE_EXAMPLES] if sets_up else APPROVER_CHOICES
 
 
 def what_the_planner_is(sets_up: bool) -> str:

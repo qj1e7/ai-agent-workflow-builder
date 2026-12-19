@@ -178,3 +178,12 @@ export async function draftTab(pane: Locator, name: 'Steps' | 'Overview' | 'Safe
   await tab.click()
   await expect(tab).toHaveAttribute('aria-pressed', 'true')
 }
+
+/** The box's Examples list (ADR 0081), which stands in for chips under the box. */
+export const examplesList = (page: Page): Locator => page.getByRole('dialog', { name: 'Try the Planner' })
+
+/** Opens the box's Examples list and picks one, which sends it to the Planner at once. */
+export async function pickExample(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'Examples', exact: true }).click()
+  await examplesList(page).getByRole('button', { name, exact: true }).click()
+}

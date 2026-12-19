@@ -545,11 +545,10 @@ EXAMPLES: Final = (
         needs=["jira.read", "summarise"],
     ),
 )
-"""Home's ideas, each built only from Ready capabilities. The first three are the chips under
-Home's box, and all of them are in its Examples list (ADR 0081). The wording of the last three is
-the wording the Planner's evals already answer."""
-CHIP_EXAMPLES: Final = EXAMPLES[:3]
-"""The examples Home shows as chips under its box, and the Planner offers as choices."""
+"""Home's ideas, each built only from Ready capabilities, all of them in its Examples list
+(ADR 0081). The wording of the last three is the wording the Planner's evals already answer."""
+CHOICE_EXAMPLES: Final = EXAMPLES[:3]
+"""The examples the Planner offers as choices, which take four at most."""
 TURNED_ON_HERE: Final = frozenset({"workflows.simulate"})
 """The planned capabilities the platform may turn on where it has what they need."""
 

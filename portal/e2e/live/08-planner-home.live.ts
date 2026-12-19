@@ -8,7 +8,7 @@ import { connectMockModel } from './support/settings'
 import { SettingsApi } from './support/settings'
 import { REDIS, type Backend } from './support/stack'
 import { expect, test } from './support/test'
-import { actAs, backToMe, devContext, draftPane, draftTab, openFold, OUT, showEvery, shot } from './support/ui'
+import { actAs, backToMe, devContext, draftPane, draftTab, examplesList, openFold, OUT, pickExample, showEvery, shot } from './support/ui'
 import { askAndWait, editCard, newestAnswer, rereadOf, scheduledWorkflow, shown, tag, versionsOf } from './support/edit'
 
 /** The sketch's question, Alice's Home heading; her greeting is the line above it. */
@@ -112,7 +112,7 @@ async function noSideways(page: Page): Promise<void> {
   expect(widths[0], 'no sideways scroll').toBeLessThanOrEqual(widths[1] ?? 0)
 }
 
-/** The controls under 44 px tall (39 px in a window wider than 640 px). The sketch's chips (36 px), Send (40 px), the needs strip's Open and “N more” and Saved drafts' Discard (32 px) are drawn smaller on purpose, so they are left out by name. */
+/** The controls under 44 px tall (39 px in a window wider than 640 px). Send (40 px), the needs strip's Open and “N more” and Saved drafts' Discard (32 px) are drawn smaller on purpose, so they are left out by name. */
 async function tooSmall(controls: Locator, sketchSized: readonly string[] = []): Promise<string[]> {
   const small: string[] = []
   // Direction B's buttons are 39 px high in a wide window, and 44 px under a finger: in a window 640 px wide or narrower (ADR 0081).
@@ -125,12 +125,11 @@ async function tooSmall(controls: Locator, sketchSized: readonly string[] = []):
   return small
 }
 
-/** The names of the controls the sketch draws under 44 px: the chips, Send, the strip's Open and “N more”, and each saved draft's Discard (I5, the sketch's small ghost button). */
+/** The names of the controls the sketch draws under 44 px: Send, the strip's Open and “N more”, and each saved draft's Discard (I5, the sketch's small ghost button). */
 async function sketchSized(page: Page): Promise<string[]> {
-  const chips = await page.getByRole('group', { name: /^(Suggestions|Starting points)$/ }).getByRole('button').allInnerTexts()
   const strip = await page.getByRole('region', { name: 'Needs you', exact: true }).locator('a, button').allInnerTexts()
   const saved = await page.getByRole('region', { name: 'Saved drafts', exact: true }).getByRole('button').allInnerTexts()
-  return [...chips, ...strip, ...saved, 'Send'].map((name) => name.trim())
+  return [...strip, ...saved, 'Send'].map((name) => name.trim())
 }
 
 test.describe('with no AI model', () => {
@@ -799,7 +798,7 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  test('the sketch’s three chips stay under the box in the chat, and Check my workflows, typed, draws the Workflows list’s own rows', async ({ browser, backend }, info) => {
+  test('no chips under the box, on Home or in the chat, and Check my workflows, typed, draws the Workflows list’s own rows', async ({ browser, backend }, info) => {
     await backend.freshWatchlist('alice', [REDIS])
     await backend.waitingRun('alice')
     const repair = await jiraDown(backend)
@@ -808,21 +807,22 @@ test.describe('with the AI model on', () => {
     const watch = watchPage(page)
     await page.goto('/')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(ALICE_HEADING)
-    const chips = page.getByRole('group', { name: 'Suggestions' }).getByRole('button')
-    await expect(chips).toHaveCount(3)
-    await expect(chips).toHaveText(['What needs me?', 'Which software is behind?', 'What can you do?'])
+    // Examples in the box stands in for chips under it (team lead, 20 Dec 2026).
+    const chips = page.getByRole('group', { name: /^(Suggestions|Starting points)$/ })
+    await expect(page.getByRole('button', { name: 'Examples', exact: true })).toBeVisible()
+    await expect(chips).toHaveCount(0)
     const needsYou = main(page).getByRole('list', { name: 'Needs you' })
-    await expect(needsYou.locator('li[data-home-item]').first(), 'Needs you is tiles under the chips').toBeVisible()
+    await expect(needsYou.locator('li[data-home-item]').first(), 'Needs you is tiles under the box').toBeVisible()
     const total = await platformNeeds(backend, 'alice')
 
     await ask(page, 'Check my workflows')
     await expect(thread(page).getByRole('list', { name: 'Your workflows' })).toBeVisible()
     await expect(thread(page)).toContainText(/You have \d+ workflows?\./)
     await expect(needsYou, 'the rows give way to the strip while the thread shows').toHaveCount(0)
-    await expect(chips, 'the chips stay under the box').toHaveText(['What needs me?', 'Which software is behind?', 'What can you do?'])
+    await expect(chips, 'nor under the docked box').toHaveCount(0)
     await shot(page, info, 'n10-08-check')
 
-    await chips.filter({ hasText: 'What needs me?' }).click()
+    await pickExample(page, 'What needs me?')
     await expect(thread(page)).toContainText(`${total} ${total === 1 ? 'thing needs' : 'things need'} you`)
     await page.getByRole('button', { name: 'New chat' }).click()
     await expect(thread(page)).toHaveCount(0)
@@ -847,12 +847,12 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  test('the chip Which software is behind? is answered from the watchlist at once, plainly when nothing is behind', async ({ browser, backend }) => {
+  test('Which software is behind?, from Examples, is answered from the watchlist at once, plainly when nothing is behind', async ({ browser, backend }) => {
     await backend.freshWatchlist('alice', [REDIS])
     const context = await devContext(browser, 'alice')
     const page = await context.newPage()
     await page.goto('/')
-    await page.getByRole('group', { name: 'Suggestions' }).getByRole('button', { name: 'Which software is behind?' }).click()
+    await pickExample(page, 'Which software is behind?')
     await expect(thread(page), 'Redis has no version of ours, so nothing is known to be behind, and the count says it is watched').toContainText('Nothing has a newer version. 1 watching.')
     await context.close()
   })
@@ -968,24 +968,25 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  test('by keyboard alone: Tab reaches the box, the suggestions and each answer’s buttons, with a visible focus ring', async ({ browser, backend }) => {
+  test('by keyboard alone: Tab reaches the box, Examples and each answer’s buttons, with a visible focus ring', async ({ browser, backend }) => {
     await backend.freshWatchlist('alice', [REDIS])
     const context = await devContext(browser, 'alice')
     const page = await context.newPage()
     await page.goto('/')
     await expect(box(page)).toBeVisible()
-    // The suggestions draw once the watchlist and the registry have loaded, so the walk waits for the ones it checks.
-    await expect(page.getByRole('group', { name: 'Suggestions' }).getByRole('button')).toHaveCount(3)
     const walk = await walkTabs(page)
     const labels = walk.stops.map((stop) => stop.label)
-    for (const name of ['Ask, or describe a task', 'Send', 'Which software is behind?']) {
+    for (const name of ['Ask, or describe a task', 'Examples', 'Send']) {
       expect(labels.some((label) => label.includes(name)), `Tab reaches ${name}; stops: ${labels.join(', ')}`).toBe(true)
     }
     expect(walk.unreached, 'controls Tab never reached').toEqual([])
     expect(withoutVisibleFocus(walk.stops), 'stops whose focus ring is missing').toEqual([])
 
-    await tabTo(page, page.getByRole('button', { name: 'Which software is behind?' }))
+    await tabTo(page, page.getByRole('button', { name: 'Examples', exact: true }))
     await page.keyboard.press('Enter')
+    await tabTo(page, examplesList(page).getByRole('button', { name: 'Which software is behind?' }))
+    await page.keyboard.press('Enter')
+    await expect(examplesList(page), 'picking one closes the list').toHaveCount(0)
     await expect(thread(page)).toContainText(/software/i)
     await ask(page, PRINT_WEEKLY)
     await expect(notDrafted(page)).toBeVisible({ timeout: 60_000 })
@@ -999,15 +1000,15 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  // Direction B's measures (ADR 0081): a 70 px blue robot above the question, between two tool tiles (60 px on a phone), a 141 px box with Send inside it (131 px on a phone), 35 px chips, the question on one line, two on a phone.
+  // Direction B's measures (ADR 0081): a 70 px blue robot above the question, between two tool tiles (60 px on a phone), a 141 px box with Examples and Send inside it (131 px on a phone), the question on one line, two on a phone.
   // The sketch does not grow with the window. Home does, as one block: 1.25 times at 1920 px and 1.4 times at 2560 px.
-  for (const { width, height, phone, face: faceSize, box: boxHeight, chip: chipHeight } of [
-    { width: 390, height: 844, phone: true, face: 60, box: 131, chip: 35 },
-    { width: 1440, height: 900, phone: false, face: 70, box: 141, chip: 35 },
-    { width: 1920, height: 1080, phone: false, face: 88, box: 176, chip: 44 },
-    { width: 2560, height: 1440, phone: false, face: 98, box: 197, chip: 49 },
+  for (const { width, height, phone, face: faceSize, box: boxHeight } of [
+    { width: 390, height: 844, phone: true, face: 60, box: 131 },
+    { width: 1440, height: 900, phone: false, face: 70, box: 141 },
+    { width: 1920, height: 1080, phone: false, face: 88, box: 176 },
+    { width: 2560, height: 1440, phone: false, face: 98, box: 197 },
   ]) {
-    test(`Home at ${String(width)} px: a ${String(faceSize)} px face above the question, a ${String(boxHeight)} px box, ${String(chipHeight)} px chips, the question on ${phone ? 'two lines at most' : 'one line'}, and the box, chips and Needs you in the first window`, async ({ browser }) => {
+    test(`Home at ${String(width)} px: a ${String(faceSize)} px face above the question, a ${String(boxHeight)} px box, the question on ${phone ? 'two lines at most' : 'one line'}, and the box and Needs you in the first window`, async ({ browser }) => {
       const context = await devContext(browser, 'alice', { phone })
       const page = await context.newPage()
       await page.setViewportSize({ width, height })
@@ -1023,18 +1024,15 @@ test.describe('with the AI model on', () => {
       await page.evaluate(() => document.fonts.ready)
       const face = await main(page).locator('[data-hero-art] svg[data-state]').boundingBox()
       const composer = await box(page).locator('xpath=..').boundingBox()
-      const chip = await page.getByRole('group', { name: /^(Suggestions|Starting points)$/ }).getByRole('button').first().boundingBox()
       expect(Math.round(face?.width ?? 0), 'the Planner’s face').toBe(faceSize)
       expect(Math.round(composer?.height ?? 0), 'the box before the first message').toBe(boxHeight)
-      expect(Math.round(chip?.height ?? 0), 'a chip').toBe(chipHeight)
       const lines = await main(page).getByRole('heading', { level: 1 }).evaluate((h1: HTMLElement) => Math.round(h1.offsetHeight / parseFloat(getComputedStyle(h1).lineHeight)))
       // The team lead's question of 25 Nov, "What can I help you with today?", is longer than the sketch's, so a phone's narrow window balances it on two lines.
       expect(lines, phone ? 'the question takes two lines at most' : 'the question stays on one line').toBeLessThanOrEqual(phone ? 2 : 1)
-      // The sketch promises the box, the chips and Needs you in the first window. Saved drafts under them may be longer than the window and scroll.
+      // The sketch promises the box and Needs you in the first window. Saved drafts under them may be longer than the window and scroll.
       const windowHeight = await page.evaluate(() => window.innerHeight)
       expect((face?.y ?? 0) + (face?.height ?? 0), 'the face sits above the box').toBeLessThanOrEqual(composer?.y ?? 0)
       expect((composer?.y ?? 0) + (composer?.height ?? 0), 'the box is in the first window').toBeLessThanOrEqual(windowHeight)
-      expect((chip?.y ?? 0) + (chip?.height ?? 0), 'the chips are in the first window').toBeLessThanOrEqual(windowHeight)
       const needs = await main(page).getByText('Nothing needs you.').boundingBox()
       expect((needs?.y ?? 0) + (needs?.height ?? 0), 'Needs you is in the first window').toBeLessThanOrEqual(windowHeight)
       await context.close()
@@ -1053,7 +1051,7 @@ test.describe('with the AI model on', () => {
       await settled(page)
       await expectAccessible(page, path.join(OUT, 'axe'), `planner-home-${size}`)
       await noSideways(page)
-      expect(await tooSmall(main(page).locator('button, a[href]'), await sketchSized(page)), 'principle 11: targets of at least 44 px, but for the sketch’s chips and strip').toEqual([])
+      expect(await tooSmall(main(page).locator('button, a[href]'), await sketchSized(page)), 'principle 11: targets of at least 44 px, but for the sketch’s strip').toEqual([])
       await shot(page, info, `n10-08-home-${size}`)
 
       for (const [text, shown] of [
@@ -1077,7 +1075,7 @@ test.describe('with the AI model on', () => {
         .or(box(page).locator('xpath=ancestor::form/..').locator('button, a[href]'))
         .or(thread(page).getByText('Looked at').locator('xpath=..').locator('a'))
         .or(page.getByRole('complementary').locator('a, button'))
-      expect(await tooSmall(chrome, await sketchSized(page)), 'principle 11: 44 px targets in the chat too, but for the sketch’s chips, Send and strip').toEqual([])
+      expect(await tooSmall(chrome, await sketchSized(page)), 'principle 11: 44 px targets in the chat too, but for the sketch’s Send and strip').toEqual([])
       await shot(page, info, `n10-08-thread-${size}`)
       await context.close()
       await forgetNewDrafts(backend, before)
@@ -1141,7 +1139,7 @@ test.describe('the chat after the first message', () => {
   const pinned = (page: Page) => page.getByRole('region', { name: 'Needs you', exact: true })
   const pinnedOpen = (page: Page) => pinned(page).getByRole('link', { name: /^Open/ }).or(pinned(page).getByRole('button', { name: /^Open/ }))
 
-  test('SHELL-pinned: the needs strip appears with the first message, the box docks with its chips, and N more plus one is the count everywhere', async ({ browser, backend }, info) => {
+  test('SHELL-pinned: the needs strip appears with the first message, the box docks, and N more plus one is the count everywhere', async ({ browser, backend }, info) => {
     await backend.freshWatchlist('alice', [REDIS])
     await teamReplied(backend)
     const repair = await jiraDown(backend)
@@ -1157,7 +1155,7 @@ test.describe('the chat after the first message', () => {
     await expect(box(page)).toHaveAttribute('placeholder', 'Ask, or describe a task')
     await expect(box(page), 'an answer with no card hands focus back to the box').toBeFocused()
     await expect(main(page).getByRole('list', { name: 'Needs you' }), 'Home’s rows give way to the strip').toHaveCount(0)
-    await expect(page.getByRole('group', { name: 'Suggestions' }).getByRole('button'), 'the chips stay under the docked box').toHaveCount(3)
+    await expect(page.getByRole('button', { name: 'Examples', exact: true }), 'Examples stays in the docked box').toBeVisible()
     const total = await platformNeeds(backend, 'alice')
     expect(total, 'a reply from the team and Jira not answering are two needs').toBeGreaterThan(1)
     await expect(pinnedOpen(page), 'Open shows the most urgent need beside the chat when it has a view there, and on its page otherwise').toBeVisible()
@@ -1723,16 +1721,19 @@ test.describe('bob asks the Planner questions only', () => {
     await expect(page.getByRole('heading', { level: 1 }), 'his heading says what waits for his yes, in the sketch’s words').toHaveText(/^(\d+ changes? needs? your approval|\d+ things? needs? you)$/)
     const line = (await page.getByRole('heading', { level: 1 }).innerText()).trim()
     await expect(bobBox(page)).toHaveAttribute('placeholder', 'Ask, or describe a task')
-    const chips = page.getByRole('group', { name: 'Suggestions' }).getByRole('button')
-    await expect(chips).toHaveText(['What waits for me?', 'What did I decide?', 'What can you do?'])
-    const tops = await Promise.all([bobBox(page), chips.first(), main(page).getByRole('list', { name: 'Needs you' })].map(async (at) => (await at.boundingBox())?.y ?? -1))
-    expect(tops.every((top, index) => top >= 0 && (index === 0 || top > (tops[index - 1] ?? 0))), 'box, then the questions, then Needs you').toBe(true)
+    await expect(page.getByRole('group', { name: /^(Suggestions|Starting points)$/ }), 'no chips under the box: his questions are under Examples').toHaveCount(0)
+    const tops = await Promise.all([bobBox(page), main(page).getByRole('list', { name: 'Needs you' })].map(async (at) => (await at.boundingBox())?.y ?? -1))
+    expect(tops.every((top, index) => top >= 0 && (index === 0 || top > (tops[index - 1] ?? 0))), 'the box, then Needs you').toBe(true)
     await expect(main(page), 'the sketch’s Home for Bob has no note').not.toContainText('You’re an Approver')
     await settled(page)
     await expectAccessible(page, path.join(OUT, 'axe'), 'planner-home-bob')
     await shot(page, info, 'r16-bob-home')
 
-    await chips.first().click()
+    await page.getByRole('button', { name: 'Examples', exact: true }).click()
+    await expect(examplesList(page).getByRole('listitem')).toHaveText(['What waits for me?', 'What did I decide?', 'What can you do?'])
+    await expectAccessible(page, path.join(OUT, 'axe'), 'planner-home-bob-examples')
+    await shot(page, info, 'r16-bob-examples')
+    await examplesList(page).getByRole('button', { name: 'What waits for me?' }).click()
     if (/needs? your approval$/.test(line)) {
       await expect(said(page), 'only requests wait, so the answer is the requests themselves, as the sketch’s cards').toHaveText(/^(This needs|These need) your approval\.$/)
       await expect(newest(page).locator('[data-approval-pill]').first()).toHaveText('Needs your approval')

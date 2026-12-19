@@ -11,7 +11,7 @@ import capabilities from '../../../../contracts/fixtures/planner/capabilities.js
 import missingRepo from '../../../../contracts/fixtures/troubleshooting/missing-repo.json'
 import { displayName } from '../../api/people'
 import type { CapabilitiesView } from '../../api/types'
-import { actionsOf, approverHeading, approverLine, drawnKeys, draftWords, groupOf, lineOf, needsOf, needsTotal, openPathOf, panelItemOf, pinnedOf, retriedFirstWords, retryProblem, suggestionsOf, examplesListOf, APPROVER_SUGGESTIONS, waitingWords, wordsOf, type Need } from './home'
+import { actionsOf, approverHeading, approverLine, drawnKeys, draftWords, groupOf, lineOf, needsOf, needsTotal, openPathOf, panelItemOf, pinnedOf, retriedFirstWords, retryProblem, examplesListOf, APPROVER_SUGGESTIONS, waitingWords, wordsOf, type Need } from './home'
 
 /** Bob's Home without their deploy approval, which the tests of the deploy row bring in themselves. */
 const BOB: HomeOut = { ...(bobHome as HomeOut), deploy_approvals: [] }
@@ -467,28 +467,6 @@ describe('the Approver’s heading', () => {
     expect(approverLine(BOB), 'a request and two confirmations').toBe('3 things need you.')
     expect(approverHeading({ ...BOB, confirmations: [], approvals_total: 1 })).toBe('1 change needs your approval')
     expect(approverHeading({ ...BOB, approvals: [], approvals_total: 0, confirmations: [] })).toBe('Nothing needs your approval')
-  })
-})
-
-describe('the three suggestions under the box', () => {
-  const CAPS = capabilities as CapabilitiesView
-
-  it('with nothing watched are the platform’s first three examples, where the question is an intent and the task is typed words', () => {
-    const chips = suggestionsOf(0, CAPS)
-    expect(chips.map((chip) => chip.label)).toEqual(CAPS.examples.slice(0, 3).map((example) => example.text))
-    expect(chips[1]?.ask).toEqual({ intent: 'abilities' })
-    expect(chips[0]?.ask).toEqual({ text: CAPS.examples[0]?.text })
-    expect(suggestionsOf(0, undefined)).toEqual([])
-  })
-
-  it('with software watched are the sketch’s three: what needs me and what it can do never ask the model, and the question lane reads the middle one', () => {
-    const chips = suggestionsOf(3, CAPS)
-    expect(chips.map((chip) => chip.label)).toEqual(['What needs me?', 'Which software is behind?', 'What can you do?'])
-    expect(chips.map((chip) => chip.ask)).toEqual([{ intent: 'needs_me' }, { text: 'Which software has a newer version?' }, { intent: 'abilities' }])
-  })
-
-  it('shows none until the watchlist has loaded, so the set never flips', () => {
-    expect(suggestionsOf(undefined, CAPS)).toEqual([])
   })
 })
 

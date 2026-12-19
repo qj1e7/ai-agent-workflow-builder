@@ -22,6 +22,7 @@
 - Approvals, with "Waiting for you" and "You asked".
 - Settings with four tabs: Connections, People, Approval and Advanced.
 - The workspace split into the Planner's chat and the draft, with Steps, Overview, Safety check and Checks, and one button.
+- Examples in Home's ask box, which opens Try the Planner. There are no chips under the box (ADR 0081, point 10).
 
 ## Where it is simpler than the Portal
 

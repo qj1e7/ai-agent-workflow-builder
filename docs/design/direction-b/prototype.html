@@ -798,7 +798,7 @@ const inputKey=()=>me().id+'_'+(path.startsWith('build/')?path:'home')
 function composer(big=false,build=false){
  const hint=build?'Ask for a change…':op()?'Describe a task or ask about a workflow…':'Ask about a request or a recent run…'
  if(!s.model)return note('warn','The Planner isn’t available. '+L('go:settings?tab=model','Check AI model')+' or '+L('go:workflows/watch','Open the watchlist'))
- return `<form class="composer ${big?'big':''}" data-form="${build?'refine':'prompt'}"><textarea id="prompt" rows="2" name="words" maxlength="1200" aria-label="${hint}" placeholder="${hint}" required>${esc(s.stash[inputKey()]||'')}</textarea><div class="between">${L(build?'suggest':'examples',build?'Try a change':'Examples',build?'edit':'spark')}<button type="submit" class="send" aria-label="Send message">${icon('up',22)}</button></div></form>`
+ return `<form class="composer ${big?'big':''}" data-form="${build?'refine':'prompt'}"><textarea id="prompt" rows="2" name="words" maxlength="1200" aria-label="${hint}" placeholder="${hint}" required>${esc(s.stash[inputKey()]||'')}</textarea><div class="between">${build?'<span></span>':L('examples','Examples','spark')}<button type="submit" class="send" aria-label="Send message">${icon('up',22)}</button></div></form>`
 }
 const prompts=[
  ['Monitor LangGraph','Watch langchain-ai/langgraph every Monday and create a Jira task in SUPPORT after approval.','github'],
@@ -812,9 +812,8 @@ function examples(){show('Try the Planner',`<p class="sub">Pick a sample request
 function home(){
  const saved=s.setup.filter(a=>a.by===me().id),drafts=s.flows.filter(f=>!f.deleted&&f.draft?.by===me().id&&f.draft.state!=='waiting')
  const recent=recentFlows(3)
- const suggestions=op()?[0,1,2]:approver()?[5,6,7]:[5,7,8]
  return `<section class="home"><div class="homeInner"><div class="homeHero">${artwork()}<h1>${op()?'What would you like to automate?':'What can I help you with?'}</h1>
- ${composer(true)}${s.model?`<div class="actions">${suggestions.map(i=>chip('ex:'+i,prompts[i][0],prompts[i][2])).join('')}</div>`:''}
+ ${composer(true)}
  ${thread().length?L('go:chat','Continue conversation','arrow'):''}</div>
  <div class="homeSections">${needRows()}
  ${op()&&(saved.length||drafts.length)?`<section>${rowHeading('Continue editing')}<div class="list">${saved.map(a=>`<div class="between wrap">${actionRow('go:?draft='+a.id,'edit',esc(a.label),'Saved setup · '+esc(a.at))}${L('dropSetup:'+a.id,'Discard')}</div>`).join('')}${drafts.map(f=>actionRow('go:build/'+f.id,'flow',esc(f.name),f.live?'Change to version '+f.v:'Workflow draft',pill('Draft'))).join('')}</div></section>`:''}
@@ -2886,8 +2885,6 @@ const acts={
  doFlow(a,fid){doFlow(a,flow(fid))},
  another(){const m=stash;stash=null;m?.()},
  blank(){if(!n8n())return toast('You need n8n access for that.');const f=mkFlow(id(),'New n8n workflow',null,me().id),d=newDraft(f,config('report','Jira','','Manual'),thread().at(-1)?.ask||'Build it in n8n');d.sandbox=true;openN8n(f)},
- suggest(){show('Try a change',`<div class="list">${['Friday at 10:00','Use OPS','Ask above 50 records','Add a step to post a notice to Teams'].map((t,i)=>actionRow('tip:'+i,'edit',t)).join('')}</div><p class="sub">This fills the box. Send it to apply.</p>`)},
- tip(i){s.stash[inputKey()]=['Friday at 10:00','Use OPS','Ask above 50 records','Add a step to post a notice to Teams'][+i];chatSide='chat';render();$('#prompt')?.focus()},
  side(x){chatSide=x;render()},
  tab(x){draftTab=x;chatSide='flow';render()},
  ftab(x){go(path+'?tab='+x,true)},

@@ -53,6 +53,8 @@ The team lead then made four choices, asked one at a time:
 
 9. **The design target.** `docs/design/direction-b/prototype.html` is the design target for the look, the rail, the header, Activity, Approvals, the Settings tabs and the workspace's layout. The chat-first sketch stays the target for flows and words the prototype doesn't show. `AGENTS.md` says so.
 
+10. **Examples in the ask box, and no chips under it** (team lead, 20 Dec 2026). The box's Examples link opens Try the Planner. An Operator sees the platform's example requests, then the questions anyone may ask, and an Approver sees their own questions. Picking one sends it at once. The chips that the chat-first sketch and this prototype's first version drew under the box are gone, since Examples holds the same picks. The prototype's Try a change, a list of edits beside an open draft, is not built, because each part of a draft already has its own Change.
+
 10. **A run's page shows its steps as the prototype's Steps list.** One card for each step, with its state, what it did, the agent at it and a state pill, and between two agents' cards a hand-off that names who passed the work to whom. The list fills in live as the run's events arrive, so it still shows which agent did each step, the hand-offs, and where the run stopped. It replaces the animated stage, the Planner above circles with arrows, and its Replay button (ADR 0052's stage). The status box says what happened in its heading, and the AI troubleshooter's card sits right under it. The team lead chose this on 19 Dec 2026.
 
 ## Considered options
