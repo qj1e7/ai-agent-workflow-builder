@@ -8,7 +8,7 @@ import { connectMockModel } from './support/settings'
 import { SettingsApi } from './support/settings'
 import { REDIS, type Backend } from './support/stack'
 import { expect, test } from './support/test'
-import { actAs, backToMe, devContext, openFold, OUT, showEvery, shot } from './support/ui'
+import { actAs, backToMe, devContext, draftPane, draftTab, openFold, OUT, showEvery, shot } from './support/ui'
 import { askAndWait, editCard, newestAnswer, rereadOf, scheduledWorkflow, shown, tag, versionsOf } from './support/edit'
 
 /** The sketch's question, Alice's Home heading; her greeting is the line above it. */
@@ -510,14 +510,16 @@ test.describe('with the AI model on', () => {
     await expect(answer, 'the part is named above the card once it is drafted').toContainText(check)
     await expect(answer.getByRole('list', { name: 'Each part of your request' }), 'with no cross left').toHaveCount(0)
     await shot(page, info, 'r5-cross')
-    await expect(drafted, 'the time in her words is the draft’s, shown on the card').toContainText('Every Friday at 17:00')
-    // The card asks what the draft still needs: here only who approves its write.
+    // The draft's pane holds what the chat's card leaves out, and asks what the draft still needs: here only who approves its write.
+    const pane = await draftPane(page)
+    await draftTab(pane, 'Overview')
+    await expect(pane, 'the time in her words is the draft’s, shown in its pane').toContainText('Every Friday at 17:00')
     const who = 'Who approves “Make the ticket” on each run?'
-    await expect(drafted.getByText(who)).toBeVisible({ timeout: 30_000 })
-    await drafted.getByRole('button', { name: 'Any Approver on the team', exact: true }).click()
-    await expect(drafted.getByText(who)).toHaveCount(0, { timeout: 30_000 })
+    await expect(pane.getByText(who)).toBeVisible({ timeout: 30_000 })
+    await pane.getByRole('button', { name: 'Any Approver on the team', exact: true }).click()
+    await expect(pane.getByText(who)).toHaveCount(0, { timeout: 30_000 })
     const pressed = page.waitForResponse((response) => response.request().method() === 'POST' && /\/api\/v1\/drafted-workflows\/[^/]+\/deploy$/.test(new URL(response.url()).pathname))
-    await drafted.getByRole('button', { name: 'Send for approval', exact: true }).click()
+    await pane.getByRole('button', { name: 'Send for approval', exact: true }).click()
     const sent = (await (await pressed).json()) as { drafted_id: string; approval: { approval_id: string } | null }
     expect(sent.approval, 'with approval on, Send for approval asks an Approver first').not.toBeNull()
     const approvalId = sent.approval?.approval_id ?? ''

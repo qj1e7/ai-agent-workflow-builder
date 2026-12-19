@@ -144,3 +144,23 @@ export async function openFold(page: Page, summary: 'History'): Promise<void> {
   const fold = page.getByRole('main').locator('details').filter({ has: page.locator('summary', { hasText: summary }) })
   if ((await fold.getAttribute('open')) === null) await fold.locator('summary').click()
 }
+
+/**
+ * The draft's pane beside the chat (ADR 0081, point 7). It opens by itself on a wide window, and Open the draft in the chat's card opens it
+ * on a narrow one or after it was closed. Its bar at the foot holds the one button.
+ */
+export async function draftPane(page: Page): Promise<Locator> {
+  const pane = page.locator('[data-panel="draft"]')
+  const open = page.getByRole('button', { name: 'Open the draft' }).last()
+  await expect(pane.or(open)).toBeVisible({ timeout: 30_000 })
+  if (!(await pane.isVisible())) await open.click()
+  await expect(pane).toBeVisible()
+  return pane
+}
+
+/** Opens one of the pane's tabs: Steps, Overview, Safety check or Checks. */
+export async function draftTab(pane: Locator, name: 'Steps' | 'Overview' | 'Safety check' | 'Checks'): Promise<void> {
+  const tab = pane.getByRole('group', { name: 'Draft sections' }).getByRole('button', { name: new RegExp(`^${name}`) })
+  await tab.click()
+  await expect(tab).toHaveAttribute('aria-pressed', 'true')
+}
