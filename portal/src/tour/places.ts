@@ -22,7 +22,7 @@ export const PLACES = {
   'what-it-can-do': marked('what-it-can-do'),
   workflows: marked('workflows'),
   'workflow-row': marked('workflow-row'),
-  'workflow-history': `${marked('workflow-history')} > button[data-tab="history"]`,
+  'workflow-history': `${marked('workflow-history')} button[data-tab="history"]`,
   'approval-details': '[data-details] > details > summary',
   'settings-people': settingsTab('people'),
   'settings-advanced': settingsTab('advanced'),

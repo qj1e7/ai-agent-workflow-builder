@@ -49,10 +49,14 @@
   overscroll-behavior: contain;
 }
 
-.head {
+.top {
   position: sticky;
   z-index: var(--z-raised);
   top: 0;
+  background: var(--surface);
+}
+
+.head {
   display: flex;
   align-items: center;
   justify-content: space-between;

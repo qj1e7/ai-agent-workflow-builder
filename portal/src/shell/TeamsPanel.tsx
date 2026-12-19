@@ -165,7 +165,8 @@ function useStuckToBottom(): (node: HTMLDivElement | null) => (() => void) | und
 /** The drawer's top bar and its note, as Direction B draws them (ADR 0081). Close says its word, so it is no icon to guess. */
 export function DrawerHead({ note, onClose }: { note: string; onClose: () => void }) {
   return (
-    <>
+    // The head and its note stay at the top together while the messages scroll, so the note is always in view.
+    <div className={styles['top']}>
       <div className={styles['head']}>
         <h2>Microsoft Teams</h2>
         <button type="button" className={styles['close']} aria-label="Close Teams" onClick={onClose} data-close="">
@@ -179,7 +180,7 @@ export function DrawerHead({ note, onClose }: { note: string; onClose: () => voi
           <div>{note}</div>
         </Note>
       </div>
-    </>
+    </div>
   )
 }
 

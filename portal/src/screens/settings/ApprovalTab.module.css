@@ -41,15 +41,17 @@ label.choice {
   }
 }
 
-/* The radio is the choice's control, kept for the keyboard and the screen reader. The card's outline shows it. */
+/* The radio is the choice's control, kept for the keyboard and the screen reader. The card's outline shows it. The card is
+   its label, so a click anywhere on the card picks it, and the radio itself stays out of the way of the card's words. */
 .choice input {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
   margin: 0;
   opacity: 0;
-  cursor: pointer;
+  pointer-events: none;
 }
 
 .choice:has(input:checked),
