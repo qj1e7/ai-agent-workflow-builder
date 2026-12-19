@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { useActAs, useSession } from '../api/context'
 import { isOperator } from '../api/me'
@@ -172,6 +172,15 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
     ;((firstToCome ? null : menu?.querySelector<HTMLElement>('[role="menuitem"]')) ?? menu)?.focus()
   }, [open, firstToCome])
 
+  // In the menu drawer the menu covers the drawer above the person, so it never half covers a link or the person's own button.
+  // It reads how far up the person sits. Beside the rail this is unused.
+  useLayoutEffect(() => {
+    const frame = root.current?.closest('dialog')
+    if (!open || !frame || !button.current) return
+    const above = frame.getBoundingClientRect().bottom - button.current.getBoundingClientRect().top
+    root.current?.style.setProperty('--above', `${String(Math.round(above))}px`)
+  }, [open])
+
   useEffect(() => {
     if (!open) return
     function closeOnOutsidePress(event: PointerEvent) {
@@ -195,6 +204,11 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
     const key = event.key as 'ArrowDown' | 'ArrowUp' | 'Home' | 'End'
     // With focus still on the menu itself, up goes to the last entry, and down to the first.
     items[focusAfter(at < 0 && key === 'ArrowUp' ? 'End' : key, at, items.length)]?.focus()
+  }
+
+  /** In the menu drawer, a press on the menu's empty space above its entries closes it, as a press outside it would. */
+  function closeOnEmptySpace(event: MouseEvent) {
+    if (event.target instanceof Element && event.target.matches('[role="menu"]') && event.target.closest('[data-rail="drawer"]')) setOpen(false)
   }
 
   function signOut() {
@@ -227,6 +241,7 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
       role="presentation"
       className={styles['root']}
       onKeyDown={onKeyDown}
+      onClick={closeOnEmptySpace}
       onBlur={(event) => {
         if (focusMovedOutside(root.current, event.relatedTarget)) setOpen(false)
       }}

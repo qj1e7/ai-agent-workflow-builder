@@ -331,7 +331,11 @@
   border-top: 0;
 }
 
+/* The agents that use a line sit at its right, in at most half the row, and wrap there, so a long list never pushes the page sideways. */
 .capRow .small {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow-wrap: anywhere;
   text-align: right;
 }

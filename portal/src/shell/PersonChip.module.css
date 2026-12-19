@@ -102,11 +102,27 @@
   box-shadow: var(--shadow-3);
 }
 
+/* In the menu drawer it covers the whole drawer above the person, its entries at the foot, just over the person. A small menu over
+   the drawer would half cover the rail's links or the person's own button, leaving too little of each to press. The drawer holds it,
+   and the person's button sets --above as it opens. */
+:global([data-rail='drawer']) .root {
+  --above: 64px;
+  position: static;
+}
+
 :global([data-rail='drawer']) .panel {
-  top: auto;
-  right: auto;
-  bottom: var(--space-4);
-  left: var(--space-3);
+  position: absolute;
+  inset: 0 0 var(--above);
+  align-content: safe end;
+  min-width: 0;
+  max-width: none;
+  max-height: none;
+  padding: var(--space-4) 13px var(--space-2);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--rail-bg);
+  box-shadow: none;
 }
 
 .panel:focus {
