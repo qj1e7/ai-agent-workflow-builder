@@ -57,10 +57,22 @@ const linkText = (label: string) => new RegExp(label === 'Home' || label === 'Ap
 const linkName = (label: string) =>
   new RegExp(label === 'Home' ? '^Home(, (1 thing needs|\\d+ things need) you)?$' : label === 'Approvals' ? '^Approvals(, (1 thing waits|\\d+ things wait) for you)?$' : `^${label}$`)
 
-/** In a window of 860 px or narrower the rail is a drawer, which the header's menu button opens over the page. */
+/**
+ * In a window of 860 px or narrower the rail is a drawer, which the header's menu button opens over the page. It slides 24 px in
+ * from the left edge, so what is in it is measured once the slide has ended. With reduced motion it does not slide at all.
+ */
 const openMenu = async (page: Page) => {
   await page.getByRole('button', { name: 'Open the menu' }).click()
-  await expect(page.getByRole('dialog', { name: /menu$/ })).toBeVisible()
+  const drawer = page.getByRole('dialog', { name: /menu$/ })
+  await expect(drawer).toBeVisible()
+  await drawer.evaluate((node) =>
+    Promise.all(
+      node
+        .getAnimations({ subtree: true })
+        .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
+        .map((animation) => animation.finished),
+    ),
+  )
 }
 
 test('Home greets the signed-in person and the rail reads Home, Workflows, Activity, Approvals', async ({ page }, info) => {

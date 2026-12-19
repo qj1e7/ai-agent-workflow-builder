@@ -817,7 +817,9 @@ test('KEYS-APPR: Ask, the decline reasons and Decline with the keyboard only, ea
   expect(await ringShows(page), 'Send has a visible focus').toBe(true)
   await page.keyboard.press('Enter')
   await expect(questionsOf(page)).toContainText('You asked Alice: Is the LangGraph upgrade urgent?')
-  await tabTo(page, page.getByRole('button', { name: 'Decline' }), 20)
+  // Send moves focus to the Questions heading, under the buttons, so Decline is a few presses back up the page.
+  await expect(questionsOf(page).getByRole('heading', { name: 'Questions' }), 'the send moves focus to the questions').toBeFocused()
+  await tabTo(page, page.getByRole('button', { name: 'Decline' }), 5, 'Shift+Tab')
   await page.keyboard.press('Enter')
   const why = declineReasons(page)
   await expect(why.getByRole('button', { name: 'Not this week' }), 'focus is on the first reason').toBeFocused()

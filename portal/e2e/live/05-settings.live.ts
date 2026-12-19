@@ -240,11 +240,13 @@ test('an Operator who is not an Admin sees every tab read-only', async ({ browse
     const editable = await page.getByRole('main').locator('input:not([disabled]), select:not([disabled]), textarea:not([disabled])').count()
     expect(editable, `${tab}: fields carol could change`).toBe(0)
     await expect(page.getByRole('main').locator(':is(button, input, select, textarea):disabled, [aria-disabled="true"]'), `${tab}: no dead control`).toHaveCount(0)
+    await expect(page.getByRole('main').getByRole('checkbox'), `${tab}: no box to tick`).toHaveCount(0)
+    if (tab !== 'people') continue
+    // People is its own tab since Approval moved out of it (ADR 0081), so each person's roles are read there, as words.
+    await expect(personRow(page, 'alice@example.test').getByText('Operator, Approver and Admin', { exact: true })).toBeVisible()
+    await expect(personRow(page, 'bob@example.test').getByText('Approver and Admin', { exact: true })).toBeVisible()
+    await shot(page, info, 'p10-04-read-only')
   }
-  await expect(page.getByRole('main').getByRole('checkbox')).toHaveCount(0)
-  await expect(personRow(page, 'alice@example.test').getByText('Operator, Approver and Admin', { exact: true })).toBeVisible()
-  await expect(personRow(page, 'bob@example.test').getByText('Approver and Admin', { exact: true })).toBeVisible()
-  await shot(page, info, 'p10-04-read-only')
   await carol.close()
 })
 
