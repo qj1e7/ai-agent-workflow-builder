@@ -52,7 +52,7 @@ function Workspace({ view, tab, onTab }: { view: DraftedWorkflowView; tab: Draft
       </div>
       <div className={styles['views']} data-shown={tab}>
         {DRAFT_TABS.map(({ id, sections }) => (
-          <div key={id} className={styles['view']} hidden={tab !== id} data-tab={id}>
+          <div key={id} className={styles['view']} hidden={tab !== id} data-view={id}>
             {sections.map((section) => (
               <Fragment key={section}>{pieces[section]}</Fragment>
             ))}

@@ -44,14 +44,14 @@ const IDS: readonly DraftTabId[] = ['steps', 'overview', 'safety', 'checks']
 
 /** What one tab holds, whether it is the open one or not. */
 function tab(html: string, id: DraftTabId): string {
-  const start = html.indexOf(`data-tab="${id}"`)
+  const start = html.indexOf(`data-view="${id}"`)
   expect(start, `the ${id} tab is drawn`).toBeGreaterThan(-1)
-  const ends = [...IDS.filter((other) => other !== id).map((other) => html.indexOf(`data-tab="${other}"`)), html.indexOf('data-bar')].filter((at) => at > start)
+  const ends = [...IDS.filter((other) => other !== id).map((other) => html.indexOf(`data-view="${other}"`)), html.indexOf('data-bar')].filter((at) => at > start)
   return html.slice(start, Math.min(...ends))
 }
 const bar = (html: string) => html.slice(html.indexOf('data-bar'))
 const buttons = (html: string) => [...html.matchAll(/<(?:button|a)\b[^>]*>([\s\S]*?)<\/(?:button|a)>/g)].map((m) => text(m[1] ?? ''))
-const openTab = (html: string) => /<button type="button" aria-pressed="true">(Steps|Overview|Safety check|Checks)/.exec(html)?.[1]
+const openTab = (html: string) => /<button type="button"[^>]*aria-pressed="true">(Steps|Overview|Safety check|Checks)/.exec(html)?.[1]
 const READY = ready as DraftedWorkflowView
 const SIMULATED = simulated as DraftedWorkflowView
 
@@ -60,27 +60,27 @@ describe('the draft pane', () => {
     const html = draw(READY)
     const head = /^(.*?)<div[^>]*aria-label="Draft sections"/s.exec(html)?.[1] ?? ''
     expect(text(head)).toBe('Revision 2 Draft')
-    expect([...html.matchAll(/<button type="button" aria-pressed="(true|false)">([^<]*)/g)].map((m) => `${m[2]}:${m[1]}`)).toEqual(['Steps:true', 'Overview:false', 'Safety check:false', 'Checks:false'])
+    expect([...html.matchAll(/<button type="button"[^>]*aria-pressed="(true|false)">([^<]*)/g)].map((m) => `${m[2]}:${m[1]}`)).toEqual(['Steps:true', 'Overview:false', 'Safety check:false', 'Checks:false'])
   })
 
   it('opens on Steps for a draft nothing is wrong with, and shows the other tabs hidden', () => {
     const html = draw(READY)
     expect(openTab(html)).toBe('Steps')
-    expect(html).not.toMatch(/data-tab="steps"[^>]*hidden/)
-    for (const id of ['overview', 'safety', 'checks'] as const) expect(html, id).toMatch(new RegExp(`hidden=""[^>]*data-tab="${id}"|data-tab="${id}"[^>]*hidden`))
+    expect(html).not.toMatch(/data-view="steps"[^>]*hidden/)
+    for (const id of ['overview', 'safety', 'checks'] as const) expect(html, id).toMatch(new RegExp(`hidden=""[^>]*data-view="${id}"|data-view="${id}"[^>]*hidden`))
   })
 
   it('opens on Checks when a case failed, with a dot and “(needs you)” on that tab only', () => {
     const html = draw(SIMULATED)
     expect(openTab(html)).toBe('Checks')
-    expect([...html.matchAll(/<button type="button" aria-pressed="(?:true|false)">([^<]*)<span[^>]*><\/span><span class="visually-hidden"> \(needs you\)/g)].map((m) => m[1])).toEqual(['Checks'])
+    expect([...html.matchAll(/<button type="button"[^>]*aria-pressed="(?:true|false)">([^<]*)<span[^>]*><\/span><span class="visually-hidden"> \(needs you\)/g)].map((m) => m[1])).toEqual(['Checks'])
   })
 
   it('opens on Overview while the draft asks a question, so the question is in view, with the dot on Overview', () => {
     const html = draw(question as DraftedWorkflowView)
     expect(openTab(html)).toBe('Overview')
     expect(text(tab(html, 'overview'))).toContain('Mondays, at what time?')
-    expect(html).not.toMatch(/data-tab="overview"[^>]*hidden|hidden=""[^>]*data-tab="overview"/)
+    expect(html).not.toMatch(/data-view="overview"[^>]*hidden|hidden=""[^>]*data-view="overview"/)
   })
 
   it('puts the run line and the canvas under Steps', () => {
@@ -167,6 +167,6 @@ describe('the draft pane', () => {
 
   it('says a discarded draft is discarded, and a draft being drafted is still going', () => {
     expect(text(draw(discarded as DraftedWorkflowView))).toContain('Discarded. Nothing went live.')
-    expect(draw(drafting as DraftedWorkflowView)).not.toContain('data-tab')
+    expect(draw(drafting as DraftedWorkflowView)).not.toContain('data-view')
   })
 })
