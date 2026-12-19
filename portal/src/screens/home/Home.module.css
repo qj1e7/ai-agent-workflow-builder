@@ -697,6 +697,15 @@
   transform: none;
 }
 
+/* A row with Put away keeps room under its words for the button, which lines up with the words: the edge, the 31 px tile and the gap. */
+.listed .dismissible {
+  --words-at: calc(1px + 13px + 31px + 12px);
+}
+
+.listed .dismissible > .need {
+  padding-bottom: calc(32px + 2 * var(--space-3));
+}
+
 .listed [data-tone='err'] > .need {
   border-color: var(--urgent-edge);
   background: var(--urgent-bg);
