@@ -26,6 +26,9 @@
   --edge: #7d8899; /* a field's edge, 3:1 or more on white and on the page */
   --action: #2056d8; /* the one filled button */
   --action-hover: #1746b5;
+  --stroke: #c8d2e0; /* a button's edge */
+  --action-edge: #adc4f8; /* a button's edge under the mouse */
+  --action-pale: #eaf1ff; /* a button's fill under the mouse, and a filter chip that is on */
   --on-ink: #ffffff;
   --focus: #2056d8; /* a 3 px blue ring */
   --focus-on-rail: #2056d8;
@@ -53,6 +56,7 @@
   --off-text: #485972;
   --on-status: #ffffff;
   --on-wait: var(--n-950);
+  --run-pill-text: #1c4cb6; /* a blue pill's words */
 
   /* Identity, never a status. Violet marks the AI's hand-offs. */
   --ai: #7b5cff;
@@ -76,6 +80,27 @@
   --alert-bg: #ffd7d2; /* Home's count while anything needs the person */
   --alert-text: #7d1209;
 
+  /* A list's rows and the icon tile at a row's left, as Direction B draws them. */
+  --seg-bg: #f1f4fa;
+  --row-hover: #f5f8fe;
+  --row-arrow: #60728c;
+  --tile-size: 38px;
+  --tile-radius: 11px;
+  --tile-bg: #e8f0ff; /* a tile with no tone: the link blue */
+  --tile-ink: #2056d8;
+  --tile-github-bg: #eff2f7;
+  --tile-github-ink: #15233a;
+  --tile-verify-bg: #eeeaff;
+  --tile-verify-ink: #6345b6;
+  --tile-jira-bg: #e7f0ff;
+  --tile-jira-ink: #1156bf;
+  --tile-wait-bg: #fff1d8;
+  --tile-wait-ink: #9a5708;
+  --tile-stop-bg: #ffebe8;
+  --tile-stop-ink: #ab302c;
+  --tile-done-bg: #e1f5eb;
+  --tile-done-ink: #086746;
+
   /* The light stage. */
   --stage: #fbfcfe;
   --stage-grid: #dee4ed;
@@ -86,21 +111,51 @@
   --shadow-1: 0 1px 2px rgb(15 26 43 / 0.06), 0 1px 1px rgb(15 26 43 / 0.04);
   --shadow-2: 0 1px 2px rgb(15 26 43 / 0.06), 0 4px 14px rgb(15 26 43 / 0.06);
   --shadow-3: 0 2px 6px rgb(15 26 43 / 0.08), 0 16px 40px rgb(15 26 43 / 0.14);
+  --shadow-btn: 0 1px 2px #14234108; /* a button */
+  --shadow-primary: 0 2px 3px #16398e1a; /* the filled button */
+  --shadow-seg: 0 1px 3px #182d451a; /* the pressed filter button */
+  --shadow-card: 0 1px 2px #182d4505;
   --r-sm: 8px;
+  --space-card: 22px; /* a card's padding */
+  --r-btn: 9px;
+  --r-pill: 20px;
+  --btn-h: 39px; /* a button's least height */
   --r-md: 12px;
   --r-lg: 16px;
 
-  /* Atkinson Hyperlegible Next in six sizes and three weights. */
+  /* Atkinson Hyperlegible Next, set as Direction B sets it (ADR 0081): a 15 px body, and the variable font's in-between weights. */
   --font: 'Atkinson Hyperlegible Next', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --fs-display: 2.25rem; /* Home's heading */
-  --fs-title: 1.625rem; /* page titles and the gate's timer */
-  --fs-head: 1.125rem; /* section heads, tile names and the Planner's lead line */
-  --fs-body: 1rem;
-  --fs-small: 0.875rem; /* labels and buttons */
+  --fs-title: clamp(1.4375rem, 2vw, 1.9375rem); /* page titles: 23 px up to 31 px, 28.8 px at 1440 */
+  --fs-h2: 1.25rem; /* an h2 with no size of its own */
+  --fs-head: 1.0625rem; /* section heads, tile names and the Planner's lead line */
+  --fs-lead: 1.125rem; /* an empty state's bold line: 18 px */
+  --fs-h3: 1rem; /* an h3 with no size of its own */
+  --fs-body: 0.9375rem; /* the page's text, with a 1.48 line */
+  --fs-small: 0.875rem; /* labels, buttons, a lead's or a row's second line at its widest */
+  --fs-fine: 0.84375rem; /* a list row's second line and a filter's buttons: 13.5 px */
   --fs-tiny: 0.8125rem; /* counts, the stage's key and the labels on a small step line */
+  --fs-pill: 0.78125rem; /* a pill's words: 12.5 px */
+  --fs-count: 0.75rem; /* a rail count: 12 px */
+  --fs-eyebrow: 0.71875rem; /* a small capital label: 11.5 px */
+  --lh-body: 1.48;
+  --lh-head: 1.2;
+  --lh-ui: 1.3; /* a button, a rail item, a person's two lines */
+  --ls-title: -0.037em; /* page titles */
+  --ls-h2: -0.024em;
+  --ls-h3: -0.01em;
+  --ls-eyebrow: 0.075em;
   --fw-regular: 400;
-  --fw-semi: 600;
-  --fw-bold: 700;
+  --fw-text: 450; /* a list row's own text */
+  --fw-medium: 500; /* a recent workflow's row */
+  --fw-nav: 530; /* a rail item */
+  --fw-button: 570; /* a button */
+  --fw-semi: 575; /* a tab, a summary, a table head */
+  --fw-pill: 620; /* a pill */
+  --fw-on: 660; /* the pressed tab and the current rail item */
+  --fw-bold: 675; /* headings and strong text */
+  --fw-label: 690; /* a small capital label and a count */
+  --fw-logo: 735; /* the product's name at the rail's top */
 
   --space-1: 4px;
   --space-2: 8px;
@@ -147,12 +202,12 @@
   --agent-4-tint: #ffe7d3;
   --face-ink: #16233a;
   --face-lens: rgba(255, 255, 255, 0.55);
-  --person-1-bg: #ffe0cc;
-  --person-1-ink: #7a3410;
-  --person-2-bg: #d7e3ff;
-  --person-2-ink: #1e3b8a;
-  --person-3-bg: #d8efdf;
-  --person-3-ink: #1d5a33;
+  --person-1-bg: #dfe7ff; /* Alice's, as Direction B tints her initial */
+  --person-1-ink: #254594;
+  --person-2-bg: #d5f2e6; /* Bob's */
+  --person-2-ink: #0b644c;
+  --person-3-bg: #ffe0cc;
+  --person-3-ink: #7a3410;
   --person-4-bg: #f9dde8;
   --person-4-ink: #7a1f45;
   --teams: #4b53bc; /* the practice Teams drawer's bar, in Teams' own colour */
@@ -204,7 +259,7 @@
   --fail: var(--stop-text);
   --fail-line: var(--stop-edge);
   --fail-tint: var(--stop-bg);
-  --r-card: var(--r-md);
+  --r-card: 14px;
   --r-ctl: var(--r-sm);
   --r-well: var(--r-sm);
   --r-sheet: var(--r-lg);

@@ -282,7 +282,7 @@ export function TeamsButton({ person, className, labelClassName, countClassName 
   return (
     <>
       <button ref={button} type="button" className={className} aria-label={label} title={label} onClick={() => setOpen(true)} {...tourMark('teams')}>
-        <ChatIcon size={22} />
+        <ChatIcon size={19} />
         <span className={labelClassName}>Teams</span>
         {badge ? (
           <span className={countClassName} data-tone="wait" aria-hidden="true">

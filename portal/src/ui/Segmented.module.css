@@ -1,0 +1,59 @@
+/* Direction B's .seg (ADR 0081): a pale track with the pressed choice lifted in white. */
+.seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: max-content;
+  max-width: 100%;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--seg-bg);
+}
+
+.seg button {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-fine);
+  font-weight: var(--fw-button);
+  line-height: var(--lh-ui);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-press) ease,
+    color var(--dur-press) ease,
+    box-shadow var(--dur-press) ease;
+}
+
+.seg button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--action-hover);
+  box-shadow: var(--shadow-seg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .seg button:not([aria-pressed='true']):hover {
+    color: var(--ink);
+  }
+}
+
+/* In a narrow window the filter fills the line, and each choice is a 44 px target. */
+@media (max-width: 640px) {
+  .seg {
+    width: 100%;
+  }
+
+  .seg button {
+    flex: 1;
+    min-height: 44px;
+    padding: 6px 8px;
+  }
+}
+
+@media (pointer: coarse) {
+  .seg button {
+    min-height: 44px;
+  }
+}

@@ -1,41 +1,37 @@
-/* One pill: an icon and a word, never colour alone. The sketch's pill, drawn the same way: the icon is a mask in the text's own colour. */
+/* One pill, as Direction B draws it (ADR 0081): a 6 px dot in the words' own colour, then the words, on a tint. A state is never colour alone,
+   since the words say it. The six looks are the grey default, green, blue, gold and red. */
 .pill {
-  --pi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='3.6' fill='none' stroke='black' stroke-width='1.8'/%3E%3C/svg%3E");
   display: inline-flex;
   flex: 0 1 auto;
-  min-width: 0;
   align-items: flex-start;
+  justify-content: center;
   gap: 6px;
-  min-height: 26px;
-  padding: 4.6px 10px 4.6px 8px;
-  border-radius: 999px;
+  width: max-content;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
   background: var(--off-bg);
   color: var(--off-text);
-  font-size: var(--fs-small);
-  font-weight: var(--fw-semi);
-  line-height: 1.2;
+  font-size: var(--fs-pill);
+  font-weight: var(--fw-pill);
+  line-height: 1.4;
   overflow-wrap: break-word;
   white-space: normal;
 }
 
 .pill::before {
   content: '';
-  width: 12px;
-  height: 12px;
+  width: 6px;
+  height: 6px;
   flex: none;
-  margin-top: 2.4px;
+  margin-top: calc((1.4em - 6px) / 2);
+  border-radius: 50%;
   background: currentcolor;
-  mask: var(--pi) center / contain no-repeat;
 }
 
 .pill:empty {
   display: none;
-}
-
-.large {
-  min-height: 28px;
-  padding-block: 5.6px;
-
 }
 
 .on,
@@ -44,28 +40,22 @@
   color: var(--ok-text);
 }
 
-.ok {
-  --pi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.2 6.4l2.4 2.4 5.2-5.4' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-}
-
-.on,
-.run {
-  --pi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='3.4'/%3E%3C/svg%3E");
-}
-
 .run {
   background: var(--run-bg);
-  color: var(--run-text);
+  color: var(--run-pill-text);
 }
 
 .wait {
-  --pi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='4.6' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M6 3.6v2.6l1.7 1' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
   background: var(--wait-bg);
   color: var(--wait-text);
 }
 
 .err {
-  --pi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 3l6 6M9 3l-6 6' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
   background: var(--stop-bg);
   color: var(--stop-text);
+}
+
+/* In a page heading: the same pill as everywhere, as Direction B draws it. The class stays so a heading can name it. */
+.large {
+  min-height: 0;
 }

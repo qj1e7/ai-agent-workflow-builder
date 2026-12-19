@@ -1,0 +1,60 @@
+/* Direction B's .tabs (ADR 0081): a row of words over a thin line, the chosen one blue with a 2 px underline. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 22px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-small);
+}
+
+.tabs button {
+  margin-bottom: -1px;
+  padding: 10px 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: var(--fw-semi);
+  line-height: var(--lh-ui);
+  cursor: pointer;
+  transition:
+    color var(--dur-press) ease,
+    border-color var(--dur-press) ease;
+}
+
+.tabs button[aria-pressed='true'] {
+  border-bottom-color: var(--action);
+  color: var(--action);
+  font-weight: var(--fw-on);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tabs button:hover {
+    color: var(--action);
+  }
+}
+
+@media (max-width: 640px) {
+  .tabs {
+    gap: 16px;
+  }
+
+  .tabs button {
+    min-height: 44px;
+    font-size: var(--fs-fine);
+  }
+}
+
+@media (max-width: 380px) {
+  .tabs {
+    gap: 11px;
+  }
+}
+
+@media (pointer: coarse) {
+  .tabs button {
+    min-height: 44px;
+  }
+}

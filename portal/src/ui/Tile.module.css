@@ -1,0 +1,55 @@
+/* Direction B's .stamp (ADR 0081): the icon tile at a row's left. 38 px, 32 px in a narrow window, and 31 px when it is small. */
+.tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tile-size);
+  height: var(--tile-size);
+  border-radius: var(--tile-radius);
+  background: var(--tile-bg);
+  color: var(--tile-ink);
+}
+
+.small {
+  width: 31px;
+  height: 31px;
+  border-radius: 9px;
+}
+
+.github {
+  background: var(--tile-github-bg);
+  color: var(--tile-github-ink);
+}
+
+.verify {
+  background: var(--tile-verify-bg);
+  color: var(--tile-verify-ink);
+}
+
+.jira {
+  background: var(--tile-jira-bg);
+  color: var(--tile-jira-ink);
+}
+
+.wait {
+  background: var(--tile-wait-bg);
+  color: var(--tile-wait-ink);
+}
+
+.stop {
+  background: var(--tile-stop-bg);
+  color: var(--tile-stop-ink);
+}
+
+.done {
+  background: var(--tile-done-bg);
+  color: var(--tile-done-ink);
+}
+
+@media (max-width: 640px) {
+  .tile {
+    width: 32px;
+    height: 32px;
+  }
+}

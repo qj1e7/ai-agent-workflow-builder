@@ -1,33 +1,32 @@
-/* The lists on Activity and Approvals: one bordered list of rows, each one link, with a pill on the right. */
+/* The lists on Activity and Approvals, drawn as Direction B draws them (ADR 0081): rows straight on the white page with a line between
+   them, an icon tile at the left, a bold name and a quiet line under it, and the state's pill at the right. */
 .section {
   display: grid;
   align-content: start;
-  gap: var(--space-3);
-  margin-bottom: var(--space-5);
+  gap: 10px;
 }
 
 .section h2 {
   font-size: var(--fs-head);
-  font-weight: var(--fw-bold);
 }
 
 .list {
-  border-top: 1px solid var(--line);
-  background: var(--surface);
+  display: grid;
+  border-block: 1px solid var(--line);
 }
 
-.list > li {
-  border-bottom: 1px solid var(--line);
+.list > li + li {
+  border-top: 1px solid var(--line);
 }
 
 /* Approvals is a centred column as wide as the run page. */
 .narrow {
   width: 100%;
-  max-width: 54rem;
+  max-width: 840px;
   margin-inline: auto;
 }
 
-/* You asked: white rows with a border each, as Home's plain rows draw them. */
+/* Rows that are boxes of their own, as Direction B's needs-you rows are. */
 .cards {
   display: grid;
   gap: var(--space-2);
@@ -35,54 +34,60 @@
 
 .cards > li {
   border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  border-radius: 12px;
   background: var(--surface);
   overflow: hidden;
 }
 
 .cards .row {
-  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
+  padding: 12px 8px 12px 13px;
 }
 
 /* A state icon tile at the left of a run row, tinted by the run's state. */
 .tile {
   display: grid;
+  flex: none;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--r-sm);
-  background: var(--sunk);
-  color: var(--text-2);
+  width: var(--tile-size);
+  height: var(--tile-size);
+  border-radius: var(--tile-radius);
+  background: var(--tile-bg);
+  color: var(--tile-ink);
 }
 
 .tile[data-tone='wait'],
 .tile[data-mark='wait'] {
-  background: var(--wait-bg);
-  color: var(--wait-text);
+  background: var(--tile-wait-bg);
+  color: var(--tile-wait-ink);
 }
 
 .tile[data-tone='bad'] {
-  background: var(--stop-bg);
-  color: var(--stop-text);
+  background: var(--tile-stop-bg);
+  color: var(--tile-stop-ink);
 }
 
 .tile[data-tone='ok'] {
-  background: var(--ok-bg);
-  color: var(--ok-text);
+  background: var(--tile-done-bg);
+  color: var(--tile-done-ink);
 }
 
 .tile[data-tone='new'] {
-  background: var(--run-bg);
-  color: var(--run-text);
+  background: var(--tile-bg);
+  color: var(--tile-ink);
+}
+
+.tile[data-tone='off'] {
+  background: var(--tile-github-bg);
+  color: var(--tile-github-ink);
 }
 
 .quiet {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-4) var(--space-2);
-  border-block: 1px solid var(--line);
-  color: var(--muted);
+  padding: 12px 2px;
+  color: var(--text-2);
+  font-size: var(--fs-small);
 }
 
 .quiet svg {
@@ -91,15 +96,25 @@
 }
 
 .row {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto auto;
-  gap: var(--space-3);
+  display: flex;
+  gap: 13px;
   align-items: center;
-  min-height: 72px;
-  padding: 12px var(--space-2);
+  padding: 15px 8px;
   color: inherit;
+  font-weight: var(--fw-text);
+  line-height: 1.46;
   text-decoration: none;
   transition: background-color var(--dur-press) ease;
+}
+
+.row > * {
+  min-width: 0;
+}
+
+.row > .tile,
+.row > svg,
+.row > :nth-child(3) {
+  flex: none;
 }
 
 .row:focus-visible {
@@ -108,67 +123,80 @@
 }
 
 .row > svg:last-child {
-  color: var(--muted);
+  width: 17px;
+  height: 17px;
+  color: var(--row-arrow);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .row:hover {
-    background: var(--subtle);
+    background: var(--row-hover);
   }
 }
 
 .main {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
   min-width: 0;
+  line-height: 1.35;
 }
 
 .main b {
   font-size: var(--fs-body);
-  font-weight: var(--fw-semi);
   overflow-wrap: anywhere;
 }
 
 .sub,
 .reason {
-  color: var(--muted);
-  font-size: var(--fs-small);
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-fine);
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .reason {
   color: var(--stop-text);
 }
 
+/* Direction B's .seg: a pale track with the pressed choice lifted in white. */
 .seg {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
-  gap: 2px;
-  margin-bottom: var(--space-4);
+  gap: 4px;
+  width: max-content;
+  max-width: 100%;
   padding: 4px;
-  border-radius: var(--r-ctl);
-  background: var(--sunk);
+  border-radius: 10px;
+  background: var(--seg-bg);
 }
 
 .seg button {
-  min-height: 44px;
-  padding: 6px 14px;
+  min-height: 0;
+  padding: 6px 12px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: 7px;
   background: none;
-  color: var(--muted);
+  color: var(--text-2);
   font: inherit;
-  font-weight: var(--fw-semi);
+  font-size: var(--fs-fine);
+  font-weight: var(--fw-button);
+  line-height: var(--lh-ui);
   cursor: pointer;
   transition:
     background-color var(--dur-press) ease,
-    color var(--dur-press) ease;
+    color var(--dur-press) ease,
+    box-shadow var(--dur-press) ease;
 }
 
 .seg button[aria-pressed='true'] {
   background: var(--surface);
-  color: var(--primary);
-  box-shadow: 0 0 0 1px var(--hair);
+  color: var(--action-hover);
+  box-shadow: var(--shadow-seg);
 }
 
 .seg button:focus-visible {
@@ -177,34 +205,68 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .seg button:hover {
+  .seg button:not([aria-pressed='true']):hover {
     color: var(--ink);
   }
 }
 
+/* In a narrow window the filter fills the line, and each choice is a 44 px target. */
+@media (max-width: 640px) {
+  .seg {
+    width: 100%;
+  }
+
+  .seg button {
+    flex: 1;
+    min-height: 44px;
+    padding: 6px 8px;
+  }
+}
+
+@media (pointer: coarse) {
+  .seg button {
+    min-height: 44px;
+  }
+}
+
 .empty {
-  padding: var(--space-5) var(--space-4);
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--r-md);
-  color: var(--muted);
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 40px 12px;
+  color: var(--text-2);
+  text-align: center;
 }
 
 .more {
   margin-top: var(--space-3);
 }
 
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .row {
-    grid-template-columns: 40px minmax(0, 1fr) auto;
+    flex-wrap: wrap;
+    gap: 9px;
+    padding: 14px 1px;
   }
 
+  .tile {
+    width: 32px;
+    height: 32px;
+  }
+
+  .main {
+    flex-basis: 130px;
+  }
+
+  /* The state's pill is a little smaller, as Direction B draws it in a row. */
+  .row > :nth-child(3) {
+    padding-inline: 8px;
+    font-size: var(--fs-count);
+  }
+}
+
+@media (max-width: 380px) {
   .row > svg:last-child {
     display: none;
-  }
-
-  /* The pill sits under the words, so a long name keeps its width. */
-  .row > :nth-child(3) {
-    grid-column: 2;
-    justify-self: start;
   }
 }

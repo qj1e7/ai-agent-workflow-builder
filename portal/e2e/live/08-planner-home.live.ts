@@ -112,13 +112,15 @@ async function noSideways(page: Page): Promise<void> {
   expect(widths[0], 'no sideways scroll').toBeLessThanOrEqual(widths[1] ?? 0)
 }
 
-/** The controls under 44 px tall. The sketch's chips (36 px), Send (40 px), the needs strip's Open and “N more” and Saved drafts' Discard (32 px) are drawn smaller on purpose, so they are left out by name. */
+/** The controls under 44 px tall (39 px in a window wider than 640 px). The sketch's chips (36 px), Send (40 px), the needs strip's Open and “N more” and Saved drafts' Discard (32 px) are drawn smaller on purpose, so they are left out by name. */
 async function tooSmall(controls: Locator, sketchSized: readonly string[] = []): Promise<string[]> {
   const small: string[] = []
+  // Direction B's buttons are 39 px high in a wide window, and 44 px under a finger: in a window 640 px wide or narrower (ADR 0081).
+  const least = (controls.page().viewportSize()?.width ?? 1440) <= 640 ? 43.5 : 38.5
   for (const control of await controls.all()) {
     const size = await control.boundingBox()
     const name = (await control.innerText()).trim() || (await control.getAttribute('aria-label')) || '?'
-    if (size && size.height < 43.5 && !sketchSized.includes(name)) small.push(`${name} (${Math.round(size.height)} px)`)
+    if (size && size.height < least && !sketchSized.includes(name)) small.push(`${name} (${Math.round(size.height)} px)`)
   }
   return small
 }

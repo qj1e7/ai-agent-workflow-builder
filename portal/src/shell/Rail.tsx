@@ -9,7 +9,7 @@ import { approvalsTotal, needsTotal } from '../screens/home/home'
 import { tourMark } from '../tour/mark'
 import { useStartTour } from '../tour/TourProvider'
 import { useOpenedFrom } from '../ui/fromList'
-import { BrandMark, HelpIcon } from './icons'
+import { BrandMark, HelpIcon, WorkflowsIcon } from './icons'
 import { PersonChip } from './PersonChip'
 import { PRODUCT } from './product'
 import { recentWorkflows } from './recentWorkflows'
@@ -22,8 +22,8 @@ export const JIRA_TITLE = 'Jira, practice copy'
 
 const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`)
 
-/** Which of the rail's counts is amber while something waits, and which is red while anything needs the person. */
-const COUNT_TONE: Partial<Record<PageId, 'alert' | 'wait'>> = { home: 'alert', approvals: 'wait' }
+/** Which of the rail's counts is amber while a yes waits. The others are grey, as Direction B draws them. */
+const COUNT_TONE: Partial<Record<PageId, 'wait'>> = { approvals: 'wait' }
 
 interface RailLinkProps {
   readonly id: PageId
@@ -40,7 +40,7 @@ function RailLink({ id, current, count, label, name, onOpen }: RailLinkProps) {
   const { path, railLabel, icon: Icon } = PAGES[id]
   return (
     <Link to={path} aria-current={current} className={styles['item']} onClick={onOpen} aria-label={name} title={name ?? label ?? railLabel} {...tourMark(`rail-${id}`)}>
-      <Icon size={22} />
+      <Icon size={19} />
       <span className={styles['label']}>{label ?? railLabel}</span>
       {count ? (
         <span className={styles['count']} data-tone={COUNT_TONE[id]} aria-hidden="true">
@@ -78,7 +78,7 @@ function HelpAndTour({ onOpen }: { readonly onOpen: () => void }) {
       }}
       {...tourMark('help')}
     >
-      <HelpIcon size={22} />
+      <HelpIcon size={19} />
       <span className={styles['label']}>Help and tour</span>
     </button>
   )
@@ -178,7 +178,7 @@ export function Rail({ person, mode, open, pointedAt = false, focusBack, onClose
               return (
                 <li key={one.id}>
                   <Link to={path} aria-current={pathname === path ? 'page' : undefined} className={styles['recentLink']} title={one.name} onClick={onClose}>
-                    <span className={styles['dot']} aria-hidden="true" />
+                    <WorkflowsIcon size={15} className={styles['recentIcon']} />
                     <span className={styles['recentName']}>{one.name}</span>
                   </Link>
                 </li>
@@ -188,11 +188,13 @@ export function Rail({ person, mode, open, pointedAt = false, focusBack, onClose
         </section>
       ) : null}
       <div className={styles['foot']}>
+        <div className={styles['footItems']}>
         {/* Teams' badge polls runs and Teams messages, and the practice Jira reads tickets: the platform refuses both to someone not on the People list. */}
         {onList ? <TeamsButton person={person} className={styles['item']} labelClassName={styles['label']} countClassName={styles['count']} /> : null}
         {onList && practiceJira ? <RailLink id="jira" current={under(pathname, PAGES.jira.path) ? 'page' : undefined} label="Jira" name={JIRA_TITLE} onOpen={onClose} /> : null}
         <RailLink id="settings" current={under(pathname, PAGES.settings.path) ? 'page' : undefined} name="Settings" onOpen={onClose} />
         <HelpAndTour onOpen={onClose} />
+        </div>
         {person ? (
           <div className={styles['person']}>
             <PersonChip person={person} />

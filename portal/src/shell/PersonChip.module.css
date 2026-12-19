@@ -15,7 +15,10 @@
 }
 
 .trigger {
+  padding: 16px 0 4px;
   border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -39,11 +42,11 @@
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   font-size: var(--fs-small);
-  font-weight: var(--fw-bold);
+  font-weight: var(--fw-label);
 }
 
 .who {
@@ -62,7 +65,6 @@
 
 :global([data-rail='icons']) .root {
   display: grid;
-  justify-items: center;
 }
 
 /* In the rail with its labels, and in the drawer, the person's name and roles show beside their initial on two lines, with a
@@ -73,36 +75,42 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 6px var(--space-2);
-  border-radius: var(--r-sm);
+  padding: 16px var(--space-2) 4px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
   text-align: left;
 }
 
 :global([data-rail='full']) .who,
 :global([data-rail='drawer']) .who {
   position: static;
-  display: grid;
-  gap: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   width: auto;
   height: auto;
   overflow: visible;
   clip-path: none;
   min-width: 0;
   flex: 1;
-  line-height: 1.3;
+  line-height: 1.35;
   white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 .whoName {
   color: var(--ink);
   font-size: var(--fs-body);
-  font-weight: var(--fw-semi);
+  font-weight: var(--fw-bold);
 }
 
+/* The roles are one line, and a long list ends in an ellipsis. The button's name still reads all of them. */
 .whoRoles {
+  overflow: hidden;
   color: var(--text-2);
   font-size: var(--fs-small);
+  font-weight: var(--fw-button);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 :global([data-rail='full']) .chevron,
@@ -117,7 +125,7 @@
   position: fixed;
   z-index: var(--z-overlay);
   bottom: var(--space-4);
-  left: calc(var(--rail-width, 72px) + var(--space-2));
+  left: calc(var(--rail-width, 71px) + var(--space-2));
   display: grid;
   gap: 2px;
   min-width: 250px;

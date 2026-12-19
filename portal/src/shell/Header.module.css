@@ -5,7 +5,7 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--space-3);
+  gap: 10px;
   /* Direction B's header: 65 px tall, a little more room on the right than the left. */
   min-height: 65px;
   padding: 12px 23px 12px 18px;
@@ -18,9 +18,8 @@
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  margin-left: calc(-1 * var(--space-1));
+  width: 34px;
+  height: 34px;
   border: 0;
   border-radius: var(--r-sm);
   background: none;
@@ -47,12 +46,20 @@
   }
 }
 
+/* Under a finger, in a narrow window or on a touch screen, the button is a 44 px target. */
+@media (max-width: 860px), (pointer: coarse) {
+  .icon {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 /* A short upright line between the button that folds the rail and where you are. */
 .divider {
   flex: none;
   width: 1px;
   height: 19px;
-  margin-inline: calc(-1 * var(--space-1)) var(--space-1);
+  margin-inline-end: 14px;
   background: var(--line);
 }
 
@@ -64,6 +71,7 @@
   min-width: 0;
   color: var(--text-2);
   font-size: var(--fs-small);
+  line-height: var(--lh-body);
 }
 
 .title {
@@ -103,6 +111,13 @@
 @media (max-width: 860px) {
   .header {
     min-height: 56px;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2) 14px;
+  }
+}
+
+@media (max-width: 640px) {
+  .header {
+    gap: 5px;
+    padding-inline: 10px;
   }
 }

@@ -268,20 +268,20 @@ function offending(pattern: RegExp, allowed: RegExp): string[] {
 }
 
 describe('every stylesheet', () => {
-  it('sets text in the six sizes and the three weights', () => {
-    expect(offending(/font-size:\s*([^;]+);/g, /^(var\(--fs-(display|title|head|body|small|tiny)\)|inherit)$/)).toEqual([])
-    expect(offending(/font-weight:\s*([^;]+);/g, /^(var\(--fw-(regular|semi|bold)\)|inherit)$/)).toEqual([])
-    expect(offending(/font:\s*([^;]+);/g, /^(inherit|var\(--fw-(regular|semi|bold)\) var\(--fs-(display|title|head|body|small|tiny)\) var\(--font\))$/)).toEqual([])
+  it('sets text only in the type tokens sizes and weights', () => {
+    expect(offending(/font-size:\s*([^;]+);/g, /^(var\(--fs-(display|title|h2|lead|head|h3|body|small|fine|tiny|pill|count|eyebrow)\)|inherit)$/)).toEqual([])
+    expect(offending(/font-weight:\s*([^;]+);/g, /^(var\(--fw-(regular|text|medium|nav|button|semi|pill|on|bold|label|logo)\)|inherit)$/)).toEqual([])
+    expect(offending(/font:\s*([^;]+);/g, /^(inherit|var\(--fw-(regular|text|medium|nav|button|semi|pill|on|bold|label|logo)\) var\(--fs-(display|title|h2|lead|head|h3|body|small|fine|tiny|pill|count|eyebrow)\) var\(--font\))$/)).toEqual([])
   })
 
   it('names the sizes and weights the sketch uses', () => {
     expect(value(light, 'fs-display')).toBe('2.25rem')
-    expect(value(light, 'fs-title')).toBe('1.625rem')
-    expect(value(light, 'fs-head')).toBe('1.125rem')
-    expect(value(light, 'fs-body')).toBe('1rem')
+    expect(value(light, 'fs-title')).toBe('clamp(1.4375rem, 2vw, 1.9375rem)')
+    expect(value(light, 'fs-head')).toBe('1.0625rem')
+    expect(value(light, 'fs-body')).toBe('0.9375rem')
     expect(value(light, 'fs-small')).toBe('0.875rem')
     expect(value(light, 'fs-tiny')).toBe('0.8125rem')
-    expect([value(light, 'fw-regular'), value(light, 'fw-semi'), value(light, 'fw-bold')]).toEqual(['400', '600', '700'])
+    expect([value(light, 'fw-regular'), value(light, 'fw-semi'), value(light, 'fw-bold')]).toEqual(['400', '575', '675'])
   })
 })
 

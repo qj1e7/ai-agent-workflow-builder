@@ -261,7 +261,7 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
           <span className="visually-hidden">, </span>
           <span className={styles['whoRoles']}>{chipLines(person)[1]}</span>
         </span>
-        <IconChevronDown size={16} className={styles['chevron']} />
+        <IconChevronDown size={17} className={styles['chevron']} />
       </button>
       {open ? <PersonMenu id={panelId} person={person} people={people.data ?? null} failed={failed} onActAs={chooseActAs} onWhatItCanDo={isOperator(person) ? openWhatItCanDo : null} onSignOut={session ? signOut : null} /> : null}
     </div>

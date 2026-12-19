@@ -5,7 +5,7 @@
   z-index: var(--z-nav);
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: 22px;
   height: 100dvh;
   padding: 0 13px 15px;
   overflow-y: auto;
@@ -18,9 +18,11 @@
   display: flex;
   flex: none;
   align-items: center;
+  justify-content: center;
   gap: 9px;
   height: 66px;
   padding-inline: var(--space-2);
+  line-height: var(--lh-ui);
 }
 
 /* Direction B's mark, in the link blue, beside the product's name. */
@@ -35,8 +37,8 @@
 .name {
   color: var(--ink);
   font-size: var(--fs-head);
-  font-weight: var(--fw-bold);
-  letter-spacing: -0.03em;
+  font-weight: var(--fw-logo);
+  letter-spacing: -0.55px;
   white-space: nowrap;
 }
 
@@ -51,15 +53,15 @@
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  min-height: 44px;
+  min-height: 43px;
   padding: 9px var(--space-3);
   border: 0;
   border-radius: var(--r-sm);
   background: none;
   color: var(--rail-text);
   font-size: var(--fs-body);
-  font-weight: var(--fw-semi);
-  line-height: 1.2;
+  font-weight: var(--fw-nav);
+  line-height: var(--lh-ui);
   text-align: left;
   text-decoration: none;
   transition:
@@ -70,8 +72,8 @@
 
 .item > svg {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 19px;
+  height: 19px;
 }
 
 .item:active {
@@ -86,26 +88,20 @@
 .item[aria-current] {
   background: var(--rail-active);
   color: var(--rail-active-text);
+  font-weight: var(--fw-on);
 }
 
-/* A quiet total. Home's turns red while anything needs the person, and Approvals' and Teams' are amber while a yes waits. */
+/* A quiet grey total. Approvals' and Teams' are amber while a yes waits. */
 .count {
   margin-inline-start: auto;
-  min-width: 21px;
-  height: 21px;
-  padding: 0 7px;
+  padding: 1px 7px;
   border-radius: 7px;
   background: var(--rail-count);
   color: var(--rail-count-text);
-  font-size: var(--fs-tiny);
-  font-weight: var(--fw-semi);
-  line-height: 21px;
+  font-size: var(--fs-count);
+  font-weight: var(--fw-label);
+  line-height: var(--lh-ui);
   text-align: center;
-}
-
-.count[data-tone='alert'] {
-  background: var(--alert-bg);
-  color: var(--alert-text);
 }
 
 .count[data-tone='wait'] {
@@ -117,17 +113,18 @@
 .recent {
   display: grid;
   gap: var(--space-1);
-  padding-top: var(--space-4);
+  padding-top: 20px;
   border-top: 1px solid var(--line);
 }
 
 .eyebrow {
   margin: 0;
-  padding: 0 var(--space-3) var(--space-1);
+  padding: 0 var(--space-3) 6px;
   color: var(--text-2);
-  font-size: var(--fs-tiny);
-  font-weight: var(--fw-bold);
-  letter-spacing: 0.075em;
+  font-size: var(--fs-eyebrow);
+  font-weight: var(--fw-label);
+  line-height: 1.45;
+  letter-spacing: var(--ls-eyebrow);
   text-transform: uppercase;
 }
 
@@ -139,13 +136,13 @@
 .recentLink {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: 40px;
-  padding: 9px var(--space-3);
-  border-radius: var(--r-sm);
+  gap: 10px;
+  padding: 10px var(--space-3);
+  border-radius: 7px;
   color: var(--text-2);
   font-size: var(--fs-small);
-  font-weight: var(--fw-regular);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-ui);
   text-decoration: none;
 }
 
@@ -159,12 +156,8 @@
   color: var(--rail-active-text);
 }
 
-.dot {
+.recentIcon {
   flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ok);
 }
 
 .recentName {
@@ -188,14 +181,17 @@
 /* Teams, Jira, Settings and Help and tour, then the person under a line, as Direction B draws the rail's foot. */
 .foot {
   display: grid;
-  gap: var(--space-1);
+  gap: 14px;
   margin-top: auto;
 }
 
+.footItems {
+  display: grid;
+  gap: var(--space-1);
+}
+
 .person {
-  margin-top: var(--space-2);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--line);
+  min-width: 0;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -205,11 +201,7 @@
   }
 }
 
-/* Icons only: each label is read out and shown as a title, and a count sits on the icon's corner. */
-.rail[data-rail='icons'] {
-  padding-inline: var(--space-2);
-}
-
+/* Icons only: each label is read out and shown as a title. */
 .rail[data-rail='icons'] .logo {
   justify-content: center;
   padding-inline: 0;
@@ -230,15 +222,9 @@
   padding-inline: 0;
 }
 
+/* Direction B hides the counts here. Each link's name still says its number. */
 .rail[data-rail='icons'] .count {
-  position: absolute;
-  top: 2px;
-  inset-inline-end: 2px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  font-size: var(--fs-tiny);
-  line-height: 18px;
+  display: none;
 }
 
 /* In a narrow window the rail is a modal drawer. The nav fills it, so a press on the dialog itself is a press outside the menu. */

@@ -17,14 +17,14 @@
 }
 
 /* Direction B's frame (ADR 0081): the rail beside a column that holds the slim header and the page. The rail is 221 px with its labels,
-   242 px in a wide window, and 72 px with icons only. In a narrow window it is a drawer, and the column fills the window. */
+   242 px in a wide window, and 71 px with icons only. In a narrow window it is a drawer, and the column fills the window. */
 .shell {
   --rail-width: 221px;
   display: grid;
   grid-template-columns: var(--rail-width) minmax(0, 1fr);
   align-items: start;
   min-height: 100dvh;
-  background: var(--bg-app);
+  background: var(--surface);
 }
 
 @media (min-width: 1500px) {
@@ -34,7 +34,7 @@
 }
 
 .shell[data-rail='icons'] {
-  --rail-width: 72px;
+  --rail-width: 71px;
 }
 
 .shell[data-rail='drawer'] {
@@ -48,19 +48,47 @@
   min-height: 100dvh;
 }
 
+/* The main area is white. The page is Direction B's .page and .contain in one box: a centred column 1050 px wide, 840 px for a page
+   that marks itself narrow (PageHead's `narrow`, or a data-narrow on anything inside), with 24 px between its parts. */
 .sheet {
   flex: 1;
   min-width: 0;
   min-height: 0;
-  background: var(--bg-app);
+  background: var(--surface);
 }
 
 .wrap {
-  max-width: 1180px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: calc(1050px + 2 * clamp(20px, 4vw, 64px));
   margin: 0 auto;
-  padding-block: var(--space-6) 150px;
-  padding-left: max(var(--space-4), env(safe-area-inset-left, 0px));
-  padding-right: max(var(--space-4), env(safe-area-inset-right, 0px));
+  padding-block: 34px 45px;
+  padding-left: max(clamp(20px, 4vw, 64px), env(safe-area-inset-left, 0px));
+  padding-right: max(clamp(20px, 4vw, 64px), env(safe-area-inset-right, 0px));
+}
+
+.wrap:has([data-narrow]) {
+  max-width: calc(840px + 2 * clamp(20px, 4vw, 64px));
+}
+
+.wrap > * {
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .wrap {
+    padding-block: 26px 45px;
+    padding-inline: max(24px, env(safe-area-inset-left, 0px)) max(24px, env(safe-area-inset-right, 0px));
+  }
+}
+
+@media (max-width: 640px) {
+  .wrap {
+    padding-block: 20px 45px;
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  }
 }
 
 /* Home's hero stretches to the sheet, which is as tall as the window, so it never adds a scroll; the page only scrolls when its
@@ -74,7 +102,9 @@
   display: flex;
   flex: 1;
   flex-direction: column;
+  gap: 0;
   width: 100%;
+  max-width: 1180px;
   padding-bottom: var(--space-5);
 }
 
@@ -110,6 +140,7 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  gap: 0;
   width: 100%;
   max-width: none;
   margin: 0;

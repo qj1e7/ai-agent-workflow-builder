@@ -357,7 +357,7 @@ test('wider than 1150 px the rail shows its labels, up to 1150 px icons only, an
     }
     const room = await page.evaluate(() => document.documentElement.clientWidth)
     const filled = (await page.getByRole('main').boundingBox())?.width ?? 0
-    expect(filled, `at ${String(width)} px the page fills the window beside the rail`).toBeGreaterThanOrEqual(room - (mode === 'full' ? 221 : mode === 'icons' ? 72 : 0) - 1)
+    expect(filled, `at ${String(width)} px the page fills the window beside the rail`).toBeGreaterThanOrEqual(room - (mode === 'full' ? 221 : mode === 'icons' ? 71 : 0) - 1)
     await context.close()
   }
 })

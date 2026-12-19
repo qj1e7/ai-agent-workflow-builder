@@ -236,10 +236,10 @@ describe('the rail’s counts', () => {
     expect(linkNames(html)).toEqual([`Home, ${String(needs)} things need you`, 'Workflows', 'Activity', 'Approvals'])
   })
 
-  it('turn Home’s count red while anything needs the person, and leave Workflows without one', () => {
+  it('keep Home’s count grey, as Direction B draws it, and leave Workflows without one', () => {
     const html = railOf(render({ home: ALICE_HOME }))
-    expect(html.match(/data-tone="alert"/g)).toHaveLength(1)
-    expect(/<a\b[^>]*aria-label="Home, [^"]*"[\s\S]*?data-tone="alert"[\s\S]*?<\/a>/.test(html)).toBe(true)
+    expect(html).not.toContain('data-tone="alert"')
+    expect(/<a\b[^>]*aria-label="Home, [^"]*"[\s\S]*?<span class="[^"]*count[^"]*"[^>]*>\d+<\/span>[\s\S]*?<\/a>/.test(html)).toBe(true)
   })
 
   it('are the same numbers an Approver who is not an Operator reads on their Home', () => {
@@ -257,7 +257,7 @@ describe('the rail’s counts', () => {
     expect(linkNames(render())).toEqual(['Home', 'Workflows', 'Activity', 'Approvals'])
   })
 
-  it('leave a calm Home with no count and no red mark', () => {
+  it('leave a calm Home with no count', () => {
     const calm: HomeOut = { ...ALICE_HOME, approvals_total: 0, confirmations: [], deploy_approvals: [], stopped_total: 0, fixes: [], declined_total: 0, questions_for_me_total: 0, connections: [], addresses: [], replied: [] }
     expect(needsTotal(calm)).toBe(0)
     const html = railOf(render({ home: calm }))
