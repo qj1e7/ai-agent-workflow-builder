@@ -39,9 +39,9 @@ export function placeOnPage(place: TourPlace): HTMLElement | null {
 /** The run's own id for it. Only the type is imported, so a new id fails the type check and the run page's code stays out of the tour's. */
 const RUN_DECISION: typeof DECISION_ID = 'decision'
 
-/** What the card never covers: an open menu, every button of a decision, and each button that acts with the buttons right beside it, such as Keep it beside Yes. */
+/** What the card never covers: an open menu, the header's button that opens the menu drawer, every button of a decision, and each button that acts with the buttons right beside it, such as Keep it beside Yes. */
 export function keepClear(): readonly Element[] {
-  const found = new Set(document.querySelectorAll(`[role="menu"], ${marked('decision')} button, #${RUN_DECISION} button`))
+  const found = new Set(document.querySelectorAll(`[role="menu"], [data-tour-clear], ${marked('decision')} button, #${RUN_DECISION} button`))
   for (const button of document.querySelectorAll('button[data-acts]')) for (const beside of button.parentElement?.children ?? []) if (beside.matches('button')) found.add(beside)
   return [...found].filter(drawn)
 }

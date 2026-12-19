@@ -93,7 +93,16 @@ export function Rail({ person, mode, open, pointedAt = false, focusBack, onClose
       if (keptFocus && how === null) focusBack?.()
     }
     if (how === 'modal') node.showModal()
-    else if (how === 'plain') node.show()
+    else if (how === 'plain') {
+      // Opening a dialog moves focus to its first item. For the tour's drawer focus stays where the person had it.
+      const before = document.activeElement
+      node.show()
+      const now = document.activeElement
+      if (now instanceof HTMLElement && node.contains(now) && !node.contains(before)) {
+        if (before instanceof HTMLElement && before !== document.body) before.focus({ preventScroll: true })
+        else now.blur()
+      }
+    }
     was.current = how
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, modal, drawer])

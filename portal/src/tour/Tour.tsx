@@ -42,7 +42,8 @@ export function Tour({ person }: { person: Me }) {
   useStepMet(step, setMetId)
   // In a narrow window the rail is a drawer. While the step points into it, the drawer is open and the ring sits on the item.
   const { drawerMode } = useContext(TourDrawerContext)
-  useTourDrawer(tourNeedsDrawer(step, drawerMode, ticked, (place) => placeOnPage(place) !== null, pathname))
+  // A step done in a dialog that the rail holds, such as Teams, keeps the drawer until that dialog is shut, or it would take the dialog away.
+  useTourDrawer(tourNeedsDrawer(step, drawerMode, ticked && !covered, (place) => placeOnPage(place) !== null, pathname))
   useFoldAgain(card, opened)
 
   useEffect(() => {

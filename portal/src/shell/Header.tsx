@@ -36,7 +36,7 @@ export const Header = forwardRef<HTMLButtonElement, HeaderProps>(function Header
   return (
     <header className={styles['header']}>
       {drawer ? (
-        <button ref={menuButton} type="button" className={styles['icon']} aria-label="Open the menu" aria-haspopup="dialog" onClick={onMenu}>
+        <button ref={menuButton} type="button" className={styles['icon']} aria-label="Open the menu" aria-haspopup="dialog" data-tour-clear="" onClick={onMenu}>
           <MenuIcon size={20} />
         </button>
       ) : null}
