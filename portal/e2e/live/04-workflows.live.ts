@@ -246,10 +246,10 @@ test('scenario H: alice opens Change, pauses and deletes through the page, every
 
   const order = await page.evaluate(() => {
     const at = (needle: string) => document.body.innerText.indexOf(needle)
-    return ['Runs only when you press Run now.', 'Change', 'Overview', 'Steps', 'Versions and runs'].map(at)
+    return ['Change', 'Runs only when you press Run now.', 'Overview', 'Steps', 'Versions and runs'].map(at)
   })
   expect(order.every((place) => place >= 0), 'every part is on the page').toBe(true)
-  expect(order, 'the title with its quiet line, Change and Run now, then the tabs, as the prototype orders them').toEqual([...order].sort((a, b) => a - b))
+  expect(order, 'the title with Change and Run now beside it, then the state and its schedule, then the tabs, as the prototype orders them').toEqual([...order].sort((a, b) => a - b))
   await expect(page.getByRole('main').getByText('Agents', { exact: true }), 'the agents are on the step line, with no section of their own').toHaveCount(0)
   for (const gone of ['Summary', 'In n8n']) await expect(page.getByRole('button', { name: gone, exact: true }), `no ${gone} tab`).toHaveCount(0)
   await expect(page.getByRole('main')).not.toContainText(/sandbox/i)

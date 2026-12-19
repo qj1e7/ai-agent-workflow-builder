@@ -73,6 +73,11 @@
   min-width: 0;
 }
 
+/* The ticket's state stays on one line, such as To Do, and the title beside it wraps instead. */
+.state {
+  flex: none;
+}
+
 .row[data-open] {
   background: var(--row-hover);
 }

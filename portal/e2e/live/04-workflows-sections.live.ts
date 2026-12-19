@@ -320,7 +320,7 @@ for (const phone of [false, true]) {
   })
 }
 
-const LAST_RUN = /Last run\s*(?:–No runs yet|(?:Today|Stopped|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}))/s
+const LAST_RUN = /Last run\s*(?:–?No runs yet|(?:Today|Stopped|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}))/s
 
 /** Every second line is whole: none is cut with an ellipsis or runs past its row. It may wrap, as the sketch's rows do. */
 async function lineFits(lines: Locator): Promise<{ rows: number; broken: string[] }> {

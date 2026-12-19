@@ -493,7 +493,7 @@ test('Workflows, a workflow, the Watchlist and a software page keep the design r
     await agentRow.getByRole('link', { name: /^(?!Explain )/ }).click()
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await rules('a workflow page')
-    expect((await main(page).locator('div[class*="head"] span[data-life]').innerText()).trim(), 'Principle 7: a workflow reads the same on Workflows and on its page').toBe(rowPill)
+    expect((await main(page).locator('div[class*="stateLine"] span[data-life]').innerText()).trim(), 'Principle 7: a workflow reads the same on Workflows and on its page').toBe(rowPill)
   }
   expect(onList, 'the waiting check reads Live, and its last-run line says it waits').toBe('Live')
   await context.close()

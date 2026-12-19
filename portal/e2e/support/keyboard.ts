@@ -96,6 +96,17 @@ function describeFocus(): Omit<Stop, 'id' | 'pixelsChange'> & { id: number | nul
   }
 }
 
+/** The ring styles of the focused thing's three nearest boxes. A text field in a box, such as Home's ask box, has its ring drawn on the box (`:focus-within`), which can sit more than the clip's 8 px from the field. */
+function boxRings(): string[] {
+  const rings: string[] = []
+  let at = (window as unknown as { e2eFocused: HTMLElement }).e2eFocused.parentElement
+  for (let level = 0; at && level < 3; level += 1, at = at.parentElement) {
+    const style = getComputedStyle(at)
+    rings.push(`${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor} | ${style.boxShadow} | ${style.borderColor}`)
+  }
+  return rings
+}
+
 async function pixelsChange(page: Page): Promise<boolean> {
   const box = await page.evaluate(() => {
     const el = document.activeElement as HTMLElement
@@ -110,11 +121,13 @@ async function pixelsChange(page: Page): Promise<boolean> {
   const clip = { x, y, width: Math.min(viewport.width - x, box.width + 2 * pad), height: Math.min(viewport.height - y, box.height + 2 * pad) }
   await page.waitForTimeout(250)
   const focused = await page.screenshot({ clip })
+  const focusedBoxes = await page.evaluate(boxRings)
   await page.evaluate(() => (window as unknown as { e2eFocused: HTMLElement }).e2eFocused.blur())
   await page.waitForTimeout(250)
   const rest = await page.screenshot({ clip })
+  const restBoxes = await page.evaluate(boxRings)
   await page.evaluate(() => (window as unknown as { e2eFocused: HTMLElement }).e2eFocused.focus())
-  return !focused.equals(rest)
+  return !focused.equals(rest) || focusedBoxes.some((ring, index) => ring !== restBoxes[index])
 }
 
 /** Presses Tab from the top of the page until focus comes round again, recording each stop. */

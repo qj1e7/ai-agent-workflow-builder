@@ -527,7 +527,9 @@
   min-width: 0;
 }
 
+/* The state pill keeps its word whole, and the name and address beside it wrap instead (390 px). */
 .sysTop > :last-child:not(.copy) {
+  flex: none;
   align-self: center;
 }
 

@@ -10,7 +10,7 @@ import { RetriedFirst, useMe, useModelOff, useRetry, useStartRun, type RetryAfte
 import { useDisplayName } from '../../api/people'
 import { useWorkflowChange } from '../../api/changeQueries'
 import type { DraftItem, LiveCheckItem, Me, WaitingItem } from '../../api/types'
-import { AgentFace } from '../../ui/AgentFace'
+import { PlannerBot } from '../../ui/PlannerBot'
 import { Button, ButtonLink } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { IconAlert, IconChevronRight, IconExternal, IconInfo, IconShield, IconX, type Icon } from '../../ui/icons'
@@ -263,7 +263,7 @@ export function NeedItem({ need, card, quiet = false, connectAbove = false, now,
         {words.note ? <p className={styles['note']}>{words.note}</p> : null}
         {words.why ? (
           <div className={styles['says']}>
-            <AgentFace id="troubleshooter" size={32} />
+            <PlannerBot size={30} still />
             <p>
               <b>AI troubleshooter</b>
               {words.why}

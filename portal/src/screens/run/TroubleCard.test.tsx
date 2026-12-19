@@ -13,7 +13,7 @@ describe("the AI troubleshooter's card under a stop", () => {
       </TroubleCard>,
     )
     expect(text(html)).toMatch(/^AI troubleshooter the answers Retry$/)
-    expect(html).toContain('data-face="orb"')
+    expect(html, 'the blue robot, as Direction B draws the troubleshooter').toContain('viewBox="0 0 64 64"')
   })
 
   it('has no notch, since no stage is drawn for it to point at', () => {

@@ -310,7 +310,7 @@
 
   .surface .rowLink > .rowTile {
     grid-column: 1;
-    grid-row: 1 / span 2;
+    grid-row: 1 / span 3;
   }
 
   .surface .rowLink > .who {
@@ -324,14 +324,19 @@
     justify-self: end;
   }
 
+  /* What you run on one line, and the newest under it, so the two never sit on each other. */
   .surface .rowLink > .ver {
     grid-column: 2 / span 2;
     grid-row: 2;
   }
 
+  .surface .rowLink > .ver[data-col='newest'] {
+    grid-row: 3;
+  }
+
   .surface .rowLink > .rowArrow {
     grid-column: 4;
-    grid-row: 1 / span 2;
+    grid-row: 1 / span 3;
   }
 }
 

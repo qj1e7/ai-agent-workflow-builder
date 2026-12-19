@@ -103,14 +103,12 @@
   font-weight: var(--fw-bold);
 }
 
-/* The roles are one line, and a long list ends in an ellipsis. The button's name still reads all of them. */
+/* The roles under the name. A long list, such as all three roles, wraps to a second line and is never cut off. */
 .whoRoles {
-  overflow: hidden;
   color: var(--text-2);
   font-size: var(--fs-small);
   font-weight: var(--fw-button);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 :global([data-rail='full']) .chevron,

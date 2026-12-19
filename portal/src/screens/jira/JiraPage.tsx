@@ -59,7 +59,9 @@ function TicketRow({ ticket, open, operator, marking, onToggle, onMarkDone }: Ro
             </Button>
           </span>
         ) : null}
-        <Pill tone={done ? 'ok' : 'off'}>{ticket.status}</Pill>
+        <Pill tone={done ? 'ok' : 'off'} className={styles['state']}>
+          {ticket.status}
+        </Pill>
         <span className={styles['arrow']} aria-hidden="true">
           <IconChevronRight size={16} />
         </span>

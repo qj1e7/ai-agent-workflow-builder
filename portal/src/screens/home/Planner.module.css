@@ -393,7 +393,7 @@
   color: var(--bubble-ink);
   line-height: 1.55;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
+  white-space: pre-line;
 }
 
 /* An agent's answer: its 30 px face, then either words in a bubble with its name, or the cards it leads. */
