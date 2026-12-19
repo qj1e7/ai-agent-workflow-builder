@@ -612,7 +612,16 @@ test('the ring comes back when opening a menu has scrolled the page away from it
   const brought = await top()
   await (await personMenu(page)).click()
   await expect(page.getByRole('menu')).toBeVisible()
-  await expect.poll(top, 'the menu scrolled the page, and the ring went along').toBeGreaterThan(brought)
+  // The ring goes along with the page, or, where the open menu now lies over Needs you, it is not drawn across the menu (the test
+  // above). Which one depends on how tall the menu drawer is in this window. A ring that is gone while its thing is clear fails.
+  const along = async (): Promise<boolean> => {
+    const drawn = await ring(page).boundingBox()
+    if (drawn) return drawn.y > brought
+    const [thing, menu] = await Promise.all([needsYou(page).boundingBox(), page.getByRole('menu').boundingBox()])
+    if (!thing || !menu) return false
+    return !(thing.x + thing.width <= menu.x || thing.x >= menu.x + menu.width || thing.y + thing.height <= menu.y || thing.y >= menu.y + menu.height)
+  }
+  await expect.poll(along, 'the menu scrolled the page, and the ring went along, or stepped aside for the menu').toBe(true)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(ring(page)).toBeInViewport()
