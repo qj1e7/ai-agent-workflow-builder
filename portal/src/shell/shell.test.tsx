@@ -216,6 +216,12 @@ describe('Recent workflows in the rail', () => {
     expect(recentOf(render({ path: '/workflows', useCases: [live] }))).not.toContain('aria-current')
   })
 
+  it('leaves only that one saying it is the page, with Workflows marked as the place it is under', () => {
+    const html = render({ path: '/workflows/uc_live', useCases: [live] })
+    expect(currentLinks(html)).toEqual(['/workflows/uc_live'])
+    expect(railOf(html)).toMatch(/<a\b[^>]*href="\/workflows"[^>]*aria-current="true"|<a\b[^>]*aria-current="true"[^>]*href="\/workflows"/)
+  })
+
   it('shows no heading when nothing is live', () => {
     expect(recentOf(render({ useCases: [paused] }))).toBe('')
     expect(railOf(render({ useCases: [] }))).not.toContain('Recent workflows')

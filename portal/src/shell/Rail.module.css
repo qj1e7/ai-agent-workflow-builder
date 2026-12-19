@@ -87,7 +87,7 @@
   outline-offset: -1px;
 }
 
-.item[aria-current='page'] {
+.item[aria-current] {
   background: var(--rail-active);
   color: var(--rail-active-text);
 }
@@ -198,7 +198,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .item:not([aria-current='page']):hover {
+  .item:not([aria-current]):hover {
     background: var(--rail-hover);
     color: var(--ink);
   }

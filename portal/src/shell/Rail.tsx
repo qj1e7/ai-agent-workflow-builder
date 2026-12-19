@@ -25,7 +25,8 @@ const COUNT_TONE: Partial<Record<PageId, 'alert' | 'wait'>> = { home: 'alert', a
 
 interface RailLinkProps {
   readonly id: PageId
-  readonly current: boolean
+  /** 'page' on the item's own page. 'true' on a page under it that another rail link names as the page, so only one link says "page". */
+  readonly current: 'page' | 'true' | undefined
   readonly count?: number | null
   readonly label?: string
   readonly name?: string | undefined
@@ -36,7 +37,7 @@ interface RailLinkProps {
 function RailLink({ id, current, count, label, name, onOpen }: RailLinkProps) {
   const { path, railLabel, icon: Icon } = PAGES[id]
   return (
-    <Link to={path} aria-current={current ? 'page' : undefined} className={styles['item']} onClick={onOpen} aria-label={name} title={name ?? label ?? railLabel} {...tourMark(`rail-${id}`)}>
+    <Link to={path} aria-current={current} className={styles['item']} onClick={onOpen} aria-label={name} title={name ?? label ?? railLabel} {...tourMark(`rail-${id}`)}>
       <Icon size={22} />
       <span className={styles['label']}>{label ?? railLabel}</span>
       {count ? (
@@ -74,6 +75,8 @@ export function Rail({ person, mode, open, pointedAt = false, focusBack, onClose
   const current = railCurrent(pathname, useOpenedFrom())
   const useCases = useUseCases({ enabled: onList })
   const recent = recentWorkflows(useCases.data ?? [])
+  const recentPath = (id: string) => `${PAGES.workflows.path}/${encodeURIComponent(id)}`
+  const recentHere = recent.some((one) => recentPath(one.id) === pathname)
   const counts = { needs: home.data ? needsTotal(home.data) : undefined, approvals: home.data ? approvalsTotal(home.data) : undefined }
   const dialog = useRef<HTMLDialogElement>(null)
   const drawer = mode === 'drawer'
@@ -135,7 +138,7 @@ export function Rail({ person, mode, open, pointedAt = false, focusBack, onClose
           const count = railCountFor(id, counts)
           return (
             <li key={id}>
-              <RailLink id={id} current={current === id} count={count} name={railNameFor(id, count)} onOpen={onClose} />
+              <RailLink id={id} current={current !== id ? undefined : recentHere ? 'true' : 'page'} count={count} name={railNameFor(id, count)} onOpen={onClose} />
             </li>
           )
         })}
@@ -147,7 +150,7 @@ export function Rail({ person, mode, open, pointedAt = false, focusBack, onClose
           </h2>
           <ul>
             {recent.map((one) => {
-              const path = `${PAGES.workflows.path}/${encodeURIComponent(one.id)}`
+              const path = recentPath(one.id)
               return (
                 <li key={one.id}>
                   <Link to={path} aria-current={pathname === path ? 'page' : undefined} className={styles['recentLink']} title={one.name} onClick={onClose}>
@@ -163,8 +166,8 @@ export function Rail({ person, mode, open, pointedAt = false, focusBack, onClose
       <div className={styles['foot']}>
         {/* Teams' badge polls runs and Teams messages, and the practice Jira reads tickets: the platform refuses both to someone not on the People list. */}
         {onList ? <TeamsButton person={person} className={styles['item']} labelClassName={styles['label']} countClassName={styles['count']} /> : null}
-        {onList && practiceJira ? <RailLink id="jira" current={under(pathname, PAGES.jira.path)} label="Jira" name={JIRA_TITLE} onOpen={onClose} /> : null}
-        <RailLink id="settings" current={under(pathname, PAGES.settings.path)} name="Settings" onOpen={onClose} />
+        {onList && practiceJira ? <RailLink id="jira" current={under(pathname, PAGES.jira.path) ? 'page' : undefined} label="Jira" name={JIRA_TITLE} onOpen={onClose} /> : null}
+        <RailLink id="settings" current={under(pathname, PAGES.settings.path) ? 'page' : undefined} name="Settings" onOpen={onClose} />
         {person ? <PersonChip person={person} /> : null}
       </div>
     </nav>
