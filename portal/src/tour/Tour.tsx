@@ -72,9 +72,10 @@ export function Tour({ person }: { person: Me }) {
     if (document.activeElement === document.body) card.current?.focus()
   }
 
+  // Focus goes back to Help and tour, or in a narrow window to the button that opens the menu it is in.
   const leave = useCallback(() => {
     act({ type: 'leave' })
-    placeOnPage('person-menu')?.focus()
+    ;(placeOnPage('help') ?? placeOnPage('menu'))?.focus()
   }, [act])
 
   useEffect(() => {
@@ -187,7 +188,7 @@ export function TourCard({ ref, steps, progress, look, ticked, fold = 'whole', a
           {step === null ? (
             <>
               <p>{endWords(steps, progress)}</p>
-              <p className={styles['why']}>To open it again, press your round initial, then Help and tour.</p>
+              <p className={styles['why']}>To open it again, press Help and tour, at the foot of the menu.</p>
             </>
           ) : ticked ? (
             <p className={styles['ticked']}>

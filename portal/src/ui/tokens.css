@@ -60,7 +60,8 @@
   --ai-text: #5532d6;
   --ai-line: #ddd4ff;
   --brand: #02a7e1; /* NCS blue, for the logo only */
-  --brand-ink: #0b78a8; /* the logo's square, dark enough for its letters */
+  --brand-mark: var(--action); /* Direction B's mark beside the product's name (ADR 0081), for the logo only */
+  --brand-mark-light: #769fff;
 
   /* The rail. */
   --rail-bg: #f7f9fc;

@@ -11,7 +11,7 @@ import { authorizedFetch, createDevSession } from '../api/session'
 import type { Me } from '../api/types'
 import { setTeamZone } from '../screens/workflows/times'
 import { ApprovalColumn } from './ApprovalBanner'
-import { chipName, listedRoles, PersonMenu } from './PersonChip'
+import { chipLines, chipName, listedRoles, PersonMenu } from './PersonChip'
 
 const ORIGIN = 'http://portal.test'
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace(/ ([,.])/g, '$1').trim()
@@ -37,8 +37,8 @@ const BOB = { id: 'bob', display: 'Bob', operator: false, approver: true, admin:
 const CAROL = { id: 'carol', display: 'Carol', operator: true, approver: false, admin: false }
 const ALICE_ROW = { id: 'alice', display: 'Alice', operator: true, approver: false, admin: true }
 
-const menu = (person: Me, people: readonly (typeof BOB)[] | null = [ALICE_ROW, BOB, CAROL], onSignOut: (() => void) | null = () => undefined, onWhatItCanDo: (() => void) | null = null, onTour: (() => void) | null = null) =>
-  renderToStaticMarkup(<PersonMenu id="m" person={person} people={people} failed={false} onActAs={() => undefined} onWhatItCanDo={onWhatItCanDo} onTour={onTour} onSignOut={onSignOut} />)
+const menu = (person: Me, people: readonly (typeof BOB)[] | null = [ALICE_ROW, BOB, CAROL], onSignOut: (() => void) | null = () => undefined, onWhatItCanDo: (() => void) | null = null) =>
+  renderToStaticMarkup(<PersonMenu id="m" person={person} people={people} failed={false} onActAs={() => undefined} onWhatItCanDo={onWhatItCanDo} onSignOut={onSignOut} />)
 
 describe('Act as in the tab', () => {
   it('keeps the chosen person in the tab’s storage and drops it on Back to me', () => {
@@ -155,6 +155,11 @@ describe('the person menu', () => {
     expect(chipName(ACTING)).toBe('Alice, acting as Carol, Operator')
   })
 
+  it('shows the person’s name over their roles, or over who they act as, as Direction B draws it', () => {
+    expect(chipLines(ALICE)).toEqual(['Alice', 'Operator and Admin'])
+    expect(chipLines(ACTING)).toEqual(['Alice', 'acting as Carol, Operator'])
+  })
+
   it('says roles in words, as the People list has them', () => {
     expect(listedRoles(ALICE_ROW)).toBe('Operator and Admin')
     expect(listedRoles(BOB)).toBe('Approver')
@@ -198,12 +203,8 @@ describe('the person menu', () => {
     expect(menu(ALICE)).not.toContain('My notifications')
   })
 
-  it('offers Help and tour after Act as and just before Sign out, when there is a tour for the person', () => {
-    const html = menu(ALICE, undefined, undefined, undefined, () => undefined)
-    expect(text(html)).toContain('Act as Bob, Approver Carol, Operator Help and tour Sign out')
-    expect(html.match(/role="menuitem"/g)).toHaveLength(4)
-    expect(text(menu(CAROL_ME, null, null, null, () => undefined))).toMatch(/Help and tour$/)
-    expect(menu(ALICE)).not.toContain('Help and tour')
+  it('leaves Help and tour to the rail’s foot, its one way in (ADR 0081)', () => {
+    expect(menu(ALICE, undefined, undefined, () => undefined)).not.toContain('Help and tour')
   })
 
   it('offers What it can do as a menu item before Act as and Sign out, when the person may open it', () => {

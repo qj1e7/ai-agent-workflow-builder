@@ -7,7 +7,9 @@ import { useJiraBrowseUrl } from '../api/ticketLinks'
 import type { Me } from '../api/types'
 import { approvalsTotal, needsTotal } from '../screens/home/home'
 import { tourMark } from '../tour/mark'
+import { useStartTour } from '../tour/TourProvider'
 import { useOpenedFrom } from '../ui/fromList'
+import { BrandMark, HelpIcon } from './icons'
 import { PersonChip } from './PersonChip'
 import { PRODUCT } from './product'
 import { recentWorkflows } from './recentWorkflows'
@@ -61,8 +63,30 @@ interface RailProps {
   readonly onClose: () => void
 }
 
+/** Help and tour at the rail's foot, its one way in. Choosing it in the menu drawer closes the drawer, and the tour opens it again where a step points into it. */
+function HelpAndTour({ onOpen }: { readonly onOpen: () => void }) {
+  const openTour = useStartTour()
+  if (openTour === null) return null
+  return (
+    <button
+      type="button"
+      className={styles['item']}
+      title="Help and tour"
+      onClick={() => {
+        onOpen()
+        openTour()
+      }}
+      {...tourMark('help')}
+    >
+      <HelpIcon size={22} />
+      <span className={styles['label']}>Help and tour</span>
+    </button>
+  )
+}
+
 /**
- * The rail (ADR 0081): Home, Workflows, Activity and Approvals, Recent workflows, then Teams, the practice Jira, Settings and the person at its foot.
+ * The rail (ADR 0081): Home, Workflows, Activity and Approvals, Recent workflows, then Teams, the practice Jira, Settings, Help and
+ * tour, and the person at its foot.
  * A column on the left, with its labels or with icons only. In a narrow window it is a drawer, a modal dialog the header's menu
  * button opens. Home's count is the Needs you count and Approvals' is what waits for the person, both read from Home's one list.
  */
@@ -113,7 +137,7 @@ export function Rail({ person, mode, open, pointedAt = false, focusBack, onClose
   useEffect(() => {
     const node = dialog.current
     if (!node) return
-    // A press on the dialog itself is outside the menu. A choice in the person's menu, such as Help and tour, leaves the drawer too.
+    // A press on the dialog itself is outside the menu. A choice in the person's menu, such as What it can do, leaves the drawer too.
     const outside = (event: Event) => {
       if (event.target === node) onClose()
       // After the item's own handler has run, which the menu closing first would stop.
@@ -127,7 +151,7 @@ export function Rail({ person, mode, open, pointedAt = false, focusBack, onClose
     <nav className={styles['rail']} aria-label="Browse" data-rail={mode}>
       <span className={styles['logo']}>
         <span className={styles['mark']} role="img" aria-label={PRODUCT}>
-          AI
+          <BrandMark />
         </span>
         <span className={styles['name']} aria-hidden="true">
           Workflow Builder
@@ -168,7 +192,12 @@ export function Rail({ person, mode, open, pointedAt = false, focusBack, onClose
         {onList ? <TeamsButton person={person} className={styles['item']} labelClassName={styles['label']} countClassName={styles['count']} /> : null}
         {onList && practiceJira ? <RailLink id="jira" current={under(pathname, PAGES.jira.path) ? 'page' : undefined} label="Jira" name={JIRA_TITLE} onOpen={onClose} /> : null}
         <RailLink id="settings" current={under(pathname, PAGES.settings.path) ? 'page' : undefined} name="Settings" onOpen={onClose} />
-        {person ? <PersonChip person={person} /> : null}
+        <HelpAndTour onOpen={onClose} />
+        {person ? (
+          <div className={styles['person']}>
+            <PersonChip person={person} />
+          </div>
+        ) : null}
       </div>
     </nav>
   )

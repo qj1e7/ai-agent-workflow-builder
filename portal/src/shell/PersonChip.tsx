@@ -9,8 +9,8 @@ import type { OidcSession } from '../api/session'
 import { WHAT_IT_CAN_DO_PATH } from '../screens/agents/agents'
 import { focusAfter } from '../ui/ActionMenu'
 import { tourMark } from '../tour/mark'
-import { useStartTour } from '../tour/TourProvider'
 import { cx } from '../ui/cx'
+import { IconChevronDown } from '../ui/icons'
 import { personTone } from '../ui/personTone'
 import styles from './PersonChip.module.css'
 
@@ -32,15 +32,25 @@ function Initial({ name }: { name: string }) {
   )
 }
 
+/** "Operator", or "Operator, n8n access": what the person may do, as the line under their name. */
+function rolesOf(person: Me): string {
+  return `${rolesLabel(person.roles) || 'No role'}${person.n8n_access === true ? ', n8n access' : ''}`
+}
+
 /** "Alice, Operator", or "Alice, Operator, n8n access", as the sketch's top bar names the person. */
 function titleOf(person: Me): string {
-  return `${person.display}, ${rolesLabel(person.roles) || 'No role'}${person.n8n_access === true ? ', n8n access' : ''}`
+  return `${person.display}, ${rolesOf(person)}`
+}
+
+/** The person's button on two lines, as Direction B draws it: "Alice" over "Operator", or "Alice" over "acting as Bob, Approver". */
+export function chipLines(person: Me): readonly [name: string, roles: string] {
+  const real = person.real_person
+  return real ? [real.display, `acting as ${titleOf(person)}`] : [person.display, rolesOf(person)]
 }
 
 /** What the round initial is called: "Alice, acting as Bob, Approver" while Alice acts as Bob. */
 export function chipName(person: Me): string {
-  const real = person.real_person
-  return real ? `${real.display}, acting as ${titleOf(person)}` : titleOf(person)
+  return chipLines(person).join(', ')
 }
 
 /** The roles on the People list, as the words the menu shows beside a name. */
@@ -71,13 +81,14 @@ interface PanelProps {
   readonly onActAs: (id: string | null) => void
   /** What it can do, for an Operator only. */
   readonly onWhatItCanDo: (() => void) | null
-  /** Help and tour, when there is a tour for this person. */
-  readonly onTour: (() => void) | null
   readonly onSignOut: (() => void) | null
 }
 
-/** The person menu: who you are, What it can do for an Operator, Act as for an Admin, Help and tour, then Sign out. My notifications joins when it is built. */
-export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo, onTour, onSignOut }: PanelProps) {
+/**
+ * The person menu: who you are, What it can do for an Operator, Act as for an Admin, then Sign out. Help and tour is at the rail's
+ * foot (ADR 0081). My notifications joins when it is built.
+ */
+export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo, onSignOut }: PanelProps) {
   const groupLabel = `${id}-act-as`
   const acting = person.real_person != null
   const others = (people ?? []).filter((one) => one.id !== person.id)
@@ -122,14 +133,6 @@ export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo,
           </div>
         </>
       ) : null}
-      {onTour ? (
-        <>
-          <span className={styles['sep']} role="separator" />
-          <button type="button" role="menuitem" className={styles['item']} onClick={onTour}>
-            Help and tour
-          </button>
-        </>
-      ) : null}
       {onSignOut ? (
         <>
           <span className={styles['sep']} role="separator" />
@@ -156,12 +159,11 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
   const panelId = useId()
   const act = useActAs()
   const navigate = useNavigate()
-  const openTour = useStartTour()
   const canActAs = person.can_act_as === true
   // Only an Admin's menu reads the People list, and only while the menu is open.
   const people = usePeopleList({ staleTime: 30_000, enabled: open && canActAs && person.real_person == null })
 
-  // The People list goes above Help and tour, so until it is read the first entry isn't there yet.
+  // The People list goes above Sign out, so until it is read the first entry isn't there yet.
   const firstToCome = canActAs && person.real_person == null && !isOperator(person) && people.isPending
 
   useEffect(() => {
@@ -221,12 +223,6 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
     void navigate(WHAT_IT_CAN_DO_PATH)
   }
 
-  function startTour() {
-    setOpen(false)
-    button.current?.focus()
-    openTour?.()
-  }
-
   function chooseActAs(id: string | null) {
     setOpen(false)
     button.current?.focus()
@@ -251,6 +247,7 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
         type="button"
         className={cx(styles['chip'], styles['trigger'], person.real_person != null && styles['acting'])}
         title={chipName(person)}
+        aria-label={chipName(person)}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
@@ -258,9 +255,15 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
         {...tourMark('person-menu')}
       >
         <Initial name={person.display} />
-        <span className={styles['who']}>{chipName(person)}</span>
+        {/* Shown on two lines beside the initial. The button's name reads them as one, "Alice, Operator", and so does its text. */}
+        <span className={styles['who']} aria-hidden="true">
+          <span className={styles['whoName']}>{chipLines(person)[0]}</span>
+          <span className="visually-hidden">, </span>
+          <span className={styles['whoRoles']}>{chipLines(person)[1]}</span>
+        </span>
+        <IconChevronDown size={16} className={styles['chevron']} />
       </button>
-      {open ? <PersonMenu id={panelId} person={person} people={people.data ?? null} failed={failed} onActAs={chooseActAs} onWhatItCanDo={isOperator(person) ? openWhatItCanDo : null} onTour={openTour ? startTour : null} onSignOut={session ? signOut : null} /> : null}
+      {open ? <PersonMenu id={panelId} person={person} people={people.data ?? null} failed={failed} onActAs={chooseActAs} onWhatItCanDo={isOperator(person) ? openWhatItCanDo : null} onSignOut={session ? signOut : null} /> : null}
     </div>
   )
 }

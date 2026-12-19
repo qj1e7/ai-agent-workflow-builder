@@ -80,7 +80,8 @@ const TEXT_ON: readonly (readonly [text: string, background: string])[] = [
   ] as const),
   ['on-ink', 'action'],
   ['on-ink', 'action-hover'],
-  ['on-ink', 'brand-ink'],
+  ['action', 'surface'],
+  ['action-hover', 'surface'],
   ['on-wait', 'wait'],
   ...(['ok', 'wait', 'stop', 'run', 'off', 'ai'] as const).flatMap((tone) => [
     [`${tone}-text`, `${tone}-bg`],

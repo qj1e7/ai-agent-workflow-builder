@@ -55,7 +55,18 @@
   white-space: nowrap;
 }
 
-/* In the rail with its labels, and in the drawer, the person's name shows beside their initial, as Direction B draws it. */
+/* Icons only shows the initial alone, in line with the icons above it. */
+.chevron {
+  display: none;
+}
+
+:global([data-rail='icons']) .root {
+  display: grid;
+  justify-items: center;
+}
+
+/* In the rail with its labels, and in the drawer, the person's name and roles show beside their initial on two lines, with a
+   chevron for the menu, as Direction B draws it. */
 :global([data-rail='full']) .trigger,
 :global([data-rail='drawer']) .trigger {
   display: flex;
@@ -70,16 +81,35 @@
 :global([data-rail='full']) .who,
 :global([data-rail='drawer']) .who {
   position: static;
+  display: grid;
+  gap: 2px;
   width: auto;
   height: auto;
   overflow: visible;
   clip-path: none;
   min-width: 0;
-  font-size: var(--fs-small);
-  font-weight: var(--fw-semi);
+  flex: 1;
   line-height: 1.3;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.whoName {
+  color: var(--ink);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semi);
+}
+
+.whoRoles {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+:global([data-rail='full']) .chevron,
+:global([data-rail='drawer']) .chevron {
+  display: block;
+  flex: none;
+  color: var(--text-2);
 }
 
 /* Sign out opens beside the rail, or over the page in the drawer. Fixed, so a scrolling rail never clips it. */

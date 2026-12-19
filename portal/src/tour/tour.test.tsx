@@ -16,6 +16,7 @@ import { createDevSession } from '../api/session'
 import type { DeployApprovalView, HomeOut, Me, UseCaseView } from '../api/types'
 import { DeployApproval } from '../screens/drafted/DeployApprovalPage'
 import { SettingsTabs } from '../screens/settings/SettingsTabs'
+import { Header } from '../shell/Header'
 import { PersonMenu } from '../shell/PersonChip'
 import { PLACES, type TourPlace } from './places'
 import { stepsFor, STEPS } from './steps'
@@ -108,8 +109,10 @@ describe('the step table', () => {
     'rail-workflows': () => [page('/'), /<a [^>]*data-tour="rail-workflows"[^>]*href="\/workflows"/],
     'rail-settings': () => [page('/'), /<a [^>]*data-tour="rail-settings"[^>]*href="\/settings"/],
     teams: () => [page('/'), /<button [^>]*data-tour="teams"/],
+    help: () => [page('/'), /<button [^>]*data-tour="help"[^>]*>[\s\S]*?Help and tour<\/span><\/button>/],
+    menu: () => [draw(<Header drawer canCollapse={false} collapsed={false} onCollapse={() => undefined} onMenu={() => undefined} />, '/'), /<button [^>]*aria-label="Open the menu"[^>]*data-tour="menu"/],
     'person-menu': () => [page('/'), /<button [^>]*aria-haspopup="menu"[^>]*data-tour="person-menu"|<button [^>]*data-tour="person-menu"[^>]*aria-haspopup="menu"/],
-    'what-it-can-do': () => [renderToStaticMarkup(<PersonMenu id="m" person={CAROL} people={null} failed={false} onActAs={() => undefined} onWhatItCanDo={() => undefined} onTour={null} onSignOut={null} />), /<button [^>]*data-tour="what-it-can-do"[^>]*>What it can do/],
+    'what-it-can-do': () => [renderToStaticMarkup(<PersonMenu id="m" person={CAROL} people={null} failed={false} onActAs={() => undefined} onWhatItCanDo={() => undefined} onSignOut={null} />), /<button [^>]*data-tour="what-it-can-do"[^>]*>What it can do/],
     workflows: () => [page('/workflows'), /data-tour="workflows"/],
     'workflow-row': () => [page('/workflows'), /<li [^>]*data-tour="workflow-row"[^>]*><a /],
     'workflow-history': () => [page(`/workflows/${WORKFLOW.use_case_id}`), /<div[^>]*data-tour="workflow-history"[^>]*><button[^>]*data-tab="overview"/],
@@ -271,7 +274,7 @@ describe('the card', () => {
 
   it('ends by saying what was done and what was skipped, and how to open it again', () => {
     const passed = Object.fromEntries(steps.map((step) => [step.id, 'done'] as const))
-    expect(shown(card({ progress: { open: true, passed } }))).toBe('Help and tour That’s the tour You did all 5 steps. To open it again, press your round initial, then Help and tour. Leave the tour Start again')
+    expect(shown(card({ progress: { open: true, passed } }))).toBe('Help and tour That’s the tour You did all 5 steps. To open it again, press Help and tour, at the foot of the menu. Leave the tour Start again')
     expect(text(card({ progress: { open: true, passed: { ...passed, describe: 'skipped' } } }))).toContain('You did 4 steps and skipped 1.')
   })
 })

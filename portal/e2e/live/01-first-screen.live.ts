@@ -220,7 +220,7 @@ test('Tab reaches every rail control with a visible focus ring, and the skip lin
   const walk = await walkTabs(page)
   const labels = walk.stops.map((stop) => stop.label)
   expect(labels[0], `the skip link is the first stop; stops: ${labels.join(', ')}`).toBe('Skip to main content')
-  for (const name of ['Home', 'Workflows', 'Activity', 'Approvals', 'Teams, practice copy', 'Settings', 'Alice']) {
+  for (const name of ['Home', 'Workflows', 'Activity', 'Approvals', 'Teams, practice copy', 'Settings', 'Help and tour', 'Alice']) {
     expect(labels.filter((label) => label.includes(name)).length, `Tab reaches ${name}; stops: ${labels.join(', ')}`).toBeGreaterThan(0)
   }
   expect(walk.unreached, 'controls Tab never reached').toEqual([])
@@ -289,7 +289,7 @@ test('at 390 px wide the page does not scroll sideways, and every rail item can 
     expect(widths.scroll, `${label}: no sideways scroll`).toBeLessThanOrEqual(widths.client)
   }
   await openMenu(page)
-  for (const control of [mainMenu(page).getByRole('button', { name: /^Teams, practice copy/ }), mainMenu(page).getByRole('link', { name: 'Settings', exact: true })]) {
+  for (const control of [mainMenu(page).getByRole('button', { name: /^Teams, practice copy/ }), mainMenu(page).getByRole('link', { name: 'Settings', exact: true }), mainMenu(page).getByRole('button', { name: 'Help and tour' })]) {
     const box = await control.boundingBox()
     expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= 390, 'the rail’s foot fits within 390 px').toBe(true)
   }

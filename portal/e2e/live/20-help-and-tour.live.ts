@@ -145,9 +145,17 @@ async function closeMenu(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: /menu$/ })).toBeHidden()
 }
 
+/** Help and tour, at the rail's foot above the person (ADR 0081). In a narrow window it is in the menu drawer. */
+const helpButton = (page: Page): Locator => page.getByRole('navigation', { name: 'Browse' }).getByRole('button', { name: 'Help and tour' })
+
+async function pressHelp(page: Page): Promise<void> {
+  const menu = page.getByRole('button', { name: 'Open the menu' })
+  if (!(await helpButton(page).isVisible()) && (await menu.isVisible())) await menu.click()
+  await helpButton(page).click()
+}
+
 async function openTour(page: Page): Promise<void> {
-  await (await personMenu(page)).click()
-  await page.getByRole('menuitem', { name: 'Help and tour' }).click()
+  await pressHelp(page)
   await expect(card(page)).toBeVisible()
 }
 
@@ -217,13 +225,11 @@ for (const { role, person, home, steps } of TOURS) {
   })
 }
 
-test('the tour works by keyboard alone, keeps its place, and gives focus back to the person menu', async ({ page }) => {
+test('the tour works by keyboard alone, keeps its place, and gives focus back to Help and tour', async ({ page }) => {
   await signIn(page, CAROL, { '/home': homeOf('alice') })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
-  await personMenuButton(page).focus()
-  await page.keyboard.press('Enter')
-  await page.getByRole('menuitem', { name: 'Help and tour' }).focus()
+  await helpButton(page).focus()
   await page.keyboard.press('Enter')
   await expect(card(page), 'focus goes to the card, so a screen reader reads it').toBeFocused()
   await expect(ring(page)).toBeVisible()
@@ -247,7 +253,7 @@ test('the tour works by keyboard alone, keeps its place, and gives focus back to
   await page.keyboard.press('Enter')
   await expect(card(page)).toHaveCount(0)
   await expect(ring(page)).toHaveCount(0)
-  await expect(personMenuButton(page)).toBeFocused()
+  await expect(helpButton(page)).toBeFocused()
 
   await openTour(page)
   await expect(card(page).getByRole('heading'), 'Help and tour goes on from there').toHaveText('Open a workflow')
@@ -465,7 +471,7 @@ for (const size of SIZES) {
   })
 }
 
-test('at 200% zoom Help and tour can be reached at the end of the longest person menu', async ({ page }) => {
+test('at 200% zoom Help and tour can be reached at the foot of the menu drawer, under its longest list', async ({ page }) => {
   await signIn(page, { ...BOB, roles: ['operator', 'approver', 'admin'], can_act_as: true }, { '/home': homeOf('bob') })
   await page.setViewportSize({ width: 640, height: 360 })
   await page.goto('/')
@@ -529,11 +535,10 @@ test('Help and tour says so when its code can’t be loaded', async ({ page }) =
   await signIn(page, CAROL, { '/home': homeOf('alice') })
   await page.route(/\/Tour-[^/]*\.js$/, (route) => route.abort())
   await page.goto('/')
-  await (await personMenu(page)).click()
-  await page.getByRole('menuitem', { name: 'Help and tour' }).click()
+  await pressHelp(page)
   await expect(page.getByRole('status').filter({ hasText: 'Help and tour didn’t load. Reload the page, then try again.' })).toBeAttached()
   await expect(card(page)).toHaveCount(0)
-  await expect(personMenuButton(page), 'focus is not lost').toBeFocused()
+  await expect(helpButton(page), 'focus is not lost').toBeFocused()
 })
 
 test('the Teams drawer itself says that its Approve and Decline are real, with no tour going', async ({ page }) => {
@@ -572,7 +577,7 @@ test('Escape leaves the tour, after whatever lies above the page has taken its o
   await openTour(page)
   await page.keyboard.press('Escape')
   await expect(card(page)).toHaveCount(0)
-  await expect(personMenuButton(page), 'focus was on the card').toBeFocused()
+  await expect(helpButton(page), 'focus was on the card, so it goes back to Help and tour').toBeFocused()
 })
 
 test('the ring is not drawn across an open menu, and comes back when the menu closes', async ({ page }) => {

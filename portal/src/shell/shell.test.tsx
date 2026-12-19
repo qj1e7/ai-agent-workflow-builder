@@ -357,19 +357,27 @@ describe('the pages', () => {
 })
 
 describe('the person', () => {
-  it('shows the signed-in person as “Name, Role” beside their initial, as the sketch does', () => {
+  it('shows the signed-in person beside their initial, their name over their roles, and names the button “Name, Role”', () => {
     const header = railOf(render())
-    expect(text(header)).toContain('A Alice, Operator and Approver')
+    expect(header).toMatch(/aria-label="Alice, Operator and Approver"/)
+    expect(text(header)).toContain('A Alice , Operator and Approver')
     expect(header).toMatch(/aria-hidden="true"[^>]*>A<\/span>/)
   })
 
   it('adds n8n access for someone who has it, as the sketch’s “Alice, Operator, n8n access”', () => {
-    expect(text(railOf(render({ me: { id: 'alice', display: 'Alice', roles: ['operator'], n8n_access: true } })))).toContain('Alice, Operator, n8n access')
+    expect(railOf(render({ me: { id: 'alice', display: 'Alice', roles: ['operator'], n8n_access: true } }))).toContain('aria-label="Alice, Operator, n8n access"')
     expect(text(railOf(render()))).not.toContain('n8n access')
   })
 
+  it('has Help and tour at the rail’s foot, after Settings and above the person, for someone with a tour', () => {
+    expect(text(railOf(render()))).toMatch(/Settings Help and tour A Alice/)
+    const noTour = text(railOf(render({ me: { id: 'eve', display: 'Eve', roles: [] } })))
+    expect(noTour, 'someone with no role has no tour').toMatch(/Settings E Eve/)
+    expect(noTour).not.toContain('Help and tour')
+  })
+
   it('shows Bob as an Approver', () => {
-    expect(text(railOf(render({ me: BOB })))).toContain('Bob, Approver')
+    expect(railOf(render({ me: BOB }))).toContain('aria-label="Bob, Approver"')
     expect(text(railOf(render({ me: BOB })))).not.toContain('Operator')
   })
 
@@ -509,7 +517,11 @@ describe('the header', () => {
     expect(headerOf(render({ path: '/workflows/uc_1' }))).toMatch(/<a\b[^>]*href="\/workflows"[^>]*>[\s\S]*Workflows<\/a>/)
     expect(headerOf(render({ path: '/runs/run_1' }))).toMatch(/<a\b[^>]*href="\/activity"[^>]*>[\s\S]*Activity<\/a>/)
     expect(headerOf(render({ path: '/approvals/apr_1' }))).toMatch(/<a\b[^>]*href="\/approvals"[^>]*>[\s\S]*Approvals<\/a>/)
-    expect(text(headerOf(render({ path: '/runs/run_1' })))).toBe('Activity / Run')
+    expect(text(headerOf(render({ path: '/runs/run_1' })))).toBe('Activity Run')
+  })
+
+  it('draws a chevron, never read out, between the link up and the page, as Direction B does', () => {
+    expect(headerOf(render({ path: '/runs/run_1' }))).toMatch(/Activity<\/a><svg [^>]*aria-hidden="true"[\s\S]*?<\/svg><span [^>]*aria-current="page"[^>]*>Run<\/span>/)
   })
 
   it('leads a run opened from a workflow’s page up to Workflows, and marks Workflows current', () => {

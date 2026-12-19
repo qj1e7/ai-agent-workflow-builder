@@ -1,7 +1,8 @@
 import { forwardRef, type MouseEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { tourMark } from '../tour/mark'
 import { openedFrom } from '../ui/fromList'
-import { IconChevronLeft } from '../ui/icons'
+import { IconChevronRight } from '../ui/icons'
 import { Link } from '../ui/Link'
 import { CollapseIcon, MenuIcon } from './icons'
 import { PAGES, headerTitle, upFrom } from './routes'
@@ -16,9 +17,9 @@ interface HeaderProps {
 }
 
 /**
- * The slim header (ADR 0081): the page's name, and for a page under Workflows, Activity or Approvals a link one level up. A page
- * opened from its list goes back in the history, so the list is as it was left. The header also holds the buttons that fold the
- * rail in a wide window and open it in a narrow one.
+ * The slim header (ADR 0081): the page's name, and for a page under Workflows, Activity or Approvals a link one level up, as
+ * Direction B draws it: "Workflows > Weekly release check". A page opened from its list goes back in the history, so the list is
+ * as it was left. The header also holds the buttons that fold the rail in a wide window and open it in a narrow one.
  */
 export const Header = forwardRef<HTMLButtonElement, HeaderProps>(function Header({ drawer, canCollapse, collapsed, onCollapse, onMenu }, menuButton) {
   const location = useLocation()
@@ -36,7 +37,7 @@ export const Header = forwardRef<HTMLButtonElement, HeaderProps>(function Header
   return (
     <header className={styles['header']}>
       {drawer ? (
-        <button ref={menuButton} type="button" className={styles['icon']} aria-label="Open the menu" aria-haspopup="dialog" data-tour-clear="" onClick={onMenu}>
+        <button ref={menuButton} type="button" className={styles['icon']} aria-label="Open the menu" aria-haspopup="dialog" data-tour-clear="" onClick={onMenu} {...tourMark('menu')}>
           <MenuIcon size={20} />
         </button>
       ) : null}
@@ -45,16 +46,14 @@ export const Header = forwardRef<HTMLButtonElement, HeaderProps>(function Header
           <CollapseIcon size={20} />
         </button>
       ) : null}
+      {canCollapse ? <span className={styles['divider']} aria-hidden="true" /> : null}
       <nav className={styles['crumb']} aria-label="Where you are">
         {up ? (
           <>
             <Link to={PAGES[up].path} className={styles['up']} onClick={goUp}>
-              <IconChevronLeft size={16} />
               {PAGES[up].railLabel}
             </Link>
-            <span className={styles['slash']} aria-hidden="true">
-              /
-            </span>
+            <IconChevronRight size={14} className={styles['sep']} />
           </>
         ) : null}
         <span className={styles['title']} aria-current="page">

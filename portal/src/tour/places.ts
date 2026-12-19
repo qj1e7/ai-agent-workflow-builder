@@ -16,6 +16,8 @@ export const PLACES = {
   'rail-workflows': marked('rail-workflows'),
   'rail-settings': marked('rail-settings'),
   teams: marked('teams'),
+  help: marked('help'),
+  menu: marked('menu'),
   'person-menu': marked('person-menu'),
   'what-it-can-do': marked('what-it-can-do'),
   workflows: marked('workflows'),

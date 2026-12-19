@@ -65,6 +65,26 @@ export const ApprovalsIcon = drawn(
 /** The header's menu button, which opens the rail in a narrow window. */
 export const MenuIcon = drawn('MenuIcon', <path d="M4 7h16M4 12h16M4 17h16" />)
 
+/** Help and tour at the rail's foot: a question mark in a ring, as in Direction B. */
+export const HelpIcon = drawn(
+  'HelpIcon',
+  <>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M9.6 9.6a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2.2-2.4 3.6" />
+    <path d="M12 17.2v.1" />
+  </>,
+)
+
+/** The product's mark at the top of the rail, as Direction B draws it: two blue shapes that read as a W. */
+export function BrandMark() {
+  return (
+    <svg viewBox="0 0 24 24" width={29} height={32} aria-hidden="true" focusable="false">
+      <path fill="var(--brand-mark)" d="M2 3h8l4 7-4 7zM10 18l5-9h8l-7 12h-4z" />
+      <path fill="var(--brand-mark-light)" d="m13 3 3 5h7l-3-5z" />
+    </svg>
+  )
+}
+
 /** The header's button that folds the rail to its icons. */
 export const CollapseIcon = drawn(
   'CollapseIcon',
