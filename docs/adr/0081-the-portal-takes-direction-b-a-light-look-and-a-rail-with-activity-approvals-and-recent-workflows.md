@@ -47,7 +47,7 @@ The team lead then made four choices, asked one at a time:
 
 6. **Settings has four tabs: Connections, People, Approval and Advanced.** The approval control, reminders and backup Approvers move from People to Approval. Old links still work. `?tab=approval` opens the new tab, and `?tab=people` still opens People.
 
-7. **The workspace splits in two.** The Planner's chat sits on the left and the draft on the right, with tabs for its steps, an overview, the safety check, and its checks. The draft keeps one button, Send for approval or Deploy to live, as ADR 0066, point 2, says. Checks run when that button is pressed. There is no separate test button. Below 860 px the two halves become a switch between Chat and Workflow.
+7. **The workspace splits in two.** The Planner's chat sits on the left and the draft on the right, with tabs for its steps, an overview, the safety check, and its checks. The draft keeps one button, Send for approval or Deploy to live, as ADR 0066, point 2, says. Checks run when that button is pressed. There is no separate test button. At 900 px and narrower, where the side panel already covers the page, the two halves become a switch between Chat and Workflow.
 
 8. **Everything else keeps its behaviour and changes its look.** The workflow, run, decision, watchlist and Jira pages, and Teams, keep what they do and what they say. Where the prototype and an accepted ADR disagree about what a screen does, the ADR wins.
 
