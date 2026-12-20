@@ -233,7 +233,9 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   useSweepOnFocus(viewer.operator, id)
 
   const recent = runsOf(runs.data ?? [], id)
-  const flow = flowOf(useCase, useFlowRun(newestLiveRun(recent), (useCase.blocks?.length ?? 0) > 0), now, (approvers) => whoCanApprove(useCase, people, viewer.id, approvers))
+  const flow = flowOf(useCase, useFlowRun(newestLiveRun(recent, useCase.version), (useCase.blocks?.length ?? 0) > 0), now, (approvers) => whoCanApprove(useCase, people, viewer.id, approvers))
+  // Steps colours only a run of this version. When only an older version ran, it says so and links to that run (F08).
+  const olderRun = newestLiveRun(recent, useCase.version) ? undefined : newestLiveRun(recent)
   const paused = isOff(useCase.state)
   const isDraft = useCase.state === 'draft'
   const controls = controlsOf(useCase, viewer)
@@ -492,6 +494,11 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       </div>
       <div className={styles['panel']} hidden={tab !== 'steps'} data-panel="steps">
         <FlowDiagram flow={flow} />
+        {olderRun ? (
+          <p className={styles['wentLive']}>
+            No live runs of version {String(useCase.version)} yet. <Link to={`/runs/${olderRun.run_id}`}>See the last run, of version {String(olderRun.use_case_version)}</Link>
+          </p>
+        ) : null}
       </div>
       <div className={styles['panel']} hidden={tab !== 'history'} data-panel="history" ref={versionsPanel}>
         {wentLive ? <p className={styles['wentLive']}>{wentLive}</p> : null}

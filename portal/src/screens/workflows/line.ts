@@ -13,6 +13,22 @@ const TAGS: Record<Exclude<Station['spot']['at'], 'step' | 'gate'>, string> = {
   done: '',
 }
 
+type PlanBlock = UseCaseView['plan'][number]
+
+/**
+ * What a write after Ask an Approver steps says. A step with a number asks only above it, so a write is not always approved: at the
+ * number or fewer the run goes on with nobody asked (ADR 0070, section 5). The highest number in use is the one a run must pass to be
+ * sure of an Approver, as the platform's pages say it. A step that asks every time adds nothing.
+ */
+export function writeAfterGates(gates: readonly (PlanBlock | undefined)[]): string {
+  const numbers = gates.map((gate) => gate?.asks_above).filter((above): above is number => typeof above === 'number')
+  if (numbers.length === 0) return 'Writes after approval'
+  const above = Math.max(...numbers)
+  const records = `${String(above)} ${above === 1 ? 'record' : 'records'}`
+  const alike = new Set(gates.map((gate) => gate?.asks_above ?? null)).size === 1
+  return `Writes after approval above ${records}. At ${String(above)} or fewer, ${alike ? 'nobody is asked' : 'a run may go on with nobody asked'}`
+}
+
 /** Who can approve at an Ask an Approver step that asks this many Approvers, in a few words. */
 export type GateTag = (approvers: number) => string
 
@@ -29,7 +45,10 @@ export function templateLine(useCase: Pick<UseCaseView, 'schedule' | 'plan' | 'b
   const stations = stationsOf(model, plan, trigger)
   const tagOf = (station: Station, index: number): string => {
     if (station.spot.at === 'step') return said.get(station.key) ?? ''
-    if (station.spot.at === 'write' && stations.slice(0, index).some((before) => before.spot.at === 'gate')) return 'Writes after approval'
+    if (station.spot.at === 'write') {
+      const gates = stations.slice(0, index).filter((before) => before.spot.at === 'gate')
+      if (gates.length > 0) return writeAfterGates(gates.map((gate) => useCase.plan.find((block) => block.key === gate.key) ?? useCase.plan.find((block) => block.kind === 'approval')))
+    }
     if (station.spot.at === 'gate') {
       const ask = useCase.plan.find((block) => block.key === station.key) ?? useCase.plan.find((block) => block.kind === 'approval')
       const who = gateTag(ask?.approvers ?? 1)

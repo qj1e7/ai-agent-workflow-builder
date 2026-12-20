@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import askAbove from '../../../../contracts/fixtures/builder/use-case.ask-above.json'
 import agentUseCase from '../../../../contracts/fixtures/builder/use-case.json'
 import type { UseCaseView } from '../../api/types'
 import { overviewFacts } from './Overview'
@@ -18,6 +19,21 @@ describe('the Overview', () => {
   it('says two Approvers, and a number a step asks above', () => {
     const plan = USE_CASE.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 2, asks_above: 20 } : block))
     expect(Object.fromEntries(overviewFacts({ ...USE_CASE, plan }))['During a run']).toBe('Two Approvers, one after the other, above 20 records')
+  })
+
+  it('F06: never lists a step the checker can’t describe as a read, and names it under Effects unknown', () => {
+    const facts = Object.fromEntries(overviewFacts(askAbove as UseCaseView))
+    expect(facts['Reads']).toBeUndefined()
+    expect(facts['Effects unknown']).toBe('Find old incidents, Resolve incidents. The safety checker can’t say what these steps change. See Steps.')
+  })
+
+  it('F06: lists a step as a read only when the checker tags it Reads, and keeps any other step visible', () => {
+    const plan = (askAbove as UseCaseView).plan.map((block) =>
+      block.key === 'step_1' ? { ...block, description: 'Reads PagerDuty' } : block.key === 'step_3' ? { ...block, description: 'Posts in Slack' } : block,
+    )
+    const facts = Object.fromEntries(overviewFacts({ ...(askAbove as UseCaseView), plan }))
+    expect(facts).toMatchObject({ Reads: 'Find old incidents', 'Other steps': 'Resolve incidents (Posts in Slack)' })
+    expect(facts['Effects unknown']).toBeUndefined()
   })
 
   it('leaves out the rows a plan has no steps for', () => {

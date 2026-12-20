@@ -461,6 +461,13 @@ describe('the runs of a workflow', () => {
   it('keep only that workflow’s runs, newest first', () => {
     expect(newestLiveRun([run(runs[0], { test: true, run_id: 'run_t' }), run(runs[0], { test: false, run_id: 'run_l' })])?.run_id).toBe('run_l')
     expect(newestLiveRun([run(runs[0], { test: true })])).toBeUndefined()
+  })
+
+  it('F08: draw only a run of the version the page shows, never an older version’s run under the same step names', () => {
+    const older = run(runs[0], { test: false, run_id: 'run_v1', use_case_version: 1 })
+    expect(newestLiveRun([older], 2)).toBeUndefined()
+    expect(newestLiveRun([older], 1)?.run_id).toBe('run_v1')
+    expect(newestLiveRun([run(runs[0], { test: false, run_id: 'run_v2', use_case_version: 2 }), older], 2)?.run_id).toBe('run_v2')
     expect(runsOf(runs, 'uc_01JB7').map((r) => r.run_id)).toEqual(['run_01JBA', 'run_01JB9', 'run_01JB8'])
   })
 })

@@ -48,7 +48,9 @@ import {
   sureDiscard,
   SURE_STOP_EDITING,
   YES_DISCARD,
+  changesWords,
 } from './drafted'
+import { checkOf } from './send'
 import { ChecksBeforeDeploy } from './ChecksBeforeDeploy'
 import { DraftedSettings, unfixedOf, unsavedOf, useAskEdits, type AskEdits } from './DraftedSettings'
 import { FIX_THE_NUMBER } from './askNumber'
@@ -362,7 +364,11 @@ function RiskNotes({ view }: { view: DraftedWorkflowView }) {
   const notes = report ? riskNotes(report.flags) : []
   const warning = report ? notConnectedWords(report.touches) : null
   // Its deploy line says what makes it high risk, so it never reads that nothing looks risky (ADR 0070).
-  if (view.risky === 0) return report && highRiskWords(view.needs) === null ? <p className={styles['said']}>{riskyWords(0)}</p> : null
+  // No risk notes says only that: what it can still change, and what practice showed, sit beside it, so it never reads as a passed test (F34).
+  if (view.risky === 0)
+    return report && highRiskWords(view.needs) === null ? (
+      <p className={styles['said']}>{[riskyWords(0), changesWords(report.touches), checkOf(view.simulation)?.line].filter(Boolean).join(' ')}</p>
+    ) : null
   if (notes.length === 0 && warning === null) return <p className={styles['said']}>{riskyWords(view.risky)}</p>
   return (
     <CardFold summary={`${riskyWords(view.risky)} ${view.risky === 1 ? 'See it' : 'See them'}`}>

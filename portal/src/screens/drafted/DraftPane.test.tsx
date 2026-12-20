@@ -110,7 +110,7 @@ describe('the draft pane', () => {
 
   it('puts the risk notes and the approval steps under Safety check', () => {
     const html = tab(draw(READY), 'safety')
-    expect(text(html)).toMatch(/risky|Nothing looks risky|look risky/i)
+    expect(text(html)).toMatch(/No extra risk notes|looks? risky/i)
     expect(html).toContain('aria-label="Approval steps"')
     expect(tab(draw(READY), 'overview')).not.toContain('aria-label="Approval steps"')
   })
