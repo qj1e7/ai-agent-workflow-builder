@@ -1026,14 +1026,17 @@ class Watchlist:
         if seen is None:
             return NoSuchSoftware(software_id)
         # Deploy to live again reads the list and records its press under the workflow's lock
-        # (ADR 0082), so the last software never leaves between that read and the test run.
+        # (ADR 0082), so the last software never leaves between that read and the test run. A
+        # deploy that gave up goes on only at a new press, which an empty list refuses, so it
+        # doesn't hold the list, as it doesn't hold that press.
         async with self._db.holding("builder", seen.use_case_id) as uow:
             record = await _current(uow.conn, lock=True)
             listed = None if record is None else _listed_in(record, software_id)
             if record is None or listed is None:
                 return NoSuchSoftware(software_id)
             kept = tuple(s for s in record.software if s.id != software_id)
-            if not kept and await going_on(uow.conn, record.use_case_id) is not None:
+            going = None if kept else await going_on(uow.conn, record.use_case_id)
+            if going is not None and (going.state == "waiting" or not going.gave_up):
                 log.info(
                     "%s may not remove %s, the last software, while a deploy is on its way",
                     principal.user_id,

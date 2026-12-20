@@ -448,6 +448,32 @@ async def test_the_last_software_stays_while_a_deploy_to_live_again_is_on_its_wa
     assert removed.status_code == 200, "once the deploy has ended, it may go"
 
 
+async def test_a_deploy_that_gave_up_never_holds_the_last_software(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """A deploy that gave up after its yes, as when n8n kept failing at the move, goes on only at
+    a new press, and nothing ends it by itself, so it must not hold the list forever. The new
+    press is refused while the list is empty, so the yes still never meets an empty list."""
+    v, held = moving
+    use_case_id, _ = await off_for_jira(v, held)
+    await as_the_watchlist(v, use_case_id, LANGGRAPH)
+    await v.own.planner.control.always_ask(BOB)
+    assert (await again(v, use_case_id, user="carol", method="POST")).status_code == 200
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET state = 'approved', approved_by = 'bob', gave_up_at = now()"
+            " WHERE use_case_id = %s AND state = 'waiting'",
+            (use_case_id,),
+        )
+    going = await v.own.planner.deploys.going(use_case_id)
+    assert going is not None and going.gave_up
+
+    removed = await v.call("alice", "DELETE", f"/api/v1/watchlist/software/{LANGGRAPH}")
+    assert removed.status_code == 200, removed.text
+    pressed = await again(v, use_case_id, user="carol", method="POST")
+    assert (pressed.status_code, pressed.json()["detail"]) == (409, NOTHING_WATCHED)
+
+
 LANGGRAPH = "sw_langgraph"
 
 
