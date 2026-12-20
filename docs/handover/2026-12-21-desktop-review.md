@@ -1193,3 +1193,46 @@ wab-agent-runtime-1 logged “TaskRead: the model call failed: OpenAITimeoutErro
 ### Limits
 
 No live approval, workflow deployment, Jira create or edit, Confluence write, deletion, commit, push, role, integration setting or credential change. The live actions listed in this report left labelled review records and ordinary activity, health and trace history. I did not run cleanup scripts, send invitations or exercise account removal. External sign-in, direct visual confirmation in Teams, real approval decisions, scheduled firing, rollback, remote issue contents, assistive technology, other browsers and load tests remain unverified.
+
+## Outcomes
+
+Recorded on 21 December 2026. Each pull request is open and waits for a human to merge it. Every fix has a regression test that failed before the change. The pull request's Verification section lists the commands and results.
+
+| ID | Outcome | Pull request |
+|---|---|---|
+| F01 | Fixed. An approval link reads only the request it names. An older request shows a link to the newer one and no buttons. | [635](https://github.com/qj1e7/ai-agent-workflow-builder/pull/635) |
+| F02 | Fixed. The approval-off warning comes from `/me`. The Approval tab shows Loading or Try again until capabilities are known. | 635 |
+| F03 | Fixed. Replies and failures carry their chat ID. A reply to an abandoned chat is dropped. | [637](https://github.com/qj1e7/ai-agent-workflow-builder/pull/637) |
+| F04 | Fixed. New chat waits for every draft save. A failed save keeps the card and says so. | 637 |
+| F05 | Fixed. New workflow ends the change target before a new chat starts. | 637 |
+| F06 | Fixed. Reads lists only proven reads. Other steps show under Effects unknown. The row points to Steps but does not link each step. | [638](https://github.com/qj1e7/ai-agent-workflow-builder/pull/638) |
+| F07 | Fixed. The write states its approval threshold. Tested at 20, 21 and an unknown count. | 638 |
+| F08 | Fixed. Steps draws only runs of the version shown, or says no live runs of that version yet. | 638 |
+| F09 | Fixed. An unsettled practice check stops Send with Try again or Send anyway. Server checks are unchanged. | 638 |
+| F10 | Fixed. Propose a change stops on an unfilled `{{ }}` expression and names the setting. | [636](https://github.com/qj1e7/ai-agent-workflow-builder/pull/636) |
+| F11 | Fixed. The schedule action reads Change schedule. A step fix without a sandbox copy offers Report to support with the failed field. | 636 |
+| F12 | Fixed. A typed key clears when the provider or address changes. An answer for the old destination is ignored. | [634](https://github.com/qj1e7/ai-agent-workflow-builder/pull/634) |
+| F13 | Fixed. The button reads Test and save. The API keeps an untestable key only after an explicit Save anyway. | 634 |
+| F14 | Fixed. Removing an Operator with n8n access names both effects first. The reversal reads Restore Operator role only. | 634 |
+| F15 | Fixed. Approvals was already fixed by PR 631, and Try again was added. Home says gone only on a 404. Workflows says when a list is missing or stale. | 635, [633](https://github.com/qj1e7/ai-agent-workflow-builder/pull/633) |
+| F16 | Fixed. `/me` says whether the practice Jira is served. The rail hides it when it is off, and a stale link explains and returns to Workflows. | [639](https://github.com/qj1e7/ai-agent-workflow-builder/pull/639) |
+| F17 | Fixed. Cancel and Keep the key are disabled while a write is in flight. | 634 |
+| F18 | Fixed. The button reads Save and notify Teams and names the channel, fallback included. A request can be marked as practice. | 639 |
+| F19 | Fixed. A failed approval read shows an error with Try again. | 635 |
+| F20 | Fixed. The rail says Practice Teams. The drawer says where live notices go, and a failed read shows Try again. | 639 |
+| F21 | Fixed. The label comes only from the health check, with its time, or says the check is unavailable. | 634 |
+| F22 | Fixed. The full paste stays, the overflow is counted and Send waits until it fits. | 637 |
+| F23 | Fixed in part, by intent. Examples still send at once, as chosen on 20 Dec. Typed text now survives, and the dialog and tour say what sends. | 637 |
+| F24 | Fixed. Search and filter live in the address. Back restores focus to the opened row. | 633 |
+| F25 | Fixed. PR 631 scoped and slowed polling. `GET /runs` now pages, and Activity loads 50 at a time and says which runs its counts cover. | 636 |
+| F26 | Fixed. Needs you returns to All when the filters hide. | 633 |
+| F27 | Fixed. The email is checked before sending, with an example under the field. | 634 |
+| F28 | Fixed. README and the Planner description are updated. What it can do sits beside Examples. | 639 |
+| F29 | Fixed. `interest-cohort` is gone from the Permissions-Policy. | 639 |
+| F30 | Fixed in the Portal and metrics. A failed answer offers Try again, Change it first and a draft path. `wab_planner_offline_answers_total` counts offline replies. The model timeout is a separate investigation. | 637 |
+| F31 | Fixed. A closed request offers no second Mark done, and a repeat closure keeps the first date. | 639 |
+| F32 | Fixed. Workflows has a Team requests list for responders. | 639 |
+| F33 | Fixed. The address keeps the draft ID while its card is the newest in the chat. | 633 |
+| F34 | Fixed. The safety line reads No extra risk notes, then what the version can change and what practice showed. | 638 |
+
+Still unverified: the journeys in a desktop browser, and the full nginx render test, which needs the pinned image.
