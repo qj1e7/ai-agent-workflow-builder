@@ -8,7 +8,7 @@ import meApprovalOff from '../../../contracts/fixtures/settings/me.approval_off.
 import { createActAs, withActAs, type ActAsStorage } from '../api/actAs'
 import { ApiProvider } from '../api/context'
 import { authorizedFetch, createDevSession } from '../api/session'
-import type { Me } from '../api/types'
+import type { DevUser, Me } from '../api/types'
 import { setTeamZone } from '../screens/workflows/times'
 import { ApprovalColumn } from './ApprovalBanner'
 import { chipLines, chipName, listedRoles, PersonMenu } from './PersonChip'
@@ -197,6 +197,32 @@ describe('the person menu', () => {
     expect(text(html)).toContain('Act as Back to me')
     expect(html).not.toContain('Bob')
     expect(html.match(/role="menuitem"/g)).toHaveLength(2)
+  })
+
+  it('on a local sign-in, ends with Switch to: every other demo user with their roles, and not the person themself', () => {
+    const users: DevUser[] = [
+      { id: 'alice', display: 'Alice', roles: ['operator', 'admin'] },
+      { id: 'bob', display: 'Bob', roles: ['approver', 'admin'] },
+      { id: 'carol', display: 'Carol', roles: ['operator'] },
+    ]
+    const html = renderToStaticMarkup(<PersonMenu id="m" person={ALICE} people={[ALICE_ROW, BOB, CAROL]} failed={false} onActAs={() => undefined} onWhatItCanDo={null} onSignOut={null} switchTo={users} onSwitch={() => undefined} />)
+    expect(text(html)).toMatch(/Act as Bob, Approver Carol, Operator Switch to Bob, Approver and Admin Carol, Operator$/)
+    expect(html).toContain('aria-label="Switch to Carol, Operator"')
+    expect(html).not.toContain('Sign out')
+  })
+
+  it('while acting as Carol on a local sign-in, still lists Carol under Switch to, since only signing in as her makes you her', () => {
+    const users: DevUser[] = [
+      { id: 'alice', display: 'Alice', roles: ['operator', 'admin'] },
+      { id: 'carol', display: 'Carol', roles: ['operator'] },
+    ]
+    const html = renderToStaticMarkup(<PersonMenu id="m" person={ACTING} people={null} failed={false} onActAs={() => undefined} onWhatItCanDo={null} onSignOut={null} switchTo={users} onSwitch={() => undefined} />)
+    expect(text(html)).toContain('Back to me Switch to Carol, Operator')
+    expect(html).not.toContain('Switch to Alice')
+  })
+
+  it('has no Switch to with real sign-in, which has Sign out', () => {
+    expect(menu(ALICE)).not.toContain('Switch to')
   })
 
   it('leaves out what is not built: My notifications', () => {

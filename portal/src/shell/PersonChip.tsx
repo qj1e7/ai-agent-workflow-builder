@@ -2,10 +2,11 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { useNavigate } from 'react-router'
 import { useActAs, useSession } from '../api/context'
 import { isOperator } from '../api/me'
+import { useDevUsers } from '../api/queries'
 import { rolesLabel } from '../api/labels'
 import { usePeopleList } from '../api/settingsQueries'
-import type { Me, PersonOut, Role } from '../api/types'
-import type { OidcSession } from '../api/session'
+import type { DevUser, Me, PersonOut, Role } from '../api/types'
+import type { DevSession, OidcSession } from '../api/session'
 import { WHAT_IT_CAN_DO_PATH } from '../screens/agents/agents'
 import { focusAfter } from '../ui/ActionMenu'
 import { tourMark } from '../tour/mark'
@@ -62,6 +63,9 @@ export function listedRoles(person: Pick<PersonOut, 'operator' | 'approver' | 'a
   return rolesLabel(roles) || 'No role'
 }
 
+/** The heading of a local sign-in's list of demo users, and the start of each one's name for a screen reader. */
+export const SWITCH_TO = 'Switch to'
+
 // Safari does not focus a button on click, so a press on "Sign out" blurs with no related target. Only a move to a real element elsewhere counts as leaving.
 export function focusMovedOutside(root: Pick<Node, 'contains'> | null, next: EventTarget | null): boolean {
   return next !== null && !root?.contains(next as Node)
@@ -69,7 +73,7 @@ export function focusMovedOutside(root: Pick<Node, 'contains'> | null, next: Eve
 
 export function PersonChip({ person }: { person: Me }) {
   const session = useSession()
-  return <SignOutChip person={person} session={session.kind === 'oidc' ? session : null} />
+  return <SignOutChip person={person} session={session.kind === 'oidc' ? session : null} dev={session.kind === 'dev' ? session : null} />
 }
 
 interface PanelProps {
@@ -82,14 +86,22 @@ interface PanelProps {
   /** What it can do, for an Operator only. */
   readonly onWhatItCanDo: (() => void) | null
   readonly onSignOut: (() => void) | null
+  /** Local sign-in only: the demo users to switch to, once read. Real sign-in has Sign out instead. */
+  readonly switchTo?: readonly DevUser[] | null
+  readonly onSwitch?: ((id: string) => void) | null
 }
 
 /**
  * The person menu: who you are, What it can do for an Operator, Act as for an Admin, then Sign out. Help and tour is at the rail's
- * foot (ADR 0081). My notifications joins when it is built.
+ * foot (ADR 0081). My notifications joins when it is built. A local sign-in has no Sign out, so it ends with Switch to: the other
+ * demo users, each signed in as themselves. Act as can't stand in for that, since some things only the person themselves may do,
+ * such as setting their own n8n password (ADR 0069, section 5).
  */
-export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo, onSignOut }: PanelProps) {
+export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo, onSignOut, switchTo = null, onSwitch }: PanelProps) {
   const groupLabel = `${id}-act-as`
+  const switchLabel = `${id}-switch-to`
+  const me = person.real_person?.id ?? person.id
+  const switchable = (switchTo ?? []).filter((one) => one.id !== me)
   const acting = person.real_person != null
   const others = (people ?? []).filter((one) => one.id !== person.id)
   return (
@@ -133,6 +145,23 @@ export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo,
           </div>
         </>
       ) : null}
+      {onSwitch && switchable.length > 0 ? (
+        <>
+          <span className={styles['sep']} role="separator" />
+          <div role="group" aria-labelledby={switchLabel} data-switch-to>
+            <p className={styles['section']} id={switchLabel}>
+              {SWITCH_TO}
+            </p>
+            {switchable.map((one) => (
+              <button key={one.id} type="button" role="menuitem" aria-label={`${SWITCH_TO} ${one.display}, ${rolesLabel(one.roles) || 'No role'}`} className={styles['item']} onClick={() => onSwitch(one.id)}>
+                <span className={styles['itemName']}>{one.display}</span>
+                <span className="visually-hidden">, </span>
+                <span className={styles['small']}>{rolesLabel(one.roles) || 'No role'}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
       {onSignOut ? (
         <>
           <span className={styles['sep']} role="separator" />
@@ -150,8 +179,8 @@ export function PersonMenu({ id, person, people, failed, onActAs, onWhatItCanDo,
   )
 }
 
-/** The person at the rail's foot, as a button that opens a menu. Real sign-in adds Sign out. An Admin on a test environment adds Act as. */
-function SignOutChip({ person, session }: { person: Me; session: OidcSession | null }) {
+/** The person at the rail's foot, as a button that opens a menu. Real sign-in adds Sign out, and a local one Switch to. An Admin on a test environment adds Act as. */
+function SignOutChip({ person, session, dev }: { person: Me; session: OidcSession | null; dev: DevSession | null }) {
   const [open, setOpen] = useState(false)
   const [failed, setFailed] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -162,6 +191,7 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
   const canActAs = person.can_act_as === true
   // Only an Admin's menu reads the People list, and only while the menu is open.
   const people = usePeopleList({ staleTime: 30_000, enabled: open && canActAs && person.real_person == null })
+  const demoUsers = useDevUsers(open && dev !== null)
 
   // The People list goes above Sign out, so until it is read the first entry isn't there yet.
   const firstToCome = canActAs && person.real_person == null && !isOperator(person) && people.isPending
@@ -223,6 +253,15 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
     void navigate(WHAT_IT_CAN_DO_PATH)
   }
 
+  /** Signs in locally as another demo user: any Act as ends first, since it was the last person's, and the page goes Home. */
+  function switchTo(id: string) {
+    setOpen(false)
+    button.current?.focus()
+    act.choose(null)
+    dev?.choose(id)
+    void navigate('/')
+  }
+
   function chooseActAs(id: string | null) {
     setOpen(false)
     button.current?.focus()
@@ -263,7 +302,7 @@ function SignOutChip({ person, session }: { person: Me; session: OidcSession | n
         </span>
         <IconChevronDown size={17} className={styles['chevron']} />
       </button>
-      {open ? <PersonMenu id={panelId} person={person} people={people.data ?? null} failed={failed} onActAs={chooseActAs} onWhatItCanDo={isOperator(person) ? openWhatItCanDo : null} onSignOut={session ? signOut : null} /> : null}
+      {open ? <PersonMenu id={panelId} person={person} people={people.data ?? null} failed={failed} onActAs={chooseActAs} onWhatItCanDo={isOperator(person) ? openWhatItCanDo : null} onSignOut={session ? signOut : null} switchTo={demoUsers.data ?? null} onSwitch={dev ? switchTo : null} /> : null}
     </div>
   )
 }
