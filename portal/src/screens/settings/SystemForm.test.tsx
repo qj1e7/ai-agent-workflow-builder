@@ -13,7 +13,7 @@ import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { MoveOut, SystemFormOut, SystemId } from '../../api/types'
 import { type FormPhase, SystemForm, SystemFormView } from './SystemForm'
-import { initialValues, startOf, TEST_SAVES_WORDS, type FieldValues } from './systems'
+import { initialValues, startOf, TEST_SAVES_WORDS, UNTESTED_ASK_WORDS, type FieldValues } from './systems'
 
 const ZEN = zendesk as SystemFormOut
 const WAYS = confluence as SystemFormOut
@@ -234,8 +234,14 @@ describe('the system form, step 2', () => {
     expect(text(draw(ZEN))).not.toContain('Nothing changes until the test passes')
   })
 
-  it('says before the click that Test and save keeps a key n8n has no test for, as Not tested (F13)', () => {
+  it('says before the click that Test and save asks first about a key n8n has no test for (F13)', () => {
     expect(text(draw(ZEN, { values: FILLED }))).toContain(TEST_SAVES_WORDS)
+  })
+
+  it('asks before keeping a key nothing could test, with Save anyway last (F13)', () => {
+    const html = draw(ZEN, { values: FILLED, phase: 'untested' })
+    expect(text(html)).toContain(UNTESTED_ASK_WORDS)
+    expect(buttonsIn(html)).toEqual(['Cancel', 'Save anyway'])
   })
 })
 

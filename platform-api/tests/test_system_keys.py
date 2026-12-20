@@ -43,6 +43,7 @@ from platform_api.orchestration.system_github import SystemGitHub
 from platform_api.orchestration.system_keys import (
     NOT_FOUND,
     OWN_ADDRESS,
+    UNTESTED,
     WRITER_TOKEN,
     ApprovedChanges,
     SystemKeys,
@@ -674,11 +675,24 @@ async def test_sign_in_systems_need_setup_and_draw_no_form(sk: Lab):
     assert [o["system"] for o in listed["offered"]] == list(CATALOGUE), "in the sketch's order"
 
 
-async def test_a_system_whose_test_n8n_lost_is_kept_and_never_said_to_work(sk: Lab):
-    """An upgrade of n8n can drop a test the platform counts on."""
+async def test_a_system_whose_test_n8n_lost_is_kept_only_when_asked_and_never_said_to_work(
+    sk: Lab,
+):
+    """An upgrade of n8n can drop a test the platform counts on. Such a key is kept only once the
+    Admin says so, as testing a key also saves it (F13)."""
     sk.n8n.test_answer = lambda _: ("Error", "No testing function found for this credential.")
 
-    added = await sk.put("zendesk", ZENDESK)
+    asked = await sk.put("zendesk", ZENDESK)
+
+    assert (asked.status_code, asked.json()["detail"]) == (409, UNTESTED)
+    assert await sk.row("zendesk") is None
+
+    added = await sk.call(
+        "alice",
+        "PUT",
+        "/api/v1/settings/systems/zendesk",
+        {"fields": ZENDESK, "keep_untested": True},
+    )
 
     assert added.status_code == 200, added.text
     assert added.json()["test"] == "not_available"

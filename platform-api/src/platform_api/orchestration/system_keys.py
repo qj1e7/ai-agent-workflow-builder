@@ -191,6 +191,19 @@ class SystemsNow:
     certificate_warnings: tuple[str, ...] = ()
 
 
+UNTESTED = (
+    "This system can’t be tested, so the key is not saved yet. Save the key anyway? "
+    "It shows as Not tested."
+)
+
+
+@dataclass(frozen=True)
+class Untested:
+    """Nothing could test the key, and nobody said to keep it untested, so nothing changed (F13)."""
+
+    words: str = UNTESTED
+
+
 @dataclass(frozen=True)
 class Saved:
     row: SystemRow
@@ -225,7 +238,16 @@ class CantKeep:
 
 
 type Saving = (
-    Saved | AsksFirst | Refused | NotPassed | TryLater | NotAnAdmin | CantRead | CantKeep | None
+    Saved
+    | AsksFirst
+    | Untested
+    | Refused
+    | NotPassed
+    | TryLater
+    | NotAnAdmin
+    | CantRead
+    | CantKeep
+    | None
 )
 
 
@@ -419,12 +441,14 @@ class SystemKeys:
         given: Mapping[str, object],
         person: Principal,
         yes: str | None = None,
+        keep_untested: bool = False,
     ) -> Saving:
-        """The key a person filled in becomes the system's, once its test passes. A person
+        """The key a person filled in becomes the system's, once its test passes, or, when
+        nothing can test it, once `keep_untested` says to keep it as Not tested. A person
         who is no Operator now, by the People list, is refused (ADR 0029). Each try that changes
         nothing is logged with who made it. One that would pause live workflows asks first, with
         nothing changed, and `yes` is the answer to that question."""
-        saving = await self._save(system_id, given, person, yes)
+        saving = await self._save(system_id, given, person, yes, keep_untested)
         match saving:
             case Saved() | AsksFirst() | None:
                 pass
@@ -503,7 +527,12 @@ class SystemKeys:
         )
 
     async def _save(
-        self, system_id: str, given: Mapping[str, object], person: Principal, yes: str | None
+        self,
+        system_id: str,
+        given: Mapping[str, object],
+        person: Principal,
+        yes: str | None,
+        keep_untested: bool = False,
     ) -> Saving:
         if not await self._is_admin(person):
             return NotAnAdmin()
@@ -568,6 +597,7 @@ class SystemKeys:
                 ends=ends,
             ),
             asking.may_move,
+            keep_untested,
         )
         return asking.asks or await self._saved(system_id, put)
 
@@ -605,6 +635,8 @@ class SystemKeys:
         match put.tested:
             case NotPassed() | TryLater() as not_saved:
                 return not_saved
+            case NoTest() if not put.kept:
+                return Untested()
             case Passed() | NoTest() as tested:
                 row = await self.row(system_id)
                 assert row is not None
