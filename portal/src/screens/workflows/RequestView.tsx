@@ -65,6 +65,7 @@ function Request({ request, now }: { request: TeamRequestView; now: Date }) {
         <Pill tone={request.status === 'open' ? 'wait' : 'ok'} data-status={request.status}>
           {requestStatusWords(request.status)}
         </Pill>
+        {request.practice ? <Pill tone="quiet">Practice</Pill> : null}
         {requestKindWords(request.kind)} · {lineWhen(request.asked_at, now)}
       </p>
       <p className={styles['requestNote']}>{request.note}</p>

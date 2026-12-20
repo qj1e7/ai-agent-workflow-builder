@@ -54,6 +54,12 @@ class About(WireIn):
     )
 
 
+def _without_default(schema: dict[str, Any]) -> None:
+    # The Portal's generated type treats a field with a default as required. Without it the
+    # field stays optional there, so older views still type-check.
+    schema.pop("default", None)
+
+
 class CreateTeamRequest(WireIn):
     kind: RequestKind
     about: About
@@ -61,6 +67,12 @@ class CreateTeamRequest(WireIn):
         max_length=NOTE_LIMIT,
         description="Plain text. The box says not to paste passwords or keys. A request is never "
         "sent to the AI model.",
+    )
+    practice: bool = Field(
+        default=False,
+        json_schema_extra=_without_default,
+        description="A practice request, for training. It is kept and shown as any other, "
+        "marked practice, and its Teams card says Practice request.",
     )
 
     @model_validator(mode="after")
@@ -101,6 +113,19 @@ class ReplyView(WireModel):
     )
 
 
+# Kept in the request's about, so a practice request needs no column of its own. Never shown as
+# part of what the request is about.
+PRACTICE_MARK = "practice"
+
+
+def _about(row: Mapping[str, Any]) -> dict[str, str]:
+    return {key: value for key, value in row["about"].items() if key != PRACTICE_MARK}
+
+
+def _practice(row: Mapping[str, Any]) -> bool:
+    return row["about"].get(PRACTICE_MARK) is True
+
+
 class TeamRequestView(WireModel):
     request_id: str
     kind: RequestKind
@@ -110,6 +135,11 @@ class TeamRequestView(WireModel):
     asked_by_name: str
     asked_at: datetime
     status: RequestStatus
+    practice: bool = Field(
+        default=False,
+        json_schema_extra=_without_default,
+        description="Marked as a practice request when it was saved.",
+    )
     replies: list[ReplyView] = Field(description="Oldest first.")
     posted_to_teams: bool = Field(
         description="Whether a card went to the team's Teams channel. When false, the request is "
@@ -207,12 +237,13 @@ def _view(row: Mapping[str, Any], replies: list[ReplyView]) -> TeamRequestView:
     return TeamRequestView(
         request_id=row["request_id"],
         kind=row["kind"],
-        about=row["about"],
+        about=_about(row),
         note=row["note"],
         asked_by=row["asked_by"],
         asked_by_name=row["asked_by_name"],
         asked_at=row["asked_at"],
         status=row["status"],
+        practice=_practice(row),
         replies=replies,
         posted_to_teams=post == "posted",
         not_posted_because=None if post == "posted" else post,
@@ -223,7 +254,7 @@ def _following(row: Mapping[str, Any], latest: ReplyView | None) -> FollowingUpI
     return FollowingUpItem(
         request_id=row["request_id"],
         kind=row["kind"],
-        about=row["about"],
+        about=_about(row),
         note=row["note"],
         asked_at=row["asked_at"],
         status=row["status"],
@@ -269,7 +300,9 @@ class TeamRequests:
         run_id = body.about.run_id
         if run_id is not None and await self._runs.get_run(run_id) is None:
             return NoSuchRun(run_id)
-        about = body.about.model_dump(exclude_none=True)
+        about: dict[str, Any] = body.about.model_dump(exclude_none=True)
+        if body.practice:
+            about[PRACTICE_MARK] = True
         async with self._db.transaction("builder") as uow:
             row = await (
                 await uow.conn.execute(
@@ -339,6 +372,7 @@ class TeamRequests:
                 kind=row["kind"],
                 asked_by_name=asker.display,
                 open_url=request_link(self._public_base_url, row["request_id"]),
+                practice=_practice(row),
             )
         )
         async with self._db.transaction("builder") as uow:

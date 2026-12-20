@@ -6019,6 +6019,11 @@
           "note": {
             "$ref": "#/components/schemas/Note",
             "description": "Plain text. The box says not to paste passwords or keys. A request is never sent to the AI model."
+          },
+          "practice": {
+            "description": "A practice request, for training. It is kept and shown as any other, marked practice, and its Teams card says Practice request.",
+            "title": "Practice",
+            "type": "boolean"
           }
         },
         "required": [
@@ -22228,6 +22233,11 @@
           "posted_to_teams": {
             "description": "Whether a card went to the team's Teams channel. When false, the request is still kept and listed, and the team sees it only in the app.",
             "title": "Posted To Teams",
+            "type": "boolean"
+          },
+          "practice": {
+            "description": "Marked as a practice request when it was saved.",
+            "title": "Practice",
             "type": "boolean"
           },
           "replies": {

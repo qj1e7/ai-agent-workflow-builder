@@ -35,6 +35,7 @@ export function AskTheTeam({ capability, starter, label = 'Ask the team', second
   const helpId = useId()
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState(starter)
+  const [practice, setPractice] = useState(false)
   const [key] = useState(newIdempotencyKey)
   const ask = useAskTheTeam()
   const teams = useTeamsPosts()
@@ -88,7 +89,7 @@ export function AskTheTeam({ capability, starter, label = 'Ask the team', second
     moved.current = 'sent'
     pressedFrom.current = document.activeElement
     latch.run((settled) =>
-      ask.mutate({ capability: capability.trim().slice(0, CAPABILITY_ROOM) || 'something new', note: note.trim().slice(0, NOTE_LIMIT), idempotencyKey: key }, { onSettled: settled }),
+      ask.mutate({ capability: capability.trim().slice(0, CAPABILITY_ROOM) || 'something new', note: note.trim().slice(0, NOTE_LIMIT), idempotencyKey: key, practice }, { onSettled: settled }),
     )
   }
   return (
@@ -98,6 +99,9 @@ export function AskTheTeam({ capability, starter, label = 'Ask the team', second
       <span id={helpId} className={styles['note']}>
         The team sees this and decides. Don’t paste passwords or keys. {destination.note}
       </span>
+      <label>
+        <input type="checkbox" checked={practice} onChange={(event) => setPractice(event.target.checked)} /> This is a practice request
+      </label>
       <div className={styles['buttons']}>
         <Button loading={ask.isPending} disabled={note.trim() === ''} onClick={press}>
           {destination.button}

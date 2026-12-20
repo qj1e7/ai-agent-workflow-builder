@@ -106,6 +106,7 @@ async def test_an_operator_asks_the_team_and_the_request_is_kept_and_listed(lab:
         "asked_by_name": "Alice",
         "asked_at": "t",
         "status": "open",
+        "practice": False,
         "replies": [],
         "posted_to_teams": True,
         "not_posted_because": None,
@@ -241,6 +242,19 @@ async def test_the_card_names_the_person_and_holds_no_note(lab: Lab):
     assert (notice.kind, notice.asked_by_name) == ("ask_the_team", "Carol")
     assert notice.open_url == f"http://localhost:8080/workflows?request={request_id}"
     assert "hunter2" not in json.dumps(request_card(notice).as_json())
+
+
+async def test_a_practice_request_is_kept_marked_and_its_card_says_practice_request(lab: Lab):
+    made = (await lab.send({**ASK, "practice": True})).json()
+    plain = (await lab.send(ASK, key="k2")).json()
+
+    assert (made["practice"], plain["practice"]) == (True, False)
+    assert made["about"] == {"capability": "email.send"}
+    read = await lab.client.get(f"/api/v1/team-requests/{made['request_id']}", headers=ALICE)
+    assert read.json()["practice"] is True
+    practice, real = lab.channel.sent
+    titles = [request_card(n).body[1].model_dump()["text"] for n in (practice, real)]
+    assert titles == ["Practice request", "New request for the team"]
 
 
 @pytest.mark.parametrize("post", ["no_channel", "failed"])
