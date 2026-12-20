@@ -74,6 +74,20 @@
   font-weight: var(--fw-semi);
 }
 
+/* Part of the list couldn't be read: what is missing and Try again, above the list. */
+.unread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  color: var(--red-ink);
+
+  & p {
+    margin: 0;
+  }
+}
+
 .back {
   display: inline-flex;
   align-items: center;

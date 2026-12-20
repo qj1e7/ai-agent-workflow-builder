@@ -898,3 +898,17 @@
   font-size: var(--fs-small);
   font-weight: var(--fw-semi);
 }
+
+/* A draft the platform didn't answer for: what happened and Try again, on one line above the box. */
+.unread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-chips);
+  color: var(--stop-text);
+  font-size: var(--fs-small);
+
+  & p {
+    margin: 0;
+  }
+}

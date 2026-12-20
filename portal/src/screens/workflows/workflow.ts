@@ -505,6 +505,13 @@ export const FILTERS: readonly (readonly [Filter, string])[] = [
   ['draft', STATE_LABEL.draft],
 ]
 
+/** The address's names for Workflows' search and filter, so Back from a workflow finds the list as it was left (desktop review F24). */
+export const QUERY_PARAM = 'q'
+export const FILTER_PARAM = 'show'
+
+/** The filter an address names, or All when it names none or one the list doesn't have. */
+export const filterFrom = (value: string | null): Filter => FILTERS.find(([filter]) => filter === value)?.[0] ?? 'all'
+
 export interface Row {
   readonly useCase: UseCaseView
   readonly action: RowAction | null
