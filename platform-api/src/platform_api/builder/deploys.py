@@ -169,6 +169,16 @@ TEST_FAILED: Final = "The check stopped, so it never went live. The workflow sta
 TEST_DIDNT_START: Final = (
     "The check didn’t start, so it never went live. The workflow stays as it was."
 )
+TEST_NOTHING_TO_CHECK: Final = (
+    "The watchlist is empty, so the check had nothing to do and it never went live. The workflow "
+    "stays as it was. Add software, then press Deploy to live again."
+)
+"""A Software watchlist's test run reads its list, so with nothing on it there is nothing to test.
+Check now refuses the same with its own words."""
+TEST_NO_START: Final = (
+    "It has no Start from the Portal block, so the check couldn’t start and it never went live. "
+    "The workflow stays as it was. Add the block, then press Deploy to live again."
+)
 TEST_NEEDS_A_MODEL: Final = (
     "The check needs an AI model, and none is connected, so it never went live. The workflow "
     "stays as it was. Connect one in Settings, then press Deploy to live again."
@@ -2400,6 +2410,12 @@ async def waiting_for_an_approver(conn: Connection, use_case_ids: Sequence[str])
         )
     ).fetchall()
     return {row["use_case_id"] for row in rows}
+
+
+async def going_on(conn: Connection, use_case_id: str) -> Deploy | None:
+    """The deploy on its way for this workflow, read on the caller's connection, so a caller that
+    holds the workflow's lock reads it under that lock."""
+    return await _going(conn, use_case_id)
 
 
 async def _going(conn: Connection, use_case_id: str) -> Deploy | None:

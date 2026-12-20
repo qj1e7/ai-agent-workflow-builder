@@ -26,6 +26,8 @@ from platform_api.builder.models import (
 from platform_api.builder.n8n_draft import DraftRefused, N8nNotReady
 from platform_api.builder.versions import ChangedSince
 from platform_api.builder.watchlist import (
+    LAST_ONE_NEEDED,
+    LastOneNeeded,
     NeverAtThatAddress,
     NoMoveReported,
     NoSuchSoftware,
@@ -107,7 +109,11 @@ async def add_software(
 
 @router.delete(
     "/watchlist/software/{software_id}",
-    responses={**OPERATORS_ONLY, 404: error_response("No such watched software")},
+    responses={
+        **OPERATORS_ONLY,
+        404: error_response("No such watched software"),
+        409: error_response(LAST_ONE_NEEDED),
+    },
 )
 async def remove_software(
     software_id: str, principal: Operator, watchlist: CurrentWatchlist
@@ -117,6 +123,8 @@ async def remove_software(
             return left
         case NoSuchSoftware():
             raise HTTPException(404, "No such watched software")
+        case LastOneNeeded():
+            raise HTTPException(409, LAST_ONE_NEEDED)
 
 
 @router.post(

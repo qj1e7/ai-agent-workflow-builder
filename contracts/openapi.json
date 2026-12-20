@@ -39922,6 +39922,16 @@
             },
             "description": "No such watched software"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It\u2019s the last software on the watchlist, and a Deploy to live is on its way that needs something to check. Remove it once the deploy has ended."
+          },
           "422": {
             "content": {
               "application/json": {

@@ -14,11 +14,14 @@ from platform_api.builder.redeploys import (
     CHANGED_IN_N8N,
     MOVED_AGAIN,
     NOTHING_MOVED,
+    NOTHING_WATCHED,
     WAITING,
     refused_again,
 )
 from platform_api.builder.service import DeployedVersion, TurnedOff
 from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, Drifted, what_moved
+from platform_api.builder.templates import SOFTWARE_WATCHLIST
+from platform_api.builder.watchlist import LAST_ONE_NEEDED
 from platform_api.orchestration import ApprovalOff
 from platform_api.orchestration.n8n_calls import RanWith
 from platform_api.shared import ApprovalId, Principal, Role, RunId, UseCaseId, UserId
@@ -401,6 +404,113 @@ async def test_a_workflow_changed_in_n8n_is_put_back_instead(
     )
     refused = await again(v, use_case_id, method="POST")
     assert (refused.status_code, refused.json()["detail"]) == (409, NOTHING_MOVED)
+
+
+async def test_a_watchlist_with_nothing_on_it_is_refused_before_anyone_is_asked(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """ADR 0082. On 20 Dec 2026 an Approver approved Deploy to live again of a Software watchlist
+    that had nothing on it, and its test run couldn't start, so the yes went nowhere. The version
+    in use here is marked a Software watchlist with no software, as an emptied list leaves it."""
+    v, held = moving
+    use_case_id, _ = await off_for_jira(v, held)
+    await as_the_watchlist(v, use_case_id)
+
+    shown = (await again(v, use_case_id)).json()
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, NOTHING_WATCHED)
+    pressed = await again(v, use_case_id, method="POST")
+    assert (pressed.status_code, pressed.json()["detail"]) == (409, NOTHING_WATCHED)
+    assert await v.own.planner.deploys.of_subject(again_of(use_case_id)) is None
+    assert await deploy_requests(v.own.lab.h.db, again_of(use_case_id)) == [], "nobody was asked"
+
+
+async def test_the_last_software_stays_while_a_deploy_to_live_again_is_on_its_way(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """ADR 0082. Removing the last software after the press would leave the Approver's yes nothing
+    to test, so it is refused until the deploy ends, and the list stays as it was."""
+    v, held = moving
+    use_case_id, _ = await off_for_jira(v, held)
+    await as_the_watchlist(v, use_case_id, LANGGRAPH)
+    await v.own.planner.control.always_ask(BOB)
+    assert (await again(v, use_case_id, user="carol", method="POST")).status_code == 200
+    going = await v.own.planner.deploys.going(use_case_id)
+    assert going is not None and going.state == "waiting"
+    listed_before = await watched(v, use_case_id)
+
+    removing = await v.call("alice", "DELETE", f"/api/v1/watchlist/software/{LANGGRAPH}")
+    assert (removing.status_code, removing.json()["detail"]) == (409, LAST_ONE_NEEDED)
+    assert await watched(v, use_case_id) == listed_before == [LANGGRAPH]
+    assert await v.own.planner.deploys.going(use_case_id) == going, "the deploy goes on"
+
+    await v.own.planner.deploys.withdraw(going, UserId("alice"))
+    removed = await v.call("alice", "DELETE", f"/api/v1/watchlist/software/{LANGGRAPH}")
+    assert removed.status_code == 200, "once the deploy has ended, it may go"
+
+
+async def test_a_deploy_that_gave_up_never_holds_the_last_software(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """A deploy that gave up after its yes, as when n8n kept failing at the move, goes on only at
+    a new press, and nothing ends it by itself, so it must not hold the list forever. The new
+    press is refused while the list is empty, so the yes still never meets an empty list."""
+    v, held = moving
+    use_case_id, _ = await off_for_jira(v, held)
+    await as_the_watchlist(v, use_case_id, LANGGRAPH)
+    await v.own.planner.control.always_ask(BOB)
+    assert (await again(v, use_case_id, user="carol", method="POST")).status_code == 200
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET state = 'approved', approved_by = 'bob', gave_up_at = now()"
+            " WHERE use_case_id = %s AND state = 'waiting'",
+            (use_case_id,),
+        )
+    going = await v.own.planner.deploys.going(use_case_id)
+    assert going is not None and going.gave_up
+
+    removed = await v.call("alice", "DELETE", f"/api/v1/watchlist/software/{LANGGRAPH}")
+    assert removed.status_code == 200, removed.text
+    pressed = await again(v, use_case_id, user="carol", method="POST")
+    assert (pressed.status_code, pressed.json()["detail"]) == (409, NOTHING_WATCHED)
+
+
+LANGGRAPH = "sw_langgraph"
+
+
+async def as_the_watchlist(v: Versions, use_case_id: str, *software: str) -> None:
+    """Marks the version in use a Software watchlist, with each of `software` on its list."""
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions v SET template = %s, params ="
+            " coalesce(v.params, '{}'::jsonb) || '{\"ticket_project\": \"MOCK\"}'::jsonb"
+            " FROM builder.use_cases u"
+            " WHERE u.use_case_id = v.use_case_id AND v.version = u.current_version"
+            " AND u.use_case_id = %s",
+            (SOFTWARE_WATCHLIST.key, use_case_id),
+        )
+        for position, software_id in enumerate(software):
+            await uow.conn.execute(
+                "INSERT INTO builder.watched_software (use_case_id, version, software_id,"
+                " position, name, source_kind, source_ref, added_by, added_at)"
+                " SELECT use_case_id, current_version, %s, %s, %s, 'github',"
+                " 'langchain-ai/langgraph', 'alice', now() FROM builder.use_cases"
+                " WHERE use_case_id = %s",
+                (software_id, position, software_id, use_case_id),
+            )
+
+
+async def watched(v: Versions, use_case_id: str) -> list[str]:
+    """The software on the list of the version in use."""
+    async with v.own.lab.h.db.connection("builder") as conn:
+        rows = await (
+            await conn.execute(
+                "SELECT s.software_id FROM builder.watched_software s JOIN builder.use_cases u"
+                " ON u.use_case_id = s.use_case_id AND u.current_version = s.version"
+                " WHERE s.use_case_id = %s ORDER BY s.position",
+                (use_case_id,),
+            )
+        ).fetchall()
+    return [row["software_id"] for row in rows]
 
 
 async def test_only_an_operator_presses_it(moving: tuple[Versions, dict[str, SystemPlace]]):

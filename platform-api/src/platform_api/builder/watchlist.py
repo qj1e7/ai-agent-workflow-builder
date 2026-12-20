@@ -9,13 +9,13 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 from zoneinfo import ZoneInfo
 
 import httpx
 
 from platform_api.builder import layout
-from platform_api.builder.deploys import Carrying, NotCarried, carry, carry_from
+from platform_api.builder.deploys import Carrying, NotCarried, carry, carry_from, going_on
 from platform_api.builder.held_before import HeldBefore, held_before
 from platform_api.builder.in_n8n import discard, write_in_n8n
 from platform_api.builder.lifecycle import (
@@ -200,6 +200,20 @@ class RepoAlreadyWatched:
 @dataclass(frozen=True)
 class NoSuchSoftware:
     software_id: SoftwareId
+
+
+@dataclass(frozen=True)
+class LastOneNeeded:
+    """The last software on the list, while a Deploy to live of the watchlist is on its way: its
+    test run would have nothing to check, so an Approver's yes would go nowhere (ADR 0082)."""
+
+    name: str
+
+
+LAST_ONE_NEEDED: Final = (
+    "It’s the last software on the watchlist, and a Deploy to live is on its way that needs "
+    "something to check. Remove it once the deploy has ended."
+)
 
 
 @dataclass(frozen=True)
@@ -444,6 +458,20 @@ async def _software_of(
         )
     ).fetchall()
     return tuple(_listed(row) for row in rows)
+
+
+async def nothing_watched(conn: Connection, use_case_id: str, version: int) -> bool:
+    """A Software watchlist's version with nothing on its list, so a check of it has nothing to do
+    and a test run of it can't start (`task_for`). Any other workflow is never this."""
+    row = await (
+        await conn.execute(
+            "SELECT v.template = %s AS watchlist, EXISTS (SELECT 1 FROM builder.watched_software s"
+            " WHERE s.use_case_id = v.use_case_id AND s.version = v.version) AS listed"
+            " FROM builder.use_case_versions v WHERE v.use_case_id = %s AND v.version = %s",
+            (SOFTWARE_WATCHLIST.key, use_case_id, version),
+        )
+    ).fetchone()
+    return row is not None and bool(row["watchlist"]) and not row["listed"]
 
 
 @dataclass(frozen=True)
@@ -992,13 +1020,29 @@ class Watchlist:
 
     async def remove(
         self, principal: Principal, software_id: SoftwareId
-    ) -> WatchlistView | NoSuchSoftware:
-        async with self._db.transaction("builder") as uow:
+    ) -> WatchlistView | NoSuchSoftware | LastOneNeeded:
+        async with self._db.connection("builder") as conn:
+            seen = await _current(conn, lock=False)
+        if seen is None:
+            return NoSuchSoftware(software_id)
+        # Deploy to live again reads the list and records its press under the workflow's lock
+        # (ADR 0082), so the last software never leaves between that read and the test run. A
+        # deploy that gave up goes on only at a new press, which an empty list refuses, so it
+        # doesn't hold the list, as it doesn't hold that press.
+        async with self._db.holding("builder", seen.use_case_id) as uow:
             record = await _current(uow.conn, lock=True)
             listed = None if record is None else _listed_in(record, software_id)
             if record is None or listed is None:
                 return NoSuchSoftware(software_id)
             kept = tuple(s for s in record.software if s.id != software_id)
+            going = None if kept else await going_on(uow.conn, record.use_case_id)
+            if going is not None and (going.state == "waiting" or not going.gave_up):
+                log.info(
+                    "%s may not remove %s, the last software, while a deploy is on its way",
+                    principal.user_id,
+                    software_id,
+                )
+                return LastOneNeeded(listed.name)
             record = await self._next_version(uow, record, kept)
         log.info(
             "%s removed %s (%s) from the watchlist, version %d",
