@@ -1,7 +1,7 @@
 #!/bin/sh
 # The one-time check before real Teams (ADR 0036, infra/README.md). Posts a card full of hostile
 # text to a TEST Teams channel through its Workflows webhook. In Teams, every text must show as
-# typed, with no bold, no heading and no link except the button. Only then set TEAMS_WEBHOOK_URL.
+# plain words, with no bold, no heading and no link except the button. Only then set TEAMS_WEBHOOK_URL.
 # The address comes from the environment, because it carries the webhook's own signature.
 # Usage: TEAMS_TEST_WEBHOOK_URL='<a test channel's Workflows webhook address>' scripts/teams-card-check.sh
 set -eu

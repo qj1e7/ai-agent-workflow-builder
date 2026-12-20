@@ -12,8 +12,9 @@ A Tell goes out only when all three parts of the rule hold:
   until E14 lets the Planner lay out a Tell block, whether or not the flow is set.
 
 The flow takes one body, the Teams message with the card plus the email's subject, HTML and list,
-as the team's cert reminder already posts it. Text we did not write goes through teams.inert, so
-none of it is a link, and the email escapes it as well. The card's only action, and the email's
+as the team's cert reminder already posts it. On the card, text we did not write shows as plain
+words, with each address left out (teams.words_only). In the email it goes through teams.inert and
+is escaped as well. So none of it is a link. The card's only action, and the email's
 only link, is our own link back to the run, built from the Portal's address and the run id.
 """
 
@@ -34,16 +35,21 @@ from platform_api.orchestration.runs import (
 )
 from platform_api.orchestration.teams import (
     LINES_SHOWN,
-    OPEN_IN,
     SUMMARY_LIMIT,
     AdaptiveCard,
     CardElement,
-    OpenUrl,
+    ColumnSet,
+    RichTextBlock,
     TextBlock,
     TextRun,
     _plain,  # pyright: ignore[reportPrivateUsage]
     _runs,  # pyright: ignore[reportPrivateUsage]
+    fact,
+    header,
     inert,
+    open_in,
+    panel,
+    title,
     webhook_message,
 )
 from platform_api.orchestration.write_actions import one_line
@@ -54,6 +60,8 @@ type TellWhat = Literal["result", "only_when_something_to_report"]
 type TellStatus = ToldStatus | Literal["sending"]
 
 SIGN_OFF = "From AI Workflow Builder. No action needed."
+TOLD = "Notice from a run"
+NO_ACTION = "No action needed"
 """How every notice says where it comes from: its card's last line and fallback, and its email."""
 SUBJECT_LIMIT = 200
 LABEL_LIMIT = 200
@@ -209,20 +217,32 @@ def _card(
     use_case_name: str, parts: Sequence[NoticePart], said: str | None, link: str
 ) -> AdaptiveCard:
     body: list[CardElement] = [
-        _runs(_plain(use_case_name, weight="bolder"), TextRun(text=": what this run found."))
+        header(TOLD, NO_ACTION, "emphasis"),
+        title(
+            _plain(use_case_name, weight="bolder", size="large", page="run"),
+            TextRun(text=": what this run found.", weight="bolder", size="large"),
+        ),
     ]
-    for part in parts:
-        body.append(_runs(_plain(part.block, weight="bolder"), _plain(f": {part.lead}")))
-        body.extend(_runs(_plain(f"• {line}", LABEL_LIMIT)) for line in part.lines[:LINES_SHOWN])
+    facts: list[ColumnSet] = []
+    for at, part in enumerate(parts):
+        lines = [_runs(_plain(part.lead, page="run"))]
+        lines += [
+            RichTextBlock(
+                spacing="none",
+                inlines=[TextRun(text="• "), _plain(one, LABEL_LIMIT, page="run")],
+            )
+            for one in part.lines[:LINES_SHOWN]
+        ]
         more = len(part.lines) - LINES_SHOWN
         if more > 0:
-            body.append(_runs(TextRun(text=f"And {more} more.")))
+            lines.append(RichTextBlock(spacing="none", inlines=[TextRun(text=f"And {more} more.")]))
+        facts.append(fact(_plain(part.block, page="run").text, lines, first=at == 0))
+    if facts:
+        body.append(panel(*facts))
     if said is not None:
-        body.append(TextBlock(text=said))
-    body.append(TextBlock(text=SIGN_OFF))
-    return AdaptiveCard(
-        fallbackText=SIGN_OFF, body=body, actions=[OpenUrl(title=OPEN_IN, url=link)]
-    )
+        body.append(TextBlock(text=said, spacing="medium"))
+    body.append(TextBlock(text=SIGN_OFF, size="small", isSubtle=True, spacing="medium"))
+    return AdaptiveCard(fallbackText=SIGN_OFF, body=body, actions=[open_in(link)])
 
 
 def _escaped(text: str, limit: int = SUMMARY_LIMIT) -> str:

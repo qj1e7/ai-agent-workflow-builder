@@ -3453,6 +3453,36 @@
         "title": "BlockView",
         "type": "object"
       },
+      "BoxItem": {
+        "discriminator": {
+          "mapping": {
+            "ColumnSet": "#/components/schemas/ColumnSet",
+            "RichTextBlock": "#/components/schemas/RichTextBlock",
+            "TextBlock": "#/components/schemas/TextBlock"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RichTextBlock"
+          },
+          {
+            "$ref": "#/components/schemas/TextBlock"
+          },
+          {
+            "$ref": "#/components/schemas/ColumnSet"
+          }
+        ]
+      },
+      "BoxStyle": {
+        "enum": [
+          "emphasis",
+          "good",
+          "attention",
+          "warning"
+        ],
+        "type": "string"
+      },
       "BuildLineKind": {
         "enum": [
           "status",
@@ -4037,6 +4067,7 @@
       "CardElement": {
         "discriminator": {
           "mapping": {
+            "ColumnSet": "#/components/schemas/ColumnSet",
             "Container": "#/components/schemas/Container",
             "RichTextBlock": "#/components/schemas/RichTextBlock",
             "TextBlock": "#/components/schemas/TextBlock"
@@ -4052,6 +4083,9 @@
           },
           {
             "$ref": "#/components/schemas/Container"
+          },
+          {
+            "$ref": "#/components/schemas/ColumnSet"
           }
         ]
       },
@@ -5046,6 +5080,93 @@
         ],
         "type": "string"
       },
+      "Column": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "type": {
+            "const": "Column",
+            "default": "Column",
+            "title": "Type",
+            "type": "string"
+          },
+          "verticalContentAlignment": {
+            "anyOf": [
+              {
+                "const": "center",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verticalcontentalignment"
+          },
+          "width": {
+            "title": "Width",
+            "type": "string"
+          }
+        },
+        "required": [
+          "width",
+          "items"
+        ],
+        "title": "Column",
+        "type": "object"
+      },
+      "ColumnItem": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RichTextBlock"
+          },
+          {
+            "$ref": "#/components/schemas/TextBlock"
+          },
+          {
+            "$ref": "#/components/schemas/Container"
+          }
+        ]
+      },
+      "ColumnSet": {
+        "additionalProperties": false,
+        "description": "Parts side by side: a card's header, or a fact with its label on the left.",
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/Column"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "spacing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Spacing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "const": "ColumnSet",
+            "default": "ColumnSet",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "columns"
+        ],
+        "title": "ColumnSet",
+        "type": "object"
+      },
       "ComingUp": {
         "additionalProperties": false,
         "properties": {
@@ -5767,34 +5888,50 @@
       },
       "Container": {
         "additionalProperties": false,
-        "description": "A box of its own, for the AI summary.",
+        "description": "A box with a soft background and rounded corners: a card's panel of facts, or the label\nthat says where it stands.",
         "properties": {
+          "bleed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bleed"
+          },
           "items": {
             "items": {
-              "discriminator": {
-                "mapping": {
-                  "RichTextBlock": "#/components/schemas/RichTextBlock",
-                  "TextBlock": "#/components/schemas/TextBlock"
-                },
-                "propertyName": "type"
-              },
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/RichTextBlock"
-                },
-                {
-                  "$ref": "#/components/schemas/TextBlock"
-                }
-              ]
+              "$ref": "#/components/schemas/BoxItem"
             },
             "title": "Items",
             "type": "array"
           },
+          "roundedCorners": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roundedcorners"
+          },
+          "spacing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Spacing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "style": {
-            "const": "emphasis",
-            "default": "emphasis",
-            "title": "Style",
-            "type": "string"
+            "$ref": "#/components/schemas/BoxStyle",
+            "default": "emphasis"
           },
           "type": {
             "const": "Container",
@@ -14799,6 +14936,18 @@
       "OpenUrl": {
         "additionalProperties": false,
         "properties": {
+          "style": {
+            "anyOf": [
+              {
+                "const": "positive",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -20558,6 +20707,13 @@
         "title": "SimulationView",
         "type": "object"
       },
+      "Size": {
+        "enum": [
+          "small",
+          "large"
+        ],
+        "type": "string"
+      },
       "SkippedView": {
         "additionalProperties": false,
         "properties": {
@@ -20675,7 +20831,11 @@
         "type": "object"
       },
       "Spacing": {
-        "const": "none",
+        "enum": [
+          "none",
+          "small",
+          "medium"
+        ],
         "type": "string"
       },
       "StartIn": {
@@ -22620,6 +22780,48 @@
             ],
             "title": "Id"
           },
+          "isSubtle": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issubtle"
+          },
+          "separator": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Separator"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Size"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spacing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Spacing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -22660,6 +22862,38 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Color"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isSubtle": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issubtle"
+          },
+          "italic": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Italic"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Size"
               },
               {
                 "type": "null"
@@ -39752,6 +39986,16 @@
               }
             },
             "description": "No such watched software"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It\u2019s the last software on the watchlist, and a Deploy to live is on its way that needs something to check. Remove it once the deploy has ended."
           },
           "422": {
             "content": {

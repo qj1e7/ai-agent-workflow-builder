@@ -37,6 +37,7 @@ from tests.support import (
     SPEC,
     SUMMARY,
     WATCHLIST_SPEC,
+    stood,
 )
 from tests.test_n8n_failures import failed_in_n8n
 from tests.test_orchestrator import (
@@ -265,7 +266,7 @@ async def test_a_decision_with_a_reason_it_cannot_take_is_refused_and_decides_no
 
 
 def last_line(card: AdaptiveCard) -> str:
-    return "".join(run["text"] for run in card.as_json()["body"][-1]["inlines"])
+    return "".join(run["text"] for run in stood(card.as_json())["inlines"])
 
 
 @pytest.mark.anyio

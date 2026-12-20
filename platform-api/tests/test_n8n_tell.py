@@ -468,8 +468,20 @@ async def test_the_practice_copy_keeps_the_card_the_email_and_the_list_with_a_li
     [attachment] = body["attachments"]
     card = attachment["content"]
     assert card["type"] == "AdaptiveCard" and "1.2.16 is out." in json.dumps(card["body"])
+    header = card["body"][0]
+    [label] = header["columns"][1]["items"]
+    assert (header["type"], label["style"], label["items"][0]["text"]) == (
+        "ColumnSet",
+        "emphasis",
+        "No action needed",
+    )
     assert card["actions"] == [
-        {"type": "Action.OpenUrl", "title": "Open in AI Workflow Builder", "url": link}
+        {
+            "type": "Action.OpenUrl",
+            "title": "Open in AI Workflow Builder",
+            "url": link,
+            "style": "positive",
+        }
     ]
     assert body["emailSubject"] == "Software watchlist: what this run found"
     assert "1.2.16 is out." in body["emailHtml"] and f'href="{link}"' in body["emailHtml"]
@@ -555,6 +567,9 @@ def test_text_the_run_read_never_becomes_a_link_in_the_card_or_the_email():
     message = compose("Cert reminder", [read], REACH["both"], SETUP, RunId("run_1"))
     body = json.dumps(message.body())
     assert "evil.example" not in body and "https://evil" not in body
+    assert message.card is not None
+    card = json.dumps(message.card.as_json(), ensure_ascii=False)
+    assert "(address on the run page)" in card and "<script>" not in card
     assert message.email is not None
     assert "<script>" not in message.email.html and "&lt;script&gt;" in message.email.html
 

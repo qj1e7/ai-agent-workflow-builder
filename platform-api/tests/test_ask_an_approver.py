@@ -284,9 +284,13 @@ async def test_the_teams_card_names_the_next_steps_and_what_the_run_read(w: Writ
         "What the run read",
         "2 items",
         "Username: alee · Name: Ann Lee",
-        "Two different Approvers decide, one after the other.",
     ):
         assert said in card, said
+    # Who decides is on the request page, where the Approvers decide (ADR 0075, amended 20 Dec
+    # 2026). The card names it there.
+    assert "Two different Approvers decide" not in card
+    [also] = [one for one in card.split('"') if one.startswith("Also on the request page:")]
+    assert "Who decides" in also, also
 
 
 async def test_safety_the_wake_keys_off_our_request_id_not_n8n_s_execution_id(w: Writes):

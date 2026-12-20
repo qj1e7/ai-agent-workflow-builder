@@ -201,7 +201,7 @@ async def test_the_practice_copy_still_shows_the_outcome_after_its_channel_is_re
     await approve(s.h, approval_id)
     [message] = await s.h.teams.messages()
     assert message.card is not None
-    stands = message.card.as_json()["body"][-1]["inlines"]
+    stands = message.card.as_json()["body"][2]["inlines"]
     assert "".join(run["text"] for run in stands) == "Approved by Bob at 10:14."
     assert s.channels.said == {}
     assert await s.notes(run_id) == []

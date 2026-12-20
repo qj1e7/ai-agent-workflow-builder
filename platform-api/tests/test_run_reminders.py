@@ -36,7 +36,7 @@ from platform_api.shared import (
 )
 from platform_api.wire import ApproverRef
 from tests.conftest import PostgresUrls
-from tests.support import ALICE, BOB, CAROL, SPEC
+from tests.support import ALICE, BOB, CAROL, SPEC, stood
 from tests.test_home import TWO_STEPS
 from tests.test_orchestrator import (
     ASK_APPROVAL,
@@ -517,7 +517,7 @@ async def test_the_practice_copy_keeps_a_reminder_beside_the_card_that_asked(h: 
     await h.orchestrator.tick()
     asked_card, _ = await h.teams.messages()
     assert asked_card.card is not None
-    stands = asked_card.card.as_json()["body"][-1]
+    stands = stood(asked_card.card.as_json())
     assert "".join(r["text"] for r in stands["inlines"]).startswith("Declined by Bob at 14:14")
 
 

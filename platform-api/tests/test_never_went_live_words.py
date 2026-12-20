@@ -7,7 +7,13 @@ import pytest
 
 from platform_api.builder import deploys, fixes, planner_deploys, redeploys
 from platform_api.builder.deploys import Stop
-from platform_api.builder.service import Builder, NoModelToRun
+from platform_api.builder.service import (
+    Builder,
+    NoModelToRun,
+    NoStart,
+    NothingToCheck,
+    UseCasePaused,
+)
 from platform_api.orchestration.deploy_approvals import ended_words
 from platform_api.orchestration.service import Orchestrator
 from platform_api.wiring import BuilderTrials
@@ -28,6 +34,16 @@ WORDS = {
         deploys.TEST_NEEDS_A_MODEL,
         "The check needs an AI model, and none is connected, so it never went live. "
         f"{STAYS} Connect one in Settings, then press Deploy to live again.",
+    ),
+    "deploys.TEST_NOTHING_TO_CHECK": (
+        deploys.TEST_NOTHING_TO_CHECK,
+        "The watchlist is empty, so the check had nothing to do and it never went live. "
+        f"{STAYS} Add software, then press Deploy to live again.",
+    ),
+    "deploys.TEST_NO_START": (
+        deploys.TEST_NO_START,
+        "It has no Start from the Portal block, so the check couldn’t start and it never went "
+        f"live. {STAYS} Add the block, then press Deploy to live again.",
     ),
     "deploys.NOT_SAFE_NOW": (
         deploys.NOT_SAFE_NOW,
@@ -97,3 +113,29 @@ async def test_a_test_run_with_no_model_says_so_and_what_to_do() -> None:
     trials = BuilderTrials(cast(Builder, NoModel()), cast(Orchestrator, None))
     stopped = await trials.start("uc_1", ALICE, "key")
     assert stopped == Stop(deploys.TEST_NEEDS_A_MODEL)
+
+
+@pytest.mark.parametrize(
+    ("answer", "words"),
+    [
+        (NothingToCheck(), deploys.TEST_NOTHING_TO_CHECK),
+        (NoStart(), deploys.TEST_NO_START),
+        (UseCasePaused(), deploys.TEST_DIDNT_START),
+    ],
+    ids=["empty watchlist", "no start block", "anything else"],
+)
+@pytest.mark.anyio
+async def test_a_test_run_that_cant_start_says_why_when_the_platform_knows(
+    answer: object, words: str
+) -> None:
+    """An Approver's yes on a Software watchlist with nothing on it went nowhere, and the deploy
+    said only that the check didn't start. Where the reason has a next step, the deploy names it,
+    as Check now does. Any other stop keeps the general words."""
+
+    class Refuses:
+        async def start_run(self, *_: object, **__: object) -> object:
+            return answer
+
+    trials = BuilderTrials(cast(Builder, Refuses()), cast(Orchestrator, None))
+    stopped = await trials.start("uc_1", ALICE, "key")
+    assert stopped == Stop(words)

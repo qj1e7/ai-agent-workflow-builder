@@ -22,6 +22,8 @@ from platform_api.builder.deploys import (
     TEST_DIDNT_START,
     TEST_FAILED,
     TEST_NEEDS_A_MODEL,
+    TEST_NO_START,
+    TEST_NOTHING_TO_CHECK,
     Deploy,
     Deploys,
     HeldNow,
@@ -53,7 +55,9 @@ from platform_api.builder.service import (
     UNREAD_TEST,
     DeployedVersion,
     NoModelToRun,
+    NoStart,
     NoTestRun,
+    NothingToCheck,
     NotMovedYet,
     NotThatVersion,
 )
@@ -552,6 +556,10 @@ class BuilderTrials:
                 return Stop(words)
             case NoModelToRun():
                 return Stop(TEST_NEEDS_A_MODEL)
+            case NothingToCheck():
+                return Stop(TEST_NOTHING_TO_CHECK)
+            case NoStart():
+                return Stop(TEST_NO_START)
             case _:
                 return Stop(TEST_DIDNT_START)
 
