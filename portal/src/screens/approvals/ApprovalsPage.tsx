@@ -4,6 +4,7 @@ import { useDraftedList } from '../../api/draftedQueries'
 import { useHome, useNeedsPages, useWaitingPages } from '../../api/homeQueries'
 import { useMe } from '../../api/queries'
 import { PageHead } from '../../shell/PageHead'
+import { Button } from '../../ui/Button'
 import { fromPage } from '../../ui/fromList'
 import { IconCheckCircle, IconChevronRight, IconSend, IconShield } from '../../ui/icons'
 import { Link } from '../../ui/Link'
@@ -13,7 +14,7 @@ import { WAITING } from '../run/approvalWords'
 import { approvalNeedsOf, drawnKeys } from '../home/home'
 import { NeedRows } from '../home/NeedsSection'
 import { viewerOf } from '../workflows/workflow'
-import { askedRows } from './approvals'
+import { askedSection, DRAFTS_NOT_READ } from './approvals'
 import styles from '../../shell/PageList.module.css'
 
 const OPENED_FROM_APPROVALS = fromPage('approvals')
@@ -36,15 +37,22 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 /** Approvals (ADR 0081): what waits for the person's decision, from Needs you's own rows, and what they asked and still waits. */
 export function ApprovalsPage({ heading, lead, now }: { heading: string; lead: string; now: Date }) {
   const home = useHome()
-  const me = useMe().data
+  const meRead = useMe()
+  const me = meRead.data
   const words = useErrorWords()
   const { home: paged, ...needsPager } = useNeedsPages(home.data)
   const waiting = useWaitingPages(home.data)
   const viewer = me ? viewerOf(me) : null
   // An Approver's list holds the drafts waiting for their approval, so it is asked for too.
-  const drafted = useDraftedList({ enabled: viewer !== null && (viewer.operator || viewer.approver) })
+  const draftsAsked = viewer !== null && (viewer.operator || viewer.approver)
+  const drafted = useDraftedList({ enabled: draftsAsked })
   const needs = useMemo(() => (paged ? approvalNeedsOf(paged) : null), [paged])
-  const asked = useMemo(() => askedRows(waiting.items, drafted.data ?? [], now), [waiting.items, drafted.data, now])
+  // Until the person is read it isn't known whether they have drafts, so You asked waits for that too.
+  const draftsRead = draftsAsked || meRead.isPending
+  const asked = useMemo(
+    () => askedSection(waiting.items, { asked: draftsRead, data: drafted.data, failed: drafted.isError }, now),
+    [waiting.items, draftsRead, drafted.data, drafted.isError, now],
+  )
   const { total: waitingTotal, items: waitingItems, ...waitingPager } = waiting
 
   let body
@@ -83,17 +91,10 @@ export function ApprovalsPage({ heading, lead, now }: { heading: string; lead: s
           )}
         </Section>
         <Section title={YOU_ASKED}>
-          {asked.length === 0 ? (
-            <div className={styles['list']}>
-              <p className={styles['quiet']}>
-                <IconCheckCircle size={16} aria-hidden="true" />
-                {NOTHING_ASKED}
-              </p>
-            </div>
-          ) : (
+          {asked.rows.length > 0 ? (
             <>
               <ul className={styles['list']} aria-label={YOU_ASKED}>
-                {asked.map((row) => (
+                {asked.rows.map((row) => (
                   <li key={row.key} data-asked={row.key}>
                     <Link to={row.to} state={OPENED_FROM_APPROVALS} className={styles['row']}>
                       <span className={styles['tile']} data-tone="wait" aria-hidden="true">
@@ -111,7 +112,23 @@ export function ApprovalsPage({ heading, lead, now }: { heading: string; lead: s
               </ul>
               <ShowMore shown={waitingItems.length} total={waitingTotal} pager={waitingPager} keys={waitingItems.map((item) => `run:${item.run_id}`)} rowAttr="data-asked" />
             </>
-          )}
+          ) : null}
+          {asked.reading ? (
+            <p className="muted" role="status">
+              Loading
+            </p>
+          ) : asked.failed ? (
+            <p className={styles['empty']} role="alert">
+              {DRAFTS_NOT_READ} {words(drafted.error)} <Button onClick={() => void drafted.refetch()}>Try again</Button>
+            </p>
+          ) : asked.rows.length === 0 ? (
+            <div className={styles['list']}>
+              <p className={styles['quiet']}>
+                <IconCheckCircle size={16} aria-hidden="true" />
+                {NOTHING_ASKED}
+              </p>
+            </div>
+          ) : null}
         </Section>
       </>
     )
