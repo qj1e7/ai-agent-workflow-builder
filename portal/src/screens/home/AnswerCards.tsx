@@ -528,12 +528,33 @@ const STARTER_PAGES: Readonly<Record<OfflineReply['starters'][number]['opens'], 
  */
 const MODEL_BUTTON: Partial<Record<OfflineReply['why'], string>> = { no_model: 'Connect a model', model_refused: 'Check the AI model', model_failing: 'Check the AI model' }
 
-export function OfflineAnswer({ reply }: { reply: OfflineReply }) {
+/** A slow or a failed answer is worth trying again as it was. The model's own trouble needs Settings first. */
+const RETRIES: ReadonlySet<OfflineReply['why']> = new Set(['too_slow', 'trouble'])
+export const TRY_AGAIN = 'Try again'
+export const EDIT_FIRST = 'Change it first'
+
+/**
+ * The Planner's fallback. When it was slow or failed, Try again sends their exact words again, Change it first puts them back in the
+ * box, and the drafter can take the same words, so a timeout never leaves them retyping a long request (review F30).
+ */
+export function OfflineAnswer({ reply, typed = '', page = null }: { reply: OfflineReply; typed?: string; page?: Page | null }) {
   const main = useMainButton()
   const admin = canChangeSettings(useMe().data)
   const button = admin ? MODEL_BUTTON[reply.why] : undefined
+  const retry = page !== null && typed.trim() !== '' && RETRIES.has(reply.why)
   return (
     <>
+      {retry ? (
+        <>
+          <div className={styles['buttons']}>
+            <Button variant={main} onClick={() => page.ask(typed)}>
+              {TRY_AGAIN}
+            </Button>
+            <Button onClick={() => page.edit(typed)}>{EDIT_FIRST}</Button>
+          </div>
+          <AnyBlockLink words={typed} />
+        </>
+      ) : null}
       <ul className={styles['starters']}>
         {reply.starters.map((starter) => (
           <li key={starter.name} className={styles['starter']}>
@@ -686,7 +707,7 @@ export function Answer({ reply, typed, page, focus = null, pressed = null }: Ans
     case 'ideas':
       return <IdeasAnswer page={page} />
     case 'offline':
-      return asker === 'operator' ? <OfflineAnswer reply={reply} /> : null
+      return asker === 'operator' ? <OfflineAnswer reply={reply} typed={typed} page={page} /> : null
     case 'question': {
       const names = questionActions(reply, asker)
       if (names.length === 0) return <LookedAt sections={reply.looked_at} />

@@ -26,6 +26,16 @@ interface PlannerBoxProps {
 /** The sketch's words, the same for everyone and before and after the first message. */
 export const BOX_WORDS = 'Ask, or describe a task'
 
+/** The most the Planner and a change take, as the API checks it after trimming. */
+export const BOX_LIMIT = 2000
+
+/** How many characters past the limit the words are, or 0 when they fit. A long paste stays in the box whole, so nothing is cut silently. */
+export const overLimit = (text: string): number => Math.max(0, text.trim().length - BOX_LIMIT)
+
+/** The line under the box while the words are too long. Send waits until they fit. */
+export const tooLongWords = (over: number): string =>
+  `This is ${over.toLocaleString('en-GB')} ${over === 1 ? 'character' : 'characters'} too long to send. The limit is ${BOX_LIMIT.toLocaleString('en-GB')}.`
+
 /** The Planner's box. Enter sends, Shift+Enter starts a new line, and the box grows with the text. */
 export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSend, bot = null, changing = null, onExamples = null }: PlannerBoxProps) {
   const grown = useRef(0)
@@ -36,7 +46,9 @@ export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSen
     grown.current = Math.min(box.scrollHeight, 160)
     box.style.height = `${grown.current}px`
   }, [text, boxRef])
-  const ready = text.trim() !== '' && !busy
+  const over = overLimit(text)
+  const ready = text.trim() !== '' && !busy && over === 0
+  const line = over > 0 ? tooLongWords(over) : problem
   // Send stays black, as in the sketch. With nothing typed it takes them to the box, so it never does nothing.
   const send = () => (ready ? onSend() : boxRef.current?.focus())
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -71,10 +83,10 @@ export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSen
           value={text}
           readOnly={busy}
           aria-busy={busy || undefined}
-          maxLength={2000}
+          aria-invalid={over > 0 || undefined}
           placeholder={changing ? CHANGE_PLACEHOLDER : BOX_WORDS}
           enterKeyHint="send"
-          aria-describedby={problem ? 'planner-problem' : undefined}
+          aria-describedby={line ? 'planner-problem' : undefined}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={onKeyDown}
         />
@@ -88,9 +100,9 @@ export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSen
           <ProtoIcon name="up" size={22} />
         </button>
       </div>
-      {problem ? (
-        <p id="planner-problem" className={styles['problem']} role="alert">
-          {problem}
+      {line ? (
+        <p id="planner-problem" className={styles['problem']} role={over > 0 ? 'status' : 'alert'}>
+          {line}
         </p>
       ) : null}
     </form>

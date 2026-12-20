@@ -9,9 +9,11 @@ import { newCardMemory, type CardMemory } from './cardMemory'
 import type { CardStart } from './SetupCard'
 import { askOf, chatOf, isThinking, type Thread } from './threadState'
 import { SAVED_DRAFTS } from './SavedDrafts'
+import { overLimit } from './PlannerBox'
 
 export const SEND_FAILED = 'That didn’t send. Try again.'
 export const DRAFT_SAVED = `Your draft is saved. Find it under ${SAVED_DRAFTS}.`
+export const DRAFT_NOT_SAVED = 'Your draft didn’t save, so this chat is still here. Try New chat again in a moment.'
 
 export interface OpenPanel {
   readonly item: PanelItem
@@ -69,6 +71,22 @@ export interface Chat {
 const ChatContext = createContext<Chat | null>(null)
 
 /**
+ * New chat's order: save each unfinished card, then clear. It says the draft is saved only when every save landed. When one fails
+ * it clears nothing, so the card keeps what they changed and says why beside it (review F04).
+ */
+export async function clearAfterSaves(unfinished: readonly CardMemory[], clear: () => void, say: (text: string) => void): Promise<void> {
+  if (unfinished.length === 0) return clear()
+  try {
+    await Promise.all(unfinished.map((memory) => memory.flush.kept()?.() ?? Promise.resolve()))
+  } catch {
+    say(DRAFT_NOT_SAVED)
+    return
+  }
+  clear()
+  say(DRAFT_SAVED)
+}
+
+/**
  * The conversation with the Planner, above the routes. Going to Workflows or the Watchlist and back returns it where it was.
  * Each signed-in person has their own. It lives in memory only: the chat is not the record, so a reload starts fresh.
  * `initial` seeds the desks, for a test.
@@ -79,6 +97,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
   const { mutateAsync: changeDrafted } = useChangeDrafted()
   const words = useErrorWords()
   const changeBusy = useRef(false)
+  const clearing = useRef(false)
   const [desks, dispatch] = useReducer(desksReducer, initial)
   const scrolls = useRef(new Map<string, number>())
   const cards = useRef(new Map<string, CardMemory>())
@@ -97,14 +116,12 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
     (ask: PlannerAnswerIn, shown: string, restore: string | null) => {
       const to = act(user)
       const chat = chatOf(thread)
-      to({ type: 'sent', text: shown, chat, at: Date.now() })
+      // Words from a chip or an example leave what they typed in the box, so a failed send never loses it.
+      to({ type: 'sent', text: shown, chat, at: Date.now(), keepsBox: restore === null })
+      // The reply and a failure both name the chat, so one that comes back after New chat never lands in the next chat.
       askPlanner({ ...ask, chat }).then(
-        (reply) => to({ type: 'answered', reply, typed: shown }),
-        () => {
-          to({ type: 'failed' })
-          if (restore !== null) to({ type: 'typed', text: restore })
-          to({ type: 'problem', problem: SEND_FAILED })
-        },
+        (reply) => to({ type: 'answered', reply, typed: shown, chat }),
+        () => to({ type: 'failed', chat, restore, problem: SEND_FAILED }),
       )
     },
     [act, askPlanner, thread, user],
@@ -141,7 +158,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       askBehind: (shown) => here({ type: 'asked_behind', text: shown }),
       sendText: () => {
         const typed = desk.text.trim()
-        if (typed === '' || busy) return
+        if (typed === '' || busy || overLimit(typed) > 0) return
         const changing = desk.changing
         if (changing !== null) {
           if (changeBusy.current) return
@@ -163,16 +180,23 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       arriveEdit: (reply) => here({ type: 'arrived', reply }),
       arriveDraft: (draftedId) => here({ type: 'arrived', reply: { answer: 'draft_started', drafted_id: draftedId, refused: null, parts: [], trace_id: null } }),
       arriveRevision: (draftedId, revision) => here({ type: 'draft_card', draftedId, revision }),
-      // A card they hadn't finished saves itself as a draft as it leaves the page, so New chat only needs to know there was one.
+      // A card they hadn't finished is saved as a draft first. The chat clears, and says it is saved, only once every save landed.
       newChat: () => {
-        const unfinished = thread.messages.some((message) => {
-          const kept = cards.current.get(`${user}:${String(message.id)}`)?.kept()
-          return kept?.phase.kind === 'open' && kept.keeping === 'keeps'
+        if (clearing.current) return
+        const unfinished = thread.messages.flatMap((message) => {
+          const memory = cards.current.get(`${user}:${String(message.id)}`)
+          const kept = memory?.kept()
+          return memory && kept?.phase.kind === 'open' && kept.keeping === 'keeps' ? [memory] : []
         })
-        for (const key of [...cards.current.keys()]) if (key.startsWith(`${user}:`)) cards.current.delete(key)
-        scrolls.current.delete(user)
-        here({ type: 'new_chat' })
-        if (unfinished) here({ type: 'note', text: DRAFT_SAVED })
+        const clear = () => {
+          for (const key of [...cards.current.keys()]) if (key.startsWith(`${user}:`)) cards.current.delete(key)
+          scrolls.current.delete(user)
+          here({ type: 'new_chat' })
+        }
+        clearing.current = true
+        void clearAfterSaves(unfinished, clear, (text) => here({ type: 'note', text })).finally(() => {
+          clearing.current = false
+        })
       },
       readNote: () => here({ type: 'note_read' }),
       say: (text) => here({ type: 'note', text }),
@@ -206,6 +230,20 @@ export function useChat(): Chat {
 export function useAskForChange(): ((changing: Changing) => void) | null {
   const chat = useContext(ChatContext)
   return chat === null ? null : chat.startChange
+}
+
+/**
+ * Starts a new workflow from outside Home, as Workflows' New workflow does: the box stops changing any drafted workflow at once, and
+ * the chat starts afresh once any unfinished card is saved. Null outside the chat.
+ */
+export function useNewWorkflow(): (() => void) | null {
+  const chat = useContext(ChatContext)
+  return chat === null ? null : newWorkflowOf(chat)
+}
+
+export const newWorkflowOf = (chat: Pick<Chat, 'cancelChange' | 'newChat'>) => (): void => {
+  chat.cancelChange()
+  chat.newChat()
 }
 
 /** Adds a drafted workflow's card to the thread, as an answer with no message of theirs before it. Null outside the chat. */

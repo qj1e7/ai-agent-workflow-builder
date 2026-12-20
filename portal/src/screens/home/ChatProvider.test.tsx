@@ -5,7 +5,8 @@ import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { PlannerReply } from '../../api/types'
 import { EMPTY_FORM } from './card'
-import { ChatProvider, useChat, type Chat } from './ChatProvider'
+import { ChatProvider, clearAfterSaves, DRAFT_NOT_SAVED, DRAFT_SAVED, newWorkflowOf, useChat, type Chat } from './ChatProvider'
+import { newCardMemory } from './cardMemory'
 import { desksReducer, type Desks } from './chatState'
 
 const REPLY: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: false, parts: [] }
@@ -98,5 +99,56 @@ describe('the chat above the routes', () => {
         </QueryClientProvider>,
       )
     expect(bare).toThrow('ChatProvider is missing')
+  })
+})
+
+describe('New chat with a card they hadn’t finished (review F04)', () => {
+  const unfinished = (save: () => Promise<void>) => {
+    const memory = newCardMemory()
+    memory.keep({ form: EMPTY_FORM, draft: 'drf-1', phase: { kind: 'open' }, keeping: 'keeps' })
+    memory.flush.keep(save)
+    return memory
+  }
+
+  it('says the draft is saved, and clears, only after the save landed', async () => {
+    const said: string[] = []
+    let cleared = false
+    let land = (): void => undefined
+    const done = clearAfterSaves([unfinished(() => new Promise<void>((resolve) => (land = resolve)))], () => (cleared = true), (text) => said.push(text))
+    expect(cleared).toBe(false)
+    expect(said).toEqual([])
+    land()
+    await done
+    expect(cleared).toBe(true)
+    expect(said).toEqual([DRAFT_SAVED])
+  })
+
+  it('keeps the chat and never says saved when the save is refused, as at the 20-draft limit', async () => {
+    const said: string[] = []
+    let cleared = false
+    await clearAfterSaves([unfinished(() => Promise.reject(new Error('409')))], () => (cleared = true), (text) => said.push(text))
+    expect(cleared).toBe(false)
+    expect(said).toEqual([DRAFT_NOT_SAVED])
+  })
+
+  it('clears at once, saying nothing, when no card waits', async () => {
+    const said: string[] = []
+    let cleared = false
+    await clearAfterSaves([], () => (cleared = true), (text) => said.push(text))
+    expect(cleared).toBe(true)
+    expect(said).toEqual([])
+  })
+})
+
+describe('New workflow from Workflows (review F05)', () => {
+  it('stops changing the drafted workflow before anything else, then starts a new chat', () => {
+    const calls: string[] = []
+    newWorkflowOf({ cancelChange: () => calls.push('cancel'), newChat: () => calls.push('new chat') })()
+    expect(calls).toEqual(['cancel', 'new chat'])
+  })
+
+  it('ends the change even when New chat keeps the chat because a save failed', () => {
+    const desks = desksReducer(desksReducer({}, { user: 'alice', action: { type: 'change_start', changing: { draftedId: 'dw-1', name: 'Release check', revision: 2 } } }), { user: 'alice', action: { type: 'change_cancel' } })
+    expect(desks['alice']?.changing).toBeNull()
   })
 })

@@ -41,7 +41,7 @@ export const STEPS: readonly TourStep[] = [
       { place: 'home', say: 'The box isn’t here yet, because no AI model is connected. An Admin can connect one in Settings.', absent: true },
       HOME,
     ],
-    why: 'Nothing is sent until you press Enter or Send. You don’t need to send it.',
+    why: 'What you type is sent only when you press Enter or Send. You don’t need to send it.',
     done: 'type',
   },
   {

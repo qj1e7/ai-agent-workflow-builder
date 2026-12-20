@@ -1,6 +1,6 @@
 import type { PanelItem } from '../../ui/sidePanel'
 import { panelKey } from '../../ui/sidePanel'
-import { EMPTY, threadReducer, type Thread, type ThreadAction } from './threadState'
+import { EMPTY, sameChat, threadReducer, type Thread, type ThreadAction } from './threadState'
 
 /** What Home keeps for one person between visits: the conversation, the words in the box and the line under it, and a message waiting to be read. */
 export interface Desk {
@@ -93,7 +93,10 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
     case 'panel_close':
       return { ...desk, panel: null }
     case 'sent':
-      return { ...desk, thread: threadReducer(desk.thread, action), text: '', problem: null }
+      return { ...desk, thread: threadReducer(desk.thread, action), text: action.keepsBox === true ? desk.text : '', problem: null }
+    case 'failed':
+      if (!sameChat(desk.thread, action.chat)) return desk
+      return { ...desk, thread: threadReducer(desk.thread, action), text: action.restore ?? desk.text, problem: action.problem ?? desk.problem }
     case 'new_chat':
       return { ...desk, thread: EMPTY, text: '', problem: null, panel: null, changing: null }
     default:

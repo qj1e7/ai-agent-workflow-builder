@@ -34,7 +34,7 @@ export function ExamplesDialog({ examples, onPick, onClose }: { examples: readon
           Close
         </Button>
       </div>
-      <p className={styles['sub']}>Pick one to ask the Planner.</p>
+      <p className={styles['sub']}>Picking one sends it to the Planner now. What you typed stays in the box.</p>
       <ul className={styles['list']}>
         {examples.map((example) => (
           <li key={example.label}>
