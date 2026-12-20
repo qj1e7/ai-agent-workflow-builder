@@ -4,7 +4,7 @@ import { homeOf, mockApi } from './support/mockApi'
 import { examplesList, pickExample } from './support/ui'
 
 /**
- * Examples in Home's box (ADR 0081, point 10), on an API answered from the shared fixtures, so nothing reaches a platform or a model:
+ * Examples in Home's box (ADR 0081, point 11), on an API answered from the shared fixtures, so nothing reaches a platform or a model:
  * the list opens and shuts by keyboard, and a pick asks the Planner once and leaves the list shut, also when the first message swaps
  * Home for the chat.
  */

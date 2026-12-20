@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { emptyModel, type Station } from './runModel'
+import { RunStage } from './RunStage'
 import { RunSteps, actorOf, pillOf } from './RunSteps'
 import type { StepState } from '../../ui/StepLine'
 
@@ -34,6 +35,24 @@ const states = (html: string) => [...html.matchAll(/<li [^>]*data-state="(\w+)"/
 const hands = (html: string) => [...html.matchAll(/data-hand="([^"]+)"/g)].map((match) => match[1])
 
 describe("a run's Steps list", () => {
+  it('draws the stage between its heading and the cards, and the stage adds no list, state or hand-off of its own', () => {
+    const stations = line('done', 'done', 'wait', 'todo')
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <RunSteps stations={stations} model={emptyModel} nameOf={(id) => id} phase="awaiting_approval" plannerTookPart stage={<RunStage stations={stations} phase="awaiting_approval" />} />
+      </MemoryRouter>,
+    )
+    const heading = html.indexOf('id="run-steps-heading"')
+    const picture = html.indexOf('data-stage')
+    const cards = html.indexOf('aria-label="Steps of this run"')
+    expect(heading).toBeGreaterThan(-1)
+    expect(picture).toBeGreaterThan(heading)
+    expect(cards).toBeGreaterThan(picture)
+    expect(html.match(/aria-label="Steps of this run"/g)).toHaveLength(1)
+    expect(states(html), 'the cards alone carry a state a test or a screen reader reads').toEqual(['done', 'done', 'wait', 'todo'])
+    expect(hands(html).filter((hand) => !['gate', 'ai', 'cut'].includes(hand ?? '')), 'only the cards carry a hand-off row').toEqual(hands(draw(stations, 'awaiting_approval')))
+  })
+
   it('draws a card for each step, in the run line’s states', () => {
     expect(states(draw(line('done', 'done', 'wait', 'todo'), 'awaiting_approval'))).toEqual(['done', 'done', 'wait', 'todo'])
   })

@@ -451,6 +451,37 @@ dialog .ox-area{min-height:100px}
 .ac-step.st-stopped,.ac-step.st-unconfirmed,.ac-step.st-declined{border-color:#db8983;background:#fffafa}
 .ac-step.st-pending,.ac-step.st-skipped{background:#f9fafc;border-style:dashed}
 .ac-step.st-pending .copy b,.ac-step.st-skipped .copy b{color:var(--mut)}
+/* The run's stage, above the Steps list (team lead, 20 Dec 2026): the Planner over a row of steps, the arrows marching into the step at work, a ring round the gate that waits.
+ It plays once on open, and Replay plays it again once the run is over. It is a picture of the list under it, so a screen reader skips it. With reduced motion, nothing moves. */
+.ac-stage{position:relative;display:grid;justify-items:center;gap:12px;padding:16px 14px 20px;border:1px solid var(--line);border-radius:14px;background:#fbfcfe radial-gradient(#d3dbe7 1px,transparent 1.3px) 0 0/18px 18px;margin-bottom:6px}
+.ac-replay{position:absolute;top:10px;right:10px}
+.ac-planner{display:grid;justify-items:center;gap:3px;font-size:13.5px;font-weight:650;padding-right:0}
+.ac-row{display:flex;align-items:flex-start;justify-content:center;width:100%}
+.ac-node{display:grid;justify-items:center;align-content:start;gap:8px;flex:0 1 118px;min-width:0;text-align:center;font-size:13.5px;font-weight:620;hyphens:auto;overflow-wrap:break-word}
+.ac-dot{position:relative;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:#fff;border:2px dashed var(--stroke);color:var(--mut)}
+.ac-node.st-done .ac-dot{border:2px solid #23a26d;color:var(--green)}
+.ac-node.st-working .ac-dot{border:2px solid var(--blue);color:var(--blue);box-shadow:0 0 0 5px #dae6ff}
+.ac-node.st-waiting .ac-dot{border:2px solid #d9a23c;color:var(--gold);background:#fffdf7}
+.ac-node.st-stopped .ac-dot,.ac-node.st-unconfirmed .ac-dot,.ac-node.st-declined .ac-dot{border:2px solid #d0605a;color:var(--red);background:#fffafa}
+.ac-node.st-pending,.ac-node.st-skipped{color:var(--mut)}
+.ac-link{flex:1 1 24px;min-width:14px;max-width:92px;height:2px;margin-top:28px;background:repeating-linear-gradient(90deg,var(--stroke) 0 6px,transparent 6px 11px)}
+.ac-link.l-done{background:#23a26d}.ac-link.l-stop{background:#d0605a}
+.ac-link.l-flow{background:repeating-linear-gradient(90deg,var(--blue) 0 6px,transparent 6px 11px)}
+.ac-link.l-wait{background:repeating-linear-gradient(90deg,#d9a23c 0 6px,transparent 6px 11px)}
+@media(max-width:560px){.ac-stage{padding:16px 8px}.ac-stage:has(.ac-replay){padding-top:52px}.ac-dot{width:40px;height:40px}.ac-node{gap:6px;font-size:12px;hyphens:auto;overflow-wrap:break-word}.ac-link{min-width:6px;margin-top:20px}}
+@media(prefers-reduced-motion:no-preference){
+ .ac-link.l-flow,.ac-link.l-wait{animation:acMarch .7s linear infinite}
+ .ac-stage.play .ac-node{animation:acIn .35s ease-out calc(var(--i)*.6s) backwards}
+ .ac-stage.play .ac-link{animation:acGrow .3s ease-out calc(var(--i)*.6s - .25s) backwards;transform-origin:left}
+ .ac-stage.play .ac-link.l-flow,.ac-stage.play .ac-link.l-wait{animation:acGrow .3s ease-out calc(var(--i)*.6s - .25s) backwards,acMarch .7s linear infinite}
+ .ac-node.st-waiting .ac-dot::after{content:'';position:absolute;inset:-8px;border-radius:50%;border:2px solid #e8c27a;animation:acPulse 1.6s ease-out infinite}
+ .ac-node.st-working .ac-dot::after{content:'';position:absolute;inset:-8px;border-radius:50%;border:2px solid transparent;border-top-color:var(--blue);animation:acTurn 1.3s linear infinite}
+}
+@keyframes acIn{from{opacity:0;transform:scale(.8)}}
+@keyframes acGrow{from{transform:scaleX(0)}}
+@keyframes acMarch{to{background-position:11px 0}}
+@keyframes acPulse{from{transform:scale(.92);opacity:1}to{transform:scale(1.22);opacity:0}}
+@keyframes acTurn{to{transform:rotate(1turn)}}
 .ac-mark{width:36px;height:36px}
 .st-done .ac-mark{background:#e1f5eb;color:var(--green)}
 .st-working .ac-mark{background:#e3ecff;color:var(--blue)}
@@ -2716,6 +2747,17 @@ function verdictOf(r,f,d){
  if(r.state==='declined')return {tone:'bad',ic:'stop',h:r.withdrawn?'This request was withdrawn':'Declined',p:r.reason}
  return {tone:'warn',ic:'clock',h:'Nobody decided in time',p:r.reason}
 }
+/* The stage above the Steps list. It plays when the run's page opens, not when a change draws the page again, and Replay plays it again. */
+function runStage(r){
+ const fresh=!document.querySelector('[data-stage="'+r.id+'"]'),over=!['working','waiting'].includes(r.state),cells=[]
+ const LINK={done:'done',working:'flow',waiting:'wait',stopped:'stop',unconfirmed:'stop',declined:'stop'}
+ r.plan.forEach((k,i)=>{
+  const st=r.st[i],m=meta(r,k)
+  if(i)cells.push(`<span class="ac-link l-${LINK[st]||'todo'}" style="--i:${i}"></span>`)
+  cells.push(`<span class="ac-node st-${st}" style="--i:${i}"><span class="ac-dot">${icon(st==='done'?'done':['stopped','unconfirmed','declined'].includes(st)?'stop':m.ic,22)}</span>${esc(m.n)}</span>`)
+ })
+ return `<div class="ac-stage${fresh?' play':''}" data-stage="${r.id}"><div class="ac-planner" aria-hidden="true">${bot(34)}Planner</div><div class="ac-row" aria-hidden="true">${cells.join('')}</div>${over?`<span class="ac-replay">${B('ac:replay:'+r.id,'Replay','light','reset')}</span>`:''}</div>`
+}
 function stepRows(r){
  const rows=[];let prev={ag:'Planner',out:'Started version '+r.v+'.'}
  r.plan.forEach((k,i)=>{
@@ -2802,7 +2844,7 @@ function runPage(rid){
  ${r.state==='stopped'?(r.stopType==='unknown'?unknownPanel(r,f):trouble(r,f)):''}
  ${card}
  ${r.state==='done'&&r.c.kind==='report'&&!r.empty?`<section class="card stack"><h2>What was read</h2><div class="ac-text">${esc(r.writes[0]?.body||'')}</div></section>`:''}
- <section class="stack tight"><h2>Steps</h2>${stepRows(r)}</section>
+ <section class="stack tight"><h2>Steps</h2>${runStage(r)}${stepRows(r)}</section>
  ${details('Details and history',`<div class="stack">${eventRows(r)}${kv([['Run',esc(rl(r))],['Version','Version '+r.v],['Systems',esc((r.c.systems||[]).join(', ')||'None')],r.retries?['Retries',r.retries+' · last by '+name(r.retriedBy)]:null,sandbox?['n8n',B('n8n:'+f.id,'Open in n8n','light','flow')]:null])}</div>`)}`,'ac-page narrow')
 }
 
@@ -2848,6 +2890,7 @@ function act(n,a=[]){
  const [x,y]=a
  ;({retry:()=>retry(x),check:()=>check(x),dismiss:()=>flag(x,'dismissed'),resolve:()=>flag(x,'resolved'),again:()=>again(x),fix:()=>fix(x),team:()=>askTeam(x),
  reconnect:()=>{const r=run(x);if(r?.disc?.state==='lost'){r.disc.until=0;tick()}},
+ replay:()=>{const st=document.querySelector('[data-stage="'+x+'"]');if(st){st.classList.remove('play');void st.offsetWidth;st.classList.add('play')}},
  approve:()=>approve(x,y),declineAsk:()=>declineAsk(x,y),withdraw:()=>withdraw(x),expireNow:()=>expireNow(x)})[n]?.()
 }
 function submit(n,a=[],data={}){if(n==='decline')decline(a[0],data)}

@@ -27,6 +27,7 @@ import { Outcome, StopAnswers, StopNext } from './Outcome'
 import { useQuestions } from './questions'
 import { RunDecision } from './RunDecision'
 import { LiveCheckStop, opensN8nFor } from './LiveCheckStop'
+import { RunStage } from './RunStage'
 import { RunSteps } from './RunSteps'
 import { approvalStatusWords, askedLine, startedLine, statusWordsOf, stoppedWords, withFound } from './runHead'
 import { STOPPED_BEFORE } from '../liveCheckWords'
@@ -340,7 +341,17 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
       </div>
       <RunBody
         top={main}
-        steps={<RunSteps stations={stations} model={shown} nameOf={nameOf} phase={shown.phase.state} plannerTookPart={plannerTookPart(shown)} found={found} />}
+        steps={
+          <RunSteps
+            stations={stations}
+            model={shown}
+            nameOf={nameOf}
+            phase={shown.phase.state}
+            plannerTookPart={plannerTookPart(shown)}
+            found={found}
+            stage={<RunStage stations={stations} phase={shown.phase.state} plannerTookPart={plannerTookPart(shown)} />}
+          />
+        }
         rest={<History title="Details and history" rows={rows} messages={messages} loadedUpTo={loadedUpTo} open={open} onToggle={detail.choose} listRef={logList} />}
       />
       <div className="visually-hidden" aria-live="polite">

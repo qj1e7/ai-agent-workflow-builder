@@ -536,7 +536,7 @@ _Avoid_: Flags (retired)
 ### Watching
 
 **Live activity view**:
-A run's page, which shows its steps as a list that fills in live: the agent at each step, the hand-offs between agents, and where the run stopped (ADR 0081, point 10). It was an animated stage with a Replay button until 19 Dec 2026.
+A run's page, which shows its steps twice: as an animated stage, the Planner above the steps with the work seen moving between them, and under it as a list that fills in live with the agent at each step, the hand-offs between agents, and where the run stopped (ADR 0081, points 10 and 12). Replay plays a finished run's stage again.
 
 **Run line**:
 The row of a run's steps, in plain words, whose links show where the run is: which step is at work, which waits for approval, where it stopped, and which steps are done.

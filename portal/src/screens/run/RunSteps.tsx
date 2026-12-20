@@ -120,6 +120,8 @@ interface RunStepsProps {
   readonly plannerTookPart: boolean
   /** The sentence the page says of what the run found, put under the last agent's step that is done, so the words are said from one place. */
   readonly found?: string | null
+  /** The run's stage, the animated picture of these steps, drawn between the heading and the cards. Null where there is none. */
+  readonly stage?: ReactNode
 }
 
 /**
@@ -127,12 +129,13 @@ interface RunStepsProps {
  * between two agents' steps. It is built from the same stations as the run line, so the words and states are the line's, and it
  * fills in as the run's events arrive. A step the run stopped at is tinted red, and a step that did not run is dashed and muted.
  */
-export function RunSteps({ stations, model, nameOf, phase, plannerTookPart, found = null }: RunStepsProps) {
+export function RunSteps({ stations, model, nameOf, phase, plannerTookPart, found = null, stage = null }: RunStepsProps) {
   const over = runIsOver(phase)
   const lines = stations.map((station) => lineOf(station, stations, model, nameOf, found))
   return (
     <section className={styles['steps']} aria-labelledby="run-steps-heading" data-run-steps>
       <h2 id="run-steps-heading">Steps</h2>
+      {stage}
       <ol className={styles['list']} aria-label="Steps of this run">
         {stations.flatMap((station, index) => {
           const hand = handBefore(stations, index, plannerTookPart, lines)
