@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useDisplayName } from '../../api/people'
-import { useRuns } from '../../api/queries'
-import { useErrorWords } from '../../api/context'
+import { fetchRunsPage, useNewestRuns } from '../../api/queries'
+import { useApiClient, useErrorWords } from '../../api/context'
+import type { RunView } from '../../api/types'
 import { PageHead } from '../../shell/PageHead'
 import { Button } from '../../ui/Button'
 import { fromPage } from '../../ui/fromList'
@@ -11,7 +12,7 @@ import { Link } from '../../ui/Link'
 import { Pill } from '../../ui/Pill'
 import styles from '../../shell/PageList.module.css'
 import type { StageTone } from '../run/words'
-import { ACTIVITY_PAGE, ALL_STATES, activityPoll, activityRows, filtered, filtersOf, startedWords, type ActivityRow } from './activity'
+import { ACTIVITY_PAGE, ALL_STATES, activityPoll, activityRows, filtered, filtersOf, olderJoined, startedWords, type ActivityRow } from './activity'
 
 const OPENED_FROM_ACTIVITY = fromPage('activity')
 
@@ -42,20 +43,34 @@ function Row({ row, now, nameOf }: { row: ActivityRow; now: Date; nameOf: (id: s
 
 /** Activity (ADR 0081): the runs of every workflow, newest first, with a filter by the states some run is in. */
 export function ActivityPage({ heading, lead, now }: { heading: string; lead: string; now: Date }) {
-  const runs = useRuns({ poll: activityPoll })
+  // The newest page is read again while the page is open. Show more reads each older page from the platform once.
+  const runs = useNewestRuns(ACTIVITY_PAGE, activityPoll)
+  const client = useApiClient()
   const nameOf = useDisplayName()
   const words = useErrorWords()
   const [params, setParams] = useSearchParams()
-  const [shownCount, setShownCount] = useState(ACTIVITY_PAGE)
-  const rows = useMemo(() => activityRows(runs.data ?? []), [runs.data])
+  const [older, setOlder] = useState<{ runs: readonly RunView[]; next: string | null } | null>(null)
+  const [more, setMore] = useState<{ loading: boolean; error: unknown }>({ loading: false, error: null })
+  const rows = useMemo(() => activityRows(olderJoined(runs.data?.runs ?? [], older?.runs ?? [])), [runs.data, older])
   const filters = useMemo(() => filtersOf(rows), [rows])
   const state = params.get('state')
   const kept = filtered(rows, state)
   const chosen = kept === rows ? ALL_STATES : (state ?? ALL_STATES)
-  const shown = kept.slice(0, shownCount)
+  const nextPage = older === null ? (runs.data?.next ?? null) : older.next
+
+  function showMore() {
+    if (nextPage === null || more.loading) return
+    setMore({ loading: true, error: null })
+    fetchRunsPage(client, ACTIVITY_PAGE, nextPage).then(
+      (page) => {
+        setOlder((had) => ({ runs: [...(had?.runs ?? []), ...page.runs], next: page.next }))
+        setMore({ loading: false, error: null })
+      },
+      (error: unknown) => setMore({ loading: false, error }),
+    )
+  }
 
   function choose(next: string) {
-    setShownCount(ACTIVITY_PAGE)
     setParams(next === ALL_STATES ? {} : { state: next }, { replace: true })
   }
 
@@ -86,14 +101,18 @@ export function ActivityPage({ heading, lead, now }: { heading: string; lead: st
           ))}
         </div>
         <ul className={styles['list']} aria-label="Runs">
-          {shown.map((row) => (
+          {kept.map((row) => (
             <Row key={row.runId} row={row} now={now} nameOf={nameOf} />
           ))}
         </ul>
-        {shown.length < kept.length ? (
+        {nextPage !== null ? (
           <div className={styles['more']}>
-            <p className="muted" role="status">{`Showing ${String(shown.length)} of ${String(kept.length)}.`}</p>
-            <Button onClick={() => setShownCount((count) => count + ACTIVITY_PAGE)}>Show more</Button>
+            <p className="muted" role="status">
+              {more.error === null ? `Showing the newest ${String(rows.length)} runs.` : `Could not load more runs. ${words(more.error)}`}
+            </p>
+            <Button loading={more.loading} onClick={showMore}>
+              {more.error === null ? 'Show more' : 'Try again'}
+            </Button>
           </div>
         ) : null}
       </>

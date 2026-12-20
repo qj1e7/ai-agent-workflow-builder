@@ -19,6 +19,12 @@ export function activityPoll(runs: readonly RunView[] | undefined): number {
   return runs.some((run) => MOVING.has(run.state)) ? POLL_MS : RESTING_MS
 }
 
+/** The newest page, which the poll keeps fresh, then the older pages Show more read, each run once. A run in both keeps the newest page's copy. */
+export function olderJoined(newest: readonly RunView[], older: readonly RunView[]): readonly RunView[] {
+  const seen = new Set(newest.map((run) => run.run_id))
+  return [...newest, ...older.filter((run) => !seen.has(run.run_id))]
+}
+
 export const ALL_STATES = 'all'
 
 export interface ActivityRow {

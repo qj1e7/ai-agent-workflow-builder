@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { RunView } from '../../api/types'
 import { POLL_MS } from '../../api/queries'
-import { activityPoll, activityRows, filtered, filtersOf, RESTING_MS, startedWords } from './activity'
+import { activityPoll, activityRows, filtered, filtersOf, olderJoined, RESTING_MS, startedWords } from './activity'
 
 const base = { events_url: '', last_seq: 0, test: false, trigger: 'person', updated_at: '2026-12-18T01:00:00Z', use_case_id: 'uc_1', use_case_version: 1, started_by: 'alice' }
 const run = (extra: Record<string, unknown>): RunView => ({ ...base, ...extra }) as unknown as RunView
@@ -60,5 +60,18 @@ describe('how often Activity reads the runs again', () => {
 
   it('reads every few seconds before the first read has come back', () => {
     expect(activityPoll(undefined)).toBe(POLL_MS)
+  })
+})
+
+describe('Activity’s pages', () => {
+  it('puts older pages after the newest page, and the newest page’s copy of a run wins (F25)', () => {
+    const [a, b, c, d] = RUNS as [RunView, RunView, RunView, RunView]
+    const moved = { ...b, state: 'succeeded' } as RunView
+    expect(olderJoined([a, moved], [b, c, d]).map((r) => [r.run_id, r.state])).toEqual([
+      ['run_a', 'succeeded'],
+      ['run_b', 'succeeded'],
+      ['run_c', 'working'],
+      ['run_d', 'succeeded'],
+    ])
   })
 })

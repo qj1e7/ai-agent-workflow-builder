@@ -343,8 +343,12 @@ class Store:
         *,
         use_case_id: UseCaseId | None = None,
         states: Collection[RunStateName] = (),
+        limit: int | None = None,
+        before: tuple[datetime, str] | None = None,
     ) -> list[RunRecord]:
-        """Every run, newest first, or only one workflow's, or only those in the named states."""
+        """Every run, newest first, or only one workflow's, or only those in the named states.
+        `limit` keeps the first that many, and `before` starts after the run it names by its
+        start and id, so a long history is read a page at a time."""
         where: list[LiteralString] = []
         params: list[object] = []
         if use_case_id is not None:
@@ -353,11 +357,17 @@ class Store:
         if states:
             where.append("state = ANY(%s)")
             params.append([cls.__name__ for cls, name in STATE_NAMES.items() if name in states])
+        if before is not None:
+            where.append("(started_at, run_id) < (%s, %s)")
+            params.extend(before)
+        if limit is not None:
+            params.append(limit)
         rows = await (
             await uow.conn.execute(
                 f"SELECT {RUN_COLUMNS} FROM orchestration.runs "
                 f"{'WHERE ' + ' AND '.join(where) if where else ''} "
-                "ORDER BY started_at DESC, run_id DESC",
+                "ORDER BY started_at DESC, run_id DESC"
+                f"{' LIMIT %s' if limit is not None else ''}",
                 params,
             )
         ).fetchall()

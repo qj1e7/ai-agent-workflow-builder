@@ -134,3 +134,20 @@ def test_the_route_answers_the_status_and_declares_it(
     response = TestClient(app).request(method, concrete, headers=headers, json=body)
     assert response.status_code == status
     declared_status(app, method, path, response)
+
+
+def test_a_run_list_cursor_that_is_not_ours_is_refused_and_declared():
+    app = app_with(orchestrator=FakeOrchestrator())
+    response = TestClient(app).get("/api/v1/runs", params={"before": "junk"}, headers=ALICE)
+    assert response.status_code == 422
+    declared_status(app, "GET", "/api/v1/runs", response)
+
+
+def test_a_run_list_cursor_reads_back_as_the_run_it_names():
+    from datetime import UTC, datetime
+
+    from platform_api.orchestration.http import run_cursor, runs_before
+
+    at = datetime(2026, 12, 21, 1, 2, 3, 456789, tzinfo=UTC)
+    assert runs_before(run_cursor(at, "run_01JB8")) == (at, "run_01JB8")
+    assert runs_before("junk") is None
